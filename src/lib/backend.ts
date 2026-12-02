@@ -255,6 +255,14 @@ async function requestWithRetry<T>(
     ? lastError
     : new Error("تعذر الاتصال بخادم حاضر.");
 }
+/** Authenticated GET used by additive feature clients (enterprise reports). */
+export async function backendGet<T>(
+  path: string,
+  roleHint?: RoleHint,
+): Promise<T> {
+  return requestWithRetry<T>(path, { method: "GET" }, 3, roleHint);
+}
+
 async function uploadEmployeeAvatar(
   employeeId: string,
   dataUrl: string,

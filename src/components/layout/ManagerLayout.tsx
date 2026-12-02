@@ -8,6 +8,7 @@ import {
   CheckCheck,
   ClipboardCheck,
   ClipboardList,
+  Clock3,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -97,6 +98,12 @@ const NAV: ManagerNavItem[] = [
     label: "التقارير",
     icon: BarChart3,
     editRoles: ["owner", "manager"],
+  },
+  {
+    to: "/manager/attendance-ledger",
+    label: "سجل الحركة",
+    icon: Clock3,
+    editRoles: ["owner", "manager", "supervisor"],
   },
   {
     to: "/manager/report-archive",
