@@ -150,7 +150,10 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
         candidates = (response.data as List)
             .whereType<Map>()
             .map((item) => Map<String, dynamic>.from(item))
-            .where((item) => item["active"] == true && item["role"] == "manager")
+            .where((item) =>
+              (item["active"] == true || item["active"] == 1 || item["active"] == "1") &&
+              item["role"] == "manager",
+            )
             .toList();
       } catch (_) {
         _snack("تعذر تحميل قائمة المديرين للتفويض.");
