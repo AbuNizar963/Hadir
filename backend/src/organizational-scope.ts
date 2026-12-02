@@ -97,3 +97,36 @@ export async function resolveOrganizationAssignment(
     return null;
   }
 }
+
+/** Fail-closed check used before administrator operations on an employee. */
+export async function administratorCanAccessEmployee(
+  db: ScopeDatabase,
+  actor: ScopeActor,
+  employeeId: string,
+): Promise<boolean> {
+  if (actor.role === "owner") return true;
+  try {
+    const [scope, employee] = await Promise.all([
+      db
+        .prepare(
+          "SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
+        )
+        .bind(actor.id)
+        .first<ScopeRow>(),
+      db
+        .prepare(
+          "SELECT organization_id,branch_id,department_id FROM employees WHERE id=? LIMIT 1",
+        )
+        .bind(employeeId)
+        .first<ScopeRow>(),
+    ]);
+    if (!scope?.organization_id || !employee?.organization_id) return false;
+    return (
+      scope.organization_id === employee.organization_id &&
+      (!scope.branch_id || scope.branch_id === employee.branch_id) &&
+      (!scope.department_id || scope.department_id === employee.department_id)
+    );
+  } catch {
+    return false;
+  }
+}
