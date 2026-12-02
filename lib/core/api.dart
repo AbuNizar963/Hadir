@@ -308,6 +308,25 @@ class HadirApi {
     })).data);
   }
 
+  Future<Map<String, dynamic>> updateHrLeaveLifecycle({
+    required String id,
+    required String action,
+    required String idempotencyKey,
+    String? newEndAt,
+    String? actualReturnAt,
+    int? additionalMinutes,
+    String? reason,
+  }) async {
+    return _asMap((await dio.patch('/api/hr/leave-requests/${Uri.encodeComponent(id)}', data: {
+      'action': action,
+      'idempotencyKey': idempotencyKey,
+      if (newEndAt != null) 'newEndAt': newEndAt,
+      if (actualReturnAt != null) 'actualReturnAt': actualReturnAt,
+      if (additionalMinutes != null) 'additionalMinutes': additionalMinutes,
+      if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+    })).data);
+  }
+
   Future<Map<String, dynamic>> createRequest({
     required String type,
     required String reason,

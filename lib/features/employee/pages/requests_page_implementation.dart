@@ -20,6 +20,7 @@ class _RequestsPageState extends State<RequestsPage> {
   String? _leaveLoadError;
   String _filter = 'all';
   String _query = '';
+  String? _lifecycleBusy;
 
   @override
   void initState() {
@@ -64,6 +65,8 @@ class _RequestsPageState extends State<RequestsPage> {
         'rejected': 'مرفوض',
         'confirmed': 'مؤكد',
         'cancelled': 'ملغى',
+        'extended': 'ممدد',
+        'returned': 'عاد مبكرًا',
       }[value] ?? value;
 
   Color statusColor(BuildContext context, String value) {
@@ -227,11 +230,64 @@ class _RequestsPageState extends State<RequestsPage> {
                 Text('${row['reason']}', maxLines: 2, overflow: TextOverflow.ellipsis),
               const SizedBox(height: 7),
               Text(date, style: Theme.of(context).textTheme.bodySmall),
+              if (row['type'] == 'hr-leave' && (state == 'approved' || state == 'extended')) ...[
+                const SizedBox(height: 10),
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  OutlinedButton(onPressed: _lifecycleBusy == '${row['id']}:cancel' ? null : () => _runLifecycle(row, 'cancel'), child: const Text('إلغاء')),
+                  OutlinedButton(onPressed: _lifecycleBusy != null ? null : () => _runLifecycle(row, 'extend'), child: const Text('تمديد')),
+                  OutlinedButton(onPressed: _lifecycleBusy != null ? null : () => _runLifecycle(row, 'early_return'), child: const Text('عودة مبكرة')),
+                ]),
+              ],
             ],
           ),
         ),
       ),
     );
+  }
+
+  Future<void> _runLifecycle(Map<String, dynamic> row, String action) async {
+    final current = service;
+    if (current == null || _lifecycleBusy != null) return;
+    final id = '${row['id'] ?? ''}';
+    if (id.isEmpty) return;
+    if (action == 'cancel') {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('إلغاء الإجازة'),
+          content: const Text('سيتم إلغاء الإجازة واستعادة رصيدها. هل تريد المتابعة؟'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('تراجع')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('إلغاء الإجازة')),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
+    DateTime? selected;
+    if (action != 'cancel') {
+      selected = await showDatePicker(
+        context: context,
+        firstDate: DateTime.now().subtract(const Duration(days: 365)),
+        lastDate: DateTime.now().add(const Duration(days: 3650)),
+        initialDate: DateTime.tryParse('${action == 'extend' ? row['endDate'] : row['startDate']}') ?? DateTime.now(),
+      );
+      if (selected == null) return;
+    }
+    setState(() => _lifecycleBusy = '$id:$action');
+    try {
+      await current.updateLeaveLifecycle(
+        id: id,
+        action: action,
+        newEndAt: action == 'extend' ? DateTime.utc(selected!.year, selected.month, selected.day, 16).toIso8601String() : null,
+        actualReturnAt: action == 'early_return' ? DateTime.utc(selected!.year, selected.month, selected.day, 8).toIso8601String() : null,
+      );
+      if (mounted) _load();
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(HadirApi.errorMessage(error))));
+    } finally {
+      if (mounted) setState(() => _lifecycleBusy = null);
+    }
   }
 
   Future<void> _newRequest() async {

@@ -6,7 +6,19 @@ class RequestsService {
 
   Future<List<Map<String, dynamic>>> list() async {
     final rows = await api.requests();
-    return rows.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    final legacy = rows.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    final leaveRows = await api.hrLeaveRequests();
+    final leaves = leaveRows.map((e) {
+      final row = Map<String, dynamic>.from(e as Map);
+      return <String, dynamic>{
+        ...row,
+        'type': 'hr-leave',
+        'startDate': row['start_at'],
+        'endDate': row['end_at'],
+        'employeeName': row['employee_name'],
+      };
+    });
+    return [...legacy, ...leaves];
   }
 
   Future<List<Map<String, dynamic>>> leaveTypes() async {
@@ -38,6 +50,23 @@ class RequestsService {
       requestedMinutes: requestedMinutes,
       reason: reason,
       idempotencyKey: 'flutter-leave-${DateTime.now().microsecondsSinceEpoch}',
+    );
+  }
+
+  Future<Map<String, dynamic>> updateLeaveLifecycle({
+    required String id,
+    required String action,
+    String? newEndAt,
+    String? actualReturnAt,
+    String? reason,
+  }) {
+    return api.updateHrLeaveLifecycle(
+      id: id,
+      action: action,
+      idempotencyKey: 'flutter-leave-$action-${DateTime.now().microsecondsSinceEpoch}',
+      newEndAt: newEndAt,
+      actualReturnAt: actualReturnAt,
+      reason: reason,
     );
   }
 
