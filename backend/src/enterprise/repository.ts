@@ -150,20 +150,49 @@ export async function ingestTimeEvent(
   return { inserted: false, event: rowToEvent(existing) };
 }
 
+function employeeIdGroups(
+  employeeIds?: string[],
+  chunkSize = 500,
+): (string[] | undefined)[] {
+  if (employeeIds === undefined) return [undefined];
+  if (employeeIds.length === 0) return [];
+  const groups: string[][] = [];
+  for (let index = 0; index < employeeIds.length; index += chunkSize) {
+    groups.push(employeeIds.slice(index, index + chunkSize));
+  }
+  return groups;
+}
+
 export async function listTimeEvents(
   db: D1Database,
-  options: { employeeId?: string; from: string; to: string },
+  options: { employeeId?: string; employeeIds?: string[]; from: string; to: string },
 ): Promise<RawTimeEvent[]> {
-  const params: unknown[] = [options.from, options.to];
-  let sql =
-    "SELECT * FROM raw_time_events WHERE occurred_at>=? AND occurred_at<?";
-  if (options.employeeId) {
-    sql += " AND employee_id=?";
-    params.push(options.employeeId);
-  }
-  sql += " ORDER BY occurred_at ASC, sequence ASC, event_id ASC";
-  const rows = await db.prepare(sql).bind(...params).all<EventRow>();
-  return (rows.results || []).map(rowToEvent);
+  const groups = options.employeeId
+    ? [[options.employeeId]]
+    : employeeIdGroups(options.employeeIds);
+  const results = await Promise.all(
+    groups.map(async (employeeIds) => {
+      const params: unknown[] = [options.from, options.to];
+      let sql =
+        "SELECT * FROM raw_time_events WHERE occurred_at>=? AND occurred_at<?";
+      if (options.employeeId) {
+        sql += " AND employee_id=?";
+        params.push(options.employeeId);
+      } else if (employeeIds) {
+        sql += ` AND employee_id IN (${employeeIds.map(() => "?").join(",")})`;
+        params.push(...employeeIds);
+      }
+      sql += " ORDER BY occurred_at ASC, sequence ASC, event_id ASC";
+      const rows = await db.prepare(sql).bind(...params).all<EventRow>();
+      return (rows.results || []).map(rowToEvent);
+    }),
+  );
+  return results.flat().sort(
+    (a, b) =>
+      a.occurredAt.localeCompare(b.occurredAt) ||
+      a.sequence - b.sequence ||
+      a.eventId.localeCompare(b.eventId),
+  );
 }
 
 type CorrectionRow = {
@@ -198,18 +227,29 @@ export function rowToCorrection(row: CorrectionRow): EventCorrection {
 
 export async function listCorrections(
   db: D1Database,
-  options: { employeeId?: string; from: string; to: string },
+  options: { employeeId?: string; employeeIds?: string[]; from: string; to: string },
 ): Promise<EventCorrection[]> {
-  const params: unknown[] = [options.from, options.to];
-  let sql =
-    "SELECT c.* FROM event_corrections c JOIN raw_time_events e ON e.event_id=c.event_id WHERE e.occurred_at>=? AND e.occurred_at<?";
-  if (options.employeeId) {
-    sql += " AND e.employee_id=?";
-    params.push(options.employeeId);
-  }
-  sql += " ORDER BY c.created_at ASC";
-  const rows = await db.prepare(sql).bind(...params).all<CorrectionRow>();
-  return (rows.results || []).map(rowToCorrection);
+  const groups = options.employeeId
+    ? [[options.employeeId]]
+    : employeeIdGroups(options.employeeIds);
+  const results = await Promise.all(
+    groups.map(async (employeeIds) => {
+      const params: unknown[] = [options.from, options.to];
+      let sql =
+        "SELECT c.* FROM event_corrections c JOIN raw_time_events e ON e.event_id=c.event_id WHERE e.occurred_at>=? AND e.occurred_at<?";
+      if (options.employeeId) {
+        sql += " AND e.employee_id=?";
+        params.push(options.employeeId);
+      } else if (employeeIds) {
+        sql += ` AND e.employee_id IN (${employeeIds.map(() => "?").join(",")})`;
+        params.push(...employeeIds);
+      }
+      sql += " ORDER BY c.created_at ASC";
+      const rows = await db.prepare(sql).bind(...params).all<CorrectionRow>();
+      return (rows.results || []).map(rowToCorrection);
+    }),
+  );
+  return results.flat().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
 export async function appendCorrection(
@@ -503,18 +543,36 @@ export async function saveEvaluation(
 
 export async function listEvaluations(
   db: D1Database,
-  options: { employeeId?: string; fromDay: string; toDay: string },
+  options: { employeeId?: string; employeeIds?: string[]; fromDay: string; toDay: string },
 ): Promise<EvaluationRecord[]> {
-  const params: unknown[] = [options.fromDay, options.toDay];
-  let sql = "SELECT * FROM attendance_evaluations WHERE attendance_day>=? AND attendance_day<=?";
-  if (options.employeeId) {
-    sql += " AND employee_id=?";
-    params.push(options.employeeId);
-  }
-  sql += " ORDER BY attendance_day ASC, shift_id ASC, version DESC";
-  const rows = await db.prepare(sql).bind(...params).all<any>();
+  const groups = options.employeeId
+    ? [[options.employeeId]]
+    : employeeIdGroups(options.employeeIds);
+  const resultGroups = await Promise.all(
+    groups.map(async (employeeIds) => {
+      const params: unknown[] = [options.fromDay, options.toDay];
+      let sql =
+        "SELECT * FROM attendance_evaluations WHERE attendance_day>=? AND attendance_day<=?";
+      if (options.employeeId) {
+        sql += " AND employee_id=?";
+        params.push(options.employeeId);
+      } else if (employeeIds) {
+        sql += ` AND employee_id IN (${employeeIds.map(() => "?").join(",")})`;
+        params.push(...employeeIds);
+      }
+      sql += " ORDER BY attendance_day ASC, shift_id ASC, version DESC";
+      const rows = await db.prepare(sql).bind(...params).all<any>();
+      return rows.results || [];
+    }),
+  );
+  const allRows = resultGroups.flat().sort(
+    (a, b) =>
+      String(a.attendance_day).localeCompare(String(b.attendance_day)) ||
+      String(a.shift_id).localeCompare(String(b.shift_id)) ||
+      Number(b.version) - Number(a.version),
+  );
   const latest = new Map<string, EvaluationRecord>();
-  for (const row of rows.results || []) {
+  for (const row of allRows) {
     if (latest.has(row.shift_id)) continue;
     latest.set(row.shift_id, {
       id: row.id,
@@ -535,60 +593,32 @@ export async function listEvaluations(
     });
   }
   return [...latest.values()].sort(
-    (a, b) => a.attendanceDay.localeCompare(b.attendanceDay) || a.shiftId.localeCompare(b.shiftId),
+    (a, b) =>
+      a.attendanceDay.localeCompare(b.attendanceDay) ||
+      a.shiftId.localeCompare(b.shiftId),
   );
 }
 
-export async function logEnterpriseAudit(
+export async function listEmployees(
   db: D1Database,
-  input: {
-    actorId: string;
-    actorName: string;
-    action: string;
-    subject: string;
-    detail: string;
-    timestamp?: string;
-  },
-): Promise<void> {
-  await db
-    .prepare(
-      "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) VALUES(?,?,?,?,?,?,?)",
-    )
-    .bind(
-      crypto.randomUUID(),
-      input.actorId,
-      input.actorName,
-      input.action,
-      input.subject,
-      input.detail,
-      input.timestamp || new Date().toISOString(),
-    )
-    .run();
-}
-
-export type EmployeeRecord = {
-  id: string;
-  name: string;
-  jobNumber: string;
-  status: "active" | "suspended" | "terminated";
-  locationId: string | null;
-};
-
-export async function getEmployee(db: D1Database, employeeId: string): Promise<EmployeeRecord | null> {
-  const row = await db
-    .prepare(
-      "SELECT id,name,job_number AS jobNumber,status,location_id AS locationId FROM employees WHERE id=? LIMIT 1",
-    )
-    .bind(employeeId)
-    .first<EmployeeRecord>();
-  return row || null;
-}
-
-export async function listEmployees(db: D1Database): Promise<EmployeeRecord[]> {
-  const rows = await db
-    .prepare("SELECT id,name,job_number AS jobNumber,status,location_id AS locationId FROM employees ORDER BY name")
-    .all<EmployeeRecord>();
-  return rows.results || [];
+  employeeIds?: string[],
+): Promise<EmployeeRecord[]> {
+  const groups = employeeIdGroups(employeeIds);
+  const results = await Promise.all(
+    groups.map(async (ids) => {
+      const params: unknown[] = [];
+      let sql =
+        "SELECT id,name,job_number AS jobNumber,status,location_id AS locationId FROM employees";
+      if (ids) {
+        sql += ` WHERE id IN (${ids.map(() => "?").join(",")})`;
+        params.push(...ids);
+      }
+      sql += " ORDER BY name";
+      const rows = await db.prepare(sql).bind(...params).all<EmployeeRecord>();
+      return rows.results || [];
+    }),
+  );
+  return results.flat().sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export function isValidDateRange(from: string, to: string): boolean {
