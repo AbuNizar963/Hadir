@@ -93,7 +93,8 @@ async function adminCanAccessEmployee(
   )
     return false;
   return (
-    (!scope.organization_id || scope.organization_id === employee.organization_id) &&
+    (!scope.organization_id ||
+      scope.organization_id === employee.organization_id) &&
     (!scope.branch_id || scope.branch_id === employee.branch_id) &&
     (!scope.department_id || scope.department_id === employee.department_id)
   );
@@ -213,13 +214,15 @@ export async function handleRequests(
     const visible =
       actor.role === "staff"
         ? rows.results || []
-        : (await Promise.all(
-            (rows.results || []).map(async (row) =>
-              (await adminCanAccessEmployee(env.DB, actor, row.employeeId))
-                ? row
-                : null,
-          )
-        )).filter((row): row is RequestRow => row !== null);
+        : (
+            await Promise.all(
+              (rows.results || []).map(async (row) =>
+                (await adminCanAccessEmployee(env.DB, actor, row.employeeId))
+                  ? row
+                  : null,
+              ),
+            )
+          ).filter((row): row is RequestRow => row !== null);
     return json(visible, 200, origin);
   }
   if (path === "/api/requests" && method === "POST") {

@@ -704,7 +704,12 @@ export default {
         );
       return json({ ok: true, status: "confirmed" }, 200, origin);
     }
-    const enterpriseResponse = await handleEnterpriseApi(req, env, actor, origin);
+    const enterpriseResponse = await handleEnterpriseApi(
+      req,
+      env,
+      actor,
+      origin,
+    );
     if (enterpriseResponse) return enterpriseResponse;
     const response = await original.fetch(req, env, ctx);
     return response;
