@@ -124,7 +124,7 @@ This section records the live D1 state observed during the controlled rollout re
 - The `attendance_challenges` table and its two indexes already exist in D1 from the earlier schema history. Migration 0028 uses `IF NOT EXISTS`; verify its exact schema before recording it as applied.
 - Migration 0027 would normalize 47 derived daily-attendance rows currently marked `OPEN`; all 47 have a non-null `check_in_at`. No data was changed during this review.
 - The organizational backfill currently shows 143 employees and 4 admin accounts assigned to `org-default`; a read-only `PRAGMA foreign_key_check` returned no violations.
-- A private EU R2 bucket, `hadir-d1-backups`, has been created. The manual production deployment workflow now exports the full D1 schema and data to this bucket, downloads the object back, and verifies it byte-for-byte before applying migrations. This production backup step has not yet run; migrations remain blocked until the backup verification succeeds.
+- The current Cloudflare R2 bucket listing exposes only `hadir-profile-images`; a dedicated EU backup bucket and a separate report/leave-attachment bucket are NOT currently verified. Do not claim a production backup exists. Create and verify dedicated buckets, export D1, and complete a restore drill before any production migration.
 - The live Worker currently exposes `PROFILE_IMAGES` but not `REPORT_ARCHIVES`; the candidate Wrangler config declares `REPORT_ARCHIVES` against the same R2 bucket. Validate the binding and bucket separation before deploying the Worker.
 - Cloudflare Pages preview configuration now explicitly allows `feature/enterprise-attendance-engine-web`. Production auto-deploy remains disabled until the release is approved.
 
@@ -152,3 +152,8 @@ Safe pending order after isolated validation: 0027, 0028, 0029, 0030, 0033, 0034
 - GitHub Actions no longer runs a CI step that attempts to apply migrations to a remote D1 database or write to a remote R2 bucket. Migration recovery testing remains local SQLite and does not constitute proof of a real D1 restore.
 - Production D1 was not modified during this work. Migrations 0031, 0032, and 0035 remain recorded as already applied and must not be replayed.
 - Remaining critical gaps: hourly permission engine and attendance integration; HR reports and ledger UI; full organization/branch/department administration and cross-scope tests; separate leave-attachment bucket plus retention lifecycle; shared backend gateway parity between the two branches; real isolated D1 restore/rollback; final Android APK and iOS build verification.
+
+
+### Infrastructure inventory correction — 2026-12-03
+
+A fresh read-only Cloudflare R2 bucket listing returned only `hadir-profile-images`. The earlier statement that `hadir-d1-backups` existed is not supported by the current account inventory and has been corrected. No dedicated backup, report archive, or leave-attachment bucket is verified. The live Worker and production D1 were not changed during this inventory check.
