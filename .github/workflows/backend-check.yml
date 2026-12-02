@@ -56,6 +56,16 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN"
       - name: Apply complete migration history to isolated D1
         run: npx wrangler d1 migrations apply hadir-rollout-stage-20261203 --remote --config wrangler.stage.jsonc
+      - name: Verify private R2 backup storage access
+        run: |
+          set -euo pipefail
+          printf 'Hadir private backup preflight %s %s\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" > /tmp/hadir-r2-preflight.txt
+          object_key="hadir-d1-backups/ci-preflight/$GITHUB_RUN_ID.txt"
+          npx wrangler r2 object put "$object_key" --file /tmp/hadir-r2-preflight.txt --config wrangler.stage.jsonc
+          npx wrangler r2 object get "$object_key" --file /tmp/hadir-r2-preflight-download.txt --remote --config wrangler.stage.jsonc
+          cmp /tmp/hadir-r2-preflight.txt /tmp/hadir-r2-preflight-download.txt
+          npx wrangler r2 object delete "$object_key" --remote --force --config wrangler.stage.jsonc
+          echo "Private EU R2 backup bucket write/read/verify/delete succeeded."
       - name: Verify isolated D1 schema and foreign keys
         run: |
           set -euo pipefail
