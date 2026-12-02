@@ -76,8 +76,8 @@ jobs:
 
           migrations = query("SELECT COUNT(*) AS count FROM d1_migrations")
           count = int(migrations[0].get("count", 0)) if migrations else 0
-          if count != 68:
-              raise SystemExit(f"Expected 68 applied migration files, got {count}")
+          if count != 7:
+              raise SystemExit(f"Expected 7 baseline plus pending migration files, got {count}")
 
           expected = {
               "raw_time_events", "attendance_evaluations", "hr_leave_requests",
@@ -96,7 +96,7 @@ jobs:
           if violations:
               raise SystemExit(f"Isolated D1 foreign-key violations: {violations}")
 
-          print(f"Isolated D1 migration history: {count}/68")
+          print(f"Isolated D1 migration history: {count}/7")
           print("Expected enterprise, HR, attendance, and organizational tables exist.")
           print("PRAGMA foreign_key_check: clean.")
           PY
