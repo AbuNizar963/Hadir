@@ -55,6 +55,18 @@ export class TestD1 {
     this.exec(readFileSync(resolve(process.cwd(), "migrations/0029_enterprise_attendance_engine.sql"), "utf8"));
     this.exec(readFileSync(resolve(process.cwd(), "migrations/0030_hr_leave_foundation.sql"), "utf8"));
     this.exec(`
+      CREATE TABLE IF NOT EXISTS admin_accounts (
+        id TEXT PRIMARY KEY,
+        username TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        name TEXT NOT NULL,
+        role TEXT NOT NULL,
+        active INTEGER NOT NULL DEFAULT 1,
+        organization_id TEXT,
+        branch_id TEXT,
+        department_id TEXT,
+        created_at TEXT NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS employees (
         id TEXT PRIMARY KEY,
         job_number TEXT NOT NULL UNIQUE,
