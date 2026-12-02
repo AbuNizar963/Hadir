@@ -344,3 +344,19 @@ test("staff cannot adjust another employee's leave balance", async () => {
   const response = await handleHrLeaveApi(request("/api/hr/leave-balances/adjust", { method: "POST", body: JSON.stringify({ employeeId: "emp-2", leaveTypeId: "lt-missing", amountMinutes: 60, idempotencyKey: "staff-adjust-emp2" }) }), { DB: d1.DB as any }, staff, "*");
   assert.equal(response?.status, 403);
 });
+
+test("leave requests enforce staff isolation and enrich manager rows", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,created_by,created_at,updated_at) VALUES('leave-1','emp-1','lt-annual','2026-04-01T08:00:00Z','2026-04-01T16:00:00Z',480,'موعد','pending','iso-1','emp-1','2026-03-01','2026-03-01'),('leave-2','emp-2','lt-annual','2026-04-02T08:00:00Z','2026-04-02T16:00:00Z',480,'موعد','pending','iso-2','emp-2','2026-03-01','2026-03-01')");
+  const staffRows = await handleHrLeaveApi(request("/api/hr/leave-requests"), { DB: d1.DB as any }, staff, "*");
+  const staffData = await staffRows!.json() as Array<{ id: string }>;
+  assert.deepEqual(staffData.map((row) => row.id), ["leave-1"]);
+  const managerRows = await handleHrLeaveApi(request("/api/hr/leave-requests"), { DB: d1.DB as any }, manager, "*");
+  const managerData = await managerRows!.json() as Array<{ id: string; employee_name: string; job_number: string }>;
+  assert.equal(managerData.length, 2);
+  assert.equal(managerData.find((row) => row.id === "leave-2")?.employee_name, "سارة");
+  assert.equal(managerData.find((row) => row.id === "leave-2")?.job_number, "101");
+  const anonymous = await handleHrLeaveApi(request("/api/hr/leave-requests"), { DB: d1.DB as any }, null, "*");
+  assert.equal(anonymous?.status, 401);
+});
