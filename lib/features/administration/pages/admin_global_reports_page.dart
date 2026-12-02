@@ -219,6 +219,7 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
       lastDate: HadirTime.now().add(const Duration(days: 365)),
       locale: const Locale('ar'),
     );
+    if (!mounted) return;
     if (picked == null) return;
     setState(() {
       if (isFrom) {

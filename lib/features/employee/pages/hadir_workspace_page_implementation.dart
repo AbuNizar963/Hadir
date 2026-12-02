@@ -493,6 +493,7 @@ class _HadirWorkspacePageState extends State<HadirWorkspacePage> {
     return InkWell(
       onTap: () async {
         final picked = await showDatePicker(context: context, initialDate: value, firstDate: HadirTime.date(_damascusDateTime.year, _damascusDateTime.month, _damascusDateTime.day), lastDate: HadirTime.date(_damascusDateTime.year + 3, _damascusDateTime.month, _damascusDateTime.day), locale: const Locale('ar'));
+        if (!context.mounted) return;
         if (picked != null) onChanged(HadirTime.date(picked.year, picked.month, picked.day));
       },
       borderRadius: BorderRadius.circular(12),

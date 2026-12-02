@@ -263,6 +263,7 @@ class _RequestsPageState extends State<RequestsPage> {
           ],
         ),
       );
+      if (!mounted) return;
       if (confirmed != true) return;
     }
     DateTime? selected;
@@ -273,6 +274,7 @@ class _RequestsPageState extends State<RequestsPage> {
         lastDate: DateTime.now().add(const Duration(days: 3650)),
         initialDate: DateTime.tryParse('${action == 'extend' ? row['endDate'] : row['startDate']}') ?? DateTime.now(),
       );
+      if (!mounted) return;
       if (selected == null) return;
     }
     setState(() => _lifecycleBusy = '$id:$action');
@@ -352,11 +354,13 @@ class _RequestsPageState extends State<RequestsPage> {
                   Row(children: [
                     Expanded(child: _dateButton(dialogContext, 'من', start, () async {
                       final d = await showDatePicker(context: dialogContext, initialDate: start, firstDate: DateTime.now().subtract(const Duration(days: 365)), lastDate: DateTime.now().add(const Duration(days: 365)));
+                      if (!dialogContext.mounted) return;
                       if (d != null) setDialog(() => start = d);
                     })),
                     const SizedBox(width: 10),
                     Expanded(child: _dateButton(dialogContext, 'إلى', end, () async {
                       final d = await showDatePicker(context: dialogContext, initialDate: end.isBefore(start) ? start : end, firstDate: start, lastDate: DateTime.now().add(const Duration(days: 365)));
+                      if (!dialogContext.mounted) return;
                       if (d != null) setDialog(() => end = d);
                     })),
                   ]),
