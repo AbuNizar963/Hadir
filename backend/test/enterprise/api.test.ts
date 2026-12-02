@@ -452,3 +452,23 @@ test("scoped manager cannot read or create leave requests outside assigned scope
   const denied = await handleHrLeaveApi(request("/api/hr/leave-requests", { method: "POST", body: JSON.stringify({ employeeId: "emp-2", leaveTypeId: "lt-hr", startAt: "2026-04-01T06:00:00Z", endAt: "2026-04-01T14:00:00Z", reason: "خارج نطاق المدير", idempotencyKey: "manager-outscope-1" }) }), { DB: d1.DB as any }, manager, "*");
   assert.equal(denied?.status, 403);
 });
+
+
+test("leave accrual and annual rollover are idempotent and capped", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,carryover_limit_minutes,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية',600,'2026-01-01','own-1','2026-01-01','2026-01-01')");
+  const accrualPayload = { employeeId: "emp-1", leaveTypeId: "lt-annual", periodStart: "2026-01-01", periodEnd: "2026-12-31", amountMinutes: 480, idempotencyKey: "accrual-2026-emp1-01" };
+  const firstAccrual = await handleHrLeaveApi(request("/api/hr/leave-balances/accrue", { method: "POST", body: JSON.stringify(accrualPayload) }), { DB: d1.DB as any }, owner, "*");
+  const repeatedAccrual = await handleHrLeaveApi(request("/api/hr/leave-balances/accrue", { method: "POST", body: JSON.stringify(accrualPayload) }), { DB: d1.DB as any }, owner, "*");
+  assert.equal(firstAccrual?.status, 201);
+  assert.equal((await repeatedAccrual!.json()).idempotent, true);
+  d1.DB.exec("UPDATE hr_leave_balances SET closing_minutes=1000 WHERE employee_id='emp-1' AND leave_type_id='lt-annual' AND period_start='2026-01-01'");
+  const rolloverPayload = { employeeId: "emp-1", leaveTypeId: "lt-annual", fromPeriodStart: "2026-01-01", fromPeriodEnd: "2026-12-31", periodStart: "2027-01-01", periodEnd: "2027-12-31", idempotencyKey: "rollover-2026-emp1-01" };
+  const rollover = await handleHrLeaveApi(request("/api/hr/leave-balances/rollover", { method: "POST", body: JSON.stringify(rolloverPayload) }), { DB: d1.DB as any }, owner, "*");
+  assert.equal(rollover?.status, 201);
+  assert.equal((await rollover!.json()).amountMinutes, 600);
+  const repeatedRollover = await handleHrLeaveApi(request("/api/hr/leave-balances/rollover", { method: "POST", body: JSON.stringify(rolloverPayload) }), { DB: d1.DB as any }, owner, "*");
+  assert.equal((await repeatedRollover!.json()).idempotent, true);
+  assert.equal((await d1.DB.prepare("SELECT closing_minutes FROM hr_leave_balances WHERE employee_id='emp-1' AND leave_type_id='lt-annual' AND period_start='2027-01-01'").first<any>())?.closing_minutes, 600);
+});
