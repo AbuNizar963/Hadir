@@ -261,7 +261,7 @@ test("recompute requires a reason and persists a new evaluation version", async 
   const secondData = await second!.json();
   assert.equal(secondData.saved, 1);
   const records = await handleEnterpriseApi(
-    request("/api/enterprise/evaluations?from=2026-03-02&to=2026-03-02"),
+    request("/api/enterprise/evaluations?employeeId=emp-1&from=2026-03-02&to=2026-03-02"),
     { DB: d1.DB as any },
     manager,
     "*",
