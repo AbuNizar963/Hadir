@@ -111,6 +111,40 @@ export async function handleHrLeaveApi(
   if (!path.startsWith("/api/hr/")) return null;
   if (!actor) return json({ error: "غير مصرح" }, 401, origin);
 
+  const schemaTableNames = [
+    "hr_leave_types",
+    "hr_leave_balances",
+    "hr_leave_ledger",
+    "hr_leave_requests",
+    "hr_leave_request_events",
+    "hr_leave_approvals",
+    "hr_leave_attachments",
+    "hr_leave_approval_delegations",
+    "hr_leave_approval_escalations",
+  ];
+  const schemaRows = await env.DB.prepare(
+    `SELECT name FROM sqlite_master WHERE type='table' AND name IN (${schemaTableNames.map(() => "?").join(",")})`,
+  )
+    .bind(...schemaTableNames)
+    .all<{ name: string }>();
+  const availableTables = new Set(
+    (schemaRows.results || []).map((row) => String(row.name)),
+  );
+  const coreTables = schemaTableNames.slice(0, 6);
+  const missingCoreTables = coreTables.filter(
+    (name) => !availableTables.has(name),
+  );
+  if (missingCoreTables.length)
+    return json(
+      {
+        error: "HR_SCHEMA_NOT_READY",
+        message: "لم تكتمل ترقية مخطط الموارد البشرية في قاعدة البيانات.",
+        missingTables: missingCoreTables,
+      },
+      503,
+      origin,
+    );
+
   if (path === "/api/hr/leave-types" && req.method === "GET") {
     const rows = await env.DB.prepare(
       "SELECT id,code,name,description,unit,paid,default_entitlement_minutes AS defaultEntitlementMinutes,max_balance_minutes AS maxBalanceMinutes,carryover_limit_minutes AS carryoverLimitMinutes,allow_negative AS allowNegative,min_request_minutes AS minRequestMinutes,max_request_minutes AS maxRequestMinutes,requires_attachment AS requiresAttachment,scope_type AS scopeType,scope_id AS scopeId,effective_from AS effectiveFrom,effective_to AS effectiveTo,active FROM hr_leave_types WHERE active=1 ORDER BY name",
@@ -177,6 +211,16 @@ export async function handleHrLeaveApi(
       ? String(request.employeeId) === actor.id
       : actor.role === "owner" || (admin(actor) && await adminCanAccessEmployee(env, actor, String(request.employeeId)));
     if (!allowed) return json({ error: "لا تملك صلاحية الوصول إلى مرفقات هذا الطلب" }, 403, origin);
+    if (!availableTables.has("hr_leave_attachments"))
+      return json(
+        {
+          error: "HR_SCHEMA_NOT_READY",
+          message: "ترحيل مرفقات الإجازات غير مطبق.",
+          missingTables: ["hr_leave_attachments"],
+        },
+        503,
+        origin,
+      );
     if (req.method === "GET" && !attachmentId) {
       const rows = await env.DB.prepare("SELECT id,file_name AS fileName,content_type AS contentType,size_bytes AS sizeBytes,sha256,uploaded_by AS uploadedBy,created_at AS createdAt,expires_at AS expiresAt FROM hr_leave_attachments WHERE request_id=? AND deleted_at IS NULL ORDER BY created_at").bind(requestId).all();
       return json(rows.results || [], 200, origin);
@@ -428,14 +472,42 @@ export async function handleHrLeaveApi(
     }
     if (!admin(actor)) return json({ error: "غير مصرح" }, 403, origin);
     const approvalAction = String(body.action || "").trim();
+    if (
+      approvalAction === "delegate" &&
+      !availableTables.has("hr_leave_approval_delegations")
+    )
+      return json(
+        {
+          error: "HR_SCHEMA_NOT_READY",
+          message: "ترحيل تفويض الموافقات غير مطبق.",
+          missingTables: ["hr_leave_approval_delegations"],
+        },
+        503,
+        origin,
+      );
+    if (
+      approvalAction === "escalate" &&
+      !availableTables.has("hr_leave_approval_escalations")
+    )
+      return json(
+        {
+          error: "HR_SCHEMA_NOT_READY",
+          message: "ترحيل تصعيد الموافقات غير مطبق.",
+          missingTables: ["hr_leave_approval_escalations"],
+        },
+        503,
+        origin,
+      );
     const approvalRequest = await env.DB.prepare("SELECT * FROM hr_leave_requests WHERE id=? AND status IN ('pending','returned') LIMIT 1").bind(requestMatch[1]).first<any>();
     if (!approvalRequest) return json({ error: "الطلب غير موجود أو تمت معالجته" }, 409, origin);
     if (!(await adminCanAccessEmployee(env, actor, String(approvalRequest.employee_id)))) return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
     let currentApproval = await env.DB.prepare("SELECT * FROM hr_leave_approvals WHERE request_id=? AND status='pending' ORDER BY sequence LIMIT 1").bind(approvalRequest.id).first<any>();
     if (!currentApproval) return json({ error: "لا توجد مرحلة موافقة معلقة" }, 409, origin);
-    const activeDelegation = await env.DB.prepare(
-      "SELECT id,from_approver_id AS fromApproverId,to_approver_id AS toApproverId,starts_at AS startsAt,ends_at AS endsAt FROM hr_leave_approval_delegations WHERE request_id=? AND approval_sequence=? AND status='active' ORDER BY created_at DESC LIMIT 1",
-    ).bind(approvalRequest.id, currentApproval.sequence).first<any>();
+    const activeDelegation = availableTables.has("hr_leave_approval_delegations")
+      ? await env.DB.prepare(
+          "SELECT id,from_approver_id AS fromApproverId,to_approver_id AS toApproverId,starts_at AS startsAt,ends_at AS endsAt FROM hr_leave_approval_delegations WHERE request_id=? AND approval_sequence=? AND status='active' ORDER BY created_at DESC LIMIT 1",
+        ).bind(approvalRequest.id, currentApproval.sequence).first<any>()
+      : null;
     if (activeDelegation) {
       const checkedAt = Date.parse(now());
       const startsAt = Date.parse(String(activeDelegation.startsAt));
