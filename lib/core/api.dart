@@ -274,6 +274,40 @@ class HadirApi {
     return _asList((await dio.get('/api/requests')).data);
   }
 
+  Future<List<dynamic>> hrLeaveTypes() async {
+    return _asList((await dio.get('/api/hr/leave-types')).data);
+  }
+
+  Future<List<dynamic>> hrLeaveBalances({String? employeeId}) async {
+    return _asList((await dio.get('/api/hr/leave-balances', queryParameters: {
+      if (employeeId != null && employeeId.isNotEmpty) 'employeeId': employeeId,
+    })).data);
+  }
+
+  Future<List<dynamic>> hrLeaveRequests({String? employeeId}) async {
+    return _asList((await dio.get('/api/hr/leave-requests', queryParameters: {
+      if (employeeId != null && employeeId.isNotEmpty) 'employeeId': employeeId,
+    })).data);
+  }
+
+  Future<Map<String, dynamic>> createHrLeaveRequest({
+    required String leaveTypeId,
+    required String startAt,
+    required String endAt,
+    required int requestedMinutes,
+    required String reason,
+    required String idempotencyKey,
+  }) async {
+    return _asMap((await dio.post('/api/hr/leave-requests', data: {
+      'leaveTypeId': leaveTypeId,
+      'startAt': startAt,
+      'endAt': endAt,
+      'requestedMinutes': requestedMinutes,
+      'reason': reason,
+      'idempotencyKey': idempotencyKey,
+    })).data);
+  }
+
   Future<Map<String, dynamic>> createRequest({
     required String type,
     required String reason,

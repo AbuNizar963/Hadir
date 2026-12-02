@@ -15,6 +15,9 @@ class RequestsPage extends StatefulWidget {
 class _RequestsPageState extends State<RequestsPage> {
   RequestsService? service;
   Future<List<Map<String, dynamic>>>? future;
+  List<Map<String, dynamic>> _leaveTypes = const [];
+  List<Map<String, dynamic>> _leaveBalances = const [];
+  String? _leaveLoadError;
   String _filter = 'all';
   String _query = '';
 
@@ -32,6 +35,21 @@ class _RequestsPageState extends State<RequestsPage> {
       service = current;
       future = current.list();
     });
+    try {
+      final data = await Future.wait<List<Map<String, dynamic>>>([
+        current.leaveTypes(),
+        current.leaveBalances(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _leaveTypes = data[0];
+        _leaveBalances = data[1];
+        _leaveLoadError = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _leaveLoadError = HadirApi.errorMessage(error));
+    }
   }
 
   String label(String type) => const {
@@ -113,6 +131,14 @@ class _RequestsPageState extends State<RequestsPage> {
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
                       children: [
                         _SummaryStrip(total: all.length, pending: pending),
+                        if (_leaveLoadError != null) ...[
+                          const SizedBox(height: 10),
+                          _InlineError(message: _leaveLoadError!),
+                        ],
+                        if (_leaveBalances.isNotEmpty) ...[
+                          const SizedBox(height: 14),
+                          _LeaveBalanceStrip(types: _leaveTypes, balances: _leaveBalances),
+                        ],
                         const SizedBox(height: 14),
                         TextField(
                           onChanged: (value) => setState(() => _query = value),
@@ -212,6 +238,7 @@ class _RequestsPageState extends State<RequestsPage> {
     final current = service;
     if (current == null) return;
     final type = ValueNotifier<String>('leave');
+    String leaveTypeId = _leaveTypes.isEmpty ? '' : '${_leaveTypes.first['id'] ?? ''}';
     final reason = TextEditingController();
     DateTime start = DateTime.now();
     DateTime end = DateTime.now();
@@ -249,6 +276,20 @@ class _RequestsPageState extends State<RequestsPage> {
                       decoration: const InputDecoration(labelText: 'نوع الطلب', prefixIcon: Icon(Icons.category_outlined)),
                     ),
                   ),
+                  if (_leaveTypes.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    ValueListenableBuilder<String>(
+                      valueListenable: type,
+                      builder: (_, value, __) => value != 'leave'
+                          ? const SizedBox.shrink()
+                          : StatefulBuilder(builder: (_, setLeaveType) => DropdownButtonFormField<String>(
+                              initialValue: leaveTypeId.isEmpty ? null : leaveTypeId,
+                              items: _leaveTypes.map((row) => DropdownMenuItem<String>(value: '${row['id']}', child: Text('${row['name'] ?? 'إجازة'}'))).toList(),
+                              onChanged: (v) { if (v != null) setLeaveType(() => leaveTypeId = v); },
+                              decoration: const InputDecoration(labelText: 'سياسة الإجازة', prefixIcon: Icon(Icons.policy_outlined)),
+                            )),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   Row(children: [
                     Expanded(child: _dateButton(dialogContext, 'من', start, () async {
@@ -281,7 +322,19 @@ class _RequestsPageState extends State<RequestsPage> {
       } else {
         String fmt(DateTime d) => '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
         try {
-          await current.create(type: type.value, reason: reason.text.trim(), startDate: fmt(start), endDate: fmt(end));
+          if (type.value == 'leave') {
+            if (leaveTypeId.isEmpty) throw StateError('لا توجد سياسة إجازة متاحة لهذا الحساب.');
+            final requestedMinutes = end.difference(start).inDays.abs() * 480 + 480;
+            await current.createLeave(
+              leaveTypeId: leaveTypeId,
+              startAt: DateTime.utc(start.year, start.month, start.day).toIso8601String(),
+              endAt: DateTime.utc(end.year, end.month, end.day, 23, 59, 59).toIso8601String(),
+              requestedMinutes: requestedMinutes,
+              reason: reason.text.trim(),
+            );
+          } else {
+            await current.create(type: type.value, reason: reason.text.trim(), startDate: fmt(start), endDate: fmt(end));
+          }
           if (mounted) { _snack('تم إرسال الطلب بنجاح.'); await _load(); }
         } catch (e) {
           _snack(HadirApi.errorMessage(e));
@@ -306,6 +359,46 @@ class _SummaryStrip extends StatelessWidget {
         const SizedBox(width: 10),
         Expanded(child: _Metric(value: '$pending', label: 'قيد المراجعة', icon: Icons.pending_actions_rounded)),
       ]);
+}
+
+class _LeaveBalanceStrip extends StatelessWidget {
+  final List<Map<String, dynamic>> types;
+  final List<Map<String, dynamic>> balances;
+  const _LeaveBalanceStrip({required this.types, required this.balances});
+
+  @override
+  Widget build(BuildContext context) {
+    String nameFor(String id) => '${types.firstWhere((row) => '${row['id']}' == id, orElse: () => const <String, dynamic>{})['name'] ?? 'رصيد إجازة'}';
+    return SizedBox(
+      height: 86,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: balances.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemBuilder: (_, index) {
+          final row = balances[index];
+          final minutes = int.tryParse('${row['closing_minutes'] ?? 0}') ?? 0;
+          return Card(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(nameFor('${row['leave_type_id'] ?? ''}'), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 4),
+                Text('${(minutes / 480).floor()} يوم متاح', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+              ]),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _InlineError extends StatelessWidget {
+  final String message;
+  const _InlineError({required this.message});
+  @override
+  Widget build(BuildContext context) => Card(color: Theme.of(context).colorScheme.errorContainer, child: Padding(padding: const EdgeInsets.all(12), child: Row(children: [Icon(Icons.error_outline_rounded, color: Theme.of(context).colorScheme.error), const SizedBox(width: 8), Expanded(child: Text(message))])));
 }
 
 class _Metric extends StatelessWidget {
