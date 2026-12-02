@@ -499,12 +499,7 @@ export async function handleEnterpriseApi(
       : currentActor.role !== "owner"
         ? (await listEmployeeIdsInScope(env.DB, currentActor)) || []
         : undefined;
-    const rows = await buildHoursReportForRange(
-      env,
-      from,
-      to,
-      employeeIds,
-    );
+    const rows = await buildHoursReportForRange(env, from, to, employeeIds);
     return json(
       { contractVersion: CONTRACT_VERSION, from, to, rows },
       200,

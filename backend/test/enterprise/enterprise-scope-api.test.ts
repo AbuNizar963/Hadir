@@ -114,24 +114,32 @@ test("organization-wide event and activity reports remain limited to the manager
     assert.equal(created?.status, 201);
   }
   const events = await handleEnterpriseApi(
-    new Request("https://hadir.test/api/enterprise/events?from=2026-12-01&to=2026-12-01"),
+    new Request(
+      "https://hadir.test/api/enterprise/events?from=2026-12-01&to=2026-12-01",
+    ),
     { DB: DB as any },
     manager,
     "*",
   );
-  const eventPayload = await events!.json() as any;
+  const eventPayload = (await events!.json()) as any;
   assert.deepEqual(
     eventPayload.events.map((event: any) => event.employeeId),
     ["employee-1"],
   );
 
   const activity = await handleEnterpriseApi(
-    new Request("https://hadir.test/api/enterprise/reports/activity?date=2026-12-01"),
+    new Request(
+      "https://hadir.test/api/enterprise/reports/activity?date=2026-12-01",
+    ),
     { DB: DB as any },
     manager,
     "*",
   );
-  const activityPayload = await activity!.json() as any;
+  const activityPayload = (await activity!.json()) as any;
   assert.equal(activity?.status, 200);
-  assert.ok(activityPayload.events.every((event: any) => event.employeeId === "employee-1"));
+  assert.ok(
+    activityPayload.events.every(
+      (event: any) => event.employeeId === "employee-1",
+    ),
+  );
 });

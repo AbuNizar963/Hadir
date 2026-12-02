@@ -35,23 +35,41 @@ export function validateEventInput(
   input: IngestEventInput,
   now = new Date(),
 ): ValidationResult<RawTimeEvent> {
-  if (!String(input.employeeId || "").trim()) return fail("EMPLOYEE_REQUIRED", "معرف الموظف مطلوب");
-  if (!EVENT_TYPES.includes(input.type)) return fail("EVENT_TYPE_INVALID", "نوع الحدث غير صالح");
-  if (!EVENT_SOURCES.includes(input.source)) return fail("EVENT_SOURCE_INVALID", "مصدر الحدث غير صالح");
+  if (!String(input.employeeId || "").trim())
+    return fail("EMPLOYEE_REQUIRED", "معرف الموظف مطلوب");
+  if (!EVENT_TYPES.includes(input.type))
+    return fail("EVENT_TYPE_INVALID", "نوع الحدث غير صالح");
+  if (!EVENT_SOURCES.includes(input.source))
+    return fail("EVENT_SOURCE_INVALID", "مصدر الحدث غير صالح");
   const occurred = new Date(String(input.occurredAt || ""));
-  if (!Number.isFinite(occurred.getTime())) return fail("OCCURRED_AT_INVALID", "وقت وقوع الحدث غير صالح");
-  const received = new Date(String(input.serverReceivedAt || now.toISOString()));
-  if (!Number.isFinite(received.getTime())) return fail("RECEIVED_AT_INVALID", "وقت استلام الحدث غير صالح");
-  if (occurred.getTime() > now.getTime() + 5 * 60_000 && input.source !== "ADMIN" && input.source !== "IMPORT") {
+  if (!Number.isFinite(occurred.getTime()))
+    return fail("OCCURRED_AT_INVALID", "وقت وقوع الحدث غير صالح");
+  const received = new Date(
+    String(input.serverReceivedAt || now.toISOString()),
+  );
+  if (!Number.isFinite(received.getTime()))
+    return fail("RECEIVED_AT_INVALID", "وقت استلام الحدث غير صالح");
+  if (
+    occurred.getTime() > now.getTime() + 5 * 60_000 &&
+    input.source !== "ADMIN" &&
+    input.source !== "IMPORT"
+  ) {
     return fail("EVENT_IN_FUTURE", "لا يمكن تسجيل حدث في المستقبل");
   }
-  if (occurred.getTime() < Date.UTC(2000, 0, 1)) return fail("EVENT_TOO_OLD", "وقت الحدث قديم جدًا");
+  if (occurred.getTime() < Date.UTC(2000, 0, 1))
+    return fail("EVENT_TOO_OLD", "وقت الحدث قديم جدًا");
   const key = String(input.idempotencyKey || "").trim();
-  if (key.length < 8 || key.length > 200) return fail("IDEMPOTENCY_KEY_INVALID", "مفتاح منع التكرار مطلوب (8-200 حرف)");
+  if (key.length < 8 || key.length > 200)
+    return fail(
+      "IDEMPOTENCY_KEY_INVALID",
+      "مفتاح منع التكرار مطلوب (8-200 حرف)",
+    );
   const timezone = input.timezone || "UTC";
-  if (!isValidTimeZone(timezone)) return fail("TIMEZONE_INVALID", "المنطقة الزمنية غير صالحة");
+  if (!isValidTimeZone(timezone))
+    return fail("TIMEZONE_INVALID", "المنطقة الزمنية غير صالحة");
   const sequence = Number(input.sequence || 0);
-  if (!Number.isInteger(sequence) || sequence < 0) return fail("SEQUENCE_INVALID", "تسلسل الحدث غير صالح");
+  if (!Number.isInteger(sequence) || sequence < 0)
+    return fail("SEQUENCE_INVALID", "تسلسل الحدث غير صالح");
   const event: RawTimeEvent = {
     eventId: input.eventId || crypto.randomUUID(),
     employeeId: String(input.employeeId).trim(),
@@ -143,7 +161,9 @@ export async function ingestTimeEvent(
     .run();
   if (Number(result.meta?.changes || 0) > 0) return { inserted: true, event };
   const existing = await db
-    .prepare("SELECT * FROM raw_time_events WHERE employee_id=? AND idempotency_key=? LIMIT 1")
+    .prepare(
+      "SELECT * FROM raw_time_events WHERE employee_id=? AND idempotency_key=? LIMIT 1",
+    )
     .bind(event.employeeId, event.idempotencyKey)
     .first<EventRow>();
   if (!existing) return fail("EVENT_INSERT_FAILED", "تعذر حفظ الحدث");
@@ -165,7 +185,12 @@ function employeeIdGroups(
 
 export async function listTimeEvents(
   db: D1Database,
-  options: { employeeId?: string; employeeIds?: string[]; from: string; to: string },
+  options: {
+    employeeId?: string;
+    employeeIds?: string[];
+    from: string;
+    to: string;
+  },
 ): Promise<RawTimeEvent[]> {
   const groups = options.employeeId
     ? [[options.employeeId]]
@@ -183,16 +208,21 @@ export async function listTimeEvents(
         params.push(...employeeIds);
       }
       sql += " ORDER BY occurred_at ASC, sequence ASC, event_id ASC";
-      const rows = await db.prepare(sql).bind(...params).all<EventRow>();
+      const rows = await db
+        .prepare(sql)
+        .bind(...params)
+        .all<EventRow>();
       return (rows.results || []).map(rowToEvent);
     }),
   );
-  return results.flat().sort(
-    (a, b) =>
-      a.occurredAt.localeCompare(b.occurredAt) ||
-      a.sequence - b.sequence ||
-      a.eventId.localeCompare(b.eventId),
-  );
+  return results
+    .flat()
+    .sort(
+      (a, b) =>
+        a.occurredAt.localeCompare(b.occurredAt) ||
+        a.sequence - b.sequence ||
+        a.eventId.localeCompare(b.eventId),
+    );
 }
 
 type CorrectionRow = {
@@ -209,7 +239,9 @@ type CorrectionRow = {
 export function rowToCorrection(row: CorrectionRow): EventCorrection {
   let replacement: EventCorrection["replacement"] = null;
   try {
-    replacement = row.replacement_json ? JSON.parse(row.replacement_json) : null;
+    replacement = row.replacement_json
+      ? JSON.parse(row.replacement_json)
+      : null;
   } catch {
     replacement = null;
   }
@@ -227,7 +259,12 @@ export function rowToCorrection(row: CorrectionRow): EventCorrection {
 
 export async function listCorrections(
   db: D1Database,
-  options: { employeeId?: string; employeeIds?: string[]; from: string; to: string },
+  options: {
+    employeeId?: string;
+    employeeIds?: string[];
+    from: string;
+    to: string;
+  },
 ): Promise<EventCorrection[]> {
   const groups = options.employeeId
     ? [[options.employeeId]]
@@ -245,7 +282,10 @@ export async function listCorrections(
         params.push(...employeeIds);
       }
       sql += " ORDER BY c.created_at ASC";
-      const rows = await db.prepare(sql).bind(...params).all<CorrectionRow>();
+      const rows = await db
+        .prepare(sql)
+        .bind(...params)
+        .all<CorrectionRow>();
       return (rows.results || []).map(rowToCorrection);
     }),
   );
@@ -266,8 +306,10 @@ export async function appendCorrection(
   },
 ): Promise<{ correction: EventCorrection } | ValidationFailure> {
   const reason = String(input.reason || "").trim();
-  if (reason.length < 3) return fail("CORRECTION_REASON_REQUIRED", "سبب التصحيح مطلوب");
-  if (!["VOID", "AMEND"].includes(input.action)) return fail("CORRECTION_ACTION_INVALID", "نوع التصحيح غير صالح");
+  if (reason.length < 3)
+    return fail("CORRECTION_REASON_REQUIRED", "سبب التصحيح مطلوب");
+  if (!["VOID", "AMEND"].includes(input.action))
+    return fail("CORRECTION_ACTION_INVALID", "نوع التصحيح غير صالح");
   const event = await db
     .prepare("SELECT event_id FROM raw_time_events WHERE event_id=? LIMIT 1")
     .bind(input.eventId)
@@ -275,8 +317,12 @@ export async function appendCorrection(
   if (!event) return fail("EVENT_NOT_FOUND", "الحدث غير موجود");
   if (input.action === "AMEND" && input.replacement?.occurredAt) {
     const parsed = new Date(input.replacement.occurredAt);
-    if (!Number.isFinite(parsed.getTime())) return fail("REPLACEMENT_INVALID", "وقت التصحيح غير صالح");
-    input.replacement = { ...input.replacement, occurredAt: parsed.toISOString() };
+    if (!Number.isFinite(parsed.getTime()))
+      return fail("REPLACEMENT_INVALID", "وقت التصحيح غير صالح");
+    input.replacement = {
+      ...input.replacement,
+      occurredAt: parsed.toISOString(),
+    };
   }
   const correction: EventCorrection = {
     correctionId: input.correctionId || crypto.randomUUID(),
@@ -339,7 +385,9 @@ export async function listScheduleAssignments(
   employeeId: string,
 ): Promise<ScheduleAssignment[]> {
   const rows = await db
-    .prepare("SELECT * FROM schedule_assignments WHERE employee_id=? ORDER BY effective_from ASC")
+    .prepare(
+      "SELECT * FROM schedule_assignments WHERE employee_id=? ORDER BY effective_from ASC",
+    )
     .bind(employeeId)
     .all<ScheduleRow>();
   return (rows.results || []).map(rowToSchedule);
@@ -359,7 +407,8 @@ export async function createScheduleAssignment(
   const issues = validateScheduleAssignment(assignment, existing);
   const blocking = issues.filter((issue) => issue.severity === "ERROR");
   if (blocking.length) return fail(blocking[0].code, blocking[0].message);
-  if (!assignment.reason) return fail("SCHEDULE_REASON_REQUIRED", "سبب إسناد الجدول مطلوب");
+  if (!assignment.reason)
+    return fail("SCHEDULE_REASON_REQUIRED", "سبب إسناد الجدول مطلوب");
   try {
     await db
       .prepare(
@@ -398,7 +447,9 @@ type TimeZoneRow = {
   created_at: string;
 };
 
-export async function listTimeZoneHistory(db: D1Database): Promise<TimeZoneChange[]> {
+export async function listTimeZoneHistory(
+  db: D1Database,
+): Promise<TimeZoneChange[]> {
   const rows = await db
     .prepare("SELECT * FROM timezone_history ORDER BY effective_from ASC")
     .all<TimeZoneRow>();
@@ -424,17 +475,25 @@ export async function resolveTimeZoneAt(
     )
     .bind(instant, instant)
     .first<{ id: string; timezone: string }>();
-  return row ? { timezone: row.timezone, changeId: row.id } : { timezone: fallback, changeId: null };
+  return row
+    ? { timezone: row.timezone, changeId: row.id }
+    : { timezone: fallback, changeId: null };
 }
 
 export async function appendTimeZoneChange(
   db: D1Database,
-  input: Omit<TimeZoneChange, "createdAt" | "id"> & { id?: string; createdAt?: string },
+  input: Omit<TimeZoneChange, "createdAt" | "id"> & {
+    id?: string;
+    createdAt?: string;
+  },
 ): Promise<{ change: TimeZoneChange } | ValidationFailure> {
-  if (!isValidTimeZone(input.timezone)) return fail("TIMEZONE_INVALID", "المنطقة الزمنية غير صالحة");
+  if (!isValidTimeZone(input.timezone))
+    return fail("TIMEZONE_INVALID", "المنطقة الزمنية غير صالحة");
   const effectiveFrom = new Date(input.effectiveFrom);
-  if (!Number.isFinite(effectiveFrom.getTime())) return fail("TIMEZONE_EFFECTIVE_INVALID", "تاريخ سريان المنطقة غير صالح");
-  if (!String(input.reason || "").trim()) return fail("TIMEZONE_REASON_REQUIRED", "سبب تغيير المنطقة الزمنية مطلوب");
+  if (!Number.isFinite(effectiveFrom.getTime()))
+    return fail("TIMEZONE_EFFECTIVE_INVALID", "تاريخ سريان المنطقة غير صالح");
+  if (!String(input.reason || "").trim())
+    return fail("TIMEZONE_REASON_REQUIRED", "سبب تغيير المنطقة الزمنية مطلوب");
   const change: TimeZoneChange = {
     id: input.id || crypto.randomUUID(),
     timezone: input.timezone,
@@ -543,7 +602,12 @@ export async function saveEvaluation(
 
 export async function listEvaluations(
   db: D1Database,
-  options: { employeeId?: string; employeeIds?: string[]; fromDay: string; toDay: string },
+  options: {
+    employeeId?: string;
+    employeeIds?: string[];
+    fromDay: string;
+    toDay: string;
+  },
 ): Promise<EvaluationRecord[]> {
   const groups = options.employeeId
     ? [[options.employeeId]]
@@ -561,16 +625,21 @@ export async function listEvaluations(
         params.push(...employeeIds);
       }
       sql += " ORDER BY attendance_day ASC, shift_id ASC, version DESC";
-      const rows = await db.prepare(sql).bind(...params).all<any>();
+      const rows = await db
+        .prepare(sql)
+        .bind(...params)
+        .all<any>();
       return rows.results || [];
     }),
   );
-  const allRows = resultGroups.flat().sort(
-    (a, b) =>
-      String(a.attendance_day).localeCompare(String(b.attendance_day)) ||
-      String(a.shift_id).localeCompare(String(b.shift_id)) ||
-      Number(b.version) - Number(a.version),
-  );
+  const allRows = resultGroups
+    .flat()
+    .sort(
+      (a, b) =>
+        String(a.attendance_day).localeCompare(String(b.attendance_day)) ||
+        String(a.shift_id).localeCompare(String(b.shift_id)) ||
+        Number(b.version) - Number(a.version),
+    );
   const latest = new Map<string, EvaluationRecord>();
   for (const row of allRows) {
     if (latest.has(row.shift_id)) continue;
@@ -614,7 +683,10 @@ export async function listEmployees(
         params.push(...ids);
       }
       sql += " ORDER BY name";
-      const rows = await db.prepare(sql).bind(...params).all<EmployeeRecord>();
+      const rows = await db
+        .prepare(sql)
+        .bind(...params)
+        .all<EmployeeRecord>();
       return rows.results || [];
     }),
   );

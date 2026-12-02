@@ -15,12 +15,31 @@ import {
   type ShiftRecord,
   type WorkSchedule,
 } from "./types";
-import { addDays, dayKey, isDateKey, isValidTimeZone, localDateTimeToInstant, startOfLocalDay, endOfLocalDay } from "./time";
-import { expandScheduleOccurrences, resolveScheduleAssignment } from "./schedules";
+import {
+  addDays,
+  dayKey,
+  isDateKey,
+  isValidTimeZone,
+  localDateTimeToInstant,
+  startOfLocalDay,
+  endOfLocalDay,
+} from "./time";
+import {
+  expandScheduleOccurrences,
+  resolveScheduleAssignment,
+} from "./schedules";
 import { pairEvents, type PairingResult } from "./pairing";
 import { applyCorrections, activeEvents } from "./corrections";
-import { combineEvaluations, evaluateShift, type EvaluationContext } from "./evaluation";
-import { buildDailyActivity, buildHoursReport, buildShiftReport } from "./reports";
+import {
+  combineEvaluations,
+  evaluateShift,
+  type EvaluationContext,
+} from "./evaluation";
+import {
+  buildDailyActivity,
+  buildHoursReport,
+  buildShiftReport,
+} from "./reports";
 import {
   getEmployee,
   listCorrections,
@@ -38,7 +57,9 @@ export type EngineEnv = { DB: D1Database; APP_TIMEZONE?: string };
 const DEFAULT_TIME_ZONE = "Asia/Damascus";
 
 export async function systemTimeZone(env: EngineEnv): Promise<string> {
-  const row = await env.DB.prepare("SELECT value FROM settings WHERE key='timezone' LIMIT 1").first<{
+  const row = await env.DB.prepare(
+    "SELECT value FROM settings WHERE key='timezone' LIMIT 1",
+  ).first<{
     value: string;
   }>();
   if (row?.value) {
@@ -50,7 +71,9 @@ export async function systemTimeZone(env: EngineEnv): Promise<string> {
     }
     if (isValidTimeZone(value)) return value;
   }
-  return isValidTimeZone(env.APP_TIMEZONE) ? env.APP_TIMEZONE! : DEFAULT_TIME_ZONE;
+  return isValidTimeZone(env.APP_TIMEZONE)
+    ? env.APP_TIMEZONE!
+    : DEFAULT_TIME_ZONE;
 }
 
 export async function timeZoneResolver(env: EngineEnv, fallback: string) {
@@ -84,7 +107,13 @@ function legacyWorkDays(json: string | null | undefined): number[] {
   try {
     const parsed = JSON.parse(String(json || "[]"));
     if (Array.isArray(parsed)) {
-      const values = [...new Set(parsed.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6))];
+      const values = [
+        ...new Set(
+          parsed
+            .map(Number)
+            .filter((n) => Number.isInteger(n) && n >= 0 && n <= 6),
+        ),
+      ];
       if (values.length) return values;
     }
   } catch {
@@ -117,8 +146,19 @@ export function legacyAssignment(employee: EmployeeRow): ScheduleAssignment {
         shiftDurationMinutes: Math.max(
           60,
           Math.round(
-            (localDateTimeToInstant(addDays(rotationStart, Math.max(1, Math.floor(Number(employee.rotationDaysOn ?? 4)))), employee.workStartTime || "09:00", DEFAULT_TIME_ZONE).instant.getTime() -
-              localDateTimeToInstant(rotationStart, employee.workStartTime || "09:00", DEFAULT_TIME_ZONE).instant.getTime()) /
+            (localDateTimeToInstant(
+              addDays(
+                rotationStart,
+                Math.max(1, Math.floor(Number(employee.rotationDaysOn ?? 4))),
+              ),
+              employee.workStartTime || "09:00",
+              DEFAULT_TIME_ZONE,
+            ).instant.getTime() -
+              localDateTimeToInstant(
+                rotationStart,
+                employee.workStartTime || "09:00",
+                DEFAULT_TIME_ZONE,
+              ).instant.getTime()) /
               60_000,
           ),
         ),
@@ -128,7 +168,12 @@ export function legacyAssignment(employee: EmployeeRow): ScheduleAssignment {
     schedule = {
       kind: "FIXED",
       workDays: legacyWorkDays(employee.workDaysJson),
-      segments: [{ start: employee.workStartTime || "09:00", end: employee.workEndTime || "16:00" }],
+      segments: [
+        {
+          start: employee.workStartTime || "09:00",
+          end: employee.workEndTime || "16:00",
+        },
+      ],
       graceMinutes: Number(employee.gracePeriodMinutes ?? 10),
     };
   }
@@ -146,7 +191,10 @@ export function legacyAssignment(employee: EmployeeRow): ScheduleAssignment {
   };
 }
 
-async function employeeRow(env: EngineEnv, employeeId: string): Promise<EmployeeRow | null> {
+async function employeeRow(
+  env: EngineEnv,
+  employeeId: string,
+): Promise<EmployeeRow | null> {
   const row = await env.DB.prepare(
     "SELECT id,name,job_number AS jobNumber,status,location_id AS locationId,schedule_type AS scheduleType,work_start_time AS workStartTime,work_end_time AS workEndTime,work_days_json AS workDaysJson,rotation_start_date AS rotationStartDate,rotation_days_on AS rotationDaysOn,rotation_days_off AS rotationDaysOff,grace_period_minutes AS gracePeriodMinutes FROM employees WHERE id=? LIMIT 1",
   )
@@ -155,8 +203,14 @@ async function employeeRow(env: EngineEnv, employeeId: string): Promise<Employee
   return row || null;
 }
 
-async function holidayDatesFor(env: EngineEnv, fromDay: string, toDay: string): Promise<Set<string>> {
-  const setting = await env.DB.prepare("SELECT value FROM settings WHERE key='holidayCountry' LIMIT 1").first<{
+async function holidayDatesFor(
+  env: EngineEnv,
+  fromDay: string,
+  toDay: string,
+): Promise<Set<string>> {
+  const setting = await env.DB.prepare(
+    "SELECT value FROM settings WHERE key='holidayCountry' LIMIT 1",
+  ).first<{
     value: string;
   }>();
   if (!setting?.value) return new Set();
@@ -175,16 +229,27 @@ async function holidayDatesFor(env: EngineEnv, fromDay: string, toDay: string): 
   return new Set((rows.results || []).map((row) => row.date));
 }
 
-async function leaveDaysFor(env: EngineEnv, employeeId: string, fromDay: string, toDay: string): Promise<Set<string>> {
+async function leaveDaysFor(
+  env: EngineEnv,
+  employeeId: string,
+  fromDay: string,
+  toDay: string,
+): Promise<Set<string>> {
   const rows = await env.DB.prepare(
     "SELECT start_date AS startDate,end_date AS endDate,created_at AS createdAt FROM requests WHERE employee_id=? AND status IN ('approved','confirmed') AND type IN ('leave','permission') AND (start_date IS NOT NULL OR created_at IS NOT NULL)",
   )
     .bind(employeeId)
-    .all<{ startDate: string | null; endDate: string | null; createdAt: string }>();
+    .all<{
+      startDate: string | null;
+      endDate: string | null;
+      createdAt: string;
+    }>();
   const days = new Set<string>();
   for (const row of rows.results || []) {
     let cursor = String(row.startDate || row.createdAt || "").slice(0, 10);
-    const end = String(row.endDate || row.startDate || row.createdAt || "").slice(0, 10);
+    const end = String(
+      row.endDate || row.startDate || row.createdAt || "",
+    ).slice(0, 10);
     if (!isDateKey(cursor) || !isDateKey(end)) continue;
     let guard = 0;
     while (cursor <= end && guard < 370) {
@@ -225,19 +290,47 @@ export async function evaluateEmployee(
   const asOf = options.asOf || new Date();
   const timezone = await systemTimeZone(env);
   const resolver = await timeZoneResolver(env, timezone);
-  const windowFrom = localDateTimeToInstant(addDays(fromDay, -10), "00:00", timezone).instant.toISOString();
-  const windowTo = localDateTimeToInstant(addDays(toDay, 3), "00:00", timezone).instant.toISOString();
-  const raw = await listTimeEvents(env.DB, { employeeId, from: windowFrom, to: windowTo });
-  const corrections = await listCorrections(env.DB, { employeeId, from: windowFrom, to: windowTo });
+  const windowFrom = localDateTimeToInstant(
+    addDays(fromDay, -10),
+    "00:00",
+    timezone,
+  ).instant.toISOString();
+  const windowTo = localDateTimeToInstant(
+    addDays(toDay, 3),
+    "00:00",
+    timezone,
+  ).instant.toISOString();
+  const raw = await listTimeEvents(env.DB, {
+    employeeId,
+    from: windowFrom,
+    to: windowTo,
+  });
+  const corrections = await listCorrections(env.DB, {
+    employeeId,
+    from: windowFrom,
+    to: windowTo,
+  });
   const events = applyCorrections(raw, corrections);
   const assignments = await listScheduleAssignments(env.DB, employeeId);
-  const effectiveAssignments = assignments.length ? assignments : [legacyAssignment(employee)];
-  const occurrences = expandScheduleOccurrences(effectiveAssignments, fromDay, toDay, timezone);
+  const effectiveAssignments = assignments.length
+    ? assignments
+    : [legacyAssignment(employee)];
+  const occurrences = expandScheduleOccurrences(
+    effectiveAssignments,
+    fromDay,
+    toDay,
+    timezone,
+  );
   const pairing = pairEvents(occurrences, activeEvents(events), asOf, policy);
   const holidays = await holidayDatesFor(env, fromDay, toDay);
   const leaves = await leaveDaysFor(env, employeeId, fromDay, toDay);
-  const occurrenceById = new Map(occurrences.map((occurrence) => [occurrence.occurrenceId, occurrence]));
-  const evaluations: Array<{ attendanceDay: string; evaluation: ShiftEvaluation }> = [];
+  const occurrenceById = new Map(
+    occurrences.map((occurrence) => [occurrence.occurrenceId, occurrence]),
+  );
+  const evaluations: Array<{
+    attendanceDay: string;
+    evaluation: ShiftEvaluation;
+  }> = [];
   const saved: EvaluationRecord[] = [];
 
   for (const shift of pairing.shifts) {
@@ -250,20 +343,43 @@ export async function evaluateEmployee(
       timezone: occurrence.timezone,
       holidayDates: holidays,
       leaveDays: leaves,
-      employeeStatus: employee.status === "active" ? "active" : employee.status === "suspended" ? "suspended" : "terminated",
-      timezoneChangeId: (await resolveTimeZoneAt(env.DB, shift.scheduledStart, timezone)).changeId,
+      employeeStatus:
+        employee.status === "active"
+          ? "active"
+          : employee.status === "suspended"
+            ? "suspended"
+            : "terminated",
+      timezoneChangeId: (
+        await resolveTimeZoneAt(env.DB, shift.scheduledStart, timezone)
+      ).changeId,
     };
     const evaluation = evaluateShift(shift, occurrence, context);
     evaluations.push({ attendanceDay: occurrence.date, evaluation });
     if (options.persist) {
-      saved.push(await saveEvaluation(env.DB, evaluation, occurrence.date, options.reason || "إعادة حساب من واجهة المحرك"));
+      saved.push(
+        await saveEvaluation(
+          env.DB,
+          evaluation,
+          occurrence.date,
+          options.reason || "إعادة حساب من واجهة المحرك",
+        ),
+      );
     }
   }
 
   // Keep the timezone resolver available to callers building activity reports.
   void resolver;
 
-  return { employee, shifts: pairing.shifts, occurrences, evaluations, events, pairing, saved, timezone };
+  return {
+    employee,
+    shifts: pairing.shifts,
+    occurrences,
+    evaluations,
+    events,
+    pairing,
+    saved,
+    timezone,
+  };
 }
 
 export async function evaluateEmployees(
@@ -271,11 +387,22 @@ export async function evaluateEmployees(
   employeeIds: string[],
   fromDay: string,
   toDay: string,
-  options: { policy?: AttendancePolicy; asOf?: Date; persist?: boolean; reason?: string } = {},
+  options: {
+    policy?: AttendancePolicy;
+    asOf?: Date;
+    persist?: boolean;
+    reason?: string;
+  } = {},
 ): Promise<EmployeeEvaluation[]> {
   const results: EmployeeEvaluation[] = [];
   for (const employeeId of employeeIds) {
-    const result = await evaluateEmployee(env, employeeId, fromDay, toDay, options);
+    const result = await evaluateEmployee(
+      env,
+      employeeId,
+      fromDay,
+      toDay,
+      options,
+    );
     if (result) results.push(result);
   }
   return results;
@@ -287,11 +414,17 @@ export async function buildDayStatus(
   options: { employeeIds?: string[]; asOf?: Date } = {},
 ): Promise<DayStatusRow[]> {
   const employees = options.employeeIds
-    ? (await Promise.all(options.employeeIds.map((id) => getEmployee(env.DB, id)))).filter(Boolean) as EmployeeRecord[]
+    ? ((
+        await Promise.all(
+          options.employeeIds.map((id) => getEmployee(env.DB, id)),
+        )
+      ).filter(Boolean) as EmployeeRecord[])
     : await listEmployees(env.DB);
   const rows: DayStatusRow[] = [];
   for (const employee of employees) {
-    const result = await evaluateEmployee(env, employee.id, day, day, { asOf: options.asOf });
+    const result = await evaluateEmployee(env, employee.id, day, day, {
+      asOf: options.asOf,
+    });
     if (!result) continue;
     const dayStart = startOfLocalDay(day, result.timezone);
     const dayEnd = endOfLocalDay(day, result.timezone);
@@ -330,9 +463,17 @@ export async function buildDayStatus(
       });
       continue;
     }
-    rows.push(combineEvaluations(employee, day, relevant.map((item) => item.evaluation)));
+    rows.push(
+      combineEvaluations(
+        employee,
+        day,
+        relevant.map((item) => item.evaluation),
+      ),
+    );
   }
-  return rows.sort((a, b) => a.employeeName.localeCompare(b.employeeName, "ar"));
+  return rows.sort((a, b) =>
+    a.employeeName.localeCompare(b.employeeName, "ar"),
+  );
 }
 
 export async function buildActivityReport(
@@ -343,10 +484,28 @@ export async function buildActivityReport(
 ): Promise<ReturnType<typeof buildDailyActivity>> {
   const timezone = await systemTimeZone(env);
   const resolver = await timeZoneResolver(env, timezone);
-  const from = localDateTimeToInstant(addDays(day, -1), "00:00", timezone).instant.toISOString();
-  const to = localDateTimeToInstant(addDays(day, 2), "00:00", timezone).instant.toISOString();
-  const raw = await listTimeEvents(env.DB, { employeeId, employeeIds, from, to });
-  const corrections = await listCorrections(env.DB, { employeeId, employeeIds, from, to });
+  const from = localDateTimeToInstant(
+    addDays(day, -1),
+    "00:00",
+    timezone,
+  ).instant.toISOString();
+  const to = localDateTimeToInstant(
+    addDays(day, 2),
+    "00:00",
+    timezone,
+  ).instant.toISOString();
+  const raw = await listTimeEvents(env.DB, {
+    employeeId,
+    employeeIds,
+    from,
+    to,
+  });
+  const corrections = await listCorrections(env.DB, {
+    employeeId,
+    employeeIds,
+    from,
+    to,
+  });
   return buildDailyActivity(applyCorrections(raw, corrections), day, resolver);
 }
 
@@ -357,7 +516,9 @@ export async function buildShiftReport(
   toDay: string,
   asOf?: Date,
 ) {
-  const result = await evaluateEmployee(env, employeeId, fromDay, toDay, { asOf });
+  const result = await evaluateEmployee(env, employeeId, fromDay, toDay, {
+    asOf,
+  });
   return result ? buildShiftReport(result.shifts) : [];
 }
 
@@ -384,13 +545,32 @@ export async function evaluateRange(
   env: EngineEnv,
   fromDay: string,
   toDay: string,
-  options: { employeeIds?: string[]; asOf?: Date; persist?: boolean; reason?: string } = {},
+  options: {
+    employeeIds?: string[];
+    asOf?: Date;
+    persist?: boolean;
+    reason?: string;
+  } = {},
 ) {
   const employees = options.employeeIds
     ? options.employeeIds
     : (await listEmployees(env.DB)).map((employee) => employee.id);
-  const results = await evaluateEmployees(env, employees, fromDay, toDay, options);
+  const results = await evaluateEmployees(
+    env,
+    employees,
+    fromDay,
+    toDay,
+    options,
+  );
   return results;
 }
 
-export { listTimeEvents, listCorrections, listScheduleAssignments, listEvaluations, listTimeZoneHistory, resolveScheduleAssignment, dayKey };
+export {
+  listTimeEvents,
+  listCorrections,
+  listScheduleAssignments,
+  listEvaluations,
+  listTimeZoneHistory,
+  resolveScheduleAssignment,
+  dayKey,
+};
