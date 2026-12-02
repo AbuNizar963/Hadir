@@ -53,7 +53,7 @@
 | المعرّف | المصدر | المتطلب | المكان/الدليل | طريقة الاختبار | الحالة |
 |---|---|---|---|---|---|
 | SET-001 | المهمة 2 و3 | مركز إعدادات مصنف قابل للتحقق | `settings` key/value و`/api/settings` | settings API tests | منفذ جزئياً |
-| SET-002 | المهمة 2 و3 | نطاق مؤسسة/فرع/قسم/موظف وeffective dates | لا توجد جداول نطاق مؤسسي وسياسات مؤرخة عامة | schema + historical tests | غير منفذ |
+| SET-002 | المهمة 2 و3 | نطاق مؤسسة/فرع/قسم/موظف وeffective dates | `0031_leave_scope_foundation.sql` وفلترة أنواع الإجازات للموظف؛ نطاق المدير والسياسات المؤرخة العامة ما زالا مطلوبين | scope authorization tests | منفذ جزئياً |
 | SET-003 | المهمة 2 و3 | سجل تغييرات وrollback وصلاحيات وتأثير | لا يوجد settings audit/version model كامل | audit tests | غير منفذ |
 | SET-004 | المهمة 1 و2 | timezone مركزي تاريخي وDST | `system-timezone`, `timezone_history`, enterprise time | DST and boundary tests | مكتمل ومثبت |
 | SET-005 | المهمة 2 | إعدادات الإجازات والأذونات والموافقات تؤثر فعلياً | لا توجد engines لهذه السياسات | end-to-end tests | غير منفذ |
@@ -89,7 +89,7 @@
 | SEC-003 | المهمة 2 | audit كامل لكل عملية حساسة | enterprise audit جزئي؛ leave/settings غير مكتمل | audit integrity tests | منفذ جزئياً |
 | SEC-004 | المهمة 2 | مرفقات آمنة بروابط وصلاحيات وretention | avatar R2 فقط | R2 security tests | منفذ جزئياً |
 | INF-001 | المهمة 2 | فحص Cloudflare resources وQueues/KV/R2/D1 وخطة backup/restore | لا يوجد اختبار استعادة موثق أو نشر إنتاجي | isolated restore test | متعذر مؤقتاً |
-| INF-002 | المهمتان 1 و2 | migrations قابلة للترقية والتراجع ومسار موحد | histories Web/Flutter مختلفة | isolated D1 upgrade tests | منفذ جزئياً |
+| INF-002 | المهمتان 1 و2 | migrations قابلة للترقية والتراجع ومسار موحد | migrations 0029/0030/0031 متطابقة SHA بين Web وFlutter؛ اختبار upgrade/rollback المعزول ما زال مطلوباً | hashes + isolated D1 upgrade tests | منفذ جزئياً |
 | INF-003 | المهمة 2 | نشر آمن وفحص post-deploy وخطة rollback | لم يتم النشر بناءً على شرط الموافقة | deployment checklist | متعذر مؤقتاً |
 
 ## 9. الاختبارات الرسمية الحالية
