@@ -19,7 +19,7 @@ test("enterprise attendance API reports missing migration tables as 503", async 
     "*",
   );
   assert.equal(response?.status, 503);
-  const payload = await response!.json() as any;
+  const payload = (await response!.json()) as any;
   assert.equal(payload.error, "ENTERPRISE_SCHEMA_NOT_READY");
   assert.deepEqual(payload.missingTables, ["raw_time_events"]);
 });
@@ -34,7 +34,7 @@ test("enterprise contract remains available while attendance migrations are pend
     "*",
   );
   assert.equal(response?.status, 200);
-  const payload = await response!.json() as any;
+  const payload = (await response!.json()) as any;
   assert.ok(payload.contractVersion);
   assert.ok(payload.engineVersion);
 });
