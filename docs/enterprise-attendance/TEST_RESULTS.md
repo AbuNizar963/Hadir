@@ -16,6 +16,10 @@
 |---|---|
 | `npm test` | **56 اختباراً، 56 نجحت، 0 فشل** |
 | `npm run check` (wrangler dry-run) | نجح |
+| [Backend CI run 46935739886](https://github.com/AbuNizar963/Hadir/actions/runs/46935739886) | **نجح**؛ install + npm test + Worker bundle |
+
+بعد المراجعة، أصبحت الكتابة المزدوجة تغطي مسارات الموظف اليدوي، الإدراج التلقائي VIP/AUTO،
+والإدراج الإداري المباشر عبر `entry.ts` و`workforce.ts`، مع الحفاظ على السلوك best-effort.
 
 ## 3. ما لم يُشغَّل
 
