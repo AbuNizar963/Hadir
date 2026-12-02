@@ -339,13 +339,14 @@ export async function buildActivityReport(
   env: EngineEnv,
   day: string,
   employeeId?: string,
+  employeeIds?: string[],
 ): Promise<ReturnType<typeof buildDailyActivity>> {
   const timezone = await systemTimeZone(env);
   const resolver = await timeZoneResolver(env, timezone);
   const from = localDateTimeToInstant(addDays(day, -1), "00:00", timezone).instant.toISOString();
   const to = localDateTimeToInstant(addDays(day, 2), "00:00", timezone).instant.toISOString();
-  const raw = await listTimeEvents(env.DB, { employeeId, from, to });
-  const corrections = await listCorrections(env.DB, { employeeId, from, to });
+  const raw = await listTimeEvents(env.DB, { employeeId, employeeIds, from, to });
+  const corrections = await listCorrections(env.DB, { employeeId, employeeIds, from, to });
   return buildDailyActivity(applyCorrections(raw, corrections), day, resolver);
 }
 
@@ -366,10 +367,13 @@ export async function buildHoursReportForRange(
   toDay: string,
   employeeIds?: string[],
 ) {
-  const evaluations = await listEvaluations(env.DB, { fromDay, toDay });
-  const filtered = employeeIds ? evaluations.filter((item) => employeeIds.includes(item.employeeId)) : evaluations;
+  const evaluations = await listEvaluations(env.DB, {
+    fromDay,
+    toDay,
+    employeeIds,
+  });
   return buildHoursReport(
-    filtered.map((record) => ({
+    evaluations.map((record) => ({
       attendanceDay: record.attendanceDay,
       evaluation: record.result,
     })),
