@@ -2,6 +2,12 @@ type Role = "owner" | "manager" | "supervisor" | "staff";
 type Actor = { id: string; username: string; name: string; role: Role };
 type Env = { DB: D1Database; JWT_SECRET?: string; APP_ORIGIN?: string };
 const SESSION_COOKIE = "hadir_session";
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_LOCK_MS = 15 * 60 * 1000;
+const LOGIN_MAX_FAILURES = 5;
+const SESSION_IDLE_TIMEOUT_MS = 6 * 30 * 24 * 60 * 60 * 1000;
+const SESSION_MAX_AGE_MS = 365 * 24 * 60 * 60 * 1000;
+const SESSION_TOUCH_INTERVAL_SECONDS = 15 * 60;
 const now = () => new Date().toISOString();
 const uid = () => crypto.randomUUID();
 const encoder = new TextEncoder();
@@ -102,6 +108,80 @@ async function hashSessionToken(token: string) {
   const digest = await crypto.subtle.digest("SHA-256", encoder.encode(token));
   return b64(digest);
 }
+function requestClientAddress(req: Request) {
+  return (
+    req.headers.get("cf-connecting-ip") ||
+    req.headers.get("x-forwarded-for")?.split(",", 1)[0] ||
+    "unknown"
+  ).trim();
+}
+async function loginSubjectHash(req: Request, username: string) {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    encoder.encode(`${username.toLowerCase()}|${requestClientAddress(req)}`),
+  );
+  return b64(digest);
+}
+async function loginRateLimit(env: Env, subjectHash: string) {
+  const row = await env.DB.prepare(
+    "SELECT failed_attempts,first_failed_at,locked_until FROM login_rate_limits WHERE subject_hash=? LIMIT 1",
+  )
+    .bind(subjectHash)
+    .first<any>();
+  if (!row) return { allowed: true, retryAfterSeconds: 0 };
+  const current = Date.now();
+  const lockedUntil = Date.parse(String(row.locked_until || ""));
+  if (Number.isFinite(lockedUntil) && lockedUntil > current) {
+    return {
+      allowed: false,
+      retryAfterSeconds: Math.max(1, Math.ceil((lockedUntil - current) / 1000)),
+    };
+  }
+  const firstFailedAt = Date.parse(String(row.first_failed_at || ""));
+  if (
+    !Number.isFinite(firstFailedAt) ||
+    current - firstFailedAt >= LOGIN_WINDOW_MS
+  ) {
+    await env.DB.prepare("DELETE FROM login_rate_limits WHERE subject_hash=?")
+      .bind(subjectHash)
+      .run();
+  }
+  return { allowed: true, retryAfterSeconds: 0 };
+}
+async function recordLoginFailure(env: Env, subjectHash: string) {
+  const current = new Date();
+  const currentIso = current.toISOString();
+  const row = await env.DB.prepare(
+    "SELECT failed_attempts,first_failed_at FROM login_rate_limits WHERE subject_hash=? LIMIT 1",
+  )
+    .bind(subjectHash)
+    .first<any>();
+  const firstFailedAt = Date.parse(String(row?.first_failed_at || ""));
+  const withinWindow =
+    Number.isFinite(firstFailedAt) &&
+    current.getTime() - firstFailedAt < LOGIN_WINDOW_MS;
+  const failures = withinWindow ? Number(row?.failed_attempts || 0) + 1 : 1;
+  const lockedUntil =
+    failures >= LOGIN_MAX_FAILURES
+      ? new Date(current.getTime() + LOGIN_LOCK_MS).toISOString()
+      : null;
+  await env.DB.prepare(
+    "INSERT INTO login_rate_limits(subject_hash,failed_attempts,first_failed_at,locked_until,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(subject_hash) DO UPDATE SET failed_attempts=excluded.failed_attempts,first_failed_at=excluded.first_failed_at,locked_until=excluded.locked_until,updated_at=excluded.updated_at",
+  )
+    .bind(
+      subjectHash,
+      failures,
+      withinWindow ? String(row.first_failed_at) : currentIso,
+      lockedUntil,
+      currentIso,
+    )
+    .run();
+}
+async function clearLoginFailures(env: Env, subjectHash: string) {
+  await env.DB.prepare("DELETE FROM login_rate_limits WHERE subject_hash=?")
+    .bind(subjectHash)
+    .run();
+}
 async function createSession(env: Env, actor: Actor) {
   const token = `hs_${uid().replace(/-/g, "")}_${uid().replace(/-/g, "")}`;
   const tokenHash = await hashSessionToken(token);
@@ -122,17 +202,35 @@ async function createSession(env: Env, actor: Actor) {
 }
 async function readToken(req: Request, env: Env): Promise<Actor | null> {
   const token =
-    getCookie(req, SESSION_COOKIE) ||
-    req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
+    req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ||
+    getCookie(req, SESSION_COOKIE);
   if (!token) return null;
   try {
     const tokenHash = await hashSessionToken(token);
     const session = await env.DB.prepare(
-      "SELECT user_id,user_type,role FROM auth_sessions WHERE token_hash=? LIMIT 1",
+      "SELECT user_id,user_type,role,created_at,last_seen_at,revoked_at FROM auth_sessions WHERE token_hash=? LIMIT 1",
     )
       .bind(tokenHash)
       .first<any>();
     if (session) {
+      const createdAt = Date.parse(String(session.created_at || ""));
+      const lastSeenAt = Date.parse(String(session.last_seen_at || ""));
+      const current = Date.now();
+      if (
+        session.revoked_at ||
+        !Number.isFinite(createdAt) ||
+        !Number.isFinite(lastSeenAt) ||
+        current - createdAt > SESSION_MAX_AGE_MS ||
+        current - lastSeenAt > SESSION_IDLE_TIMEOUT_MS
+      ) {
+        await env.DB.prepare(
+          "UPDATE auth_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL",
+        )
+          .bind(now(), tokenHash)
+          .run()
+          .catch(() => undefined);
+        return null;
+      }
       if (session.user_type === "admin") {
         const row = await env.DB.prepare(
           "SELECT id,username,name,role,active FROM admin_accounts WHERE id=? LIMIT 1",
@@ -141,7 +239,7 @@ async function readToken(req: Request, env: Env): Promise<Actor | null> {
           .first<any>();
         if (!row || !row.active) return null;
         await env.DB.prepare(
-          "UPDATE auth_sessions SET last_seen_at=? WHERE token_hash=?",
+          "UPDATE auth_sessions SET last_seen_at=? WHERE token_hash=? AND revoked_at IS NULL AND (last_seen_at IS NULL OR julianday(last_seen_at) <= julianday('now', '-15 minutes'))",
         )
           .bind(now(), tokenHash)
           .run()
@@ -160,7 +258,7 @@ async function readToken(req: Request, env: Env): Promise<Actor | null> {
         .first<any>();
       if (!row || row.status !== "active") return null;
       await env.DB.prepare(
-        "UPDATE auth_sessions SET last_seen_at=? WHERE token_hash=?",
+        "UPDATE auth_sessions SET last_seen_at=? WHERE token_hash=? AND revoked_at IS NULL AND (last_seen_at IS NULL OR julianday(last_seen_at) <= julianday('now', '-15 minutes'))",
       )
         .bind(now(), tokenHash)
         .run()
@@ -255,7 +353,16 @@ async function ensureSchema(env: Env) {
         "CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)",
       ),
       env.DB.prepare(
-        "CREATE TABLE IF NOT EXISTS auth_sessions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,user_type TEXT NOT NULL CHECK(user_type IN ('admin','employee')),role TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL,last_seen_at TEXT NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS official_holidays(country_code TEXT NOT NULL,holiday_date TEXT NOT NULL,name TEXT NOT NULL,type TEXT NOT NULL DEFAULT 'public',year INTEGER NOT NULL,source_version TEXT NOT NULL,updated_at TEXT NOT NULL,PRIMARY KEY(country_code,holiday_date))",
+      ),
+      env.DB.prepare(
+        "CREATE INDEX IF NOT EXISTS idx_official_holidays_year ON official_holidays(country_code,year,holiday_date)",
+      ),
+      env.DB.prepare(
+        "CREATE TABLE IF NOT EXISTS holiday_countries(code TEXT PRIMARY KEY,name TEXT NOT NULL,name_en TEXT NOT NULL,source_version TEXT NOT NULL,updated_at TEXT NOT NULL)",
+      ),
+      env.DB.prepare(
+        "CREATE TABLE IF NOT EXISTS auth_sessions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,user_type TEXT NOT NULL CHECK(user_type IN ('admin','employee')),role TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL,last_seen_at TEXT NOT NULL,revoked_at TEXT)",
       ),
       env.DB.prepare(
         "CREATE TABLE IF NOT EXISTS escape_events(id TEXT PRIMARY KEY,employee_id TEXT NOT NULL,job_number TEXT NOT NULL,employee_name TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN ('escaped','returned')),timestamp TEXT NOT NULL,reason TEXT,actor_id TEXT,actor_name TEXT,lat REAL,lng REAL,created_at TEXT NOT NULL)",
@@ -321,6 +428,13 @@ function employeeOut(r: any) {
     avatar: r.avatar || null,
     workStartTime: r.work_start_time,
     workEndTime: r.work_end_time,
+    rotationDailyAttendanceEnabled: Boolean(
+      r.rotation_daily_attendance_enabled,
+    ),
+    rotationDailyAttendanceTime: r.rotation_daily_attendance_time || null,
+    rotationDailyAttendanceGraceMinutes: Number(
+      r.rotation_daily_attendance_grace_minutes ?? 0,
+    ),
     gracePeriodMinutes: r.grace_period_minutes,
     role: r.role,
     locationId: r.location_id,
@@ -474,6 +588,23 @@ export default {
             400,
             origin,
           );
+        const rateSubject = await loginSubjectHash(req, username);
+        const rateState = await loginRateLimit(env, rateSubject);
+        if (!rateState.allowed)
+          return new Response(
+            JSON.stringify({
+              error: "تم تجاوز عدد محاولات الدخول. حاول مرة أخرى لاحقًا.",
+              retryAfterSeconds: rateState.retryAfterSeconds,
+            }),
+            {
+              status: 429,
+              headers: {
+                ...cors(origin),
+                "retry-after": String(rateState.retryAfterSeconds),
+                "content-type": "application/json; charset=utf-8",
+              },
+            },
+          );
         const admin = await env.DB.prepare(
           "SELECT * FROM admin_accounts WHERE username=? LIMIT 1",
         )
@@ -483,6 +614,7 @@ export default {
           admin?.active &&
           (await verifyPassword(password, admin.password_hash))
         ) {
+          await clearLoginFailures(env, rateSubject);
           const actor: Actor = {
             id: admin.id,
             username: admin.username,
@@ -518,6 +650,7 @@ export default {
           employee.status !== "active" ||
           !(await verifyPassword(password, employee.pin_hash))
         ) {
+          await recordLoginFailure(env, rateSubject);
           await audit(
             env,
             req,
@@ -530,6 +663,7 @@ export default {
           );
           return json({ error: "رقم الموظف أو رمز PIN غير صحيح" }, 401, origin);
         }
+        await clearLoginFailures(env, rateSubject);
         const incomingDeviceId = String(
           b.deviceId || req.headers.get("x-device-id") || "",
         ).trim();
@@ -656,8 +790,8 @@ export default {
       }
       if (path === "/api/auth/logout" && req.method === "POST") {
         const token =
-          getCookie(req, SESSION_COOKIE) ||
-          req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
+          req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ||
+          getCookie(req, SESSION_COOKIE);
         if (token) {
           await env.DB.prepare("DELETE FROM auth_sessions WHERE token_hash=?")
             .bind(await hashSessionToken(token))
@@ -925,33 +1059,14 @@ export default {
         );
       }
       if (path === "/api/organizational-reference" && req.method === "GET") {
-        if (!isAdmin(actor.role))
-          return json({ error: "غير مصرح" }, 403, origin);
-        const [organizations, branches, departments, policies] =
-          await Promise.all([
-            env.DB.prepare(
-              "SELECT id,code,name,timezone,active FROM organizations WHERE active=1 ORDER BY name",
-            ).all<any>(),
-            env.DB.prepare(
-              "SELECT id,organization_id AS organizationId,code,name,active FROM branches WHERE active=1 ORDER BY name",
-            ).all<any>(),
-            env.DB.prepare(
-              "SELECT id,organization_id AS organizationId,branch_id AS branchId,code,name,active FROM departments WHERE active=1 ORDER BY name",
-            ).all<any>(),
-            env.DB.prepare(
-              "SELECT id,organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId,version,effective_from AS effectiveFrom,active FROM enterprise_policies WHERE active=1 ORDER BY effective_from DESC",
-            ).all<any>(),
-          ]);
-        return json(
-          {
-            organizations: organizations.results || [],
-            branches: branches.results || [],
-            departments: departments.results || [],
-            policies: policies.results || [],
-          },
-          200,
-          origin,
-        );
+        if (!isAdmin(actor.role)) return json({ error: "غير مصرح" }, 403, origin);
+        const [organizations, branches, departments, policies] = await Promise.all([
+          env.DB.prepare("SELECT id,code,name,timezone,active FROM organizations WHERE active=1 ORDER BY name").all<any>(),
+          env.DB.prepare("SELECT id,organization_id AS organizationId,code,name,active FROM branches WHERE active=1 ORDER BY name").all<any>(),
+          env.DB.prepare("SELECT id,organization_id AS organizationId,branch_id AS branchId,code,name,active FROM departments WHERE active=1 ORDER BY name").all<any>(),
+          env.DB.prepare("SELECT id,organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId,version,effective_from AS effectiveFrom,active FROM enterprise_policies WHERE active=1 ORDER BY effective_from DESC").all<any>(),
+        ]);
+        return json({ organizations: organizations.results || [], branches: branches.results || [], departments: departments.results || [], policies: policies.results || [] }, 200, origin);
       }
       if (path === "/api/employees" && req.method === "GET") {
         if (!isAdmin(actor.role))
@@ -977,7 +1092,7 @@ export default {
         try {
           const employeeId = String(b.id || uid());
           await env.DB.prepare(
-            "INSERT INTO employees(id,job_number,name,pin_hash,status,device_id,device_label,created_at,schedule_type,rotation_start_date,work_start_time,work_end_time,grace_period_minutes,role,location_id,rotation_days_on,rotation_days_off,specialties_json,work_days_json,avatar) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO employees(id,job_number,name,pin_hash,status,device_id,device_label,created_at,schedule_type,rotation_start_date,work_start_time,work_end_time,grace_period_minutes,role,location_id,organization_id,branch_id,department_id,rotation_days_on,rotation_days_off,rotation_daily_attendance_enabled,rotation_daily_attendance_time,rotation_daily_attendance_grace_minutes,early_checkout_grace_minutes,specialties_json,work_days_json,avatar) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
           )
             .bind(
               employeeId,
@@ -997,6 +1112,10 @@ export default {
               b.locationId || null,
               b.rotationDaysOn ?? null,
               b.rotationDaysOff ?? null,
+              b.rotationDailyAttendanceEnabled ? 1 : 0,
+              b.rotationDailyAttendanceTime || null,
+              Number(b.rotationDailyAttendanceGraceMinutes ?? 0),
+              Number(b.earlyCheckoutGraceMinutes ?? 0),
               JSON.stringify(b.specialties || []),
               JSON.stringify(b.workDays || []),
               b.avatar || null,
@@ -1046,6 +1165,15 @@ export default {
         if (!employee) return json({ error: "الموظف غير موجود" }, 404, origin);
 
         try {
+          /*
+           * Employee-owned operational records must not prevent lifecycle
+           * deletion. Historical attendance, audit, escape, reporting and
+           * archive records intentionally remain untouched because they carry
+           * their own employee name/job-number snapshots.
+           *
+           * The allowlist is checked against sqlite_master first so legacy D1
+           * installations can safely omit newer workforce/security tables.
+           */
           const cleanupTables = [
             ["daily_attendance_status", "employee_id"],
             ["employee_passkeys", "employee_id"],

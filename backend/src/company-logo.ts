@@ -39,15 +39,16 @@ function logoUrl(request: Request, version?: string): string {
 }
 
 function requestToken(req: Request): string {
+  const authorization = req.headers.get("authorization");
+  const bearer = authorization?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
+  if (bearer) return bearer;
+
   const cookie = req.headers.get("cookie") || "";
   const item = cookie
     .split(";")
     .map((v) => v.trim())
     .find((v) => v.startsWith(`${SESSION_COOKIE}=`));
-  if (item) return decodeURIComponent(item.slice(SESSION_COOKIE.length + 1));
-  return (req.headers.get("authorization") || "")
-    .replace(/^Bearer\s+/i, "")
-    .trim();
+  return item ? decodeURIComponent(item.slice(SESSION_COOKIE.length + 1)) : "";
 }
 
 async function authenticatedActor(
@@ -145,16 +146,8 @@ export async function handleCompanyLogoRequest(
         415,
         origin,
       );
-    const boundedRequest = await requestWithBodyLimit(
-      req,
-      MAX_LOGO_REQUEST_BYTES,
-    );
-    if (!boundedRequest)
-      return json(
-        { error: "حجم الطلب يتجاوز الحد المسموح للشعار" },
-        413,
-        origin,
-      );
+    const boundedRequest = await requestWithBodyLimit(req, MAX_LOGO_REQUEST_BYTES);
+    if (!boundedRequest) return json({ error: "حجم الطلب يتجاوز الحد المسموح للشعار" }, 413, origin);
     const form = await boundedRequest.formData().catch(() => null);
     const file = form?.get("file");
     if (!(file instanceof File))

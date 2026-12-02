@@ -1,10 +1,17 @@
 import { sendUserPush } from "./push";
+import { handleDailyStatus } from "./attendance-engine";
+import { refreshProfessionalAttendanceFacts } from "./professional-attendance-fact-builder";
+import {
+  DEFAULT_SYSTEM_TIME_ZONE,
+  getConfiguredSystemTimeZone,
+} from "./system-timezone";
 
 type Env = {
   DB: D1Database;
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;
+  APP_TIMEZONE?: string;
 };
 type Actor = { id: string; role: string; name?: string };
 type RequestRow = {
@@ -41,13 +48,17 @@ const dateValue = (value: unknown) => {
   const v = String(value || "").trim();
   return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
 };
-const today = () =>
-  new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Damascus",
+const today = (timeZone = DEFAULT_SYSTEM_TIME_ZONE) => {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).format(new Date());
+  }).formatToParts(new Date());
+  const get = (type: string) =>
+    parts.find((part) => part.type === type)?.value || "00";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+};
 const typeLabel = (type: RequestRow["type"]) =>
   type === "permission" ? "استئذان" : type === "leave" ? "إجازة" : "انصراف";
 async function adminCanAccessEmployee(
@@ -72,6 +83,8 @@ async function adminCanAccessEmployee(
       .first<any>()
       .catch(() => null),
   ]);
+  // Scoped administrators must never fall back to global access when scope
+  // columns are absent, incomplete, or the target employee is unknown.
   if (
     !scope ||
     !employee ||
@@ -80,19 +93,10 @@ async function adminCanAccessEmployee(
   )
     return false;
   return (
-    (!scope.organization_id ||
-      scope.organization_id === employee.organization_id) &&
+    (!scope.organization_id || scope.organization_id === employee.organization_id) &&
     (!scope.branch_id || scope.branch_id === employee.branch_id) &&
     (!scope.department_id || scope.department_id === employee.department_id)
   );
-}
-async function ensureRequestSchema(db: D1Database) {
-  await db
-    .batch([
-      db.prepare("ALTER TABLE requests ADD COLUMN start_date TEXT"),
-      db.prepare("ALTER TABLE requests ADD COLUMN end_date TEXT"),
-    ])
-    .catch(() => undefined);
 }
 async function notify(
   env: Env,
@@ -136,13 +140,55 @@ async function notify(
     } catch {}
   }
 }
+async function refreshEmployeeDailyStatus(
+  env: Env,
+  employeeId: string,
+  timezone: string,
+) {
+  const id = String(employeeId || "").trim();
+  if (!id) return;
+  try {
+    await handleDailyStatus(
+      new Request(
+        `https://hadir.local/api/manager/daily-status?date=${encodeURIComponent(today(timezone))}`,
+        { method: "GET" },
+      ),
+      env,
+      { id, role: "staff" },
+      true,
+      timezone,
+    );
+  } catch (error) {
+    console.error("request status refresh failed", error);
+  }
+}
+async function refreshEmployeeReportFacts(
+  env: Env,
+  employeeId: string,
+  from: string,
+  to: string,
+) {
+  const start = dateValue(from),
+    end = dateValue(to) || start;
+  if (!start || !end || end < start) return;
+  await refreshProfessionalAttendanceFacts(
+    env,
+    start,
+    end,
+    { id: employeeId, role: "staff" },
+    employeeId,
+  );
+}
 export async function handleRequests(
   req: Request,
   env: Env,
   actor: Actor | null,
   origin: string,
 ) {
-  await ensureRequestSchema(env.DB);
+  const timezone = await getConfiguredSystemTimeZone(
+    env.DB,
+    env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
+  );
   const url = new URL(req.url);
   const path = url.pathname.replace(/\/$/, "") || "/";
   const method = req.method;
@@ -167,15 +213,13 @@ export async function handleRequests(
     const visible =
       actor.role === "staff"
         ? rows.results || []
-        : (
-            await Promise.all(
-              (rows.results || []).map(async (row) =>
-                (await adminCanAccessEmployee(env.DB, actor, row.employeeId))
-                  ? row
-                  : null,
-              ),
-            )
-          ).filter((row): row is RequestRow => row !== null);
+        : (await Promise.all(
+            (rows.results || []).map(async (row) =>
+              (await adminCanAccessEmployee(env.DB, actor, row.employeeId))
+                ? row
+                : null,
+          )
+        )).filter((row): row is RequestRow => row !== null);
     return json(visible, 200, origin);
   }
   if (path === "/api/requests" && method === "POST") {
@@ -190,7 +234,7 @@ export async function handleRequests(
     >;
     const type = requestType(body.type ?? body.requestType);
     if (!type) return json({ error: "نوع الطلب غير صحيح" }, 400, origin);
-    const fallback = today();
+    const fallback = today(timezone);
     const startDate = dateValue(body.startDate) || fallback;
     const endDate = dateValue(body.endDate) || startDate;
     if (endDate < startDate)
@@ -235,6 +279,8 @@ export async function handleRequests(
       )
       .run();
     if (createdByManager) {
+      await refreshEmployeeDailyStatus(env, employee.id, timezone);
+      await refreshEmployeeReportFacts(env, employee.id, startDate, endDate);
       try {
         await notify(
           env,
@@ -312,10 +358,14 @@ export async function handleRequests(
     if (status !== "approved" && status !== "rejected")
       return json({ error: "حالة غير صحيحة" }, 400, origin);
     const row = await env.DB.prepare(
-      "SELECT employee_id AS employeeId FROM requests WHERE id=? AND status='pending' LIMIT 1",
+      "SELECT employee_id AS employeeId,start_date AS startDate,end_date AS endDate FROM requests WHERE id=? AND status='pending' LIMIT 1",
     )
       .bind(requestMatch[1])
-      .first<{ employeeId: string }>();
+      .first<{
+        employeeId: string;
+        startDate: string | null;
+        endDate: string | null;
+      }>();
     if (!row?.employeeId)
       return json({ error: "الطلب غير موجود أو تمت مراجعته" }, 409, origin);
     if (!(await adminCanAccessEmployee(env.DB, actor, row.employeeId)))
@@ -325,6 +375,15 @@ export async function handleRequests(
     )
       .bind(status, requestMatch[1])
       .run();
+    if (status === "approved" || status === "rejected") {
+      await refreshEmployeeDailyStatus(env, row.employeeId, timezone);
+      await refreshEmployeeReportFacts(
+        env,
+        row.employeeId,
+        row.startDate || today(timezone),
+        row.endDate || row.startDate || today(timezone),
+      );
+    }
     try {
       await notify(
         env,
@@ -343,6 +402,13 @@ export async function handleRequests(
         .bind(requestMatch[1], status)
         .run()
         .catch(() => undefined);
+      await refreshEmployeeDailyStatus(env, row.employeeId, timezone);
+      await refreshEmployeeReportFacts(
+        env,
+        row.employeeId,
+        row.startDate || today(timezone),
+        row.endDate || row.startDate || today(timezone),
+      );
       return json(
         {
           error: "تمت إعادة الطلب إلى قيد المراجعة لأن إشعار الموظف لم يُنشأ",
@@ -357,6 +423,13 @@ export async function handleRequests(
   if (confirmMatch && method === "POST") {
     if (!actor || actor.role !== "staff")
       return json({ error: "غير مصرح" }, 403, origin);
+    const requestRow = await env.DB.prepare(
+      "SELECT start_date AS startDate,end_date AS endDate FROM requests WHERE id=? AND employee_id=? AND status='approved' LIMIT 1",
+    )
+      .bind(confirmMatch[1], actor.id)
+      .first<{ startDate: string | null; endDate: string | null }>();
+    if (!requestRow)
+      return json({ error: "لا يمكن التأكيد قبل موافقة المدير" }, 403, origin);
     const result = await env.DB.prepare(
       "UPDATE requests SET status='confirmed' WHERE id=? AND employee_id=? AND status='approved'",
     )
@@ -364,6 +437,12 @@ export async function handleRequests(
       .run();
     if (!result.meta.changes)
       return json({ error: "لا يمكن التأكيد قبل موافقة المدير" }, 403, origin);
+    await refreshEmployeeReportFacts(
+      env,
+      actor.id,
+      requestRow.startDate || today(timezone),
+      requestRow.endDate || requestRow.startDate || today(timezone),
+    );
     return json({ ok: true, status: "confirmed" }, 200, origin);
   }
   return null;

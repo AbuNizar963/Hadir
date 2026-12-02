@@ -1,10 +1,21 @@
+import { handleEmployeeAttendance } from "./employee-attendance-gateway";
 import { handleEnterpriseApi } from "./enterprise/api";
 import { handleHrLeaveApi } from "./hr-leaves";
-import { mirrorLegacyAttendanceEvent } from "./enterprise/mirror";
+import {
+  DEFAULT_SYSTEM_TIME_ZONE,
+  getConfiguredSystemTimeZone,
+  isValidSystemTimeZone,
+} from "./system-timezone";
+import {
+  readHolidayCalendar,
+  readHolidayCountries,
+  refreshHolidayCalendar,
+} from "./holiday-calendar";
 type Env = {
   DB: D1Database;
   JWT_SECRET?: string;
   APP_ORIGIN?: string;
+  APP_TIMEZONE?: string;
   OWNER_RECOVERY_CODE?: string;
   PROFILE_IMAGES?: R2Bucket;
 };
@@ -74,25 +85,6 @@ async function actorFromOriginal(req: Request, env: Env) {
   if (!probe.ok) return null;
   return ((await probe.json().catch(() => ({}))) as any).user || null;
 }
-async function ensureWorkflowSchema(db: D1Database) {
-  await db.batch([
-    db.prepare(
-      "CREATE TABLE IF NOT EXISTS notifications(id TEXT PRIMARY KEY,recipient_id TEXT NOT NULL DEFAULT '',user_id TEXT,title TEXT,body TEXT,message TEXT,severity TEXT NOT NULL DEFAULT 'info',type TEXT NOT NULL DEFAULT 'info',read_at TEXT,created_at TEXT NOT NULL)",
-    ),
-    db.prepare(
-      "CREATE INDEX IF NOT EXISTS idx_notifications_recipient ON notifications(recipient_id,read_at,created_at DESC)",
-    ),
-    db.prepare(
-      "CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications(user_id,created_at DESC)",
-    ),
-    db.prepare(
-      "CREATE TABLE IF NOT EXISTS employee_checkout_policies(employee_id TEXT PRIMARY KEY,early_checkout_minutes INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL)",
-    ),
-    db.prepare(
-      "CREATE INDEX IF NOT EXISTS idx_employee_checkout_policy_updated ON employee_checkout_policies(updated_at DESC)",
-    ),
-  ]);
-}
 async function notify(
   db: D1Database,
   recipientId: string,
@@ -122,108 +114,9 @@ async function notify(
 function avatarKey(employeeId: string) {
   return `employees/${employeeId}/avatar.webp`;
 }
-const EARTH_RADIUS_METERS = 6371000;
 function coordinate(value: unknown) {
   const n = Number(value);
   return Number.isFinite(n) ? Number(n.toFixed(7)) : NaN;
-}
-function distanceMeters(
-  aLat: number,
-  aLng: number,
-  bLat: number,
-  bLng: number,
-) {
-  const lat1 = (aLat * Math.PI) / 180,
-    lat2 = (bLat * Math.PI) / 180,
-    dLat = ((bLat - aLat) * Math.PI) / 180,
-    dLng = ((bLng - aLng) * Math.PI) / 180;
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
-  return Number(
-    (
-      EARTH_RADIUS_METERS *
-      2 *
-      Math.atan2(
-        Math.sqrt(Math.min(1, Math.max(0, h))),
-        Math.sqrt(1 - Math.min(1, Math.max(0, h))),
-      )
-    ).toFixed(2),
-  );
-}
-async function currentEmployeeLocation(db: D1Database, employeeId: string) {
-  const employee = await db
-    .prepare(
-      "SELECT id,job_number AS jobNumber,name,location_id AS locationId,status,schedule_type AS scheduleType,work_start_time AS workStartTime,work_end_time AS workEndTime,work_days_json AS workDaysJson FROM employees WHERE id=? AND status='active' LIMIT 1",
-    )
-    .bind(employeeId)
-    .first<any>();
-  if (!employee) return null;
-  const rows = await db
-    .prepare(
-      "SELECT id,name,lat,lng,radius_meters AS radiusMeters FROM locations ORDER BY name",
-    )
-    .all<any>();
-  const list = rows.results || [];
-  const selected =
-    (employee.locationId
-      ? list.find((x: any) => String(x.id) === String(employee.locationId))
-      : null) ||
-    list.find((x: any) => String(x.id) === "main") ||
-    list[0];
-  if (!selected) return null;
-  const lat = coordinate(selected.lat),
-    lng = coordinate(selected.lng),
-    radius = Number(Number(selected.radiusMeters).toFixed(2));
-  if (
-    !Number.isFinite(lat) ||
-    !Number.isFinite(lng) ||
-    !Number.isFinite(radius) ||
-    radius <= 0
-  )
-    return null;
-  return {
-    employee,
-    location: {
-      id: String(selected.id),
-      name: String(selected.name || "الموقع"),
-      lat,
-      lng,
-      radiusMeters: radius,
-    },
-  };
-}
-function damascusClock(date: Date) {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Damascus",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).formatToParts(date);
-  const hour = Number(parts.find((p) => p.type === "hour")?.value || 0);
-  const minute = Number(parts.find((p) => p.type === "minute")?.value || 0);
-  return hour * 60 + minute;
-}
-function approvedEarlyCheckoutToday(
-  requests: any[],
-  employeeId: string,
-  now: Date,
-) {
-  const today = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Damascus",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(now);
-  return requests.some(
-    (r: any) =>
-      String(r.employeeId || "") === String(employeeId) &&
-      String(r.type || "").toLowerCase() === "checkout" &&
-      ["approved", "confirmed"].includes(
-        String(r.status || "").toLowerCase(),
-      ) &&
-      String(r.createdAt || "").slice(0, 10) === today,
-  );
 }
 async function earlyCheckoutMinutes(db: D1Database, employeeId: string) {
   const row = await db
@@ -236,191 +129,6 @@ async function earlyCheckoutMinutes(db: D1Database, employeeId: string) {
   return Number.isFinite(value) && value > 0
     ? Math.min(Math.floor(value), 1440)
     : 0;
-}
-async function handleAttendance(
-  req: Request,
-  env: Env,
-  actor: any,
-  origin: string,
-) {
-  if (actor?.role !== "staff")
-    return json({ error: "الموظف فقط يستطيع تسجيل الحضور" }, 403, origin);
-  if (req.method === "GET") {
-    const limit = Math.min(
-      Math.max(Number(new URL(req.url).searchParams.get("limit") || 100), 1),
-      500,
-    );
-    const rows = await env.DB.prepare(
-      "SELECT id,employee_id AS employeeId,job_number AS jobNumber,employee_name AS employeeName,type,timestamp,lat,lng,distance_meters AS distanceMeters,device_id AS deviceId,ip,qr_code AS qrCode,location_id AS locationId FROM attendance WHERE employee_id=? ORDER BY timestamp DESC LIMIT ?",
-    )
-      .bind(actor.id, limit)
-      .all<any>();
-    return json(rows.results || [], 200, origin);
-  }
-  if (req.method !== "POST")
-    return json({ error: "الطريقة غير مدعومة" }, 405, origin);
-  const b = (await req.json().catch(() => ({}))) as any;
-  const type = String(b.type || "");
-  if (type !== "check-in" && type !== "check-out")
-    return json({ error: "نوع الحضور غير صحيح" }, 400, origin);
-  const lat = coordinate(b.lat),
-    lng = coordinate(b.lng);
-  if (
-    !Number.isFinite(lat) ||
-    !Number.isFinite(lng) ||
-    lat < -90 ||
-    lat > 90 ||
-    lng < -180 ||
-    lng > 180
-  )
-    return json({ error: "إحداثيات GPS غير صالحة" }, 400, origin);
-  const fresh = await currentEmployeeLocation(env.DB, actor.id);
-  if (!fresh)
-    return json({ error: "لا يوجد موقع عمل صالح محفوظ في D1" }, 409, origin);
-  const distance = distanceMeters(
-    lat,
-    lng,
-    fresh.location.lat,
-    fresh.location.lng,
-  );
-  if (distance > fresh.location.radiusMeters)
-    return json(
-      {
-        error: `أنت خارج نطاق موقع العمل. المسافة ${distance} م، والنطاق ${fresh.location.radiusMeters} م.`,
-      },
-      403,
-      origin,
-    );
-  const last = await env.DB.prepare(
-    "SELECT type,timestamp FROM attendance WHERE employee_id=? ORDER BY timestamp DESC LIMIT 1",
-  )
-    .bind(actor.id)
-    .first<any>();
-  if (last?.type === type)
-    return json(
-      {
-        error:
-          type === "check-in"
-            ? "تم تسجيل الحضور بالفعل"
-            : "تم تسجيل الانصراف بالفعل",
-      },
-      409,
-      origin,
-    );
-  if (type === "check-out" && last?.type !== "check-in")
-    return json(
-      { error: "لا يمكن تسجيل الانصراف قبل تسجيل الحضور" },
-      409,
-      origin,
-    );
-  if (type === "check-out") {
-    const endText = String(fresh.employee.workEndTime || "").trim();
-    const endMatch = /^(\d{1,2}):(\d{2})/.exec(endText);
-    if (endMatch) {
-      const endMinutes = Number(endMatch[1]) * 60 + Number(endMatch[2]);
-      const nowMinutes = damascusClock(new Date());
-      if (nowMinutes < endMinutes) {
-        const earlyMinutes = await earlyCheckoutMinutes(env.DB, actor.id);
-        const insideConfiguredWindow =
-          earlyMinutes > 0 &&
-          nowMinutes >= Math.max(0, endMinutes - earlyMinutes);
-        if (!insideConfiguredWindow) {
-          const requests = await env.DB.prepare(
-            "SELECT employee_id AS employeeId,type,status,created_at AS createdAt FROM requests WHERE employee_id=? AND type='checkout' ORDER BY created_at DESC LIMIT 50",
-          )
-            .bind(actor.id)
-            .all<any>();
-          if (
-            !approvedEarlyCheckoutToday(
-              requests.results || [],
-              actor.id,
-              new Date(),
-            )
-          )
-            return json({ error: "لم ينتهِ وقت دوامك بعد" }, 403, origin);
-        }
-      }
-    }
-  }
-  const deviceId =
-    String(req.headers.get("x-device-id") || b.deviceId || "unknown").trim() ||
-    "unknown";
-  const ip = req.headers.get("CF-Connecting-IP") || "unknown";
-  const id = uid();
-  const timestamp = new Date().toISOString();
-  await env.DB.prepare(
-    "INSERT INTO attendance(id,employee_id,job_number,employee_name,type,timestamp,lat,lng,distance_meters,device_id,ip,qr_code,location_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-  )
-    .bind(
-      id,
-      actor.id,
-      fresh.employee.jobNumber,
-      fresh.employee.name,
-      type,
-      timestamp,
-      lat,
-      lng,
-      distance,
-      deviceId,
-      ip,
-      String(b.qrCode || ""),
-      fresh.location.id,
-    )
-    .run();
-  await mirrorLegacyAttendanceEvent(env.DB, {
-    id,
-    employeeId: actor.id,
-    type,
-    timestamp,
-    timezone: "Asia/Damascus",
-    sourceHint: deviceId,
-    internal: false,
-    deviceId,
-    ip,
-    qrCode: String(b.qrCode || ""),
-  });
-  await env.DB.prepare(
-    "INSERT INTO audit(id,employee_id,job_number,actor_name,action,result,reason,timestamp,device_id,ip,lat,lng,distance_meters) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-  )
-    .bind(
-      uid(),
-      actor.id,
-      fresh.employee.jobNumber,
-      fresh.employee.name,
-      type,
-      "success",
-      null,
-      timestamp,
-      deviceId,
-      ip,
-      lat,
-      lng,
-      distance,
-    )
-    .run()
-    .catch(() => undefined);
-  return json(
-    {
-      ok: true,
-      record: {
-        id,
-        employeeId: actor.id,
-        jobNumber: fresh.employee.jobNumber,
-        employeeName: fresh.employee.name,
-        type,
-        timestamp,
-        lat,
-        lng,
-        distanceMeters: distance,
-        deviceId,
-        ip,
-        qrCode: String(b.qrCode || ""),
-        locationId: fresh.location.id,
-      },
-    },
-    201,
-    origin,
-  );
 }
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext) {
@@ -439,7 +147,6 @@ export default {
       });
     if (!env.DB)
       return json({ ok: false, error: "D1 binding DB غير موجود" }, 503, origin);
-    await ensureWorkflowSchema(env.DB);
     const url = new URL(req.url);
     const path = url.pathname.replace(/\/$/, "") || "/";
     const actor = await actorFromOriginal(req, env);
@@ -545,7 +252,7 @@ export default {
       const employeeId = decodeURIComponent(avatarMatch[1]);
       if (
         ["staff", "supervisor"].includes(String(actor.role)) &&
-        actor.id !== String(employeeId)
+        String(actor.id) !== String(employeeId)
       )
         return json({ error: "غير مصرح" }, 403, origin);
       const row = await env.DB.prepare(
@@ -585,7 +292,7 @@ export default {
       const employeeId = decodeURIComponent(avatarMatch[1]);
       if (
         ["staff", "supervisor"].includes(String(actor.role)) &&
-        actor.id !== String(employeeId)
+        String(actor.id) !== String(employeeId)
       )
         return json({ error: "لا يمكنك حذف صورة موظف آخر" }, 403, origin);
       if (
@@ -656,8 +363,10 @@ export default {
         origin,
       );
     }
-    if (path === "/api/attendance")
-      return handleAttendance(req, env, actor, origin);
+    if (path === "/api/attendance") {
+      const response = await handleEmployeeAttendance(req, env, actor, origin);
+      return response || json({ error: "غير مصرح" }, actor ? 403 : 401, origin);
+    }
     if (path === "/api/audit" && req.method === "GET") {
       if (!actor || !["owner", "manager", "supervisor"].includes(actor.role))
         return json({ error: "غير مصرح" }, 403, origin);
@@ -671,6 +380,19 @@ export default {
         .bind(limit)
         .all<any>();
       return json(rows.results || [], 200, origin);
+    }
+    if (path === "/api/system/timezone" && req.method === "GET") {
+      if (!actor) return json({ error: "غير مصرح" }, 403, origin);
+      return json(
+        {
+          timezone: await getConfiguredSystemTimeZone(
+            env.DB,
+            env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
+          ),
+        },
+        200,
+        origin,
+      );
     }
     if (path === "/api/settings" && req.method === "GET") {
       if (!actor || !["owner", "manager", "supervisor"].includes(actor.role))
@@ -692,6 +414,8 @@ export default {
       if (!actor || !["owner", "manager"].includes(actor.role))
         return json({ error: "المالك أو المدير فقط" }, 403, origin);
       const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+      if ("timezone" in b && !isValidSystemTimeZone(b.timezone))
+        return json({ error: "المنطقة الزمنية غير صالحة." }, 400, origin);
       const entries = Object.entries(b).filter(
         ([k]) => k !== "ownerPasswordHash",
       );
@@ -702,6 +426,62 @@ export default {
           .bind(key, JSON.stringify(value))
           .run();
       return json({ ok: true }, 200, origin);
+    }
+    if (path === "/api/holiday-countries" && req.method === "GET") {
+      if (!actor || !["owner", "manager", "supervisor"].includes(actor.role))
+        return json({ error: "غير مصرح" }, 403, origin);
+      return json(
+        {
+          sourceVersion: "date-holidays-3.25.0",
+          countries: await readHolidayCountries(env.DB),
+        },
+        200,
+        origin,
+      );
+    }
+    if (path === "/api/holiday-calendar" && req.method === "GET") {
+      if (!actor || !["owner", "manager", "supervisor"].includes(actor.role))
+        return json({ error: "غير مصرح" }, 403, origin);
+      const country = String(url.searchParams.get("country") || "")
+        .trim()
+        .toUpperCase();
+      const year = Number(
+        url.searchParams.get("year") || new Date().getUTCFullYear(),
+      );
+      return json(
+        {
+          country,
+          year,
+          holidays: await readHolidayCalendar(env.DB, country, year),
+        },
+        200,
+        origin,
+      );
+    }
+    if (path === "/api/holiday-calendar/refresh" && req.method === "POST") {
+      if (!actor || !["owner", "manager"].includes(actor.role))
+        return json({ error: "المالك أو المدير فقط" }, 403, origin);
+      const payload = (await req.json().catch(() => ({}))) as {
+        country?: string;
+        year?: number;
+      };
+      try {
+        const result = await refreshHolidayCalendar(
+          env.DB,
+          String(payload.country || ""),
+          Number(payload.year || new Date().getUTCFullYear()),
+        );
+        return json(result, 200, origin);
+      } catch (error) {
+        return json(
+          {
+            error:
+              error instanceof Error ? error.message : "تعذر تحديث تقويم العطل",
+          },
+          400,
+          origin,
+        );
+      }
     }
     if (path === "/api/locations" && req.method === "GET") {
       if (
@@ -765,7 +545,7 @@ export default {
     }
     if (path === "/api/notifications/read" && req.method === "POST") {
       if (!actor) return json({ error: "غير مصرح" }, 401, origin);
-      const b = (await req.json().catch(() => ({}))) as any;
+      const b = await req.json().catch(() => ({}));
       if (b.id)
         await env.DB.prepare(
           "UPDATE notifications SET read_at=? WHERE id=? AND recipient_id=?",
@@ -780,6 +560,8 @@ export default {
           .run();
       return json({ ok: true }, 200, origin);
     }
+    const hrLeaveResponse = await handleHrLeaveApi(req, env, actor, origin);
+    if (hrLeaveResponse) return hrLeaveResponse;
     const requestMatch = path.match(/^\/api\/requests\/([^/]+)$/);
     const confirmMatch = path.match(/^\/api\/requests\/([^/]+)\/confirm$/);
     if (path === "/api/requests" && req.method === "GET") {
@@ -922,9 +704,7 @@ export default {
         );
       return json({ ok: true, status: "confirmed" }, 200, origin);
     }
-    const hrLeaveResponse = await handleHrLeaveApi(req, env, actor, origin);
-    if (hrLeaveResponse) return hrLeaveResponse;
-    const enterpriseResponse = await handleEnterpriseApi(req, env, ctx);
+    const enterpriseResponse = await handleEnterpriseApi(req, env, actor, origin);
     if (enterpriseResponse) return enterpriseResponse;
     const response = await original.fetch(req, env, ctx);
     return response;
