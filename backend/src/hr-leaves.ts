@@ -197,7 +197,7 @@ export async function handleHrLeaveApi(
     const type = await env.DB.prepare("SELECT id,min_request_minutes AS minRequestMinutes,max_request_minutes AS maxRequestMinutes,active,scope_type AS scopeType,scope_id AS scopeId FROM hr_leave_types WHERE id=? LIMIT 1").bind(leaveTypeId).first<any>();
     const employee = await env.DB.prepare("SELECT id,organization_id,branch_id,department_id FROM employees WHERE id=? LIMIT 1").bind(employeeId).first<any>();
     const minutes = await scheduledLeaveMinutes(env, employeeId, startAt, endAt);
-    const adminScopeAllowed = actor.role === "staff" ? true : leaveTypeInAdminScope(type, await env.DB.prepare("SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1").bind(actor.id).first<any>().catch(() => null));
+    const adminScopeAllowed = actor.role === "staff" || actor.role === "owner" ? true : leaveTypeInAdminScope(type, await env.DB.prepare("SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1").bind(actor.id).first<any>().catch(() => null));
     if (!type?.active || !adminScopeAllowed || !leaveTypeInEmployeeScope(type, employee) || minutes < Number(type.minRequestMinutes || 1) || (type.maxRequestMinutes != null && minutes > Number(type.maxRequestMinutes)))
       return json({ error: "نوع الإجازة أو مدتها غير صالحة" }, 400, origin);
     const existingByKey = await env.DB.prepare("SELECT id,status,employee_id,created_by FROM hr_leave_requests WHERE idempotency_key=? LIMIT 1").bind(key).first<any>();
