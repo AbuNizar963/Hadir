@@ -438,3 +438,17 @@ test("staff leave types and requests are restricted to the employee scope", asyn
   const denied = await handleHrLeaveApi(request("/api/hr/leave-requests", { method: "POST", body: JSON.stringify({ leaveTypeId: "lt-hr", startAt: "2026-04-01T06:00:00Z", endAt: "2026-04-01T14:00:00Z", reason: "خارج النطاق", idempotencyKey: "out-of-scope-leave-1" }) }), { DB: d1.DB as any }, staff, "*");
   assert.equal(denied?.status, 400);
 });
+
+
+test("scoped manager cannot read or create leave requests outside assigned scope", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("UPDATE employees SET organization_id='org-1',branch_id='branch-a',department_id='sales' WHERE id='emp-1'");
+  d1.DB.exec("UPDATE employees SET organization_id='org-1',branch_id='branch-b',department_id='hr' WHERE id='emp-2'");
+  d1.DB.exec("INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,branch_id,department_id,created_at) VALUES('mgr-1','mgr','hash','مدير','manager',1,'org-1','branch-a','sales','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,scope_type,scope_id,effective_from,created_by,created_at,updated_at) VALUES('lt-sales','sales','مبيعات','department','sales','2026-01-01','own-1','2026-01-01','2026-01-01'),('lt-hr','hr','موارد بشرية','department','hr','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  const types = await handleHrLeaveApi(request("/api/hr/leave-types"), { DB: d1.DB as any }, manager, "*");
+  assert.deepEqual((await types!.json()).map((type: any) => type.id), ["lt-sales"]);
+  const denied = await handleHrLeaveApi(request("/api/hr/leave-requests", { method: "POST", body: JSON.stringify({ employeeId: "emp-2", leaveTypeId: "lt-hr", startAt: "2026-04-01T06:00:00Z", endAt: "2026-04-01T14:00:00Z", reason: "خارج نطاق المدير", idempotencyKey: "manager-outscope-1" }) }), { DB: d1.DB as any }, manager, "*");
+  assert.equal(denied?.status, 403);
+});

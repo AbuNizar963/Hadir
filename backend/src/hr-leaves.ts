@@ -40,6 +40,27 @@ const leaveTypeInEmployeeScope = (type: any, employee: any) => {
   return false;
 };
 
+async function adminCanAccessEmployee(env: Env, actor: Actor, employeeId: string) {
+  if (actor.role === "owner") return true;
+  const scope = await env.DB.prepare("SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1").bind(actor.id).first<any>().catch(() => null);
+  if (!scope || (!scope.organization_id && !scope.branch_id && !scope.department_id)) return true;
+  const employee = await env.DB.prepare("SELECT organization_id,branch_id,department_id FROM employees WHERE id=? LIMIT 1").bind(employeeId).first<any>();
+  if (!employee) return false;
+  return (!scope.organization_id || scope.organization_id === employee.organization_id)
+    && (!scope.branch_id || scope.branch_id === employee.branch_id)
+    && (!scope.department_id || scope.department_id === employee.department_id);
+}
+
+const leaveTypeInAdminScope = (type: any, scope: any) => {
+  if (!scope || (!scope.organization_id && !scope.branch_id && !scope.department_id)) return true;
+  const kind = String(type?.scopeType || type?.scope_type || "organization");
+  const id = String(type?.scopeId || type?.scope_id || "");
+  if (kind === "organization") return true;
+  if (kind === "branch") return !scope.branch_id || scope.branch_id === id;
+  if (kind === "department") return !scope.department_id || scope.department_id === id;
+  return false;
+};
+
 const addCalendarDays = (day: string, count: number) =>
   new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)) + count))
     .toISOString()
@@ -90,7 +111,11 @@ export async function handleHrLeaveApi(
     const rows = await env.DB.prepare(
       "SELECT id,code,name,description,unit,paid,default_entitlement_minutes AS defaultEntitlementMinutes,max_balance_minutes AS maxBalanceMinutes,carryover_limit_minutes AS carryoverLimitMinutes,allow_negative AS allowNegative,min_request_minutes AS minRequestMinutes,max_request_minutes AS maxRequestMinutes,requires_attachment AS requiresAttachment,scope_type AS scopeType,scope_id AS scopeId,effective_from AS effectiveFrom,effective_to AS effectiveTo,active FROM hr_leave_types WHERE active=1 ORDER BY name",
     ).all();
-    if (actor.role !== "staff") return json(rows.results || [], 200, origin);
+    if (actor.role === "owner") return json(rows.results || [], 200, origin);
+    if (actor.role !== "staff") {
+      const scope = await env.DB.prepare("SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1").bind(actor.id).first<any>().catch(() => null);
+      return json((rows.results || []).filter((type: any) => leaveTypeInAdminScope(type, scope)), 200, origin);
+    }
     const employee = await env.DB.prepare("SELECT id,organization_id,branch_id,department_id FROM employees WHERE id=? LIMIT 1").bind(actor.id).first<any>();
     return json((rows.results || []).filter((type: any) => leaveTypeInEmployeeScope(type, employee)), 200, origin);
   }
@@ -145,10 +170,12 @@ export async function handleHrLeaveApi(
     if (!employeeId || !leaveTypeId || !startAt || !endAt || Date.parse(endAt) < Date.parse(startAt) || !/^[A-Za-z0-9:_-]{8,200}$/.test(key))
       return json({ error: "بيانات طلب الإجازة غير صحيحة" }, 400, origin);
     if (actor.role !== "staff" && !admin(actor)) return json({ error: "غير مصرح" }, 403, origin);
+    if (actor.role !== "staff" && !(await adminCanAccessEmployee(env, actor, employeeId))) return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
     const type = await env.DB.prepare("SELECT id,min_request_minutes AS minRequestMinutes,max_request_minutes AS maxRequestMinutes,active,scope_type AS scopeType,scope_id AS scopeId FROM hr_leave_types WHERE id=? LIMIT 1").bind(leaveTypeId).first<any>();
     const employee = await env.DB.prepare("SELECT id,organization_id,branch_id,department_id FROM employees WHERE id=? LIMIT 1").bind(employeeId).first<any>();
     const minutes = await scheduledLeaveMinutes(env, employeeId, startAt, endAt);
-    if (!type?.active || !leaveTypeInEmployeeScope(type, employee) || minutes < Number(type.minRequestMinutes || 1) || (type.maxRequestMinutes != null && minutes > Number(type.maxRequestMinutes)))
+    const adminScopeAllowed = actor.role === "staff" ? true : leaveTypeInAdminScope(type, await env.DB.prepare("SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1").bind(actor.id).first<any>().catch(() => null));
+    if (!type?.active || !adminScopeAllowed || !leaveTypeInEmployeeScope(type, employee) || minutes < Number(type.minRequestMinutes || 1) || (type.maxRequestMinutes != null && minutes > Number(type.maxRequestMinutes)))
       return json({ error: "نوع الإجازة أو مدتها غير صالحة" }, 400, origin);
     const existingByKey = await env.DB.prepare("SELECT id,status FROM hr_leave_requests WHERE idempotency_key=? LIMIT 1").bind(key).first<any>();
     if (existingByKey) return json({ ok: true, id: existingByKey.id, status: existingByKey.status, idempotent: true }, 200, origin);
