@@ -45,6 +45,8 @@ async function adminCanAccessEmployee(env: Env, actor: Actor, employeeId: string
   const scope = await env.DB.prepare("SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1").bind(actor.id).first<any>().catch(() => null);
   // Fail closed for scoped administrators: a missing/incomplete scope must never grant global access.
   if (!scope || (!scope.organization_id && !scope.branch_id && !scope.department_id)) return false;
+  // Branch/department IDs are only safe to compare inside a known organization.
+  if ((scope.branch_id || scope.department_id) && !scope.organization_id) return false;
   const employee = await env.DB.prepare("SELECT organization_id,branch_id,department_id FROM employees WHERE id=? LIMIT 1").bind(employeeId).first<any>();
   if (!employee) return false;
   return (!scope.organization_id || scope.organization_id === employee.organization_id)
