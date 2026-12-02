@@ -93,3 +93,13 @@ test("administrator removal archives the account instead of deleting its history
   assert.match(source, /UPDATE auth_sessions SET revoked_at=\? WHERE user_id=\? AND user_type='admin'/);
   assert.doesNotMatch(source, /DELETE FROM admin_accounts/i);
 });
+
+const recoverySource = readFileSync(resolve(process.cwd(), "src/recovery.ts"), "utf8");
+const entrySource = readFileSync(resolve(process.cwd(), "src/entry.ts"), "utf8");
+const profileImageSource = readFileSync(resolve(process.cwd(), "src/r2.ts"), "utf8");
+
+test("recovery, device reset and profile image routes enforce administrator scope", () => {
+  assert.match(recoverySource, /administratorCanAccessEmployee\(env\.DB, actor, employeeId\)/);
+  assert.match(entrySource, /administratorCanAccessEmployee\(env\.DB, admin, employeeId\)/);
+  assert.match(profileImageSource, /administratorCanAccessEmployee\(env\.DB, actor, employeeId\)/);
+});
