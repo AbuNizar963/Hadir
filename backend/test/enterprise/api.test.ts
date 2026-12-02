@@ -535,3 +535,21 @@ test("leave balance adjustments enforce policy caps, non-negative rules and ledg
   const leakedReplay = await call("emp-2", 10, "capped-grant-emp1");
   assert.equal(leakedReplay?.status, 409);
 });
+
+
+test("staff cannot self-assign leave approval or forge an approver role", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  const attempt = (approvalSteps: unknown[], key: string) => handleHrLeaveApi(
+    request("/api/hr/leave-requests", { method: "POST", body: JSON.stringify({
+      leaveTypeId: "lt-annual", startAt: "2026-04-01T06:00:00Z", endAt: "2026-04-01T14:00:00Z",
+      reason: "طلب", idempotencyKey: key, approvalSteps,
+    }) }), { DB: d1.DB as any }, staff, "*",
+  );
+  const selfAssigned = await attempt([{ role: "manager", approverId: "emp-1" }], "self-approve-leave-1");
+  assert.equal(selfAssigned?.status, 400);
+  d1.DB.exec("INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,created_at) VALUES('mgr-2','mgr2','hash','مدير ثانٍ','manager',1,'org-1','2026-01-01')");
+  const forgedRole = await attempt([{ role: "owner", approverId: "mgr-2" }], "forged-approval-role-1");
+  assert.equal(forgedRole?.status, 400);
+});
