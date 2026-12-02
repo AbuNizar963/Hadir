@@ -72,3 +72,24 @@ test("employee deletion endpoint archives and revokes sessions without deleting 
   assert.doesNotMatch(route, /DELETE FROM/i);
   assert.match(route, /administratorCanAccessEmployee/);
 });
+
+test("legacy employee and administrator reads are restricted to persisted scope", () => {
+  assert.match(
+    source,
+    /FROM employees WHERE organization_id=\? AND \(\? IS NULL OR branch_id=\?\)/,
+  );
+  assert.match(
+    source,
+    /FROM admin_accounts WHERE organization_id=\? AND \(\? IS NULL OR branch_id=\?\)/,
+  );
+  assert.match(
+    source,
+    /FROM employees employee WHERE employee\.id=event\.employee_id AND employee\.organization_id=\?/,
+  );
+});
+
+test("administrator removal archives the account instead of deleting its history", () => {
+  assert.match(source, /UPDATE admin_accounts SET active=0 WHERE id=\? AND role!='owner'/);
+  assert.match(source, /UPDATE auth_sessions SET revoked_at=\? WHERE user_id=\? AND user_type='admin'/);
+  assert.doesNotMatch(source, /DELETE FROM admin_accounts/i);
+});
