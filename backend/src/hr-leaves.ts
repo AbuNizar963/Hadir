@@ -1,5 +1,6 @@
 type Env = { DB: D1Database };
 type Actor = { id: string; role: string; name?: string };
+import { getAttendanceShiftForDay, dateKey } from "./attendance-period";
 
 const uid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
@@ -28,8 +29,40 @@ const lifecycleKey = (value: unknown) => {
   const key = String(value || "").trim();
   return /^[A-Za-z0-9:_-]{8,200}$/.test(key) ? key : null;
 };
-const minutesBetween = (from: string, to: string) =>
-  Math.ceil((Date.parse(to) - Date.parse(from)) / 60000);
+const addCalendarDays = (day: string, count: number) =>
+  new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)) + count))
+    .toISOString()
+    .slice(0, 10);
+
+async function scheduledLeaveMinutes(env: Env, employeeId: string, startAt: string, endAt: string) {
+  const employee = await env.DB.prepare(
+    "SELECT id,schedule_type AS scheduleType,rotation_start_date AS rotationStartDate,rotation_days_on AS rotationDaysOn,rotation_days_off AS rotationDaysOff,work_start_time AS workStartTime,work_end_time AS workEndTime,work_days_json AS workDaysJson FROM employees WHERE id=? LIMIT 1",
+  ).bind(employeeId).first<any>();
+  if (!employee) return 0;
+  const timezoneRow = await env.DB.prepare("SELECT value FROM settings WHERE key='timezone' LIMIT 1").first<any>();
+  const timezone = String(timezoneRow?.value || "Asia/Damascus").replace(/^\"|\"$/g, "") || "Asia/Damascus";
+  const holidayRow = await env.DB.prepare("SELECT value FROM settings WHERE key='holidayCountry' LIMIT 1").first<any>();
+  const holidayCountry = String(holidayRow?.value || "").replace(/^\"|\"$/g, "");
+  const start = new Date(startAt), end = new Date(endAt);
+  let day = dateKey(start, timezone), last = dateKey(end, timezone), total = 0;
+  for (let guard = 0; guard < 370 && day <= last; guard++, day = addCalendarDays(day, 1)) {
+    const shift = getAttendanceShiftForDay(employee, day, timezone);
+    let holiday = false;
+    if (holidayCountry) {
+      try {
+        const row = await env.DB.prepare("SELECT 1 AS found FROM official_holidays WHERE country_code=? AND holiday_date=? LIMIT 1").bind(holidayCountry, day).first<any>();
+        holiday = !!row?.found;
+      } catch {
+        holiday = false;
+      }
+    }
+    if (!shift.isWorkDay || holiday) continue;
+    const from = Math.max(start.getTime(), shift.start.getTime());
+    const to = Math.min(end.getTime(), shift.end.getTime());
+    if (to > from) total += Math.ceil((to - from) / 60000);
+  }
+  return total;
+}
 
 export async function handleHrLeaveApi(
   req: Request,
@@ -95,12 +128,12 @@ export async function handleHrLeaveApi(
     const employeeId = actor.role === "staff" ? actor.id : String(body.employeeId || "").trim();
     const leaveTypeId = String(body.leaveTypeId || "").trim();
     const startAt = validIso(body.startAt), endAt = validIso(body.endAt);
-    const minutes = positiveInt(body.requestedMinutes);
     const key = String(body.idempotencyKey || "").trim();
-    if (!employeeId || !leaveTypeId || !startAt || !endAt || Date.parse(endAt) < Date.parse(startAt) || !minutes || !/^[A-Za-z0-9:_-]{8,200}$/.test(key))
+    if (!employeeId || !leaveTypeId || !startAt || !endAt || Date.parse(endAt) < Date.parse(startAt) || !/^[A-Za-z0-9:_-]{8,200}$/.test(key))
       return json({ error: "بيانات طلب الإجازة غير صحيحة" }, 400, origin);
     if (actor.role !== "staff" && !admin(actor)) return json({ error: "غير مصرح" }, 403, origin);
     const type = await env.DB.prepare("SELECT id,min_request_minutes AS minRequestMinutes,max_request_minutes AS maxRequestMinutes,active FROM hr_leave_types WHERE id=? LIMIT 1").bind(leaveTypeId).first<any>();
+    const minutes = await scheduledLeaveMinutes(env, employeeId, startAt, endAt);
     if (!type?.active || minutes < Number(type.minRequestMinutes || 1) || (type.maxRequestMinutes != null && minutes > Number(type.maxRequestMinutes)))
       return json({ error: "نوع الإجازة أو مدتها غير صالحة" }, 400, origin);
     const existingByKey = await env.DB.prepare("SELECT id,status FROM hr_leave_requests WHERE idempotency_key=? LIMIT 1").bind(key).first<any>();
@@ -158,7 +191,7 @@ export async function handleHrLeaveApi(
         const newEndAt = validIso(body.newEndAt);
         if (!newEndAt || Date.parse(newEndAt) <= Date.parse(request.end_at))
           return json({ error: "تاريخ نهاية التمديد يجب أن يكون بعد النهاية الحالية" }, 400, origin);
-        const additionalMinutes = positiveInt(body.additionalMinutes) || minutesBetween(request.end_at, newEndAt);
+        const additionalMinutes = await scheduledLeaveMinutes(env, request.employee_id, request.end_at, newEndAt);
         if (!additionalMinutes) return json({ error: "مدة التمديد غير صحيحة" }, 400, origin);
         const results = await env.DB.batch([
           env.DB.prepare("INSERT INTO hr_leave_ledger(id,employee_id,leave_type_id,amount_minutes,balance_after_minutes,event_type,source_id,idempotency_key,reason,actor_id,occurred_at,created_at) SELECT ?,b.employee_id,b.leave_type_id,?,b.closing_minutes-?,'consumption',?,?,?, ?,?,? FROM hr_leave_balances b WHERE b.employee_id=? AND b.leave_type_id=? AND b.closing_minutes >= ? AND EXISTS (SELECT 1 FROM hr_leave_requests r WHERE r.id=? AND r.status IN ('approved','extended'))").bind(uid(), -additionalMinutes, additionalMinutes, request.id, key, String(body.reason || "تمديد الإجازة").trim(), actor.id, timestamp, timestamp, request.employee_id, request.leave_type_id, additionalMinutes, request.id),
@@ -174,7 +207,7 @@ export async function handleHrLeaveApi(
       const currentEndAt = String(request.end_at);
       if (!actualReturnAt || Date.parse(actualReturnAt) <= Date.parse(request.start_at) || Date.parse(actualReturnAt) >= Date.parse(currentEndAt))
         return json({ error: "وقت العودة المبكرة يجب أن يقع داخل فترة الإجازة" }, 400, origin);
-      const restoredMinutes = minutesBetween(actualReturnAt, currentEndAt);
+      const restoredMinutes = await scheduledLeaveMinutes(env, request.employee_id, actualReturnAt, currentEndAt);
       if (!restoredMinutes) return json({ error: "مدة الاستعادة غير صحيحة" }, 400, origin);
       const results = await env.DB.batch([
         env.DB.prepare("INSERT INTO hr_leave_ledger(id,employee_id,leave_type_id,amount_minutes,balance_after_minutes,event_type,source_id,idempotency_key,reason,actor_id,occurred_at,created_at) SELECT ?,b.employee_id,b.leave_type_id,?,b.closing_minutes+?,'restoration',?,?,?, ?,?,? FROM hr_leave_balances b WHERE b.employee_id=? AND b.leave_type_id=? AND EXISTS (SELECT 1 FROM hr_leave_requests r WHERE r.id=? AND r.status IN ('approved','extended'))").bind(uid(), restoredMinutes, restoredMinutes, request.id, key, String(body.reason || "عودة مبكرة").trim(), actor.id, timestamp, timestamp, request.employee_id, request.leave_type_id, request.id),
