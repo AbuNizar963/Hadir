@@ -89,3 +89,49 @@ test("manager cannot recompute attendance for employees outside their scope", as
   );
   assert.equal(response?.status, 403);
 });
+
+test("organization-wide event and activity reports remain limited to the manager's branch", async () => {
+  const { DB, d1 } = createTestDb();
+  seedScopedEmployees(d1);
+  const owner = { id: "owner-1", name: "Owner", role: "owner" as const };
+  for (const employeeId of ["employee-1", "employee-2"]) {
+    const created = await handleEnterpriseApi(
+      new Request("https://hadir.test/api/enterprise/events", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          employeeId,
+          type: "CHECK_IN",
+          source: "ADMIN",
+          idempotencyKey: `scoped-report-${employeeId}-01`,
+          occurredAt: "2026-12-01T08:00:00.000Z",
+        }),
+      }),
+      { DB: DB as any },
+      owner,
+      "*",
+    );
+    assert.equal(created?.status, 201);
+  }
+  const events = await handleEnterpriseApi(
+    new Request("https://hadir.test/api/enterprise/events?from=2026-12-01&to=2026-12-01"),
+    { DB: DB as any },
+    manager,
+    "*",
+  );
+  const eventPayload = await events!.json() as any;
+  assert.deepEqual(
+    eventPayload.events.map((event: any) => event.employeeId),
+    ["employee-1"],
+  );
+
+  const activity = await handleEnterpriseApi(
+    new Request("https://hadir.test/api/enterprise/reports/activity?date=2026-12-01"),
+    { DB: DB as any },
+    manager,
+    "*",
+  );
+  const activityPayload = await activity!.json() as any;
+  assert.equal(activity?.status, 200);
+  assert.ok(activityPayload.events.every((event: any) => event.employeeId === "employee-1"));
+});
