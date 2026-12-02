@@ -18,6 +18,8 @@ type Env = {
   APP_TIMEZONE?: string;
   OWNER_RECOVERY_CODE?: string;
   PROFILE_IMAGES?: R2Bucket;
+  LEAVE_ATTACHMENTS?: R2Bucket;
+  REPORT_ARCHIVES?: R2Bucket;
 };
 const original = (await import("./recovery")).default;
 const uid = () => crypto.randomUUID();
