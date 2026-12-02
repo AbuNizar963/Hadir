@@ -32,6 +32,15 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
     _load();
   }
 
+  Future<T?> _loadOptional<T>(Future<T> request) async {
+    try {
+      return await request;
+    } catch (_) {
+      // Secondary employee-center panels must not hide a valid profile.
+      return null;
+    }
+  }
+
   Future<void> _load() async {
     if (mounted) {
       setState(() {
@@ -43,19 +52,31 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
       final token = await _session.token();
       final api = HadirApi(token: token);
       final results = await Future.wait<Object?>([
-        api.employeeDeviceStatus(),
+        _loadOptional(api.employeeDeviceStatus()),
         api.employeeProfile(),
-        api.attendance(limit: 500),
-        api.requests(),
-        api.notifications(),
+        _loadOptional(api.attendance(limit: 500)),
+        _loadOptional(api.requests()),
+        _loadOptional(api.notifications()),
       ]);
+      final profile = results[1];
+      if (profile is! Map) {
+        throw const FormatException('استجابة الملف الشخصي غير صالحة.');
+      }
       if (!mounted) return;
       setState(() {
-        _device = results[0] as Map<String, dynamic>;
-        _profile = results[1] as Map<String, dynamic>;
-        _attendance = results[2] as List<dynamic>;
-        _requests = results[3] as List<dynamic>;
-        _notifications = results[4] as List<dynamic>;
+        _device = results[0] is Map
+            ? Map<String, dynamic>.from(results[0] as Map)
+            : null;
+        _profile = Map<String, dynamic>.from(profile);
+        _attendance = results[2] is List
+            ? List<dynamic>.from(results[2] as List)
+            : const [];
+        _requests = results[3] is List
+            ? List<dynamic>.from(results[3] as List)
+            : const [];
+        _notifications = results[4] is List
+            ? List<dynamic>.from(results[4] as List)
+            : const [];
         _loading = false;
       });
     } catch (e) {
