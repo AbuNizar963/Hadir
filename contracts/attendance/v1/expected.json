@@ -1,0 +1,1349 @@
+{
+  "contractVersion": "hadir.attendance.v1",
+  "engineVersion": "enterprise-attendance-1.0.0",
+  "policyVersion": "policy-default-1.0.0",
+  "scenarios": {
+    "same_day": {
+      "occurrences": [
+        {
+          "occurrenceId": "emp-1:A1:2026-03-02:0",
+          "start": "2026-03-02T06:00:00.000Z",
+          "end": "2026-03-02T14:00:00.000Z",
+          "scheduledMinutes": 480,
+          "warnings": []
+        }
+      ],
+      "shifts": [
+        {
+          "shiftId": "emp-1:A1:2026-03-02:0",
+          "status": "COMPLETE",
+          "scheduledStart": "2026-03-02T06:00:00.000Z",
+          "scheduledEnd": "2026-03-02T14:00:00.000Z",
+          "actualStart": "2026-03-02T05:58:00.000Z",
+          "actualEnd": "2026-03-02T14:05:00.000Z",
+          "workedMinutes": 487,
+          "breakMinutes": 0,
+          "calendarDays": [
+            "2026-03-02"
+          ],
+          "exceptions": []
+        }
+      ],
+      "evaluations": [
+        {
+          "shiftId": "emp-1:A1:2026-03-02:0",
+          "status": "PRESENT",
+          "shiftStatus": "COMPLETE",
+          "minutes": {
+            "scheduled": 480,
+            "actual": 487,
+            "expected": 480,
+            "estimated": 487,
+            "approved": 487,
+            "payable": 487,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 0,
+            "night": 0,
+            "holiday": 0
+          },
+          "exceptions": []
+        }
+      ]
+    },
+    "overnight": {
+      "occurrences": [
+        {
+          "occurrenceId": "emp-1:A1:2026-03-02:0",
+          "start": "2026-03-02T19:00:00.000Z",
+          "end": "2026-03-03T03:00:00.000Z",
+          "scheduledMinutes": 480,
+          "warnings": []
+        }
+      ],
+      "shifts": [
+        {
+          "shiftId": "emp-1:A1:2026-03-02:0",
+          "status": "COMPLETE",
+          "scheduledStart": "2026-03-02T19:00:00.000Z",
+          "scheduledEnd": "2026-03-03T03:00:00.000Z",
+          "actualStart": "2026-03-02T18:55:00.000Z",
+          "actualEnd": "2026-03-03T03:10:00.000Z",
+          "workedMinutes": 495,
+          "breakMinutes": 0,
+          "calendarDays": [
+            "2026-03-02",
+            "2026-03-03"
+          ],
+          "exceptions": []
+        }
+      ],
+      "evaluations": [
+        {
+          "shiftId": "emp-1:A1:2026-03-02:0",
+          "status": "PRESENT",
+          "shiftStatus": "COMPLETE",
+          "minutes": {
+            "scheduled": 480,
+            "actual": 495,
+            "expected": 480,
+            "estimated": 495,
+            "approved": 495,
+            "payable": 495,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 0,
+            "night": 480,
+            "holiday": 0
+          },
+          "exceptions": [
+            "NIGHT_WORK"
+          ]
+        }
+      ]
+    },
+    "rotation_24h": {
+      "occurrences": [
+        {
+          "occurrenceId": "emp-1:A1:2026-03-01:0",
+          "start": "2026-03-01T05:00:00.000Z",
+          "end": "2026-03-02T05:00:00.000Z",
+          "scheduledMinutes": 1440,
+          "warnings": []
+        }
+      ],
+      "shifts": [
+        {
+          "shiftId": "emp-1:A1:2026-03-01:0",
+          "status": "COMPLETE",
+          "scheduledStart": "2026-03-01T05:00:00.000Z",
+          "scheduledEnd": "2026-03-02T05:00:00.000Z",
+          "actualStart": "2026-03-01T05:00:00.000Z",
+          "actualEnd": "2026-03-02T05:10:00.000Z",
+          "workedMinutes": 1450,
+          "breakMinutes": 0,
+          "calendarDays": [
+            "2026-03-01",
+            "2026-03-02"
+          ],
+          "exceptions": []
+        }
+      ],
+      "evaluations": [
+        {
+          "shiftId": "emp-1:A1:2026-03-01:0",
+          "status": "PRESENT",
+          "shiftStatus": "COMPLETE",
+          "minutes": {
+            "scheduled": 1440,
+            "actual": 1450,
+            "expected": 1440,
+            "estimated": 1450,
+            "approved": 1450,
+            "payable": 1450,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 0,
+            "night": 480,
+            "holiday": 0
+          },
+          "exceptions": [
+            "NIGHT_WORK"
+          ]
+        }
+      ]
+    },
+    "rotation_48h": {
+      "occurrences": [
+        {
+          "occurrenceId": "emp-1:A1:2026-03-01:0",
+          "start": "2026-03-01T05:00:00.000Z",
+          "end": "2026-03-03T05:00:00.000Z",
+          "scheduledMinutes": 2880,
+          "warnings": []
+        }
+      ],
+      "shifts": [
+        {
+          "shiftId": "emp-1:A1:2026-03-01:0",
+          "status": "COMPLETE",
+          "scheduledStart": "2026-03-01T05:00:00.000Z",
+          "scheduledEnd": "2026-03-03T05:00:00.000Z",
+          "actualStart": "2026-03-01T05:00:00.000Z",
+          "actualEnd": "2026-03-03T05:20:00.000Z",
+          "workedMinutes": 2900,
+          "breakMinutes": 0,
+          "calendarDays": [
+            "2026-03-01",
+            "2026-03-02",
+            "2026-03-03"
+          ],
+          "exceptions": []
+        }
+      ],
+      "evaluations": [
+        {
+          "shiftId": "emp-1:A1:2026-03-01:0",
+          "status": "PRESENT",
+          "shiftStatus": "COMPLETE",
+          "minutes": {
+            "scheduled": 2880,
+            "actual": 2900,
+            "expected": 2880,
+            "estimated": 2900,
+            "approved": 2900,
+            "payable": 2900,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 5,
+            "night": 960,
+            "holiday": 0
+          },
+          "exceptions": [
+            "NIGHT_WORK",
+            "OVERTIME"
+          ]
+        }
+      ]
+    },
+    "rotation_72h": {
+      "occurrences": [
+        {
+          "occurrenceId": "emp-1:A1:2026-03-01:0",
+          "start": "2026-03-01T05:00:00.000Z",
+          "end": "2026-03-04T05:00:00.000Z",
+          "scheduledMinutes": 4320,
+          "warnings": []
+        }
+      ],
+      "shifts": [
+        {
+          "shiftId": "emp-1:A1:2026-03-01:0",
+          "status": "COMPLETE",
+          "scheduledStart": "2026-03-01T05:00:00.000Z",
+          "scheduledEnd": "2026-03-04T05:00:00.000Z",
+          "actualStart": "2026-03-01T05:00:00.000Z",
+          "actualEnd": "2026-03-04T05:30:00.000Z",
+          "workedMinutes": 4350,
+          "breakMinutes": 0,
+          "calendarDays": [
+            "2026-03-01",
+            "2026-03-02",
+            "2026-03-03",
+            "2026-03-04"
+          ],
+          "exceptions": []
+        }
+      ],
+      "evaluations": [
+        {
+          "shiftId": "emp-1:A1:2026-03-01:0",
+          "status": "PRESENT",
+          "shiftStatus": "COMPLETE",
+          "minutes": {
+            "scheduled": 4320,
+            "actual": 4350,
+            "expected": 4320,
+            "estimated": 4350,
+            "approved": 4350,
+            "payable": 4350,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 15,
+            "night": 1440,
+            "holiday": 0
+          },
+          "exceptions": [
+            "NIGHT_WORK",
+            "OVERTIME"
+          ]
+        }
+      ]
+    },
+    "missing_checkout": {
+      "occurrences": [
+        {
+          "occurrenceId": "emp-1:A1:2026-03-02:0",
+          "start": "2026-03-02T06:00:00.000Z",
+          "end": "2026-03-02T14:00:00.000Z",
+          "scheduledMinutes": 480,
+          "warnings": []
+        }
+      ],
+      "shifts": [
+        {
+          "shiftId": "emp-1:A1:2026-03-02:0",
+          "status": "OPEN",
+          "scheduledStart": "2026-03-02T06:00:00.000Z",
+          "scheduledEnd": "2026-03-02T14:00:00.000Z",
+          "actualStart": "2026-03-02T06:00:00.000Z",
+          "actualEnd": null,
+          "workedMinutes": 0,
+          "breakMinutes": 0,
+          "calendarDays": [
+            "2026-03-02"
+          ],
+          "exceptions": [
+            "OPEN_SHIFT"
+          ]
+        }
+      ],
+      "evaluations": [
+        {
+          "shiftId": "emp-1:A1:2026-03-02:0",
+          "status": "OPEN_SHIFT",
+          "shiftStatus": "OPEN",
+          "minutes": {
+            "scheduled": 480,
+            "actual": 0,
+            "expected": 480,
+            "estimated": 720,
+            "approved": 0,
+            "payable": 0,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 0,
+            "night": 0,
+            "holiday": 0
+          },
+          "exceptions": [
+            "OPEN_SHIFT"
+          ]
+        }
+      ]
+    },
+    "checkout_without_checkin": {
+      "occurrences": [
+        {
+          "occurrenceId": "emp-1:A1:2026-03-02:0",
+          "start": "2026-03-02T06:00:00.000Z",
+          "end": "2026-03-02T14:00:00.000Z",
+          "scheduledMinutes": 480,
+          "warnings": []
+        }
+      ],
+      "shifts": [
+        {
+          "shiftId": "emp-1:A1:2026-03-02:0",
+          "status": "NO_SHOW",
+          "scheduledStart": "2026-03-02T06:00:00.000Z",
+          "scheduledEnd": "2026-03-02T14:00:00.000Z",
+          "actualStart": null,
+          "actualEnd": null,
+          "workedMinutes": 0,
+          "breakMinutes": 0,
+          "calendarDays": [],
+          "exceptions": [
+            "CHECK_OUT_WITHOUT_CHECK_IN",
+            "MISSING_CHECK_IN"
+          ]
+        }
+      ],
+      "evaluations": [
+        {
+          "shiftId": "emp-1:A1:2026-03-02:0",
+          "status": "ABSENT",
+          "shiftStatus": "NO_SHOW",
+          "minutes": {
+            "scheduled": 480,
+            "actual": 0,
+            "expected": 480,
+            "estimated": 0,
+            "approved": 0,
+            "payable": 0,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 0,
+            "night": 0,
+            "holiday": 0
+          },
+          "exceptions": [
+            "ABSENT_NO_APPROVED_REASON",
+            "CHECK_OUT_WITHOUT_CHECK_IN",
+            "MISSING_CHECK_IN"
+          ]
+        }
+      ]
+    },
+    "duplicate_checkin": {
+      "occurrences": [
+        {
+          "occurrenceId": "emp-1:A1:2026-03-02:0",
+          "start": "2026-03-02T06:00:00.000Z",
+          "end": "2026-03-02T14:00:00.000Z",
+          "scheduledMinutes": 480,
+          "warnings": []
+        }
+      ],
+      "shifts": [
+        {
+          "shiftId": "emp-1:A1:2026-03-02:0",
+          "status": "COMPLETE",
+          "scheduledStart": "2026-03-02T06:00:00.000Z",
+          "scheduledEnd": "2026-03-02T14:00:00.000Z",
+          "actualStart": "2026-03-02T06:00:00.000Z",
+          "actualEnd": "2026-03-02T14:00:00.000Z",
+          "workedMinutes": 480,
+          "breakMinutes": 0,
+          "calendarDays": [
+            "2026-03-02"
+          ],
+          "exceptions": [
+            "DUPLICATE_CHECK_IN"
+          ]
+        }
+      ],
+      "evaluations": [
+        {
+          "shiftId": "emp-1:A1:2026-03-02:0",
+          "status": "PRESENT",
+          "shiftStatus": "COMPLETE",
+          "minutes": {
+            "scheduled": 480,
+            "actual": 480,
+            "expected": 480,
+            "estimated": 480,
+            "approved": 480,
+            "payable": 480,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 0,
+            "night": 0,
+            "holiday": 0
+          },
+          "exceptions": [
+            "DUPLICATE_CHECK_IN"
+          ]
+        }
+      ]
+    },
+    "late_arrival": {
+      "occurrences": [
+        {
+          "occurrenceId": "emp-1:A1:2026-03-02:0",
+          "start": "2026-03-02T06:00:00.000Z",
+          "end": "2026-03-02T14:00:00.000Z",
+          "scheduledMinutes": 480,
+          "warnings": []
+        }
+      ],
+      "shifts": [
+        {
+          "shiftId": "emp-1:A1:2026-03-02:0",
+          "status": "COMPLETE",
+          "scheduledStart": "2026-03-02T06:00:00.000Z",
+          "scheduledEnd": "2026-03-02T14:00:00.000Z",
+          "actualStart": "2026-03-02T06:25:00.000Z",
+          "actualEnd": "2026-03-02T14:00:00.000Z",
+          "workedMinutes": 455,
+          "breakMinutes": 0,
+          "calendarDays": [
+            "2026-03-02"
+          ],
+          "exceptions": []
+        }
+      ],
+      "evaluations": [
+        {
+          "shiftId": "emp-1:A1:2026-03-02:0",
+          "status": "LATE",
+          "shiftStatus": "COMPLETE",
+          "minutes": {
+            "scheduled": 480,
+            "actual": 455,
+            "expected": 480,
+            "estimated": 455,
+            "approved": 455,
+            "payable": 455,
+            "late": 15,
+            "earlyLeave": 0,
+            "overtime": 0,
+            "night": 0,
+            "holiday": 0
+          },
+          "exceptions": [
+            "LATE_ARRIVAL"
+          ]
+        }
+      ]
+    },
+    "early_leave": {
+      "occurrences": [
+        {
+          "occurrenceId": "emp-1:A1:2026-03-02:0",
+          "start": "2026-03-02T06:00:00.000Z",
+          "end": "2026-03-02T14:00:00.000Z",
+          "scheduledMinutes": 480,
+          "warnings": []
+        }
+      ],
+      "shifts": [
+        {
+          "shiftId": "emp-1:A1:2026-03-02:0",
+          "status": "COMPLETE",
+          "scheduledStart": "2026-03-02T06:00:00.000Z",
+          "scheduledEnd": "2026-03-02T14:00:00.000Z",
+          "actualStart": "2026-03-02T06:00:00.000Z",
+          "actualEnd": "2026-03-02T13:30:00.000Z",
+          "workedMinutes": 450,
+          "breakMinutes": 0,
+          "calendarDays": [
+            "2026-03-02"
+          ],
+          "exceptions": []
+        }
+      ],
+      "evaluations": [
+        {
+          "shiftId": "emp-1:A1:2026-03-02:0",
+          "status": "PRESENT",
+          "shiftStatus": "COMPLETE",
+          "minutes": {
+            "scheduled": 480,
+            "actual": 450,
+            "expected": 480,
+            "estimated": 450,
+            "approved": 450,
+            "payable": 450,
+            "late": 0,
+            "earlyLeave": 30,
+            "overtime": 0,
+            "night": 0,
+            "holiday": 0
+          },
+          "exceptions": [
+            "EARLY_LEAVE"
+          ]
+        }
+      ]
+    },
+    "overtime": {
+      "occurrences": [
+        {
+          "occurrenceId": "emp-1:A1:2026-03-02:0",
+          "start": "2026-03-02T06:00:00.000Z",
+          "end": "2026-03-02T14:00:00.000Z",
+          "scheduledMinutes": 480,
+          "warnings": []
+        }
+      ],
+      "shifts": [
+        {
+          "shiftId": "emp-1:A1:2026-03-02:0",
+          "status": "COMPLETE",
+          "scheduledStart": "2026-03-02T06:00:00.000Z",
+          "scheduledEnd": "2026-03-02T14:00:00.000Z",
+          "actualStart": "2026-03-02T06:00:00.000Z",
+          "actualEnd": "2026-03-02T15:00:00.000Z",
+          "workedMinutes": 540,
+          "breakMinutes": 0,
+          "calendarDays": [
+            "2026-03-02"
+          ],
+          "exceptions": []
+        }
+      ],
+      "evaluations": [
+        {
+          "shiftId": "emp-1:A1:2026-03-02:0",
+          "status": "PRESENT",
+          "shiftStatus": "COMPLETE",
+          "minutes": {
+            "scheduled": 480,
+            "actual": 540,
+            "expected": 480,
+            "estimated": 540,
+            "approved": 540,
+            "payable": 540,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 45,
+            "night": 0,
+            "holiday": 0
+          },
+          "exceptions": [
+            "OVERTIME"
+          ]
+        }
+      ]
+    },
+    "split_shift": {
+      "occurrences": [
+        {
+          "occurrenceId": "emp-1:A1:2026-03-02:0",
+          "start": "2026-03-02T06:00:00.000Z",
+          "end": "2026-03-02T10:00:00.000Z",
+          "scheduledMinutes": 240,
+          "warnings": []
+        },
+        {
+          "occurrenceId": "emp-1:A1:2026-03-02:1",
+          "start": "2026-03-02T14:00:00.000Z",
+          "end": "2026-03-02T18:00:00.000Z",
+          "scheduledMinutes": 240,
+          "warnings": []
+        }
+      ],
+      "shifts": [
+        {
+          "shiftId": "emp-1:A1:2026-03-02:0",
+          "status": "COMPLETE",
+          "scheduledStart": "2026-03-02T06:00:00.000Z",
+          "scheduledEnd": "2026-03-02T10:00:00.000Z",
+          "actualStart": "2026-03-02T05:55:00.000Z",
+          "actualEnd": "2026-03-02T10:00:00.000Z",
+          "workedMinutes": 245,
+          "breakMinutes": 0,
+          "calendarDays": [
+            "2026-03-02"
+          ],
+          "exceptions": []
+        },
+        {
+          "shiftId": "emp-1:A1:2026-03-02:1",
+          "status": "COMPLETE",
+          "scheduledStart": "2026-03-02T14:00:00.000Z",
+          "scheduledEnd": "2026-03-02T18:00:00.000Z",
+          "actualStart": "2026-03-02T13:55:00.000Z",
+          "actualEnd": "2026-03-02T18:00:00.000Z",
+          "workedMinutes": 245,
+          "breakMinutes": 0,
+          "calendarDays": [
+            "2026-03-02"
+          ],
+          "exceptions": []
+        }
+      ],
+      "evaluations": [
+        {
+          "shiftId": "emp-1:A1:2026-03-02:0",
+          "status": "PRESENT",
+          "shiftStatus": "COMPLETE",
+          "minutes": {
+            "scheduled": 240,
+            "actual": 245,
+            "expected": 240,
+            "estimated": 245,
+            "approved": 245,
+            "payable": 245,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 0,
+            "night": 0,
+            "holiday": 0
+          },
+          "exceptions": []
+        },
+        {
+          "shiftId": "emp-1:A1:2026-03-02:1",
+          "status": "PRESENT",
+          "shiftStatus": "COMPLETE",
+          "minutes": {
+            "scheduled": 240,
+            "actual": 245,
+            "expected": 240,
+            "estimated": 245,
+            "approved": 245,
+            "payable": 245,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 0,
+            "night": 0,
+            "holiday": 0
+          },
+          "exceptions": []
+        }
+      ]
+    },
+    "unpaid_break": {
+      "occurrences": [
+        {
+          "occurrenceId": "emp-1:A1:2026-03-02:0",
+          "start": "2026-03-02T06:00:00.000Z",
+          "end": "2026-03-02T14:00:00.000Z",
+          "scheduledMinutes": 480,
+          "warnings": []
+        }
+      ],
+      "shifts": [
+        {
+          "shiftId": "emp-1:A1:2026-03-02:0",
+          "status": "COMPLETE",
+          "scheduledStart": "2026-03-02T06:00:00.000Z",
+          "scheduledEnd": "2026-03-02T14:00:00.000Z",
+          "actualStart": "2026-03-02T06:00:00.000Z",
+          "actualEnd": "2026-03-02T14:00:00.000Z",
+          "workedMinutes": 450,
+          "breakMinutes": 30,
+          "calendarDays": [
+            "2026-03-02"
+          ],
+          "exceptions": []
+        }
+      ],
+      "evaluations": [
+        {
+          "shiftId": "emp-1:A1:2026-03-02:0",
+          "status": "PRESENT",
+          "shiftStatus": "COMPLETE",
+          "minutes": {
+            "scheduled": 480,
+            "actual": 450,
+            "expected": 480,
+            "estimated": 450,
+            "approved": 450,
+            "payable": 450,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 0,
+            "night": 0,
+            "holiday": 0
+          },
+          "exceptions": []
+        }
+      ]
+    },
+    "leave_day": {
+      "occurrences": [
+        {
+          "occurrenceId": "emp-1:A1:2026-03-03:0",
+          "start": "2026-03-03T06:00:00.000Z",
+          "end": "2026-03-03T14:00:00.000Z",
+          "scheduledMinutes": 480,
+          "warnings": []
+        }
+      ],
+      "shifts": [
+        {
+          "shiftId": "emp-1:A1:2026-03-03:0",
+          "status": "NO_SHOW",
+          "scheduledStart": "2026-03-03T06:00:00.000Z",
+          "scheduledEnd": "2026-03-03T14:00:00.000Z",
+          "actualStart": null,
+          "actualEnd": null,
+          "workedMinutes": 0,
+          "breakMinutes": 0,
+          "calendarDays": [],
+          "exceptions": [
+            "MISSING_CHECK_IN"
+          ]
+        }
+      ],
+      "evaluations": [
+        {
+          "shiftId": "emp-1:A1:2026-03-03:0",
+          "status": "LEAVE",
+          "shiftStatus": "NO_SHOW",
+          "minutes": {
+            "scheduled": 480,
+            "actual": 0,
+            "expected": 0,
+            "estimated": 0,
+            "approved": 0,
+            "payable": 0,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 0,
+            "night": 0,
+            "holiday": 0
+          },
+          "exceptions": []
+        }
+      ]
+    },
+    "holiday_no_work": {
+      "occurrences": [
+        {
+          "occurrenceId": "emp-1:A1:2026-03-04:0",
+          "start": "2026-03-04T06:00:00.000Z",
+          "end": "2026-03-04T14:00:00.000Z",
+          "scheduledMinutes": 480,
+          "warnings": []
+        }
+      ],
+      "shifts": [
+        {
+          "shiftId": "emp-1:A1:2026-03-04:0",
+          "status": "NO_SHOW",
+          "scheduledStart": "2026-03-04T06:00:00.000Z",
+          "scheduledEnd": "2026-03-04T14:00:00.000Z",
+          "actualStart": null,
+          "actualEnd": null,
+          "workedMinutes": 0,
+          "breakMinutes": 0,
+          "calendarDays": [],
+          "exceptions": [
+            "MISSING_CHECK_IN"
+          ]
+        }
+      ],
+      "evaluations": [
+        {
+          "shiftId": "emp-1:A1:2026-03-04:0",
+          "status": "HOLIDAY",
+          "shiftStatus": "NO_SHOW",
+          "minutes": {
+            "scheduled": 480,
+            "actual": 0,
+            "expected": 480,
+            "estimated": 0,
+            "approved": 0,
+            "payable": 0,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 0,
+            "night": 0,
+            "holiday": 0
+          },
+          "exceptions": []
+        }
+      ]
+    },
+    "holiday_worked": {
+      "occurrences": [
+        {
+          "occurrenceId": "emp-1:A1:2026-03-04:0",
+          "start": "2026-03-04T06:00:00.000Z",
+          "end": "2026-03-04T14:00:00.000Z",
+          "scheduledMinutes": 480,
+          "warnings": []
+        }
+      ],
+      "shifts": [
+        {
+          "shiftId": "emp-1:A1:2026-03-04:0",
+          "status": "COMPLETE",
+          "scheduledStart": "2026-03-04T06:00:00.000Z",
+          "scheduledEnd": "2026-03-04T14:00:00.000Z",
+          "actualStart": "2026-03-04T06:00:00.000Z",
+          "actualEnd": "2026-03-04T14:00:00.000Z",
+          "workedMinutes": 480,
+          "breakMinutes": 0,
+          "calendarDays": [
+            "2026-03-04"
+          ],
+          "exceptions": []
+        }
+      ],
+      "evaluations": [
+        {
+          "shiftId": "emp-1:A1:2026-03-04:0",
+          "status": "PRESENT",
+          "shiftStatus": "COMPLETE",
+          "minutes": {
+            "scheduled": 480,
+            "actual": 480,
+            "expected": 480,
+            "estimated": 480,
+            "approved": 480,
+            "payable": 480,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 0,
+            "night": 0,
+            "holiday": 480
+          },
+          "exceptions": [
+            "HOLIDAY_WORK"
+          ]
+        }
+      ]
+    },
+    "terminated_employee": {
+      "occurrences": [
+        {
+          "occurrenceId": "emp-1:A1:2026-03-02:0",
+          "start": "2026-03-02T06:00:00.000Z",
+          "end": "2026-03-02T14:00:00.000Z",
+          "scheduledMinutes": 480,
+          "warnings": []
+        }
+      ],
+      "shifts": [
+        {
+          "shiftId": "emp-1:A1:2026-03-02:0",
+          "status": "COMPLETE",
+          "scheduledStart": "2026-03-02T06:00:00.000Z",
+          "scheduledEnd": "2026-03-02T14:00:00.000Z",
+          "actualStart": "2026-03-02T06:00:00.000Z",
+          "actualEnd": "2026-03-02T14:00:00.000Z",
+          "workedMinutes": 480,
+          "breakMinutes": 0,
+          "calendarDays": [
+            "2026-03-02"
+          ],
+          "exceptions": []
+        }
+      ],
+      "evaluations": [
+        {
+          "shiftId": "emp-1:A1:2026-03-02:0",
+          "status": "PRESENT",
+          "shiftStatus": "COMPLETE",
+          "minutes": {
+            "scheduled": 480,
+            "actual": 480,
+            "expected": 480,
+            "estimated": 480,
+            "approved": 0,
+            "payable": 0,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 0,
+            "night": 0,
+            "holiday": 0
+          },
+          "exceptions": [
+            "EMPLOYEE_NOT_ACTIVE"
+          ]
+        }
+      ]
+    },
+    "schedule_change_preserves_past": {
+      "occurrences": [
+        {
+          "occurrenceId": "emp-1:A1:2026-02-10:0",
+          "start": "2026-02-10T06:00:00.000Z",
+          "end": "2026-02-10T14:00:00.000Z",
+          "scheduledMinutes": 480,
+          "warnings": []
+        },
+        {
+          "occurrenceId": "emp-1:A1:2026-02-11:0",
+          "start": "2026-02-11T06:00:00.000Z",
+          "end": "2026-02-11T14:00:00.000Z",
+          "scheduledMinutes": 480,
+          "warnings": []
+        },
+        {
+          "occurrenceId": "emp-1:A1:2026-02-12:0",
+          "start": "2026-02-12T06:00:00.000Z",
+          "end": "2026-02-12T14:00:00.000Z",
+          "scheduledMinutes": 480,
+          "warnings": []
+        },
+        {
+          "occurrenceId": "emp-1:A1:2026-02-13:0",
+          "start": "2026-02-13T06:00:00.000Z",
+          "end": "2026-02-13T14:00:00.000Z",
+          "scheduledMinutes": 480,
+          "warnings": []
+        },
+        {
+          "occurrenceId": "emp-1:A1:2026-02-14:0",
+          "start": "2026-02-14T06:00:00.000Z",
+          "end": "2026-02-14T14:00:00.000Z",
+          "scheduledMinutes": 480,
+          "warnings": []
+        },
+        {
+          "occurrenceId": "emp-1:A1:2026-02-15:0",
+          "start": "2026-02-15T06:00:00.000Z",
+          "end": "2026-02-15T14:00:00.000Z",
+          "scheduledMinutes": 480,
+          "warnings": []
+        },
+        {
+          "occurrenceId": "emp-1:A2:2026-02-16:0",
+          "start": "2026-02-16T07:00:00.000Z",
+          "end": "2026-02-16T15:00:00.000Z",
+          "scheduledMinutes": 480,
+          "warnings": []
+        },
+        {
+          "occurrenceId": "emp-1:A2:2026-02-17:0",
+          "start": "2026-02-17T07:00:00.000Z",
+          "end": "2026-02-17T15:00:00.000Z",
+          "scheduledMinutes": 480,
+          "warnings": []
+        }
+      ],
+      "shifts": [
+        {
+          "shiftId": "emp-1:A1:2026-02-10:0",
+          "status": "COMPLETE",
+          "scheduledStart": "2026-02-10T06:00:00.000Z",
+          "scheduledEnd": "2026-02-10T14:00:00.000Z",
+          "actualStart": "2026-02-10T06:00:00.000Z",
+          "actualEnd": "2026-02-10T14:00:00.000Z",
+          "workedMinutes": 480,
+          "breakMinutes": 0,
+          "calendarDays": [
+            "2026-02-10"
+          ],
+          "exceptions": []
+        },
+        {
+          "shiftId": "emp-1:A1:2026-02-11:0",
+          "status": "NO_SHOW",
+          "scheduledStart": "2026-02-11T06:00:00.000Z",
+          "scheduledEnd": "2026-02-11T14:00:00.000Z",
+          "actualStart": null,
+          "actualEnd": null,
+          "workedMinutes": 0,
+          "breakMinutes": 0,
+          "calendarDays": [],
+          "exceptions": [
+            "MISSING_CHECK_IN"
+          ]
+        },
+        {
+          "shiftId": "emp-1:A1:2026-02-12:0",
+          "status": "NO_SHOW",
+          "scheduledStart": "2026-02-12T06:00:00.000Z",
+          "scheduledEnd": "2026-02-12T14:00:00.000Z",
+          "actualStart": null,
+          "actualEnd": null,
+          "workedMinutes": 0,
+          "breakMinutes": 0,
+          "calendarDays": [],
+          "exceptions": [
+            "MISSING_CHECK_IN"
+          ]
+        },
+        {
+          "shiftId": "emp-1:A1:2026-02-13:0",
+          "status": "NO_SHOW",
+          "scheduledStart": "2026-02-13T06:00:00.000Z",
+          "scheduledEnd": "2026-02-13T14:00:00.000Z",
+          "actualStart": null,
+          "actualEnd": null,
+          "workedMinutes": 0,
+          "breakMinutes": 0,
+          "calendarDays": [],
+          "exceptions": [
+            "MISSING_CHECK_IN"
+          ]
+        },
+        {
+          "shiftId": "emp-1:A1:2026-02-14:0",
+          "status": "NO_SHOW",
+          "scheduledStart": "2026-02-14T06:00:00.000Z",
+          "scheduledEnd": "2026-02-14T14:00:00.000Z",
+          "actualStart": null,
+          "actualEnd": null,
+          "workedMinutes": 0,
+          "breakMinutes": 0,
+          "calendarDays": [],
+          "exceptions": [
+            "MISSING_CHECK_IN"
+          ]
+        },
+        {
+          "shiftId": "emp-1:A1:2026-02-15:0",
+          "status": "NO_SHOW",
+          "scheduledStart": "2026-02-15T06:00:00.000Z",
+          "scheduledEnd": "2026-02-15T14:00:00.000Z",
+          "actualStart": null,
+          "actualEnd": null,
+          "workedMinutes": 0,
+          "breakMinutes": 0,
+          "calendarDays": [],
+          "exceptions": [
+            "MISSING_CHECK_IN"
+          ]
+        },
+        {
+          "shiftId": "emp-1:A2:2026-02-16:0",
+          "status": "NO_SHOW",
+          "scheduledStart": "2026-02-16T07:00:00.000Z",
+          "scheduledEnd": "2026-02-16T15:00:00.000Z",
+          "actualStart": null,
+          "actualEnd": null,
+          "workedMinutes": 0,
+          "breakMinutes": 0,
+          "calendarDays": [],
+          "exceptions": [
+            "MISSING_CHECK_IN"
+          ]
+        },
+        {
+          "shiftId": "emp-1:A2:2026-02-17:0",
+          "status": "COMPLETE",
+          "scheduledStart": "2026-02-17T07:00:00.000Z",
+          "scheduledEnd": "2026-02-17T15:00:00.000Z",
+          "actualStart": "2026-02-17T07:00:00.000Z",
+          "actualEnd": "2026-02-17T15:00:00.000Z",
+          "workedMinutes": 480,
+          "breakMinutes": 0,
+          "calendarDays": [
+            "2026-02-17"
+          ],
+          "exceptions": []
+        }
+      ],
+      "evaluations": [
+        {
+          "shiftId": "emp-1:A1:2026-02-10:0",
+          "status": "PRESENT",
+          "shiftStatus": "COMPLETE",
+          "minutes": {
+            "scheduled": 480,
+            "actual": 480,
+            "expected": 480,
+            "estimated": 480,
+            "approved": 480,
+            "payable": 480,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 0,
+            "night": 0,
+            "holiday": 0
+          },
+          "exceptions": []
+        },
+        {
+          "shiftId": "emp-1:A1:2026-02-11:0",
+          "status": "ABSENT",
+          "shiftStatus": "NO_SHOW",
+          "minutes": {
+            "scheduled": 480,
+            "actual": 0,
+            "expected": 480,
+            "estimated": 0,
+            "approved": 0,
+            "payable": 0,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 0,
+            "night": 0,
+            "holiday": 0
+          },
+          "exceptions": [
+            "ABSENT_NO_APPROVED_REASON",
+            "MISSING_CHECK_IN"
+          ]
+        },
+        {
+          "shiftId": "emp-1:A1:2026-02-12:0",
+          "status": "ABSENT",
+          "shiftStatus": "NO_SHOW",
+          "minutes": {
+            "scheduled": 480,
+            "actual": 0,
+            "expected": 480,
+            "estimated": 0,
+            "approved": 0,
+            "payable": 0,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 0,
+            "night": 0,
+            "holiday": 0
+          },
+          "exceptions": [
+            "ABSENT_NO_APPROVED_REASON",
+            "MISSING_CHECK_IN"
+          ]
+        },
+        {
+          "shiftId": "emp-1:A1:2026-02-13:0",
+          "status": "ABSENT",
+          "shiftStatus": "NO_SHOW",
+          "minutes": {
+            "scheduled": 480,
+            "actual": 0,
+            "expected": 480,
+            "estimated": 0,
+            "approved": 0,
+            "payable": 0,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 0,
+            "night": 0,
+            "holiday": 0
+          },
+          "exceptions": [
+            "ABSENT_NO_APPROVED_REASON",
+            "MISSING_CHECK_IN"
+          ]
+        },
+        {
+          "shiftId": "emp-1:A1:2026-02-14:0",
+          "status": "ABSENT",
+          "shiftStatus": "NO_SHOW",
+          "minutes": {
+            "scheduled": 480,
+            "actual": 0,
+            "expected": 480,
+            "estimated": 0,
+            "approved": 0,
+            "payable": 0,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 0,
+            "night": 0,
+            "holiday": 0
+          },
+          "exceptions": [
+            "ABSENT_NO_APPROVED_REASON",
+            "MISSING_CHECK_IN"
+          ]
+        },
+        {
+          "shiftId": "emp-1:A1:2026-02-15:0",
+          "status": "ABSENT",
+          "shiftStatus": "NO_SHOW",
+          "minutes": {
+            "scheduled": 480,
+            "actual": 0,
+            "expected": 480,
+            "estimated": 0,
+            "approved": 0,
+            "payable": 0,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 0,
+            "night": 0,
+            "holiday": 0
+          },
+          "exceptions": [
+            "ABSENT_NO_APPROVED_REASON",
+            "MISSING_CHECK_IN"
+          ]
+        },
+        {
+          "shiftId": "emp-1:A2:2026-02-16:0",
+          "status": "ABSENT",
+          "shiftStatus": "NO_SHOW",
+          "minutes": {
+            "scheduled": 480,
+            "actual": 0,
+            "expected": 480,
+            "estimated": 0,
+            "approved": 0,
+            "payable": 0,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 0,
+            "night": 0,
+            "holiday": 0
+          },
+          "exceptions": [
+            "ABSENT_NO_APPROVED_REASON",
+            "MISSING_CHECK_IN"
+          ]
+        },
+        {
+          "shiftId": "emp-1:A2:2026-02-17:0",
+          "status": "PRESENT",
+          "shiftStatus": "COMPLETE",
+          "minutes": {
+            "scheduled": 480,
+            "actual": 480,
+            "expected": 480,
+            "estimated": 480,
+            "approved": 480,
+            "payable": 480,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 0,
+            "night": 0,
+            "holiday": 0
+          },
+          "exceptions": []
+        }
+      ]
+    },
+    "dst_spring_nonexistent": {
+      "occurrences": [
+        {
+          "occurrenceId": "emp-1:A1:2026-03-08:0",
+          "start": "2026-03-08T07:30:00.000Z",
+          "end": "2026-03-08T14:30:00.000Z",
+          "scheduledMinutes": 420,
+          "warnings": [
+            "NONEXISTENT_LOCAL_TIME"
+          ]
+        }
+      ],
+      "shifts": [
+        {
+          "shiftId": "emp-1:A1:2026-03-08:0",
+          "status": "COMPLETE",
+          "scheduledStart": "2026-03-08T07:30:00.000Z",
+          "scheduledEnd": "2026-03-08T14:30:00.000Z",
+          "actualStart": "2026-03-08T07:25:00.000Z",
+          "actualEnd": "2026-03-08T14:30:00.000Z",
+          "workedMinutes": 425,
+          "breakMinutes": 0,
+          "calendarDays": [
+            "2026-03-08"
+          ],
+          "exceptions": []
+        }
+      ],
+      "evaluations": [
+        {
+          "shiftId": "emp-1:A1:2026-03-08:0",
+          "status": "PRESENT",
+          "shiftStatus": "COMPLETE",
+          "minutes": {
+            "scheduled": 420,
+            "actual": 425,
+            "expected": 420,
+            "estimated": 425,
+            "approved": 425,
+            "payable": 425,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 0,
+            "night": 0,
+            "holiday": 0
+          },
+          "exceptions": []
+        }
+      ]
+    },
+    "dst_fall_ambiguous": {
+      "occurrences": [
+        {
+          "occurrenceId": "emp-1:A1:2026-11-01:0",
+          "start": "2026-11-01T05:30:00.000Z",
+          "end": "2026-11-01T14:30:00.000Z",
+          "scheduledMinutes": 540,
+          "warnings": [
+            "AMBIGUOUS_LOCAL_TIME"
+          ]
+        }
+      ],
+      "shifts": [
+        {
+          "shiftId": "emp-1:A1:2026-11-01:0",
+          "status": "COMPLETE",
+          "scheduledStart": "2026-11-01T05:30:00.000Z",
+          "scheduledEnd": "2026-11-01T14:30:00.000Z",
+          "actualStart": "2026-11-01T05:20:00.000Z",
+          "actualEnd": "2026-11-01T14:30:00.000Z",
+          "workedMinutes": 550,
+          "breakMinutes": 0,
+          "calendarDays": [
+            "2026-11-01"
+          ],
+          "exceptions": []
+        }
+      ],
+      "evaluations": [
+        {
+          "shiftId": "emp-1:A1:2026-11-01:0",
+          "status": "PRESENT",
+          "shiftStatus": "COMPLETE",
+          "minutes": {
+            "scheduled": 540,
+            "actual": 550,
+            "expected": 540,
+            "estimated": 550,
+            "approved": 550,
+            "payable": 550,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 0,
+            "night": 0,
+            "holiday": 0
+          },
+          "exceptions": []
+        }
+      ]
+    }
+  }
+}
