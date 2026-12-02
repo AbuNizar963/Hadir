@@ -672,3 +672,74 @@ test("staff cannot read another employee's leave attachments", async () => {
   );
   assert.equal(response?.status, 403);
 });
+
+
+test("leave approval delegation enforces its active window and restores the original approver after expiry", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,created_at) VALUES('mgr-2','mgr2','hash','مدير ثان','manager',1,'org-1','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,created_by,created_at,updated_at) VALUES('delegate-expired','emp-1','lt-annual','2026-12-10T06:00:00Z','2026-12-10T14:00:00Z',480,'تفويض منتهي','pending','delegate-expired-key','emp-1','2026-12-01','2026-12-01')");
+  d1.DB.exec("INSERT INTO hr_leave_approvals(id,request_id,sequence,approver_role,approver_id,status,created_at) VALUES('delegate-expired-step','delegate-expired',1,'manager','mgr-1','pending','2026-12-01')");
+  const delegated = await handleHrLeaveApi(
+    request("/api/hr/leave-requests/delegate-expired", { method: "PATCH", body: JSON.stringify({
+      action: "delegate", toApproverId: "mgr-2", reason: "تغطية الإجازة",
+      startsAt: "2026-01-01T00:00:00Z", endsAt: "2026-01-02T00:00:00Z",
+    }) }),
+    { DB: d1.DB as any }, manager, "*",
+  );
+  assert.equal(delegated?.status, 200);
+  const expiredApprover = await handleHrLeaveApi(
+    request("/api/hr/leave-requests/delegate-expired", { method: "PATCH", body: JSON.stringify({ status: "approved" }) }),
+    { DB: d1.DB as any }, { id: "mgr-2", name: "مدير ثان", role: "manager" }, "*",
+  );
+  assert.equal(expiredApprover?.status, 403);
+  const delegation = await d1.DB.prepare("SELECT status FROM hr_leave_approval_delegations WHERE id=(SELECT id FROM hr_leave_approval_delegations WHERE request_id='delegate-expired')").first<any>();
+  const approval = await d1.DB.prepare("SELECT approver_id FROM hr_leave_approvals WHERE request_id='delegate-expired'").first<any>();
+  assert.equal(delegation?.status, "expired");
+  assert.equal(approval?.approver_id, "mgr-1");
+});
+
+test("leave approval workflow supports delegation, escalation, and return-for-edit", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,created_at) VALUES('mgr-2','mgr2','hash','مدير ثان','manager',1,'org-1','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES('emp-1','lt-annual','2026-01-01','2026-12-31',1440,1440,'2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,created_by,created_at,updated_at) VALUES('delegate-active','emp-1','lt-annual','2026-12-10T06:00:00Z','2026-12-10T14:00:00Z',480,'تفويض فعال','pending','delegate-active-key','emp-1','2026-12-01','2026-12-01'),('escalate-1','emp-1','lt-annual','2026-12-11T06:00:00Z','2026-12-11T14:00:00Z',480,'تصعيد','pending','escalate-key','emp-1','2026-12-01','2026-12-01'),('return-edit-1','emp-1','lt-annual','2026-12-12T06:00:00Z','2026-12-12T14:00:00Z',480,'إعادة للتعديل','pending','return-edit-key','emp-1','2026-12-01','2026-12-01')");
+  d1.DB.exec("INSERT INTO hr_leave_approvals(id,request_id,sequence,approver_role,approver_id,status,created_at) VALUES('delegate-active-step','delegate-active',1,'manager','mgr-1','pending','2026-12-01'),('escalate-step','escalate-1',1,'manager','mgr-1','pending','2026-12-01'),('return-edit-step','return-edit-1',1,'manager','mgr-1','pending','2026-12-01')");
+  const delegated = await handleHrLeaveApi(
+    request("/api/hr/leave-requests/delegate-active", { method: "PATCH", body: JSON.stringify({
+      action: "delegate", toApproverId: "mgr-2", reason: "تغطية مؤقتة",
+      startsAt: "2026-01-01T00:00:00Z", endsAt: "2027-01-01T00:00:00Z",
+    }) }),
+    { DB: d1.DB as any }, manager, "*",
+  );
+  assert.equal(delegated?.status, 200);
+  const originalDenied = await handleHrLeaveApi(
+    request("/api/hr/leave-requests/delegate-active", { method: "PATCH", body: JSON.stringify({ status: "approved" }) }),
+    { DB: d1.DB as any }, manager, "*",
+  );
+  assert.equal(originalDenied?.status, 403);
+  const delegateApproved = await handleHrLeaveApi(
+    request("/api/hr/leave-requests/delegate-active", { method: "PATCH", body: JSON.stringify({ status: "approved" }) }),
+    { DB: d1.DB as any }, { id: "mgr-2", name: "مدير ثان", role: "manager" }, "*",
+  );
+  assert.equal(delegateApproved?.status, 200);
+
+  const escalated = await handleHrLeaveApi(
+    request("/api/hr/leave-requests/escalate-1", { method: "PATCH", body: JSON.stringify({ action: "escalate", toRole: "owner", reason: "تجاوز المهلة" }) }),
+    { DB: d1.DB as any }, manager, "*",
+  );
+  assert.equal(escalated?.status, 200);
+  assert.equal((await d1.DB.prepare("SELECT approver_role FROM hr_leave_approvals WHERE request_id='escalate-1'").first<any>())?.approver_role, "owner");
+  assert.equal((await d1.DB.prepare("SELECT COUNT(*) AS count FROM hr_leave_approval_escalations WHERE request_id='escalate-1'").first<any>())?.count, 1);
+
+  const returned = await handleHrLeaveApi(
+    request("/api/hr/leave-requests/return-edit-1", { method: "PATCH", body: JSON.stringify({ action: "return_for_edit", reason: "يرجى إرفاق المستند المطلوب" }) }),
+    { DB: d1.DB as any }, manager, "*",
+  );
+  assert.equal(returned?.status, 200);
+  assert.equal((await d1.DB.prepare("SELECT status FROM hr_leave_requests WHERE id='return-edit-1'").first<any>())?.status, "returned");
+  assert.equal((await d1.DB.prepare("SELECT status FROM hr_leave_approvals WHERE request_id='return-edit-1'").first<any>())?.status, "returned");
+});
