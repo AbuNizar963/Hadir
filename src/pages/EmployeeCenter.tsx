@@ -213,17 +213,19 @@ export default function EmployeeCenter() {
     }
   };
 
-  const runLeaveLifecycle = async (request: any, action: "cancel" | "extend" | "early_return") => {
+  const runLeaveLifecycle = async (request: any, action: "split" | "cancel" | "extend" | "early_return") => {
     if (leaveLifecycleBusy) return;
     const id = String(request.id || "");
     if (!id) return;
     if (action === "cancel" && !window.confirm("هل تريد إلغاء هذه الإجازة واستعادة رصيدها؟")) return;
-    const input = action === "extend"
+    const input = action === "split"
+      ? window.prompt("أدخل وقت بداية الجزء الثاني بصيغة ISO داخل فترة الإجازة", String(request.start_at || ""))
+      : action === "extend"
       ? window.prompt("أدخل تاريخ ووقت النهاية الجديدة بصيغة ISO", String(request.end_at || ""))
       : action === "early_return"
         ? window.prompt("أدخل وقت العودة الفعلي بصيغة ISO")
         : undefined;
-    if ((action === "extend" || action === "early_return") && !input) return;
+    if ((action === "split" || action === "extend" || action === "early_return") && !input) return;
     setLeaveLifecycleBusy(`${id}:${action}`);
     setLeaveError("");
     try {
@@ -232,6 +234,7 @@ export default function EmployeeCenter() {
         action,
         idempotencyKey: `web-leave-${action}-${crypto.randomUUID()}`,
         ...(action === "extend" ? { newEndAt: input || undefined } : {}),
+        ...(action === "split" ? { splitAt: input || undefined } : {}),
         ...(action === "early_return" ? { actualReturnAt: input || undefined } : {}),
       });
       const employeeId = session?.employeeId || employee?.id;
@@ -759,6 +762,7 @@ export default function EmployeeCenter() {
                     <button type="button" className="rounded-lg border px-2 py-1 text-[10px]" disabled={!!leaveLifecycleBusy} onClick={() => runLeaveLifecycle(r, "cancel")}>إلغاء</button>
                     <button type="button" className="rounded-lg border px-2 py-1 text-[10px]" disabled={!!leaveLifecycleBusy} onClick={() => runLeaveLifecycle(r, "extend")}>تمديد</button>
                     <button type="button" className="rounded-lg border px-2 py-1 text-[10px]" disabled={!!leaveLifecycleBusy} onClick={() => runLeaveLifecycle(r, "early_return")}>عودة مبكرة</button>
+                    <button type="button" className="rounded-lg border px-2 py-1 text-[10px]" disabled={!!leaveLifecycleBusy} onClick={() => runLeaveLifecycle(r, "split")}>تقسيم</button>
                   </div>
                 )}
                 </div>
