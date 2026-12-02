@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import ManagerLayout from "@/components/layout/ManagerLayout";
 import {
+  getBackendAdmins,
   getBackendHrLeaveRequests,
   getBackendRequests,
   reviewBackendHrLeaveRequest,
@@ -311,8 +312,18 @@ export default function ManagerRequests() {
       toRole?: "owner";
     } = { action, reason };
     if (action === "delegate") {
-      const toApproverId = window.prompt("أدخل رقم حساب المدير المفوض إليه:")?.trim();
-      if (!toApproverId) return;
+      const admins = await getBackendAdmins();
+      const candidates = admins.filter((admin) => admin.active && admin.role === "manager");
+      if (!candidates.length) {
+        setError("لا يوجد مدير نشط متاح للتفويض.");
+        return;
+      }
+      const choices = candidates.map((admin) => `${admin.id} — ${admin.name} (${admin.username})`).join("\\n");
+      const toApproverId = window.prompt(`اختر رقم حساب المدير من القائمة:\\n${choices}`)?.trim();
+      if (!toApproverId || !candidates.some((admin) => admin.id === toApproverId)) {
+        setError("اختر مديراً نشطاً من القائمة.");
+        return;
+      }
       const endsAt = window.prompt("أدخل نهاية التفويض بصيغة ISO:")?.trim();
       if (!endsAt || Number.isNaN(Date.parse(endsAt))) {
         setError("يجب تحديد نهاية صحيحة لفترة التفويض.");
