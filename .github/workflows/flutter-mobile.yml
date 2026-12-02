@@ -3,7 +3,7 @@ name: Flutter App
 on:
   workflow_dispatch:
   push:
-    branches: [flutter-mobile-app]
+    branches: [flutter-mobile-app, feature/enterprise-attendance-engine-flutter]
     paths:
       - 'android/**'
       - 'ios/**'
@@ -101,6 +101,8 @@ jobs:
           npx --yes prettier@3.6.2 --write \
             backend/src/index.ts \
             backend/src/entry.ts \
+            backend/src/app.ts \
+            backend/src/requests.ts \
             backend/src/company-logo.ts \
             backend/src/r2.ts \
             backend/src/workforce.ts \
@@ -216,7 +218,7 @@ jobs:
       - name: Format mobile shell sources
         run: dart format lib/features/administration/widgets/admin_mobile_shell.dart lib/features/employee/widgets/employee_mobile_shell.dart lib/features/employee/widgets/employee_mobile_shell_reference.dart lib/features/administration/pages/admin_management_page_implementation.dart lib/features/administration/pages/admin_mobile_settings_reference_page.dart
       - name: Format backend worker source
-        run: npx --yes prettier@3.6.2 --write backend/src/index.ts
+        run: npx --yes prettier@3.6.2 --write backend/src/index.ts backend/src/app.ts backend/src/requests.ts
       - run: flutter analyze
       - run: flutter test
       - name: Build unsigned iOS app for CI testing
@@ -239,7 +241,7 @@ jobs:
           retention-days: 14
 
   persist-source-formatting:
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/flutter-mobile-app'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/flutter-mobile-app' || github.ref == 'refs/heads/feature/enterprise-attendance-engine-flutter')
     name: Persist source formatting on trusted Flutter branch
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -268,6 +270,8 @@ jobs:
           npx --yes prettier@3.6.2 --write \
             backend/src/index.ts \
             backend/src/entry.ts \
+            backend/src/app.ts \
+            backend/src/requests.ts \
             backend/src/company-logo.ts \
             backend/src/r2.ts \
             backend/src/workforce.ts \
@@ -287,6 +291,8 @@ jobs:
             lib/features/administration/pages/admin_mobile_settings_reference_page.dart
             backend/src/index.ts
             backend/src/entry.ts
+            backend/src/app.ts
+            backend/src/requests.ts
             backend/src/company-logo.ts
             backend/src/r2.ts
             backend/src/workforce.ts
@@ -304,5 +310,8 @@ jobs:
           git add "${files[@]}"
           git commit -m "chore(apps): format mobile admin sources"
           target_branch="$GITHUB_REF_NAME"
-          test "$target_branch" = "flutter-mobile-app"
+          case "$target_branch" in
+            flutter-mobile-app|feature/enterprise-attendance-engine-flutter) ;;
+            *) echo "Refusing to persist formatting on untrusted branch: $target_branch"; exit 1 ;;
+          esac
           git push origin "HEAD:${target_branch}"
