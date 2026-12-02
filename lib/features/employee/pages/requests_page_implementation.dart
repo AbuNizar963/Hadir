@@ -236,6 +236,7 @@ class _RequestsPageState extends State<RequestsPage> {
                   OutlinedButton(onPressed: _lifecycleBusy == '${row['id']}:cancel' ? null : () => _runLifecycle(row, 'cancel'), child: const Text('إلغاء')),
                   OutlinedButton(onPressed: _lifecycleBusy != null ? null : () => _runLifecycle(row, 'extend'), child: const Text('تمديد')),
                   OutlinedButton(onPressed: _lifecycleBusy != null ? null : () => _runLifecycle(row, 'early_return'), child: const Text('عودة مبكرة')),
+                  OutlinedButton(onPressed: _lifecycleBusy != null ? null : () => _runLifecycle(row, 'split'), child: const Text('تقسيم')),
                 ]),
               ],
             ],
@@ -280,6 +281,7 @@ class _RequestsPageState extends State<RequestsPage> {
         id: id,
         action: action,
         newEndAt: action == 'extend' ? DateTime.utc(selected!.year, selected.month, selected.day, 16).toIso8601String() : null,
+        splitAt: action == 'split' ? DateTime.utc(selected!.year, selected.month, selected.day, 8).toIso8601String() : null,
         actualReturnAt: action == 'early_return' ? DateTime.utc(selected!.year, selected.month, selected.day, 8).toIso8601String() : null,
       );
       if (mounted) _load();
