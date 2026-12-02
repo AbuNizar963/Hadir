@@ -285,14 +285,16 @@ class _RequestsPageState extends State<RequestsPage> {
       if (!mounted) return;
       if (selectedTime == null) return;
     }
+    final pickedDate = selected;
+    final pickedTime = selectedTime;
     DateTime? selectedInstant() {
-      if (selected == null || selectedTime == null) return null;
+      if (pickedDate == null || pickedTime == null) return null;
       return DateTime(
-        selected!.year,
-        selected.month,
-        selected.day,
-        selectedTime!.hour,
-        selectedTime!.minute,
+        pickedDate.year,
+        pickedDate.month,
+        pickedDate.day,
+        pickedTime.hour,
+        pickedTime.minute,
       ).toUtc();
     }
     setState(() => _lifecycleBusy = '$id:$action');
