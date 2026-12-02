@@ -11,7 +11,7 @@ import {
   ENGINE_VERSION,
   type AttendancePolicy,
 } from "./types";
-import { isDateKey, isValidTimeZone } from "./time";
+import { endOfLocalDay, isDateKey, isValidTimeZone, startOfLocalDay } from "./time";
 import {
   appendCorrection,
   appendTimeZoneChange,
@@ -164,8 +164,8 @@ export async function handleEnterpriseApi(
     if (!isValidDateRange(from, to)) return json({ error: "نطاق تاريخ غير صالح" }, 400, origin);
     if (currentActor.role === "staff" && !employeeId) return json({ error: "غير مصرح" }, 403, origin);
     const timezone = await systemTimeZone(env);
-    const fromInstant = new Date(`${from}T00:00:00Z`).toISOString();
-    const toInstant = new Date(`${to}T23:59:59Z`).toISOString();
+    const fromInstant = startOfLocalDay(from, timezone).toISOString();
+    const toInstant = endOfLocalDay(to, timezone).toISOString();
     const raw = await listTimeEvents(env.DB, { employeeId: employeeId || undefined, from: fromInstant, to: toInstant });
     const corrections = await listCorrections(env.DB, { employeeId: employeeId || undefined, from: fromInstant, to: toInstant });
     return json(

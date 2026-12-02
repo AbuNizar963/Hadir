@@ -80,6 +80,46 @@ test("event ingestion returns 201 then 200 for a retried idempotency key", async
   assert.equal(data.inserted, false);
 });
 
+test("event listing uses the configured local-day boundaries", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  for (const [idempotencyKey, occurredAt] of [
+    ["local-day-before", "2026-03-01T20:59:59.000Z"],
+    ["local-day-inside", "2026-03-01T21:00:00.000Z"],
+    ["local-day-after", "2026-03-02T20:59:59.000Z"],
+  ] as const) {
+    const response = await handleEnterpriseApi(
+      request("/api/enterprise/events", {
+        method: "POST",
+        body: JSON.stringify({
+          employeeId: "emp-1",
+          type: "CHECK_IN",
+          occurredAt,
+          source: "WEB",
+          idempotencyKey,
+        }),
+      }),
+      { DB: d1.DB as any },
+      manager,
+      "*",
+    );
+    assert.equal(response?.status, 201);
+  }
+  const response = await handleEnterpriseApi(
+    request("/api/enterprise/events?employeeId=emp-1&from=2026-03-02&to=2026-03-02"),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  const data = await response!.json();
+  assert.equal(response?.status, 200);
+  assert.equal(data.timezone, "Asia/Damascus");
+  assert.deepEqual(data.events.map((event: any) => event.occurredAt), [
+    "2026-03-01T21:00:00.000Z",
+    "2026-03-02T20:59:59.000Z",
+  ]);
+});
+
 test("corrections require a manager and a reason", async () => {
   const d1 = createTestDb();
   seed(d1);
