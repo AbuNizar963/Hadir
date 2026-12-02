@@ -507,3 +507,31 @@ test("leave approval enforces the assigned approver identity and manager organiz
   const visible = await managerRows!.json() as Array<{ employee_id: string }>;
   assert.ok(visible.every((row) => row.employee_id === "emp-1"));
 });
+
+
+test("leave balance adjustments enforce policy caps, non-negative rules and ledger semantics", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,allow_negative,max_balance_minutes,effective_from,created_by,created_at,updated_at) VALUES('lt-capped','capped','محدودة',0,600,'2026-01-01','own-1','2026-01-01','2026-01-01')");
+  const call = (employeeId: string, amountMinutes: number, idempotencyKey: string) =>
+    handleHrLeaveApi(request("/api/hr/leave-balances/adjust", { method: "POST", body: JSON.stringify({
+      employeeId, leaveTypeId: "lt-capped", amountMinutes, idempotencyKey, reason: "تسوية مدققة",
+      periodStart: "2026-01-01", periodEnd: "2026-12-31",
+    }) }), { DB: d1.DB as any }, owner, "*");
+  const grant = await call("emp-1", 480, "capped-grant-emp1");
+  assert.equal(grant?.status, 201);
+  const overCap = await call("emp-1", 200, "capped-over-emp1");
+  assert.equal(overCap?.status, 409);
+  const belowZero = await call("emp-1", -600, "capped-negative-emp1");
+  assert.equal(belowZero?.status, 409);
+  const validDebit = await call("emp-1", -120, "capped-debit-emp1");
+  assert.equal(validDebit?.status, 201);
+  const balance = await d1.DB.prepare("SELECT closing_minutes FROM hr_leave_balances WHERE employee_id='emp-1' AND leave_type_id='lt-capped' AND period_start='2026-01-01'").first<any>();
+  assert.equal(balance?.closing_minutes, 360);
+  const ledger = await d1.DB.prepare("SELECT amount_minutes,event_type,reason FROM hr_leave_ledger WHERE idempotency_key='capped-debit-emp1'").first<any>();
+  assert.equal(ledger?.amount_minutes, -120);
+  assert.equal(ledger?.event_type, "adjustment");
+  assert.equal(ledger?.reason, "تسوية مدققة");
+  const leakedReplay = await call("emp-2", 10, "capped-grant-emp1");
+  assert.equal(leakedReplay?.status, 409);
+});
