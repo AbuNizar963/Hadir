@@ -1297,6 +1297,7 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
           ),
         ),
       );
+      if (!mounted) return;
       if (result != true ||
           name.text.trim().isEmpty ||
           username.text.trim().isEmpty ||
