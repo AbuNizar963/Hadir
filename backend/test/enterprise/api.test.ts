@@ -573,3 +573,21 @@ test("leave accrual enforces employee scope, period identity and maximum balance
   }) }), { DB: d1.DB as any }, owner, "*");
   assert.equal(wrongScope?.status, 404);
 });
+
+
+test("leave request creation prevents cross-employee idempotency replay and overlapping requests", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  const create = (employeeId: string, idempotencyKey: string, startAt = "2026-04-01T06:00:00Z", endAt = "2026-04-01T14:00:00Z") =>
+    handleHrLeaveApi(request("/api/hr/leave-requests", { method: "POST", body: JSON.stringify({
+      employeeId, leaveTypeId: "lt-annual", startAt, endAt, reason: "طلب إجازة", idempotencyKey,
+    }) }), { DB: d1.DB as any }, owner, "*");
+  const first = await create("emp-1", "leave-create-emp1-01");
+  assert.equal(first?.status, 201);
+  const replayForOtherEmployee = await create("emp-2", "leave-create-emp1-01");
+  assert.equal(replayForOtherEmployee?.status, 409);
+  const overlap = await create("emp-1", "leave-create-overlap-02");
+  assert.equal(overlap?.status, 409);
+  assert.equal((await d1.DB.prepare("SELECT COUNT(*) AS count FROM hr_leave_requests").first<any>())?.count, 1);
+});
