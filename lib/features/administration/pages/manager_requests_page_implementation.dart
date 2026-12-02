@@ -114,6 +114,13 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
     }
   }
 
+  void _snack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
   Future<String?> _ask(String title, {String hint = ""}) async {
     final controller = TextEditingController();
     final result = await showDialog<String>(
