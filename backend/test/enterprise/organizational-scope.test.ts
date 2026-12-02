@@ -2,12 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   administratorCanAccessEmployee,
+  listEmployeeIdsInScope,
   resolveOrganizationAssignment,
 } from "../../src/organizational-scope";
 
 type Row = Record<string, unknown>;
 
-function database(rows: Record<string, Row>) {
+function database(rows: Record<string, Row>, scopedEmployees: Array<{ id: string }> = [{ id: "employee-1" }]) {
   return {
     prepare(sql: string) {
       return {
@@ -25,6 +26,13 @@ function database(rows: Record<string, Row>) {
                       ? `department:${id}`
                       : `employee:${id}`;
               return (rows[key] as T | undefined) ?? null;
+            },
+            async all<T>() {
+              return {
+                results: (sql.includes("FROM employees WHERE organization_id")
+                  ? scopedEmployees
+                  : []) as T[],
+              };
             },
           };
         },
@@ -150,5 +158,37 @@ test("employee access is restricted to the administrator's complete persisted sc
       "employee-1",
     ),
     false,
+  );
+});
+
+test("employee listing is bounded to persisted scope and fails closed", async () => {
+  const db = database(rows, [{ id: "employee-1" }]);
+  assert.deepEqual(
+    await listEmployeeIdsInScope(db as any, {
+      id: "manager-1",
+      role: "manager",
+    }),
+    ["employee-1"],
+  );
+  assert.deepEqual(
+    await listEmployeeIdsInScope(db as any, {
+      id: "manager-unscoped",
+      role: "manager",
+    }),
+    [],
+  );
+  assert.deepEqual(
+    await listEmployeeIdsInScope(db as any, {
+      id: "employee-1",
+      role: "staff",
+    }),
+    ["employee-1"],
+  );
+  assert.equal(
+    await listEmployeeIdsInScope(db as any, {
+      id: "owner-1",
+      role: "owner",
+    }),
+    null,
   );
 });
