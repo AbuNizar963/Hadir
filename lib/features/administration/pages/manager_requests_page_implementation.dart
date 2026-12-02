@@ -41,10 +41,12 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
       final responses = await Future.wait<Response<dynamic>>([
         _dio.get('/api/requests'),
         _dio.get('/api/device-rebind-requests'),
+        _dio.get('/api/hr/leave-requests'),
       ]);
       final legacy = _asList(responses[0].data).map((row) => _normalize(row, 'request')).toList();
       final rebind = _asList(responses[1].data).map((row) => _normalize(row, 'device-rebind')).toList();
-      final merged = [...legacy, ...rebind]
+      final hrLeaves = _asList(responses[2].data).map((row) => _normalize(row, 'hr-leave')).toList();
+      final merged = [...legacy, ...rebind, ...hrLeaves]
         ..sort((a, b) => _date(b['createdAt']).compareTo(_date(a['createdAt'])));
       if (!mounted) return;
       setState(() { _requests = merged; _loading = false; });
@@ -74,12 +76,19 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
       'jobNumber': '${row['job_number'] ?? row['jobNumber'] ?? '—'}',
       'reason': '${row['reason'] ?? row['note'] ?? 'بدون سبب'}',
       'deviceLabel': row['device_label'] ?? row['deviceLabel'],
+      'startAt': row['start_at'] ?? row['startAt'],
+      'endAt': row['end_at'] ?? row['endAt'],
       'status': '${row['status'] ?? 'pending'}',
       'createdAt': '${row['created_at'] ?? row['createdAt'] ?? DateTime.now().toIso8601String()}',
     };
   }
 
   DateTime _date(dynamic value) => DateTime.tryParse('$value') ?? DateTime.fromMillisecondsSinceEpoch(0);
+
+  String _shortDate(dynamic value) {
+    final text = '${value ?? ''}';
+    return text.length > 10 ? text.substring(0, 10) : text;
+  }
 
   Future<void> _review(Map<String, dynamic> request, String status) async {
     final id = '${request['id']}';
@@ -92,6 +101,8 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
       _dio.options.headers['Authorization'] = 'Bearer $token';
       if (type == 'device-rebind') {
         await _dio.patch('/api/device-rebind-requests', data: {'id': id, 'status': status});
+      } else if (type == 'hr-leave') {
+        await _dio.patch('/api/hr/leave-requests/${Uri.encodeComponent(id)}', data: {'status': status});
       } else {
         await _dio.patch('/api/requests/${Uri.encodeComponent(id)}', data: {'status': status});
       }
@@ -107,6 +118,7 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
     switch (type) {
       case 'permission': return 'استئذان';
       case 'leave': return 'إجازة';
+      case 'hr-leave': return 'إجازة مؤسسية';
       case 'device-rebind': return 'فك ربط الهاتف';
       case 'checkout': return 'انصراف';
       default: return 'طلب موظف';
@@ -190,6 +202,8 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
         ]),
         const SizedBox(height: 7),
         Text('${request['reason']}', style: const TextStyle(fontSize: 12, color: HadirBrand.muted)),
+        if (request['type'] == 'hr-leave' && (request['startAt'] != null || request['endAt'] != null))
+          Padding(padding: const EdgeInsets.only(top: 5), child: Text('الفترة: ${_shortDate(request['startAt'])} → ${_shortDate(request['endAt'])}', style: const TextStyle(fontSize: 11, color: HadirBrand.muted))),
         if (rebind && request['deviceLabel'] != null) ...[const SizedBox(height: 5), Text('الهاتف المطلوب: ${request['deviceLabel']}', style: const TextStyle(fontSize: 11))],
         const SizedBox(height: 5),
         Text(_date(request['createdAt']).toLocal().toString(), style: const TextStyle(fontSize: 10, color: HadirBrand.muted)),
