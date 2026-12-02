@@ -18,6 +18,7 @@ type ScopeRow = {
 type ScopeStatement = {
   bind(...values: unknown[]): {
     first<T = Record<string, unknown>>(): Promise<T | null>;
+    all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
   };
 };
 type ScopeDatabase = { prepare(sql: string): ScopeStatement };
@@ -50,8 +51,7 @@ export async function resolveOrganizationAssignment(
         .first<ScopeRow>();
 
       if (!scope?.organization_id) return null;
-      if (organizationId && organizationId !== scope.organization_id)
-        return null;
+      if (organizationId && organizationId !== scope.organization_id) return null;
       organizationId = scope.organization_id;
 
       if (scope.branch_id) {
@@ -88,18 +88,11 @@ export async function resolveOrganizationAssignment(
           "SELECT id,organization_id,branch_id FROM departments WHERE id=? AND active=1 LIMIT 1",
         )
         .bind(departmentId)
-        .first<{
-          id: string;
-          organization_id: string;
-          branch_id: string | null;
-        }>();
-      if (!department || department.organization_id !== organizationId)
-        return null;
-      if (department.branch_id && branchId && department.branch_id !== branchId)
-        return null;
+        .first<{ id: string; organization_id: string; branch_id: string | null }>();
+      if (!department || department.organization_id !== organizationId) return null;
+      if (department.branch_id && branchId && department.branch_id !== branchId) return null;
       if (department.branch_id && !branchId) branchId = department.branch_id;
-      if (department.branch_id && branchId !== department.branch_id)
-        return null;
+      if (department.branch_id && branchId !== department.branch_id) return null;
     }
 
     return { organizationId, branchId, departmentId };
@@ -138,5 +131,38 @@ export async function administratorCanAccessEmployee(
     );
   } catch {
     return false;
+  }
+}
+
+/** Returns null for owners (unrestricted), and an empty list on any missing or invalid scope. */
+export async function listEmployeeIdsInScope(
+  db: ScopeDatabase,
+  actor: ScopeActor,
+): Promise<string[] | null> {
+  if (actor.role === "owner") return null;
+  if (actor.role === "staff") return [actor.id];
+  try {
+    const scope = await db
+      .prepare(
+        "SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
+      )
+      .bind(actor.id)
+      .first<ScopeRow>();
+    if (!scope?.organization_id) return [];
+    const rows = await db
+      .prepare(
+        "SELECT id FROM employees WHERE organization_id=? AND (? IS NULL OR branch_id=?) AND (? IS NULL OR department_id=?)",
+      )
+      .bind(
+        scope.organization_id,
+        scope.branch_id || null,
+        scope.branch_id || null,
+        scope.department_id || null,
+        scope.department_id || null,
+      )
+      .all<{ id: string }>();
+    return (rows.results || []).map((row) => String(row.id));
+  } catch {
+    return [];
   }
 }
