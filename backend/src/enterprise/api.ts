@@ -45,7 +45,10 @@ import {
 } from "./service";
 import { applyCorrections } from "./corrections";
 import { listCorrections } from "./repository";
-import { administratorCanAccessEmployee, listEmployeeIdsInScope } from "../organizational-scope";
+import {
+  administratorCanAccessEmployee,
+  listEmployeeIdsInScope,
+} from "../organizational-scope";
 
 type Actor = {
   id: string;
@@ -284,9 +287,13 @@ export async function handleEnterpriseApi(
     const eventId = decodeURIComponent(correctionMatch[1]);
     const event = await env.DB.prepare(
       "SELECT employee_id FROM raw_time_events WHERE event_id=? LIMIT 1",
-    ).bind(eventId).first<{ employee_id: string }>();
+    )
+      .bind(eventId)
+      .first<{ employee_id: string }>();
     if (!event) return json({ error: "EVENT_NOT_FOUND" }, 404, origin);
-    if (!(await canAccessEmployee(env, currentActor, String(event.employee_id))))
+    if (
+      !(await canAccessEmployee(env, currentActor, String(event.employee_id)))
+    )
       return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
     const result = await appendCorrection(env.DB, {
       eventId,
@@ -533,12 +540,21 @@ export async function handleEnterpriseApi(
       ? input.employeeIds.map(String)
       : undefined;
     if (currentActor.role !== "owner") {
-      const allowedIds = (await listEmployeeIdsInScope(env.DB, currentActor)) || [];
+      const allowedIds =
+        (await listEmployeeIdsInScope(env.DB, currentActor)) || [];
       if (employeeIds && employeeIds.some((id) => !allowedIds.includes(id)))
-        return json({ error: "تتضمن إعادة الحساب موظفين خارج نطاقك الإداري" }, 403, origin);
+        return json(
+          { error: "تتضمن إعادة الحساب موظفين خارج نطاقك الإداري" },
+          403,
+          origin,
+        );
       employeeIds = employeeIds || allowedIds;
       if (!employeeIds.length)
-        return json({ error: "لا يوجد موظفون ضمن نطاقك لإعادة الحساب" }, 403, origin);
+        return json(
+          { error: "لا يوجد موظفون ضمن نطاقك لإعادة الحساب" },
+          403,
+          origin,
+        );
     }
     const results = await evaluateRange(env, from, to, {
       employeeIds,

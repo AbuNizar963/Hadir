@@ -62,7 +62,7 @@ test("manager employee directory is limited to the persisted branch scope", asyn
     "*",
   );
   assert.equal(response?.status, 200);
-  const payload = await response!.json() as any;
+  const payload = (await response!.json()) as any;
   assert.deepEqual(
     payload.employees.map((employee: any) => employee.id),
     ["employee-1"],
