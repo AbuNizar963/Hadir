@@ -192,12 +192,34 @@ export async function handleHrLeaveApi(
     if (existingByKey) return json({ ok: true, id: existingByKey.id, status: existingByKey.status, idempotent: true }, 200, origin);
     const overlap = await env.DB.prepare("SELECT id FROM hr_leave_requests WHERE employee_id=? AND status IN ('pending','approved','extended') AND start_at < ? AND end_at > ? LIMIT 1").bind(employeeId, endAt, startAt).first();
     if (overlap) return json({ error: "يتداخل الطلب مع إجازة أخرى" }, 409, origin);
+    const rawApprovalSteps = Array.isArray(body.approvalSteps) && body.approvalSteps.length
+      ? body.approvalSteps
+      : [{ role: "manager" }];
+    if (rawApprovalSteps.length > 8)
+      return json({ error: "لا يمكن أن يتجاوز مسار الموافقة ثماني مراحل" }, 400, origin);
+    const approvalSteps: Array<{ role: string; approverId: string | null }> = [];
+    for (const rawStep of rawApprovalSteps as any[]) {
+      const role = String(rawStep?.role || "manager").trim();
+      const approverId = String(rawStep?.approverId || "").trim() || null;
+      if (!["manager", "owner"].includes(role))
+        return json({ error: "دور مرحلة الموافقة غير صالح" }, 400, origin);
+      if (approverId) {
+        const assigned = await env.DB.prepare("SELECT id,role,active FROM admin_accounts WHERE id=? LIMIT 1").bind(approverId).first<any>();
+        if (!assigned || Number(assigned.active) !== 1 || String(assigned.role) !== role)
+          return json({ error: "الموافق المحدد غير نشط أو لا يطابق دور المرحلة" }, 400, origin);
+        if (!(await adminCanAccessEmployee(env, { id: String(assigned.id), role: String(assigned.role) }, employeeId)))
+          return json({ error: "الموافق المحدد خارج النطاق الإداري للموظف" }, 400, origin);
+      }
+      approvalSteps.push({ role, approverId });
+    }
+    if (!approvalSteps.length)
+      return json({ error: "يجب تحديد مرحلة موافقة واحدة على الأقل" }, 400, origin);
     const id = uid(), timestamp = now();
     try {
       await env.DB.batch([
         env.DB.prepare("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,version,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'pending',?,1,?,?,?)").bind(id, employeeId, leaveTypeId, startAt, endAt, minutes, String(body.reason || "").trim(), key, actor.id, timestamp, timestamp),
         env.DB.prepare("INSERT INTO hr_leave_request_events(id,request_id,from_status,to_status,reason,actor_id,idempotency_key,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(uid(), id, null, "pending", "created", actor.id, `request-created:${key}`, timestamp),
-        ...((Array.isArray(body.approvalSteps) && body.approvalSteps.length ? body.approvalSteps : [{ role: "manager" }]).slice(0, 8).map((step: any, index: number) => env.DB.prepare("INSERT INTO hr_leave_approvals(id,request_id,sequence,approver_role,approver_id,status,created_at) VALUES(?,?,?,?,?,'pending',?)").bind(uid(), id, index + 1, String(step?.role || "manager"), String(step?.approverId || "").trim() || null, timestamp))),
+        ...approvalSteps.map((step, index) => env.DB.prepare("INSERT INTO hr_leave_approvals(id,request_id,sequence,approver_role,approver_id,status,created_at) VALUES(?,?,?,?,?,'pending',?)").bind(uid(), id, index + 1, step.role, step.approverId, timestamp)),
       ]);
     } catch (error) {
       const existing = await env.DB.prepare("SELECT id,status FROM hr_leave_requests WHERE idempotency_key=? LIMIT 1").bind(key).first();
@@ -327,10 +349,10 @@ export async function handleHrLeaveApi(
     const timestamp = now();
     const currentApproval = await env.DB.prepare("SELECT * FROM hr_leave_approvals WHERE request_id=? AND status='pending' ORDER BY sequence LIMIT 1").bind(request.id).first<any>();
     if (!currentApproval) return json({ error: "لا توجد مرحلة موافقة معلقة" }, 409, origin);
+    if (actor.role !== "owner" && currentApproval.approver_role !== actor.role)
+      return json({ error: "دورك لا يطابق مرحلة الموافقة الحالية" }, 403, origin);
     if (currentApproval.approver_id && currentApproval.approver_id !== actor.id && actor.role !== "owner")
       return json({ error: "هذا الطلب موجه لموافق آخر" }, 403, origin);
-    if (!currentApproval.approver_id && currentApproval.approver_role !== actor.role && actor.role !== "owner")
-      return json({ error: "دورك لا يطابق مرحلة الموافقة الحالية" }, 403, origin);
     if (decision === "rejected") {
       await env.DB.batch([
         env.DB.prepare("UPDATE hr_leave_requests SET status='rejected',version=version+1,updated_at=? WHERE id=? AND status='pending'").bind(timestamp, request.id),
