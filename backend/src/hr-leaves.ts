@@ -132,6 +132,18 @@ export async function handleHrLeaveApi(
     const entitlement = Number(body.defaultEntitlementMinutes ?? 0);
     if (!/^[a-z0-9][a-z0-9_-]{1,63}$/.test(code) || !name || !effectiveFrom || !Number.isInteger(entitlement) || entitlement < 0)
       return json({ error: "بيانات نوع الإجازة غير صحيحة" }, 400, origin);
+    const requestedScopeType = ["branch", "department", "employee"].includes(String(body.scopeType)) ? String(body.scopeType) : "organization";
+    const requestedScopeId = String(body.scopeId || "").trim();
+    if (actor.role !== "owner") {
+      const adminScope = await env.DB.prepare("SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1").bind(actor.id).first<any>().catch(() => null);
+      const scopeForCheck = requestedScopeType === "employee"
+        ? await env.DB.prepare("SELECT organization_id,branch_id,department_id FROM employees WHERE id=? LIMIT 1").bind(requestedScopeId).first<any>()
+        : adminScope;
+      if (!adminScope || !scopeForCheck || !leaveTypeInAdminScope({ scopeType: requestedScopeType === "employee" ? "organization" : requestedScopeType, scopeId: requestedScopeType === "employee" ? scopeForCheck.organization_id : requestedScopeId }, adminScope))
+        return json({ error: "لا يمكنك إنشاء نوع إجازة خارج نطاقك الإداري" }, 403, origin);
+      if (requestedScopeType === "employee" && !await adminCanAccessEmployee(env, actor, requestedScopeId))
+        return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
+    }
     const id = uid();
     try {
       await env.DB.prepare(
@@ -142,8 +154,8 @@ export async function handleHrLeaveApi(
         entitlement, body.maxBalanceMinutes ?? null, body.carryoverLimitMinutes ?? null,
         Number(body.allowNegative) === 1 ? 1 : 0, positiveInt(body.minRequestMinutes) || 1,
         body.maxRequestMinutes ?? null, Number(body.requiresAttachment) === 1 ? 1 : 0,
-        ["branch", "department", "employee"].includes(String(body.scopeType)) ? String(body.scopeType) : "organization",
-        String(body.scopeId || "").trim() || null, effectiveFrom, validIso(body.effectiveTo), 1,
+        requestedScopeType,
+        requestedScopeId || null, effectiveFrom, validIso(body.effectiveTo), 1,
         actor.id, now(), now(),
       ).run();
     } catch (error) {
@@ -360,6 +372,7 @@ export async function handleHrLeaveApi(
     const timestamp = now();
     const currentApproval = await env.DB.prepare("SELECT * FROM hr_leave_approvals WHERE request_id=? AND status='pending' ORDER BY sequence LIMIT 1").bind(request.id).first<any>();
     if (!currentApproval) return json({ error: "لا توجد مرحلة موافقة معلقة" }, 409, origin);
+    // An explicitly assigned approver is binding; manager role alone is not an override.
     if (actor.role !== "owner" && currentApproval.approver_role !== actor.role)
       return json({ error: "دورك لا يطابق مرحلة الموافقة الحالية" }, 403, origin);
     if (currentApproval.approver_id && currentApproval.approver_id !== actor.id && actor.role !== "owner")
