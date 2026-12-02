@@ -1127,69 +1127,187 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
         username = TextEditingController(),
         password = TextEditingController();
     var role = 'manager';
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('إضافة حساب إدارة'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: name,
-                decoration: const InputDecoration(labelText: 'الاسم'),
+    var organizationId = _organizations.any(
+      (row) => '${row['id']}' == 'org-default',
+    )
+        ? 'org-default'
+        : (_organizations.isNotEmpty ? '${_organizations.first['id']}' : '');
+    var branchId = '';
+    var departmentId = '';
+
+    try {
+      final result = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            title: const Text('إضافة حساب إدارة'),
+            content: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(context).size.height * 0.68,
               ),
-              TextField(
-                controller: username,
-                decoration: const InputDecoration(labelText: 'اسم المستخدم'),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: name,
+                      decoration: const InputDecoration(labelText: 'الاسم'),
+                    ),
+                    TextField(
+                      controller: username,
+                      decoration: const InputDecoration(labelText: 'اسم المستخدم'),
+                    ),
+                    TextField(
+                      controller: password,
+                      obscureText: true,
+                      decoration: const InputDecoration(labelText: 'كلمة المرور'),
+                    ),
+                    DropdownButtonFormField<String>(
+                      initialValue: role,
+                      decoration: const InputDecoration(labelText: 'الصلاحية'),
+                      items: const [
+                        DropdownMenuItem(value: 'manager', child: Text('مدير')),
+                        DropdownMenuItem(value: 'supervisor', child: Text('مشرف')),
+                      ],
+                      onChanged: (v) => setDialogState(() => role = v ?? role),
+                    ),
+                    DropdownButtonFormField<String>(
+                      initialValue: _organizations.any(
+                        (row) => '${row['id']}' == organizationId,
+                      )
+                          ? organizationId
+                          : null,
+                      decoration: const InputDecoration(labelText: 'المؤسسة'),
+                      items: [
+                        const DropdownMenuItem(
+                          value: '',
+                          child: Text('اختر المؤسسة'),
+                        ),
+                        ..._organizations.map(
+                          (row) => DropdownMenuItem<String>(
+                            value: '${row['id']}',
+                            child: Text('${row['name'] ?? row['code'] ?? 'مؤسسة'}'),
+                          ),
+                        ),
+                      ],
+                      onChanged: (value) => setDialogState(() {
+                        organizationId = value ?? '';
+                        branchId = '';
+                        departmentId = '';
+                      }),
+                    ),
+                    DropdownButtonFormField<String>(
+                      initialValue: _branches.any(
+                        (row) =>
+                            '${row['id']}' == branchId &&
+                            (organizationId.isEmpty ||
+                                '${row['organizationId']}' == organizationId),
+                      )
+                          ? branchId
+                          : '',
+                      decoration: const InputDecoration(labelText: 'الفرع'),
+                      items: [
+                        const DropdownMenuItem(
+                          value: '',
+                          child: Text('كل فروع المؤسسة'),
+                        ),
+                        ..._branches
+                            .where(
+                              (row) =>
+                                  organizationId.isNotEmpty &&
+                                  '${row['organizationId']}' == organizationId,
+                            )
+                            .map(
+                              (row) => DropdownMenuItem<String>(
+                                value: '${row['id']}',
+                                child: Text('${row['name'] ?? row['code'] ?? 'فرع'}'),
+                              ),
+                            ),
+                      ],
+                      onChanged: (value) => setDialogState(() {
+                        branchId = value ?? '';
+                        departmentId = '';
+                      }),
+                    ),
+                    DropdownButtonFormField<String>(
+                      initialValue: _departments.any(
+                        (row) =>
+                            '${row['id']}' == departmentId &&
+                            '${row['organizationId']}' == organizationId &&
+                            (branchId.isEmpty ||
+                                '${row['branchId']}' == branchId),
+                      )
+                          ? departmentId
+                          : '',
+                      decoration: const InputDecoration(labelText: 'القسم'),
+                      items: [
+                        const DropdownMenuItem(
+                          value: '',
+                          child: Text('كل أقسام النطاق'),
+                        ),
+                        ..._departments
+                            .where(
+                              (row) =>
+                                  organizationId.isNotEmpty &&
+                                  '${row['organizationId']}' == organizationId &&
+                                  (branchId.isEmpty ||
+                                      '${row['branchId']}' == branchId),
+                            )
+                            .map(
+                              (row) => DropdownMenuItem<String>(
+                                value: '${row['id']}',
+                                child: Text('${row['name'] ?? row['code'] ?? 'قسم'}'),
+                              ),
+                            ),
+                      ],
+                      onChanged: (value) =>
+                          setDialogState(() => departmentId = value ?? ''),
+                    ),
+                  ],
+                ),
               ),
-              TextField(
-                controller: password,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: 'كلمة المرور'),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('إلغاء'),
               ),
-              DropdownButtonFormField<String>(
-                initialValue: role,
-                decoration: const InputDecoration(labelText: 'الصلاحية'),
-                items: const [
-                  DropdownMenuItem(value: 'manager', child: Text('مدير')),
-                  DropdownMenuItem(value: 'supervisor', child: Text('مشرف')),
-                ],
-                onChanged: (v) => setDialogState(() => role = v ?? role),
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('حفظ'),
               ),
             ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('إلغاء'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('حفظ'),
-            ),
-          ],
         ),
-      ),
-    );
-    if (result != true ||
-        name.text.trim().isEmpty ||
-        username.text.trim().isEmpty ||
-        password.text.isEmpty)
-      return;
-    await _request(
-      'POST',
-      '/api/admins',
-      data: {
-        'name': name.text.trim(),
-        'username': username.text.trim(),
-        'password': password.text,
-        'role': role,
-      },
-    );
-    name.dispose();
-    username.dispose();
-    password.dispose();
+      );
+      if (result != true ||
+          name.text.trim().isEmpty ||
+          username.text.trim().isEmpty ||
+          password.text.isEmpty) {
+        return;
+      }
+      if (organizationId.isEmpty) {
+        _showMessage('اختر المؤسسة قبل إنشاء الحساب');
+        return;
+      }
+      await _request(
+        'POST',
+        '/api/admins',
+        data: {
+          'name': name.text.trim(),
+          'username': username.text.trim(),
+          'password': password.text,
+          'role': role,
+          'organizationId': organizationId,
+          'branchId': branchId.isEmpty ? null : branchId,
+          'departmentId': departmentId.isEmpty ? null : departmentId,
+        },
+      );
+    } finally {
+      name.dispose();
+      username.dispose();
+      password.dispose();
+    }
   }
 
   Future<void> _deleteEmployee(String id, String name) async {
