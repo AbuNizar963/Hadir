@@ -1,6 +1,7 @@
-type Env = { DB: D1Database };
+type Env = { DB: D1Database; LEAVE_ATTACHMENTS?: R2Bucket; PROFILE_IMAGES?: R2Bucket };
 type Actor = { id: string; role: string; name?: string };
 import { getAttendanceShiftForDay, dateKey } from "./attendance-period";
+import { requestWithBodyLimit } from "./request-body-limit.js";
 
 const uid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
@@ -164,6 +165,48 @@ export async function handleHrLeaveApi(
     return json({ ok: true, id, code, name }, 201, origin);
   }
 
+  const attachmentMatch = path.match(/^\/api\/hr\/leave-requests\/([^/]+)\/attachments(?:\/([^/]+))?$/);
+  if (attachmentMatch) {
+    const attachmentBucket = env.LEAVE_ATTACHMENTS || env.PROFILE_IMAGES;
+    if (!attachmentBucket) return json({ error: "R2_LEAVE_ATTACHMENTS_NOT_CONFIGURED" }, 503, origin);
+    const requestId = decodeURIComponent(attachmentMatch[1]);
+    const attachmentId = attachmentMatch[2] ? decodeURIComponent(attachmentMatch[2]) : null;
+    const request = await env.DB.prepare("SELECT id,employee_id AS employeeId FROM hr_leave_requests WHERE id=? LIMIT 1").bind(requestId).first<any>();
+    if (!request) return json({ error: "طلب الإجازة غير موجود" }, 404, origin);
+    const allowed = actor.role === "staff"
+      ? String(request.employeeId) === actor.id
+      : actor.role === "owner" || (admin(actor) && await adminCanAccessEmployee(env, actor, String(request.employeeId)));
+    if (!allowed) return json({ error: "لا تملك صلاحية الوصول إلى مرفقات هذا الطلب" }, 403, origin);
+    if (req.method === "GET" && !attachmentId) {
+      const rows = await env.DB.prepare("SELECT id,file_name AS fileName,content_type AS contentType,size_bytes AS sizeBytes,sha256,uploaded_by AS uploadedBy,created_at AS createdAt,expires_at AS expiresAt FROM hr_leave_attachments WHERE request_id=? AND deleted_at IS NULL ORDER BY created_at").bind(requestId).all();
+      return json(rows.results || [], 200, origin);
+    }
+    if (req.method === "POST" && !attachmentId) {
+      const bounded = await requestWithBodyLimit(req, 11 * 1024 * 1024);
+      if (!bounded) return json({ error: "حجم الطلب يتجاوز 10 ميغابايت" }, 413, origin);
+      if (!(bounded.headers.get("content-type") || "").toLowerCase().startsWith("multipart/form-data")) return json({ error: "يجب إرسال multipart/form-data" }, 415, origin);
+      const form = await bounded.formData().catch(() => null); const file = form?.get("file");
+      const allowedTypes = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"]);
+      if (!(file instanceof File)) return json({ error: "ملف المرفق مطلوب" }, 400, origin);
+      if (!allowedTypes.has(file.type)) return json({ error: "نوع الملف غير مسموح" }, 415, origin);
+      if (file.size <= 0 || file.size > 10 * 1024 * 1024) return json({ error: "حجم الملف يجب ألا يتجاوز 10 ميغابايت" }, 413, origin);
+      const bytes = await file.arrayBuffer(); const digest = await crypto.subtle.digest("SHA-256", bytes);
+      const sha256 = Array.from(new Uint8Array(digest)).map(x => x.toString(16).padStart(2, "0")).join("");
+      const id = crypto.randomUUID(); const key = `leave-attachments/${requestId}/${crypto.randomUUID()}`;
+      await attachmentBucket.put(key, bytes, { httpMetadata: { contentType: file.type }, customMetadata: { requestId, employeeId: String(request.employeeId), uploadedBy: actor.id, sha256 } });
+      try { await env.DB.prepare("INSERT INTO hr_leave_attachments(id,request_id,employee_id,object_key,file_name,content_type,size_bytes,sha256,uploaded_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(id, requestId, request.employeeId, key, String(file.name).slice(0, 255), file.type, file.size, sha256, actor.id, now()).run(); }
+      catch (error) { await attachmentBucket.delete(key).catch(() => undefined); return json({ error: "تعذر تسجيل المرفق", detail: String(error) }, 409, origin); }
+      return json({ ok: true, id, fileName: String(file.name).slice(0, 255), contentType: file.type, sizeBytes: file.size, sha256 }, 201, origin);
+    }
+    if (attachmentId) {
+      const row = await env.DB.prepare("SELECT * FROM hr_leave_attachments WHERE id=? AND request_id=? AND deleted_at IS NULL LIMIT 1").bind(attachmentId, requestId).first<any>();
+      if (!row) return json({ error: "المرفق غير موجود" }, 404, origin);
+      if (req.method === "GET") { const object = await attachmentBucket.get(String(row.object_key)); if (!object) return json({ error: "المرفق غير موجود في التخزين" }, 404, origin); return new Response(object.body, { status: 200, headers: { "content-type": String(row.content_type), "content-disposition": `attachment; filename="${String(row.file_name).replace(/["\\\r\n]/g, "_")}"`, "cache-control": "private, no-store", "access-control-allow-origin": origin, "access-control-allow-credentials": "true" } }); }
+      if (req.method === "DELETE") { await attachmentBucket.delete(String(row.object_key)).catch(() => undefined); await env.DB.prepare("UPDATE hr_leave_attachments SET deleted_at=? WHERE id=? AND deleted_at IS NULL").bind(now(), attachmentId).run(); return json({ ok: true }, 200, origin); }
+    }
+    return json({ error: "الطريقة غير مدعومة" }, 405, origin);
+  }
+
   const requestMatch = path.match(/^\/api\/hr\/leave-requests\/([^/]+)$/);
   if (path === "/api/hr/leave-requests" && req.method === "GET") {
     const employeeId = String(url.searchParams.get("employeeId") || "").trim();
@@ -268,7 +311,7 @@ export async function handleHrLeaveApi(
       const key = lifecycleKey(body.idempotencyKey);
       if (!key) return json({ error: "مفتاح التكرار غير صحيح" }, 400, origin);
       if (action === "edit") {
-        if (request.status !== "pending") return json({ error: "لا يمكن تعديل الطلب بعد اتخاذ قرار بشأنه" }, 409, origin);
+        if (!["pending", "returned"].includes(String(request.status))) return json({ error: "لا يمكن تعديل الطلب بعد اتخاذ قرار بشأنه" }, 409, origin);
         const previousEdit = await env.DB.prepare("SELECT id,request_id FROM hr_leave_request_events WHERE idempotency_key=? LIMIT 1").bind(`edit:${key}`).first<any>();
         if (previousEdit) {
           if (String(previousEdit.request_id) !== String(request.id)) return json({ error: "مفتاح التكرار مستخدم لطلب آخر" }, 409, origin);
@@ -293,7 +336,8 @@ export async function handleHrLeaveApi(
         const timestamp = now();
         const updated = await env.DB.batch([
           env.DB.prepare("UPDATE hr_leave_requests SET leave_type_id=?,start_at=?,end_at=?,requested_minutes=?,reason=?,version=version+1,updated_at=? WHERE id=? AND status='pending' AND version=? AND NOT EXISTS (SELECT 1 FROM hr_leave_requests other WHERE other.employee_id=? AND other.id<>? AND other.status IN ('pending','approved','extended') AND other.start_at < ? AND other.end_at > ?)").bind(leaveTypeId, startAt, endAt, minutes, reason, timestamp, request.id, Number(request.version), request.employee_id, request.id, endAt, startAt),
-          env.DB.prepare("INSERT INTO hr_leave_request_events(id,request_id,from_status,to_status,reason,actor_id,idempotency_key,created_at) SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM hr_leave_requests WHERE id=? AND version=?)").bind(uid(), request.id, "pending", "pending", "تم تعديل الطلب", actor.id, `edit:${key}`, timestamp, request.id, Number(request.version) + 1),
+          env.DB.prepare("UPDATE hr_leave_approvals SET status='pending',decision_reason=NULL,decided_at=NULL WHERE request_id=?").bind(request.id),
+          env.DB.prepare("INSERT INTO hr_leave_request_events(id,request_id,from_status,to_status,reason,actor_id,idempotency_key,created_at) SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM hr_leave_requests WHERE id=? AND version=?)").bind(uid(), request.id, request.status, "pending", "تم تعديل الطلب", actor.id, `edit:${key}`, timestamp, request.id, Number(request.version) + 1),
         ]);
         if (!updated[0]?.meta?.changes) return json({ error: "تعذر تعديل الطلب بسبب تعارض أو تغيير متزامن" }, 409, origin);
         return json({ ok: true, id: request.id, status: "pending", requestedMinutes: minutes }, 200, origin);
@@ -383,19 +427,51 @@ export async function handleHrLeaveApi(
       return json({ ok: true, id: request.id, status: "returned", restoredMinutes, actualReturnAt }, 200, origin);
     }
     if (!admin(actor)) return json({ error: "غير مصرح" }, 403, origin);
+    const approvalAction = String(body.action || "").trim();
+    const approvalRequest = await env.DB.prepare("SELECT * FROM hr_leave_requests WHERE id=? AND status IN ('pending','returned') LIMIT 1").bind(requestMatch[1]).first<any>();
+    if (!approvalRequest) return json({ error: "الطلب غير موجود أو تمت معالجته" }, 409, origin);
+    if (!(await adminCanAccessEmployee(env, actor, String(approvalRequest.employee_id)))) return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
+    const currentApproval = await env.DB.prepare("SELECT * FROM hr_leave_approvals WHERE request_id=? AND status='pending' ORDER BY sequence LIMIT 1").bind(approvalRequest.id).first<any>();
+    if (!currentApproval) return json({ error: "لا توجد مرحلة موافقة معلقة" }, 409, origin);
+    if (currentApproval.approver_id && currentApproval.approver_id !== actor.id && actor.role !== "owner") return json({ error: "هذا الطلب موجه لموافق آخر" }, 403, origin);
+    const actionReason = String(body.reason || "").trim();
+    if (["delegate", "escalate", "return_for_edit"].includes(approvalAction) && !actionReason) return json({ error: "سبب الإجراء مطلوب" }, 400, origin);
+    if (approvalAction === "delegate") {
+      const toApproverId = String(body.toApproverId || "").trim();
+      if (!toApproverId || toApproverId === actor.id) return json({ error: "الموافق المفوض إليه غير صالح" }, 400, origin);
+      const target = await env.DB.prepare("SELECT id,role,active FROM admin_accounts WHERE id=? LIMIT 1").bind(toApproverId).first<any>();
+      if (!target || Number(target.active) !== 1 || String(target.role) !== String(currentApproval.approver_role) || !(await adminCanAccessEmployee(env, { id: String(target.id), role: String(target.role) }, String(approvalRequest.employee_id)))) return json({ error: "الموافق المفوض إليه غير نشط أو خارج النطاق" }, 400, origin);
+      const startsAt = validIso(body.startsAt || now()), endsAt = validIso(body.endsAt);
+      if (!startsAt || (body.endsAt && !endsAt) || (endsAt && Date.parse(endsAt) <= Date.parse(startsAt))) return json({ error: "فترة التفويض غير صحيحة" }, 400, origin);
+      try { await env.DB.prepare("INSERT INTO hr_leave_approval_delegations(id,request_id,approval_sequence,from_approver_id,to_approver_id,reason,starts_at,ends_at,created_at) VALUES(?,?,?,?,?,?,?,?,?)").bind(uid(), approvalRequest.id, currentApproval.sequence, actor.id, toApproverId, actionReason, startsAt, endsAt, now()).run(); } catch (error) { return json({ error: "يوجد تفويض نشط لهذه المرحلة", detail: String(error) }, 409, origin); }
+      await env.DB.prepare("UPDATE hr_leave_approvals SET approver_id=? WHERE request_id=? AND sequence=? AND status='pending'").bind(toApproverId, approvalRequest.id, currentApproval.sequence).run();
+      return json({ ok: true, status: "delegated", approvalSequence: currentApproval.sequence, toApproverId }, 200, origin);
+    }
+    if (approvalAction === "escalate") {
+      const toRole = String(body.toRole || "owner").trim();
+      if (toRole !== "owner" || String(currentApproval.approver_role) === "owner") return json({ error: "دور التصعيد غير صالح" }, 400, origin);
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO hr_leave_approval_escalations(id,request_id,approval_sequence,from_role,to_role,escalated_by,reason,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(uid(), approvalRequest.id, currentApproval.sequence, currentApproval.approver_role, toRole, actor.id, actionReason, now()),
+        env.DB.prepare("UPDATE hr_leave_approvals SET approver_role='owner',approver_id=NULL WHERE request_id=? AND sequence=? AND status='pending'").bind(approvalRequest.id, currentApproval.sequence),
+      ]);
+      return json({ ok: true, status: "escalated", approvalSequence: currentApproval.sequence, toRole }, 200, origin);
+    }
+    if (approvalAction === "return_for_edit") {
+      await env.DB.batch([
+        env.DB.prepare("UPDATE hr_leave_requests SET status='returned',version=version+1,updated_at=? WHERE id=? AND status IN ('pending','returned')").bind(now(), approvalRequest.id),
+        env.DB.prepare("UPDATE hr_leave_approvals SET status='returned',decision_reason=?,decided_at=? WHERE request_id=? AND sequence=? AND status='pending'").bind(actionReason, now(), approvalRequest.id, currentApproval.sequence),
+        env.DB.prepare("INSERT INTO hr_leave_request_events(id,request_id,from_status,to_status,reason,actor_id,idempotency_key,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(uid(), approvalRequest.id, approvalRequest.status, "returned", actionReason, actor.id, `request-returned:${approvalRequest.id}:${approvalRequest.version}`, now()),
+      ]);
+      return json({ ok: true, status: "returned", approvalSequence: currentApproval.sequence }, 200, origin);
+    }
     const decision = String(body.status || "");
     if (decision !== "approved" && decision !== "rejected") return json({ error: "قرار غير صحيح" }, 400, origin);
-    const request = await env.DB.prepare("SELECT * FROM hr_leave_requests WHERE id=? AND status='pending' LIMIT 1").bind(requestMatch[1]).first<any>();
-    if (!request) return json({ error: "الطلب غير موجود أو تمت معالجته" }, 409, origin);
-    if (!(await adminCanAccessEmployee(env, actor, String(request.employee_id))))
-      return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
+    const request = approvalRequest;
     const timestamp = now();
-    const currentApproval = await env.DB.prepare("SELECT * FROM hr_leave_approvals WHERE request_id=? AND status='pending' ORDER BY sequence LIMIT 1").bind(request.id).first<any>();
-    if (!currentApproval) return json({ error: "لا توجد مرحلة موافقة معلقة" }, 409, origin);
     // An explicitly assigned approver is binding; manager role alone is not an override.
     if (actor.role !== "owner" && currentApproval.approver_role !== actor.role)
       return json({ error: "دورك لا يطابق مرحلة الموافقة الحالية" }, 403, origin);
-    if (currentApproval.approver_id && currentApproval.approver_id !== actor.id && actor.role !== "owner")
+    if (currentApproval.approver_id && currentApproval.approver_id !== actor.id)
       return json({ error: "هذا الطلب موجه لموافق آخر" }, 403, origin);
     if (decision === "rejected") {
       await env.DB.batch([

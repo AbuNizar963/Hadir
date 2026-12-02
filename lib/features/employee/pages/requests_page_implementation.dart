@@ -297,14 +297,29 @@ class _RequestsPageState extends State<RequestsPage> {
         pickedTime.minute,
       ).toUtc();
     }
+    final lifecycleAt = selectedInstant();
+    if (action != 'cancel') {
+      final startAt = DateTime.tryParse('$start');
+      final endAt = DateTime.tryParse('$end');
+      final validBoundary = lifecycleAt != null && startAt != null && endAt != null &&
+          (action == 'extend'
+              ? lifecycleAt.isAfter(endAt)
+              : lifecycleAt.isAfter(startAt) && lifecycleAt.isBefore(endAt));
+      if (!validBoundary) {
+        _snack(action == 'extend'
+            ? 'تاريخ التمديد يجب أن يكون بعد نهاية الإجازة.'
+            : 'يجب أن يقع الوقت داخل فترة الإجازة.');
+        return;
+      }
+    }
     setState(() => _lifecycleBusy = '$id:$action');
     try {
       await current.updateLeaveLifecycle(
         id: id,
         action: action,
-        newEndAt: action == 'extend' ? selectedInstant()!.toIso8601String() : null,
-        splitAt: action == 'split' ? selectedInstant()!.toIso8601String() : null,
-        actualReturnAt: action == 'early_return' ? selectedInstant()!.toIso8601String() : null,
+        newEndAt: action == 'extend' ? lifecycleAt!.toIso8601String() : null,
+        splitAt: action == 'split' ? lifecycleAt!.toIso8601String() : null,
+        actualReturnAt: action == 'early_return' ? lifecycleAt!.toIso8601String() : null,
       );
       if (mounted) _load();
     } catch (error) {

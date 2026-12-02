@@ -110,6 +110,9 @@ jobs:
             backend/test/request-body-limit.test.js
       - run: flutter analyze
       - run: flutter test
+      - name: Test isolated backend upgrade and recovery
+        working-directory: backend
+        run: node scripts/test-isolated-upgrade-recovery.mjs
       - name: Free unused Android runner space
         shell: bash
         run: |
