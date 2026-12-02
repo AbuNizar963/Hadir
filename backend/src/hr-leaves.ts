@@ -167,7 +167,7 @@ export async function handleHrLeaveApi(
 
   const attachmentMatch = path.match(/^\/api\/hr\/leave-requests\/([^/]+)\/attachments(?:\/([^/]+))?$/);
   if (attachmentMatch) {
-    const attachmentBucket = env.LEAVE_ATTACHMENTS || env.PROFILE_IMAGES;
+    const attachmentBucket = env.LEAVE_ATTACHMENTS;
     if (!attachmentBucket) return json({ error: "R2_LEAVE_ATTACHMENTS_NOT_CONFIGURED" }, 503, origin);
     const requestId = decodeURIComponent(attachmentMatch[1]);
     const attachmentId = attachmentMatch[2] ? decodeURIComponent(attachmentMatch[2]) : null;
