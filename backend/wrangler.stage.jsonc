@@ -9,7 +9,7 @@
     {
       "binding": "DB",
       "database_name": "hadir-rollout-stage-20261203",
-      "database_id": "4ff9c73f-4f34-4b41-a880-a0fe13f87418",
+      "database_id": "6a7af98f-96de-4300-8401-3876626c8fcf",
       "migrations_dir": "migrations-stage"
     }
   ]
