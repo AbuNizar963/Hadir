@@ -411,23 +411,38 @@ export async function handleHrLeaveApi(
     const employeeId = String(body.employeeId || "").trim();
     const leaveTypeId = String(body.leaveTypeId || "").trim();
     const amount = Number(body.amountMinutes);
-    const key = String(body.idempotencyKey || "").trim();
+    const key = lifecycleKey(body.idempotencyKey);
     const periodStart = String(body.periodStart || new Date().toISOString().slice(0, 10)).slice(0, 10);
     const periodEnd = String(body.periodEnd || `${periodStart.slice(0, 4)}-12-31`).slice(0, 10);
-    if (!employeeId || !leaveTypeId || !Number.isInteger(amount) || amount === 0 || !/^[A-Za-z0-9:_-]{8,200}$/.test(key))
-      return json({ error: "بيانات حركة الرصيد غير صحيحة" }, 400, origin);
-    if (!(await adminCanAccessEmployee(env, actor, employeeId))) return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
+    const reason = String(body.reason || "").trim();
+    if (!employeeId || !leaveTypeId || !Number.isInteger(amount) || amount === 0 || !key ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(periodStart) || !/^\d{4}-\d{2}-\d{2}$/.test(periodEnd) ||
+        periodEnd < periodStart || !reason)
+      return json({ error: "بيانات حركة الرصيد غير صحيحة ويجب إدخال سبب وفترة صحيحة" }, 400, origin);
+    if (!(await adminCanAccessEmployee(env, actor, employeeId)))
+      return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
+    const [employee, type] = await Promise.all([
+      env.DB.prepare("SELECT id,organization_id,branch_id,department_id FROM employees WHERE id=? LIMIT 1").bind(employeeId).first<any>(),
+      env.DB.prepare("SELECT id,allow_negative AS allowNegative,max_balance_minutes AS maxBalanceMinutes,scope_type AS scopeType,scope_id AS scopeId FROM hr_leave_types WHERE id=? AND active=1 LIMIT 1").bind(leaveTypeId).first<any>(),
+    ]);
+    if (!employee || !type || !leaveTypeInEmployeeScope(type, employee))
+      return json({ error: "نوع الإجازة غير متاح لهذا الموظف" }, 404, origin);
     const timestamp = now();
     await env.DB.prepare("INSERT OR IGNORE INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES(?,?,?, ?,0,0,?)").bind(employeeId, leaveTypeId, periodStart, periodEnd, timestamp).run();
     const ledgerId = uid();
+    const maxBalance = type.maxBalanceMinutes == null ? null : Number(type.maxBalanceMinutes);
     const results = await env.DB.batch([
-      env.DB.prepare("INSERT OR IGNORE INTO hr_leave_ledger(id,employee_id,leave_type_id,amount_minutes,balance_after_minutes,event_type,source_id,idempotency_key,reason,actor_id,occurred_at,created_at) SELECT ?,?,?,?,b.closing_minutes+?,'accrual',NULL,?,?,?, ?,? FROM hr_leave_balances b WHERE b.employee_id=? AND b.leave_type_id=? AND b.period_start=?").bind(ledgerId, employeeId, leaveTypeId, amount, amount, key, String(body.reason || "تسوية رصيد").trim(), actor.id, timestamp, timestamp, employeeId, leaveTypeId, periodStart),
-      env.DB.prepare("UPDATE hr_leave_balances SET accrued_minutes=accrued_minutes+?,closing_minutes=closing_minutes+?,version=version+1,updated_at=? WHERE employee_id=? AND leave_type_id=? AND period_start=? AND EXISTS (SELECT 1 FROM hr_leave_ledger l WHERE l.id=? AND l.idempotency_key=?)").bind(amount, amount, timestamp, employeeId, leaveTypeId, periodStart, ledgerId, key),
+      env.DB.prepare("INSERT OR IGNORE INTO hr_leave_ledger(id,employee_id,leave_type_id,amount_minutes,balance_after_minutes,event_type,source_id,idempotency_key,reason,actor_id,occurred_at,created_at) SELECT ?,b.employee_id,b.leave_type_id,?,b.closing_minutes+?,'adjustment',NULL,?,?,?, ?,? FROM hr_leave_balances b WHERE b.employee_id=? AND b.leave_type_id=? AND b.period_start=? AND (?=1 OR b.closing_minutes+? >= 0) AND (? IS NULL OR b.closing_minutes+? <= ?)").bind(ledgerId, employeeId, leaveTypeId, amount, amount, key, reason, actor.id, timestamp, timestamp, employeeId, leaveTypeId, periodStart, Number(type.allowNegative) === 1 ? 1 : 0, amount, maxBalance, amount, maxBalance),
+      env.DB.prepare("UPDATE hr_leave_balances SET closing_minutes=closing_minutes+?,version=version+1,updated_at=? WHERE employee_id=? AND leave_type_id=? AND period_start=? AND EXISTS (SELECT 1 FROM hr_leave_ledger l WHERE l.id=? AND l.idempotency_key=?)").bind(amount, timestamp, employeeId, leaveTypeId, periodStart, ledgerId, key),
     ]);
     if (!results[0]?.meta?.changes) {
-      const existing = await env.DB.prepare("SELECT id,balance_after_minutes FROM hr_leave_ledger WHERE idempotency_key=? LIMIT 1").bind(key).first();
-      if (existing) return json({ ok: true, id: existing.id, idempotent: true, balanceAfterMinutes: existing.balance_after_minutes }, 200, origin);
-      return json({ error: "تعذر تسجيل حركة الرصيد" }, 409, origin);
+      const existing = await env.DB.prepare("SELECT id,employee_id,leave_type_id,balance_after_minutes FROM hr_leave_ledger WHERE idempotency_key=? LIMIT 1").bind(key).first<any>();
+      if (existing) {
+        if (existing.employee_id !== employeeId || existing.leave_type_id !== leaveTypeId)
+          return json({ error: "مفتاح التكرار مستخدم لحركة أخرى" }, 409, origin);
+        return json({ ok: true, id: existing.id, idempotent: true, balanceAfterMinutes: existing.balance_after_minutes }, 200, origin);
+      }
+      return json({ error: "الحركة تتجاوز حدود الرصيد المسموح أو تعذر تسجيلها" }, 409, origin);
     }
     return json({ ok: true, ledgerId, amountMinutes: amount }, 201, origin);
   }
