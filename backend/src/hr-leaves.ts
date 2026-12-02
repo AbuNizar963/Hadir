@@ -158,7 +158,7 @@ export async function handleHrLeaveApi(
   if (requestMatch && req.method === "PATCH") {
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const action = String(body.action || "").trim();
-    if (["cancel", "extend", "early_return"].includes(action)) {
+    if (["edit", "cancel", "extend", "early_return"].includes(action)) {
       const request = await env.DB.prepare("SELECT * FROM hr_leave_requests WHERE id=? LIMIT 1").bind(requestMatch[1]).first<any>();
       if (!request) return json({ error: "الطلب غير موجود" }, 404, origin);
       if (actor.role === "staff" && request.employee_id !== actor.id)
@@ -166,6 +166,29 @@ export async function handleHrLeaveApi(
       if (!admin(actor) && actor.role !== "staff") return json({ error: "غير مصرح" }, 403, origin);
       const key = lifecycleKey(body.idempotencyKey);
       if (!key) return json({ error: "مفتاح التكرار غير صحيح" }, 400, origin);
+      if (action === "edit") {
+        if (request.status !== "pending") return json({ error: "لا يمكن تعديل الطلب بعد اتخاذ قرار بشأنه" }, 409, origin);
+        const previousEdit = await env.DB.prepare("SELECT id FROM hr_leave_request_events WHERE idempotency_key=? LIMIT 1").bind(`edit:${key}`).first<any>();
+        if (previousEdit) return json({ ok: true, id: request.id, status: request.status, idempotent: true }, 200, origin);
+        const leaveTypeId = String(body.leaveTypeId || request.leave_type_id).trim();
+        const startAt = validIso(body.startAt);
+        const endAt = validIso(body.endAt);
+        const reason = String(body.reason ?? request.reason).trim();
+        if (!leaveTypeId || !startAt || !endAt || Date.parse(endAt) < Date.parse(startAt) || !reason)
+          return json({ error: "بيانات التعديل غير صحيحة" }, 400, origin);
+        const type = await env.DB.prepare("SELECT id,min_request_minutes AS minRequestMinutes,max_request_minutes AS maxRequestMinutes,active FROM hr_leave_types WHERE id=? LIMIT 1").bind(leaveTypeId).first<any>();
+        const minutes = await scheduledLeaveMinutes(env, request.employee_id, startAt, endAt);
+        if (!type?.active || minutes < Number(type.minRequestMinutes || 1) || (type.maxRequestMinutes != null && minutes > Number(type.maxRequestMinutes)))
+          return json({ error: "نوع الإجازة أو مدتها غير صالحة" }, 400, origin);
+        const overlap = await env.DB.prepare("SELECT id FROM hr_leave_requests WHERE employee_id=? AND id<>? AND status IN ('pending','approved','extended') AND start_at < ? AND end_at > ? LIMIT 1").bind(request.employee_id, request.id, endAt, startAt).first();
+        if (overlap) return json({ error: "يتداخل التعديل مع إجازة أخرى" }, 409, origin);
+        const timestamp = now();
+        await env.DB.batch([
+          env.DB.prepare("UPDATE hr_leave_requests SET leave_type_id=?,start_at=?,end_at=?,requested_minutes=?,reason=?,version=version+1,updated_at=? WHERE id=? AND status='pending'").bind(leaveTypeId, startAt, endAt, minutes, reason, timestamp, request.id),
+          env.DB.prepare("INSERT INTO hr_leave_request_events(id,request_id,from_status,to_status,reason,actor_id,idempotency_key,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(uid(), request.id, "pending", "pending", "تم تعديل الطلب", actor.id, `edit:${key}`, timestamp),
+        ]);
+        return json({ ok: true, id: request.id, status: "pending", requestedMinutes: minutes }, 200, origin);
+      }
       const existing = await env.DB.prepare("SELECT id FROM hr_leave_ledger WHERE idempotency_key=? LIMIT 1").bind(key).first<any>();
       if (existing) return json({ ok: true, id: request.id, status: request.status, idempotent: true }, 200, origin);
       const timestamp = now();

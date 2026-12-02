@@ -314,6 +314,9 @@ class HadirApi {
     required String idempotencyKey,
     String? newEndAt,
     String? actualReturnAt,
+    String? leaveTypeId,
+    String? startAt,
+    String? endAt,
     int? additionalMinutes,
     String? reason,
   }) async {
@@ -322,6 +325,9 @@ class HadirApi {
       'idempotencyKey': idempotencyKey,
       if (newEndAt != null) 'newEndAt': newEndAt,
       if (actualReturnAt != null) 'actualReturnAt': actualReturnAt,
+      if (leaveTypeId != null) 'leaveTypeId': leaveTypeId,
+      if (startAt != null) 'startAt': startAt,
+      if (endAt != null) 'endAt': endAt,
       if (additionalMinutes != null) 'additionalMinutes': additionalMinutes,
       if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
     })).data);

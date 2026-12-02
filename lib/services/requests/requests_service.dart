@@ -57,6 +57,9 @@ class RequestsService {
     String? newEndAt,
     String? actualReturnAt,
     String? reason,
+    String? leaveTypeId,
+    String? startAt,
+    String? endAt,
   }) {
     return api.updateHrLeaveLifecycle(
       id: id,
@@ -65,6 +68,9 @@ class RequestsService {
       newEndAt: newEndAt,
       actualReturnAt: actualReturnAt,
       reason: reason,
+      leaveTypeId: leaveTypeId,
+      startAt: startAt,
+      endAt: endAt,
     );
   }
 
