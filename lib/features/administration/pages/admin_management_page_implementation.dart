@@ -1287,7 +1287,9 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
         return;
       }
       if (organizationId.isEmpty) {
-        _showMessage('اختر المؤسسة قبل إنشاء الحساب');
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('اختر المؤسسة قبل إنشاء الحساب')),
+        );
         return;
       }
       await _request(
