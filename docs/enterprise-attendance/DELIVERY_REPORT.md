@@ -26,9 +26,9 @@ Firebase، وطُبّقت متطلبات الوثيقة على D1 (تفاصيل 
 | الفرع | الأساس | SHA الأساس | SHA النهائي | commits |
 |---|---|---|---|---|
 | `feature/enterprise-attendance-engine-web` | `main` | `7357d77b6004f9e204d621f89db57ad3db0042f0` | `7e0405e99127acb08bbc20f77ae119d95621dbed` | [807ae0fa](https://github.com/AbuNizar963/Hadir/commit/807ae0fa) (backend)، [17cca21b](https://github.com/AbuNizar963/Hadir/commit/17cca21b) (web)، [c1394e40](https://github.com/AbuNizar963/Hadir/commit/c1394e40) (docs) |
-| `feature/enterprise-attendance-engine-flutter` | `flutter-mobile-app` | `fb9fff2e84175521f57cc48098f460ea178fa3d9` | `7bae4118102159e2a5883a9bff6a263eb8d71094` | [bb10cea4](https://github.com/AbuNizar963/Hadir/commit/bb10cea4) (backend)، [08119dee](https://github.com/AbuNizar963/Hadir/commit/08119dee) (flutter)، [7bae4118](https://github.com/AbuNizar963/Hadir/commit/7bae4118) (docs) |
+| `feature/enterprise-attendance-engine-flutter` | `flutter-mobile-app` | `fb9fff2e84175521f57cc48098f460ea178fa3d9` | `414146d1dd0bde9a93b15e0008a9d06a706a7cdb` | [bb10cea4](https://github.com/AbuNizar963/Hadir/commit/bb10cea4) (backend)، [08119dee](https://github.com/AbuNizar963/Hadir/commit/08119dee) (flutter)، [7bae4118](https://github.com/AbuNizar963/Hadir/commit/7bae4118) (docs)، [414146d1](https://github.com/AbuNizar963/Hadir/commit/414146d1) (mirror coverage) |
 
-> SHA الويب أعلاه هو SHA الكود والوثائق النهائي؛ أي commit توثيقي لاحق على نفس الفرع لا يغيّر الكود، ورأس PR #154 هو المرجع.
+> رؤوس PRs هي المرجع النهائي عند اختلاف SHA التوثيق: PR #154 على الرأس `d862e3f0`، وPR #155 على الرأس `414146d1`.
 
 ## 3. طلبات السحب (PRs)
 
@@ -37,9 +37,9 @@ Firebase، وطُبّقت متطلبات الوثيقة على D1 (تفاصيل 
 | [#154](https://github.com/AbuNizar963/Hadir/pull/154) | `feature/enterprise-attendance-engine-web` | `main` | مفتوح — **Draft** — `MERGEABLE` | لم يُدمج |
 | [#155](https://github.com/AbuNizar963/Hadir/pull/155) | `feature/enterprise-attendance-engine-flutter` | `flutter-mobile-app` | مفتوح — **Draft** — `MERGEABLE` | لم يُدمج |
 
-لم تُشغَّل أي CI checks تلقائياً على الفرعين رغم مطابقة مسارات `paths` في workflows؛ لم يظهر أي run
-في `gh run list`. تم تنفيذ جميع الأوامر محلياً بنجاح (القسم 7)، ويُنصح بإعادة تشغيل CI يدوياً أو
-التحقق من إعداد Actions في المستودع قبل المراجعة.
+تم تشغيل Backend CI يدوياً ونجح على الفرعين: [web run 46935731830](https://github.com/AbuNizar963/Hadir/actions/runs/46935731830)
+و[Flutter run 46938719503](https://github.com/AbuNizar963/Hadir/actions/runs/46938719503). شمل الفحص تثبيت
+الحزم، `npm test`، والتحقق من حزمة Worker.
 
 ---
 
@@ -201,11 +201,11 @@ Firebase، وطُبّقت متطلبات الوثيقة على D1 (تفاصيل 
 
 1. **ترحيل الإنتاج غير مطبَّق** (بقرار): 0029 جاهز لكنه يحتاج موافقة المالك وبيئة معاينة أولاً.
 2. **Flutter analyze/test غير مشغّلين** لسبب معماري (aarch64)؛ يجب تشغيلهما على x86_64 قبل الدمج.
-3. **CI لم يبدأ** على الفرعين؛ الأوامر نُفذت محلياً، ويجب إعادة تفعيل/تشغيل CI للمراجعة.
+3. **Frontend CI لم يُشغَّل آلياً**؛ Backend CI نجح على الفرعين، بينما بقي `typecheck/lint/build` تحققاً محلياً.
 4. **تباعد خلفية الفرعين:** فرع Flutter متأخر في ترقيم الترحيلات (0020 مقابل 0029)؛ 0029 لا يتعارض رقمياً،
    لكن توحيد خط الترحيلات قبل التطبيق على قاعدة مشتركة ضروري.
-5. **المرآة تغطي إدراج الحضور اليدوي فقط** في فرع Flutter (المسار الرئيسي)، ولم تُربط مسارات الإدراج
-   التلقائي في `entry.ts`/`workforce.ts`؛ في فرع الويب المرآة مربوطة بمسار الأوامر القائم.
+5. **المرآة في فرع Flutter أصبحت تغطي** الإدراج اليدوي، والتلقائي VIP/AUTO، والإدراج الإداري المباشر في
+   `entry.ts` و`workforce.ts`، مع بقاء جميع عمليات المرآة best-effort.
 6. **Baseline بصري مبني على بيانات وهمية**، وليس لقطة من الإنتاج؛ كافٍ لإثبات عدم تغير التصميم،
    لكنه ليس اختبار قبول إنتاجي.
 7. **لا اختبار على جهاز/قاعدة D1 حقيقية**؛ اختبارات D1 على محول `node:sqlite` يطبق الترحيل الحقيقي.
