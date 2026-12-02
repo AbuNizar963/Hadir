@@ -124,8 +124,16 @@ This section records the live D1 state observed during the controlled rollout re
 - The `attendance_challenges` table and its two indexes already exist in D1 from the earlier schema history. Migration 0028 uses `IF NOT EXISTS`; verify its exact schema before recording it as applied.
 - Migration 0027 would normalize 47 derived daily-attendance rows currently marked `OPEN`; all 47 have a non-null `check_in_at`. No data was changed during this review.
 - The organizational backfill currently shows 143 employees and 4 admin accounts assigned to `org-default`; a read-only `PRAGMA foreign_key_check` returned no violations.
-- A complete D1 SQL export completed before any proposed rollout. Keep the export artifact and its bookmark with the deployment record; verify restoration in an isolated D1 before production changes.
+- A D1 SQL export job completed and returned a temporary signed R2 download. The export has not yet been copied into durable private backup storage or restored, so it is not yet a verified long-term backup. Production migrations remain blocked until a durable backup and restore test exist.
 - The live Worker currently exposes `PROFILE_IMAGES` but not `REPORT_ARCHIVES`; the candidate Wrangler config declares `REPORT_ARCHIVES` against the same R2 bucket. Validate the binding and bucket separation before deploying the Worker.
 - Cloudflare Pages preview configuration now explicitly allows `feature/enterprise-attendance-engine-web`. Production auto-deploy remains disabled until the release is approved.
 
 Safe pending order after isolated validation: 0027, 0028, 0029, 0030, 0033, 0034. Do not replay 0031, 0032, or 0035. Migration 0033 depends on the `hr_leave_requests` table created by 0030. Record each migration only after its SQL has completed successfully and its postconditions have been checked.
+
+
+### Migration history reconciliation
+
+- The two active feature branches now contain the same 68 migration files with matching blob hashes. This includes the three previously production-applied migrations `0017_attendance_challenges.sql`, `0018_attendance_open_status.sql`, and `0020_attendance_exceptions.sql`, plus the restored `0007_location_dedup_no_temp.sql`.
+- The Flutter copy of `0004_requests_compatibility.sql` was aligned with the production-compatible version that defines `start_date` and `end_date`; `0014_requests_date_columns.sql` adds the corresponding index.
+- Three names in the live D1 migration ledger have no matching file in either active branch: `0002_employee_requests_notifications.sql`, `0007_add_auth_session_revoked_at.sql`, and `0015_employee_early_checkout_grace.sql`. The current schema effects appear represented by tracked migrations `0003_employee_requests_notifications.sql`, `0005_server_sessions.sql`, and `0021_employee_checkout_policy.sql`, respectively. Their exact historical SQL was not recoverable; do not fabricate or replay them.
+- The live database's recorded history contains 65 entries. A fresh isolated migration run is being added to CI to validate the complete tracked 68-file chain before production rollout.
