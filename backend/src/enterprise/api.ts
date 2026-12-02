@@ -11,7 +11,12 @@ import {
   ENGINE_VERSION,
   type AttendancePolicy,
 } from "./types";
-import { endOfLocalDay, isDateKey, isValidTimeZone, startOfLocalDay } from "./time";
+import {
+  endOfLocalDay,
+  isDateKey,
+  isValidTimeZone,
+  startOfLocalDay,
+} from "./time";
 import {
   appendCorrection,
   appendTimeZoneChange,
@@ -41,7 +46,11 @@ import {
 import { applyCorrections } from "./corrections";
 import { listCorrections } from "./repository";
 
-type Actor = { id: string; name: string; role: "owner" | "manager" | "supervisor" | "staff" };
+type Actor = {
+  id: string;
+  name: string;
+  role: "owner" | "manager" | "supervisor" | "staff";
+};
 type Env = { DB: D1Database; APP_TIMEZONE?: string };
 
 const json = (data: unknown, status: number, origin: string) =>
@@ -51,13 +60,15 @@ const json = (data: unknown, status: number, origin: string) =>
       "content-type": "application/json; charset=utf-8",
       "access-control-allow-origin": origin,
       "access-control-allow-credentials": "true",
-      "access-control-allow-headers": "content-type, authorization, x-device-id",
+      "access-control-allow-headers":
+        "content-type, authorization, x-device-id",
       "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
       "cache-control": "no-store",
     },
   });
 
-const canManage = (actor: Actor | null) => !!actor && ["owner", "manager"].includes(actor.role);
+const canManage = (actor: Actor | null) =>
+  !!actor && ["owner", "manager"].includes(actor.role);
 const canRead = (actor: Actor | null) =>
   !!actor && ["owner", "manager", "supervisor", "staff"].includes(actor.role);
 
@@ -73,16 +84,25 @@ function policyFromRequest(value: unknown): AttendancePolicy {
     ...input,
     version: String(input.version || DEFAULT_POLICY.version),
     rounding: { ...DEFAULT_POLICY.rounding, ...(input.rounding || {}) },
-    nightWindow: { ...DEFAULT_POLICY.nightWindow, ...(input.nightWindow || {}) },
+    nightWindow: {
+      ...DEFAULT_POLICY.nightWindow,
+      ...(input.nightWindow || {}),
+    },
   };
 }
 
-function scopedEmployeeId(actor: Actor, requested: string | null): string | null {
+function scopedEmployeeId(
+  actor: Actor,
+  requested: string | null,
+): string | null {
   if (actor.role === "staff") return actor.id;
   return requested || null;
 }
 
-async function requireEmployee(env: Env, id: string): Promise<EmployeeRecord | null> {
+async function requireEmployee(
+  env: Env,
+  id: string,
+): Promise<EmployeeRecord | null> {
   return getEmployee(env.DB, id);
 }
 
@@ -95,7 +115,11 @@ export async function handleEnterpriseApi(
   const url = new URL(req.url);
   const path = url.pathname.replace(/\/$/, "");
   if (!path.startsWith("/api/enterprise")) return null;
-  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: { "access-control-allow-origin": origin } });
+  if (req.method === "OPTIONS")
+    return new Response(null, {
+      status: 204,
+      headers: { "access-control-allow-origin": origin },
+    });
   if (!canRead(actor)) return json({ error: "غير مصرح" }, 401, origin);
   const currentActor = actor as Actor;
 
@@ -105,8 +129,23 @@ export async function handleEnterpriseApi(
         contractVersion: CONTRACT_VERSION,
         engineVersion: ENGINE_VERSION,
         defaultPolicy: DEFAULT_POLICY,
-        eventTypes: ["CHECK_IN", "CHECK_OUT", "BREAK_START", "BREAK_END", "ADJUSTMENT"],
-        sources: ["WEB", "MOBILE", "DEVICE", "ADMIN", "VIP", "AUTO", "IMPORT", "CORRECTION"],
+        eventTypes: [
+          "CHECK_IN",
+          "CHECK_OUT",
+          "BREAK_START",
+          "BREAK_END",
+          "ADJUSTMENT",
+        ],
+        sources: [
+          "WEB",
+          "MOBILE",
+          "DEVICE",
+          "ADMIN",
+          "VIP",
+          "AUTO",
+          "IMPORT",
+          "CORRECTION",
+        ],
         timezonePolicy: { ambiguous: "EARLIER", nonexistent: "SHIFT_FORWARD" },
       },
       200,
@@ -159,7 +198,9 @@ export async function handleEnterpriseApi(
     }
     const requestedSource = String(input.source || "").toUpperCase();
     const allowedSources =
-      currentActor.role === "staff" ? ["WEB", "MOBILE"] : ["WEB", "MOBILE", "DEVICE", "ADMIN", "IMPORT", "CORRECTION"];
+      currentActor.role === "staff"
+        ? ["WEB", "MOBILE"]
+        : ["WEB", "MOBILE", "DEVICE", "ADMIN", "IMPORT", "CORRECTION"];
     if (!allowedSources.includes(requestedSource)) {
       return json({ error: "EVENT_SOURCE_NOT_ALLOWED" }, 403, origin);
     }
@@ -188,17 +229,30 @@ export async function handleEnterpriseApi(
   }
 
   if (path === "/api/enterprise/events" && req.method === "GET") {
-    const employeeId = scopedEmployeeId(currentActor, url.searchParams.get("employeeId"));
+    const employeeId = scopedEmployeeId(
+      currentActor,
+      url.searchParams.get("employeeId"),
+    );
     const from = String(url.searchParams.get("from") || "");
     const to = String(url.searchParams.get("to") || "");
     if (!from || !to) return json({ error: "from و to مطلوبان" }, 400, origin);
-    if (!isValidDateRange(from, to)) return json({ error: "نطاق تاريخ غير صالح" }, 400, origin);
-    if (currentActor.role === "staff" && !employeeId) return json({ error: "غير مصرح" }, 403, origin);
+    if (!isValidDateRange(from, to))
+      return json({ error: "نطاق تاريخ غير صالح" }, 400, origin);
+    if (currentActor.role === "staff" && !employeeId)
+      return json({ error: "غير مصرح" }, 403, origin);
     const timezone = await systemTimeZone(env);
     const fromInstant = startOfLocalDay(from, timezone).toISOString();
     const toInstant = endOfLocalDay(to, timezone).toISOString();
-    const raw = await listTimeEvents(env.DB, { employeeId: employeeId || undefined, from: fromInstant, to: toInstant });
-    const corrections = await listCorrections(env.DB, { employeeId: employeeId || undefined, from: fromInstant, to: toInstant });
+    const raw = await listTimeEvents(env.DB, {
+      employeeId: employeeId || undefined,
+      from: fromInstant,
+      to: toInstant,
+    });
+    const corrections = await listCorrections(env.DB, {
+      employeeId: employeeId || undefined,
+      from: fromInstant,
+      to: toInstant,
+    });
     return json(
       {
         contractVersion: CONTRACT_VERSION,
@@ -210,9 +264,12 @@ export async function handleEnterpriseApi(
     );
   }
 
-  const correctionMatch = path.match(/^\/api\/enterprise\/events\/([^/]+)\/corrections$/);
+  const correctionMatch = path.match(
+    /^\/api\/enterprise\/events\/([^/]+)\/corrections$/,
+  );
   if (correctionMatch && req.method === "POST") {
-    if (!canManage(currentActor)) return json({ error: "غير مصرح" }, 403, origin);
+    if (!canManage(currentActor))
+      return json({ error: "غير مصرح" }, 403, origin);
     const input = await body(req);
     const result = await appendCorrection(env.DB, {
       eventId: decodeURIComponent(correctionMatch[1]),
@@ -237,17 +294,27 @@ export async function handleEnterpriseApi(
 
   // ---- schedules --------------------------------------------------------
   if (path === "/api/enterprise/schedules" && req.method === "GET") {
-    const employeeId = scopedEmployeeId(currentActor, url.searchParams.get("employeeId"));
+    const employeeId = scopedEmployeeId(
+      currentActor,
+      url.searchParams.get("employeeId"),
+    );
     if (!employeeId) return json({ error: "employeeId مطلوب" }, 400, origin);
-    if (currentActor.role === "staff" && employeeId !== currentActor.id) return json({ error: "غير مصرح" }, 403, origin);
-    return json({ assignments: await listScheduleAssignments(env.DB, employeeId) }, 200, origin);
+    if (currentActor.role === "staff" && employeeId !== currentActor.id)
+      return json({ error: "غير مصرح" }, 403, origin);
+    return json(
+      { assignments: await listScheduleAssignments(env.DB, employeeId) },
+      200,
+      origin,
+    );
   }
 
   if (path === "/api/enterprise/schedules" && req.method === "PUT") {
-    if (!canManage(currentActor)) return json({ error: "غير مصرح" }, 403, origin);
+    if (!canManage(currentActor))
+      return json({ error: "غير مصرح" }, 403, origin);
     const input = await body(req);
     const employeeId = String(input.employeeId || "").trim();
-    if (!(await requireEmployee(env, employeeId))) return json({ error: "EMPLOYEE_NOT_FOUND" }, 404, origin);
+    if (!(await requireEmployee(env, employeeId)))
+      return json({ error: "EMPLOYEE_NOT_FOUND" }, 404, origin);
     const result = await createScheduleAssignment(env.DB, {
       id: input.id || crypto.randomUUID(),
       employeeId,
@@ -266,21 +333,30 @@ export async function handleEnterpriseApi(
       actorName: currentActor.name,
       action: "schedule:assign",
       subject: employeeId,
-      detail: JSON.stringify({ from: input.effectiveFrom, to: input.effectiveTo || null, reason: input.reason }),
+      detail: JSON.stringify({
+        from: input.effectiveFrom,
+        to: input.effectiveTo || null,
+        reason: input.reason,
+      }),
     });
     return json(result, 201, origin);
   }
 
   // ---- time zones -------------------------------------------------------
   if (path === "/api/enterprise/timezones" && req.method === "GET") {
-    const [history, current] = await Promise.all([listTimeZoneHistory(env.DB), systemTimeZone(env)]);
+    const [history, current] = await Promise.all([
+      listTimeZoneHistory(env.DB),
+      systemTimeZone(env),
+    ]);
     return json({ current, history }, 200, origin);
   }
 
   if (path === "/api/enterprise/timezones" && req.method === "POST") {
-    if (!currentActor || currentActor.role !== "owner") return json({ error: "غير مصرح" }, 403, origin);
+    if (!currentActor || currentActor.role !== "owner")
+      return json({ error: "غير مصرح" }, 403, origin);
     const input = await body(req);
-    if (!isValidTimeZone(input.timezone)) return json({ error: "منطقة زمنية غير صالحة" }, 400, origin);
+    if (!isValidTimeZone(input.timezone))
+      return json({ error: "منطقة زمنية غير صالحة" }, 400, origin);
     const result = await appendTimeZoneChange(env.DB, {
       timezone: input.timezone,
       effectiveFrom: input.effectiveFrom || new Date().toISOString(),
@@ -288,7 +364,8 @@ export async function handleEnterpriseApi(
       reason: input.reason,
       changedBy: currentActor.id,
     });
-    if ("ok" in result && result.ok === false) return json({ error: result.error, code: result.code }, 400, origin);
+    if ("ok" in result && result.ok === false)
+      return json({ error: result.error, code: result.code }, 400, origin);
     await logEnterpriseAudit(env.DB, {
       actorId: currentActor.id,
       actorName: currentActor.name,
@@ -303,69 +380,139 @@ export async function handleEnterpriseApi(
   if (path === "/api/enterprise/reports/activity" && req.method === "GET") {
     const day = String(url.searchParams.get("date") || "");
     if (!isDateKey(day)) return json({ error: "تاريخ غير صالح" }, 400, origin);
-    const employeeId = scopedEmployeeId(currentActor, url.searchParams.get("employeeId"));
-    if (currentActor.role === "staff" && !employeeId) return json({ error: "غير مصرح" }, 403, origin);
+    const employeeId = scopedEmployeeId(
+      currentActor,
+      url.searchParams.get("employeeId"),
+    );
+    if (currentActor.role === "staff" && !employeeId)
+      return json({ error: "غير مصرح" }, 403, origin);
     const events = await buildActivityReport(env, day, employeeId || undefined);
-    return json({ contractVersion: CONTRACT_VERSION, day, employeeId: employeeId || null, events }, 200, origin);
+    return json(
+      {
+        contractVersion: CONTRACT_VERSION,
+        day,
+        employeeId: employeeId || null,
+        events,
+      },
+      200,
+      origin,
+    );
   }
 
   if (path === "/api/enterprise/reports/day-status" && req.method === "GET") {
     const day = String(url.searchParams.get("date") || "");
     if (!isDateKey(day)) return json({ error: "تاريخ غير صالح" }, 400, origin);
-    const employeeId = scopedEmployeeId(currentActor, url.searchParams.get("employeeId"));
-    if (currentActor.role === "staff" && !employeeId) return json({ error: "غير مصرح" }, 403, origin);
-    const rows = await buildDayStatus(env, day, { employeeIds: employeeId ? [employeeId] : undefined });
+    const employeeId = scopedEmployeeId(
+      currentActor,
+      url.searchParams.get("employeeId"),
+    );
+    if (currentActor.role === "staff" && !employeeId)
+      return json({ error: "غير مصرح" }, 403, origin);
+    const rows = await buildDayStatus(env, day, {
+      employeeIds: employeeId ? [employeeId] : undefined,
+    });
     const counts: Record<string, number> = {};
     for (const row of rows) counts[row.status] = (counts[row.status] || 0) + 1;
-    return json({ contractVersion: CONTRACT_VERSION, day, counts, employees: rows }, 200, origin);
+    return json(
+      { contractVersion: CONTRACT_VERSION, day, counts, employees: rows },
+      200,
+      origin,
+    );
   }
 
   if (path === "/api/enterprise/reports/shifts" && req.method === "GET") {
     const from = String(url.searchParams.get("from") || "");
     const to = String(url.searchParams.get("to") || from);
-    if (!isValidDateRange(from, to)) return json({ error: "نطاق تاريخ غير صالح" }, 400, origin);
-    const employeeId = scopedEmployeeId(currentActor, url.searchParams.get("employeeId"));
-    if (!employeeId) return json({ error: "employeeId مطلوب لهذا التقرير" }, 400, origin);
-    if (currentActor.role === "staff" && employeeId !== currentActor.id) return json({ error: "غير مصرح" }, 403, origin);
+    if (!isValidDateRange(from, to))
+      return json({ error: "نطاق تاريخ غير صالح" }, 400, origin);
+    const employeeId = scopedEmployeeId(
+      currentActor,
+      url.searchParams.get("employeeId"),
+    );
+    if (!employeeId)
+      return json({ error: "employeeId مطلوب لهذا التقرير" }, 400, origin);
+    if (currentActor.role === "staff" && employeeId !== currentActor.id)
+      return json({ error: "غير مصرح" }, 403, origin);
     const shifts = await buildShiftReport(env, employeeId, from, to);
-    return json({ contractVersion: CONTRACT_VERSION, employeeId, from, to, shifts }, 200, origin);
+    return json(
+      { contractVersion: CONTRACT_VERSION, employeeId, from, to, shifts },
+      200,
+      origin,
+    );
   }
 
   if (path === "/api/enterprise/reports/hours" && req.method === "GET") {
     const from = String(url.searchParams.get("from") || "");
     const to = String(url.searchParams.get("to") || "");
-    if (!isValidDateRange(from, to)) return json({ error: "نطاق تاريخ غير صالح" }, 400, origin);
-    const employeeId = scopedEmployeeId(currentActor, url.searchParams.get("employeeId"));
-    if (currentActor.role === "staff" && !employeeId) return json({ error: "غير مصرح" }, 403, origin);
-    const rows = await buildHoursReportForRange(env, from, to, employeeId ? [employeeId] : undefined);
-    return json({ contractVersion: CONTRACT_VERSION, from, to, rows }, 200, origin);
+    if (!isValidDateRange(from, to))
+      return json({ error: "نطاق تاريخ غير صالح" }, 400, origin);
+    const employeeId = scopedEmployeeId(
+      currentActor,
+      url.searchParams.get("employeeId"),
+    );
+    if (currentActor.role === "staff" && !employeeId)
+      return json({ error: "غير مصرح" }, 403, origin);
+    const rows = await buildHoursReportForRange(
+      env,
+      from,
+      to,
+      employeeId ? [employeeId] : undefined,
+    );
+    return json(
+      { contractVersion: CONTRACT_VERSION, from, to, rows },
+      200,
+      origin,
+    );
   }
 
   // ---- evaluation / recomputation ---------------------------------------
   if (path === "/api/enterprise/evaluations" && req.method === "GET") {
     const from = String(url.searchParams.get("from") || "");
     const to = String(url.searchParams.get("to") || "");
-    if (!isValidDateRange(from, to)) return json({ error: "نطاق تاريخ غير صالح" }, 400, origin);
-    const employeeId = scopedEmployeeId(currentActor, url.searchParams.get("employeeId"));
-    const records = await listEvaluations(env.DB, { employeeId: employeeId || undefined, fromDay: from, toDay: to });
-    return json({ contractVersion: CONTRACT_VERSION, from, to, evaluations: records }, 200, origin);
+    if (!isValidDateRange(from, to))
+      return json({ error: "نطاق تاريخ غير صالح" }, 400, origin);
+    const employeeId = scopedEmployeeId(
+      currentActor,
+      url.searchParams.get("employeeId"),
+    );
+    const records = await listEvaluations(env.DB, {
+      employeeId: employeeId || undefined,
+      fromDay: from,
+      toDay: to,
+    });
+    return json(
+      { contractVersion: CONTRACT_VERSION, from, to, evaluations: records },
+      200,
+      origin,
+    );
   }
 
-  if (path === "/api/enterprise/evaluations/recompute" && req.method === "POST") {
-    if (!canManage(currentActor)) return json({ error: "غير مصرح" }, 403, origin);
+  if (
+    path === "/api/enterprise/evaluations/recompute" &&
+    req.method === "POST"
+  ) {
+    if (!canManage(currentActor))
+      return json({ error: "غير مصرح" }, 403, origin);
     const input = await body(req);
     const from = String(input.from || input.date || "");
     const to = String(input.to || input.date || "");
-    if (!isValidDateRange(from, to)) return json({ error: "نطاق تاريخ غير صالح" }, 400, origin);
-    if (!String(input.reason || "").trim()) return json({ error: "سبب إعادة الحساب مطلوب" }, 400, origin);
-    const employeeIds = Array.isArray(input.employeeIds) ? input.employeeIds.map(String) : undefined;
+    if (!isValidDateRange(from, to))
+      return json({ error: "نطاق تاريخ غير صالح" }, 400, origin);
+    if (!String(input.reason || "").trim())
+      return json({ error: "سبب إعادة الحساب مطلوب" }, 400, origin);
+    const employeeIds = Array.isArray(input.employeeIds)
+      ? input.employeeIds.map(String)
+      : undefined;
     const results = await evaluateRange(env, from, to, {
       employeeIds,
       policy: policyFromRequest(input.policy),
       persist: true,
       reason: String(input.reason),
     });
-    const saved = results.reduce((total, result) => total + result.saved.length, 0);
+    const saved = results.reduce(
+      (total, result) => total + result.saved.length,
+      0,
+    );
     await logEnterpriseAudit(env.DB, {
       actorId: currentActor.id,
       actorName: currentActor.name,
@@ -394,11 +541,18 @@ export async function handleEnterpriseApi(
   if (path === "/api/enterprise/evaluations/preview" && req.method === "GET") {
     const from = String(url.searchParams.get("from") || "");
     const to = String(url.searchParams.get("to") || from);
-    if (!isValidDateRange(from, to)) return json({ error: "نطاق تاريخ غير صالح" }, 400, origin);
-    const employeeId = scopedEmployeeId(currentActor, url.searchParams.get("employeeId"));
+    if (!isValidDateRange(from, to))
+      return json({ error: "نطاق تاريخ غير صالح" }, 400, origin);
+    const employeeId = scopedEmployeeId(
+      currentActor,
+      url.searchParams.get("employeeId"),
+    );
     if (!employeeId) return json({ error: "employeeId مطلوب" }, 400, origin);
-    if (currentActor.role === "staff" && employeeId !== currentActor.id) return json({ error: "غير مصرح" }, 403, origin);
-    const result = await evaluateEmployee(env, employeeId, from, to, { persist: false });
+    if (currentActor.role === "staff" && employeeId !== currentActor.id)
+      return json({ error: "غير مصرح" }, 403, origin);
+    const result = await evaluateEmployee(env, employeeId, from, to, {
+      persist: false,
+    });
     if (!result) return json({ error: "EMPLOYEE_NOT_FOUND" }, 404, origin);
     return json(
       {
@@ -423,12 +577,23 @@ export async function handleEnterpriseApi(
   }
 
   if (path === "/api/enterprise/timezone/resolve" && req.method === "GET") {
-    const instant = String(url.searchParams.get("at") || new Date().toISOString());
-    if (!Number.isFinite(new Date(instant).getTime())) return json({ error: "وقت غير صالح" }, 400, origin);
+    const instant = String(
+      url.searchParams.get("at") || new Date().toISOString(),
+    );
+    if (!Number.isFinite(new Date(instant).getTime()))
+      return json({ error: "وقت غير صالح" }, 400, origin);
     const fallback = await systemTimeZone(env);
-    const resolved = await resolveTimeZoneAt(env.DB, new Date(instant).toISOString(), fallback);
+    const resolved = await resolveTimeZoneAt(
+      env.DB,
+      new Date(instant).toISOString(),
+      fallback,
+    );
     const resolver = await timeZoneResolver(env, fallback);
-    return json({ ...resolved, resolvedForReport: resolver(instant) }, 200, origin);
+    return json(
+      { ...resolved, resolvedForReport: resolver(instant) },
+      200,
+      origin,
+    );
   }
 
   return json({ error: "NOT_FOUND" }, 404, origin);
