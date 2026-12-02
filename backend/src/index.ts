@@ -925,14 +925,33 @@ export default {
         );
       }
       if (path === "/api/organizational-reference" && req.method === "GET") {
-        if (!isAdmin(actor.role)) return json({ error: "غير مصرح" }, 403, origin);
-        const [organizations, branches, departments, policies] = await Promise.all([
-          env.DB.prepare("SELECT id,code,name,timezone,active FROM organizations WHERE active=1 ORDER BY name").all<any>(),
-          env.DB.prepare("SELECT id,organization_id AS organizationId,code,name,active FROM branches WHERE active=1 ORDER BY name").all<any>(),
-          env.DB.prepare("SELECT id,organization_id AS organizationId,branch_id AS branchId,code,name,active FROM departments WHERE active=1 ORDER BY name").all<any>(),
-          env.DB.prepare("SELECT id,organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId,version,effective_from AS effectiveFrom,active FROM enterprise_policies WHERE active=1 ORDER BY effective_from DESC").all<any>(),
-        ]);
-        return json({ organizations: organizations.results || [], branches: branches.results || [], departments: departments.results || [], policies: policies.results || [] }, 200, origin);
+        if (!isAdmin(actor.role))
+          return json({ error: "غير مصرح" }, 403, origin);
+        const [organizations, branches, departments, policies] =
+          await Promise.all([
+            env.DB.prepare(
+              "SELECT id,code,name,timezone,active FROM organizations WHERE active=1 ORDER BY name",
+            ).all<any>(),
+            env.DB.prepare(
+              "SELECT id,organization_id AS organizationId,code,name,active FROM branches WHERE active=1 ORDER BY name",
+            ).all<any>(),
+            env.DB.prepare(
+              "SELECT id,organization_id AS organizationId,branch_id AS branchId,code,name,active FROM departments WHERE active=1 ORDER BY name",
+            ).all<any>(),
+            env.DB.prepare(
+              "SELECT id,organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId,version,effective_from AS effectiveFrom,active FROM enterprise_policies WHERE active=1 ORDER BY effective_from DESC",
+            ).all<any>(),
+          ]);
+        return json(
+          {
+            organizations: organizations.results || [],
+            branches: branches.results || [],
+            departments: departments.results || [],
+            policies: policies.results || [],
+          },
+          200,
+          origin,
+        );
       }
       if (path === "/api/employees" && req.method === "GET") {
         if (!isAdmin(actor.role))

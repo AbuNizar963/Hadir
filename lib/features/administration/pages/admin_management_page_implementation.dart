@@ -489,11 +489,110 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
                           setDialogState(() => locationId = v ?? ''),
                     ),
                     const SizedBox(height: 8),
-                    DropdownButtonFormField<String>(initialValue: _organizations.any((x) => '${x['id']}' == organizationId) ? organizationId : '', decoration: const InputDecoration(labelText: 'المؤسسة'), items: [const DropdownMenuItem(value: '', child: Text('اختر المؤسسة')), ..._organizations.map((x) => DropdownMenuItem(value: '${x['id']}', child: Text('${x['name'] ?? x['code'] ?? 'مؤسسة'}')))], onChanged: (v) => setDialogState(() { organizationId = v ?? ''; branchId = ''; departmentId = ''; })),
+                    DropdownButtonFormField<String>(
+                      initialValue:
+                          _organizations.any(
+                            (x) => '${x['id']}' == organizationId,
+                          )
+                          ? organizationId
+                          : '',
+                      decoration: const InputDecoration(labelText: 'المؤسسة'),
+                      items: [
+                        const DropdownMenuItem(
+                          value: '',
+                          child: Text('اختر المؤسسة'),
+                        ),
+                        ..._organizations.map(
+                          (x) => DropdownMenuItem(
+                            value: '${x['id']}',
+                            child: Text('${x['name'] ?? x['code'] ?? 'مؤسسة'}'),
+                          ),
+                        ),
+                      ],
+                      onChanged: (v) => setDialogState(() {
+                        organizationId = v ?? '';
+                        branchId = '';
+                        departmentId = '';
+                      }),
+                    ),
                     const SizedBox(height: 8),
-                    DropdownButtonFormField<String>(initialValue: _branches.any((x) => '${x['id']}' == branchId && (organizationId.isEmpty || '${x['organizationId']}' == organizationId)) ? branchId : '', decoration: const InputDecoration(labelText: 'الفرع'), items: [const DropdownMenuItem(value: '', child: Text('غير محدد')), ..._branches.where((x) => organizationId.isEmpty || '${x['organizationId']}' == organizationId).map((x) => DropdownMenuItem(value: '${x['id']}', child: Text('${x['name'] ?? x['code'] ?? 'فرع'}')))], onChanged: (v) => setDialogState(() { branchId = v ?? ''; departmentId = ''; })),
+                    DropdownButtonFormField<String>(
+                      initialValue:
+                          _branches.any(
+                            (x) =>
+                                '${x['id']}' == branchId &&
+                                (organizationId.isEmpty ||
+                                    '${x['organizationId']}' == organizationId),
+                          )
+                          ? branchId
+                          : '',
+                      decoration: const InputDecoration(labelText: 'الفرع'),
+                      items: [
+                        const DropdownMenuItem(
+                          value: '',
+                          child: Text('غير محدد'),
+                        ),
+                        ..._branches
+                            .where(
+                              (x) =>
+                                  organizationId.isEmpty ||
+                                  '${x['organizationId']}' == organizationId,
+                            )
+                            .map(
+                              (x) => DropdownMenuItem(
+                                value: '${x['id']}',
+                                child: Text(
+                                  '${x['name'] ?? x['code'] ?? 'فرع'}',
+                                ),
+                              ),
+                            ),
+                      ],
+                      onChanged: (v) => setDialogState(() {
+                        branchId = v ?? '';
+                        departmentId = '';
+                      }),
+                    ),
                     const SizedBox(height: 8),
-                    DropdownButtonFormField<String>(initialValue: _departments.any((x) => '${x['id']}' == departmentId && (organizationId.isEmpty || '${x['organizationId']}' == organizationId) && (branchId.isEmpty || '${x['branchId']}' == branchId)) ? departmentId : '', decoration: const InputDecoration(labelText: 'القسم'), items: [const DropdownMenuItem(value: '', child: Text('غير محدد')), ..._departments.where((x) => (organizationId.isEmpty || '${x['organizationId']}' == organizationId) && (branchId.isEmpty || '${x['branchId']}' == branchId)).map((x) => DropdownMenuItem(value: '${x['id']}', child: Text('${x['name'] ?? x['code'] ?? 'قسم'}')))], onChanged: (v) => setDialogState(() => departmentId = v ?? '')),
+                    DropdownButtonFormField<String>(
+                      initialValue:
+                          _departments.any(
+                            (x) =>
+                                '${x['id']}' == departmentId &&
+                                (organizationId.isEmpty ||
+                                    '${x['organizationId']}' ==
+                                        organizationId) &&
+                                (branchId.isEmpty ||
+                                    '${x['branchId']}' == branchId),
+                          )
+                          ? departmentId
+                          : '',
+                      decoration: const InputDecoration(labelText: 'القسم'),
+                      items: [
+                        const DropdownMenuItem(
+                          value: '',
+                          child: Text('غير محدد'),
+                        ),
+                        ..._departments
+                            .where(
+                              (x) =>
+                                  (organizationId.isEmpty ||
+                                      '${x['organizationId']}' ==
+                                          organizationId) &&
+                                  (branchId.isEmpty ||
+                                      '${x['branchId']}' == branchId),
+                            )
+                            .map(
+                              (x) => DropdownMenuItem(
+                                value: '${x['id']}',
+                                child: Text(
+                                  '${x['name'] ?? x['code'] ?? 'قسم'}',
+                                ),
+                              ),
+                            ),
+                      ],
+                      onChanged: (v) =>
+                          setDialogState(() => departmentId = v ?? ''),
+                    ),
                     const SizedBox(height: 8),
                     Row(
                       children: [

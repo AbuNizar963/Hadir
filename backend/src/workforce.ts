@@ -478,7 +478,18 @@ export async function handleWorkforce(
         location.id,
       )
       .run();
-    await mirrorLegacyAttendanceEvent(env.DB, { id: recordId, employeeId: employee.id, type, timestamp, timezone: "Asia/Damascus", sourceHint: "ADMIN_DIRECT", internal: true, deviceId, ip: "unknown", qrCode: "ADMIN_DIRECT" });
+    await mirrorLegacyAttendanceEvent(env.DB, {
+      id: recordId,
+      employeeId: employee.id,
+      type,
+      timestamp,
+      timezone: "Asia/Damascus",
+      sourceHint: "ADMIN_DIRECT",
+      internal: true,
+      deviceId,
+      ip: "unknown",
+      qrCode: "ADMIN_DIRECT",
+    });
     await env.DB.prepare(
       "INSERT INTO audit(id,employee_id,job_number,actor_name,action,result,reason,timestamp,device_id,ip,lat,lng,distance_meters) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
     )

@@ -556,7 +556,18 @@ export default {
             location.id,
           )
           .run();
-        await mirrorLegacyAttendanceEvent(env.DB, { id, employeeId: employee.id, type: "check-in", timestamp, timezone: "Asia/Damascus", sourceHint: "ADMIN_DIRECT", internal: true, deviceId, ip, qrCode: "ADMIN_DIRECT" });
+        await mirrorLegacyAttendanceEvent(env.DB, {
+          id,
+          employeeId: employee.id,
+          type: "check-in",
+          timestamp,
+          timezone: "Asia/Damascus",
+          sourceHint: "ADMIN_DIRECT",
+          internal: true,
+          deviceId,
+          ip,
+          qrCode: "ADMIN_DIRECT",
+        });
         await env.DB.prepare(
           "INSERT INTO audit(id,employee_id,job_number,actor_name,action,result,reason,timestamp,device_id,ip,lat,lng,distance_meters) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
         )
