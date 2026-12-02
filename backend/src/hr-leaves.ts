@@ -32,7 +32,7 @@ const lifecycleKey = (value: unknown) => {
 const leaveTypeInEmployeeScope = (type: any, employee: any) => {
   const scope = String(type?.scopeType || type?.scope_type || "organization");
   const scopeId = String(type?.scopeId || type?.scope_id || "").trim();
-  if (scope === "organization") return true;
+  if (scope === "organization") return !scopeId || scopeId === String(employee?.organization_id || "");
   if (!scopeId || !employee) return false;
   if (scope === "employee") return scopeId === String(employee.id);
   if (scope === "branch") return scopeId === String(employee.branch_id || "");
