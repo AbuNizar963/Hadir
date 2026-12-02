@@ -1,0 +1,181 @@
+type Env = { DB: D1Database };
+type Actor = { id: string; role: string; name?: string };
+
+const uid = () => crypto.randomUUID();
+const now = () => new Date().toISOString();
+const json = (data: unknown, status = 200, origin = "*") =>
+  new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "access-control-allow-origin": origin,
+      "access-control-allow-credentials": "true",
+      "cache-control": "no-store",
+    },
+  });
+const admin = (actor: Actor | null) =>
+  !!actor && ["owner", "manager"].includes(String(actor.role));
+const validIso = (value: unknown) => {
+  const text = String(value || "").trim();
+  const time = Date.parse(text);
+  return text && Number.isFinite(time) ? new Date(time).toISOString() : null;
+};
+const positiveInt = (value: unknown) => {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? n : null;
+};
+
+export async function handleHrLeaveApi(
+  req: Request,
+  env: Env,
+  actor: Actor | null,
+  origin: string,
+) {
+  const url = new URL(req.url);
+  const path = url.pathname.replace(/\/$/, "") || "/";
+  if (!path.startsWith("/api/hr/")) return null;
+  if (!actor) return json({ error: "غير مصرح" }, 401, origin);
+
+  if (path === "/api/hr/leave-types" && req.method === "GET") {
+    const rows = await env.DB.prepare(
+      "SELECT id,code,name,description,unit,paid,default_entitlement_minutes AS defaultEntitlementMinutes,max_balance_minutes AS maxBalanceMinutes,carryover_limit_minutes AS carryoverLimitMinutes,allow_negative AS allowNegative,min_request_minutes AS minRequestMinutes,max_request_minutes AS maxRequestMinutes,requires_attachment AS requiresAttachment,scope_type AS scopeType,scope_id AS scopeId,effective_from AS effectiveFrom,effective_to AS effectiveTo,active FROM hr_leave_types WHERE active=1 ORDER BY name",
+    ).all();
+    return json(rows.results || [], 200, origin);
+  }
+
+  if (path === "/api/hr/leave-types" && req.method === "POST") {
+    if (!admin(actor)) return json({ error: "غير مصرح" }, 403, origin);
+    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    const code = String(body.code || "").trim().toLowerCase();
+    const name = String(body.name || "").trim();
+    const effectiveFrom = validIso(body.effectiveFrom || now());
+    const entitlement = Number(body.defaultEntitlementMinutes ?? 0);
+    if (!/^[a-z0-9][a-z0-9_-]{1,63}$/.test(code) || !name || !effectiveFrom || !Number.isInteger(entitlement) || entitlement < 0)
+      return json({ error: "بيانات نوع الإجازة غير صحيحة" }, 400, origin);
+    const id = uid();
+    try {
+      await env.DB.prepare(
+        "INSERT INTO hr_leave_types(id,code,name,description,unit,paid,default_entitlement_minutes,max_balance_minutes,carryover_limit_minutes,allow_negative,min_request_minutes,max_request_minutes,requires_attachment,scope_type,scope_id,effective_from,effective_to,active,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      ).bind(
+        id, code, name, String(body.description || "").trim() || null,
+        body.unit === "hour" ? "hour" : "day", Number(body.paid) === 0 ? 0 : 1,
+        entitlement, body.maxBalanceMinutes ?? null, body.carryoverLimitMinutes ?? null,
+        Number(body.allowNegative) === 1 ? 1 : 0, positiveInt(body.minRequestMinutes) || 1,
+        body.maxRequestMinutes ?? null, Number(body.requiresAttachment) === 1 ? 1 : 0,
+        ["branch", "department", "employee"].includes(String(body.scopeType)) ? String(body.scopeType) : "organization",
+        String(body.scopeId || "").trim() || null, effectiveFrom, validIso(body.effectiveTo), 1,
+        actor.id, now(), now(),
+      ).run();
+    } catch (error) {
+      return json({ error: "تعذر إنشاء نوع الإجازة", detail: String(error) }, 409, origin);
+    }
+    return json({ ok: true, id, code, name }, 201, origin);
+  }
+
+  const requestMatch = path.match(/^\/api\/hr\/leave-requests\/([^/]+)$/);
+  if (path === "/api/hr/leave-requests" && req.method === "GET") {
+    const employeeId = String(url.searchParams.get("employeeId") || "").trim();
+    if (actor.role === "staff" && employeeId && employeeId !== actor.id)
+      return json({ error: "غير مصرح" }, 403, origin);
+    const id = actor.role === "staff" ? actor.id : employeeId;
+    const rows = id
+      ? await env.DB.prepare("SELECT * FROM hr_leave_requests WHERE employee_id=? ORDER BY start_at DESC LIMIT 200").bind(id).all()
+      : await env.DB.prepare("SELECT * FROM hr_leave_requests ORDER BY start_at DESC LIMIT 500").all();
+    return json(rows.results || [], 200, origin);
+  }
+
+  if (path === "/api/hr/leave-requests" && req.method === "POST") {
+    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    const employeeId = actor.role === "staff" ? actor.id : String(body.employeeId || "").trim();
+    const leaveTypeId = String(body.leaveTypeId || "").trim();
+    const startAt = validIso(body.startAt), endAt = validIso(body.endAt);
+    const minutes = positiveInt(body.requestedMinutes);
+    const key = String(body.idempotencyKey || "").trim();
+    if (!employeeId || !leaveTypeId || !startAt || !endAt || Date.parse(endAt) < Date.parse(startAt) || !minutes || !/^[A-Za-z0-9:_-]{8,200}$/.test(key))
+      return json({ error: "بيانات طلب الإجازة غير صحيحة" }, 400, origin);
+    if (actor.role !== "staff" && !admin(actor)) return json({ error: "غير مصرح" }, 403, origin);
+    const type = await env.DB.prepare("SELECT id,min_request_minutes AS minRequestMinutes,max_request_minutes AS maxRequestMinutes,active FROM hr_leave_types WHERE id=? LIMIT 1").bind(leaveTypeId).first<any>();
+    if (!type?.active || minutes < Number(type.minRequestMinutes || 1) || (type.maxRequestMinutes != null && minutes > Number(type.maxRequestMinutes)))
+      return json({ error: "نوع الإجازة أو مدتها غير صالحة" }, 400, origin);
+    const existingByKey = await env.DB.prepare("SELECT id,status FROM hr_leave_requests WHERE idempotency_key=? LIMIT 1").bind(key).first<any>();
+    if (existingByKey) return json({ ok: true, id: existingByKey.id, status: existingByKey.status, idempotent: true }, 200, origin);
+    const overlap = await env.DB.prepare("SELECT id FROM hr_leave_requests WHERE employee_id=? AND status IN ('pending','approved','extended') AND start_at < ? AND end_at > ? LIMIT 1").bind(employeeId, endAt, startAt).first();
+    if (overlap) return json({ error: "يتداخل الطلب مع إجازة أخرى" }, 409, origin);
+    const id = uid(), timestamp = now();
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,version,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'pending',?,1,?,?,?)").bind(id, employeeId, leaveTypeId, startAt, endAt, minutes, String(body.reason || "").trim(), key, actor.id, timestamp, timestamp),
+        env.DB.prepare("INSERT INTO hr_leave_request_events(id,request_id,from_status,to_status,reason,actor_id,idempotency_key,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(uid(), id, null, "pending", "created", actor.id, `request-created:${key}`, timestamp),
+        env.DB.prepare("INSERT INTO hr_leave_approvals(id,request_id,sequence,approver_role,status,created_at) VALUES(?,?,1,'manager','pending',?)").bind(uid(), id, timestamp),
+      ]);
+    } catch (error) {
+      const existing = await env.DB.prepare("SELECT id,status FROM hr_leave_requests WHERE idempotency_key=? LIMIT 1").bind(key).first();
+      if (existing) return json({ ok: true, id: existing.id, status: existing.status, idempotent: true }, 200, origin);
+      return json({ error: "تعذر إنشاء طلب الإجازة", detail: String(error) }, 409, origin);
+    }
+    return json({ ok: true, id, status: "pending" }, 201, origin);
+  }
+
+  if (requestMatch && req.method === "PATCH") {
+    if (!admin(actor)) return json({ error: "غير مصرح" }, 403, origin);
+    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    const decision = String(body.status || "");
+    if (decision !== "approved" && decision !== "rejected") return json({ error: "قرار غير صحيح" }, 400, origin);
+    const request = await env.DB.prepare("SELECT * FROM hr_leave_requests WHERE id=? AND status='pending' LIMIT 1").bind(requestMatch[1]).first<any>();
+    if (!request) return json({ error: "الطلب غير موجود أو تمت معالجته" }, 409, origin);
+    const timestamp = now();
+    if (decision === "rejected") {
+      await env.DB.batch([
+        env.DB.prepare("UPDATE hr_leave_requests SET status='rejected',version=version+1,updated_at=? WHERE id=? AND status='pending'").bind(timestamp, request.id),
+        env.DB.prepare("UPDATE hr_leave_approvals SET status='rejected',decision_reason=?,approver_id=?,decided_at=? WHERE request_id=? AND sequence=1 AND status='pending'").bind(String(body.reason || "").trim() || "تم الرفض", actor.id, timestamp, request.id),
+        env.DB.prepare("INSERT INTO hr_leave_request_events(id,request_id,from_status,to_status,reason,actor_id,idempotency_key,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(uid(), request.id, "pending", "rejected", String(body.reason || "").trim() || "تم الرفض", actor.id, `request-rejected:${request.id}:${request.version}`, timestamp),
+      ]);
+      return json({ ok: true, status: "rejected" }, 200, origin);
+    }
+    await env.DB.prepare("INSERT OR IGNORE INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES(?,?,substr(?,1,10),substr(?,1,10),0,0,?)").bind(request.employee_id, request.leave_type_id, request.start_at, request.end_at, timestamp).run();
+    const ledgerId = uid(), key = `leave-consumption:${request.id}`;
+    const results = await env.DB.batch([
+      env.DB.prepare("INSERT OR IGNORE INTO hr_leave_ledger(id,employee_id,leave_type_id,amount_minutes,balance_after_minutes,event_type,source_id,idempotency_key,reason,actor_id,occurred_at,created_at) SELECT ?,b.employee_id,b.leave_type_id,? ,b.closing_minutes-?, 'consumption',?,?,?, ?,?,? FROM hr_leave_balances b WHERE b.employee_id=? AND b.leave_type_id=? AND b.closing_minutes >= ? AND EXISTS (SELECT 1 FROM hr_leave_requests r WHERE r.id=? AND r.status='pending')").bind(ledgerId, -request.requested_minutes, request.requested_minutes, request.id, key, `اعتماد طلب ${request.id}`, actor.id, timestamp, timestamp, request.employee_id, request.leave_type_id, request.requested_minutes, request.id),
+      env.DB.prepare("UPDATE hr_leave_balances SET consumed_minutes=consumed_minutes+?,closing_minutes=closing_minutes-?,version=version+1,updated_at=? WHERE employee_id=? AND leave_type_id=? AND EXISTS (SELECT 1 FROM hr_leave_ledger l WHERE l.id=? AND l.idempotency_key=?)").bind(request.requested_minutes, request.requested_minutes, timestamp, request.employee_id, request.leave_type_id, ledgerId, key),
+      env.DB.prepare("UPDATE hr_leave_requests SET status='approved',version=version+1,approved_at=?,updated_at=? WHERE id=? AND status='pending' AND EXISTS (SELECT 1 FROM hr_leave_ledger l WHERE l.id=? AND l.idempotency_key=?)").bind(timestamp, timestamp, request.id, ledgerId, key),
+      env.DB.prepare("UPDATE hr_leave_approvals SET status='approved',approver_id=?,decided_at=? WHERE request_id=? AND sequence=1 AND status='pending' AND EXISTS (SELECT 1 FROM hr_leave_ledger l WHERE l.id=? AND l.idempotency_key=?)").bind(actor.id, timestamp, request.id, ledgerId),
+      env.DB.prepare("INSERT OR IGNORE INTO hr_leave_request_events(id,request_id,from_status,to_status,reason,actor_id,idempotency_key,created_at) SELECT ?,?, 'pending','approved',?,?,?,? WHERE EXISTS (SELECT 1 FROM hr_leave_ledger l WHERE l.id=? AND l.idempotency_key=?)").bind(uid(), request.id, String(body.reason || "تمت الموافقة").trim(), actor.id, `request-approved:${request.id}:${request.version}`, timestamp, ledgerId, key),
+    ]);
+    if (!results[0]?.meta?.changes) return json({ error: "الرصيد غير كافٍ أو تمت معالجة الطلب" }, 409, origin);
+    return json({ ok: true, status: "approved", ledgerId }, 200, origin);
+  }
+
+  if (path === "/api/hr/leave-balances/adjust" && req.method === "POST") {
+    if (!admin(actor)) return json({ error: "غير مصرح" }, 403, origin);
+    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    const employeeId = String(body.employeeId || "").trim();
+    const leaveTypeId = String(body.leaveTypeId || "").trim();
+    const amount = Number(body.amountMinutes);
+    const key = String(body.idempotencyKey || "").trim();
+    const periodStart = String(body.periodStart || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    const periodEnd = String(body.periodEnd || `${periodStart.slice(0, 4)}-12-31`).slice(0, 10);
+    if (!employeeId || !leaveTypeId || !Number.isInteger(amount) || amount === 0 || !/^[A-Za-z0-9:_-]{8,200}$/.test(key))
+      return json({ error: "بيانات حركة الرصيد غير صحيحة" }, 400, origin);
+    const timestamp = now();
+    await env.DB.prepare("INSERT OR IGNORE INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES(?,?,?, ?,0,0,?)").bind(employeeId, leaveTypeId, periodStart, periodEnd, timestamp).run();
+    const ledgerId = uid();
+    const results = await env.DB.batch([
+      env.DB.prepare("INSERT OR IGNORE INTO hr_leave_ledger(id,employee_id,leave_type_id,amount_minutes,balance_after_minutes,event_type,source_id,idempotency_key,reason,actor_id,occurred_at,created_at) SELECT ?,?,?,?,b.closing_minutes+?,'accrual',NULL,?,?,?, ?,? FROM hr_leave_balances b WHERE b.employee_id=? AND b.leave_type_id=? AND b.period_start=?").bind(ledgerId, employeeId, leaveTypeId, amount, amount, key, String(body.reason || "تسوية رصيد").trim(), actor.id, timestamp, timestamp, employeeId, leaveTypeId, periodStart),
+      env.DB.prepare("UPDATE hr_leave_balances SET accrued_minutes=accrued_minutes+?,closing_minutes=closing_minutes+?,version=version+1,updated_at=? WHERE employee_id=? AND leave_type_id=? AND period_start=? AND EXISTS (SELECT 1 FROM hr_leave_ledger l WHERE l.id=? AND l.idempotency_key=?)").bind(amount, amount, timestamp, employeeId, leaveTypeId, periodStart, ledgerId, key),
+    ]);
+    if (!results[0]?.meta?.changes) {
+      const existing = await env.DB.prepare("SELECT id,balance_after_minutes FROM hr_leave_ledger WHERE idempotency_key=? LIMIT 1").bind(key).first();
+      if (existing) return json({ ok: true, id: existing.id, idempotent: true, balanceAfterMinutes: existing.balance_after_minutes }, 200, origin);
+      return json({ error: "تعذر تسجيل حركة الرصيد" }, 409, origin);
+    }
+    return json({ ok: true, ledgerId, amountMinutes: amount }, 201, origin);
+  }
+
+  if (path === "/api/hr/leave-balances" && req.method === "GET") {
+    const employeeId = String(url.searchParams.get("employeeId") || actor.id).trim();
+    if (actor.role === "staff" && employeeId !== actor.id) return json({ error: "غير مصرح" }, 403, origin);
+    const rows = await env.DB.prepare("SELECT * FROM hr_leave_balances WHERE employee_id=? ORDER BY period_end DESC").bind(employeeId).all();
+    return json(rows.results || [], 200, origin);
+  }
+  return json({ error: "المسار غير موجود" }, 404, origin);
+}

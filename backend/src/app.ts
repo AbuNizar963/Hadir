@@ -1,5 +1,6 @@
 import { handleEmployeeAttendance } from "./employee-attendance-gateway";
 import { handleEnterpriseApi } from "./enterprise/api";
+import { handleHrLeaveApi } from "./hr-leaves";
 import {
   DEFAULT_SYSTEM_TIME_ZONE,
   getConfiguredSystemTimeZone,
@@ -559,6 +560,8 @@ export default {
           .run();
       return json({ ok: true }, 200, origin);
     }
+    const hrLeaveResponse = await handleHrLeaveApi(req, env, actor, origin);
+    if (hrLeaveResponse) return hrLeaveResponse;
     const requestMatch = path.match(/^\/api\/requests\/([^/]+)$/);
     const confirmMatch = path.match(/^\/api\/requests\/([^/]+)\/confirm$/);
     if (path === "/api/requests" && req.method === "GET") {

@@ -53,6 +53,7 @@ export class TestD1 {
     this.db = new DatabaseSync(":memory:");
     this.db.exec("PRAGMA foreign_keys = ON;");
     this.exec(readFileSync(resolve(process.cwd(), "migrations/0029_enterprise_attendance_engine.sql"), "utf8"));
+    this.exec(readFileSync(resolve(process.cwd(), "migrations/0030_hr_leave_foundation.sql"), "utf8"));
     this.exec(`
       CREATE TABLE IF NOT EXISTS employees (
         id TEXT PRIMARY KEY,
@@ -103,13 +104,12 @@ export class TestD1 {
     return new TestStatement(this.db, sql);
   }
 
-  async batch(statements: TestStatement[]): Promise<Array<{ success: true }>> {
+  async batch(statements: TestStatement[]): Promise<Array<{ success: true; meta: { changes: number; last_row_id: number } }>> {
     this.db.exec("BEGIN");
     try {
-      const results = [];
+      const results: Array<{ success: true; meta: { changes: number; last_row_id: number } }> = [];
       for (const statement of statements) {
-        await statement.run();
-        results.push({ success: true as const });
+        results.push(await statement.run());
       }
       this.db.exec("COMMIT");
       return results;
