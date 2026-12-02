@@ -40,14 +40,12 @@ class RequestsService {
     required String leaveTypeId,
     required String startAt,
     required String endAt,
-    required int requestedMinutes,
     required String reason,
   }) {
     return api.createHrLeaveRequest(
       leaveTypeId: leaveTypeId,
       startAt: startAt,
       endAt: endAt,
-      requestedMinutes: requestedMinutes,
       reason: reason,
       idempotencyKey: 'flutter-leave-${DateTime.now().microsecondsSinceEpoch}',
     );

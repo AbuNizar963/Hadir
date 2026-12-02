@@ -359,6 +359,8 @@ class _RequestsPageState extends State<RequestsPage> {
                     })),
                   ]),
                   const SizedBox(height: 12),
+                  const Text('سيحتسب الخادم المدة وفق الوردية وأيام العمل والمنطقة الزمنية.', style: TextStyle(fontSize: 12, color: HadirBrand.muted)),
+                  const SizedBox(height: 12),
                   TextField(controller: reason, maxLines: 4, decoration: const InputDecoration(labelText: 'السبب', prefixIcon: Icon(Icons.notes_rounded))),
                   const SizedBox(height: 18),
                   FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('إرسال الطلب', style: TextStyle(fontWeight: FontWeight.w900))),
@@ -380,12 +382,10 @@ class _RequestsPageState extends State<RequestsPage> {
         try {
           if (type.value == 'leave') {
             if (leaveTypeId.isEmpty) throw StateError('لا توجد سياسة إجازة متاحة لهذا الحساب.');
-            final requestedMinutes = end.difference(start).inDays.abs() * 480 + 480;
             await current.createLeave(
               leaveTypeId: leaveTypeId,
               startAt: DateTime.utc(start.year, start.month, start.day).toIso8601String(),
               endAt: DateTime.utc(end.year, end.month, end.day, 23, 59, 59).toIso8601String(),
-              requestedMinutes: requestedMinutes,
               reason: reason.text.trim(),
             );
           } else {

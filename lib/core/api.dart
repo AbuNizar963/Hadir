@@ -294,7 +294,7 @@ class HadirApi {
     required String leaveTypeId,
     required String startAt,
     required String endAt,
-    required int requestedMinutes,
+    int? requestedMinutes,
     required String reason,
     required String idempotencyKey,
   }) async {
@@ -302,7 +302,7 @@ class HadirApi {
       'leaveTypeId': leaveTypeId,
       'startAt': startAt,
       'endAt': endAt,
-      'requestedMinutes': requestedMinutes,
+      if (requestedMinutes != null) 'requestedMinutes': requestedMinutes,
       'reason': reason,
       'idempotencyKey': idempotencyKey,
     })).data);
