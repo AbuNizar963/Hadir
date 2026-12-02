@@ -267,6 +267,7 @@ class _RequestsPageState extends State<RequestsPage> {
       if (confirmed != true) return;
     }
     DateTime? selected;
+    TimeOfDay? selectedTime;
     if (action != 'cancel') {
       selected = await showDatePicker(
         context: context,
@@ -276,15 +277,32 @@ class _RequestsPageState extends State<RequestsPage> {
       );
       if (!mounted) return;
       if (selected == null) return;
+      // Let the user choose the actual boundary time instead of silently assuming a UTC hour.
+      selectedTime = await showTimePicker(
+        context: context,
+        initialTime: const TimeOfDay(hour: 9, minute: 0),
+      );
+      if (!mounted) return;
+      if (selectedTime == null) return;
+    }
+    DateTime? selectedInstant() {
+      if (selected == null || selectedTime == null) return null;
+      return DateTime(
+        selected!.year,
+        selected.month,
+        selected.day,
+        selectedTime!.hour,
+        selectedTime!.minute,
+      ).toUtc();
     }
     setState(() => _lifecycleBusy = '$id:$action');
     try {
       await current.updateLeaveLifecycle(
         id: id,
         action: action,
-        newEndAt: action == 'extend' ? DateTime.utc(selected!.year, selected.month, selected.day, 16).toIso8601String() : null,
-        splitAt: action == 'split' ? DateTime.utc(selected!.year, selected.month, selected.day, 8).toIso8601String() : null,
-        actualReturnAt: action == 'early_return' ? DateTime.utc(selected!.year, selected.month, selected.day, 8).toIso8601String() : null,
+        newEndAt: action == 'extend' ? selectedInstant()!.toIso8601String() : null,
+        splitAt: action == 'split' ? selectedInstant()!.toIso8601String() : null,
+        actualReturnAt: action == 'early_return' ? selectedInstant()!.toIso8601String() : null,
       );
       if (mounted) _load();
     } catch (error) {
