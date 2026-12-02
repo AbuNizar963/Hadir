@@ -144,8 +144,30 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
     if (!mounted || reason == null || reason.isEmpty) return;
     final payload = <String, dynamic>{"action": action, "reason": reason};
     if (action == "delegate") {
-      final target = await _ask("رقم حساب المدير المفوض إليه");
-      if (!mounted || target == null || target.isEmpty) return;
+      List<Map<String, dynamic>> candidates;
+      try {
+        final response = await _dio.get("/api/admins");
+        candidates = (response.data as List)
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .where((item) => item["active"] == true && item["role"] == "manager")
+            .toList();
+      } catch (_) {
+        _snack("تعذر تحميل قائمة المديرين للتفويض.");
+        return;
+      }
+      if (!mounted || candidates.isEmpty) {
+        _snack("لا يوجد مدير نشط متاح للتفويض.");
+        return;
+      }
+      final choices = candidates
+          .map((item) => "${item["id"]} — ${item["name"]} (${item["username"]})")
+          .join("\\n");
+      final target = await _ask("اختر رقم حساب المدير من القائمة:\\n$choices");
+      if (!mounted || target == null || !candidates.any((item) => item["id"].toString() == target)) {
+        _snack("اختر مديراً نشطاً من القائمة.");
+        return;
+      }
       final endsAt = await _ask("نهاية التفويض بصيغة ISO 8601", hint: "2026-12-10T16:00:00Z");
       if (!mounted || endsAt == null || DateTime.tryParse(endsAt) == null) { _snack("أدخل نهاية تفويض صحيحة."); return; }
       payload["toApproverId"] = target;
