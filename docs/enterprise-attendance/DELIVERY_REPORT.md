@@ -13,8 +13,10 @@
 - **فرع الويب:** محرك TypeScript نقي + ترحيل D1 + واجهات `/api/enterprise/*` + صفحة إدارية جديدة + عقود ذهبية + وثائق.
 - **فرع Flutter:** محرك Dart مطابق + حزمة تحقق مستقلة + نفس الخلفية المشتركة والعقود.
 
-النتائج الفعلية: **56/56** اختبار خلفية في كل فرع، **24/24** اختبار Dart، نجاح typecheck/lint/build،
-ومطابقة بصرية كاملة لمحتوى التقرير اليومي مع `main`. لم يُطبَّق أي ترحيل على D1 الإنتاجي ولم يُنشر شيء.
+النتائج الفعلية: **57/57** اختبار خلفية في كل فرع، **24/24** اختبار Dart، نجاح typecheck/lint/build،
+ونجاح Flutter CI في التحليل والاختبارات وبناء Android debug/release ورفع artifact في run 46952777031.
+ما زال تحقق iOS غير مكتمل لأن job أُلغي دون سجل قابل للقراءة؛ لذلك لم يُعلن اكتمال PR #155.
+لم يُطبَّق أي ترحيل على D1 الإنتاجي ولم يُنشر شيء.
 
 **اكتشاف مهم:** المشروع **ليس Firebase**؛ هو Cloudflare Workers + D1 + R2 + Durable Objects. لم تُضف
 Firebase، وطُبّقت متطلبات الوثيقة على D1 (تفاصيل في `FIREBASE_AUDIT.md`).
@@ -26,7 +28,7 @@ Firebase، وطُبّقت متطلبات الوثيقة على D1 (تفاصيل 
 | الفرع | الأساس | SHA الأساس | SHA النهائي | commits |
 |---|---|---|---|---|
 | `feature/enterprise-attendance-engine-web` | `main` | `7357d77b6004f9e204d621f89db57ad3db0042f0` | `7e0405e99127acb08bbc20f77ae119d95621dbed` | [807ae0fa](https://github.com/AbuNizar963/Hadir/commit/807ae0fa) (backend)، [17cca21b](https://github.com/AbuNizar963/Hadir/commit/17cca21b) (web)، [c1394e40](https://github.com/AbuNizar963/Hadir/commit/c1394e40) (docs) |
-| `feature/enterprise-attendance-engine-flutter` | `flutter-mobile-app` | `fb9fff2e84175521f57cc48098f460ea178fa3d9` | `414146d1dd0bde9a93b15e0008a9d06a706a7cdb` | [bb10cea4](https://github.com/AbuNizar963/Hadir/commit/bb10cea4) (backend)، [08119dee](https://github.com/AbuNizar963/Hadir/commit/08119dee) (flutter)، [7bae4118](https://github.com/AbuNizar963/Hadir/commit/7bae4118) (docs)، [414146d1](https://github.com/AbuNizar963/Hadir/commit/414146d1) (mirror coverage) |
+| `feature/enterprise-attendance-engine-flutter` | `flutter-mobile-app` | `fb9fff2e84175521f57cc48098f460ea178fa3d9` | `230eba3f` | [414146d1](https://github.com/AbuNizar963/Hadir/commit/414146d1) (mirror coverage)، [7c915bd6](https://github.com/AbuNizar963/Hadir/commit/7c915bd6) (CI dependencies)، [be0a6079](https://github.com/AbuNizar963/Hadir/commit/be0a6079) (package imports)، [2c23c3ea](https://github.com/AbuNizar963/Hadir/commit/2c23c3ea) (scoped lint)، [7ac35c48](https://github.com/AbuNizar963/Hadir/commit/7ac35c48) (runner cleanup)، [230eba3f](https://github.com/AbuNizar963/Hadir/commit/230eba3f) (sequential APK builds) |
 
 > رؤوس PRs هي المرجع النهائي عند اختلاف SHA التوثيق: PR #154 على الرأس `d862e3f0`، وPR #155 على الرأس `414146d1`.
 
@@ -37,9 +39,12 @@ Firebase، وطُبّقت متطلبات الوثيقة على D1 (تفاصيل 
 | [#154](https://github.com/AbuNizar963/Hadir/pull/154) | `feature/enterprise-attendance-engine-web` | `main` | مفتوح — **Draft** — `MERGEABLE` | لم يُدمج |
 | [#155](https://github.com/AbuNizar963/Hadir/pull/155) | `feature/enterprise-attendance-engine-flutter` | `flutter-mobile-app` | مفتوح — **Draft** — `MERGEABLE` | لم يُدمج |
 
-تم تشغيل Backend CI يدوياً ونجح على الفرعين: [web run 46935731830](https://github.com/AbuNizar963/Hadir/actions/runs/46935731830)
-و[Flutter run 46938719503](https://github.com/AbuNizar963/Hadir/actions/runs/46938719503). شمل الفحص تثبيت
-الحزم، `npm test`، والتحقق من حزمة Worker.
+نجح Web Frontend CI [46941421803](https://github.com/AbuNizar963/Hadir/actions/runs/46941421803)
+وWeb Backend CI [46941436761](https://github.com/AbuNizar963/Hadir/actions/runs/46941436761).
+في Flutter، نجح Android validation بالكامل في [46952777031](https://github.com/AbuNizar963/Hadir/actions/runs/46952777031)
+بما فيه `flutter analyze` و`flutter test` وبناء ورفع APKs. أُلغي iOS job في التشغيل نفسه دون سجل قابل للقراءة.
+التشغيل [46946389436](https://github.com/AbuNizar963/Hadir/actions/runs/46946389436) أثبت نجاح analyze/test وبناء iOS،
+لكنه فشل في artifact quota، وفشل Android فيه بسبب نفاد مساحة runner؛ عولج مسار Android لاحقاً.
 
 ---
 
@@ -137,9 +142,9 @@ Firebase، وطُبّقت متطلبات الوثيقة على D1 (تفاصيل 
 
 | الأمر | السبب |
 |---|---|
-| `flutter analyze` | بيئة التنفيذ aarch64؛ لا يوجد Flutter SDK رسمي لينكس ARM64؛ نسخة x86_64 لم تعمل |
-| `flutter test` | نفس السبب؛ `dart test` على الحزمة النقية لا يعوّض عنه |
-| CI (GitHub Actions) | لم يبدأ أي run على الفرعين رغم مطابقة `paths`؛ لم يُحدَّد السبب من الجلسة |
+| `flutter analyze` محلياً | بيئة التنفيذ aarch64؛ لا يوجد Flutter SDK رسمي لينكس ARM64. تم تشغيله رسمياً ونجح في CI. |
+| `flutter test` محلياً | نفس السبب؛ `dart test` على الحزمة النقية لا يعوّض عنه. تم تشغيله رسمياً ونجح في CI. |
+| iOS artifact في CI | job أُلغي في آخر تشغيل دون سجل متاح؛ لا يجوز اعتباره ناجحاً حتى إعادة تحقق مستقلة. |
 
 ---
 
@@ -200,8 +205,8 @@ Firebase، وطُبّقت متطلبات الوثيقة على D1 (تفاصيل 
 ## 11. النقاط غير المكتملة والمخاطر
 
 1. **ترحيل الإنتاج غير مطبَّق** (بقرار): 0029 جاهز لكنه يحتاج موافقة المالك وبيئة معاينة أولاً.
-2. **Flutter analyze/test غير مشغّلين** لسبب معماري (aarch64)؛ يجب تشغيلهما على x86_64 قبل الدمج.
-3. **Frontend CI لم يُشغَّل آلياً**؛ Backend CI نجح على الفرعين، بينما بقي `typecheck/lint/build` تحققاً محلياً.
+2. **Flutter iOS CI غير محسوم**: analyze/test وبناء iOS ثبت نجاحها في run سابق، لكن artifact quota ثم إلغاء job لاحق يمنعان إعلان النجاح النهائي.
+3. **التحقق المحلي لـFlutter غير ممكن** بسبب aarch64؛ المرجع الرسمي هو GitHub CI، وAndroid تحقق بنجاح في run 46952777031.
 4. **تباعد خلفية الفرعين:** فرع Flutter متأخر في ترقيم الترحيلات (0020 مقابل 0029)؛ 0029 لا يتعارض رقمياً،
    لكن توحيد خط الترحيلات قبل التطبيق على قاعدة مشتركة ضروري.
 5. **المرآة في فرع Flutter أصبحت تغطي** الإدراج اليدوي، والتلقائي VIP/AUTO، والإدراج الإداري المباشر في
@@ -214,7 +219,7 @@ Firebase، وطُبّقت متطلبات الوثيقة على D1 (تفاصيل 
 
 - تطبيق ترحيل `0029` على بيئة معاينة D1 ثم الإنتاج.
 - دمج PR #154 و/أو #155 (كلٌّ في أساسه) أو إبقاؤهما للمراجعة.
-- تشغيل `flutter analyze/test` على بيئة x86_64 أو السماح بتعطيلهما مؤقتاً.
+- إعادة تشغيل iOS CI على runner سليم والحصول على artifact ناجح قبل اعتماد PR #155.
 - توحيد ترقيم الترحيلات بين `main` و`flutter-mobile-app`.
 - أي تغيير بصري مستقبلي على التقرير اليومي (ممنوع حالياً بلا موافقة).
 
