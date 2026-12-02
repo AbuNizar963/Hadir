@@ -3,6 +3,8 @@ import { directAttendance, workforceControls, runAutomaticAttendance } from "./a
 import { resetTestData } from "./test-data-reset";
 import { handleProfileImageRequest } from "./r2";
 import { clearEmployeeDevice } from "./deviceSecurity";
+import { runScheduledLeaveBalances } from "./leave-balance-scheduler";
+import { isMonthlyLeaveBalanceSchedule } from "./scheduled-tasks.js";
 
 type Env = { DB: D1Database; REALTIME: DurableObjectNamespace; APP_ORIGIN?: string; APP_TIMEZONE?: string; JWT_SECRET?: string; OWNER_RECOVERY_CODE?: string; PROFILE_IMAGES?: R2Bucket; AI?: { run(model: string, input: Record<string, unknown>): Promise<any> } };
 type ProfileActor = { id: string; username?: string; name: string; role: "owner" | "manager" | "supervisor" | "staff" };
@@ -153,8 +155,11 @@ export default {
     const controls=await workforceControls(request,env,a,o);if(controls)return controls;
     return base.fetch(request,env,ctx);
   },
-  async scheduled(controller:ScheduledController,env:Env){
+  async scheduled(controller:ScheduledController,env:Env,ctx:ExecutionContext){
     if(typeof base.scheduled==="function")await base.scheduled(controller,env);
     await runAutomaticAttendance(env);
+    if(isMonthlyLeaveBalanceSchedule(controller.cron)){
+      ctx.waitUntil(runScheduledLeaveBalances(env).then((result)=>console.log("[leave-balance-scheduler]",JSON.stringify(result))).catch((error)=>console.error("[leave-balance-scheduler] failed",error)));
+    }
   },
 };
