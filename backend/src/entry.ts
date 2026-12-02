@@ -545,10 +545,13 @@ export default {
             headers: { ...cors(origin), "content-type": "application/json" },
           });
         if (!(await administratorCanAccessEmployee(env.DB, admin, employeeId)))
-          return new Response(JSON.stringify({ error: "الموظف خارج نطاقك الإداري" }), {
-            status: 403,
-            headers: { ...cors(origin), "content-type": "application/json" },
-          });
+          return new Response(
+            JSON.stringify({ error: "الموظف خارج نطاقك الإداري" }),
+            {
+              status: 403,
+              headers: { ...cors(origin), "content-type": "application/json" },
+            },
+          );
         await clearEmployeeDevice(env, employeeId);
         await env.DB.prepare(
           "INSERT INTO audit(id,employee_id,job_number,actor_name,action,result,reason,timestamp,device_id,ip) VALUES(?,?,?,?,?,?,?,?,?,?)",
