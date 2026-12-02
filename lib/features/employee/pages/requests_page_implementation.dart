@@ -299,8 +299,12 @@ class _RequestsPageState extends State<RequestsPage> {
     }
     final lifecycleAt = selectedInstant();
     if (action != 'cancel') {
-      final startAt = DateTime.tryParse('$start');
-      final endAt = DateTime.tryParse('$end');
+      final startAt = DateTime.tryParse(
+        '${row['startAt'] ?? row['startDate'] ?? row['start_at'] ?? ''}',
+      );
+      final endAt = DateTime.tryParse(
+        '${row['endAt'] ?? row['endDate'] ?? row['end_at'] ?? ''}',
+      );
       final validBoundary = lifecycleAt != null && startAt != null && endAt != null &&
           (action == 'extend'
               ? lifecycleAt.isAfter(endAt)
