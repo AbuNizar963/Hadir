@@ -395,3 +395,33 @@ test("pending leave request can be edited with canonical duration and idempotenc
   const repeated = await handleHrLeaveApi(request("/api/hr/leave-requests/life-edit", { method: "PATCH", body: JSON.stringify({ action: "edit", leaveTypeId: "lt-annual", startAt: "2026-04-01T06:00:00Z", endAt: "2026-04-02T14:00:00Z", reason: "معدل", idempotencyKey: "life-edit-op-1" }) }), { DB: d1.DB as any }, staff, "*");
   assert.equal((await repeated!.json()).idempotent, true);
 });
+
+
+test("leave approval workflow advances through multiple levels idempotently", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES('emp-1','lt-annual','2026-01-01','2026-12-31',960,960,'2026-01-01')");
+  const created = await handleHrLeaveApi(request("/api/hr/leave-requests", { method: "POST", body: JSON.stringify({ leaveTypeId: "lt-annual", startAt: "2026-04-01T06:00:00Z", endAt: "2026-04-01T14:00:00Z", reason: "موافقة متعددة", idempotencyKey: "multi-level-leave-1", approvalSteps: [{ role: "manager" }, { role: "owner" }] }) }), { DB: d1.DB as any }, staff, "*");
+  const createdData = await created!.json() as { id: string };
+  const first = await handleHrLeaveApi(request(`/api/hr/leave-requests/${createdData.id}`, { method: "PATCH", body: JSON.stringify({ status: "approved", idempotencyKey: "multi-approve-1" }) }), { DB: d1.DB as any }, manager, "*");
+  assert.equal((await first!.json()).awaitingNext, true);
+  assert.equal((await d1.DB.prepare("SELECT COUNT(*) AS count FROM hr_leave_approvals WHERE request_id=? AND status='approved'").bind(createdData.id).first<any>())?.count, 1);
+  const final = await handleHrLeaveApi(request(`/api/hr/leave-requests/${createdData.id}`, { method: "PATCH", body: JSON.stringify({ status: "approved", idempotencyKey: "multi-approve-2" }) }), { DB: d1.DB as any }, owner, "*");
+  assert.equal(final?.status, 200);
+  assert.equal((await d1.DB.prepare("SELECT status FROM hr_leave_requests WHERE id=?").bind(createdData.id).first<any>())?.status, "approved");
+});
+
+test("approved leave can be split without changing total scheduled minutes and is idempotent", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,version,created_by,created_at,updated_at,approved_at) VALUES('split-parent','emp-1','lt-annual','2026-04-01T06:00:00Z','2026-04-02T14:00:00Z',960,'تقسيم','approved','split-parent-key',1,'emp-1','2026-03-01','2026-03-01','2026-03-01')");
+  const split = await handleHrLeaveApi(request("/api/hr/leave-requests/split-parent", { method: "PATCH", body: JSON.stringify({ action: "split", splitAt: "2026-04-02T06:00:00Z", idempotencyKey: "split-operation-1" }) }), { DB: d1.DB as any }, staff, "*");
+  const data = await split!.json() as { childId: string; firstMinutes: number; secondMinutes: number };
+  assert.equal(split?.status, 200);
+  assert.equal(data.firstMinutes + data.secondMinutes, 960);
+  assert.equal((await d1.DB.prepare("SELECT status FROM hr_leave_requests WHERE id='split-parent'").first<any>())?.status, "partially_cancelled");
+  const repeated = await handleHrLeaveApi(request("/api/hr/leave-requests/split-parent", { method: "PATCH", body: JSON.stringify({ action: "split", splitAt: "2026-04-02T06:00:00Z", idempotencyKey: "split-operation-1" }) }), { DB: d1.DB as any }, staff, "*");
+  assert.equal((await repeated!.json()).idempotent, true);
+});
