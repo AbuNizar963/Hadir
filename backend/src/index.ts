@@ -932,12 +932,18 @@ export default {
       if (path.startsWith("/api/admins/") && req.method === "DELETE") {
         if (!isOwner(actor.role))
           return json({ error: "المالك فقط" }, 403, origin);
-        await env.DB.prepare(
-          "DELETE FROM admin_accounts WHERE id=? AND role!='owner'",
-        )
-          .bind(decodeURIComponent(path.split("/").pop() || ""))
-          .run();
-        return json({ ok: true }, 200, origin);
+        const id = decodeURIComponent(path.split("/").pop() || "");
+        if (!id) return json({ error: "معرّف الحساب غير صالح" }, 400, origin);
+        await env.DB.batch([
+          env.DB.prepare(
+            "UPDATE admin_accounts SET active=0 WHERE id=? AND role!='owner'",
+          ).bind(id),
+          env.DB.prepare(
+            "UPDATE auth_sessions SET revoked_at=? WHERE user_id=? AND user_type='admin' AND revoked_at IS NULL",
+          ).bind(now(), id),
+        ]);
+        await audit(env, req, actor.name, "admin-archived", "success", null, id);
+        return json({ ok: true, archived: true }, 200, origin);
       }
       if (
         path.startsWith("/api/employees/") &&
@@ -1335,6 +1341,8 @@ export default {
         if (!canWrite(actor.role))
           return json({ error: "لا تملك صلاحية الكتابة" }, 403, origin);
         const id = decodeURIComponent(path.split("/").slice(-2, -1)[0] || "");
+        if (!id || !(await administratorCanAccessEmployee(env.DB, actor, id)))
+          return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
         await env.DB.prepare(
           "UPDATE employees SET device_id=NULL,device_label=NULL WHERE id=?",
         )
@@ -1359,12 +1367,41 @@ export default {
           ),
           2000,
         );
-        const query = employeeId
-          ? "SELECT id,employee_id AS employeeId,job_number AS jobNumber,employee_name AS employeeName,status,timestamp,reason,actor_id AS actorId,actor_name AS actorName,lat,lng,created_at AS createdAt FROM escape_events WHERE employee_id=? ORDER BY timestamp DESC LIMIT ?"
-          : "SELECT id,employee_id AS employeeId,job_number AS jobNumber,employee_name AS employeeName,status,timestamp,reason,actor_id AS actorId,actor_name AS actorName,lat,lng,created_at AS createdAt FROM escape_events ORDER BY timestamp DESC LIMIT ?";
-        const rows = employeeId
-          ? await env.DB.prepare(query).bind(employeeId, limit).all<any>()
-          : await env.DB.prepare(query).bind(limit).all<any>();
+        const select =
+          "SELECT event.id,event.employee_id AS employeeId,event.job_number AS jobNumber,event.employee_name AS employeeName,event.status,event.timestamp,event.reason,event.actor_id AS actorId,event.actor_name AS actorName,event.lat,event.lng,event.created_at AS createdAt FROM escape_events event";
+        if (actor.role === "owner" || actor.role === "staff") {
+          const query = employeeId
+            ? select + " WHERE event.employee_id=? ORDER BY event.timestamp DESC LIMIT ?"
+            : select + " ORDER BY event.timestamp DESC LIMIT ?";
+          const rows = employeeId
+            ? await env.DB.prepare(query).bind(employeeId, limit).all<any>()
+            : await env.DB.prepare(query).bind(limit).all<any>();
+          return json(rows.results || [], 200, origin);
+        }
+        if (employeeId && !(await administratorCanAccessEmployee(env.DB, actor, employeeId)))
+          return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
+        const scope = await env.DB.prepare(
+          "SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
+        ).bind(actor.id).first<any>();
+        if (!scope?.organization_id)
+          return json({ error: "الحساب الإداري غير مرتبط بنطاق مؤسسي" }, 403, origin);
+        const scopedFilter =
+          " WHERE EXISTS (SELECT 1 FROM employees employee WHERE employee.id=event.employee_id AND employee.organization_id=? AND (? IS NULL OR employee.branch_id=?) AND (? IS NULL OR employee.department_id=?))";
+        const query =
+          select +
+          scopedFilter +
+          (employeeId ? " AND event.employee_id=?" : "") +
+          " ORDER BY event.timestamp DESC LIMIT ?";
+        const params: unknown[] = [
+          scope.organization_id,
+          scope.branch_id || null,
+          scope.branch_id || null,
+          scope.department_id || null,
+          scope.department_id || null,
+        ];
+        if (employeeId) params.push(employeeId);
+        params.push(limit);
+        const rows = await env.DB.prepare(query).bind(...params).all<any>();
         return json(rows.results || [], 200, origin);
       }
       if (path === "/api/escape-events" && req.method === "POST") {
@@ -1388,6 +1425,8 @@ export default {
           .bind(employeeId)
           .first<any>();
         if (!employee) return json({ error: "الموظف غير موجود" }, 404, origin);
+        if (!(await administratorCanAccessEmployee(env.DB, actor, employeeId)))
+          return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
         const last = await env.DB.prepare(
           "SELECT status,timestamp FROM escape_events WHERE employee_id=? ORDER BY timestamp DESC LIMIT 1",
         )
