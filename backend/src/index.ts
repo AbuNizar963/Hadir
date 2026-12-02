@@ -1,4 +1,7 @@
-import { administratorCanAccessEmployee, resolveOrganizationAssignment } from "./organizational-scope";
+import {
+  administratorCanAccessEmployee,
+  resolveOrganizationAssignment,
+} from "./organizational-scope";
 type Role = "owner" | "manager" | "supervisor" | "staff";
 type Actor = { id: string; username: string; name: string; role: Role };
 type Env = { DB: D1Database; JWT_SECRET?: string; APP_ORIGIN?: string };
@@ -841,18 +844,26 @@ export default {
         }
         const adminScope = await env.DB.prepare(
           "SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
-        ).bind(actor.id).first<any>();
+        )
+          .bind(actor.id)
+          .first<any>();
         if (!adminScope?.organization_id)
-          return json({ error: "الحساب الإداري غير مرتبط بنطاق مؤسسي" }, 403, origin);
+          return json(
+            { error: "الحساب الإداري غير مرتبط بنطاق مؤسسي" },
+            403,
+            origin,
+          );
         const rows = await env.DB.prepare(
           "SELECT id,username,name,role,active,organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId,created_at AS createdAt FROM admin_accounts WHERE organization_id=? AND (? IS NULL OR branch_id=?) AND (? IS NULL OR department_id=?) ORDER BY name",
-        ).bind(
-          adminScope.organization_id,
-          adminScope.branch_id || null,
-          adminScope.branch_id || null,
-          adminScope.department_id || null,
-          adminScope.department_id || null,
-        ).all<any>();
+        )
+          .bind(
+            adminScope.organization_id,
+            adminScope.branch_id || null,
+            adminScope.branch_id || null,
+            adminScope.department_id || null,
+            adminScope.department_id || null,
+          )
+          .all<any>();
         return json(rows.results, 200, origin);
       }
       if (path === "/api/admins" && req.method === "POST") {
@@ -876,7 +887,11 @@ export default {
           departmentId: b.departmentId,
         });
         if (!assignment)
-          return json({ error: "نطاق المؤسسة أو الفرع أو القسم غير صالح" }, 400, origin);
+          return json(
+            { error: "نطاق المؤسسة أو الفرع أو القسم غير صالح" },
+            400,
+            origin,
+          );
         try {
           await env.DB.prepare(
             "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,branch_id,department_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -959,9 +974,17 @@ export default {
         if (!current) return json({ error: "الموظف غير موجود" }, 404, origin);
         if (!(await administratorCanAccessEmployee(env.DB, actor, id)))
           return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
-        if (actor.role !== "owner" &&
-          (b.organizationId !== undefined || b.branchId !== undefined || b.departmentId !== undefined))
-          return json({ error: "لا تملك صلاحية تغيير النطاق المؤسسي للموظف" }, 403, origin);
+        if (
+          actor.role !== "owner" &&
+          (b.organizationId !== undefined ||
+            b.branchId !== undefined ||
+            b.departmentId !== undefined)
+        )
+          return json(
+            { error: "لا تملك صلاحية تغيير النطاق المؤسسي للموظف" },
+            403,
+            origin,
+          );
         let jobNumberChanged = false;
         let previousJobNumber = String(current.job_number || "");
         if (b.jobNumber !== undefined) {
@@ -1123,23 +1146,53 @@ export default {
         }
         const scope = await env.DB.prepare(
           "SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
-        ).bind(actor.id).first<any>();
+        )
+          .bind(actor.id)
+          .first<any>();
         if (!scope?.organization_id)
-          return json({ error: "الحساب الإداري غير مرتبط بنطاق مؤسسي" }, 403, origin);
+          return json(
+            { error: "الحساب الإداري غير مرتبط بنطاق مؤسسي" },
+            403,
+            origin,
+          );
         const [organization, branches, departments, policies] =
           await Promise.all([
             env.DB.prepare(
               "SELECT id,code,name,timezone,active FROM organizations WHERE id=? AND active=1",
-            ).bind(scope.organization_id).all<any>(),
+            )
+              .bind(scope.organization_id)
+              .all<any>(),
             env.DB.prepare(
               "SELECT id,organization_id AS organizationId,code,name,active FROM branches WHERE organization_id=? AND (? IS NULL OR id=?) AND active=1 ORDER BY name",
-            ).bind(scope.organization_id, scope.branch_id || null, scope.branch_id || null).all<any>(),
+            )
+              .bind(
+                scope.organization_id,
+                scope.branch_id || null,
+                scope.branch_id || null,
+              )
+              .all<any>(),
             env.DB.prepare(
               "SELECT id,organization_id AS organizationId,branch_id AS branchId,code,name,active FROM departments WHERE organization_id=? AND (? IS NULL OR branch_id=?) AND (? IS NULL OR id IN (SELECT department_id FROM admin_accounts WHERE id=?)) AND active=1 ORDER BY name",
-            ).bind(scope.organization_id, scope.branch_id || null, scope.branch_id || null, scope.department_id || null, actor.id).all<any>(),
+            )
+              .bind(
+                scope.organization_id,
+                scope.branch_id || null,
+                scope.branch_id || null,
+                scope.department_id || null,
+                actor.id,
+              )
+              .all<any>(),
             env.DB.prepare(
               "SELECT id,organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId,version,effective_from AS effectiveFrom,active FROM enterprise_policies WHERE organization_id=? AND (? IS NULL OR branch_id=?) AND (? IS NULL OR department_id=?) AND active=1 ORDER BY effective_from DESC",
-            ).bind(scope.organization_id, scope.branch_id || null, scope.branch_id || null, scope.department_id || null, scope.department_id || null).all<any>(),
+            )
+              .bind(
+                scope.organization_id,
+                scope.branch_id || null,
+                scope.branch_id || null,
+                scope.department_id || null,
+                scope.department_id || null,
+              )
+              .all<any>(),
           ]);
         return json(
           {
@@ -1163,18 +1216,26 @@ export default {
         }
         const adminScope = await env.DB.prepare(
           "SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
-        ).bind(actor.id).first<any>();
+        )
+          .bind(actor.id)
+          .first<any>();
         if (!adminScope?.organization_id)
-          return json({ error: "الحساب الإداري غير مرتبط بنطاق مؤسسي" }, 403, origin);
+          return json(
+            { error: "الحساب الإداري غير مرتبط بنطاق مؤسسي" },
+            403,
+            origin,
+          );
         const rows = await env.DB.prepare(
           "SELECT * FROM employees WHERE organization_id=? AND (? IS NULL OR branch_id=?) AND (? IS NULL OR department_id=?) ORDER BY name",
-        ).bind(
-          adminScope.organization_id,
-          adminScope.branch_id || null,
-          adminScope.branch_id || null,
-          adminScope.department_id || null,
-          adminScope.department_id || null,
-        ).all<any>();
+        )
+          .bind(
+            adminScope.organization_id,
+            adminScope.branch_id || null,
+            adminScope.branch_id || null,
+            adminScope.department_id || null,
+            adminScope.department_id || null,
+          )
+          .all<any>();
         return json(rows.results.map(employeeOut), 200, origin);
       }
       if (path === "/api/employees" && req.method === "POST") {
@@ -1191,12 +1252,19 @@ export default {
             origin,
           );
         const assignment = await resolveOrganizationAssignment(env.DB, actor, {
-          organizationId: actor.role === "owner" ? b.organizationId || "org-default" : b.organizationId,
+          organizationId:
+            actor.role === "owner"
+              ? b.organizationId || "org-default"
+              : b.organizationId,
           branchId: b.branchId,
           departmentId: b.departmentId,
         });
         if (!assignment)
-          return json({ error: "لا يمكن إنشاء الموظف خارج النطاق المؤسسي المصرح به" }, 403, origin);
+          return json(
+            { error: "لا يمكن إنشاء الموظف خارج النطاق المؤسسي المصرح به" },
+            403,
+            origin,
+          );
         try {
           const employeeId = String(b.id || uid());
           await env.DB.prepare(
@@ -1299,10 +1367,14 @@ export default {
             "Employee archived; historical records retained",
           );
         } catch (error) {
-          const message = error instanceof Error ? error.message : String(error || "");
+          const message =
+            error instanceof Error ? error.message : String(error || "");
           console.error("employee-archive-failed", { employeeId, message });
           return json(
-            { error: "تعذرت أرشفة الموظف بسبب قيد في قاعدة البيانات.", code: "EMPLOYEE_ARCHIVE_FAILED" },
+            {
+              error: "تعذرت أرشفة الموظف بسبب قيد في قاعدة البيانات.",
+              code: "EMPLOYEE_ARCHIVE_FAILED",
+            },
             409,
             origin,
           );
