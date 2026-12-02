@@ -32,3 +32,33 @@ jobs:
         run: npm test
       - name: Validate Worker bundle
         run: npm run check
+      - name: Test partial-production migration recovery
+        run: node scripts/test-isolated-upgrade-recovery.mjs
+
+  isolated-d1-migrations:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feature/enterprise-attendance-engine-web'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install backend dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Validate staging credentials
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+      - name: Apply complete migration history to isolated D1
+        run: npx wrangler d1 migrations apply hadir-rollout-stage-20261203 --remote --config wrangler.stage.jsonc
+      - name: Verify isolated D1 schema and foreign keys
+        run: |
+          set -euo pipefail
+          npx wrangler d1 execute hadir-rollout-stage-20261203 --remote --config wrangler.stage.jsonc --command "SELECT COUNT(*) AS migration_count FROM d1_migrations;"
+          npx wrangler d1 execute hadir-rollout-stage-20261203 --remote --config wrangler.stage.jsonc --command "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('raw_time_events','attendance_evaluations','hr_leave_requests','hr_leave_attachments','hr_leave_approval_delegations','organizations','branches','departments','enterprise_policies','attendance_challenges','attendance_exceptions','employee_checkout_policies') ORDER BY name;"
+          npx wrangler d1 execute hadir-rollout-stage-20261203 --remote --config wrangler.stage.jsonc --command "PRAGMA foreign_key_check;"
