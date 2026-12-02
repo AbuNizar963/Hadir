@@ -343,6 +343,53 @@ export async function handleHrLeaveApi(
     return json({ ok: true, status: "approved", ledgerId }, 200, origin);
   }
 
+  if ((path === "/api/hr/leave-balances/accrue" || path === "/api/hr/leave-balances/rollover") && req.method === "POST") {
+    if (!admin(actor)) return json({ error: "غير مصرح" }, 403, origin);
+    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    const employeeId = String(body.employeeId || "").trim();
+    const leaveTypeId = String(body.leaveTypeId || "").trim();
+    const key = lifecycleKey(body.idempotencyKey);
+    const periodStart = String(body.periodStart || "").slice(0, 10);
+    const periodEnd = String(body.periodEnd || "").slice(0, 10);
+    if (!employeeId || !leaveTypeId || !key || !/^\d{4}-\d{2}-\d{2}$/.test(periodStart) || !/^\d{4}-\d{2}-\d{2}$/.test(periodEnd) || periodEnd < periodStart)
+      return json({ error: "بيانات حركة الرصيد غير صحيحة" }, 400, origin);
+    if (!(await adminCanAccessEmployee(env, actor, employeeId))) return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
+    const type = await env.DB.prepare("SELECT id,carryover_limit_minutes AS carryoverLimitMinutes FROM hr_leave_types WHERE id=? AND active=1 LIMIT 1").bind(leaveTypeId).first<any>();
+    if (!type) return json({ error: "نوع الإجازة غير موجود" }, 404, origin);
+    const timestamp = now();
+    if (path.endsWith("/accrue")) {
+      const amount = Number(body.amountMinutes);
+      if (!Number.isInteger(amount) || amount <= 0) return json({ error: "قيمة الاستحقاق يجب أن تكون موجبة" }, 400, origin);
+      await env.DB.prepare("INSERT OR IGNORE INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES(?,?,?, ?,0,0,?)").bind(employeeId, leaveTypeId, periodStart, periodEnd, timestamp).run();
+      const ledgerKey = `accrual:${key}`;
+      const ledgerId = uid();
+      const results = await env.DB.batch([
+        env.DB.prepare("INSERT OR IGNORE INTO hr_leave_ledger(id,employee_id,leave_type_id,amount_minutes,balance_after_minutes,event_type,source_id,idempotency_key,reason,actor_id,occurred_at,created_at) SELECT ?,?,?,?,b.closing_minutes+?,'accrual',?,?,?, ?,?,? FROM hr_leave_balances b WHERE b.employee_id=? AND b.leave_type_id=? AND b.period_start=?").bind(ledgerId, employeeId, leaveTypeId, amount, amount, `accrual:${periodStart}`, ledgerKey, String(body.reason || "استحقاق دوري").trim(), actor.id, timestamp, timestamp, employeeId, leaveTypeId, periodStart),
+        env.DB.prepare("UPDATE hr_leave_balances SET accrued_minutes=accrued_minutes+?,closing_minutes=closing_minutes+?,version=version+1,updated_at=? WHERE employee_id=? AND leave_type_id=? AND period_start=? AND EXISTS (SELECT 1 FROM hr_leave_ledger WHERE idempotency_key=? AND id=?)").bind(amount, amount, timestamp, employeeId, leaveTypeId, periodStart, ledgerKey, ledgerId),
+      ]);
+      if (!results[0]?.meta?.changes) return json({ ok: true, idempotent: true, amountMinutes: amount }, 200, origin);
+      return json({ ok: true, ledgerId, amountMinutes: amount }, 201, origin);
+    }
+    const fromStart = String(body.fromPeriodStart || "").slice(0, 10), fromEnd = String(body.fromPeriodEnd || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fromStart) || !/^\d{4}-\d{2}-\d{2}$/.test(fromEnd)) return json({ error: "الفترة السابقة مطلوبة للترحيل" }, 400, origin);
+    const source = await env.DB.prepare("SELECT closing_minutes AS closingMinutes FROM hr_leave_balances WHERE employee_id=? AND leave_type_id=? AND period_start=? LIMIT 1").bind(employeeId, leaveTypeId, fromStart).first<any>();
+    const available = Math.max(0, Number(source?.closingMinutes || 0));
+    const cap = type.carryoverLimitMinutes == null ? available : Math.max(0, Number(type.carryoverLimitMinutes));
+    const amount = Math.min(available, cap);
+    if (!amount) return json({ ok: true, amountMinutes: 0, noOp: true }, 200, origin);
+    await env.DB.prepare("INSERT OR IGNORE INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES(?,?,?, ?,0,0,?)").bind(employeeId, leaveTypeId, periodStart, periodEnd, timestamp).run();
+    const outKey = `rollover-out:${key}`, inKey = `rollover-in:${key}`;
+    const outId = uid(), inId = uid();
+    const results = await env.DB.batch([
+      env.DB.prepare("INSERT OR IGNORE INTO hr_leave_ledger(id,employee_id,leave_type_id,amount_minutes,balance_after_minutes,event_type,source_id,idempotency_key,reason,actor_id,occurred_at,created_at) SELECT ?,?,?,?,b.closing_minutes-?,'expiry',?,?,?, ?,?,? FROM hr_leave_balances b WHERE b.employee_id=? AND b.leave_type_id=? AND b.period_start=? AND b.closing_minutes>=?").bind(outId, employeeId, leaveTypeId, -amount, amount, `rollover:${periodStart}`, outKey, "ترحيل الرصيد إلى فترة جديدة", actor.id, timestamp, timestamp, employeeId, leaveTypeId, fromStart, amount),
+      env.DB.prepare("INSERT OR IGNORE INTO hr_leave_ledger(id,employee_id,leave_type_id,amount_minutes,balance_after_minutes,event_type,source_id,idempotency_key,reason,actor_id,occurred_at,created_at) SELECT ?,?,?,?,b.closing_minutes+?,'accrual',?,?,?, ?,?,? FROM hr_leave_balances b WHERE b.employee_id=? AND b.leave_type_id=? AND b.period_start=?").bind(inId, employeeId, leaveTypeId, amount, amount, `rollover:${periodStart}`, inKey, "ترحيل الرصيد من فترة سابقة", actor.id, timestamp, timestamp, employeeId, leaveTypeId, periodStart),
+      env.DB.prepare("UPDATE hr_leave_balances SET closing_minutes=closing_minutes-?,restored_minutes=restored_minutes+?,version=version+1,updated_at=? WHERE employee_id=? AND leave_type_id=? AND period_start=? AND EXISTS (SELECT 1 FROM hr_leave_ledger WHERE id=? AND idempotency_key=?)").bind(amount, amount, timestamp, employeeId, leaveTypeId, fromStart, outId, outKey),
+      env.DB.prepare("UPDATE hr_leave_balances SET accrued_minutes=accrued_minutes+?,closing_minutes=closing_minutes+?,version=version+1,updated_at=? WHERE employee_id=? AND leave_type_id=? AND period_start=? AND EXISTS (SELECT 1 FROM hr_leave_ledger WHERE id=? AND idempotency_key=?)").bind(amount, amount, timestamp, employeeId, leaveTypeId, periodStart, inId, inKey),
+    ]);
+    if (!results[0]?.meta?.changes) return json({ ok: true, idempotent: true, amountMinutes: amount }, 200, origin);
+    return json({ ok: true, amountMinutes: amount, outLedgerId: outId, inLedgerId: inId }, 201, origin);
+  }
+
   if (path === "/api/hr/leave-balances/adjust" && req.method === "POST") {
     if (!admin(actor)) return json({ error: "غير مصرح" }, 403, origin);
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;

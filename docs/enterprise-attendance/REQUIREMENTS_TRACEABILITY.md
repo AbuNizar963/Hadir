@@ -28,7 +28,7 @@
 | المعرّف | المصدر | المتطلب | المكان/الدليل | طريقة الاختبار | الحالة |
 |---|---|---|---|---|---|
 | LV-001 | المهمة 2 و3 | أنواع إجازات قابلة للإعداد | `backend/src/hr-leaves.ts`, `hr_leave_types`, `0030_hr_leave_foundation.sql` | API/schema test في `backend/test/enterprise/api.test.ts` | مكتمل ومثبت |
-| LV-002 | المهمة 2 و3 | قواعد الاستحقاق والحدود والترحيل والتسوية | أساس entitlement/limits وbalance adjustment موجود؛ accrual/ترحيل آلي غير مكتمل | ledger/concurrency tests | منفذ جزئياً |
+| LV-002 | المهمة 2 و3 | قواعد الاستحقاق والحدود والترحيل والتسوية | مسارا `accrue` و`rollover` خادميان مع سقف الترحيل، expiry/accrual ledger وidempotency؛ الجدولة التلقائية الزمنية ما زالت مطلوبة | اختبار accrual/rollover 68/68 | منفذ جزئياً |
 | LV-003 | المهمة 2 و3 | رصيد append-only وحركات مع السبب | `hr_leave_ledger` مع UNIQUE idempotency وtriggers append-only، واستهلاك/تسوية موثقين | transaction tests؛ اختبارات update/delete المباشرة ما زالت مطلوبة | منفذ جزئياً |
 | LV-004 | المهمة 2 و3 و5 | طلب إجازة بدورة حياة كاملة | `backend/src/hr-leaves.ts`: إنشاء/قراءة/موافقة/رفض/إلغاء/تمديد/عودة مبكرة مع events وledger | `leave lifecycle supports cancellation extension and early return idempotently`؛ التعديل قبل الموافقة ومحرك الموافقات العام ما زالا مطلوبين | منفذ جزئياً |
 | LV-005 | المهمة 2 و3 | مستندات الإجازة وحمايتها | لا يوجد مسار مرفقات للإجازات | R2 authorization test | غير منفذ |
@@ -102,7 +102,7 @@
 | TST-004 | Flutter iOS job في run 46952777031 أُلغي دون سجل قابل للقراءة | متعذر مؤقتاً |
 | TST-005 | Local Flutter SDK على ARM64 | متعذر مؤقتاً؛ المرجع الرسمي هو CI |
 | TST-006 | Firebase Emulator/Security Rules | لا ينطبق؛ المشروع Cloudflare Workers + D1 + R2 وليس Firebase |
-| TST-007 | Backend المحلي بعد المهمة السادسة: Web وFlutter `npm test` — 67/67 لكل فرع؛ Web `typecheck/lint/build` قيد التحقق؛ Flutter analyze/build CI غير مكتمل على آخر SHA | منفذ جزئياً |
+| TST-007 | Backend المحلي بعد المهمة السادسة: Web وFlutter `npm test` — 68/68 لكل فرع؛ Web `typecheck/lint/build` قيد التحقق؛ Flutter analyze/build CI غير مكتمل على آخر SHA | منفذ جزئياً |
 
 ## الأولويات التنفيذية التالية
 
