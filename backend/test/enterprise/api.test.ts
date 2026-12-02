@@ -619,3 +619,17 @@ test("pending leave edits cannot switch to a leave type outside employee scope",
   assert.equal(response?.status, 400);
   assert.equal((await d1.DB.prepare("SELECT leave_type_id FROM hr_leave_requests WHERE id='scope-edit'").first<any>())?.leave_type_id, "lt-org");
 });
+
+
+test("leave lifecycle idempotency keys cannot be replayed against another request", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES('emp-1','lt-annual','2026-01-01','2026-12-31',960,960,'2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,version,created_by,created_at,updated_at) VALUES('life-one','emp-1','lt-annual','2026-04-01T06:00:00Z','2026-04-01T14:00:00Z',480,'أول','approved','life-one-key',1,'emp-1','2026-03-01','2026-03-01'),('life-two','emp-1','lt-annual','2026-04-02T06:00:00Z','2026-04-02T14:00:00Z',480,'ثانٍ','approved','life-two-key',1,'emp-1','2026-03-01','2026-03-01')");
+  const first = await handleHrLeaveApi(request("/api/hr/leave-requests/life-one", { method: "PATCH", body: JSON.stringify({ action: "cancel", idempotencyKey: "shared-life-key-001" }) }), { DB: d1.DB as any }, manager, "*");
+  assert.equal(first?.status, 200);
+  const replay = await handleHrLeaveApi(request("/api/hr/leave-requests/life-two", { method: "PATCH", body: JSON.stringify({ action: "cancel", idempotencyKey: "shared-life-key-001" }) }), { DB: d1.DB as any }, manager, "*");
+  assert.equal(replay?.status, 409);
+  assert.equal((await d1.DB.prepare("SELECT status FROM hr_leave_requests WHERE id='life-two'").first<any>())?.status, "approved");
+});
