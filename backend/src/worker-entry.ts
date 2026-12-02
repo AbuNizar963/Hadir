@@ -13,6 +13,7 @@ import {
 } from "./professional-attendance-fact-builder";
 import { refreshHolidayCalendar } from "./holiday-calendar";
 import { isMonthlyReportArchiveSchedule } from "./scheduled-tasks.js";
+import { runScheduledLeaveBalances } from "./leave-balance-scheduler";
 export { HadirRealtime };
 
 type Env = {
@@ -366,6 +367,16 @@ export default {
     if (typeof (base as any).scheduled === "function")
       await (base as any).scheduled(controller, env, ctx);
     if (!isMonthlyReportArchiveSchedule(controller.cron)) return;
+
+    ctx.waitUntil(
+      runScheduledLeaveBalances(env)
+        .then((result) =>
+          console.log("[leave-balance-scheduler]", JSON.stringify(result)),
+        )
+        .catch((error) =>
+          console.error("[leave-balance-scheduler] failed", error),
+        ),
+    );
 
     try {
       const setting = await env.DB.prepare(
