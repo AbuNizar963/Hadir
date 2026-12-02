@@ -1316,8 +1316,8 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('حذف الموظف؟'),
-        content: Text('سيتم حذف حساب «$name». لا يمكن التراجع عن العملية.'),
+        title: const Text('أرشفة الموظف؟'),
+        content: Text('سيتم إيقاف حساب «$name» وإلغاء جلساته مع الاحتفاظ بسجلات الحضور والإجازات والتدقيق.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(c).pop(false),
@@ -1325,7 +1325,7 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
           ),
           FilledButton.tonal(
             onPressed: () => Navigator.of(c).pop(true),
-            child: const Text('حذف'),
+            child: const Text('أرشفة'),
           ),
         ],
       ),
@@ -1918,8 +1918,8 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
                               ),
                             ),
                             _smallAction(
-                              'حذف',
-                              Icons.delete_outline_rounded,
+                              'أرشفة',
+                              Icons.archive_outlined,
                               () => _deleteEmployee(id, name),
                             ),
                           ],
