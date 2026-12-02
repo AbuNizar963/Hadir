@@ -186,7 +186,7 @@ try {
     "attachment missing after restore",
   );
   assert(
-    restored.prepare("SELECT id FROM raw_time_events").get() === undefined,
+    Number(restored.prepare("SELECT COUNT(*) AS count FROM raw_time_events").get()?.count ?? -1) === 0,
     "unexpected raw attendance events in empty test fixture",
   );
   assert(
