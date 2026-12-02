@@ -1,3 +1,4 @@
+import { administratorCanAccessEmployee } from "./organizational-scope";
 type Env = {
   DB: D1Database;
   PROFILE_IMAGES: R2Bucket;
@@ -761,6 +762,8 @@ export default {
         .bind(employeeId)
         .first<any>();
       if (!employee) return json({ error: "الموظف غير موجود" }, 404, origin);
+      if (!(await administratorCanAccessEmployee(env.DB, actor, employeeId)))
+        return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
       const duplicate = await env.DB.prepare(
         "SELECT id FROM employees WHERE job_number=? AND id<>? LIMIT 1",
       )
