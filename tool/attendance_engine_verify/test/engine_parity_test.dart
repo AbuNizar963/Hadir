@@ -6,7 +6,10 @@ import 'package:test/test.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
+// The verifier lives under tool/ but exercises the application package.
+// ignore: depend_on_referenced_packages
 import 'package:hadir/core/attendance_engine/engine.dart';
+// ignore: depend_on_referenced_packages
 import 'package:hadir/core/attendance_engine/time.dart';
 
 void main() {
