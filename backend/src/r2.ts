@@ -97,8 +97,16 @@ export async function handleProfileImageRequest(
         415,
         origin,
       );
-    const boundedRequest = await requestWithBodyLimit(req, MAX_PROFILE_IMAGE_REQUEST_BYTES);
-    if (!boundedRequest) return json({ error: "حجم الطلب يتجاوز الحد المسموح للصورة" }, 413, origin);
+    const boundedRequest = await requestWithBodyLimit(
+      req,
+      MAX_PROFILE_IMAGE_REQUEST_BYTES,
+    );
+    if (!boundedRequest)
+      return json(
+        { error: "حجم الطلب يتجاوز الحد المسموح للصورة" },
+        413,
+        origin,
+      );
     const form = await boundedRequest.formData().catch(() => null);
     const file = form?.get("file");
     if (!(file instanceof File))

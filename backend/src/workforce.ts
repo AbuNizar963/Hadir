@@ -228,7 +228,8 @@ export async function handleWorkforce(
     actor?.role === "staff"
   ) {
     const boundedRequest = await requestWithBodyLimit(req, 160 * 1024);
-    if (!boundedRequest) return J({ error: "حجم الطلب يتجاوز الحد المسموح للصورة" }, 413);
+    if (!boundedRequest)
+      return J({ error: "حجم الطلب يتجاوز الحد المسموح للصورة" }, 413);
     const b = (await boundedRequest.json().catch(() => ({}))) as any;
     const sets: string[] = [];
     const values: any[] = [];

@@ -146,8 +146,16 @@ export async function handleCompanyLogoRequest(
         415,
         origin,
       );
-    const boundedRequest = await requestWithBodyLimit(req, MAX_LOGO_REQUEST_BYTES);
-    if (!boundedRequest) return json({ error: "حجم الطلب يتجاوز الحد المسموح للشعار" }, 413, origin);
+    const boundedRequest = await requestWithBodyLimit(
+      req,
+      MAX_LOGO_REQUEST_BYTES,
+    );
+    if (!boundedRequest)
+      return json(
+        { error: "حجم الطلب يتجاوز الحد المسموح للشعار" },
+        413,
+        origin,
+      );
     const form = await boundedRequest.formData().catch(() => null);
     const file = form?.get("file");
     if (!(file instanceof File))

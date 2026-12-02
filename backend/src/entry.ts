@@ -457,10 +457,15 @@ export default {
           });
         const boundedRequest = await requestWithBodyLimit(request, 64 * 1024);
         if (!boundedRequest)
-          return new Response(JSON.stringify({ error: "حجم بيانات مفتاح الجهاز يتجاوز الحد المسموح" }), {
-            status: 413,
-            headers: { ...cors(origin), "content-type": "application/json" },
-          });
+          return new Response(
+            JSON.stringify({
+              error: "حجم بيانات مفتاح الجهاز يتجاوز الحد المسموح",
+            }),
+            {
+              status: 413,
+              headers: { ...cors(origin), "content-type": "application/json" },
+            },
+          );
         const body = await boundedRequest.json().catch(() => null);
         if (!body)
           return new Response(
