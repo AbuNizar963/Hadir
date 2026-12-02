@@ -43,7 +43,8 @@ const leaveTypeInEmployeeScope = (type: any, employee: any) => {
 async function adminCanAccessEmployee(env: Env, actor: Actor, employeeId: string) {
   if (actor.role === "owner") return true;
   const scope = await env.DB.prepare("SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1").bind(actor.id).first<any>().catch(() => null);
-  if (!scope || (!scope.organization_id && !scope.branch_id && !scope.department_id)) return true;
+  // Fail closed for scoped administrators: a missing/incomplete scope must never grant global access.
+  if (!scope || (!scope.organization_id && !scope.branch_id && !scope.department_id)) return false;
   const employee = await env.DB.prepare("SELECT organization_id,branch_id,department_id FROM employees WHERE id=? LIMIT 1").bind(employeeId).first<any>();
   if (!employee) return false;
   return (!scope.organization_id || scope.organization_id === employee.organization_id)
@@ -154,11 +155,19 @@ export async function handleHrLeaveApi(
     const employeeId = String(url.searchParams.get("employeeId") || "").trim();
     if (actor.role === "staff" && employeeId && employeeId !== actor.id)
       return json({ error: "غير مصرح" }, 403, origin);
+    if (actor.role !== "staff" && !admin(actor))
+      return json({ error: "غير مصرح" }, 403, origin);
+    if (actor.role !== "staff" && employeeId && !(await adminCanAccessEmployee(env, actor, employeeId)))
+      return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
     const id = actor.role === "staff" ? actor.id : employeeId;
     const rows = id
       ? await env.DB.prepare("SELECT r.*,e.name AS employee_name,e.job_number FROM hr_leave_requests r LEFT JOIN employees e ON e.id=r.employee_id WHERE r.employee_id=? ORDER BY r.start_at DESC LIMIT 200").bind(id).all()
       : await env.DB.prepare("SELECT r.*,e.name AS employee_name,e.job_number FROM hr_leave_requests r LEFT JOIN employees e ON e.id=r.employee_id ORDER BY r.start_at DESC LIMIT 500").all();
-    return json(rows.results || [], 200, origin);
+    const visible = rows.results || [];
+    if (actor.role === "staff") return json(visible, 200, origin);
+    const scoped = await Promise.all(visible.map(async (row: any) =>
+      (await adminCanAccessEmployee(env, actor, String(row.employee_id))) ? row : null));
+    return json(scoped.filter(Boolean), 200, origin);
   }
 
   if (path === "/api/hr/leave-requests" && req.method === "POST") {
@@ -309,17 +318,20 @@ export async function handleHrLeaveApi(
     if (decision !== "approved" && decision !== "rejected") return json({ error: "قرار غير صحيح" }, 400, origin);
     const request = await env.DB.prepare("SELECT * FROM hr_leave_requests WHERE id=? AND status='pending' LIMIT 1").bind(requestMatch[1]).first<any>();
     if (!request) return json({ error: "الطلب غير موجود أو تمت معالجته" }, 409, origin);
+    if (!(await adminCanAccessEmployee(env, actor, String(request.employee_id))))
+      return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
     const timestamp = now();
     const currentApproval = await env.DB.prepare("SELECT * FROM hr_leave_approvals WHERE request_id=? AND status='pending' ORDER BY sequence LIMIT 1").bind(request.id).first<any>();
     if (!currentApproval) return json({ error: "لا توجد مرحلة موافقة معلقة" }, 409, origin);
-    if (currentApproval.approver_id && currentApproval.approver_id !== actor.id && !admin(actor))
+    // An explicitly assigned approver is binding; manager role alone is not an override.
+    if (currentApproval.approver_id && currentApproval.approver_id !== actor.id && actor.role !== "owner")
       return json({ error: "هذا الطلب موجه لموافق آخر" }, 403, origin);
-    if (!currentApproval.approver_id && currentApproval.approver_role !== actor.role && !admin(actor))
+    if (!currentApproval.approver_id && currentApproval.approver_role !== actor.role && actor.role !== "owner")
       return json({ error: "دورك لا يطابق مرحلة الموافقة الحالية" }, 403, origin);
     if (decision === "rejected") {
       await env.DB.batch([
         env.DB.prepare("UPDATE hr_leave_requests SET status='rejected',version=version+1,updated_at=? WHERE id=? AND status='pending'").bind(timestamp, request.id),
-        env.DB.prepare("UPDATE hr_leave_approvals SET status='rejected',decision_reason=?,approver_id=?,decided_at=? WHERE request_id=? AND sequence=1 AND status='pending'").bind(String(body.reason || "").trim() || "تم الرفض", actor.id, timestamp, request.id),
+        env.DB.prepare("UPDATE hr_leave_approvals SET status='rejected',decision_reason=?,approver_id=?,decided_at=? WHERE request_id=? AND sequence=? AND status='pending'").bind(String(body.reason || "").trim() || "تم الرفض", actor.id, timestamp, request.id, currentApproval.sequence),
         env.DB.prepare("INSERT INTO hr_leave_request_events(id,request_id,from_status,to_status,reason,actor_id,idempotency_key,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(uid(), request.id, "pending", "rejected", String(body.reason || "").trim() || "تم الرفض", actor.id, `request-rejected:${request.id}:${request.version}`, timestamp),
       ]);
       return json({ ok: true, status: "rejected" }, 200, origin);
