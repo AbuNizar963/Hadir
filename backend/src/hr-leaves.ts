@@ -53,12 +53,12 @@ async function adminCanAccessEmployee(env: Env, actor: Actor, employeeId: string
 }
 
 const leaveTypeInAdminScope = (type: any, scope: any) => {
-  if (!scope || (!scope.organization_id && !scope.branch_id && !scope.department_id)) return true;
+  if (!scope || (!scope.organization_id && !scope.branch_id && !scope.department_id)) return false;
   const kind = String(type?.scopeType || type?.scope_type || "organization");
   const id = String(type?.scopeId || type?.scope_id || "");
-  if (kind === "organization") return true;
-  if (kind === "branch") return !scope.branch_id || scope.branch_id === id;
-  if (kind === "department") return !scope.department_id || scope.department_id === id;
+  if (kind === "organization") return !id || scope.organization_id === id;
+  if (kind === "branch") return !!scope.branch_id && scope.branch_id === id;
+  if (kind === "department") return !!scope.department_id && scope.department_id === id;
   return false;
 };
 
@@ -130,6 +130,18 @@ export async function handleHrLeaveApi(
     const entitlement = Number(body.defaultEntitlementMinutes ?? 0);
     if (!/^[a-z0-9][a-z0-9_-]{1,63}$/.test(code) || !name || !effectiveFrom || !Number.isInteger(entitlement) || entitlement < 0)
       return json({ error: "بيانات نوع الإجازة غير صحيحة" }, 400, origin);
+    const requestedScopeType = ["branch", "department", "employee"].includes(String(body.scopeType)) ? String(body.scopeType) : "organization";
+    const requestedScopeId = String(body.scopeId || "").trim();
+    if (actor.role !== "owner") {
+      const adminScope = await env.DB.prepare("SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1").bind(actor.id).first<any>().catch(() => null);
+      const scopeForCheck = requestedScopeType === "employee"
+        ? await env.DB.prepare("SELECT organization_id,branch_id,department_id FROM employees WHERE id=? LIMIT 1").bind(requestedScopeId).first<any>()
+        : adminScope;
+      if (!adminScope || !scopeForCheck || !leaveTypeInAdminScope({ scopeType: requestedScopeType === "employee" ? "organization" : requestedScopeType, scopeId: requestedScopeType === "employee" ? scopeForCheck.organization_id : requestedScopeId }, adminScope))
+        return json({ error: "لا يمكنك إنشاء نوع إجازة خارج نطاقك الإداري" }, 403, origin);
+      if (requestedScopeType === "employee" && !await adminCanAccessEmployee(env, actor, requestedScopeId))
+        return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
+    }
     const id = uid();
     try {
       await env.DB.prepare(
@@ -140,8 +152,8 @@ export async function handleHrLeaveApi(
         entitlement, body.maxBalanceMinutes ?? null, body.carryoverLimitMinutes ?? null,
         Number(body.allowNegative) === 1 ? 1 : 0, positiveInt(body.minRequestMinutes) || 1,
         body.maxRequestMinutes ?? null, Number(body.requiresAttachment) === 1 ? 1 : 0,
-        ["branch", "department", "employee"].includes(String(body.scopeType)) ? String(body.scopeType) : "organization",
-        String(body.scopeId || "").trim() || null, effectiveFrom, validIso(body.effectiveTo), 1,
+        requestedScopeType,
+        requestedScopeId || null, effectiveFrom, validIso(body.effectiveTo), 1,
         actor.id, now(), now(),
       ).run();
     } catch (error) {
@@ -415,6 +427,7 @@ export async function handleHrLeaveApi(
     const periodEnd = String(body.periodEnd || `${periodStart.slice(0, 4)}-12-31`).slice(0, 10);
     if (!employeeId || !leaveTypeId || !Number.isInteger(amount) || amount === 0 || !/^[A-Za-z0-9:_-]{8,200}$/.test(key))
       return json({ error: "بيانات حركة الرصيد غير صحيحة" }, 400, origin);
+    if (!(await adminCanAccessEmployee(env, actor, employeeId))) return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
     const timestamp = now();
     await env.DB.prepare("INSERT OR IGNORE INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES(?,?,?, ?,0,0,?)").bind(employeeId, leaveTypeId, periodStart, periodEnd, timestamp).run();
     const ledgerId = uid();
@@ -431,8 +444,11 @@ export async function handleHrLeaveApi(
   }
 
   if (path === "/api/hr/leave-balances" && req.method === "GET") {
-    const employeeId = String(url.searchParams.get("employeeId") || actor.id).trim();
-    if (actor.role === "staff" && employeeId !== actor.id) return json({ error: "غير مصرح" }, 403, origin);
+    const employeeId = String(url.searchParams.get("employeeId") || (actor.role === "staff" ? actor.id : "")).trim();
+    if (!employeeId || (actor.role === "staff" && employeeId !== actor.id))
+      return json({ error: "حدد الموظف المسموح بالوصول إلى رصيده" }, 403, origin);
+    if (actor.role !== "staff" && (!admin(actor) || !(await adminCanAccessEmployee(env, actor, employeeId))))
+      return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
     const rows = await env.DB.prepare("SELECT * FROM hr_leave_balances WHERE employee_id=? ORDER BY period_end DESC").bind(employeeId).all();
     return json(rows.results || [], 200, origin);
   }
