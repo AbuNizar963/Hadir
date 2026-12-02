@@ -25,8 +25,10 @@ Firebase، وطُبّقت متطلبات الوثيقة على D1 (تفاصيل 
 
 | الفرع | الأساس | SHA الأساس | SHA النهائي | commits |
 |---|---|---|---|---|
-| `feature/enterprise-attendance-engine-web` | `main` | `7357d77b6004f9e204d621f89db57ad3db0042f0` | `ed8840d294d2190ef12525b84a5e42555b883fad` | [807ae0fa](https://github.com/AbuNizar963/Hadir/commit/807ae0fa) (backend)، [17cca21b](https://github.com/AbuNizar963/Hadir/commit/17cca21b) (web)، [c1394e40](https://github.com/AbuNizar963/Hadir/commit/c1394e40) (docs) |
+| `feature/enterprise-attendance-engine-web` | `main` | `7357d77b6004f9e204d621f89db57ad3db0042f0` | `7e0405e99127acb08bbc20f77ae119d95621dbed` | [807ae0fa](https://github.com/AbuNizar963/Hadir/commit/807ae0fa) (backend)، [17cca21b](https://github.com/AbuNizar963/Hadir/commit/17cca21b) (web)، [c1394e40](https://github.com/AbuNizar963/Hadir/commit/c1394e40) (docs) |
 | `feature/enterprise-attendance-engine-flutter` | `flutter-mobile-app` | `fb9fff2e84175521f57cc48098f460ea178fa3d9` | `7bae4118102159e2a5883a9bff6a263eb8d71094` | [bb10cea4](https://github.com/AbuNizar963/Hadir/commit/bb10cea4) (backend)، [08119dee](https://github.com/AbuNizar963/Hadir/commit/08119dee) (flutter)، [7bae4118](https://github.com/AbuNizar963/Hadir/commit/7bae4118) (docs) |
+
+> SHA الويب أعلاه هو SHA الكود والوثائق النهائي؛ أي commit توثيقي لاحق على نفس الفرع لا يغيّر الكود، ورأس PR #154 هو المرجع.
 
 ## 3. طلبات السحب (PRs)
 
