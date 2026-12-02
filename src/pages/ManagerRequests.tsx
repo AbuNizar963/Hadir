@@ -1,6 +1,11 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import ManagerLayout from "@/components/layout/ManagerLayout";
-import { getBackendRequests, updateBackendRequest } from "@/lib/backend";
+import {
+  getBackendHrLeaveRequests,
+  getBackendRequests,
+  reviewBackendHrLeaveRequest,
+  updateBackendRequest,
+} from "@/lib/backend";
 import {
   getNotifications,
   markAsRead as markNotificationAsRead,
@@ -17,6 +22,8 @@ const typeLabel = (type: string) => {
       return "استئذان";
     case "leave":
       return "إجازة";
+    case "hr-leave":
+      return "إجازة مؤسسية";
     case "device-rebind":
       return "فك ربط الهاتف";
     default:
@@ -145,13 +152,27 @@ export default function ManagerRequests() {
 
     try {
       setError("");
-      const [legacyRows, rebindRows] = await Promise.all([
+      const [legacyRows, rebindRows, hrLeaveRows] = await Promise.all([
         getBackendRequests("admin"),
         getDeviceRebindRequests(),
+        getBackendHrLeaveRequests(undefined, "admin"),
       ]);
+      const normalizedHrLeaves = (Array.isArray(hrLeaveRows) ? hrLeaveRows : []).map((row: any) => ({
+        id: String(row.id),
+        type: "hr-leave",
+        employeeName: String(row.employee_name ?? row.employeeName ?? row.employee_id ?? ""),
+        jobNumber: String(row.job_number ?? row.jobNumber ?? ""),
+        reason: String(row.reason || "بدون سبب"),
+        status: String(row.status || "pending"),
+        createdAt: String(row.created_at || new Date().toISOString()),
+        startAt: row.start_at,
+        endAt: row.end_at,
+        leaveTypeId: row.leave_type_id,
+      }));
       const next = [
         ...(Array.isArray(legacyRows) ? legacyRows : []),
         ...rebindRows,
+        ...normalizedHrLeaves,
       ];
 
       next.sort(
@@ -248,6 +269,8 @@ export default function ManagerRequests() {
 
       if (type === "device-rebind") {
         await reviewDeviceRebind(id, status);
+      } else if (type === "hr-leave") {
+        await reviewBackendHrLeaveRequest(id, status);
       } else {
         await updateBackendRequest(id, status);
       }
@@ -404,6 +427,11 @@ const RequestCard = memo(function RequestCard({
           <div className="text-xs text-muted-foreground mt-1">
             {request.reason || "بدون سبب"}
           </div>
+          {request.type === "hr-leave" && (request.startAt || request.endAt) && (
+            <div className="text-xs text-muted-foreground mt-1">
+              الفترة: {String(request.startAt || "").slice(0, 10)} → {String(request.endAt || "").slice(0, 10)}
+            </div>
+          )}
           {isRebind && request.deviceLabel && (
             <div className="text-xs text-muted-foreground mt-1">
               الهاتف المطلوب: {request.deviceLabel}

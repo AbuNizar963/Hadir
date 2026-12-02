@@ -606,9 +606,9 @@ export async function getBackendHrLeaveBalances(employeeId?: string) {
   const query = employeeId ? `?employeeId=${encodeURIComponent(employeeId)}` : "";
   return request<HrLeaveBalance[]>(`/api/hr/leave-balances${query}`, {}, "employee");
 }
-export async function getBackendHrLeaveRequests(employeeId?: string) {
+export async function getBackendHrLeaveRequests(employeeId?: string, roleHint: RoleHint = activeRole() || "employee") {
   const query = employeeId ? `?employeeId=${encodeURIComponent(employeeId)}` : "";
-  return request<HrLeaveRequest[]>(`/api/hr/leave-requests${query}`, {}, "employee");
+  return request<HrLeaveRequest[]>(`/api/hr/leave-requests${query}`, {}, roleHint);
 }
 export async function createBackendHrLeaveRequest(input: {
   leaveTypeId: string;
@@ -628,6 +628,14 @@ export async function createBackendHrLeaveRequest(input: {
     },
     1,
     "employee",
+  );
+}
+export async function reviewBackendHrLeaveRequest(id: string, status: "approved" | "rejected", reason?: string) {
+  return requestWithRetry<{ ok: boolean; status: string }>(
+    `/api/hr/leave-requests/${encodeURIComponent(id)}`,
+    { method: "PATCH", body: JSON.stringify({ status, reason: reason?.trim() || undefined }) },
+    1,
+    "admin",
   );
 }
 export async function getBackendAudit(limit = 500) {

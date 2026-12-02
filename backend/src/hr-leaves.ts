@@ -79,8 +79,8 @@ export async function handleHrLeaveApi(
       return json({ error: "غير مصرح" }, 403, origin);
     const id = actor.role === "staff" ? actor.id : employeeId;
     const rows = id
-      ? await env.DB.prepare("SELECT * FROM hr_leave_requests WHERE employee_id=? ORDER BY start_at DESC LIMIT 200").bind(id).all()
-      : await env.DB.prepare("SELECT * FROM hr_leave_requests ORDER BY start_at DESC LIMIT 500").all();
+      ? await env.DB.prepare("SELECT r.*,e.name AS employee_name,e.job_number FROM hr_leave_requests r LEFT JOIN employees e ON e.id=r.employee_id WHERE r.employee_id=? ORDER BY r.start_at DESC LIMIT 200").bind(id).all()
+      : await env.DB.prepare("SELECT r.*,e.name AS employee_name,e.job_number FROM hr_leave_requests r LEFT JOIN employees e ON e.id=r.employee_id ORDER BY r.start_at DESC LIMIT 500").all();
     return json(rows.results || [], 200, origin);
   }
 
