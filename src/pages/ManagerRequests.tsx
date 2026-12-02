@@ -312,14 +312,27 @@ export default function ManagerRequests() {
       toRole?: "owner";
     } = { action, reason };
     if (action === "delegate") {
-      const admins = await getBackendAdmins();
-      const candidates = admins.filter((admin) => admin.active && admin.role === "manager");
+      let admins: Awaited<ReturnType<typeof getBackendAdmins>>;
+      try {
+        admins = await getBackendAdmins();
+      } catch (error) {
+        setError(
+          error instanceof Error
+            ? error.message
+            : "تعذر تحميل قائمة المديرين للتفويض.",
+        );
+        return;
+      }
+
+      const candidates = admins.filter(
+        (admin) => admin.active && admin.role === "manager",
+      );
       if (!candidates.length) {
         setError("لا يوجد مدير نشط متاح للتفويض.");
         return;
       }
-      const choices = candidates.map((admin) => `${admin.id} — ${admin.name} (${admin.username})`).join("\\n");
-      const toApproverId = window.prompt(`اختر رقم حساب المدير من القائمة:\\n${choices}`)?.trim();
+      const choices = candidates.map((admin) => `${admin.id} — ${admin.name} (${admin.username})`).join("\n");
+      const toApproverId = window.prompt(`اختر رقم حساب المدير من القائمة:\n${choices}`)?.trim();
       if (!toApproverId || !candidates.some((admin) => admin.id === toApproverId)) {
         setError("اختر مديراً نشطاً من القائمة.");
         return;
