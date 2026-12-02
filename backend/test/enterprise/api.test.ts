@@ -474,3 +474,36 @@ test("leave accrual and annual rollover are idempotent and capped", async () => 
   assert.equal((await repeatedRollover!.json()).idempotent, true);
   assert.equal((await d1.DB.prepare("SELECT closing_minutes FROM hr_leave_balances WHERE employee_id='emp-1' AND leave_type_id='lt-annual' AND period_start='2027-01-01'").first<any>())?.closing_minutes, 600);
 });
+
+
+test("leave approval enforces the assigned approver identity and manager organization scope", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("UPDATE employees SET organization_id='org-2' WHERE id='emp-2'");
+  d1.DB.exec("INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,created_at) VALUES('mgr-2','mgr2','hash','مدير ثانٍ','manager',1,'org-1','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  const created = await handleHrLeaveApi(
+    request("/api/hr/leave-requests", { method: "POST", body: JSON.stringify({
+      leaveTypeId: "lt-annual",
+      startAt: "2026-04-01T06:00:00Z",
+      endAt: "2026-04-01T14:00:00Z",
+      reason: "موافقة مخصصة",
+      idempotencyKey: "assigned-approver-leave-1",
+      approvalSteps: [{ role: "manager", approverId: "mgr-2" }],
+    }) }),
+    { DB: d1.DB as any }, staff, "*",
+  );
+  assert.equal(created?.status, 201);
+  const createdData = await created!.json() as { id: string };
+  const wrongApprover = await handleHrLeaveApi(
+    request(`/api/hr/leave-requests/${createdData.id}`, { method: "PATCH", body: JSON.stringify({ status: "approved" }) }),
+    { DB: d1.DB as any }, manager, "*",
+  );
+  assert.equal(wrongApprover?.status, 403);
+  const managerRows = await handleHrLeaveApi(
+    request("/api/hr/leave-requests"),
+    { DB: d1.DB as any }, manager, "*",
+  );
+  const visible = await managerRows!.json() as Array<{ employee_id: string }>;
+  assert.ok(visible.every((row) => row.employee_id === "emp-1"));
+});
