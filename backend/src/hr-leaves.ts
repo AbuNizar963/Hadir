@@ -298,13 +298,23 @@ export async function handleHrLeaveApi(
         if (!updated[0]?.meta?.changes) return json({ error: "تعذر تعديل الطلب بسبب تعارض أو تغيير متزامن" }, 409, origin);
         return json({ ok: true, id: request.id, status: "pending", requestedMinutes: minutes }, 200, origin);
       }
-      const existing = await env.DB.prepare("SELECT id FROM hr_leave_ledger WHERE idempotency_key=? LIMIT 1").bind(key).first<any>();
-      if (existing) return json({ ok: true, id: request.id, status: request.status, idempotent: true }, 200, origin);
+      const existing = await env.DB.prepare("SELECT id,employee_id,leave_type_id,source_id FROM hr_leave_ledger WHERE idempotency_key=? LIMIT 1").bind(key).first<any>();
+      if (existing) {
+        if (String(existing.employee_id) !== String(request.employee_id) ||
+            String(existing.leave_type_id) !== String(request.leave_type_id) ||
+            String(existing.source_id) !== String(request.id))
+          return json({ error: "مفتاح التكرار مستخدم لعملية إجازة أخرى" }, 409, origin);
+        return json({ ok: true, id: request.id, status: request.status, idempotent: true }, 200, origin);
+      }
       const timestamp = now();
 
       if (action === "split") {
-        const existingSplit = await env.DB.prepare("SELECT id FROM hr_leave_requests WHERE idempotency_key=? LIMIT 1").bind(`split:${key}`).first<any>();
-        if (existingSplit) return json({ ok: true, id: request.id, childId: existingSplit.id, status: "partially_cancelled", idempotent: true }, 200, origin);
+        const existingSplit = await env.DB.prepare("SELECT id,parent_request_id,employee_id FROM hr_leave_requests WHERE idempotency_key=? LIMIT 1").bind(`split:${key}`).first<any>();
+        if (existingSplit) {
+          if (String(existingSplit.parent_request_id) !== String(request.id) || String(existingSplit.employee_id) !== String(request.employee_id))
+            return json({ error: "مفتاح التكرار مستخدم لتقسيم طلب آخر" }, 409, origin);
+          return json({ ok: true, id: request.id, childId: existingSplit.id, status: "partially_cancelled", idempotent: true }, 200, origin);
+        }
         if (!["approved", "extended"].includes(String(request.status)))
           return json({ error: "لا يمكن تقسيم الطلب في حالته الحالية" }, 409, origin);
         const splitAt = validIso(body.splitAt);
