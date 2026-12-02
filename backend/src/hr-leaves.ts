@@ -256,6 +256,8 @@ export async function handleHrLeaveApi(
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const action = String(body.action || "").trim();
     if (["edit", "split", "cancel", "extend", "early_return"].includes(action)) {
+      if (actor.role === "staff" && action !== "edit")
+        return json({ error: "تتطلب هذه العملية موافقة إدارية؛ لا يمكن تعديل إجازة معتمدة مباشرة" }, 403, origin);
       const request = await env.DB.prepare("SELECT * FROM hr_leave_requests WHERE id=? LIMIT 1").bind(requestMatch[1]).first<any>();
       if (!request) return json({ error: "الطلب غير موجود" }, 404, origin);
       if (actor.role === "staff" && request.employee_id !== actor.id)
