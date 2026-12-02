@@ -231,13 +231,11 @@ class _RequestsPageState extends State<RequestsPage> {
               const SizedBox(height: 7),
               Text(date, style: Theme.of(context).textTheme.bodySmall),
               if (row['type'] == 'hr-leave' && (state == 'approved' || state == 'extended')) ...[
-                const SizedBox(height: 10),
-                Wrap(spacing: 6, runSpacing: 6, children: [
-                  OutlinedButton(onPressed: _lifecycleBusy == '${row['id']}:cancel' ? null : () => _runLifecycle(row, 'cancel'), child: const Text('إلغاء')),
-                  OutlinedButton(onPressed: _lifecycleBusy != null ? null : () => _runLifecycle(row, 'extend'), child: const Text('تمديد')),
-                  OutlinedButton(onPressed: _lifecycleBusy != null ? null : () => _runLifecycle(row, 'early_return'), child: const Text('عودة مبكرة')),
-                  OutlinedButton(onPressed: _lifecycleBusy != null ? null : () => _runLifecycle(row, 'split'), child: const Text('تقسيم')),
-                ]),
+                const SizedBox(height: 8),
+                const Text(
+                  'لإلغاء الإجازة أو تمديدها أو تعديل موعد العودة، يرجى التواصل مع الإدارة.',
+                  style: TextStyle(fontSize: 11, color: HadirBrand.muted),
+                ),
               ],
             ],
           ),
