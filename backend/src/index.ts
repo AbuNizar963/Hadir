@@ -1242,6 +1242,8 @@ export default {
           .first<any>();
 
         if (!employee) return json({ error: "الموظف غير موجود" }, 404, origin);
+        if (!(await administratorCanAccessEmployee(env.DB, actor, employeeId)))
+          return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
 
         try {
           // Archive instead of deleting: attendance, leave, payroll, review,
