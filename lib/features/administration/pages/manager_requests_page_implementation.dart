@@ -114,6 +114,91 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
     }
   }
 
+  Future<String?> _ask(String title, {String hint = ""}) async {
+    final controller = TextEditingController();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: TextField(controller: controller, autofocus: true, decoration: InputDecoration(hintText: hint), maxLines: 2),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text("إلغاء")),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim()), child: const Text("تأكيد")),
+        ],
+      ),
+    );
+    controller.dispose();
+    return result;
+  }
+
+  Future<void> _manageApproval(Map<String, dynamic> request, String action) async {
+    if (request["type"] != "hr-leave" || _busy != null) return;
+    final reason = await _ask(action == "delegate" ? "سبب التفويض" : action == "escalate" ? "سبب التصعيد" : "سبب الإرجاع للتعديل");
+    if (!mounted || reason == null || reason.isEmpty) return;
+    final payload = <String, dynamic>{"action": action, "reason": reason};
+    if (action == "delegate") {
+      final target = await _ask("رقم حساب المدير المفوض إليه");
+      if (!mounted || target == null || target.isEmpty) return;
+      final endsAt = await _ask("نهاية التفويض بصيغة ISO 8601", hint: "2026-12-10T16:00:00Z");
+      if (!mounted || endsAt == null || DateTime.tryParse(endsAt) == null) { _snack("أدخل نهاية تفويض صحيحة."); return; }
+      payload["toApproverId"] = target;
+      payload["startsAt"] = DateTime.now().toUtc().toIso8601String();
+      payload["endsAt"] = DateTime.parse(endsAt).toUtc().toIso8601String();
+    }
+    if (action == "escalate") payload["toRole"] = "owner";
+    final id = request["id"]?.toString() ?? "";
+    if (id.isEmpty) return;
+    setState(() => _busy = id);
+    try {
+      await _dio.patch("/api/hr/leave-requests/${Uri.encodeComponent(id)}", data: payload);
+      await _load();
+    } catch (error) {
+      if (mounted) _snack(error is DioException ? "تعذر تنفيذ إجراء الموافقة." : error.toString());
+    } finally { if (mounted) setState(() => _busy = null); }
+  }
+
+  Future<void> _runLifecycle(Map<String, dynamic> request, String action) async {
+    if (request["type"] != "hr-leave" || _busy != null) return;
+    if (action == "cancel") {
+      final confirmed = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
+        title: const Text("إلغاء الإجازة"),
+        content: const Text("سيتم استعادة الرصيد وفق سجل الإجازة. هل تريد المتابعة؟"),
+        actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text("تراجع")), FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text("تأكيد"))],
+      ));
+      if (!mounted || confirmed != true) return;
+    }
+    String? value;
+    if (action != "cancel") {
+      value = await _ask(action == "extend" ? "النهاية الجديدة بصيغة ISO" : action == "split" ? "وقت التقسيم بصيغة ISO" : "وقت العودة الفعلية بصيغة ISO", hint: "2026-12-10T16:00:00Z");
+      if (!mounted || value == null || DateTime.tryParse(value) == null) { _snack("أدخل تاريخاً ووقتاً صحيحين بصيغة ISO."); return; }
+    }
+    final reason = await _ask("سبب الإجراء الإداري");
+    if (!mounted || reason == null || reason.isEmpty) return;
+    final start = DateTime.tryParse((request["startAt"] ?? request["start_at"] ?? "").toString());
+    final end = DateTime.tryParse((request["endAt"] ?? request["end_at"] ?? "").toString());
+    final boundary = value == null ? null : DateTime.tryParse(value);
+    if (action != "cancel") {
+      final valid = start != null && end != null && boundary != null && (action == "extend" ? boundary.isAfter(end) : boundary.isAfter(start) && boundary.isBefore(end));
+      if (!valid) { _snack(action == "extend" ? "يجب أن تتجاوز النهاية الجديدة نهاية الإجازة." : "يجب أن يقع الوقت داخل فترة الإجازة."); return; }
+    }
+    final id = request["id"]?.toString() ?? "";
+    if (id.isEmpty) return;
+    final payload = <String, dynamic>{
+      "action": action,
+      "idempotencyKey": "flutter-manager-leave-$action-${DateTime.now().microsecondsSinceEpoch}",
+      "reason": reason,
+      if (action == "extend") "newEndAt": DateTime.parse(value!).toUtc().toIso8601String(),
+      if (action == "split") "splitAt": DateTime.parse(value!).toUtc().toIso8601String(),
+      if (action == "early_return") "actualReturnAt": DateTime.parse(value!).toUtc().toIso8601String(),
+    };
+    setState(() => _busy = id);
+    try {
+      await _dio.patch("/api/hr/leave-requests/${Uri.encodeComponent(id)}", data: payload);
+      await _load();
+    } catch (error) {
+      if (mounted) _snack(error is DioException ? "تعذر تحديث دورة حياة الإجازة." : error.toString());
+    } finally { if (mounted) setState(() => _busy = null); }
+  }
   String _typeLabel(String type) {
     switch (type) {
       case 'permission': return 'استئذان';
@@ -213,16 +298,39 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
           const SizedBox(width: 8),
           Expanded(child: OutlinedButton(onPressed: busy ? null : () => _review(request, 'rejected'), child: const Text('رفض'))),
         ]),
+        if (request['type'] == 'hr-leave') ...[
+          const SizedBox(height: 8),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            OutlinedButton(onPressed: busy ? null : () => _manageApproval(request, 'delegate'), child: const Text('تفويض')),
+            OutlinedButton(onPressed: busy ? null : () => _manageApproval(request, 'escalate'), child: const Text('تصعيد للمالك')),
+            OutlinedButton(onPressed: busy ? null : () => _manageApproval(request, 'return_for_edit'), child: const Text('إرجاع للتعديل')),
+          ]),
+        ],
       ])),
     );
   }
 
   Widget _historyCard(Map<String, dynamic> request) => Card(
         margin: const EdgeInsets.only(bottom: 7),
-        child: ListTile(
-          title: Text('${request['employeeName']} · ${request['jobNumber']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-          subtitle: Text('طلب ${_typeLabel('${request['type']}')} · ${request['reason']}', style: const TextStyle(fontSize: 11)),
-          trailing: Text(_statusLabel('${request['status']}'), style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800)),
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            ListTile(
+              title: Text('${request['employeeName']} · ${request['jobNumber']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+              subtitle: Text('طلب ${_typeLabel('${request['type']}')} · ${request['reason']}', style: const TextStyle(fontSize: 11)),
+              trailing: Text(_statusLabel('${request['status']}'), style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800)),
+            ),
+            if (request['type'] == 'hr-leave' && (request['status'] == 'approved' || request['status'] == 'extended'))
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Wrap(spacing: 6, runSpacing: 6, children: [
+                  OutlinedButton(onPressed: _busy != null ? null : () => _runLifecycle(request, 'cancel'), child: const Text('إلغاء الإجازة')),
+                  OutlinedButton(onPressed: _busy != null ? null : () => _runLifecycle(request, 'extend'), child: const Text('تمديد')),
+                  OutlinedButton(onPressed: _busy != null ? null : () => _runLifecycle(request, 'early_return'), child: const Text('عودة مبكرة')),
+                  OutlinedButton(onPressed: _busy != null ? null : () => _runLifecycle(request, 'split'), child: const Text('تقسيم')),
+                ]),
+              ),
+          ]),
         ),
       );
 
