@@ -604,3 +604,18 @@ test("staff cannot directly mutate an approved leave balance through lifecycle a
   assert.equal((await d1.DB.prepare("SELECT status FROM hr_leave_requests WHERE id='protected-leave'").first<any>())?.status, "approved");
   assert.equal((await d1.DB.prepare("SELECT closing_minutes FROM hr_leave_balances WHERE employee_id='emp-1' AND leave_type_id='lt-annual'").first<any>())?.closing_minutes, 0);
 });
+
+
+test("pending leave edits cannot switch to a leave type outside employee scope", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("UPDATE employees SET organization_id='org-1',department_id='sales' WHERE id='emp-1'");
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,scope_type,scope_id,effective_from,created_by,created_at,updated_at) VALUES('lt-org','org','عامة','organization',NULL,'2026-01-01','own-1','2026-01-01','2026-01-01'),('lt-hr','hr','موارد بشرية','department','hr','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,version,created_by,created_at,updated_at) VALUES('scope-edit','emp-1','lt-org','2026-04-01T06:00:00Z','2026-04-01T14:00:00Z',480,'طلب','pending','scope-edit-key',1,'emp-1','2026-03-01','2026-03-01')");
+  const response = await handleHrLeaveApi(request("/api/hr/leave-requests/scope-edit", { method: "PATCH", body: JSON.stringify({
+    action: "edit", leaveTypeId: "lt-hr", startAt: "2026-04-01T06:00:00Z", endAt: "2026-04-01T14:00:00Z",
+    reason: "تغيير النوع", idempotencyKey: "scope-edit-attempt",
+  }) }), { DB: d1.DB as any }, staff, "*");
+  assert.equal(response?.status, 400);
+  assert.equal((await d1.DB.prepare("SELECT leave_type_id FROM hr_leave_requests WHERE id='scope-edit'").first<any>())?.leave_type_id, "lt-org");
+});
