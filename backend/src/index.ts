@@ -980,17 +980,45 @@ export default {
         if (!current) return json({ error: "الموظف غير موجود" }, 404, origin);
         if (!(await administratorCanAccessEmployee(env.DB, actor, id)))
           return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
-        if (
-          actor.role !== "owner" &&
-          (b.organizationId !== undefined ||
-            b.branchId !== undefined ||
-            b.departmentId !== undefined)
-        )
+        const scopeWasRequested =
+          b.organizationId !== undefined ||
+          b.branchId !== undefined ||
+          b.departmentId !== undefined;
+        if (actor.role !== "owner" && scopeWasRequested)
           return json(
             { error: "لا تملك صلاحية تغيير النطاق المؤسسي للموظف" },
             403,
             origin,
           );
+        if (actor.role === "owner" && scopeWasRequested) {
+          const organizationChanged =
+            b.organizationId !== undefined &&
+            String(b.organizationId) !== String(current.organization_id || "");
+          const assignment = await resolveOrganizationAssignment(env.DB, actor, {
+            organizationId: b.organizationId ?? current.organization_id,
+            branchId:
+              b.branchId !== undefined
+                ? b.branchId
+                : organizationChanged
+                  ? null
+                  : current.branch_id,
+            departmentId:
+              b.departmentId !== undefined
+                ? b.departmentId
+                : organizationChanged
+                  ? null
+                  : current.department_id,
+          });
+          if (!assignment)
+            return json(
+              { error: "نطاق المؤسسة أو الفرع أو القسم غير صالح" },
+              400,
+              origin,
+            );
+          b.organizationId = assignment.organizationId;
+          b.branchId = assignment.branchId;
+          b.departmentId = assignment.departmentId;
+        }
         let jobNumberChanged = false;
         let previousJobNumber = String(current.job_number || "");
         if (b.jobNumber !== undefined) {
