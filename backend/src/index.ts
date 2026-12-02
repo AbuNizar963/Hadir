@@ -438,6 +438,9 @@ function employeeOut(r: any) {
     gracePeriodMinutes: r.grace_period_minutes,
     role: r.role,
     locationId: r.location_id,
+    organizationId: r.organization_id || null,
+    branchId: r.branch_id || null,
+    departmentId: r.department_id || null,
     rotationDaysOn: r.rotation_days_on,
     rotationDaysOff: r.rotation_days_off,
     workDays: arr(r.work_days_json),
@@ -975,6 +978,9 @@ export default {
           gracePeriodMinutes: "grace_period_minutes",
           role: "role",
           locationId: "location_id",
+          organizationId: "organization_id",
+          branchId: "branch_id",
+          departmentId: "department_id",
           rotationDaysOn: "rotation_days_on",
           rotationDaysOff: "rotation_days_off",
           avatar: "avatar",
@@ -1052,6 +1058,16 @@ export default {
           origin,
         );
       }
+      if (path === "/api/organizational-reference" && req.method === "GET") {
+        if (!isAdmin(actor.role)) return json({ error: "غير مصرح" }, 403, origin);
+        const [organizations, branches, departments, policies] = await Promise.all([
+          env.DB.prepare("SELECT id,code,name,timezone,active FROM organizations WHERE active=1 ORDER BY name").all<any>(),
+          env.DB.prepare("SELECT id,organization_id AS organizationId,code,name,active FROM branches WHERE active=1 ORDER BY name").all<any>(),
+          env.DB.prepare("SELECT id,organization_id AS organizationId,branch_id AS branchId,code,name,active FROM departments WHERE active=1 ORDER BY name").all<any>(),
+          env.DB.prepare("SELECT id,organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId,version,effective_from AS effectiveFrom,active FROM enterprise_policies WHERE active=1 ORDER BY effective_from DESC").all<any>(),
+        ]);
+        return json({ organizations: organizations.results || [], branches: branches.results || [], departments: departments.results || [], policies: policies.results || [] }, 200, origin);
+      }
       if (path === "/api/employees" && req.method === "GET") {
         if (!isAdmin(actor.role))
           return json({ error: "غير مصرح" }, 403, origin);
@@ -1076,7 +1092,7 @@ export default {
         try {
           const employeeId = String(b.id || uid());
           await env.DB.prepare(
-            "INSERT INTO employees(id,job_number,name,pin_hash,status,device_id,device_label,created_at,schedule_type,rotation_start_date,work_start_time,work_end_time,grace_period_minutes,role,location_id,rotation_days_on,rotation_days_off,rotation_daily_attendance_enabled,rotation_daily_attendance_time,rotation_daily_attendance_grace_minutes,early_checkout_grace_minutes,specialties_json,work_days_json,avatar) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO employees(id,job_number,name,pin_hash,status,device_id,device_label,created_at,schedule_type,rotation_start_date,work_start_time,work_end_time,grace_period_minutes,role,location_id,organization_id,branch_id,department_id,rotation_days_on,rotation_days_off,rotation_daily_attendance_enabled,rotation_daily_attendance_time,rotation_daily_attendance_grace_minutes,early_checkout_grace_minutes,specialties_json,work_days_json,avatar) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
           )
             .bind(
               employeeId,

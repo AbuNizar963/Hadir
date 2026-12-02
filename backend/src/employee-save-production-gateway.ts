@@ -183,6 +183,9 @@ function employeeOut(row: any, policyMinutes = 0) {
     earlyCheckoutGraceMinutes: policyMinutes,
     role: row.role,
     locationId: row.location_id,
+    organizationId: row.organization_id || null,
+    branchId: row.branch_id || null,
+    departmentId: row.department_id || null,
     rotationDaysOn: row.rotation_days_on,
     rotationDaysOff: row.rotation_days_off,
     specialties,
@@ -221,6 +224,9 @@ async function saveEmployee(
     workEndTime: "work_end_time",
     role: "role",
     locationId: "location_id",
+    organizationId: "organization_id",
+    branchId: "branch_id",
+    departmentId: "department_id",
   };
   for (const [key, column] of Object.entries(textMap))
     if (body[key] !== undefined) {
