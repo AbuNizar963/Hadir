@@ -110,6 +110,15 @@ jobs:
             backend/test/request-body-limit.test.js
       - run: flutter analyze
       - run: flutter test
+      - name: Free unused Android runner space
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The hosted runner does not need emulator/system-image payloads for
+          # this unsigned APK validation. Keep the SDK/toolchain used by Gradle.
+          sudo rm -rf "$ANDROID_SDK_ROOT/system-images" "$ANDROID_SDK_ROOT/emulator" || true
+          sudo apt-get clean || true
+          df -h /
       - name: Prepare ephemeral release signing key
         run: |
           keytool -genkeypair -v \
