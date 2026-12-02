@@ -130,11 +130,13 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
     return result;
   }
 
-  List<Map<String, dynamic>> _asLocations(dynamic data) =>
+  List<Map<String, dynamic>> _asObjectList(dynamic data) =>
       _asList(data)
           .whereType<Map>()
           .map((raw) => Map<String, dynamic>.from(raw))
           .toList();
+
+  List<Map<String, dynamic>> _asLocations(dynamic data) => _asObjectList(data);
 
   Future<void> _load() async {
     if (mounted)
@@ -167,9 +169,9 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
         _workforceControls = _asWorkforceControls(results[5].data);
         _locations = _asLocations(results[6].data);
         final refs = _asMap(results[7].data);
-        _organizations = _asList(refs['organizations']);
-        _branches = _asList(refs['branches']);
-        _departments = _asList(refs['departments']);
+        _organizations = _asObjectList(refs['organizations']);
+        _branches = _asObjectList(refs['branches']);
+        _departments = _asObjectList(refs['departments']);
         _loading = false;
       });
     } catch (error) {
