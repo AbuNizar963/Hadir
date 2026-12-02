@@ -2,7 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "hadir-api",
   "main": "src/attendance-challenge-gateway.ts",
-  "compatibility_date": "2026-08-18",
+  "compatibility_date": "2026-08-28",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
   "preview_urls": false,
@@ -23,7 +23,8 @@
   ],
   "r2_buckets": [
     { "binding": "PROFILE_IMAGES", "bucket_name": "hadir-profile-images" },
-    { "binding": "REPORT_ARCHIVES", "bucket_name": "hadir-profile-images" },
+    { "binding": "REPORT_ARCHIVES", "bucket_name": "hadir-report-archives" },
+    { "binding": "LEAVE_ATTACHMENTS", "bucket_name": "hadir-leave-attachments" },
   ],
   "durable_objects": {
     "bindings": [{ "name": "REALTIME", "class_name": "HadirRealtime" }],
