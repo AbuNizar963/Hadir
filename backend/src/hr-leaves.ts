@@ -431,8 +431,30 @@ export async function handleHrLeaveApi(
     const approvalRequest = await env.DB.prepare("SELECT * FROM hr_leave_requests WHERE id=? AND status IN ('pending','returned') LIMIT 1").bind(requestMatch[1]).first<any>();
     if (!approvalRequest) return json({ error: "الطلب غير موجود أو تمت معالجته" }, 409, origin);
     if (!(await adminCanAccessEmployee(env, actor, String(approvalRequest.employee_id)))) return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
-    const currentApproval = await env.DB.prepare("SELECT * FROM hr_leave_approvals WHERE request_id=? AND status='pending' ORDER BY sequence LIMIT 1").bind(approvalRequest.id).first<any>();
+    let currentApproval = await env.DB.prepare("SELECT * FROM hr_leave_approvals WHERE request_id=? AND status='pending' ORDER BY sequence LIMIT 1").bind(approvalRequest.id).first<any>();
     if (!currentApproval) return json({ error: "لا توجد مرحلة موافقة معلقة" }, 409, origin);
+    const activeDelegation = await env.DB.prepare(
+      "SELECT id,from_approver_id AS fromApproverId,to_approver_id AS toApproverId,starts_at AS startsAt,ends_at AS endsAt FROM hr_leave_approval_delegations WHERE request_id=? AND approval_sequence=? AND status='active' ORDER BY created_at DESC LIMIT 1",
+    ).bind(approvalRequest.id, currentApproval.sequence).first<any>();
+    if (activeDelegation) {
+      const checkedAt = Date.parse(now());
+      const startsAt = Date.parse(String(activeDelegation.startsAt));
+      const endsAt = activeDelegation.endsAt ? Date.parse(String(activeDelegation.endsAt)) : null;
+      if (!Number.isFinite(startsAt) || (endsAt !== null && !Number.isFinite(endsAt)))
+        return json({ error: "سجل التفويض يحتوي فترة غير صالحة؛ يلزم تدقيق إداري" }, 409, origin);
+      if (checkedAt < startsAt)
+        return json({ error: "لم يبدأ وقت التفويض بعد" }, 403, origin);
+      if (endsAt !== null && checkedAt >= endsAt) {
+        await env.DB.batch([
+          env.DB.prepare("UPDATE hr_leave_approval_delegations SET status='expired' WHERE id=? AND status='active'").bind(activeDelegation.id),
+          env.DB.prepare("UPDATE hr_leave_approvals SET approver_id=? WHERE request_id=? AND sequence=? AND status='pending' AND approver_id=?").bind(activeDelegation.fromApproverId, approvalRequest.id, currentApproval.sequence, activeDelegation.toApproverId),
+        ]);
+        currentApproval = await env.DB.prepare("SELECT * FROM hr_leave_approvals WHERE request_id=? AND status='pending' ORDER BY sequence LIMIT 1").bind(approvalRequest.id).first<any>();
+        if (!currentApproval) return json({ error: "لا توجد مرحلة موافقة معلقة" }, 409, origin);
+      } else if (String(activeDelegation.toApproverId) !== actor.id && actor.role !== "owner") {
+        return json({ error: "الموافقة مفوضة حالياً إلى حساب آخر" }, 403, origin);
+      }
+    }
     if (currentApproval.approver_id && currentApproval.approver_id !== actor.id && actor.role !== "owner") return json({ error: "هذا الطلب موجه لموافق آخر" }, 403, origin);
     const actionReason = String(body.reason || "").trim();
     if (["delegate", "escalate", "return_for_edit"].includes(approvalAction) && !actionReason) return json({ error: "سبب الإجراء مطلوب" }, 400, origin);
