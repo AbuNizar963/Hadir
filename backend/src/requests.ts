@@ -61,6 +61,43 @@ const today = (timeZone = DEFAULT_SYSTEM_TIME_ZONE) => {
 };
 const typeLabel = (type: RequestRow["type"]) =>
   type === "permission" ? "استئذان" : type === "leave" ? "إجازة" : "انصراف";
+async function adminCanAccessEmployee(
+  db: D1Database,
+  actor: Actor,
+  employeeId: string,
+) {
+  if (actor.role === "owner") return true;
+  const [scope, employee] = await Promise.all([
+    db
+      .prepare(
+        "SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
+      )
+      .bind(actor.id)
+      .first<any>()
+      .catch(() => null),
+    db
+      .prepare(
+        "SELECT organization_id,branch_id,department_id FROM employees WHERE id=? LIMIT 1",
+      )
+      .bind(employeeId)
+      .first<any>()
+      .catch(() => null),
+  ]);
+  // Scoped administrators must never fall back to global access when scope
+  // columns are absent, incomplete, or the target employee is unknown.
+  if (
+    !scope ||
+    !employee ||
+    (!scope.organization_id && !scope.branch_id && !scope.department_id) ||
+    ((scope.branch_id || scope.department_id) && !scope.organization_id)
+  )
+    return false;
+  return (
+    (!scope.organization_id || scope.organization_id === employee.organization_id) &&
+    (!scope.branch_id || scope.branch_id === employee.branch_id) &&
+    (!scope.department_id || scope.department_id === employee.department_id)
+  );
+}
 async function notify(
   env: Env,
   recipientId: string,
@@ -173,7 +210,17 @@ export async function handleRequests(
         : await env.DB.prepare(
             "SELECT id,employee_id AS employeeId,employee_name AS employeeName,job_number AS jobNumber,type,reason,status,created_at AS createdAt,start_date AS startDate,end_date AS endDate FROM requests ORDER BY created_at DESC LIMIT 500",
           ).all<RequestRow>();
-    return json(rows.results || [], 200, origin);
+    const visible =
+      actor.role === "staff"
+        ? rows.results || []
+        : (await Promise.all(
+            (rows.results || []).map(async (row) =>
+              (await adminCanAccessEmployee(env.DB, actor, row.employeeId))
+                ? row
+                : null,
+          )
+        )).filter((row): row is RequestRow => row !== null);
+    return json(visible, 200, origin);
   }
   if (path === "/api/requests" && method === "POST") {
     if (
@@ -205,6 +252,11 @@ export async function handleRequests(
       .bind(employeeId)
       .first<{ id: string; jobNumber: string; name: string }>();
     if (!employee) return json({ error: "الموظف غير موجود" }, 404, origin);
+    if (
+      actor.role !== "staff" &&
+      !(await adminCanAccessEmployee(env.DB, actor, employee.id))
+    )
+      return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
     const requestId = uid();
     const createdAt = now();
     const reason = String(body.reason || "").trim();
@@ -316,6 +368,8 @@ export async function handleRequests(
       }>();
     if (!row?.employeeId)
       return json({ error: "الطلب غير موجود أو تمت مراجعته" }, 409, origin);
+    if (!(await adminCanAccessEmployee(env.DB, actor, row.employeeId)))
+      return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
     await env.DB.prepare(
       "UPDATE requests SET status=? WHERE id=? AND status='pending'",
     )

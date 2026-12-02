@@ -84,6 +84,11 @@ const arDate = (v: string) =>
     month: "short",
   });
 
+function parseLifecycleDate(value: string): Date | null {
+  const parsed = new Date(value.trim());
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
 export default function EmployeeCenter() {
   const session = currentSession();
   const [employee, setEmployee] = useState<any>(null);
@@ -226,6 +231,27 @@ export default function EmployeeCenter() {
         ? window.prompt("أدخل وقت العودة الفعلي بصيغة ISO")
         : undefined;
     if ((action === "split" || action === "extend" || action === "early_return") && !input) return;
+    if (input) {
+      const candidate = parseLifecycleDate(input);
+      const start = parseLifecycleDate(String(request.start_at || ""));
+      const end = parseLifecycleDate(String(request.end_at || ""));
+      if (!candidate || !start || !end) {
+        setLeaveError("أدخل تاريخًا ووقتًا بصيغة ISO صحيحة.");
+        return;
+      }
+      if (action === "split" && (candidate <= start || candidate >= end)) {
+        setLeaveError("وقت التقسيم يجب أن يقع داخل فترة الإجازة.");
+        return;
+      }
+      if (action === "early_return" && (candidate <= start || candidate >= end)) {
+        setLeaveError("وقت العودة المبكرة يجب أن يقع داخل فترة الإجازة.");
+        return;
+      }
+      if (action === "extend" && candidate <= end) {
+        setLeaveError("النهاية الجديدة يجب أن تتجاوز نهاية الإجازة الحالية.");
+        return;
+      }
+    }
     setLeaveLifecycleBusy(`${id}:${action}`);
     setLeaveError("");
     try {
