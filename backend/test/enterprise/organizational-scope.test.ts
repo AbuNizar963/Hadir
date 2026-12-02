@@ -128,15 +128,27 @@ test("unscoped administrators and cross-branch assignments fail closed", async (
 test("employee access is restricted to the administrator's complete persisted scope", async () => {
   const db = database(rows);
   assert.equal(
-    await administratorCanAccessEmployee(db as any, { id: "manager-1", role: "manager" }, "employee-1"),
+    await administratorCanAccessEmployee(
+      db as any,
+      { id: "manager-1", role: "manager" },
+      "employee-1",
+    ),
     true,
   );
   assert.equal(
-    await administratorCanAccessEmployee(db as any, { id: "manager-1", role: "manager" }, "employee-2"),
+    await administratorCanAccessEmployee(
+      db as any,
+      { id: "manager-1", role: "manager" },
+      "employee-2",
+    ),
     false,
   );
   assert.equal(
-    await administratorCanAccessEmployee(db as any, { id: "manager-unscoped", role: "manager" }, "employee-1"),
+    await administratorCanAccessEmployee(
+      db as any,
+      { id: "manager-unscoped", role: "manager" },
+      "employee-1",
+    ),
     false,
   );
 });

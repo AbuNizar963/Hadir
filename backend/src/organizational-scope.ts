@@ -16,7 +16,9 @@ type ScopeRow = {
   department_id?: string | null;
 };
 type ScopeStatement = {
-  bind(...values: unknown[]): { first<T = Record<string, unknown>>(): Promise<T | null> };
+  bind(...values: unknown[]): {
+    first<T = Record<string, unknown>>(): Promise<T | null>;
+  };
 };
 type ScopeDatabase = { prepare(sql: string): ScopeStatement };
 
@@ -48,7 +50,8 @@ export async function resolveOrganizationAssignment(
         .first<ScopeRow>();
 
       if (!scope?.organization_id) return null;
-      if (organizationId && organizationId !== scope.organization_id) return null;
+      if (organizationId && organizationId !== scope.organization_id)
+        return null;
       organizationId = scope.organization_id;
 
       if (scope.branch_id) {
@@ -85,11 +88,18 @@ export async function resolveOrganizationAssignment(
           "SELECT id,organization_id,branch_id FROM departments WHERE id=? AND active=1 LIMIT 1",
         )
         .bind(departmentId)
-        .first<{ id: string; organization_id: string; branch_id: string | null }>();
-      if (!department || department.organization_id !== organizationId) return null;
-      if (department.branch_id && branchId && department.branch_id !== branchId) return null;
+        .first<{
+          id: string;
+          organization_id: string;
+          branch_id: string | null;
+        }>();
+      if (!department || department.organization_id !== organizationId)
+        return null;
+      if (department.branch_id && branchId && department.branch_id !== branchId)
+        return null;
       if (department.branch_id && !branchId) branchId = department.branch_id;
-      if (department.branch_id && branchId !== department.branch_id) return null;
+      if (department.branch_id && branchId !== department.branch_id)
+        return null;
     }
 
     return { organizationId, branchId, departmentId };
