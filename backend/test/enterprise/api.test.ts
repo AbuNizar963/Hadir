@@ -553,3 +553,23 @@ test("staff cannot self-assign leave approval or forge an approver role", async 
   const forgedRole = await attempt([{ role: "owner", approverId: "mgr-2" }], "forged-approval-role-1");
   assert.equal(forgedRole?.status, 400);
 });
+
+
+test("leave accrual enforces employee scope, period identity and maximum balance", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,max_balance_minutes,effective_from,created_by,created_at,updated_at) VALUES('lt-cap','cap','محدودة',600,'2026-01-01','own-1','2026-01-01','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES('emp-1','lt-cap','2026-01-01','2026-12-31',480,480,'2026-01-01')");
+  const accrual = await handleHrLeaveApi(request("/api/hr/leave-balances/accrue", { method: "POST", body: JSON.stringify({
+    employeeId: "emp-1", leaveTypeId: "lt-cap", periodStart: "2026-01-01", periodEnd: "2026-12-31",
+    amountMinutes: 200, idempotencyKey: "cap-accrual-emp1", reason: "استحقاق",
+  }) }), { DB: d1.DB as any }, owner, "*");
+  assert.equal(accrual?.status, 409);
+  assert.equal((await d1.DB.prepare("SELECT closing_minutes FROM hr_leave_balances WHERE employee_id='emp-1' AND leave_type_id='lt-cap'").first<any>())?.closing_minutes, 480);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,scope_type,scope_id,effective_from,created_by,created_at,updated_at) VALUES('lt-branch','branch','فرعية','branch','branch-9','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  const wrongScope = await handleHrLeaveApi(request("/api/hr/leave-balances/accrue", { method: "POST", body: JSON.stringify({
+    employeeId: "emp-1", leaveTypeId: "lt-branch", periodStart: "2026-01-01", periodEnd: "2026-12-31",
+    amountMinutes: 60, idempotencyKey: "branch-accrual-emp1", reason: "استحقاق",
+  }) }), { DB: d1.DB as any }, owner, "*");
+  assert.equal(wrongScope?.status, 404);
+});
