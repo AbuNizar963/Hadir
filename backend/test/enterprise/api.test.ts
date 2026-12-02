@@ -424,7 +424,7 @@ test("approved leave can be split without changing total scheduled minutes and i
   assert.equal(split?.status, 200);
   assert.equal(data.firstMinutes + data.secondMinutes, 960);
   assert.equal((await d1.DB.prepare("SELECT status FROM hr_leave_requests WHERE id='split-parent'").first<any>())?.status, "partially_cancelled");
-  const repeated = await handleHrLeaveApi(request("/api/hr/leave-requests/split-parent", { method: "PATCH", body: JSON.stringify({ action: "split", splitAt: "2026-04-02T06:00:00Z", idempotencyKey: "split-operation-1" }) }), { DB: d1.DB as any }, staff, "*");
+  const repeated = await handleHrLeaveApi(request("/api/hr/leave-requests/split-parent", { method: "PATCH", body: JSON.stringify({ action: "split", splitAt: "2026-04-02T06:00:00Z", idempotencyKey: "split-operation-1" }) }), { DB: d1.DB as any }, manager, "*");
   assert.equal((await repeated!.json()).idempotent, true);
 });
 
