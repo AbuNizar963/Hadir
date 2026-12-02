@@ -331,9 +331,19 @@ export default function ManagerRequests() {
         setError("لا يوجد مدير نشط متاح للتفويض.");
         return;
       }
-      const choices = candidates.map((admin) => `${admin.id} — ${admin.name} (${admin.username})`).join("\n");
-      const toApproverId = window.prompt(`اختر رقم حساب المدير من القائمة:\n${choices}`)?.trim();
-      if (!toApproverId || !candidates.some((admin) => admin.id === toApproverId)) {
+      const choices = candidates
+        .map(
+          (admin) =>
+            `${admin.id} — ${admin.name} (${admin.username})`,
+        )
+        .join("\n");
+      const toApproverId = window
+        .prompt(`اختر رقم حساب المدير من القائمة:\n${choices}`)
+        ?.trim();
+      if (
+        !toApproverId ||
+        !candidates.some((admin) => admin.id === toApproverId)
+      ) {
         setError("اختر مديراً نشطاً من القائمة.");
         return;
       }
