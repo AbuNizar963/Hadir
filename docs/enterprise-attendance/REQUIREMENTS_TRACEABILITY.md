@@ -113,3 +113,19 @@
 5. بناء مركز settings مؤرخ ونطاقي وربطه فعلياً بالمحركات.
 6. إكمال اختبارات الأمن والمرفقات والتكامل والتقارير.
 7. إعادة تحقق iOS CI، ثم طلب موافقة الدمج فقط بعد إغلاق البنود الحرجة.
+
+
+## Production rollout snapshot — 2026-12-02
+
+This section records the live D1 state observed during the controlled rollout review. It is not permission to replay already-applied migrations.
+
+- Remote D1 database `hadir` has migration records for `0031_leave_scope_foundation.sql`, `0032_admin_scope_foundation.sql`, and `0035_organizational_reference_model.sql`. These three migrations are already applied and MUST NOT be replayed.
+- Pending migration files at review time: `0027_normalize_stale_open_daily_status.sql`, `0028_attendance_challenges.sql`, `0029_enterprise_attendance_engine.sql`, `0030_hr_leave_foundation.sql`, `0033_hr_leave_attachments.sql`, and `0034_hr_approval_delegation_escalation.sql`.
+- The `attendance_challenges` table and its two indexes already exist in D1 from the earlier schema history. Migration 0028 uses `IF NOT EXISTS`; verify its exact schema before recording it as applied.
+- Migration 0027 would normalize 47 derived daily-attendance rows currently marked `OPEN`; all 47 have a non-null `check_in_at`. No data was changed during this review.
+- The organizational backfill currently shows 143 employees and 4 admin accounts assigned to `org-default`; a read-only `PRAGMA foreign_key_check` returned no violations.
+- A complete D1 SQL export completed before any proposed rollout. Keep the export artifact and its bookmark with the deployment record; verify restoration in an isolated D1 before production changes.
+- The live Worker currently exposes `PROFILE_IMAGES` but not `REPORT_ARCHIVES`; the candidate Wrangler config declares `REPORT_ARCHIVES` against the same R2 bucket. Validate the binding and bucket separation before deploying the Worker.
+- Cloudflare Pages preview configuration now explicitly allows `feature/enterprise-attendance-engine-web`. Production auto-deploy remains disabled until the release is approved.
+
+Safe pending order after isolated validation: 0027, 0028, 0029, 0030, 0033, 0034. Do not replay 0031, 0032, or 0035. Migration 0033 depends on the `hr_leave_requests` table created by 0030. Record each migration only after its SQL has completed successfully and its postconditions have been checked.
