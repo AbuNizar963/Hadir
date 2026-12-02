@@ -6,8 +6,8 @@ import 'package:test/test.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
-import '../../../lib/core/attendance_engine/engine.dart';
-import '../../../lib/core/attendance_engine/time.dart';
+import 'package:hadir/core/attendance_engine/engine.dart';
+import 'package:hadir/core/attendance_engine/time.dart';
 
 void main() {
   tzdata.initializeTimeZones();
