@@ -200,8 +200,13 @@ export async function handleHrLeaveApi(
     const adminScopeAllowed = actor.role === "staff" ? true : leaveTypeInAdminScope(type, await env.DB.prepare("SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1").bind(actor.id).first<any>().catch(() => null));
     if (!type?.active || !adminScopeAllowed || !leaveTypeInEmployeeScope(type, employee) || minutes < Number(type.minRequestMinutes || 1) || (type.maxRequestMinutes != null && minutes > Number(type.maxRequestMinutes)))
       return json({ error: "نوع الإجازة أو مدتها غير صالحة" }, 400, origin);
-    const existingByKey = await env.DB.prepare("SELECT id,status FROM hr_leave_requests WHERE idempotency_key=? LIMIT 1").bind(key).first<any>();
-    if (existingByKey) return json({ ok: true, id: existingByKey.id, status: existingByKey.status, idempotent: true }, 200, origin);
+    const existingByKey = await env.DB.prepare("SELECT id,status,employee_id,created_by FROM hr_leave_requests WHERE idempotency_key=? LIMIT 1").bind(key).first<any>();
+    if (existingByKey) {
+      if (String(existingByKey.employee_id) !== employeeId ||
+          (actor.role === "staff" && String(existingByKey.created_by) !== actor.id))
+        return json({ error: "مفتاح التكرار مستخدم لطلب آخر" }, 409, origin);
+      return json({ ok: true, id: existingByKey.id, status: existingByKey.status, idempotent: true }, 200, origin);
+    }
     const overlap = await env.DB.prepare("SELECT id FROM hr_leave_requests WHERE employee_id=? AND status IN ('pending','approved','extended') AND start_at < ? AND end_at > ? LIMIT 1").bind(employeeId, endAt, startAt).first();
     if (overlap) return json({ error: "يتداخل الطلب مع إجازة أخرى" }, 409, origin);
     const rawApprovalSteps = Array.isArray(body.approvalSteps) && body.approvalSteps.length
@@ -228,14 +233,20 @@ export async function handleHrLeaveApi(
       return json({ error: "يجب تحديد مرحلة موافقة واحدة على الأقل" }, 400, origin);
     const id = uid(), timestamp = now();
     try {
-      await env.DB.batch([
-        env.DB.prepare("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,version,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'pending',?,1,?,?,?)").bind(id, employeeId, leaveTypeId, startAt, endAt, minutes, String(body.reason || "").trim(), key, actor.id, timestamp, timestamp),
-        env.DB.prepare("INSERT INTO hr_leave_request_events(id,request_id,from_status,to_status,reason,actor_id,idempotency_key,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(uid(), id, null, "pending", "created", actor.id, `request-created:${key}`, timestamp),
-        ...approvalSteps.map((step, index) => env.DB.prepare("INSERT INTO hr_leave_approvals(id,request_id,sequence,approver_role,approver_id,status,created_at) VALUES(?,?,?,?,?,'pending',?)").bind(uid(), id, index + 1, step.role, step.approverId, timestamp)),
+      const created = await env.DB.batch([
+        env.DB.prepare("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,version,created_by,created_at,updated_at) SELECT ?,?,?,?,?,?,?,'pending',?,1,?,?,? WHERE NOT EXISTS (SELECT 1 FROM hr_leave_requests WHERE employee_id=? AND status IN ('pending','approved','extended') AND start_at < ? AND end_at > ?)").bind(id, employeeId, leaveTypeId, startAt, endAt, minutes, String(body.reason || "").trim(), key, actor.id, timestamp, timestamp, employeeId, endAt, startAt),
+        env.DB.prepare("INSERT INTO hr_leave_request_events(id,request_id,from_status,to_status,reason,actor_id,idempotency_key,created_at) SELECT ?,?,?,?, ?,?,?,? WHERE EXISTS (SELECT 1 FROM hr_leave_requests WHERE id=?)").bind(uid(), id, null, "pending", "created", actor.id, `request-created:${key}`, timestamp, id),
+        ...approvalSteps.map((step, index) => env.DB.prepare("INSERT INTO hr_leave_approvals(id,request_id,sequence,approver_role,approver_id,status,created_at) SELECT ?,?,?,?,?, 'pending',? WHERE EXISTS (SELECT 1 FROM hr_leave_requests WHERE id=?)").bind(uid(), id, index + 1, step.role, step.approverId, timestamp, id)),
       ]);
+      if (!created[0]?.meta?.changes) {
+        const conflict = await env.DB.prepare("SELECT id FROM hr_leave_requests WHERE employee_id=? AND status IN ('pending','approved','extended') AND start_at < ? AND end_at > ? LIMIT 1").bind(employeeId, endAt, startAt).first<any>();
+        return json({ error: conflict ? "يتداخل الطلب مع إجازة أخرى" : "تعذر إنشاء الطلب بسبب تعارض متزامن" }, 409, origin);
+      }
     } catch (error) {
-      const existing = await env.DB.prepare("SELECT id,status FROM hr_leave_requests WHERE idempotency_key=? LIMIT 1").bind(key).first();
-      if (existing) return json({ ok: true, id: existing.id, status: existing.status, idempotent: true }, 200, origin);
+      const existing = await env.DB.prepare("SELECT id,status,employee_id,created_by FROM hr_leave_requests WHERE idempotency_key=? LIMIT 1").bind(key).first<any>();
+      if (existing && String(existing.employee_id) === employeeId &&
+          (actor.role !== "staff" || String(existing.created_by) === actor.id))
+        return json({ ok: true, id: existing.id, status: existing.status, idempotent: true }, 200, origin);
       return json({ error: "تعذر إنشاء طلب الإجازة", detail: String(error) }, 409, origin);
     }
     return json({ ok: true, id, status: "pending" }, 201, origin);
