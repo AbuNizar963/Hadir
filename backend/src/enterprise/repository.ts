@@ -621,6 +621,19 @@ export async function listEmployees(
   return results.flat().sort((a, b) => a.name.localeCompare(b.name));
 }
 
+export async function getEmployee(
+  db: D1Database,
+  employeeId: string,
+): Promise<EmployeeRecord | null> {
+  const row = await db
+    .prepare(
+      "SELECT id,name,job_number AS jobNumber,status,location_id AS locationId FROM employees WHERE id=? LIMIT 1",
+    )
+    .bind(employeeId)
+    .first<EmployeeRecord>();
+  return row || null;
+}
+
 export function isValidDateRange(from: string, to: string): boolean {
   return isDateKey(from) && isDateKey(to) && from <= to;
 }
