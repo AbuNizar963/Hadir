@@ -957,7 +957,15 @@ export default {
             "UPDATE auth_sessions SET revoked_at=? WHERE user_id=? AND user_type='admin' AND revoked_at IS NULL",
           ).bind(now(), id),
         ]);
-        await audit(env, req, actor.name, "admin-archived", "success", null, id);
+        await audit(
+          env,
+          req,
+          actor.name,
+          "admin-archived",
+          "success",
+          null,
+          id,
+        );
         return json({ ok: true, archived: true }, 200, origin);
       }
       if (
@@ -994,21 +1002,25 @@ export default {
           const organizationChanged =
             b.organizationId !== undefined &&
             String(b.organizationId) !== String(current.organization_id || "");
-          const assignment = await resolveOrganizationAssignment(env.DB, actor, {
-            organizationId: b.organizationId ?? current.organization_id,
-            branchId:
-              b.branchId !== undefined
-                ? b.branchId
-                : organizationChanged
-                  ? null
-                  : current.branch_id,
-            departmentId:
-              b.departmentId !== undefined
-                ? b.departmentId
-                : organizationChanged
-                  ? null
-                  : current.department_id,
-          });
+          const assignment = await resolveOrganizationAssignment(
+            env.DB,
+            actor,
+            {
+              organizationId: b.organizationId ?? current.organization_id,
+              branchId:
+                b.branchId !== undefined
+                  ? b.branchId
+                  : organizationChanged
+                    ? null
+                    : current.branch_id,
+              departmentId:
+                b.departmentId !== undefined
+                  ? b.departmentId
+                  : organizationChanged
+                    ? null
+                    : current.department_id,
+            },
+          );
           if (!assignment)
             return json(
               { error: "نطاق المؤسسة أو الفرع أو القسم غير صالح" },
@@ -1471,20 +1483,30 @@ export default {
           "SELECT event.id,event.employee_id AS employeeId,event.job_number AS jobNumber,event.employee_name AS employeeName,event.status,event.timestamp,event.reason,event.actor_id AS actorId,event.actor_name AS actorName,event.lat,event.lng,event.created_at AS createdAt FROM escape_events event";
         if (actor.role === "owner" || actor.role === "staff") {
           const query = employeeId
-            ? select + " WHERE event.employee_id=? ORDER BY event.timestamp DESC LIMIT ?"
+            ? select +
+              " WHERE event.employee_id=? ORDER BY event.timestamp DESC LIMIT ?"
             : select + " ORDER BY event.timestamp DESC LIMIT ?";
           const rows = employeeId
             ? await env.DB.prepare(query).bind(employeeId, limit).all<any>()
             : await env.DB.prepare(query).bind(limit).all<any>();
           return json(rows.results || [], 200, origin);
         }
-        if (employeeId && !(await administratorCanAccessEmployee(env.DB, actor, employeeId)))
+        if (
+          employeeId &&
+          !(await administratorCanAccessEmployee(env.DB, actor, employeeId))
+        )
           return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
         const scope = await env.DB.prepare(
           "SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
-        ).bind(actor.id).first<any>();
+        )
+          .bind(actor.id)
+          .first<any>();
         if (!scope?.organization_id)
-          return json({ error: "الحساب الإداري غير مرتبط بنطاق مؤسسي" }, 403, origin);
+          return json(
+            { error: "الحساب الإداري غير مرتبط بنطاق مؤسسي" },
+            403,
+            origin,
+          );
         const scopedFilter =
           " WHERE EXISTS (SELECT 1 FROM employees employee WHERE employee.id=event.employee_id AND employee.organization_id=? AND (? IS NULL OR employee.branch_id=?) AND (? IS NULL OR employee.department_id=?))";
         const query =
@@ -1501,7 +1523,9 @@ export default {
         ];
         if (employeeId) params.push(employeeId);
         params.push(limit);
-        const rows = await env.DB.prepare(query).bind(...params).all<any>();
+        const rows = await env.DB.prepare(query)
+          .bind(...params)
+          .all<any>();
         return json(rows.results || [], 200, origin);
       }
       if (path === "/api/escape-events" && req.method === "POST") {
