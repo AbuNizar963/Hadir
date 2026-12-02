@@ -1,3 +1,4 @@
+import { administratorCanAccessEmployee } from "./organizational-scope";
 import { requestWithBodyLimit } from "./request-body-limit.js";
 import app from "./app";
 import { HadirRealtime } from "./realtime";
@@ -539,6 +540,11 @@ export default {
         if (!employee)
           return new Response(JSON.stringify({ error: "الموظف غير موجود" }), {
             status: 404,
+            headers: { ...cors(origin), "content-type": "application/json" },
+          });
+        if (!(await administratorCanAccessEmployee(env.DB, admin, employeeId)))
+          return new Response(JSON.stringify({ error: "الموظف خارج نطاقك الإداري" }), {
+            status: 403,
             headers: { ...cors(origin), "content-type": "application/json" },
           });
         await clearEmployeeDevice(env, employeeId);
