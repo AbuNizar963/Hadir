@@ -402,16 +402,24 @@ export async function backendMe() {
   );
 }
 export async function getBackendAdmins() {
-  return request<
+  const admins = await request<
     Array<{
       id: string;
       username: string;
       name: string;
       role: "owner" | "manager" | "supervisor";
-      active: boolean;
+      active: boolean | number | string;
       createdAt: string;
     }>
   >("/api/admins", {}, "admin");
+
+  return admins.map((admin) => ({
+    ...admin,
+    active:
+      admin.active === true ||
+      admin.active === 1 ||
+      admin.active === "1",
+  }));
 }
 export async function createBackendAdmin(input: {
   name: string;
