@@ -127,3 +127,10 @@ test("recovery, device reset and profile image routes enforce administrator scop
     /administratorCanAccessEmployee\(env\.DB, actor, employeeId\)/,
   );
 });
+
+test("disabling an administrator revokes existing sessions immediately", () => {
+  assert.match(
+    source,
+    /if \(b\.active === false\)[\s\S]*?UPDATE auth_sessions SET revoked_at=\?/,
+  );
+});
