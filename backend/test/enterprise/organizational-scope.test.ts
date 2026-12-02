@@ -8,7 +8,10 @@ import {
 
 type Row = Record<string, unknown>;
 
-function database(rows: Record<string, Row>, scopedEmployees: Array<{ id: string }> = [{ id: "employee-1" }]) {
+function database(
+  rows: Record<string, Row>,
+  scopedEmployees: Array<{ id: string }> = [{ id: "employee-1" }],
+) {
   return {
     prepare(sql: string) {
       return {
