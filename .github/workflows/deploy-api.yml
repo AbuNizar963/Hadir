@@ -73,7 +73,7 @@ jobs:
           test -s "$backup_file"
           backup_bytes="$(wc -c < "$backup_file" | tr -d ' ')"
           backup_sha="$(sha256sum "$backup_file" | awk '{print $1}')"
-          npx wrangler r2 object put "hadir-d1-backups/$object_key" --file "$backup_file" --content-type application/sql --config wrangler.jsonc
+          npx wrangler r2 object put "hadir-d1-backups/$object_key" --file "$backup_file" --content-type application/sql --jurisdiction eu --config wrangler.jsonc
           npx wrangler r2 object get "hadir-d1-backups/$object_key" --file /tmp/hadir-d1-backup-verify.sql --remote --jurisdiction eu --config wrangler.jsonc
           cmp "$backup_file" /tmp/hadir-d1-backup-verify.sql
           {
