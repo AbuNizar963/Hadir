@@ -1127,9 +1127,8 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
         username = TextEditingController(),
         password = TextEditingController();
     var role = 'manager';
-    var organizationId = _organizations.any(
-      (row) => '${row['id']}' == 'org-default',
-    )
+    var organizationId =
+        _organizations.any((row) => '${row['id']}' == 'org-default')
         ? 'org-default'
         : (_organizations.isNotEmpty ? '${_organizations.first['id']}' : '');
     var branchId = '';
@@ -1155,26 +1154,34 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
                     ),
                     TextField(
                       controller: username,
-                      decoration: const InputDecoration(labelText: 'اسم المستخدم'),
+                      decoration: const InputDecoration(
+                        labelText: 'اسم المستخدم',
+                      ),
                     ),
                     TextField(
                       controller: password,
                       obscureText: true,
-                      decoration: const InputDecoration(labelText: 'كلمة المرور'),
+                      decoration: const InputDecoration(
+                        labelText: 'كلمة المرور',
+                      ),
                     ),
                     DropdownButtonFormField<String>(
                       initialValue: role,
                       decoration: const InputDecoration(labelText: 'الصلاحية'),
                       items: const [
                         DropdownMenuItem(value: 'manager', child: Text('مدير')),
-                        DropdownMenuItem(value: 'supervisor', child: Text('مشرف')),
+                        DropdownMenuItem(
+                          value: 'supervisor',
+                          child: Text('مشرف'),
+                        ),
                       ],
                       onChanged: (v) => setDialogState(() => role = v ?? role),
                     ),
                     DropdownButtonFormField<String>(
-                      initialValue: _organizations.any(
-                        (row) => '${row['id']}' == organizationId,
-                      )
+                      initialValue:
+                          _organizations.any(
+                            (row) => '${row['id']}' == organizationId,
+                          )
                           ? organizationId
                           : null,
                       decoration: const InputDecoration(labelText: 'المؤسسة'),
@@ -1186,7 +1193,9 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
                         ..._organizations.map(
                           (row) => DropdownMenuItem<String>(
                             value: '${row['id']}',
-                            child: Text('${row['name'] ?? row['code'] ?? 'مؤسسة'}'),
+                            child: Text(
+                              '${row['name'] ?? row['code'] ?? 'مؤسسة'}',
+                            ),
                           ),
                         ),
                       ],
@@ -1197,12 +1206,14 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
                       }),
                     ),
                     DropdownButtonFormField<String>(
-                      initialValue: _branches.any(
-                        (row) =>
-                            '${row['id']}' == branchId &&
-                            (organizationId.isEmpty ||
-                                '${row['organizationId']}' == organizationId),
-                      )
+                      initialValue:
+                          _branches.any(
+                            (row) =>
+                                '${row['id']}' == branchId &&
+                                (organizationId.isEmpty ||
+                                    '${row['organizationId']}' ==
+                                        organizationId),
+                          )
                           ? branchId
                           : '',
                       decoration: const InputDecoration(labelText: 'الفرع'),
@@ -1220,7 +1231,9 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
                             .map(
                               (row) => DropdownMenuItem<String>(
                                 value: '${row['id']}',
-                                child: Text('${row['name'] ?? row['code'] ?? 'فرع'}'),
+                                child: Text(
+                                  '${row['name'] ?? row['code'] ?? 'فرع'}',
+                                ),
                               ),
                             ),
                       ],
@@ -1230,13 +1243,14 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
                       }),
                     ),
                     DropdownButtonFormField<String>(
-                      initialValue: _departments.any(
-                        (row) =>
-                            '${row['id']}' == departmentId &&
-                            '${row['organizationId']}' == organizationId &&
-                            (branchId.isEmpty ||
-                                '${row['branchId']}' == branchId),
-                      )
+                      initialValue:
+                          _departments.any(
+                            (row) =>
+                                '${row['id']}' == departmentId &&
+                                '${row['organizationId']}' == organizationId &&
+                                (branchId.isEmpty ||
+                                    '${row['branchId']}' == branchId),
+                          )
                           ? departmentId
                           : '',
                       decoration: const InputDecoration(labelText: 'القسم'),
@@ -1249,14 +1263,17 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
                             .where(
                               (row) =>
                                   organizationId.isNotEmpty &&
-                                  '${row['organizationId']}' == organizationId &&
+                                  '${row['organizationId']}' ==
+                                      organizationId &&
                                   (branchId.isEmpty ||
                                       '${row['branchId']}' == branchId),
                             )
                             .map(
                               (row) => DropdownMenuItem<String>(
                                 value: '${row['id']}',
-                                child: Text('${row['name'] ?? row['code'] ?? 'قسم'}'),
+                                child: Text(
+                                  '${row['name'] ?? row['code'] ?? 'قسم'}',
+                                ),
                               ),
                             ),
                       ],
@@ -1317,7 +1334,9 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('أرشفة الموظف؟'),
-        content: Text('سيتم إيقاف حساب «$name» وإلغاء جلساته مع الاحتفاظ بسجلات الحضور والإجازات والتدقيق.'),
+        content: Text(
+          'سيتم إيقاف حساب «$name» وإلغاء جلساته مع الاحتفاظ بسجلات الحضور والإجازات والتدقيق.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(c).pop(false),
@@ -2220,13 +2239,17 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
               admin['active'] == false ? 'inactive' : 'active',
             );
             final organizationRows = _organizations
-                .where((row) => '${row['id']}' == '${admin['organizationId'] ?? ''}')
+                .where(
+                  (row) => '${row['id']}' == '${admin['organizationId'] ?? ''}',
+                )
                 .toList();
             final branchRows = _branches
                 .where((row) => '${row['id']}' == '${admin['branchId'] ?? ''}')
                 .toList();
             final departmentRows = _departments
-                .where((row) => '${row['id']}' == '${admin['departmentId'] ?? ''}')
+                .where(
+                  (row) => '${row['id']}' == '${admin['departmentId'] ?? ''}',
+                )
                 .toList();
             final scopeLabel = [
               if (organizationRows.isNotEmpty)

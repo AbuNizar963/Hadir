@@ -25,7 +25,7 @@ test("HR endpoints report missing core migrations as 503 instead of leaking SQL 
     "*",
   );
   assert.equal(response?.status, 503);
-  const payload = await response!.json() as any;
+  const payload = (await response!.json()) as any;
   assert.equal(payload.error, "HR_SCHEMA_NOT_READY");
   assert.ok(payload.missingTables.includes("hr_leave_types"));
   assert.ok(payload.missingTables.includes("hr_leave_balances"));
@@ -48,7 +48,7 @@ test("leave attachment endpoint identifies its missing migration after authoriza
     "*",
   );
   assert.equal(response?.status, 503);
-  const payload = await response!.json() as any;
+  const payload = (await response!.json()) as any;
   assert.equal(payload.error, "HR_SCHEMA_NOT_READY");
   assert.deepEqual(payload.missingTables, ["hr_leave_attachments"]);
 });
@@ -73,7 +73,7 @@ test("delegation action reports its missing migration without breaking ordinary 
     "*",
   );
   assert.equal(response?.status, 503);
-  const payload = await response!.json() as any;
+  const payload = (await response!.json()) as any;
   assert.equal(payload.error, "HR_SCHEMA_NOT_READY");
   assert.deepEqual(payload.missingTables, ["hr_leave_approval_delegations"]);
 });
