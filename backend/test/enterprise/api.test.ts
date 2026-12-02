@@ -10,6 +10,8 @@ function seed(d1: ReturnType<typeof createTestDb>) {
   d1.DB.exec(
     "INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes) VALUES('emp-2','101','سارة','active','ADMIN','09:00','17:00','[0,1,2,3,4,5,6]',10)",
   );
+  d1.DB.exec("UPDATE employees SET organization_id='org-1' WHERE id IN ('emp-1','emp-2')");
+  d1.DB.exec("INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,created_at) VALUES('mgr-1','mgr','hash','مدير','manager',1,'org-1','2026-01-01')");
   d1.DB.exec("INSERT INTO settings(key,value) VALUES('timezone','\"Asia/Damascus\"')");
 }
 
@@ -445,7 +447,7 @@ test("scoped manager cannot read or create leave requests outside assigned scope
   seed(d1);
   d1.DB.exec("UPDATE employees SET organization_id='org-1',branch_id='branch-a',department_id='sales' WHERE id='emp-1'");
   d1.DB.exec("UPDATE employees SET organization_id='org-1',branch_id='branch-b',department_id='hr' WHERE id='emp-2'");
-  d1.DB.exec("INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,branch_id,department_id,created_at) VALUES('mgr-1','mgr','hash','مدير','manager',1,'org-1','branch-a','sales','2026-01-01')");
+  d1.DB.exec("UPDATE admin_accounts SET branch_id='branch-a',department_id='sales' WHERE id='mgr-1'");
   d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,scope_type,scope_id,effective_from,created_by,created_at,updated_at) VALUES('lt-sales','sales','مبيعات','department','sales','2026-01-01','own-1','2026-01-01','2026-01-01'),('lt-hr','hr','موارد بشرية','department','hr','2026-01-01','own-1','2026-01-01','2026-01-01')");
   const types = await handleHrLeaveApi(request("/api/hr/leave-types"), { DB: d1.DB as any }, manager, "*");
   assert.deepEqual((await types!.json()).map((type: any) => type.id), ["lt-sales"]);
