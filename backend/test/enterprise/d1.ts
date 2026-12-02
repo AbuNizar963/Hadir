@@ -1,0 +1,126 @@
+/**
+ * Minimal D1-compatible adapter over Node's built-in SQLite module. It runs the
+ * real migration SQL and the real repository code, so triggers, UNIQUE
+ * constraints and transactions behave as they do in D1/SQLite.
+ */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+type Row = Record<string, unknown>;
+
+function normaliseParams(params: unknown[]): unknown[] {
+  return params.map((value) => (value === undefined ? null : value));
+}
+
+class TestStatement {
+  constructor(
+    private readonly db: DatabaseSync,
+    private readonly sql: string,
+    private readonly params: unknown[] = [],
+  ) {}
+
+  bind(...params: unknown[]): TestStatement {
+    return new TestStatement(this.db, this.sql, params);
+  }
+
+  async first<T = Row>(): Promise<T | null> {
+    const statement = this.db.prepare(this.sql);
+    const row = statement.get(...(normaliseParams(this.params) as any[]));
+    return (row as T) || null;
+  }
+
+  async all<T = Row>(): Promise<{ results: T[]; success: true; meta: Record<string, unknown> }> {
+    const statement = this.db.prepare(this.sql);
+    const rows = statement.all(...(normaliseParams(this.params) as any[]));
+    return { results: rows as T[], success: true, meta: {} };
+  }
+
+  async run(): Promise<{ success: true; meta: { changes: number; last_row_id: number } }> {
+    const statement = this.db.prepare(this.sql);
+    const result = statement.run(...(normaliseParams(this.params) as any[]));
+    return {
+      success: true,
+      meta: { changes: Number(result.changes || 0), last_row_id: Number(result.lastInsertRowid || 0) },
+    };
+  }
+}
+
+export class TestD1 {
+  readonly db: DatabaseSync;
+
+  constructor() {
+    this.db = new DatabaseSync(":memory:");
+    this.db.exec("PRAGMA foreign_keys = ON;");
+    this.exec(readFileSync(resolve(process.cwd(), "migrations/0029_enterprise_attendance_engine.sql"), "utf8"));
+    this.exec(`
+      CREATE TABLE IF NOT EXISTS employees (
+        id TEXT PRIMARY KEY,
+        job_number TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'active',
+        location_id TEXT,
+        schedule_type TEXT NOT NULL DEFAULT 'ADMIN',
+        rotation_start_date TEXT,
+        work_start_time TEXT,
+        work_end_time TEXT,
+        grace_period_minutes INTEGER NOT NULL DEFAULT 10,
+        rotation_days_on INTEGER,
+        rotation_days_off INTEGER,
+        work_days_json TEXT NOT NULL DEFAULT '[]'
+      );
+      CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS requests (
+        id TEXT PRIMARY KEY,
+        employee_id TEXT NOT NULL,
+        employee_name TEXT NOT NULL,
+        job_number TEXT NOT NULL,
+        type TEXT NOT NULL,
+        reason TEXT,
+        status TEXT NOT NULL DEFAULT 'pending',
+        created_at TEXT NOT NULL,
+        start_date TEXT,
+        end_date TEXT
+      );
+      CREATE TABLE IF NOT EXISTS official_holidays (
+        country_code TEXT NOT NULL,
+        holiday_date TEXT NOT NULL,
+        name TEXT NOT NULL,
+        type TEXT NOT NULL DEFAULT 'public',
+        year INTEGER NOT NULL,
+        source_version TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (country_code, holiday_date)
+      );
+    `);
+  }
+
+  exec(sql: string): void {
+    this.db.exec(sql);
+  }
+
+  prepare(sql: string): TestStatement {
+    return new TestStatement(this.db, sql);
+  }
+
+  async batch(statements: TestStatement[]): Promise<Array<{ success: true }>> {
+    this.db.exec("BEGIN");
+    try {
+      const results = [];
+      for (const statement of statements) {
+        await statement.run();
+        results.push({ success: true as const });
+      }
+      this.db.exec("COMMIT");
+      return results;
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+}
+
+export function createTestDb(): { DB: TestD1; d1: TestD1 } {
+  const d1 = new TestD1();
+  return { DB: d1, d1 };
+}

@@ -1,0 +1,598 @@
+/**
+ * D1 persistence for the enterprise attendance engine.
+ *
+ * Tables are additive: legacy `attendance` rows remain untouched and are not
+ * deleted. `raw_time_events` is append-only; corrections live in their own
+ * table; evaluations are versioned, never overwritten.
+ */
+import {
+  DEFAULT_POLICY_VERSION,
+  ENGINE_VERSION,
+  EVENT_SOURCES,
+  EVENT_TYPES,
+  type EvaluationDiff,
+  type EvaluationMinutes,
+  type EvaluationRecord,
+  type IngestEventInput,
+  type RawTimeEvent,
+  type ScheduleAssignment,
+  type ShiftEvaluation,
+  type TimeZoneChange,
+  type EventCorrection,
+} from "./types";
+import { isDateKey, isValidTimeZone } from "./time";
+import { validateSchedule, validateScheduleAssignment } from "./schedules";
+
+export type ValidationFailure = { ok: false; code: string; error: string };
+export type ValidationSuccess<T> = { ok: true; value: T };
+export type ValidationResult<T> = ValidationSuccess<T> | ValidationFailure;
+
+function fail(code: string, error: string): ValidationFailure {
+  return { ok: false, code, error };
+}
+
+export function validateEventInput(
+  input: IngestEventInput,
+  now = new Date(),
+): ValidationResult<RawTimeEvent> {
+  if (!String(input.employeeId || "").trim()) return fail("EMPLOYEE_REQUIRED", "معرف الموظف مطلوب");
+  if (!EVENT_TYPES.includes(input.type)) return fail("EVENT_TYPE_INVALID", "نوع الحدث غير صالح");
+  if (!EVENT_SOURCES.includes(input.source)) return fail("EVENT_SOURCE_INVALID", "مصدر الحدث غير صالح");
+  const occurred = new Date(String(input.occurredAt || ""));
+  if (!Number.isFinite(occurred.getTime())) return fail("OCCURRED_AT_INVALID", "وقت وقوع الحدث غير صالح");
+  const received = new Date(String(input.serverReceivedAt || now.toISOString()));
+  if (!Number.isFinite(received.getTime())) return fail("RECEIVED_AT_INVALID", "وقت استلام الحدث غير صالح");
+  if (occurred.getTime() > now.getTime() + 5 * 60_000 && input.source !== "ADMIN" && input.source !== "IMPORT") {
+    return fail("EVENT_IN_FUTURE", "لا يمكن تسجيل حدث في المستقبل");
+  }
+  if (occurred.getTime() < Date.UTC(2000, 0, 1)) return fail("EVENT_TOO_OLD", "وقت الحدث قديم جدًا");
+  const key = String(input.idempotencyKey || "").trim();
+  if (key.length < 8 || key.length > 200) return fail("IDEMPOTENCY_KEY_INVALID", "مفتاح منع التكرار مطلوب (8-200 حرف)");
+  const timezone = input.timezone || "UTC";
+  if (!isValidTimeZone(timezone)) return fail("TIMEZONE_INVALID", "المنطقة الزمنية غير صالحة");
+  const sequence = Number(input.sequence || 0);
+  if (!Number.isInteger(sequence) || sequence < 0) return fail("SEQUENCE_INVALID", "تسلسل الحدث غير صالح");
+  const event: RawTimeEvent = {
+    eventId: input.eventId || crypto.randomUUID(),
+    employeeId: String(input.employeeId).trim(),
+    type: input.type,
+    occurredAt: occurred.toISOString(),
+    serverReceivedAt: received.toISOString(),
+    timezone,
+    source: input.source,
+    provenance: input.provenance || {},
+    idempotencyKey: key,
+    scheduleAssignmentId: input.scheduleAssignmentId ?? null,
+    policyVersion: input.policyVersion || DEFAULT_POLICY_VERSION,
+    engineVersion: ENGINE_VERSION,
+    sequence,
+    createdAt: input.createdAt || now.toISOString(),
+  };
+  return { ok: true, value: event };
+}
+
+export type EventRow = {
+  event_id: string;
+  employee_id: string;
+  event_type: RawTimeEvent["type"];
+  occurred_at: string;
+  server_received_at: string;
+  timezone: string;
+  source: RawTimeEvent["source"];
+  provenance_json: string;
+  idempotency_key: string;
+  schedule_assignment_id: string | null;
+  policy_version: string;
+  engine_version: string;
+  sequence: number;
+  created_at: string;
+};
+
+export function rowToEvent(row: EventRow): RawTimeEvent {
+  let provenance: RawTimeEvent["provenance"] = {};
+  try {
+    provenance = JSON.parse(row.provenance_json || "{}");
+  } catch {
+    provenance = {};
+  }
+  return {
+    eventId: row.event_id,
+    employeeId: row.employee_id,
+    type: row.event_type,
+    occurredAt: row.occurred_at,
+    serverReceivedAt: row.server_received_at,
+    timezone: row.timezone,
+    source: row.source,
+    provenance,
+    idempotencyKey: row.idempotency_key,
+    scheduleAssignmentId: row.schedule_assignment_id,
+    policyVersion: row.policy_version,
+    engineVersion: row.engine_version,
+    sequence: Number(row.sequence || 0),
+    createdAt: row.created_at,
+  };
+}
+
+export async function ingestTimeEvent(
+  db: D1Database,
+  input: IngestEventInput,
+): Promise<{ inserted: boolean; event: RawTimeEvent } | ValidationFailure> {
+  const validated = validateEventInput(input);
+  if (!validated.ok) return validated;
+  const event = validated.value;
+  const result = await db
+    .prepare(
+      "INSERT OR IGNORE INTO raw_time_events(event_id,employee_id,event_type,occurred_at,server_received_at,timezone,source,provenance_json,idempotency_key,schedule_assignment_id,policy_version,engine_version,sequence,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    )
+    .bind(
+      event.eventId,
+      event.employeeId,
+      event.type,
+      event.occurredAt,
+      event.serverReceivedAt,
+      event.timezone,
+      event.source,
+      JSON.stringify(event.provenance),
+      event.idempotencyKey,
+      event.scheduleAssignmentId,
+      event.policyVersion,
+      event.engineVersion,
+      event.sequence,
+      event.createdAt,
+    )
+    .run();
+  if (Number(result.meta?.changes || 0) > 0) return { inserted: true, event };
+  const existing = await db
+    .prepare("SELECT * FROM raw_time_events WHERE employee_id=? AND idempotency_key=? LIMIT 1")
+    .bind(event.employeeId, event.idempotencyKey)
+    .first<EventRow>();
+  if (!existing) return fail("EVENT_INSERT_FAILED", "تعذر حفظ الحدث");
+  return { inserted: false, event: rowToEvent(existing) };
+}
+
+export async function listTimeEvents(
+  db: D1Database,
+  options: { employeeId?: string; from: string; to: string },
+): Promise<RawTimeEvent[]> {
+  const params: unknown[] = [options.from, options.to];
+  let sql =
+    "SELECT * FROM raw_time_events WHERE occurred_at>=? AND occurred_at<?";
+  if (options.employeeId) {
+    sql += " AND employee_id=?";
+    params.push(options.employeeId);
+  }
+  sql += " ORDER BY occurred_at ASC, sequence ASC, event_id ASC";
+  const rows = await db.prepare(sql).bind(...params).all<EventRow>();
+  return (rows.results || []).map(rowToEvent);
+}
+
+type CorrectionRow = {
+  correction_id: string;
+  event_id: string;
+  action: EventCorrection["action"];
+  reason: string;
+  actor_id: string;
+  actor_name: string;
+  created_at: string;
+  replacement_json: string | null;
+};
+
+export function rowToCorrection(row: CorrectionRow): EventCorrection {
+  let replacement: EventCorrection["replacement"] = null;
+  try {
+    replacement = row.replacement_json ? JSON.parse(row.replacement_json) : null;
+  } catch {
+    replacement = null;
+  }
+  return {
+    correctionId: row.correction_id,
+    eventId: row.event_id,
+    action: row.action,
+    reason: row.reason,
+    actorId: row.actor_id,
+    actorName: row.actor_name,
+    createdAt: row.created_at,
+    replacement,
+  };
+}
+
+export async function listCorrections(
+  db: D1Database,
+  options: { employeeId?: string; from: string; to: string },
+): Promise<EventCorrection[]> {
+  const params: unknown[] = [options.from, options.to];
+  let sql =
+    "SELECT c.* FROM event_corrections c JOIN raw_time_events e ON e.event_id=c.event_id WHERE e.occurred_at>=? AND e.occurred_at<?";
+  if (options.employeeId) {
+    sql += " AND e.employee_id=?";
+    params.push(options.employeeId);
+  }
+  sql += " ORDER BY c.created_at ASC";
+  const rows = await db.prepare(sql).bind(...params).all<CorrectionRow>();
+  return (rows.results || []).map(rowToCorrection);
+}
+
+export async function appendCorrection(
+  db: D1Database,
+  input: {
+    correctionId?: string;
+    eventId: string;
+    action: EventCorrection["action"];
+    reason: string;
+    actorId: string;
+    actorName: string;
+    replacement?: EventCorrection["replacement"];
+    createdAt?: string;
+  },
+): Promise<{ correction: EventCorrection } | ValidationFailure> {
+  const reason = String(input.reason || "").trim();
+  if (reason.length < 3) return fail("CORRECTION_REASON_REQUIRED", "سبب التصحيح مطلوب");
+  if (!["VOID", "AMEND"].includes(input.action)) return fail("CORRECTION_ACTION_INVALID", "نوع التصحيح غير صالح");
+  const event = await db
+    .prepare("SELECT event_id FROM raw_time_events WHERE event_id=? LIMIT 1")
+    .bind(input.eventId)
+    .first<{ event_id: string }>();
+  if (!event) return fail("EVENT_NOT_FOUND", "الحدث غير موجود");
+  if (input.action === "AMEND" && input.replacement?.occurredAt) {
+    const parsed = new Date(input.replacement.occurredAt);
+    if (!Number.isFinite(parsed.getTime())) return fail("REPLACEMENT_INVALID", "وقت التصحيح غير صالح");
+    input.replacement = { ...input.replacement, occurredAt: parsed.toISOString() };
+  }
+  const correction: EventCorrection = {
+    correctionId: input.correctionId || crypto.randomUUID(),
+    eventId: input.eventId,
+    action: input.action,
+    reason,
+    actorId: input.actorId,
+    actorName: input.actorName,
+    createdAt: input.createdAt || new Date().toISOString(),
+    replacement: input.replacement || null,
+  };
+  await db
+    .prepare(
+      "INSERT INTO event_corrections(correction_id,event_id,action,reason,actor_id,actor_name,created_at,replacement_json) VALUES(?,?,?,?,?,?,?,?)",
+    )
+    .bind(
+      correction.correctionId,
+      correction.eventId,
+      correction.action,
+      correction.reason,
+      correction.actorId,
+      correction.actorName,
+      correction.createdAt,
+      correction.replacement ? JSON.stringify(correction.replacement) : null,
+    )
+    .run();
+  return { correction };
+}
+
+type ScheduleRow = {
+  id: string;
+  employee_id: string;
+  effective_from: string;
+  effective_to: string | null;
+  schedule_json: string;
+  policy_version: string;
+  created_at: string;
+  created_by: string;
+  reason: string;
+  supersedes_id: string | null;
+};
+
+export function rowToSchedule(row: ScheduleRow): ScheduleAssignment {
+  return {
+    id: row.id,
+    employeeId: row.employee_id,
+    effectiveFrom: row.effective_from,
+    effectiveTo: row.effective_to,
+    schedule: JSON.parse(row.schedule_json),
+    policyVersion: row.policy_version,
+    createdAt: row.created_at,
+    createdBy: row.created_by,
+    reason: row.reason,
+    supersedesId: row.supersedes_id,
+  };
+}
+
+export async function listScheduleAssignments(
+  db: D1Database,
+  employeeId: string,
+): Promise<ScheduleAssignment[]> {
+  const rows = await db
+    .prepare("SELECT * FROM schedule_assignments WHERE employee_id=? ORDER BY effective_from ASC")
+    .bind(employeeId)
+    .all<ScheduleRow>();
+  return (rows.results || []).map(rowToSchedule);
+}
+
+export async function createScheduleAssignment(
+  db: D1Database,
+  input: Omit<ScheduleAssignment, "createdAt"> & { createdAt?: string },
+): Promise<{ assignment: ScheduleAssignment } | ValidationFailure> {
+  const existing = await listScheduleAssignments(db, input.employeeId);
+  const assignment: ScheduleAssignment = {
+    ...input,
+    effectiveTo: input.effectiveTo || null,
+    createdAt: input.createdAt || new Date().toISOString(),
+    reason: String(input.reason || "").trim(),
+  };
+  const issues = validateScheduleAssignment(assignment, existing);
+  const blocking = issues.filter((issue) => issue.severity === "ERROR");
+  if (blocking.length) return fail(blocking[0].code, blocking[0].message);
+  if (!assignment.reason) return fail("SCHEDULE_REASON_REQUIRED", "سبب إسناد الجدول مطلوب");
+  try {
+    await db
+      .prepare(
+        "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason,supersedes_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
+      )
+      .bind(
+        assignment.id,
+        assignment.employeeId,
+        assignment.effectiveFrom,
+        assignment.effectiveTo,
+        JSON.stringify(assignment.schedule),
+        assignment.policyVersion,
+        assignment.createdAt,
+        assignment.createdBy,
+        assignment.reason,
+        assignment.supersedesId || null,
+      )
+      .run();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/SCHEDULE_OVERLAP/.test(message)) {
+      return fail("SCHEDULE_OVERLAP", "يتعارض الإسناد مع جدول ساري آخر");
+    }
+    return fail("SCHEDULE_INSERT_FAILED", message);
+  }
+  return { assignment };
+}
+
+type TimeZoneRow = {
+  id: string;
+  timezone: string;
+  effective_from: string;
+  effective_to: string | null;
+  reason: string;
+  changed_by: string;
+  created_at: string;
+};
+
+export async function listTimeZoneHistory(db: D1Database): Promise<TimeZoneChange[]> {
+  const rows = await db
+    .prepare("SELECT * FROM timezone_history ORDER BY effective_from ASC")
+    .all<TimeZoneRow>();
+  return (rows.results || []).map((row) => ({
+    id: row.id,
+    timezone: row.timezone,
+    effectiveFrom: row.effective_from,
+    effectiveTo: row.effective_to,
+    reason: row.reason,
+    changedBy: row.changed_by,
+    createdAt: row.created_at,
+  }));
+}
+
+export async function resolveTimeZoneAt(
+  db: D1Database,
+  instant: string,
+  fallback: string,
+): Promise<{ timezone: string; changeId: string | null }> {
+  const row = await db
+    .prepare(
+      "SELECT id,timezone FROM timezone_history WHERE effective_from<=? AND (effective_to IS NULL OR effective_to>?) ORDER BY effective_from DESC LIMIT 1",
+    )
+    .bind(instant, instant)
+    .first<{ id: string; timezone: string }>();
+  return row ? { timezone: row.timezone, changeId: row.id } : { timezone: fallback, changeId: null };
+}
+
+export async function appendTimeZoneChange(
+  db: D1Database,
+  input: Omit<TimeZoneChange, "createdAt" | "id"> & { id?: string; createdAt?: string },
+): Promise<{ change: TimeZoneChange } | ValidationFailure> {
+  if (!isValidTimeZone(input.timezone)) return fail("TIMEZONE_INVALID", "المنطقة الزمنية غير صالحة");
+  const effectiveFrom = new Date(input.effectiveFrom);
+  if (!Number.isFinite(effectiveFrom.getTime())) return fail("TIMEZONE_EFFECTIVE_INVALID", "تاريخ سريان المنطقة غير صالح");
+  if (!String(input.reason || "").trim()) return fail("TIMEZONE_REASON_REQUIRED", "سبب تغيير المنطقة الزمنية مطلوب");
+  const change: TimeZoneChange = {
+    id: input.id || crypto.randomUUID(),
+    timezone: input.timezone,
+    effectiveFrom: effectiveFrom.toISOString(),
+    effectiveTo: input.effectiveTo || null,
+    reason: String(input.reason).trim(),
+    changedBy: input.changedBy,
+    createdAt: input.createdAt || new Date().toISOString(),
+  };
+  await db
+    .prepare(
+      "INSERT INTO timezone_history(id,timezone,effective_from,effective_to,reason,changed_by,created_at) VALUES(?,?,?,?,?,?,?)",
+    )
+    .bind(
+      change.id,
+      change.timezone,
+      change.effectiveFrom,
+      change.effectiveTo,
+      change.reason,
+      change.changedBy,
+      change.createdAt,
+    )
+    .run();
+  return { change };
+}
+
+function minutesDelta(
+  before: ShiftEvaluation | null,
+  after: ShiftEvaluation,
+): Partial<Record<keyof EvaluationMinutes, number>> {
+  if (!before) return {};
+  const delta: Partial<Record<keyof EvaluationMinutes, number>> = {};
+  for (const key of Object.keys(after.minutes) as (keyof EvaluationMinutes)[]) {
+    const value = after.minutes[key] - before.minutes[key];
+    if (value !== 0) delta[key] = value;
+  }
+  return delta;
+}
+
+export async function saveEvaluation(
+  db: D1Database,
+  evaluation: ShiftEvaluation,
+  attendanceDay: string,
+  reason: string,
+): Promise<EvaluationRecord> {
+  const previous = await db
+    .prepare(
+      "SELECT * FROM attendance_evaluations WHERE shift_id=? ORDER BY version DESC LIMIT 1",
+    )
+    .bind(evaluation.shiftId)
+    .first<any>();
+  const previousResult: ShiftEvaluation | null = previous
+    ? JSON.parse(previous.result_json)
+    : null;
+  const version = previous ? Number(previous.version) + 1 : 1;
+  const diff: EvaluationDiff | null = previousResult
+    ? {
+        previousEvaluationId: previous.id,
+        changed: Object.keys(minutesDelta(previousResult, evaluation)),
+        minutesDelta: minutesDelta(previousResult, evaluation),
+        statusBefore: previousResult.status,
+        statusAfter: evaluation.status,
+      }
+    : null;
+  const record: EvaluationRecord = {
+    id: crypto.randomUUID(),
+    employeeId: evaluation.employeeId,
+    shiftId: evaluation.shiftId,
+    attendanceDay,
+    version,
+    supersedesId: previous?.id || null,
+    reason: reason || (previous ? "إعادة حساب" : "إنشاء تقييم"),
+    result: evaluation,
+    computedAt: new Date().toISOString(),
+    asOf: evaluation.evaluatedAsOf,
+    engineVersion: evaluation.engineVersion,
+    policyVersion: evaluation.policyVersion,
+    timezone: evaluation.timezone,
+    inputsHash: evaluation.provenance.inputsHash,
+    diff,
+  };
+  await db
+    .prepare(
+      "INSERT INTO attendance_evaluations(id,employee_id,shift_id,attendance_day,version,supersedes_id,reason,result_json,computed_at,as_of,engine_version,policy_version,timezone,inputs_hash,diff_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    )
+    .bind(
+      record.id,
+      record.employeeId,
+      record.shiftId,
+      record.attendanceDay,
+      record.version,
+      record.supersedesId,
+      record.reason,
+      JSON.stringify(record.result),
+      record.computedAt,
+      record.asOf,
+      record.engineVersion,
+      record.policyVersion,
+      record.timezone,
+      record.inputsHash,
+      record.diff ? JSON.stringify(record.diff) : null,
+    )
+    .run();
+  return record;
+}
+
+export async function listEvaluations(
+  db: D1Database,
+  options: { employeeId?: string; fromDay: string; toDay: string },
+): Promise<EvaluationRecord[]> {
+  const params: unknown[] = [options.fromDay, options.toDay];
+  let sql = "SELECT * FROM attendance_evaluations WHERE attendance_day>=? AND attendance_day<=?";
+  if (options.employeeId) {
+    sql += " AND employee_id=?";
+    params.push(options.employeeId);
+  }
+  sql += " ORDER BY attendance_day ASC, shift_id ASC, version DESC";
+  const rows = await db.prepare(sql).bind(...params).all<any>();
+  const latest = new Map<string, EvaluationRecord>();
+  for (const row of rows.results || []) {
+    if (latest.has(row.shift_id)) continue;
+    latest.set(row.shift_id, {
+      id: row.id,
+      employeeId: row.employee_id,
+      shiftId: row.shift_id,
+      attendanceDay: row.attendance_day,
+      version: Number(row.version),
+      supersedesId: row.supersedes_id,
+      reason: row.reason,
+      result: JSON.parse(row.result_json),
+      computedAt: row.computed_at,
+      asOf: row.as_of,
+      engineVersion: row.engine_version,
+      policyVersion: row.policy_version,
+      timezone: row.timezone,
+      inputsHash: row.inputs_hash,
+      diff: row.diff_json ? JSON.parse(row.diff_json) : null,
+    });
+  }
+  return [...latest.values()].sort(
+    (a, b) => a.attendanceDay.localeCompare(b.attendanceDay) || a.shiftId.localeCompare(b.shiftId),
+  );
+}
+
+export async function logEnterpriseAudit(
+  db: D1Database,
+  input: {
+    actorId: string;
+    actorName: string;
+    action: string;
+    subject: string;
+    detail: string;
+    timestamp?: string;
+  },
+): Promise<void> {
+  await db
+    .prepare(
+      "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) VALUES(?,?,?,?,?,?,?)",
+    )
+    .bind(
+      crypto.randomUUID(),
+      input.actorId,
+      input.actorName,
+      input.action,
+      input.subject,
+      input.detail,
+      input.timestamp || new Date().toISOString(),
+    )
+    .run();
+}
+
+export type EmployeeRecord = {
+  id: string;
+  name: string;
+  jobNumber: string;
+  status: "active" | "suspended" | "terminated";
+  locationId: string | null;
+};
+
+export async function getEmployee(db: D1Database, employeeId: string): Promise<EmployeeRecord | null> {
+  const row = await db
+    .prepare(
+      "SELECT id,name,job_number AS jobNumber,status,location_id AS locationId FROM employees WHERE id=? LIMIT 1",
+    )
+    .bind(employeeId)
+    .first<EmployeeRecord>();
+  return row || null;
+}
+
+export async function listEmployees(db: D1Database): Promise<EmployeeRecord[]> {
+  const rows = await db
+    .prepare("SELECT id,name,job_number AS jobNumber,status,location_id AS locationId FROM employees ORDER BY name")
+    .all<EmployeeRecord>();
+  return rows.results || [];
+}
+
+export function isValidDateRange(from: string, to: string): boolean {
+  return isDateKey(from) && isDateKey(to) && from <= to;
+}
+
+export { validateSchedule };
