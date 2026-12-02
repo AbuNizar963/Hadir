@@ -116,6 +116,7 @@ jobs:
             backend/test/enterprise/employee-lifecycle-source.test.ts \
             backend/test/enterprise/hr-schema-readiness.test.ts \
             backend/test/enterprise/enterprise-schema-readiness.test.ts \
+            backend/test/enterprise/enterprise-scope-api.test.ts \
             backend/src/request-body-limit.js \
             backend/test/request-body-limit.test.js
       - run: flutter analyze
@@ -226,7 +227,7 @@ jobs:
       - name: Format mobile shell sources
         run: dart format lib/features/administration/widgets/admin_mobile_shell.dart lib/features/employee/widgets/employee_mobile_shell.dart lib/features/employee/widgets/employee_mobile_shell_reference.dart lib/features/administration/pages/admin_management_page_implementation.dart lib/features/administration/pages/admin_mobile_settings_reference_page.dart
       - name: Format backend worker source
-        run: npx --yes prettier@3.6.2 --write backend/src/index.ts backend/src/recovery.ts backend/src/r2.ts backend/src/app.ts backend/src/hr-leaves.ts backend/src/enterprise/api.ts backend/src/requests.ts backend/test/enterprise/hr-schema-readiness.test.ts backend/test/enterprise/enterprise-schema-readiness.test.ts
+        run: npx --yes prettier@3.6.2 --write backend/src/index.ts backend/src/recovery.ts backend/src/r2.ts backend/src/app.ts backend/src/hr-leaves.ts backend/src/enterprise/api.ts backend/src/requests.ts backend/test/enterprise/hr-schema-readiness.test.ts backend/test/enterprise/enterprise-schema-readiness.test.ts backend/test/enterprise/enterprise-scope-api.test.ts
       - run: flutter analyze
       - run: flutter test
       - name: Build unsigned iOS app for CI testing
@@ -293,6 +294,7 @@ jobs:
             backend/test/enterprise/employee-lifecycle-source.test.ts \
             backend/test/enterprise/hr-schema-readiness.test.ts \
             backend/test/enterprise/enterprise-schema-readiness.test.ts \
+            backend/test/enterprise/enterprise-scope-api.test.ts \
             backend/src/request-body-limit.js \
             backend/test/request-body-limit.test.js
       - name: Persist source formatting and lifecycle fixes
@@ -322,6 +324,7 @@ jobs:
             backend/test/enterprise/employee-lifecycle-source.test.ts
             backend/test/enterprise/hr-schema-readiness.test.ts
             backend/test/enterprise/enterprise-schema-readiness.test.ts
+            backend/test/enterprise/enterprise-scope-api.test.ts
             backend/src/request-body-limit.js
             backend/test/request-body-limit.test.js
           )
