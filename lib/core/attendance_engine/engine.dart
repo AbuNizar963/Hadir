@@ -10,7 +10,6 @@ import 'evaluation.dart';
 import 'models.dart';
 import 'pairing.dart';
 import 'schedules.dart';
-import 'time.dart';
 
 class ContractRun {
   const ContractRun(this.scenario, this.occurrences, this.shifts, this.evaluations);
