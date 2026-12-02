@@ -22,7 +22,6 @@ import {
   getBackendHrLeaveBalances,
   getBackendHrLeaveRequests,
   getBackendHrLeaveTypes,
-  updateBackendHrLeaveLifecycle,
 } from "@/lib/backend";
 import { formatDurationMinutes, minutesBetween } from "@/lib/utils";
 
@@ -105,7 +104,6 @@ export default function EmployeeCenter() {
   const [leaveReason, setLeaveReason] = useState("");
   const [leaveBusy, setLeaveBusy] = useState(false);
   const [leaveError, setLeaveError] = useState("");
-  const [leaveLifecycleBusy, setLeaveLifecycleBusy] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("card");
   const [month, setMonth] = useState(
     new Date(new Date().getFullYear(), new Date().getMonth(), 1),
@@ -218,59 +216,6 @@ export default function EmployeeCenter() {
     }
   };
 
-  const runLeaveLifecycle = async (request: any, action: "split" | "cancel" | "extend" | "early_return") => {
-    if (leaveLifecycleBusy) return;
-    const id = String(request.id || "");
-    if (!id) return;
-    if (action === "cancel" && !window.confirm("هل تريد إلغاء هذه الإجازة واستعادة رصيدها؟")) return;
-    const input = action === "split"
-      ? window.prompt("أدخل وقت بداية الجزء الثاني بصيغة ISO داخل فترة الإجازة", String(request.start_at || ""))
-      : action === "extend"
-      ? window.prompt("أدخل تاريخ ووقت النهاية الجديدة بصيغة ISO", String(request.end_at || ""))
-      : action === "early_return"
-        ? window.prompt("أدخل وقت العودة الفعلي بصيغة ISO")
-        : undefined;
-    if ((action === "split" || action === "extend" || action === "early_return") && !input) return;
-    if (input) {
-      const candidate = parseLifecycleDate(input);
-      const start = parseLifecycleDate(String(request.start_at || ""));
-      const end = parseLifecycleDate(String(request.end_at || ""));
-      if (!candidate || !start || !end) {
-        setLeaveError("أدخل تاريخًا ووقتًا بصيغة ISO صحيحة.");
-        return;
-      }
-      if (action === "split" && (candidate <= start || candidate >= end)) {
-        setLeaveError("وقت التقسيم يجب أن يقع داخل فترة الإجازة.");
-        return;
-      }
-      if (action === "early_return" && (candidate <= start || candidate >= end)) {
-        setLeaveError("وقت العودة المبكرة يجب أن يقع داخل فترة الإجازة.");
-        return;
-      }
-      if (action === "extend" && candidate <= end) {
-        setLeaveError("النهاية الجديدة يجب أن تتجاوز نهاية الإجازة الحالية.");
-        return;
-      }
-    }
-    setLeaveLifecycleBusy(`${id}:${action}`);
-    setLeaveError("");
-    try {
-      await updateBackendHrLeaveLifecycle({
-        id,
-        action,
-        idempotencyKey: `web-leave-${action}-${crypto.randomUUID()}`,
-        ...(action === "extend" ? { newEndAt: input || undefined } : {}),
-        ...(action === "split" ? { splitAt: input || undefined } : {}),
-        ...(action === "early_return" ? { actualReturnAt: input || undefined } : {}),
-      });
-      const employeeId = session?.employeeId || employee?.id;
-      if (employeeId) setLeaveRequests((await getBackendHrLeaveRequests(employeeId)) || []);
-    } catch (e) {
-      setLeaveError(e instanceof Error ? e.message : "تعذر تحديث دورة حياة الإجازة");
-    } finally {
-      setLeaveLifecycleBusy(null);
-    }
-  };
 
   const copyJobNumber = async () => {
     const value = String(employee?.jobNumber || "").trim();
@@ -784,12 +729,7 @@ export default function EmployeeCenter() {
                         : "قيد المراجعة"}
                 </span>
                 {r.leave_type_id && ["approved", "extended"].includes(String(r.status)) && (
-                  <div className="flex flex-wrap gap-1">
-                    <button type="button" className="rounded-lg border px-2 py-1 text-[10px]" disabled={!!leaveLifecycleBusy} onClick={() => runLeaveLifecycle(r, "cancel")}>إلغاء</button>
-                    <button type="button" className="rounded-lg border px-2 py-1 text-[10px]" disabled={!!leaveLifecycleBusy} onClick={() => runLeaveLifecycle(r, "extend")}>تمديد</button>
-                    <button type="button" className="rounded-lg border px-2 py-1 text-[10px]" disabled={!!leaveLifecycleBusy} onClick={() => runLeaveLifecycle(r, "early_return")}>عودة مبكرة</button>
-                    <button type="button" className="rounded-lg border px-2 py-1 text-[10px]" disabled={!!leaveLifecycleBusy} onClick={() => runLeaveLifecycle(r, "split")}>تقسيم</button>
-                  </div>
+                  <span className="text-[10px] text-muted-foreground">لإلغاء الإجازة أو تمديدها أو تعديل موعد العودة، يرجى التواصل مع الإدارة.</span>
                 )}
                 </div>
               </div>
