@@ -638,6 +638,35 @@ export async function reviewBackendHrLeaveRequest(id: string, status: "approved"
     "admin",
   );
 }
+export async function manageBackendHrLeaveApproval(
+  id: string,
+  input: {
+    action: "delegate" | "escalate" | "return_for_edit";
+    reason: string;
+    toApproverId?: string;
+    startsAt?: string;
+    endsAt?: string;
+    toRole?: "owner";
+  },
+) {
+  return requestWithRetry<{ ok: boolean; status: string }>(
+    `/api/hr/leave-requests/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({
+        action: input.action,
+        reason: input.reason.trim(),
+        toApproverId: input.toApproverId,
+        startsAt: input.startsAt,
+        endsAt: input.endsAt,
+        toRole: input.toRole,
+      }),
+    },
+    1,
+    "admin",
+  );
+}
+
 export type HrLeaveLifecycleAction = "edit" | "split" | "cancel" | "extend" | "early_return";
 export async function updateBackendHrLeaveLifecycle(input: {
   id: string;
