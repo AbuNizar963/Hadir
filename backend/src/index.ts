@@ -942,6 +942,12 @@ export default {
               id,
             )
             .run();
+        if (b.active === false)
+          await env.DB.prepare(
+            "UPDATE auth_sessions SET revoked_at=? WHERE user_id=? AND user_type='admin' AND revoked_at IS NULL",
+          )
+            .bind(now(), id)
+            .run();
         return json({ ok: true }, 200, origin);
       }
       if (path.startsWith("/api/admins/") && req.method === "DELETE") {
