@@ -1,0 +1,273 @@
+/**
+ * Effective-dated schedules and shift occurrence expansion.
+ *
+ * A schedule assignment is valid for a local date range. Expanding a range
+ * never re-interprets the past with a newer assignment: each occurrence keeps
+ * the assignment that was effective on its start date.
+ */
+import {
+  addDays,
+  daysBetween,
+  isDateKey,
+  localDateTimeToInstant,
+  parseTimeOfDay,
+  weekdayOf,
+  type LocalResolution,
+} from "./time";
+import type {
+  RotationRule,
+  ScheduleAssignment,
+  ShiftOccurrence,
+  WorkSchedule,
+} from "./types";
+
+export type { ShiftOccurrence };
+
+export type ScheduleIssue = {
+  code: string;
+  message: string;
+  severity: "ERROR" | "WARNING";
+};
+
+const MAX_SHIFT_MINUTES = 7 * 24 * 60;
+
+function isTime(value: unknown): boolean {
+  return /^(\d{1,2}):(\d{2})$/.test(String(value || ""));
+}
+
+function positiveInteger(value: unknown, fallback: number): number {
+  const number = Math.floor(Number(value));
+  return Number.isFinite(number) && number >= 0 ? number : fallback;
+}
+
+export function validateSchedule(schedule: WorkSchedule): ScheduleIssue[] {
+  const issues: ScheduleIssue[] = [];
+  if (!["FIXED", "FLEXIBLE", "ROTATION", "SPLIT", "ON_CALL"].includes(schedule.kind)) {
+    issues.push({ code: "SCHEDULE_KIND_INVALID", message: "نوع الجدول غير معروف", severity: "ERROR" });
+  }
+  if (!Array.isArray(schedule.workDays) || schedule.workDays.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) {
+    issues.push({ code: "SCHEDULE_WORK_DAYS_INVALID", message: "أيام العمل يجب أن تكون بين 0 و6", severity: "ERROR" });
+  }
+  if (schedule.kind === "ROTATION") {
+    const rotation = schedule.rotation;
+    if (!rotation) {
+      issues.push({ code: "ROTATION_MISSING", message: "إعداد دورة التناوب مطلوب", severity: "ERROR" });
+    } else {
+      if (!isDateKey(rotation.anchorDate)) {
+        issues.push({ code: "ROTATION_ANCHOR_INVALID", message: "تاريخ بداية التناوب غير صالح", severity: "ERROR" });
+      }
+      if (!Number.isInteger(rotation.onDays) || rotation.onDays < 1) {
+        issues.push({ code: "ROTATION_ON_INVALID", message: "أيام العمل في التناوب يجب أن تكون 1 على الأقل", severity: "ERROR" });
+      }
+      if (!Number.isInteger(rotation.offDays) || rotation.offDays < 0) {
+        issues.push({ code: "ROTATION_OFF_INVALID", message: "أيام الراحة في التناوب غير صالحة", severity: "ERROR" });
+      }
+      if (!isTime(rotation.startTime)) {
+        issues.push({ code: "ROTATION_TIME_INVALID", message: "وقت بدء المناوبة غير صالح", severity: "ERROR" });
+      }
+      if (
+        !Number.isInteger(rotation.shiftDurationMinutes) ||
+        rotation.shiftDurationMinutes <= 0 ||
+        rotation.shiftDurationMinutes > MAX_SHIFT_MINUTES
+      ) {
+        issues.push({ code: "ROTATION_DURATION_INVALID", message: "مدة مناوبة التناوب غير صالحة", severity: "ERROR" });
+      }
+    }
+  } else {
+    if (!Array.isArray(schedule.segments) || schedule.segments.length === 0) {
+      issues.push({ code: "SEGMENTS_MISSING", message: "يجب تعريف فترة دوام واحدة على الأقل", severity: "ERROR" });
+    }
+    for (const segment of schedule.segments || []) {
+      if (!isTime(segment.start)) {
+        issues.push({ code: "SEGMENT_START_INVALID", message: "وقت بداية الفترة غير صالح", severity: "ERROR" });
+      }
+      const duration = Number(segment.durationMinutes);
+      const hasDuration = Number.isFinite(duration) && duration > 0;
+      if (!hasDuration && !isTime(segment.end)) {
+        issues.push({ code: "SEGMENT_END_INVALID", message: "وقت نهاية الفترة أو مدتها مطلوب", severity: "ERROR" });
+      }
+      if (hasDuration && duration > MAX_SHIFT_MINUTES) {
+        issues.push({ code: "SEGMENT_DURATION_INVALID", message: "مدة الفترة تتجاوز الحد الأقصى", severity: "ERROR" });
+      }
+      if (positiveInteger(segment.breakMinutes, 0) > (hasDuration ? duration : 24 * 60)) {
+        issues.push({ code: "SEGMENT_BREAK_INVALID", message: "الاستراحة أكبر من مدة الفترة", severity: "ERROR" });
+      }
+    }
+  }
+  if (schedule.kind === "FLEXIBLE") {
+    if (!schedule.flexible || !(Number(schedule.flexible.requiredMinutes) > 0)) {
+      issues.push({ code: "FLEXIBLE_REQUIRED_INVALID", message: "الساعات المطلوبة في الدوام المرن مطلوبة", severity: "ERROR" });
+    }
+  }
+  return issues;
+}
+
+export function validateScheduleAssignment(
+  assignment: ScheduleAssignment,
+  existing: ScheduleAssignment[],
+): ScheduleIssue[] {
+  const issues = validateSchedule(assignment.schedule);
+  if (!isDateKey(assignment.effectiveFrom)) {
+    issues.push({ code: "EFFECTIVE_FROM_INVALID", message: "تاريخ بداية السريان غير صالح", severity: "ERROR" });
+  }
+  if (assignment.effectiveTo && !isDateKey(assignment.effectiveTo)) {
+    issues.push({ code: "EFFECTIVE_TO_INVALID", message: "تاريخ نهاية السريان غير صالح", severity: "ERROR" });
+  }
+  if (assignment.effectiveTo && assignment.effectiveTo < assignment.effectiveFrom) {
+    issues.push({ code: "EFFECTIVE_RANGE_INVALID", message: "نهاية السريان قبل بدايته", severity: "ERROR" });
+  }
+  const from = assignment.effectiveFrom;
+  const to = assignment.effectiveTo || "9999-12-31";
+  for (const other of existing) {
+    if (other.id === assignment.id) continue;
+    if (other.employeeId !== assignment.employeeId) continue;
+    const otherFrom = other.effectiveFrom;
+    const otherTo = other.effectiveTo || "9999-12-31";
+    if (from <= otherTo && otherFrom <= to) {
+      issues.push({
+        code: "SCHEDULE_OVERLAP",
+        message: `يتعارض الإسناد مع الجدول الساري من ${otherFrom} إلى ${other.effectiveTo || "مفتوح"}`,
+        severity: "ERROR",
+      });
+    }
+  }
+  return issues;
+}
+
+export function resolveScheduleAssignment(
+  assignments: ScheduleAssignment[],
+  date: string,
+): { assignment: ScheduleAssignment | null; warning: string | null } {
+  const candidates = assignments
+    .filter(
+      (assignment) =>
+        assignment.effectiveFrom <= date &&
+        (!assignment.effectiveTo || date <= assignment.effectiveTo),
+    )
+    .sort((a, b) => (a.effectiveFrom < b.effectiveFrom ? 1 : -1));
+  if (!candidates.length) return { assignment: null, warning: null };
+  return {
+    assignment: candidates[0],
+    warning:
+      candidates.length > 1
+        ? "توجد إسنادات جدول متعارضة؛ اعتُمد الأحدث سريانًا."
+        : null,
+  };
+}
+
+function rotationCycleDay(rotation: RotationRule, date: string): number {
+  const cycle = rotation.onDays + rotation.offDays;
+  if (cycle <= 0) return -1;
+  const diff = daysBetween(rotation.anchorDate, date);
+  const modulo = ((diff % cycle) + cycle) % cycle;
+  return modulo;
+}
+
+function shiftId(assignment: ScheduleAssignment, date: string, index: number): string {
+  return `${assignment.employeeId}:${assignment.id}:${date}:${index}`;
+}
+
+function segmentBounds(
+  date: string,
+  segment: { start: string; end?: string; durationMinutes?: number; dayOffset?: number },
+  timezone: string,
+): { start: Date; end: Date; warnings: string[] } {
+  const warnings: string[] = [];
+  const baseDate = addDays(date, Math.max(0, Math.floor(Number(segment.dayOffset || 0))));
+  const resolution: LocalResolution = localDateTimeToInstant(baseDate, segment.start, timezone).resolution;
+  if (resolution === "nonexistent") warnings.push("NONEXISTENT_LOCAL_TIME");
+  if (resolution === "ambiguous") warnings.push("AMBIGUOUS_LOCAL_TIME");
+  const start = localDateTimeToInstant(baseDate, segment.start, timezone).instant;
+  const duration = Number(segment.durationMinutes);
+  let end: Date;
+  if (Number.isFinite(duration) && duration > 0) {
+    end = new Date(start.getTime() + duration * 60_000);
+  } else {
+    const endTime = segment.end || segment.start;
+    const endSameDay = localDateTimeToInstant(baseDate, endTime, timezone);
+    end = endSameDay.instant.getTime() > start.getTime()
+      ? endSameDay.instant
+      : localDateTimeToInstant(addDays(baseDate, 1), endTime, timezone).instant;
+    if (endSameDay.resolution === "nonexistent") warnings.push("NONEXISTENT_LOCAL_TIME");
+    if (endSameDay.resolution === "ambiguous") warnings.push("AMBIGUOUS_LOCAL_TIME");
+  }
+  return { start, end, warnings };
+}
+
+function occurrenceFromSegment(
+  assignment: ScheduleAssignment,
+  date: string,
+  index: number,
+  timezone: string,
+  segment: WorkSchedule["segments"][number],
+): ShiftOccurrence {
+  const bounds = segmentBounds(date, segment, timezone);
+  const unpaidBreak = segment.paidBreak ? 0 : positiveInteger(segment.breakMinutes, 0);
+  const durationMinutes = Math.max(0, Math.round((bounds.end.getTime() - bounds.start.getTime()) / 60_000));
+  return {
+    occurrenceId: shiftId(assignment, date, index),
+    employeeId: assignment.employeeId,
+    scheduleAssignmentId: assignment.id,
+    occurrenceIndex: index,
+    date,
+    start: bounds.start,
+    end: bounds.end,
+    scheduledMinutes: Math.max(0, durationMinutes - unpaidBreak),
+    unpaidBreakMinutes: unpaidBreak,
+    timezone,
+    schedule: assignment.schedule,
+    workDay: true,
+    warnings: bounds.warnings,
+  };
+}
+
+/**
+ * Expand the effective assignments into concrete shift occurrences covering
+ * [fromDate, toDate] (inclusive local dates). Occurrences that start before
+ * fromDate but extend into the range are included for multi-day shifts.
+ */
+export function expandScheduleOccurrences(
+  assignments: ScheduleAssignment[],
+  fromDate: string,
+  toDate: string,
+  defaultTimeZone: string,
+  lookbackDays = 8,
+): ShiftOccurrence[] {
+  const occurrences: ShiftOccurrence[] = [];
+  let cursor = addDays(fromDate, -lookbackDays);
+  const last = toDate;
+  let guard = 0;
+  while (cursor <= last && guard < 4000) {
+    const { assignment } = resolveScheduleAssignment(assignments, cursor);
+    if (assignment) {
+      const timezone = assignment.schedule.timezone || defaultTimeZone;
+      const schedule = assignment.schedule;
+      if (schedule.kind === "ROTATION" && schedule.rotation) {
+        const cycleDay = rotationCycleDay(schedule.rotation, cursor);
+        if (cycleDay >= 0 && cycleDay < schedule.rotation.onDays) {
+          const segment = {
+            start: schedule.rotation.startTime,
+            durationMinutes: schedule.rotation.shiftDurationMinutes,
+            breakMinutes: schedule.segments?.[0]?.breakMinutes || 0,
+          };
+          occurrences.push(occurrenceFromSegment(assignment, cursor, 0, timezone, segment));
+        }
+      } else if (schedule.workDays.length === 0 || schedule.workDays.includes(weekdayOf(cursor))) {
+        schedule.segments.forEach((segment, index) => {
+          occurrences.push(occurrenceFromSegment(assignment, cursor, index, timezone, segment));
+        });
+      }
+    }
+    cursor = addDays(cursor, 1);
+    guard += 1;
+  }
+  const fromInstant = localDateTimeToInstant(fromDate, "00:00", defaultTimeZone).instant.getTime();
+  const toInstant = localDateTimeToInstant(addDays(toDate, 1), "00:00", defaultTimeZone).instant.getTime();
+  return occurrences
+    .filter((occurrence) => occurrence.end.getTime() > fromInstant && occurrence.start.getTime() < toInstant)
+    .sort((a, b) => a.start.getTime() - b.start.getTime() || a.occurrenceId.localeCompare(b.occurrenceId));
+}
+
+export function hasEffectiveSchedule(assignments: ScheduleAssignment[], date: string): boolean {
+  return resolveScheduleAssignment(assignments, date).assignment !== null;
+}

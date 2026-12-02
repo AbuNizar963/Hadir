@@ -10,6 +10,7 @@ import {
   DEFAULT_SYSTEM_TIME_ZONE,
   getConfiguredSystemTimeZone,
 } from "./system-timezone";
+import { mirrorLegacyAttendanceEvent } from "./enterprise/mirror";
 
 type Env = { DB: D1Database; APP_TIMEZONE?: string };
 const TZ = "Asia/Damascus";
@@ -688,6 +689,18 @@ export async function handleEmployeeAttendance(
       409,
       origin,
     );
+  await mirrorLegacyAttendanceEvent(env.DB, {
+    id,
+    employeeId: fresh.employee.id,
+    type,
+    timestamp,
+    timezone,
+    sourceHint: String(req.headers.get("x-attendance-source") || ""),
+    internal,
+    deviceId: deviceId || "unknown",
+    ip,
+    qrCode,
+  });
   await env.DB.prepare(
     "INSERT INTO audit(id,employee_id,job_number,actor_name,action,result,reason,timestamp,device_id,ip,lat,lng,distance_meters) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
   )

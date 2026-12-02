@@ -1,4 +1,5 @@
 import { handleEmployeeAttendance } from "./employee-attendance-gateway";
+import { handleEnterpriseApi } from "./enterprise/api";
 import {
   DEFAULT_SYSTEM_TIME_ZONE,
   getConfiguredSystemTimeZone,
@@ -700,6 +701,8 @@ export default {
         );
       return json({ ok: true, status: "confirmed" }, 200, origin);
     }
+    const enterpriseResponse = await handleEnterpriseApi(req, env, actor, origin);
+    if (enterpriseResponse) return enterpriseResponse;
     const response = await original.fetch(req, env, ctx);
     return response;
   },
