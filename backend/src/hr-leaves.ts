@@ -448,8 +448,12 @@ export async function handleHrLeaveApi(
         env.DB.prepare("UPDATE hr_leave_balances SET accrued_minutes=accrued_minutes+?,closing_minutes=closing_minutes+?,version=version+1,updated_at=? WHERE employee_id=? AND leave_type_id=? AND period_start=? AND EXISTS (SELECT 1 FROM hr_leave_ledger WHERE idempotency_key=? AND id=?)").bind(amount, amount, timestamp, employeeId, leaveTypeId, periodStart, ledgerKey, ledgerId),
       ]);
       if (!results[0]?.meta?.changes) {
-        const existing = await env.DB.prepare("SELECT id FROM hr_leave_ledger WHERE idempotency_key=? LIMIT 1").bind(ledgerKey).first<any>();
-        if (existing) return json({ ok: true, idempotent: true, amountMinutes: amount }, 200, origin);
+        const existing = await env.DB.prepare("SELECT id,employee_id,leave_type_id FROM hr_leave_ledger WHERE idempotency_key=? LIMIT 1").bind(ledgerKey).first<any>();
+        if (existing) {
+          if (String(existing.employee_id) !== employeeId || String(existing.leave_type_id) !== leaveTypeId)
+            return json({ error: "مفتاح التكرار مستخدم لاستحقاق آخر" }, 409, origin);
+          return json({ ok: true, id: existing.id, idempotent: true, amountMinutes: amount }, 200, origin);
+        }
         return json({ error: "الاستحقاق يتجاوز الحد الأعلى للرصيد أو تعذر تسجيله" }, 409, origin);
       }
       return json({ ok: true, ledgerId, amountMinutes: amount }, 201, origin);
@@ -458,6 +462,16 @@ export async function handleHrLeaveApi(
     if (!/^\d{4}-\d{2}-\d{2}$/.test(fromStart) || !/^\d{4}-\d{2}-\d{2}$/.test(fromEnd) ||
         fromEnd < fromStart || periodStart <= fromEnd)
       return json({ error: "الفترة السابقة أو الفترة الجديدة غير صحيحة" }, 400, origin);
+    const outKey = `rollover-out:${key}`, inKey = `rollover-in:${key}`;
+    const priorOut = await env.DB.prepare("SELECT id,employee_id,leave_type_id,source_id,amount_minutes FROM hr_leave_ledger WHERE idempotency_key=? LIMIT 1").bind(outKey).first<any>();
+    if (priorOut) {
+      if (String(priorOut.employee_id) !== employeeId || String(priorOut.leave_type_id) !== leaveTypeId || String(priorOut.source_id) !== `rollover:${periodStart}`)
+        return json({ error: "مفتاح التكرار مستخدم لترحيل آخر" }, 409, origin);
+      const priorIn = await env.DB.prepare("SELECT id,employee_id,leave_type_id FROM hr_leave_ledger WHERE idempotency_key=? LIMIT 1").bind(inKey).first<any>();
+      if (!priorIn || String(priorIn.employee_id) !== employeeId || String(priorIn.leave_type_id) !== leaveTypeId)
+        return json({ error: "سجل الترحيل غير مكتمل؛ يلزم تدقيق الرصيد" }, 409, origin);
+      return json({ ok: true, idempotent: true, amountMinutes: Math.abs(Number(priorOut.amount_minutes)) }, 200, origin);
+    }
     const [source, target] = await Promise.all([
       env.DB.prepare("SELECT closing_minutes AS closingMinutes,period_end AS periodEnd FROM hr_leave_balances WHERE employee_id=? AND leave_type_id=? AND period_start=? LIMIT 1").bind(employeeId, leaveTypeId, fromStart).first<any>(),
       env.DB.prepare("SELECT closing_minutes AS closingMinutes FROM hr_leave_balances WHERE employee_id=? AND leave_type_id=? AND period_start=? LIMIT 1").bind(employeeId, leaveTypeId, periodStart).first<any>(),
@@ -470,7 +484,6 @@ export async function handleHrLeaveApi(
     const amount = Math.min(available, carryoverCap, maxBalanceCapacity);
     if (!amount) return json({ ok: true, amountMinutes: 0, noOp: true }, 200, origin);
     await env.DB.prepare("INSERT OR IGNORE INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES(?,?,?, ?,0,0,?)").bind(employeeId, leaveTypeId, periodStart, periodEnd, timestamp).run();
-    const outKey = `rollover-out:${key}`, inKey = `rollover-in:${key}`;
     const outId = uid(), inId = uid();
     const results = await env.DB.batch([
       env.DB.prepare("INSERT OR IGNORE INTO hr_leave_ledger(id,employee_id,leave_type_id,amount_minutes,balance_after_minutes,event_type,source_id,idempotency_key,reason,actor_id,occurred_at,created_at) SELECT ?,?,?,?,b.closing_minutes-?,'expiry',?,?,?, ?,?,? FROM hr_leave_balances b WHERE b.employee_id=? AND b.leave_type_id=? AND b.period_start=? AND b.closing_minutes>=?").bind(outId, employeeId, leaveTypeId, -amount, amount, `rollover:${periodStart}`, outKey, "ترحيل الرصيد إلى فترة جديدة", actor.id, timestamp, timestamp, employeeId, leaveTypeId, fromStart, amount),
