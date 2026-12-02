@@ -27,14 +27,14 @@
 
 | المعرّف | المصدر | المتطلب | المكان/الدليل | طريقة الاختبار | الحالة |
 |---|---|---|---|---|---|
-| LV-001 | المهمة 2 و3 | أنواع إجازات قابلة للإعداد | `leave_requests.type` فقط؛ لا يوجد catalog وسياسة | API/schema test | غير منفذ |
-| LV-002 | المهمة 2 و3 | قواعد الاستحقاق والحدود والترحيل والتسوية | لا يوجد Leave Ledger أو accrual engine | ledger/concurrency tests | غير منفذ |
-| LV-003 | المهمة 2 و3 | رصيد append-only وحركات مع السبب | لا يوجد جدول حركات رصيد | transaction tests | غير منفذ |
-| LV-004 | المهمة 2 و3 | طلب إجازة بدورة حياة كاملة | `requests` يدعم طلباً بسيطاً فقط | lifecycle integration test | منفذ جزئياً |
+| LV-001 | المهمة 2 و3 | أنواع إجازات قابلة للإعداد | `backend/src/hr-leaves.ts`, `hr_leave_types`, `0030_hr_leave_foundation.sql` | API/schema test في `backend/test/enterprise/api.test.ts` | مكتمل ومثبت |
+| LV-002 | المهمة 2 و3 | قواعد الاستحقاق والحدود والترحيل والتسوية | أساس entitlement/limits وbalance adjustment موجود؛ accrual/ترحيل آلي غير مكتمل | ledger/concurrency tests | منفذ جزئياً |
+| LV-003 | المهمة 2 و3 | رصيد append-only وحركات مع السبب | `hr_leave_ledger` مع UNIQUE idempotency وtriggers append-only، واستهلاك/تسوية موثقين | transaction tests؛ اختبارات update/delete المباشرة ما زالت مطلوبة | منفذ جزئياً |
+| LV-004 | المهمة 2 و3 | طلب إجازة بدورة حياة كاملة | `backend/src/hr-leaves.ts`: إنشاء/قراءة/موافقة/رفض مع events وapproval row | lifecycle integration test في `api.test.ts`; الإلغاء/التعديل/التمديد غير مكتمل | منفذ جزئياً |
 | LV-005 | المهمة 2 و3 | مستندات الإجازة وحمايتها | لا يوجد مسار مرفقات للإجازات | R2 authorization test | غير منفذ |
 | LV-006 | المهمة 2 و3 | الإلغاء والتعديل والتمديد والتقسيم | لا توجد انتقالات خادمية لهذه العمليات | state-machine tests | غير منفذ |
 | LV-007 | المهمة 2 و3 | القطع والعودة المبكرة وإرجاع الرصيد مرة واحدة | لا يوجد تنفيذ | idempotency + ledger tests | غير منفذ |
-| LV-008 | المهمة 2 و3 | منع التداخل والخصم المزدوج والطلبات المتزامنة | `requests` بلا قفل رصيد أو idempotency خاص | D1 transaction tests | غير منفذ |
+| LV-008 | المهمة 2 و3 | منع التداخل والخصم المزدوج والطلبات المتزامنة | overlap check، idempotency للطلب، وledger consumption key | D1 tests تثبت retry وduplicate approval؛ اختبار concurrency الحقيقي ما زال مطلوباً | منفذ جزئياً |
 | LV-009 | المهمة 2 | ربط الإجازة بالحضور دون اعتبارها غياباً | `attendance-engine.ts` يقرأ `requests` المعتمدة | API/attendance tests | منفذ جزئياً |
 
 ## 4. الأذونات والموافقات
@@ -45,7 +45,7 @@
 | PRM-002 | المهمة 2 و3 | ربط الإذن بالحضور والتقارير ومنع التداخل | قراءة permission موجودة في daily status؛ لا policy engine | integration tests | منفذ جزئياً |
 | APR-001 | المهمة 2 و3 | محرك موافقات متعدد المستويات/متوازٍ | لا يوجد approval workflow schema/engine | state-machine tests | غير منفذ |
 | APR-002 | المهمة 2 و3 | تفويض وتصعيد وإرجاع للتعديل وسبب رفض | لا يوجد تنفيذ | workflow tests | غير منفذ |
-| APR-003 | المهمة 2 و3 | منع تكرار القرار وتنفيذ الأثر مرتين | PATCH يعتمد على status pending فقط بلا workflow ledger | concurrency tests | منفذ لكنه معطوب |
+| APR-003 | المهمة 2 و3 | منع تكرار القرار وتنفيذ الأثر مرتين | leave approval يتحقق من `pending` ويستخدم ledger idempotency؛ محرك الموافقات العام غير مكتمل | اختبار duplicate approval في `api.test.ts`؛ concurrency العام ما زال مطلوباً | منفذ جزئياً |
 | APR-004 | المهمة 2 و3 | إشعارات دورة الطلب دون فقد العملية الأساسية | notifications موجودة وبعض المسارات تعكس الفشل | retry/queue tests | منفذ جزئياً |
 
 ## 5. الإعدادات والسياسات
@@ -102,6 +102,7 @@
 | TST-004 | Flutter iOS job في run 46952777031 أُلغي دون سجل قابل للقراءة | متعذر مؤقتاً |
 | TST-005 | Local Flutter SDK على ARM64 | متعذر مؤقتاً؛ المرجع الرسمي هو CI |
 | TST-006 | Firebase Emulator/Security Rules | لا ينطبق؛ المشروع Cloudflare Workers + D1 + R2 وليس Firebase |
+| TST-007 | Backend المحلي بعد vertical slice: Web وFlutter `npm test` — 60/60 لكل فرع، و`wrangler deploy --dry-run` ناجح لكل فرع | مكتمل ومثبت |
 
 ## الأولويات التنفيذية التالية
 
