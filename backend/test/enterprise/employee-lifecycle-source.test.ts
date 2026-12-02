@@ -61,7 +61,8 @@ test("employee creation SQL columns, placeholders and bound values stay aligned"
 test("employee deletion endpoint archives and revokes sessions without deleting history", () => {
   const start = source.indexOf('path.startsWith("/api/employees/")');
   const deleteStart = source.indexOf('req.method === "DELETE"', start);
-  const nextRoute = source.indexOf('path.endsWith("/device")', deleteStart);
+  const archiveMarker = source.indexOf('"employee-archived"', deleteStart);
+  const nextRoute = source.indexOf('path.endsWith("/device")', archiveMarker);
   assert.ok(start >= 0 && deleteStart > start && nextRoute > deleteStart);
 
   const route = source.slice(deleteStart, nextRoute);
