@@ -114,6 +114,37 @@ export async function handleEnterpriseApi(
     );
   }
 
+  const requiredTables = [
+    "raw_time_events",
+    "event_corrections",
+    "schedule_assignments",
+    "timezone_history",
+    "attendance_evaluations",
+    "employee_lifecycle_events",
+    "enterprise_audit_log",
+  ];
+  const tableRows = await env.DB.prepare(
+    `SELECT name FROM sqlite_master WHERE type='table' AND name IN (${requiredTables.map(() => "?").join(",")})`,
+  )
+    .bind(...requiredTables)
+    .all<{ name: string }>();
+  const existingTables = new Set(
+    (tableRows.results || []).map((row) => String(row.name)),
+  );
+  const missingTables = requiredTables.filter(
+    (name) => !existingTables.has(name),
+  );
+  if (missingTables.length)
+    return json(
+      {
+        error: "ENTERPRISE_SCHEMA_NOT_READY",
+        message: "لم تكتمل ترقية محرك الحضور المؤسسي في قاعدة البيانات.",
+        missingTables,
+      },
+      503,
+      origin,
+    );
+
   // ---- raw events -------------------------------------------------------
   if (path === "/api/enterprise/events" && req.method === "POST") {
     const input = await body(req);
