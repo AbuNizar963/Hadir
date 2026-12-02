@@ -145,7 +145,7 @@ export async function handleHrLeaveApi(
       await env.DB.batch([
         env.DB.prepare("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,version,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'pending',?,1,?,?,?)").bind(id, employeeId, leaveTypeId, startAt, endAt, minutes, String(body.reason || "").trim(), key, actor.id, timestamp, timestamp),
         env.DB.prepare("INSERT INTO hr_leave_request_events(id,request_id,from_status,to_status,reason,actor_id,idempotency_key,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(uid(), id, null, "pending", "created", actor.id, `request-created:${key}`, timestamp),
-        env.DB.prepare("INSERT INTO hr_leave_approvals(id,request_id,sequence,approver_role,status,created_at) VALUES(?,?,1,'manager','pending',?)").bind(uid(), id, timestamp),
+        ...((Array.isArray(body.approvalSteps) && body.approvalSteps.length ? body.approvalSteps : [{ role: "manager" }]).slice(0, 8).map((step: any, index: number) => env.DB.prepare("INSERT INTO hr_leave_approvals(id,request_id,sequence,approver_role,approver_id,status,created_at) VALUES(?,?,?,?,?,'pending',?)").bind(uid(), id, index + 1, String(step?.role || "manager"), String(step?.approverId || "").trim() || null, timestamp))),
       ]);
     } catch (error) {
       const existing = await env.DB.prepare("SELECT id,status FROM hr_leave_requests WHERE idempotency_key=? LIMIT 1").bind(key).first();
@@ -158,7 +158,7 @@ export async function handleHrLeaveApi(
   if (requestMatch && req.method === "PATCH") {
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const action = String(body.action || "").trim();
-    if (["edit", "cancel", "extend", "early_return"].includes(action)) {
+    if (["edit", "split", "cancel", "extend", "early_return"].includes(action)) {
       const request = await env.DB.prepare("SELECT * FROM hr_leave_requests WHERE id=? LIMIT 1").bind(requestMatch[1]).first<any>();
       if (!request) return json({ error: "الطلب غير موجود" }, 404, origin);
       if (actor.role === "staff" && request.employee_id !== actor.id)
@@ -192,6 +192,28 @@ export async function handleHrLeaveApi(
       const existing = await env.DB.prepare("SELECT id FROM hr_leave_ledger WHERE idempotency_key=? LIMIT 1").bind(key).first<any>();
       if (existing) return json({ ok: true, id: request.id, status: request.status, idempotent: true }, 200, origin);
       const timestamp = now();
+
+      if (action === "split") {
+        const existingSplit = await env.DB.prepare("SELECT id FROM hr_leave_requests WHERE idempotency_key=? LIMIT 1").bind(`split:${key}`).first<any>();
+        if (existingSplit) return json({ ok: true, id: request.id, childId: existingSplit.id, status: "partially_cancelled", idempotent: true }, 200, origin);
+        if (!["approved", "extended"].includes(String(request.status)))
+          return json({ error: "لا يمكن تقسيم الطلب في حالته الحالية" }, 409, origin);
+        const splitAt = validIso(body.splitAt);
+        if (!splitAt || Date.parse(splitAt) <= Date.parse(request.start_at) || Date.parse(splitAt) >= Date.parse(request.end_at))
+          return json({ error: "وقت التقسيم يجب أن يقع داخل فترة الطلب" }, 400, origin);
+        const firstMinutes = await scheduledLeaveMinutes(env, request.employee_id, request.start_at, splitAt);
+        const secondMinutes = await scheduledLeaveMinutes(env, request.employee_id, splitAt, request.end_at);
+        if (!firstMinutes || !secondMinutes || firstMinutes + secondMinutes !== Number(request.requested_minutes))
+          return json({ error: "تعذر تقسيم مدة الطلب حسب الجدول المعتمد" }, 409, origin);
+        const childId = uid(), timestamp = now();
+        await env.DB.batch([
+          env.DB.prepare("UPDATE hr_leave_requests SET end_at=?,requested_minutes=?,status='partially_cancelled',effective_end_at=?,version=version+1,updated_at=? WHERE id=? AND status IN ('approved','extended')").bind(splitAt, firstMinutes, splitAt, timestamp, request.id),
+          env.DB.prepare("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,version,parent_request_id,created_by,created_at,updated_at,approved_at) VALUES(?,?,?,?,?,?,?,'approved',?,1,?,?,?,?,?)").bind(childId, request.employee_id, request.leave_type_id, splitAt, request.end_at, secondMinutes, String(request.reason), `split:${key}`, request.id, request.created_by, timestamp, timestamp, request.approved_at || timestamp),
+          env.DB.prepare("INSERT INTO hr_leave_request_events(id,request_id,from_status,to_status,reason,actor_id,idempotency_key,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(uid(), request.id, request.status, "partially_cancelled", "تقسيم طلب الإجازة", actor.id, `event:${key}`, timestamp),
+          env.DB.prepare("INSERT INTO hr_leave_request_events(id,request_id,from_status,to_status,reason,actor_id,idempotency_key,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(uid(), childId, null, "approved", "الجزء الناتج عن تقسيم الطلب", actor.id, `child-event:${key}`, timestamp),
+        ]);
+        return json({ ok: true, id: request.id, childId, status: "partially_cancelled", firstMinutes, secondMinutes }, 200, origin);
+      }
 
       if (action === "cancel") {
         if (!["approved", "extended"].includes(String(request.status)))
@@ -247,6 +269,12 @@ export async function handleHrLeaveApi(
     const request = await env.DB.prepare("SELECT * FROM hr_leave_requests WHERE id=? AND status='pending' LIMIT 1").bind(requestMatch[1]).first<any>();
     if (!request) return json({ error: "الطلب غير موجود أو تمت معالجته" }, 409, origin);
     const timestamp = now();
+    const currentApproval = await env.DB.prepare("SELECT * FROM hr_leave_approvals WHERE request_id=? AND status='pending' ORDER BY sequence LIMIT 1").bind(request.id).first<any>();
+    if (!currentApproval) return json({ error: "لا توجد مرحلة موافقة معلقة" }, 409, origin);
+    if (currentApproval.approver_id && currentApproval.approver_id !== actor.id && !admin(actor))
+      return json({ error: "هذا الطلب موجه لموافق آخر" }, 403, origin);
+    if (!currentApproval.approver_id && currentApproval.approver_role !== actor.role && !admin(actor))
+      return json({ error: "دورك لا يطابق مرحلة الموافقة الحالية" }, 403, origin);
     if (decision === "rejected") {
       await env.DB.batch([
         env.DB.prepare("UPDATE hr_leave_requests SET status='rejected',version=version+1,updated_at=? WHERE id=? AND status='pending'").bind(timestamp, request.id),
@@ -255,13 +283,19 @@ export async function handleHrLeaveApi(
       ]);
       return json({ ok: true, status: "rejected" }, 200, origin);
     }
+    const remainingApprovals = await env.DB.prepare("SELECT COUNT(*) AS count FROM hr_leave_approvals WHERE request_id=? AND status='pending'").bind(request.id).first<any>();
+    if (Number(remainingApprovals?.count || 0) > 1) {
+      await env.DB.prepare("UPDATE hr_leave_approvals SET status='approved',approver_id=COALESCE(approver_id,?),decided_at=?,decision_reason=? WHERE request_id=? AND sequence=? AND status='pending'").bind(actor.id, timestamp, String(body.reason || "تمت الموافقة على المرحلة").trim(), request.id, currentApproval.sequence).run();
+      await env.DB.prepare("INSERT INTO hr_leave_request_events(id,request_id,from_status,to_status,reason,actor_id,idempotency_key,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(uid(), request.id, "pending", "pending", `تم اعتماد المرحلة ${currentApproval.sequence}`, actor.id, `approval:${request.id}:${currentApproval.sequence}:${request.version}`, timestamp).run();
+      return json({ ok: true, status: "pending", approvalSequence: currentApproval.sequence, awaitingNext: true }, 200, origin);
+    }
     await env.DB.prepare("INSERT OR IGNORE INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES(?,?,substr(?,1,10),substr(?,1,10),0,0,?)").bind(request.employee_id, request.leave_type_id, request.start_at, request.end_at, timestamp).run();
     const ledgerId = uid(), key = `leave-consumption:${request.id}`;
     const results = await env.DB.batch([
       env.DB.prepare("INSERT OR IGNORE INTO hr_leave_ledger(id,employee_id,leave_type_id,amount_minutes,balance_after_minutes,event_type,source_id,idempotency_key,reason,actor_id,occurred_at,created_at) SELECT ?,b.employee_id,b.leave_type_id,? ,b.closing_minutes-?, 'consumption',?,?,?, ?,?,? FROM hr_leave_balances b WHERE b.employee_id=? AND b.leave_type_id=? AND b.closing_minutes >= ? AND EXISTS (SELECT 1 FROM hr_leave_requests r WHERE r.id=? AND r.status='pending')").bind(ledgerId, -request.requested_minutes, request.requested_minutes, request.id, key, `اعتماد طلب ${request.id}`, actor.id, timestamp, timestamp, request.employee_id, request.leave_type_id, request.requested_minutes, request.id),
       env.DB.prepare("UPDATE hr_leave_balances SET consumed_minutes=consumed_minutes+?,closing_minutes=closing_minutes-?,version=version+1,updated_at=? WHERE employee_id=? AND leave_type_id=? AND EXISTS (SELECT 1 FROM hr_leave_ledger l WHERE l.id=? AND l.idempotency_key=?)").bind(request.requested_minutes, request.requested_minutes, timestamp, request.employee_id, request.leave_type_id, ledgerId, key),
       env.DB.prepare("UPDATE hr_leave_requests SET status='approved',version=version+1,approved_at=?,updated_at=? WHERE id=? AND status='pending' AND EXISTS (SELECT 1 FROM hr_leave_ledger l WHERE l.id=? AND l.idempotency_key=?)").bind(timestamp, timestamp, request.id, ledgerId, key),
-      env.DB.prepare("UPDATE hr_leave_approvals SET status='approved',approver_id=?,decided_at=? WHERE request_id=? AND sequence=1 AND status='pending' AND EXISTS (SELECT 1 FROM hr_leave_ledger l WHERE l.id=? AND l.idempotency_key=?)").bind(actor.id, timestamp, request.id, ledgerId),
+      env.DB.prepare("UPDATE hr_leave_approvals SET status='approved',approver_id=?,decided_at=? WHERE request_id=? AND sequence=? AND status='pending' AND EXISTS (SELECT 1 FROM hr_leave_ledger l WHERE l.id=? AND l.idempotency_key=?)").bind(actor.id, timestamp, request.id, currentApproval.sequence, ledgerId),
       env.DB.prepare("INSERT OR IGNORE INTO hr_leave_request_events(id,request_id,from_status,to_status,reason,actor_id,idempotency_key,created_at) SELECT ?,?, 'pending','approved',?,?,?,? WHERE EXISTS (SELECT 1 FROM hr_leave_ledger l WHERE l.id=? AND l.idempotency_key=?)").bind(uid(), request.id, String(body.reason || "تمت الموافقة").trim(), actor.id, `request-approved:${request.id}:${request.version}`, timestamp, ledgerId, key),
     ]);
     if (!results[0]?.meta?.changes) return json({ error: "الرصيد غير كافٍ أو تمت معالجة الطلب" }, 409, origin);

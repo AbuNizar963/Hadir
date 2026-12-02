@@ -317,6 +317,7 @@ class HadirApi {
     String? leaveTypeId,
     String? startAt,
     String? endAt,
+    String? splitAt,
     int? additionalMinutes,
     String? reason,
   }) async {
@@ -328,6 +329,7 @@ class HadirApi {
       if (leaveTypeId != null) 'leaveTypeId': leaveTypeId,
       if (startAt != null) 'startAt': startAt,
       if (endAt != null) 'endAt': endAt,
+      if (splitAt != null) 'splitAt': splitAt,
       if (additionalMinutes != null) 'additionalMinutes': additionalMinutes,
       if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
     })).data);
