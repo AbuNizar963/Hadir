@@ -214,6 +214,8 @@ export async function handleHrLeaveApi(
       if (actor.role === "staff" && request.employee_id !== actor.id)
         return json({ error: "غير مصرح" }, 403, origin);
       if (!admin(actor) && actor.role !== "staff") return json({ error: "غير مصرح" }, 403, origin);
+      if (actor.role !== "staff" && !(await adminCanAccessEmployee(env, actor, String(request.employee_id))))
+        return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
       const key = lifecycleKey(body.idempotencyKey);
       if (!key) return json({ error: "مفتاح التكرار غير صحيح" }, 400, origin);
       if (action === "edit") {
