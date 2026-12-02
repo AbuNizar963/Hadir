@@ -17,7 +17,11 @@ import { currentSession } from "@/lib/auth";
 import {
   getBackendAttendance,
   getBackendEmployeeProfile,
+  createBackendHrLeaveRequest,
   getBackendRequests,
+  getBackendHrLeaveBalances,
+  getBackendHrLeaveRequests,
+  getBackendHrLeaveTypes,
 } from "@/lib/backend";
 import { formatDurationMinutes, minutesBetween } from "@/lib/utils";
 
@@ -85,6 +89,16 @@ export default function EmployeeCenter() {
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [attendance, setAttendance] = useState<any[]>([]);
   const [requests, setRequests] = useState<any[]>([]);
+  const [leaveTypes, setLeaveTypes] = useState<any[]>([]);
+  const [leaveBalances, setLeaveBalances] = useState<any[]>([]);
+  const [leaveRequests, setLeaveRequests] = useState<any[]>([]);
+  const [leaveFormOpen, setLeaveFormOpen] = useState(false);
+  const [leaveTypeId, setLeaveTypeId] = useState("");
+  const [leaveStart, setLeaveStart] = useState("");
+  const [leaveEnd, setLeaveEnd] = useState("");
+  const [leaveReason, setLeaveReason] = useState("");
+  const [leaveBusy, setLeaveBusy] = useState(false);
+  const [leaveError, setLeaveError] = useState("");
   const [tab, setTab] = useState<Tab>("card");
   const [month, setMonth] = useState(
     new Date(new Date().getFullYear(), new Date().getMonth(), 1),
@@ -109,9 +123,12 @@ export default function EmployeeCenter() {
           },
         );
 
-        const [attendanceResult, requestsResult] = await Promise.allSettled([
+        const [attendanceResult, requestsResult, leaveTypesResult, leaveBalancesResult, leaveRequestsResult] = await Promise.allSettled([
           getBackendAttendance(2000),
           getBackendRequests(),
+          getBackendHrLeaveTypes(),
+          getBackendHrLeaveBalances(profile.id || session.employeeId),
+          getBackendHrLeaveRequests(profile.id || session.employeeId),
         ]);
         if (!alive) return;
         if (attendanceResult.status === "fulfilled") {
@@ -128,7 +145,13 @@ export default function EmployeeCenter() {
             ),
           );
         }
-        const secondaryErrors = [attendanceResult, requestsResult].filter(
+        if (leaveTypesResult.status === "fulfilled") {
+          setLeaveTypes(leaveTypesResult.value || []);
+          setLeaveTypeId((current) => current || String(leaveTypesResult.value?.[0]?.id || ""));
+        }
+        if (leaveBalancesResult.status === "fulfilled") setLeaveBalances(leaveBalancesResult.value || []);
+        if (leaveRequestsResult.status === "fulfilled") setLeaveRequests(leaveRequestsResult.value || []);
+        const secondaryErrors = [attendanceResult, requestsResult, leaveTypesResult, leaveBalancesResult, leaveRequestsResult].filter(
           (result) => result.status === "rejected",
         );
         if (secondaryErrors.length) {
@@ -148,6 +171,45 @@ export default function EmployeeCenter() {
       alive = false;
     };
   }, [session, session?.employeeId]);
+
+  const submitLeave = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (leaveBusy) return;
+    if (!leaveTypeId || !leaveStart || !leaveEnd || !leaveReason.trim()) {
+      setLeaveError("اختر نوع الإجازة والتاريخين واكتب السبب.");
+      return;
+    }
+    const start = new Date(`${leaveStart}T00:00:00.000Z`);
+    const end = new Date(`${leaveEnd}T23:59:59.000Z`);
+    if (end < start) {
+      setLeaveError("تاريخ النهاية يجب أن يكون بعد تاريخ البداية.");
+      return;
+    }
+    setLeaveBusy(true);
+    setLeaveError("");
+    try {
+      const requestedMinutes = Math.floor((end.getTime() - start.getTime()) / 86400000 + 1) * 480;
+      await createBackendHrLeaveRequest({
+        leaveTypeId,
+        startAt: start.toISOString(),
+        endAt: end.toISOString(),
+        requestedMinutes,
+        reason: leaveReason.trim(),
+      });
+      setLeaveFormOpen(false);
+      setLeaveReason("");
+      setLeaveStart("");
+      setLeaveEnd("");
+      const employeeId = session?.employeeId || employee?.id;
+      if (!employeeId) throw new Error("جلسة الموظف غير صالحة. أعد تسجيل الدخول.");
+      const refreshed = await getBackendHrLeaveRequests(employeeId);
+      setLeaveRequests(refreshed || []);
+    } catch (e) {
+      setLeaveError(e instanceof Error ? e.message : "تعذر إرسال طلب الإجازة");
+    } finally {
+      setLeaveBusy(false);
+    }
+  };
 
   const copyJobNumber = async () => {
     const value = String(employee?.jobNumber || "").trim();
@@ -592,27 +654,49 @@ export default function EmployeeCenter() {
       )}
 
       {tab === "requests" && (
-        <section className="hud-card p-5">
+        <section className="space-y-4">
+          <div className="hud-card p-5">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="font-black text-xl">طلباتي</h2>
               <p className="text-xs text-muted-foreground mt-1">
-                الإجازات والاستئذانات والانصراف المبكر.
+                الإجازات المرتبطة بسياسة الخادم وحالة الموافقات.
               </p>
             </div>
-            <Link className="btn-primary text-xs" to="/employee">
-              طلب جديد
-            </Link>
+            <button className="btn-primary text-xs" onClick={() => setLeaveFormOpen((value) => !value)} disabled={!leaveTypes.length}>
+              {leaveFormOpen ? "إغلاق النموذج" : "طلب إجازة"}
+            </button>
+          </div>
+          {leaveError && <div className="mt-4 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{leaveError}</div>}
+          {leaveFormOpen && <form onSubmit={submitLeave} className="mt-5 grid gap-3 rounded-2xl border border-primary/20 bg-primary/5 p-4 sm:grid-cols-2">
+            <label className="text-xs font-bold">نوع الإجازة
+              <select value={leaveTypeId} onChange={(event) => setLeaveTypeId(event.target.value)} className="mt-1 w-full rounded-xl border bg-background px-3 py-2.5 text-sm">
+                {leaveTypes.map((type) => <option key={type.id} value={type.id}>{type.name} · {type.unit === "hour" ? "بالساعات" : "بالأيام"}</option>)}
+              </select>
+            </label>
+            <label className="text-xs font-bold">من<input type="date" value={leaveStart} onChange={(event) => setLeaveStart(event.target.value)} className="mt-1 w-full rounded-xl border bg-background px-3 py-2.5 text-sm" /></label>
+            <label className="text-xs font-bold">إلى<input type="date" value={leaveEnd} min={leaveStart || undefined} onChange={(event) => setLeaveEnd(event.target.value)} className="mt-1 w-full rounded-xl border bg-background px-3 py-2.5 text-sm" /></label>
+            <label className="text-xs font-bold sm:col-span-2">السبب<textarea value={leaveReason} onChange={(event) => setLeaveReason(event.target.value)} rows={3} className="mt-1 w-full rounded-xl border bg-background px-3 py-2.5 text-sm" placeholder="اكتب سبب الطلب بوضوح" /></label>
+            <button type="submit" disabled={leaveBusy} className="btn-primary sm:col-span-2 disabled:opacity-60">{leaveBusy ? "جارٍ الإرسال…" : "إرسال للمراجعة"}</button>
+          </form>}
+          <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {leaveBalances.map((balance) => {
+              const type = leaveTypes.find((item) => String(item.id) === String(balance.leave_type_id));
+              return <div key={`${balance.leave_type_id}:${balance.period_start}`} className="rounded-2xl border border-border/60 p-3"><div className="text-[10px] text-muted-foreground">{type?.name || "رصيد إجازة"}</div><div className="mt-1 text-lg font-black">{Math.max(0, Math.round(Number(balance.closing_minutes || 0) / 480))}<span className="mr-1 text-xs font-normal text-muted-foreground">يوم</span></div></div>;
+            })}
+            {!leaveBalances.length && <div className="col-span-full rounded-xl border border-dashed p-3 text-center text-xs text-muted-foreground">لا يوجد رصيد إجازة مسجل بعد.</div>}
           </div>
           <div className="mt-5 space-y-3">
-            {requests.map((r) => (
+            {[...leaveRequests, ...requests].map((r) => (
               <div
-                key={r.id}
+                key={`${r.leave_type_id || r.type}:${r.id}`}
                 className="rounded-2xl border border-border/60 p-4 flex items-center justify-between gap-3"
               >
                 <div>
                   <div className="font-bold text-sm">
-                    {r.type === "permission"
+                    {r.leave_type_id
+                      ? (leaveTypes.find((type) => String(type.id) === String(r.leave_type_id))?.name || "إجازة")
+                      : r.type === "permission"
                       ? "استئذان"
                       : r.type === "leave"
                         ? "إجازة"
@@ -633,7 +717,8 @@ export default function EmployeeCenter() {
                 </span>
               </div>
             ))}
-            {!requests.length && <Empty text="لا توجد طلبات حتى الآن." />}
+            {!requests.length && !leaveRequests.length && <Empty text="لا توجد طلبات حتى الآن." />}
+          </div>
           </div>
         </section>
       )}

@@ -563,6 +563,73 @@ export async function updateBackendRequest(
     "admin",
   );
 }
+export type HrLeaveType = {
+  id: string;
+  code: string;
+  name: string;
+  unit: "day" | "hour";
+  paid: number;
+  defaultEntitlementMinutes: number;
+  minRequestMinutes: number;
+  maxRequestMinutes: number | null;
+  requiresAttachment: number;
+  active: number;
+};
+export type HrLeaveBalance = {
+  employee_id: string;
+  leave_type_id: string;
+  period_start: string;
+  period_end: string;
+  opening_minutes: number;
+  accrued_minutes: number;
+  consumed_minutes: number;
+  restored_minutes: number;
+  closing_minutes: number;
+  version: number;
+};
+export type HrLeaveRequest = {
+  id: string;
+  employee_id: string;
+  leave_type_id: string;
+  start_at: string;
+  end_at: string;
+  requested_minutes: number;
+  reason: string;
+  status: string;
+  created_at: string;
+  approved_at?: string | null;
+};
+export async function getBackendHrLeaveTypes() {
+  return request<HrLeaveType[]>("/api/hr/leave-types", {}, "employee");
+}
+export async function getBackendHrLeaveBalances(employeeId?: string) {
+  const query = employeeId ? `?employeeId=${encodeURIComponent(employeeId)}` : "";
+  return request<HrLeaveBalance[]>(`/api/hr/leave-balances${query}`, {}, "employee");
+}
+export async function getBackendHrLeaveRequests(employeeId?: string) {
+  const query = employeeId ? `?employeeId=${encodeURIComponent(employeeId)}` : "";
+  return request<HrLeaveRequest[]>(`/api/hr/leave-requests${query}`, {}, "employee");
+}
+export async function createBackendHrLeaveRequest(input: {
+  leaveTypeId: string;
+  startAt: string;
+  endAt: string;
+  requestedMinutes: number;
+  reason: string;
+}) {
+  return requestWithRetry<{ ok: boolean; id: string; status: string }>(
+    "/api/hr/leave-requests",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        ...input,
+        idempotencyKey: `web-leave-${crypto.randomUUID()}`,
+      }),
+    },
+    1,
+    "employee",
+  );
+}
 export async function getBackendAudit(limit = 500) {
   return request<any[]>(
     `/api/audit?limit=${Math.min(limit, 2000)}`,
