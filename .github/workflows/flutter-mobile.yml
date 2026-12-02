@@ -108,6 +108,8 @@ jobs:
             backend/src/workforce.ts \
             backend/src/attendance-challenge.ts \
             backend/src/attendance-challenge-gateway.ts \
+            backend/src/organizational-scope.ts \
+            backend/test/enterprise/organizational-scope.test.ts \
             backend/src/request-body-limit.js \
             backend/test/request-body-limit.test.js
       - run: flutter analyze
@@ -277,6 +279,8 @@ jobs:
             backend/src/workforce.ts \
             backend/src/attendance-challenge.ts \
             backend/src/attendance-challenge-gateway.ts \
+            backend/src/organizational-scope.ts \
+            backend/test/enterprise/organizational-scope.test.ts \
             backend/src/request-body-limit.js \
             backend/test/request-body-limit.test.js
       - name: Persist source formatting and lifecycle fixes
@@ -298,6 +302,8 @@ jobs:
             backend/src/workforce.ts
             backend/src/attendance-challenge.ts
             backend/src/attendance-challenge-gateway.ts
+            backend/src/organizational-scope.ts
+            backend/test/enterprise/organizational-scope.test.ts
             backend/src/request-body-limit.js
             backend/test/request-body-limit.test.js
           )
