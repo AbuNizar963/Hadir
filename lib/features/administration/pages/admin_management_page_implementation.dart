@@ -2219,6 +2219,23 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
             final color = _statusColor(
               admin['active'] == false ? 'inactive' : 'active',
             );
+            final organizationRows = _organizations
+                .where((row) => '${row['id']}' == '${admin['organizationId'] ?? ''}')
+                .toList();
+            final branchRows = _branches
+                .where((row) => '${row['id']}' == '${admin['branchId'] ?? ''}')
+                .toList();
+            final departmentRows = _departments
+                .where((row) => '${row['id']}' == '${admin['departmentId'] ?? ''}')
+                .toList();
+            final scopeLabel = [
+              if (organizationRows.isNotEmpty)
+                '${organizationRows.first['name'] ?? organizationRows.first['code'] ?? ''}',
+              if (branchRows.isNotEmpty)
+                '${branchRows.first['name'] ?? branchRows.first['code'] ?? ''}',
+              if (departmentRows.isNotEmpty)
+                '${departmentRows.first['name'] ?? departmentRows.first['code'] ?? ''}',
+            ].where((value) => value.trim().isNotEmpty).join(' · ');
             return _card(
               Container(
                 decoration: BoxDecoration(
@@ -2235,7 +2252,7 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
                     style: const TextStyle(fontWeight: FontWeight.w800),
                   ),
                   subtitle: Text(
-                    '@${admin['username'] ?? ''} · ${admin['role'] ?? ''}',
+                    '@${admin['username'] ?? ''} · ${admin['role'] ?? ''}${scopeLabel.isEmpty ? '' : '\n$scopeLabel'}',
                   ),
                   trailing: Switch(
                     value: admin['active'] != false,
