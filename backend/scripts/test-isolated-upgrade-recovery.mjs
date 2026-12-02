@@ -3,30 +3,199 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
+
 const root = resolve(import.meta.dirname, "..");
 const migration = (name) => readFileSync(join(root, "migrations", name), "utf8");
 const dir = mkdtempSync(join(tmpdir(), "hadir-org-recovery-"));
 const path = join(dir, "db.sqlite");
-const open = (file) => { const db = new DatabaseSync(file); db.exec("PRAGMA foreign_keys=ON"); return db; };
-const assert = (value, message) => { if (!value) throw new Error(message); };
+const backupPath = join(dir, "backup.sqlite");
+const open = (file) => {
+  const db = new DatabaseSync(file);
+  db.exec("PRAGMA foreign_keys=ON");
+  return db;
+};
+const assert = (value, message) => {
+  if (!value) throw new Error(message);
+};
+
 try {
   const db = open(path);
-  db.exec(migration("0029_enterprise_attendance_engine.sql"));
-  db.exec(migration("0030_hr_leave_foundation.sql"));
-  db.exec(`CREATE TABLE employees (id TEXT PRIMARY KEY, job_number TEXT NOT NULL UNIQUE, name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active'); CREATE TABLE admin_accounts (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1);`);
+
+  // Minimal pre-existing production-shaped tables and representative rows.
+  db.exec(`
+    CREATE TABLE employees (
+      id TEXT PRIMARY KEY,
+      job_number TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active'
+    );
+    CREATE TABLE admin_accounts (
+      id TEXT PRIMARY KEY,
+      username TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      name TEXT NOT NULL,
+      role TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE daily_attendance_status (
+      attendance_day TEXT NOT NULL,
+      employee_id TEXT NOT NULL,
+      status TEXT NOT NULL,
+      check_in_at TEXT,
+      check_out_at TEXT,
+      PRIMARY KEY (attendance_day, employee_id)
+    );
+    CREATE TABLE attendance_reporting_facts (
+      attendance_day TEXT NOT NULL,
+      employee_id TEXT NOT NULL,
+      status TEXT NOT NULL,
+      check_in_at TEXT,
+      check_out_at TEXT,
+      open INTEGER NOT NULL DEFAULT 0,
+      exception_code TEXT
+    );
+    CREATE TABLE attendance_challenges (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT NOT NULL,
+      device_id TEXT NOT NULL,
+      type TEXT NOT NULL,
+      qr_code TEXT NOT NULL,
+      lat REAL NOT NULL,
+      lng REAL NOT NULL,
+      location_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      used_at TEXT
+    );
+    INSERT INTO employees(id, job_number, name) VALUES ('employee-1', '1001', 'Test Employee');
+    INSERT INTO admin_accounts(id, username, password_hash, name, role)
+      VALUES ('admin-1', 'manager', 'hash', 'Test Manager', 'manager');
+    INSERT INTO daily_attendance_status(attendance_day, employee_id, status, check_in_at)
+      VALUES ('2026-10-19', 'employee-1', 'OPEN', '2026-10-19T06:00:00.000Z');
+    INSERT INTO daily_attendance_status(attendance_day, employee_id, status)
+      VALUES ('2026-10-18', 'employee-1', 'OPEN');
+    INSERT INTO attendance_reporting_facts(attendance_day, employee_id, status, check_in_at, open, exception_code)
+      VALUES ('2026-10-19', 'employee-1', 'OPEN', '2026-10-19T06:00:00.000Z', 1, 'MISSING_CHECKOUT');
+    INSERT INTO attendance_reporting_facts(attendance_day, employee_id, status, open)
+      VALUES ('2026-10-18', 'employee-1', 'OPEN', 1);
+  `);
+
+  // Simulate the three migrations already applied to production.
   db.exec(migration("0031_leave_scope_foundation.sql"));
   db.exec(migration("0032_admin_scope_foundation.sql"));
-  db.exec(migration("0033_hr_leave_attachments.sql"));
-  db.exec(migration("0034_hr_approval_delegation_escalation.sql"));
   db.exec(migration("0035_organizational_reference_model.sql"));
-  db.exec("VACUUM INTO '" + join(dir, "backup.sqlite").replaceAll("'", "''") + "'");
+
+  // Simulate the currently pending migrations, without replaying 0031/0032/0035.
+  for (const name of [
+    "0027_normalize_stale_open_daily_status.sql",
+    "0028_attendance_challenges.sql",
+    "0029_enterprise_attendance_engine.sql",
+    "0030_hr_leave_foundation.sql",
+    "0033_hr_leave_attachments.sql",
+    "0034_hr_approval_delegation_escalation.sql",
+  ]) {
+    db.exec(migration(name));
+  }
+
+  assert(
+    db.prepare("SELECT organization_id FROM employees WHERE id='employee-1'").get()?.organization_id === "org-default",
+    "employee organization backfill missing",
+  );
+  assert(
+    db.prepare("SELECT organization_id FROM admin_accounts WHERE id='admin-1'").get()?.organization_id === "org-default",
+    "admin organization backfill missing",
+  );
+  assert(
+    db.prepare("SELECT status FROM daily_attendance_status WHERE attendance_day='2026-10-19'").get()?.status === "PRESENT",
+    "OPEN row with check-in was not normalized",
+  );
+  assert(
+    db.prepare("SELECT status FROM daily_attendance_status WHERE attendance_day='2026-10-18'").get()?.status === "INVALID",
+    "OPEN row without check-in was not normalized",
+  );
+  assert(
+    db.prepare("SELECT open FROM attendance_reporting_facts WHERE attendance_day='2026-10-19'").get()?.open === 1,
+    "reporting fact open flag was not preserved for a missing checkout",
+  );
+  assert(
+    db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='raw_time_events'").get()?.name === "raw_time_events",
+    "enterprise attendance tables missing",
+  );
+  assert(
+    db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='hr_leave_requests'").get()?.name === "hr_leave_requests",
+    "HR leave foundation missing",
+  );
+  assert(
+    db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='hr_leave_attachments'").get()?.name === "hr_leave_attachments",
+    "HR leave attachments missing",
+  );
+  assert(
+    db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='hr_leave_approval_delegations'").get()?.name === "hr_leave_approval_delegations",
+    "approval delegation table missing",
+  );
+
+  // Exercise the attachment FK and the approval-delegation schema.
+  db.exec(`
+    INSERT INTO hr_leave_requests(
+      id, employee_id, leave_type_id, start_at, end_at, requested_minutes,
+      reason, status, idempotency_key, created_by, created_at, updated_at
+    ) VALUES (
+      'request-1', 'employee-1', 'annual', '2026-12-10T08:00:00Z',
+      '2026-12-10T16:00:00Z', 480, 'test', 'pending', 'request-key-1',
+      'employee-1', datetime('now'), datetime('now')
+    );
+    INSERT INTO hr_leave_attachments(
+      id, request_id, employee_id, object_key, file_name, content_type,
+      size_bytes, sha256, uploaded_by, created_at
+    ) VALUES (
+      'attachment-1', 'request-1', 'employee-1', 'leave-attachments/request-1/file',
+      'proof.pdf', 'application/pdf', 1024, 'test-sha256', 'employee-1', datetime('now')
+    );
+    INSERT INTO hr_leave_approval_delegations(
+      id, request_id, approval_sequence, from_approver_id, to_approver_id,
+      reason, starts_at, created_at
+    ) VALUES (
+      'delegation-1', 'request-1', 1, 'admin-1', 'admin-2',
+      'test delegation', datetime('now'), datetime('now')
+    );
+  `);
+
+  // Re-run only migrations that are intentionally idempotent.
+  for (const name of [
+    "0027_normalize_stale_open_daily_status.sql",
+    "0028_attendance_challenges.sql",
+    "0029_enterprise_attendance_engine.sql",
+    "0030_hr_leave_foundation.sql",
+    "0033_hr_leave_attachments.sql",
+    "0034_hr_approval_delegation_escalation.sql",
+    "0035_organizational_reference_model.sql",
+  ]) {
+    db.exec(migration(name));
+  }
+
+  db.exec("VACUUM INTO '" + backupPath.replaceAll("'", "''") + "'");
   db.close();
-  const restored = open(join(dir, "backup.sqlite"));
-  restored.exec(migration("0033_hr_leave_attachments.sql"));
-  restored.exec(migration("0034_hr_approval_delegation_escalation.sql"));
-  restored.exec(migration("0035_organizational_reference_model.sql"));
-  assert(restored.prepare("SELECT id FROM organizations WHERE id='org-default'").get()?.id === "org-default", "organization missing");
-  assert(restored.prepare("SELECT id FROM enterprise_policies WHERE organization_id='org-default'").get()?.id === "policy-org-default", "policy missing");
+
+  const restored = open(backupPath);
+  assert(
+    restored.prepare("SELECT id FROM organizations WHERE id='org-default'").get()?.id === "org-default",
+    "organization missing after restore",
+  );
+  assert(
+    restored.prepare("SELECT id FROM hr_leave_attachments WHERE id='attachment-1'").get()?.id === "attachment-1",
+    "attachment missing after restore",
+  );
+  assert(
+    restored.prepare("SELECT id FROM raw_time_events").get() === undefined,
+    "unexpected raw attendance events in empty test fixture",
+  );
+  assert(
+    restored.prepare("PRAGMA foreign_key_check").all().length === 0,
+    "foreign key violations after restore",
+  );
   restored.close();
-  console.log("isolated organizational upgrade/recovery check: OK");
-} finally { rmSync(dir, { recursive: true, force: true }); }
+
+  console.log("isolated partial-production migration and recovery check: OK");
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}
