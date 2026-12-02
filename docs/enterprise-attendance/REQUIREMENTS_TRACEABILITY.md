@@ -53,7 +53,7 @@
 | المعرّف | المصدر | المتطلب | المكان/الدليل | طريقة الاختبار | الحالة |
 |---|---|---|---|---|---|
 | SET-001 | المهمة 2 و3 | مركز إعدادات مصنف قابل للتحقق | `settings` key/value و`/api/settings` | settings API tests | منفذ جزئياً |
-| SET-002 | المهمة 2 و3 | نطاق مؤسسة/فرع/قسم/موظف وeffective dates | `0031_leave_scope_foundation.sql` وفلترة أنواع الإجازات للموظف؛ نطاق المدير والسياسات المؤرخة العامة ما زالا مطلوبين | scope authorization tests | منفذ جزئياً |
+| SET-002 | المهمة 2 و3 | نطاق مؤسسة/فرع/قسم/موظف وeffective dates | `0031_leave_scope_foundation.sql` و`0032_admin_scope_foundation.sql` مع فلترة الموظف والمدير لأنواع الإجازات وطلبات الإنشاء؛ السياسات المؤرخة العامة ما زالت مطلوبة | scope authorization tests 66/66 و67/67 | منفذ جزئياً |
 | SET-003 | المهمة 2 و3 | سجل تغييرات وrollback وصلاحيات وتأثير | لا يوجد settings audit/version model كامل | audit tests | غير منفذ |
 | SET-004 | المهمة 1 و2 | timezone مركزي تاريخي وDST | `system-timezone`, `timezone_history`, enterprise time | DST and boundary tests | مكتمل ومثبت |
 | SET-005 | المهمة 2 | إعدادات الإجازات والأذونات والموافقات تؤثر فعلياً | لا توجد engines لهذه السياسات | end-to-end tests | غير منفذ |
@@ -102,7 +102,7 @@
 | TST-004 | Flutter iOS job في run 46952777031 أُلغي دون سجل قابل للقراءة | متعذر مؤقتاً |
 | TST-005 | Local Flutter SDK على ARM64 | متعذر مؤقتاً؛ المرجع الرسمي هو CI |
 | TST-006 | Firebase Emulator/Security Rules | لا ينطبق؛ المشروع Cloudflare Workers + D1 + R2 وليس Firebase |
-| TST-007 | Backend المحلي بعد المهمة الخامسة: Web وFlutter `npm test` — 65/65 لكل فرع؛ Web `typecheck/lint/build` قيد التحقق | مكتمل ومثبت |
+| TST-007 | Backend المحلي بعد المهمة السادسة: Web وFlutter `npm test` — 67/67 لكل فرع؛ Web `typecheck/lint/build` قيد التحقق؛ Flutter analyze/build CI غير مكتمل على آخر SHA | منفذ جزئياً |
 
 ## الأولويات التنفيذية التالية
 
