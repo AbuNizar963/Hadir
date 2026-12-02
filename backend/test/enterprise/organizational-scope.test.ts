@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { resolveOrganizationAssignment } from "../../src/organizational-scope";
+import {
+  administratorCanAccessEmployee,
+  resolveOrganizationAssignment,
+} from "../../src/organizational-scope";
 
 type Row = Record<string, unknown>;
 
@@ -11,13 +14,16 @@ function database(rows: Record<string, Row>) {
         bind(...values: unknown[]) {
           return {
             async first<T>() {
+              const id = String(values[0]);
               const key = sql.includes("FROM admin_accounts")
-                ? `admin:${String(values[0])}`
+                ? `admin:${id}`
                 : sql.includes("FROM organizations")
-                  ? `organization:${String(values[0])}`
+                  ? `organization:${id}`
                   : sql.includes("FROM branches")
-                    ? `branch:${String(values[0])}`
-                    : `department:${String(values[0])}`;
+                    ? `branch:${id}`
+                    : sql.includes("FROM departments")
+                      ? `department:${id}`
+                      : `employee:${id}`;
               return (rows[key] as T | undefined) ?? null;
             },
           };
@@ -45,6 +51,16 @@ const rows = {
   "admin:manager-unscoped": {
     organization_id: null,
     branch_id: null,
+    department_id: null,
+  },
+  "employee:employee-1": {
+    organization_id: "org-1",
+    branch_id: "branch-1",
+    department_id: "dept-1",
+  },
+  "employee:employee-2": {
+    organization_id: "org-2",
+    branch_id: "branch-2",
     department_id: null,
   },
 };
@@ -89,7 +105,7 @@ test("manager inherits persisted scope and cannot widen it", async () => {
   );
 });
 
-test("unscoped administrator and cross-branch department assignments fail closed", async () => {
+test("unscoped administrators and cross-branch assignments fail closed", async () => {
   const db = database(rows);
   assert.equal(
     await resolveOrganizationAssignment(
@@ -106,5 +122,21 @@ test("unscoped administrator and cross-branch department assignments fail closed
       { organizationId: "org-1", branchId: "branch-1", departmentId: "dept-2" },
     ),
     null,
+  );
+});
+
+test("employee access is restricted to the administrator's complete persisted scope", async () => {
+  const db = database(rows);
+  assert.equal(
+    await administratorCanAccessEmployee(db as any, { id: "manager-1", role: "manager" }, "employee-1"),
+    true,
+  );
+  assert.equal(
+    await administratorCanAccessEmployee(db as any, { id: "manager-1", role: "manager" }, "employee-2"),
+    false,
+  );
+  assert.equal(
+    await administratorCanAccessEmployee(db as any, { id: "manager-unscoped", role: "manager" }, "employee-1"),
+    false,
   );
 });
