@@ -743,3 +743,23 @@ test("leave approval workflow supports delegation, escalation, and return-for-ed
   assert.equal((await d1.DB.prepare("SELECT status FROM hr_leave_requests WHERE id='return-edit-1'").first<any>())?.status, "returned");
   assert.equal((await d1.DB.prepare("SELECT status FROM hr_leave_approvals WHERE request_id='return-edit-1'").first<any>())?.status, "returned");
 });
+
+
+test("leave attachments require their dedicated R2 binding and never fall back to profile images", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  let profileBucketUsed = 0;
+  const profileBucket = {
+    put: async () => { profileBucketUsed += 1; },
+    get: async () => { profileBucketUsed += 1; return null; },
+    delete: async () => { profileBucketUsed += 1; },
+  };
+  const response = await handleHrLeaveApi(
+    request("/api/hr/leave-requests/missing/attachments"),
+    { DB: d1.DB as any, PROFILE_IMAGES: profileBucket as any },
+    manager,
+    "*",
+  );
+  assert.equal(response?.status, 503);
+  assert.equal(profileBucketUsed, 0);
+});
