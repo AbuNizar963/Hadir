@@ -139,24 +139,25 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          # Build both variants in one Gradle invocation to reuse configuration,
-          # dependency resolution, and the Gradle daemon.
-          bash ../scripts/run-gradle-with-network-retry.sh ./gradlew clean assembleDebug assembleRelease --stacktrace
-
           debug_apk="app/build/outputs/apk/debug/app-universal-debug.apk"
-          if [ ! -f "$debug_apk" ]; then
+          release_apk="app/build/outputs/apk/release/app-universal-release.apk"
+
+          # Build one variant at a time so release native intermediates do not
+          # coexist with debug intermediates on the hosted runner.
+          bash ../scripts/run-gradle-with-network-retry.sh ./gradlew --no-daemon clean assembleDebug --stacktrace
+          if [ ! -s "$debug_apk" ]; then
             debug_apk="app/build/outputs/apk/debug/app-debug.apk"
           fi
+          test -s "$debug_apk"
+          mkdir -p ../build/app/outputs/flutter-apk
+          cp "$debug_apk" ../build/app/outputs/flutter-apk/app-debug.apk
 
-          release_apk="app/build/outputs/apk/release/app-universal-release.apk"
-          if [ ! -f "$release_apk" ]; then
+          bash ../scripts/run-gradle-with-network-retry.sh ./gradlew --no-daemon clean assembleRelease --stacktrace
+          if [ ! -s "$release_apk" ]; then
             release_apk="app/build/outputs/apk/release/app-release.apk"
           fi
 
-          test -s "$debug_apk"
           test -s "$release_apk"
-          mkdir -p ../build/app/outputs/flutter-apk
-          cp "$debug_apk" ../build/app/outputs/flutter-apk/app-debug.apk
           cp "$release_apk" ../build/app/outputs/flutter-apk/app-release.apk
       - name: Upload Android debug APK
         uses: actions/upload-artifact@v4
