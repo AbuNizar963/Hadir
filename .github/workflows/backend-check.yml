@@ -59,6 +59,44 @@ jobs:
       - name: Verify isolated D1 schema and foreign keys
         run: |
           set -euo pipefail
-          npx wrangler d1 execute hadir-rollout-stage-20261203 --remote --config wrangler.stage.jsonc --command "SELECT COUNT(*) AS migration_count FROM d1_migrations;"
-          npx wrangler d1 execute hadir-rollout-stage-20261203 --remote --config wrangler.stage.jsonc --command "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('raw_time_events','attendance_evaluations','hr_leave_requests','hr_leave_attachments','hr_leave_approval_delegations','organizations','branches','departments','enterprise_policies','attendance_challenges','attendance_exceptions','employee_checkout_policies') ORDER BY name;"
-          npx wrangler d1 execute hadir-rollout-stage-20261203 --remote --config wrangler.stage.jsonc --command "PRAGMA foreign_key_check;"
+          python - <<'PY'
+          import json
+          import subprocess
+
+          def query(sql):
+              raw = subprocess.check_output([
+                  "npx", "wrangler", "d1", "execute", "hadir-rollout-stage-20261203",
+                  "--remote", "--config", "wrangler.stage.jsonc", "--json", "--command", sql
+              ], text=True)
+              data = json.loads(raw)
+              rows = []
+              for result in data if isinstance(data, list) else []:
+                  rows.extend(result.get("results") or [])
+              return rows
+
+          migrations = query("SELECT COUNT(*) AS count FROM d1_migrations")
+          count = int(migrations[0].get("count", 0)) if migrations else 0
+          if count != 68:
+              raise SystemExit(f"Expected 68 applied migration files, got {count}")
+
+          expected = {
+              "raw_time_events", "attendance_evaluations", "hr_leave_requests",
+              "hr_leave_attachments", "hr_leave_approval_delegations",
+              "organizations", "branches", "departments", "enterprise_policies",
+              "attendance_challenges", "attendance_exceptions",
+              "employee_checkout_policies"
+          }
+          rows = query("SELECT name FROM sqlite_master WHERE type='table'")
+          present = {str(row.get("name")) for row in rows}
+          missing = sorted(expected - present)
+          if missing:
+              raise SystemExit(f"Isolated D1 is missing expected tables: {missing}")
+
+          violations = query("PRAGMA foreign_key_check")
+          if violations:
+              raise SystemExit(f"Isolated D1 foreign-key violations: {violations}")
+
+          print(f"Isolated D1 migration history: {count}/68")
+          print("Expected enterprise, HR, attendance, and organizational tables exist.")
+          print("PRAGMA foreign_key_check: clean.")
+          PY
