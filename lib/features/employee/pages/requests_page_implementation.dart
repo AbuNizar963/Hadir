@@ -20,7 +20,6 @@ class _RequestsPageState extends State<RequestsPage> {
   String? _leaveLoadError;
   String _filter = 'all';
   String _query = '';
-  String? _lifecycleBusy;
 
   @override
   void initState() {
@@ -244,92 +243,6 @@ class _RequestsPageState extends State<RequestsPage> {
     );
   }
 
-  Future<void> _runLifecycle(Map<String, dynamic> row, String action) async {
-    final current = service;
-    if (current == null || _lifecycleBusy != null) return;
-    final id = '${row['id'] ?? ''}';
-    if (id.isEmpty) return;
-    if (action == 'cancel') {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('إلغاء الإجازة'),
-          content: const Text('سيتم إلغاء الإجازة واستعادة رصيدها. هل تريد المتابعة؟'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('تراجع')),
-            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('إلغاء الإجازة')),
-          ],
-        ),
-      );
-      if (!mounted) return;
-      if (confirmed != true) return;
-    }
-    DateTime? selected;
-    TimeOfDay? selectedTime;
-    if (action != 'cancel') {
-      selected = await showDatePicker(
-        context: context,
-        firstDate: DateTime.now().subtract(const Duration(days: 365)),
-        lastDate: DateTime.now().add(const Duration(days: 3650)),
-        initialDate: DateTime.tryParse('${action == 'extend' ? row['endDate'] : row['startDate']}') ?? DateTime.now(),
-      );
-      if (!mounted) return;
-      if (selected == null) return;
-      // Let the user choose the actual boundary time instead of silently assuming a UTC hour.
-      selectedTime = await showTimePicker(
-        context: context,
-        initialTime: const TimeOfDay(hour: 9, minute: 0),
-      );
-      if (!mounted) return;
-      if (selectedTime == null) return;
-    }
-    final pickedDate = selected;
-    final pickedTime = selectedTime;
-    DateTime? selectedInstant() {
-      if (pickedDate == null || pickedTime == null) return null;
-      return DateTime(
-        pickedDate.year,
-        pickedDate.month,
-        pickedDate.day,
-        pickedTime.hour,
-        pickedTime.minute,
-      ).toUtc();
-    }
-    final lifecycleAt = selectedInstant();
-    if (action != 'cancel') {
-      final startAt = DateTime.tryParse(
-        '${row['startAt'] ?? row['startDate'] ?? row['start_at'] ?? ''}',
-      );
-      final endAt = DateTime.tryParse(
-        '${row['endAt'] ?? row['endDate'] ?? row['end_at'] ?? ''}',
-      );
-      final validBoundary = lifecycleAt != null && startAt != null && endAt != null &&
-          (action == 'extend'
-              ? lifecycleAt.isAfter(endAt)
-              : lifecycleAt.isAfter(startAt) && lifecycleAt.isBefore(endAt));
-      if (!validBoundary) {
-        _snack(action == 'extend'
-            ? 'تاريخ التمديد يجب أن يكون بعد نهاية الإجازة.'
-            : 'يجب أن يقع الوقت داخل فترة الإجازة.');
-        return;
-      }
-    }
-    setState(() => _lifecycleBusy = '$id:$action');
-    try {
-      await current.updateLeaveLifecycle(
-        id: id,
-        action: action,
-        newEndAt: action == 'extend' ? lifecycleAt!.toIso8601String() : null,
-        splitAt: action == 'split' ? lifecycleAt!.toIso8601String() : null,
-        actualReturnAt: action == 'early_return' ? lifecycleAt!.toIso8601String() : null,
-      );
-      if (mounted) _load();
-    } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(HadirApi.errorMessage(error))));
-    } finally {
-      if (mounted) setState(() => _lifecycleBusy = null);
-    }
-  }
 
   Future<void> _newRequest() async {
     final current = service;
