@@ -164,10 +164,15 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
         return;
       }
       final choices = candidates
-          .map((item) => "${item["id"]} — ${item["name"]} (${item["username"]})")
-          .join("\n");
-      final target = await _ask("اختر رقم حساب المدير من القائمة:\n$choices");
-      if (!mounted || target == null || !candidates.any((item) => item["id"].toString() == target)) {
+          .map(
+            (item) =>
+                '${item["id"]} — ${item["name"]} (${item["username"]})',
+          )
+          .join('\n');
+      final target = await _ask('اختر رقم حساب المدير من القائمة:\n$choices');
+      if (!mounted ||
+          target == null ||
+          !candidates.any((item) => item["id"].toString() == target)) {
         _snack("اختر مديراً نشطاً من القائمة.");
         return;
       }
