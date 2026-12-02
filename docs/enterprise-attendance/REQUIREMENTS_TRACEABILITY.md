@@ -124,7 +124,7 @@ This section records the live D1 state observed during the controlled rollout re
 - The `attendance_challenges` table and its two indexes already exist in D1 from the earlier schema history. Migration 0028 uses `IF NOT EXISTS`; verify its exact schema before recording it as applied.
 - Migration 0027 would normalize 47 derived daily-attendance rows currently marked `OPEN`; all 47 have a non-null `check_in_at`. No data was changed during this review.
 - The organizational backfill currently shows 143 employees and 4 admin accounts assigned to `org-default`; a read-only `PRAGMA foreign_key_check` returned no violations.
-- The current Cloudflare R2 bucket listing exposes only `hadir-profile-images`; a dedicated EU backup bucket and a separate report/leave-attachment bucket are NOT currently verified. Do not claim a production backup exists. Create and verify dedicated buckets, export D1, and complete a restore drill before any production migration.
+- Cloudflare R2 has `hadir-d1-backups` in the EU jurisdiction and `hadir-profile-images` in the default jurisdiction. The EU backup bucket currently contains no objects; therefore no verified production backup exists yet. Separate report-archive and leave-attachment buckets are not present. The manual deployment workflow is configured to export D1, upload to the EU bucket, download and compare bytes before migrations.
 - The live Worker currently exposes `PROFILE_IMAGES` but not `REPORT_ARCHIVES`; the candidate Wrangler config declares `REPORT_ARCHIVES` against the same R2 bucket. Validate the binding and bucket separation before deploying the Worker.
 - Cloudflare Pages preview configuration now explicitly allows `feature/enterprise-attendance-engine-web`. Production auto-deploy remains disabled until the release is approved.
 
@@ -156,4 +156,4 @@ Safe pending order after isolated validation: 0027, 0028, 0029, 0030, 0033, 0034
 
 ### Infrastructure inventory correction — 2026-12-03
 
-A fresh read-only Cloudflare R2 bucket listing returned only `hadir-profile-images`. The earlier statement that `hadir-d1-backups` existed is not supported by the current account inventory and has been corrected. No dedicated backup, report archive, or leave-attachment bucket is verified. The live Worker and production D1 were not changed during this inventory check.
+A jurisdiction-aware read-only inventory confirmed `hadir-d1-backups` exists in the EU jurisdiction (created 2026-12-02 22:19:53 UTC), while the default-jurisdiction list contains `hadir-profile-images`. The EU backup bucket is empty, so it is not evidence of a completed backup. Dedicated report-archive and leave-attachment buckets are still absent. The live Worker and production D1 were not changed during this inventory check.
