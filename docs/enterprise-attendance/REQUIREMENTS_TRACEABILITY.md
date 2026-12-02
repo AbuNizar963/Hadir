@@ -32,7 +32,7 @@
 | LV-003 | المهمة 2 و3 | رصيد append-only وحركات مع السبب | `hr_leave_ledger` مع UNIQUE idempotency وtriggers append-only، واستهلاك/تسوية موثقين | transaction tests؛ اختبارات update/delete المباشرة ما زالت مطلوبة | منفذ جزئياً |
 | LV-004 | المهمة 2 و3 و5 | طلب إجازة بدورة حياة كاملة | `backend/src/hr-leaves.ts`: إنشاء/قراءة/موافقة/رفض/إلغاء/تمديد/عودة مبكرة مع events وledger | `leave lifecycle supports cancellation extension and early return idempotently`؛ التعديل قبل الموافقة ومحرك الموافقات العام ما زالا مطلوبين | منفذ جزئياً |
 | LV-005 | المهمة 2 و3 | مستندات الإجازة وحمايتها | لا يوجد مسار مرفقات للإجازات | R2 authorization test | غير منفذ |
-| LV-006 | المهمة 2 و3 و5 | الإلغاء والتعديل والتمديد والتقسيم | إلغاء وتمديد خادميان مع تحديث الرصيد؛ التعديل والتقسيم غير مكتملين | `leave lifecycle supports cancellation extension and early return idempotently` | منفذ جزئياً |
+| LV-006 | المهمة 2 و3 و5 | الإلغاء والتعديل والتمديد والتقسيم | تعديل الطلب المعلّق وإلغاء وتمديد خادميان مع تحديث الرصيد؛ التقسيم وربط أزرار التعديل في الواجهة غير مكتملين | `pending leave request can be edited with canonical duration and idempotency` ودورة الحياة | منفذ جزئياً |
 | LV-007 | المهمة 2 و3 و5 | القطع والعودة المبكرة وإرجاع الرصيد مرة واحدة | `actual_return_at` و`effective_end_at` واستعادة ledger idempotent | اختبار دورة الحياة في `api.test.ts` على Web وFlutter | منفذ جزئياً |
 | LV-008 | المهمة 2 و3 | منع التداخل والخصم المزدوج والطلبات المتزامنة | overlap check، idempotency للطلب، وledger consumption key | D1 tests تثبت retry وduplicate approval؛ اختبار concurrency الحقيقي ما زال مطلوباً | منفذ جزئياً |
 | LV-009 | المهمة 2 | ربط الإجازة بالحضور دون اعتبارها غياباً | `attendance-engine.ts` يقرأ `requests` المعتمدة | API/attendance tests | منفذ جزئياً |
@@ -102,7 +102,7 @@
 | TST-004 | Flutter iOS job في run 46952777031 أُلغي دون سجل قابل للقراءة | متعذر مؤقتاً |
 | TST-005 | Local Flutter SDK على ARM64 | متعذر مؤقتاً؛ المرجع الرسمي هو CI |
 | TST-006 | Firebase Emulator/Security Rules | لا ينطبق؛ المشروع Cloudflare Workers + D1 + R2 وليس Firebase |
-| TST-007 | Backend المحلي بعد المهمة الخامسة: Web وFlutter `npm test` — 62/62 لكل فرع؛ Web `typecheck/lint/build` ناجحة | مكتمل ومثبت |
+| TST-007 | Backend المحلي بعد المهمة الخامسة: Web وFlutter `npm test` — 63/63 لكل فرع؛ Web `typecheck/lint/build` قيد التحقق | مكتمل ومثبت |
 
 ## الأولويات التنفيذية التالية
 

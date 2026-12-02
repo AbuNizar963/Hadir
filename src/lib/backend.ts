@@ -638,13 +638,16 @@ export async function reviewBackendHrLeaveRequest(id: string, status: "approved"
     "admin",
   );
 }
-export type HrLeaveLifecycleAction = "cancel" | "extend" | "early_return";
+export type HrLeaveLifecycleAction = "edit" | "cancel" | "extend" | "early_return";
 export async function updateBackendHrLeaveLifecycle(input: {
   id: string;
   action: HrLeaveLifecycleAction;
   idempotencyKey: string;
   newEndAt?: string;
   actualReturnAt?: string;
+  leaveTypeId?: string;
+  startAt?: string;
+  endAt?: string;
   additionalMinutes?: number;
   reason?: string;
 }) {
@@ -657,6 +660,9 @@ export async function updateBackendHrLeaveLifecycle(input: {
         idempotencyKey: input.idempotencyKey,
         newEndAt: input.newEndAt,
         actualReturnAt: input.actualReturnAt,
+        leaveTypeId: input.leaveTypeId,
+        startAt: input.startAt,
+        endAt: input.endAt,
         additionalMinutes: input.additionalMinutes,
         reason: input.reason?.trim() || undefined,
       }),

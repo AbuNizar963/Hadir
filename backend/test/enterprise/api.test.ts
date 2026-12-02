@@ -381,3 +381,17 @@ test("leave lifecycle supports cancellation extension and early return idempoten
   assert.equal((await d1.DB.prepare("SELECT closing_minutes FROM hr_leave_balances WHERE employee_id='emp-1' AND leave_type_id='lt-annual'").first<any>())?.closing_minutes, 1680);
   assert.equal((await d1.DB.prepare("SELECT COUNT(*) AS count FROM hr_leave_ledger WHERE event_type IN ('restoration','consumption')").first<any>())?.count, 3);
 });
+
+test("pending leave request can be edited with canonical duration and idempotency", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,version,created_by,created_at,updated_at) VALUES('life-edit','emp-1','lt-annual','2026-04-01T06:00:00Z','2026-04-01T14:00:00Z',480,'قديم','pending','life-edit-key',1,'emp-1','2026-03-01','2026-03-01')");
+  const edited = await handleHrLeaveApi(request("/api/hr/leave-requests/life-edit", { method: "PATCH", body: JSON.stringify({ action: "edit", leaveTypeId: "lt-annual", startAt: "2026-04-01T06:00:00Z", endAt: "2026-04-02T14:00:00Z", reason: "معدل", idempotencyKey: "life-edit-op-1" }) }), { DB: d1.DB as any }, staff, "*");
+  assert.equal(edited?.status, 200);
+  const editedData = await edited!.json() as { requestedMinutes: number; status: string };
+  assert.equal(editedData.requestedMinutes, 960);
+  assert.equal(editedData.status, "pending");
+  const repeated = await handleHrLeaveApi(request("/api/hr/leave-requests/life-edit", { method: "PATCH", body: JSON.stringify({ action: "edit", leaveTypeId: "lt-annual", startAt: "2026-04-01T06:00:00Z", endAt: "2026-04-02T14:00:00Z", reason: "معدل", idempotencyKey: "life-edit-op-1" }) }), { DB: d1.DB as any }, staff, "*");
+  assert.equal((await repeated!.json()).idempotent, true);
+});
