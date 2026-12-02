@@ -1094,24 +1094,56 @@ export default {
       if (path === "/api/organizational-reference" && req.method === "GET") {
         if (!isAdmin(actor.role))
           return json({ error: "غير مصرح" }, 403, origin);
-        const [organizations, branches, departments, policies] =
+        if (actor.role === "owner") {
+          const [organizations, branches, departments, policies] =
+            await Promise.all([
+              env.DB.prepare(
+                "SELECT id,code,name,timezone,active FROM organizations WHERE active=1 ORDER BY name",
+              ).all<any>(),
+              env.DB.prepare(
+                "SELECT id,organization_id AS organizationId,code,name,active FROM branches WHERE active=1 ORDER BY name",
+              ).all<any>(),
+              env.DB.prepare(
+                "SELECT id,organization_id AS organizationId,branch_id AS branchId,code,name,active FROM departments WHERE active=1 ORDER BY name",
+              ).all<any>(),
+              env.DB.prepare(
+                "SELECT id,organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId,version,effective_from AS effectiveFrom,active FROM enterprise_policies WHERE active=1 ORDER BY effective_from DESC",
+              ).all<any>(),
+            ]);
+          return json(
+            {
+              organizations: organizations.results || [],
+              branches: branches.results || [],
+              departments: departments.results || [],
+              policies: policies.results || [],
+            },
+            200,
+            origin,
+          );
+        }
+        const scope = await env.DB.prepare(
+          "SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
+        ).bind(actor.id).first<any>();
+        if (!scope?.organization_id)
+          return json({ error: "الحساب الإداري غير مرتبط بنطاق مؤسسي" }, 403, origin);
+        const [organization, branches, departments, policies] =
           await Promise.all([
             env.DB.prepare(
-              "SELECT id,code,name,timezone,active FROM organizations WHERE active=1 ORDER BY name",
-            ).all<any>(),
+              "SELECT id,code,name,timezone,active FROM organizations WHERE id=? AND active=1",
+            ).bind(scope.organization_id).all<any>(),
             env.DB.prepare(
-              "SELECT id,organization_id AS organizationId,code,name,active FROM branches WHERE active=1 ORDER BY name",
-            ).all<any>(),
+              "SELECT id,organization_id AS organizationId,code,name,active FROM branches WHERE organization_id=? AND (? IS NULL OR id=?) AND active=1 ORDER BY name",
+            ).bind(scope.organization_id, scope.branch_id || null, scope.branch_id || null).all<any>(),
             env.DB.prepare(
-              "SELECT id,organization_id AS organizationId,branch_id AS branchId,code,name,active FROM departments WHERE active=1 ORDER BY name",
-            ).all<any>(),
+              "SELECT id,organization_id AS organizationId,branch_id AS branchId,code,name,active FROM departments WHERE organization_id=? AND (? IS NULL OR branch_id=?) AND (? IS NULL OR id IN (SELECT department_id FROM admin_accounts WHERE id=?)) AND active=1 ORDER BY name",
+            ).bind(scope.organization_id, scope.branch_id || null, scope.branch_id || null, scope.department_id || null, actor.id).all<any>(),
             env.DB.prepare(
-              "SELECT id,organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId,version,effective_from AS effectiveFrom,active FROM enterprise_policies WHERE active=1 ORDER BY effective_from DESC",
-            ).all<any>(),
+              "SELECT id,organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId,version,effective_from AS effectiveFrom,active FROM enterprise_policies WHERE organization_id=? AND (? IS NULL OR branch_id=?) AND (? IS NULL OR department_id=?) AND active=1 ORDER BY effective_from DESC",
+            ).bind(scope.organization_id, scope.branch_id || null, scope.branch_id || null, scope.department_id || null, scope.department_id || null).all<any>(),
           ]);
         return json(
           {
-            organizations: organizations.results || [],
+            organizations: organization.results || [],
             branches: branches.results || [],
             departments: departments.results || [],
             policies: policies.results || [],
