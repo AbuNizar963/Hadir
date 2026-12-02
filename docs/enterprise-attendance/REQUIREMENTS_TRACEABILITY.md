@@ -125,7 +125,7 @@ This section records the live D1 state observed during the controlled rollout re
 - Migration 0027 would normalize 47 derived daily-attendance rows currently marked `OPEN`; all 47 have a non-null `check_in_at`. No data was changed during this review.
 - The organizational backfill currently shows 143 employees and 4 admin accounts assigned to `org-default`; a read-only `PRAGMA foreign_key_check` returned no violations.
 - Cloudflare R2 has `hadir-d1-backups` in the EU jurisdiction and `hadir-profile-images` in the default jurisdiction. The EU backup bucket currently contains no objects; therefore no verified production backup exists yet. Separate report-archive and leave-attachment buckets are not present. The manual deployment workflow is configured to export D1, upload to the EU bucket, download and compare bytes before migrations.
-- The live Worker currently exposes `PROFILE_IMAGES` but not `REPORT_ARCHIVES`; the candidate Wrangler config declares `REPORT_ARCHIVES` against the same R2 bucket. Validate the binding and bucket separation before deploying the Worker.
+- The live Worker currently exposes only `PROFILE_IMAGES`. Both candidate Wrangler configs now bind `REPORT_ARCHIVES` to `hadir-report-archives` and `LEAVE_ATTACHMENTS` to `hadir-leave-attachments`, each in EU jurisdiction; these bindings are not deployed to the live Worker.
 - Cloudflare Pages preview configuration now explicitly allows `feature/enterprise-attendance-engine-web`. Production auto-deploy remains disabled until the release is approved.
 
 Safe pending order after isolated validation: 0027, 0028, 0029, 0030, 0033, 0034. Do not replay 0031, 0032, or 0035. Migration 0033 depends on the `hr_leave_requests` table created by 0030. Record each migration only after its SQL has completed successfully and its postconditions have been checked.
@@ -136,24 +136,33 @@ Safe pending order after isolated validation: 0027, 0028, 0029, 0030, 0033, 0034
 - The two active feature branches now contain the same 68 migration files with matching blob hashes. This includes the three previously production-applied migrations `0017_attendance_challenges.sql`, `0018_attendance_open_status.sql`, and `0020_attendance_exceptions.sql`, plus the restored `0007_location_dedup_no_temp.sql`.
 - The Flutter copy of `0004_requests_compatibility.sql` was aligned with the production-compatible version that defines `start_date` and `end_date`; `0014_requests_date_columns.sql` adds the corresponding index.
 - Three names in the live D1 migration ledger have no matching file in either active branch: `0002_employee_requests_notifications.sql`, `0007_add_auth_session_revoked_at.sql`, and `0015_employee_early_checkout_grace.sql`. The current schema effects appear represented by tracked migrations `0003_employee_requests_notifications.sql`, `0005_server_sessions.sql`, and `0021_employee_checkout_policy.sql`, respectively. Their exact historical SQL was not recoverable; do not fabricate or replay them.
-- The live database's recorded history contains 65 entries. A fresh isolated migration run is being added to CI to validate the complete tracked 68-file chain before production rollout.
+- The live database's recorded history contains 65 entries. CI now runs a local SQLite partial-production migration/recovery scenario; it does not replay all 68 tracked migrations from a clean database and does not prove D1 restore.
 
-- A clean-room attempt to replay every historical migration from an empty D1 failed at `0005_harden_device_rebind.sql`: the current tracked `0001_initial.sql` does not create `employees.device_fingerprint`, while the live production schema contains that column. This is pre-existing migration-history drift. The rollout staging test therefore starts from a schema-only snapshot of live D1 and applies only the six pending production migrations; clean-room bootstrap reproducibility remains a separate technical-debt item.
-- The isolated D1 test database is separate from production and is configured to validate the live-schema upgrade path. It does not contain production employee data.
+- A clean-room attempt to replay every historical migration from an empty database failed at `0005_harden_device_rebind.sql`: tracked `0001_initial.sql` does not create `employees.device_fingerprint`, while live production contains that column. This is pre-existing migration-history drift. The current recovery test uses a synthetic SQLite fixture with representative legacy tables and applies the pending/partially-applied migration set; it is not a schema-only copy of production D1, not a real isolated D1 restore, and not a rollback drill. Clean-room bootstrap reproducibility remains technical debt.
 
 
 ## Latest engineering verification — 2026-12-03
 
 - Web PR #154 remains open and draft; its latest verified frontend build, backend tests, and workflow validation passed. No merge or production deployment was performed.
-- Flutter PR #155 remains open and draft. Backend tests pass on the current feature branch. Flutter analyze previously identified a missing manager-page feedback helper; that helper was added and the next Android/iOS CI run is pending.
-- Backend test fixture now applies migration 0034 so delegation/escalation tests exercise the real schema. Both branch backend checks reported 81/81 tests passing.
+- Flutter PR #155 remains open and draft. The current branch has shared Worker source aligned with Web. `flutter analyze`, `flutter test`, and the local SQLite recovery scenario passed on the immediately preceding Flutter CI run; final APK/iOS builds must be checked on the latest synchronized SHA.
+- Backend test fixture now applies migration 0034 so delegation/escalation tests exercise the real schema. Both branch backend checks reported 81/81 tests passing before the final Worker-source synchronization; rerun checks are in progress on the synchronized SHA.
 - Approval delegation now checks `starts_at` and `ends_at`; expired active delegations are marked expired and the pending approval is restored to its original approver. Tests cover active and expired delegation, escalation, and return-for-edit.
 - Employee UIs no longer expose privileged lifecycle actions for approved leave. Manager UIs expose lifecycle actions and approval workflow controls on both platforms.
 - GitHub Actions no longer runs a CI step that attempts to apply migrations to a remote D1 database or write to a remote R2 bucket. Migration recovery testing remains local SQLite and does not constitute proof of a real D1 restore.
 - Production D1 was not modified during this work. Migrations 0031, 0032, and 0035 remain recorded as already applied and must not be replayed.
-- Remaining critical gaps: hourly permission engine and attendance integration; HR reports and ledger UI; full organization/branch/department administration and cross-scope tests; separate leave-attachment bucket plus retention lifecycle; shared backend gateway parity between the two branches; real isolated D1 restore/rollback; final Android APK and iOS build verification.
+- Remaining critical gaps: hourly permission engine and attendance integration; HR reports and ledger UI; full organization/branch/department administration and cross-scope tests; attachment UI and retention lifecycle; real isolated D1 restore/rollback; final Android APK and iOS build verification.
 
 
 ### Infrastructure inventory correction — 2026-12-03
 
-A jurisdiction-aware read-only inventory confirmed `hadir-d1-backups` exists in the EU jurisdiction (created 2026-12-02 22:19:53 UTC), while the default-jurisdiction list contains `hadir-profile-images`. The EU backup bucket is empty, so it is not evidence of a completed backup. Dedicated report-archive and leave-attachment buckets are still absent. The live Worker and production D1 were not changed during this inventory check.
+A jurisdiction-aware read-only inventory confirmed three EU buckets: `hadir-d1-backups`, `hadir-report-archives`, and `hadir-leave-attachments`; the default-jurisdiction bucket is `hadir-profile-images`. The backup bucket is currently empty, so no completed production backup is verified. The report and attachment buckets were created but remain unbound in the live Worker; the candidate configs bind them. The live Worker and production D1 were not changed during this inventory check.
+
+
+### Cross-platform backend parity — 2026-12-03
+
+- All 68 tracked migration files have identical paths and blob hashes across the two active feature branches.
+- All 62 shared `backend/src` TypeScript/JavaScript files are identical by blob hash. Flutter retains three additional legacy modules that are not imported by the shared Worker entrypoint and were left in place rather than deleted without a separate cleanup review.
+- The 12 backend test files are identical by blob hash.
+- `backend/package-lock.json`, `backend/schema.sql`, `backend/package.json`, and `backend/wrangler.jsonc` are aligned across the feature branches.
+- A formatting-only follow-up from the Flutter CI formatter was also mirrored to Web. The shared Worker gateway chain now starts from the same entrypoint and uses the same shared backend code on both branches.
+- Separate EU R2 buckets are provisioned for backup, report archives, and leave attachments. The backup bucket is empty; no production backup object or verified restore exists yet.
