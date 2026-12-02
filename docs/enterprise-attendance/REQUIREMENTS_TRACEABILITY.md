@@ -1,0 +1,114 @@
+# مصفوفة تتبع المتطلبات — Hadir
+
+**تاريخ التدقيق:** 2026-12-02
+
+هذه المصفوفة هي خط الأساس التنفيذي للمهمة الثالثة. لا تُستخدم حالة «مكتمل ومثبت» إلا عندما يوجد تنفيذ فعلي ودليل قابل لإعادة التشغيل. الحالات المسموح بها هي فقط: مكتمل ومثبت، منفذ جزئياً، غير منفذ، منفذ لكنه معطوب، متعذر مؤقتاً، لا ينطبق.
+
+## 1. قواعد المستودع والتكامل
+
+| المعرّف | المصدر | المتطلب | المكان/الدليل | طريقة الاختبار | الحالة |
+|---|---|---|---|---|---|
+| REP-001 | المهمتان 1 و2 و3 | الاستمرار في فرعي التطوير وPR #154/#155 دون دمج أو فروع مكررة | الفرعان الحاليان، PR #154 و#155 | `gh pr view` و`git rev-parse HEAD` | مكتمل ومثبت |
+| REP-002 | المهمتان 1 و2 و3 | توحيد العقود وقواعد الأعمال بين Web وFlutter | `contracts/attendance/v1`, enterprise TS/Dart | golden scenarios وBackend CI | منفذ جزئياً |
+| REP-003 | المهمة 1 | الحفاظ على التقرير اليومي وPDF والتصدير | `docs/enterprise-attendance/baseline`, التقرير اليومي | visual baseline وPDF comparison | مكتمل ومثبت |
+| REP-004 | المهمة 2 | مصفوفة تتبع شاملة لكل المتطلبات | هذا الملف | مراجعة مستقلة مقابل الوثيقتين | منفذ جزئياً |
+
+## 2. الموظفون والموارد البشرية
+
+| المعرّف | المصدر | المتطلب | المكان/الدليل | طريقة الاختبار | الحالة |
+|---|---|---|---|---|---|
+| HR-001 | المهمة 2 | إنشاء وتعديل وأرشفة الموظف | `backend/src/workforce.ts`, صفحات الموظفين | API integration + صلاحيات | منفذ جزئياً |
+| HR-002 | المهمة 2 | ملف وظيفي وبيانات تعيين وحالة موظف | `employees` schema ومسارات workforce | اختبارات lifecycle | منفذ جزئياً |
+| HR-003 | المهمة 2 | أقسام وفروع ومسميات وتسلسل إداري | لا توجد جداول نطاق مؤسسي موحدة حالياً | schema audit | غير منفذ |
+| HR-004 | المهمتان 1 و2 | سجل تغييرات الموظف والتعيينات المؤرخة | `enterprise` lifecycle/schedule tables | repository tests | منفذ جزئياً |
+| HR-005 | المهمة 2 | المستندات والمرفقات وصلاحياتها | R2 avatar موجود؛ مرفقات HR غير مكتملة | security/integration tests | منفذ جزئياً |
+
+## 3. الإجازات والأرصدة
+
+| المعرّف | المصدر | المتطلب | المكان/الدليل | طريقة الاختبار | الحالة |
+|---|---|---|---|---|---|
+| LV-001 | المهمة 2 و3 | أنواع إجازات قابلة للإعداد | `leave_requests.type` فقط؛ لا يوجد catalog وسياسة | API/schema test | غير منفذ |
+| LV-002 | المهمة 2 و3 | قواعد الاستحقاق والحدود والترحيل والتسوية | لا يوجد Leave Ledger أو accrual engine | ledger/concurrency tests | غير منفذ |
+| LV-003 | المهمة 2 و3 | رصيد append-only وحركات مع السبب | لا يوجد جدول حركات رصيد | transaction tests | غير منفذ |
+| LV-004 | المهمة 2 و3 | طلب إجازة بدورة حياة كاملة | `requests` يدعم طلباً بسيطاً فقط | lifecycle integration test | منفذ جزئياً |
+| LV-005 | المهمة 2 و3 | مستندات الإجازة وحمايتها | لا يوجد مسار مرفقات للإجازات | R2 authorization test | غير منفذ |
+| LV-006 | المهمة 2 و3 | الإلغاء والتعديل والتمديد والتقسيم | لا توجد انتقالات خادمية لهذه العمليات | state-machine tests | غير منفذ |
+| LV-007 | المهمة 2 و3 | القطع والعودة المبكرة وإرجاع الرصيد مرة واحدة | لا يوجد تنفيذ | idempotency + ledger tests | غير منفذ |
+| LV-008 | المهمة 2 و3 | منع التداخل والخصم المزدوج والطلبات المتزامنة | `requests` بلا قفل رصيد أو idempotency خاص | D1 transaction tests | غير منفذ |
+| LV-009 | المهمة 2 | ربط الإجازة بالحضور دون اعتبارها غياباً | `attendance-engine.ts` يقرأ `requests` المعتمدة | API/attendance tests | منفذ جزئياً |
+
+## 4. الأذونات والموافقات
+
+| المعرّف | المصدر | المتطلب | المكان/الدليل | طريقة الاختبار | الحالة |
+|---|---|---|---|---|---|
+| PRM-001 | المهمة 2 و3 | إذن بوقت/ساعات/فترة وسبب ونوع | `requests` يحفظ سبباً وتاريخاً فقط | API contract tests | منفذ جزئياً |
+| PRM-002 | المهمة 2 و3 | ربط الإذن بالحضور والتقارير ومنع التداخل | قراءة permission موجودة في daily status؛ لا policy engine | integration tests | منفذ جزئياً |
+| APR-001 | المهمة 2 و3 | محرك موافقات متعدد المستويات/متوازٍ | لا يوجد approval workflow schema/engine | state-machine tests | غير منفذ |
+| APR-002 | المهمة 2 و3 | تفويض وتصعيد وإرجاع للتعديل وسبب رفض | لا يوجد تنفيذ | workflow tests | غير منفذ |
+| APR-003 | المهمة 2 و3 | منع تكرار القرار وتنفيذ الأثر مرتين | PATCH يعتمد على status pending فقط بلا workflow ledger | concurrency tests | منفذ لكنه معطوب |
+| APR-004 | المهمة 2 و3 | إشعارات دورة الطلب دون فقد العملية الأساسية | notifications موجودة وبعض المسارات تعكس الفشل | retry/queue tests | منفذ جزئياً |
+
+## 5. الإعدادات والسياسات
+
+| المعرّف | المصدر | المتطلب | المكان/الدليل | طريقة الاختبار | الحالة |
+|---|---|---|---|---|---|
+| SET-001 | المهمة 2 و3 | مركز إعدادات مصنف قابل للتحقق | `settings` key/value و`/api/settings` | settings API tests | منفذ جزئياً |
+| SET-002 | المهمة 2 و3 | نطاق مؤسسة/فرع/قسم/موظف وeffective dates | لا توجد جداول نطاق مؤسسي وسياسات مؤرخة عامة | schema + historical tests | غير منفذ |
+| SET-003 | المهمة 2 و3 | سجل تغييرات وrollback وصلاحيات وتأثير | لا يوجد settings audit/version model كامل | audit tests | غير منفذ |
+| SET-004 | المهمة 1 و2 | timezone مركزي تاريخي وDST | `system-timezone`, `timezone_history`, enterprise time | DST and boundary tests | مكتمل ومثبت |
+| SET-005 | المهمة 2 | إعدادات الإجازات والأذونات والموافقات تؤثر فعلياً | لا توجد engines لهذه السياسات | end-to-end tests | غير منفذ |
+
+## 6. الحضور والانصراف
+
+| المعرّف | المصدر | المتطلب | المكان/الدليل | طريقة الاختبار | الحالة |
+|---|---|---|---|---|---|
+| ATT-001 | المهمة 1 و2 | raw append-only events وcorrections موثقة | `backend/src/enterprise/*`, migration 0029 | repository tests | مكتمل ومثبت |
+| ATT-002 | المهمة 1 و2 | فصل calendar/shift/evaluation/payroll/employment periods | enterprise types/schedules/evaluation | 20 golden scenarios | مكتمل ومثبت |
+| ATT-003 | المهمة 1 و2 | overnight و24/36/48/72 ساعة وsplit shifts | schedules/pairing/evaluation | golden scenarios | مكتمل ومثبت |
+| ATT-004 | المهمة 1 و2 | DST والمناطق الزمنية وحدود اليوم المحلي | enterprise time/API events | Damascus boundary + DST tests | مكتمل ومثبت |
+| ATT-005 | المهمة 2 | تغطية كل مسارات الإدخال اليدوي والإداري والتلقائي/VIP/AUTO_DIRECT/ADMIN_DIRECT والأجهزة | `entry.ts`, `workforce.ts`, automatic/admin commands, mirror | route-level parity tests | منفذ جزئياً |
+| ATT-006 | المهمة 1 و2 | المصدر والفاعل ووقت الحدث ووقت الاستلام وidempotency | raw event schema/mirror | repository/mirror tests | منفذ جزئياً |
+| ATT-007 | المهمة 1 و2 | missing checkout وعدم اختلاق checkout | pairing/evaluation | golden scenario | مكتمل ومثبت |
+| ATT-008 | المهمة 1 و2 | lifecycle للموظف وإعادة الحساب بسبب إلزامي وdiff | enterprise lifecycle/evaluation | repository/API tests | مكتمل ومثبت |
+
+## 7. التقارير والتجربة
+
+| المعرّف | المصدر | المتطلب | المكان/الدليل | طريقة الاختبار | الحالة |
+|---|---|---|---|---|---|
+| RPT-001 | المهمة 1 و2 | التقرير اليومي بلا تغيير بصري | baseline images/PDF | pixel comparison | مكتمل ومثبت |
+| RPT-002 | المهمة 2 | تقارير الإجازات والأذونات والأرصدة والقطع والتمديد | لا توجد محركات/تقارير مكتملة لهذه النطاقات | report integration tests | غير منفذ |
+| RPT-003 | المهمة 2 | PDF/Excel والطباعة والتحقق من الصلاحيات | أجزاء موجودة، نطاق HR غير مكتمل | export tests | منفذ جزئياً |
+| UX-001 | المهمة 2 | دورة الموظف كاملة على Web وFlutter | طلبات بسيطة فقط؛ لا leave ledger UI | end-to-end cross-platform test | منفذ جزئياً |
+
+## 8. الأمان والبيانات والبنية التحتية
+
+| المعرّف | المصدر | المتطلب | المكان/الدليل | طريقة الاختبار | الحالة |
+|---|---|---|---|---|---|
+| SEC-001 | المهمة 1 و2 | server-side role checks وعزل بيانات الموظفين | Worker authorization وenterprise API | API authorization tests | منفذ جزئياً |
+| SEC-002 | المهمة 2 | عزل المؤسسة/الفروع/الأقسام | لا يوجد نموذج نطاق موحد | cross-scope tests | غير منفذ |
+| SEC-003 | المهمة 2 | audit كامل لكل عملية حساسة | enterprise audit جزئي؛ leave/settings غير مكتمل | audit integrity tests | منفذ جزئياً |
+| SEC-004 | المهمة 2 | مرفقات آمنة بروابط وصلاحيات وretention | avatar R2 فقط | R2 security tests | منفذ جزئياً |
+| INF-001 | المهمة 2 | فحص Cloudflare resources وQueues/KV/R2/D1 وخطة backup/restore | لا يوجد اختبار استعادة موثق أو نشر إنتاجي | isolated restore test | متعذر مؤقتاً |
+| INF-002 | المهمتان 1 و2 | migrations قابلة للترقية والتراجع ومسار موحد | histories Web/Flutter مختلفة | isolated D1 upgrade tests | منفذ جزئياً |
+| INF-003 | المهمة 2 | نشر آمن وفحص post-deploy وخطة rollback | لم يتم النشر بناءً على شرط الموافقة | deployment checklist | متعذر مؤقتاً |
+
+## 9. الاختبارات الرسمية الحالية
+
+| المعرّف | الدليل | النتيجة |
+|---|---|---|
+| TST-001 | Web Frontend CI [46941421803](https://github.com/AbuNizar963/Hadir/actions/runs/46941421803) | مكتمل ومثبت |
+| TST-002 | Web Backend CI [46941436761](https://github.com/AbuNizar963/Hadir/actions/runs/46941436761) | مكتمل ومثبت |
+| TST-003 | Flutter run [46952777031](https://github.com/AbuNizar963/Hadir/actions/runs/46952777031) — analyze/test/Android build/artifacts | مكتمل ومثبت |
+| TST-004 | Flutter iOS job في run 46952777031 أُلغي دون سجل قابل للقراءة | متعذر مؤقتاً |
+| TST-005 | Local Flutter SDK على ARM64 | متعذر مؤقتاً؛ المرجع الرسمي هو CI |
+| TST-006 | Firebase Emulator/Security Rules | لا ينطبق؛ المشروع Cloudflare Workers + D1 + R2 وليس Firebase |
+
+## الأولويات التنفيذية التالية
+
+1. توحيد عقد الطلبات ومسار التنفيذ بين Web وFlutter.
+2. إضافة migration آمن مشترك بعد تثبيت خط migrations، دون تطبيق إنتاجي.
+3. تنفيذ vertical slice للإجازات: catalog، policy، ledger، request lifecycle، approval، attendance integration.
+4. تنفيذ early return/extension/cancellation/idempotency والاختبارات المتزامنة.
+5. بناء مركز settings مؤرخ ونطاقي وربطه فعلياً بالمحركات.
+6. إكمال اختبارات الأمن والمرفقات والتكامل والتقارير.
+7. إعادة تحقق iOS CI، ثم طلب موافقة الدمج فقط بعد إغلاق البنود الحرجة.
