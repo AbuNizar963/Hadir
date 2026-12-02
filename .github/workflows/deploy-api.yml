@@ -78,9 +78,9 @@ jobs:
           cmp "$backup_file" /tmp/hadir-d1-backup-verify.sql
           {
             echo "### Production D1 backup verified"
-            echo "- R2 object: `hadir-d1-backups/$object_key`"
+            echo "- R2 object: hadir-d1-backups/$object_key"
             echo "- Size: $backup_bytes bytes"
-            echo "- SHA-256: `$backup_sha`"
+            echo "- SHA-256: $backup_sha"
           } >> "$GITHUB_STEP_SUMMARY"
           rm -f "$backup_file" /tmp/hadir-d1-backup-verify.sql
       - name: Apply pending remote D1 migrations
