@@ -29,6 +29,17 @@ const lifecycleKey = (value: unknown) => {
   const key = String(value || "").trim();
   return /^[A-Za-z0-9:_-]{8,200}$/.test(key) ? key : null;
 };
+const leaveTypeInEmployeeScope = (type: any, employee: any) => {
+  const scope = String(type?.scopeType || type?.scope_type || "organization");
+  const scopeId = String(type?.scopeId || type?.scope_id || "").trim();
+  if (scope === "organization") return true;
+  if (!scopeId || !employee) return false;
+  if (scope === "employee") return scopeId === String(employee.id);
+  if (scope === "branch") return scopeId === String(employee.branch_id || "");
+  if (scope === "department") return scopeId === String(employee.department_id || "");
+  return false;
+};
+
 const addCalendarDays = (day: string, count: number) =>
   new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)) + count))
     .toISOString()
@@ -79,7 +90,9 @@ export async function handleHrLeaveApi(
     const rows = await env.DB.prepare(
       "SELECT id,code,name,description,unit,paid,default_entitlement_minutes AS defaultEntitlementMinutes,max_balance_minutes AS maxBalanceMinutes,carryover_limit_minutes AS carryoverLimitMinutes,allow_negative AS allowNegative,min_request_minutes AS minRequestMinutes,max_request_minutes AS maxRequestMinutes,requires_attachment AS requiresAttachment,scope_type AS scopeType,scope_id AS scopeId,effective_from AS effectiveFrom,effective_to AS effectiveTo,active FROM hr_leave_types WHERE active=1 ORDER BY name",
     ).all();
-    return json(rows.results || [], 200, origin);
+    if (actor.role !== "staff") return json(rows.results || [], 200, origin);
+    const employee = await env.DB.prepare("SELECT id,organization_id,branch_id,department_id FROM employees WHERE id=? LIMIT 1").bind(actor.id).first<any>();
+    return json((rows.results || []).filter((type: any) => leaveTypeInEmployeeScope(type, employee)), 200, origin);
   }
 
   if (path === "/api/hr/leave-types" && req.method === "POST") {
@@ -132,9 +145,10 @@ export async function handleHrLeaveApi(
     if (!employeeId || !leaveTypeId || !startAt || !endAt || Date.parse(endAt) < Date.parse(startAt) || !/^[A-Za-z0-9:_-]{8,200}$/.test(key))
       return json({ error: "بيانات طلب الإجازة غير صحيحة" }, 400, origin);
     if (actor.role !== "staff" && !admin(actor)) return json({ error: "غير مصرح" }, 403, origin);
-    const type = await env.DB.prepare("SELECT id,min_request_minutes AS minRequestMinutes,max_request_minutes AS maxRequestMinutes,active FROM hr_leave_types WHERE id=? LIMIT 1").bind(leaveTypeId).first<any>();
+    const type = await env.DB.prepare("SELECT id,min_request_minutes AS minRequestMinutes,max_request_minutes AS maxRequestMinutes,active,scope_type AS scopeType,scope_id AS scopeId FROM hr_leave_types WHERE id=? LIMIT 1").bind(leaveTypeId).first<any>();
+    const employee = await env.DB.prepare("SELECT id,organization_id,branch_id,department_id FROM employees WHERE id=? LIMIT 1").bind(employeeId).first<any>();
     const minutes = await scheduledLeaveMinutes(env, employeeId, startAt, endAt);
-    if (!type?.active || minutes < Number(type.minRequestMinutes || 1) || (type.maxRequestMinutes != null && minutes > Number(type.maxRequestMinutes)))
+    if (!type?.active || !leaveTypeInEmployeeScope(type, employee) || minutes < Number(type.minRequestMinutes || 1) || (type.maxRequestMinutes != null && minutes > Number(type.maxRequestMinutes)))
       return json({ error: "نوع الإجازة أو مدتها غير صالحة" }, 400, origin);
     const existingByKey = await env.DB.prepare("SELECT id,status FROM hr_leave_requests WHERE idempotency_key=? LIMIT 1").bind(key).first<any>();
     if (existingByKey) return json({ ok: true, id: existingByKey.id, status: existingByKey.status, idempotent: true }, 200, origin);

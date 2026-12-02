@@ -425,3 +425,16 @@ test("approved leave can be split without changing total scheduled minutes and i
   const repeated = await handleHrLeaveApi(request("/api/hr/leave-requests/split-parent", { method: "PATCH", body: JSON.stringify({ action: "split", splitAt: "2026-04-02T06:00:00Z", idempotencyKey: "split-operation-1" }) }), { DB: d1.DB as any }, staff, "*");
   assert.equal((await repeated!.json()).idempotent, true);
 });
+
+
+test("staff leave types and requests are restricted to the employee scope", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("UPDATE employees SET organization_id='org-1',department_id='sales' WHERE id='emp-1'");
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,scope_type,scope_id,effective_from,created_by,created_at,updated_at) VALUES('lt-org','org','عامة','organization',NULL,'2026-01-01','own-1','2026-01-01','2026-01-01'),('lt-hr','hr','موارد بشرية','department','hr','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  const visible = await handleHrLeaveApi(request("/api/hr/leave-types"), { DB: d1.DB as any }, staff, "*");
+  const visibleTypes = await visible!.json() as Array<{ id: string }>;
+  assert.deepEqual(visibleTypes.map((type) => type.id), ["lt-org"]);
+  const denied = await handleHrLeaveApi(request("/api/hr/leave-requests", { method: "POST", body: JSON.stringify({ leaveTypeId: "lt-hr", startAt: "2026-04-01T06:00:00Z", endAt: "2026-04-01T14:00:00Z", reason: "خارج النطاق", idempotencyKey: "out-of-scope-leave-1" }) }), { DB: d1.DB as any }, staff, "*");
+  assert.equal(denied?.status, 400);
+});
