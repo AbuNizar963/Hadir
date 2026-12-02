@@ -83,11 +83,6 @@ const arDate = (v: string) =>
     month: "short",
   });
 
-function parseLifecycleDate(value: string): Date | null {
-  const parsed = new Date(value.trim());
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-}
-
 export default function EmployeeCenter() {
   const session = currentSession();
   const [employee, setEmployee] = useState<any>(null);
