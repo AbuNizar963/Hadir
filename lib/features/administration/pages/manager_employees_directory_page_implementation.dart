@@ -27,6 +27,9 @@ class _ManagerEmployeesDirectoryPageState extends State<ManagerEmployeesDirector
   String _scheduleFilter = 'all';
   List<Map<String, dynamic>> _employees = [];
   List<Map<String, dynamic>> _locations = [];
+  List<Map<String, dynamic>> _organizations = [];
+  List<Map<String, dynamic>> _branches = [];
+  List<Map<String, dynamic>> _departments = [];
   List<Map<String, dynamic>> _escapeEvents = [];
   Map<String, Map<String, dynamic>> _controls = {};
 
@@ -92,6 +95,7 @@ class _ManagerEmployeesDirectoryPageState extends State<ManagerEmployeesDirector
         _dio.get('/api/locations'),
         _dio.get('/api/manager/workforce-controls'),
         _dio.get('/api/escape-events', queryParameters: const {'limit': 2000}),
+        _dio.get('/api/organizational-reference'),
       ]);
       if (!mounted) return;
       setState(() {
@@ -99,6 +103,10 @@ class _ManagerEmployeesDirectoryPageState extends State<ManagerEmployeesDirector
         _locations = _asList(results[1].data);
         _controls = _asControls(results[2].data);
         _escapeEvents = _asList(results[3].data);
+        final refs = results[4].data is Map ? Map<String, dynamic>.from(results[4].data) : <String, dynamic>{};
+        _organizations = _asList(refs['organizations']);
+        _branches = _asList(refs['branches']);
+        _departments = _asList(refs['departments']);
         _loading = false;
         _error = null;
       });
@@ -274,6 +282,9 @@ class _ManagerEmployeesDirectoryPageState extends State<ManagerEmployeesDirector
     var start = '${employee['workStartTime'] ?? '08:00'}';
     var finish = '${employee['workEndTime'] ?? '16:00'}';
     var location = '${employee['locationId'] ?? ''}';
+    var organizationId = '${employee['organizationId'] ?? ''}';
+    var branchId = '${employee['branchId'] ?? ''}';
+    var departmentId = '${employee['departmentId'] ?? ''}';
     var rotationOn = int.tryParse('${employee['rotationDaysOn'] ?? 7}') ?? 7;
     var rotationOff = int.tryParse('${employee['rotationDaysOff'] ?? 7}') ?? 7;
     var workDays = <int>{if (employee['workDays'] is List) ...(employee['workDays'] as List).map((x) => int.tryParse('$x')).whereType<int>()};
@@ -299,6 +310,12 @@ class _ManagerEmployeesDirectoryPageState extends State<ManagerEmployeesDirector
                     DropdownButtonFormField<String>(initialValue: kind, decoration: const InputDecoration(labelText: 'نوع الدوام'), items: const [DropdownMenuItem(value: 'ADMIN', child: Text('إداري')), DropdownMenuItem(value: 'ROTATION', child: Text('تناوبي'))], onChanged: (v) => setDialogState(() => kind = v ?? kind)),
                     const SizedBox(height: 8),
                     Row(children: [Expanded(child: _timeDropdown(start, 'بداية الدوام', (v) => setDialogState(() => start = v))), const SizedBox(width: 8), Expanded(child: _timeDropdown(finish, 'نهاية الدوام', (v) => setDialogState(() => finish = v)))]),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(initialValue: _organizations.any((x) => '${x['id']}' == organizationId) ? organizationId : '', decoration: const InputDecoration(labelText: 'المؤسسة'), items: [const DropdownMenuItem(value: '', child: Text('اختر المؤسسة')), ..._organizations.map((x) => DropdownMenuItem(value: '${x['id']}', child: Text('${x['name'] ?? x['code'] ?? 'مؤسسة'}')))], onChanged: (v) => setDialogState(() { organizationId = v ?? ''; branchId = ''; departmentId = ''; })),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(initialValue: _branches.any((x) => '${x['id']}' == branchId && (organizationId.isEmpty || '${x['organizationId']}' == organizationId)) ? branchId : '', decoration: const InputDecoration(labelText: 'الفرع'), items: [const DropdownMenuItem(value: '', child: Text('غير محدد')), ..._branches.where((x) => organizationId.isEmpty || '${x['organizationId']}' == organizationId).map((x) => DropdownMenuItem(value: '${x['id']}', child: Text('${x['name'] ?? x['code'] ?? 'فرع'}')))], onChanged: (v) => setDialogState(() { branchId = v ?? ''; departmentId = ''; })),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(initialValue: _departments.any((x) => '${x['id']}' == departmentId && (organizationId.isEmpty || '${x['organizationId']}' == organizationId) && (branchId.isEmpty || '${x['branchId']}' == branchId)) ? departmentId : '', decoration: const InputDecoration(labelText: 'القسم'), items: [const DropdownMenuItem(value: '', child: Text('غير محدد')), ..._departments.where((x) => (organizationId.isEmpty || '${x['organizationId']}' == organizationId) && (branchId.isEmpty || '${x['branchId']}' == branchId)).map((x) => DropdownMenuItem(value: '${x['id']}', child: Text('${x['name'] ?? x['code'] ?? 'قسم'}')))], onChanged: (v) => setDialogState(() => departmentId = v ?? '')),
                     const SizedBox(height: 8),
                     DropdownButtonFormField<String>(initialValue: _locationItems().any((x) => x.value == location) ? location : '', decoration: const InputDecoration(labelText: 'موقع العمل'), items: _locationItems(), onChanged: (v) => setDialogState(() => location = v ?? '')),
                     const SizedBox(height: 8),
@@ -343,6 +360,9 @@ class _ManagerEmployeesDirectoryPageState extends State<ManagerEmployeesDirector
         'rotationDaysOff': rotationOff,
         'rotationStartDate': rotationStart.text.trim().isEmpty ? null : rotationStart.text.trim(),
         'locationId': location.isEmpty ? null : location,
+        'organizationId': organizationId.isEmpty ? null : organizationId,
+        'branchId': branchId.isEmpty ? null : branchId,
+        'departmentId': departmentId.isEmpty ? null : departmentId,
         'specialties': specialties.text.split(',').map((x) => x.trim()).where((x) => x.isNotEmpty).toList(),
       };
       if (pin.text.trim().isNotEmpty) payload['pin'] = pin.text.trim();

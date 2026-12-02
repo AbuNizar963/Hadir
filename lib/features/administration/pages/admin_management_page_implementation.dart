@@ -31,6 +31,9 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
   Map<String, dynamic> _settings = {};
   Map<String, Map<String, dynamic>> _workforceControls = {};
   List<Map<String, dynamic>> _locations = [];
+  List<Map<String, dynamic>> _organizations = [];
+  List<Map<String, dynamic>> _branches = [];
+  List<Map<String, dynamic>> _departments = [];
 
   Color _statusColor(
     String status, {
@@ -152,6 +155,7 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
         _dio.get('/api/settings'),
         _dio.get('/api/manager/workforce-controls'),
         _dio.get('/api/locations'),
+        _dio.get('/api/organizational-reference'),
       ]);
       if (!mounted) return;
       setState(() {
@@ -162,6 +166,10 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
         _settings = _asMap(results[4].data);
         _workforceControls = _asWorkforceControls(results[5].data);
         _locations = _asLocations(results[6].data);
+        final refs = _asMap(results[7].data);
+        _organizations = _asList(refs['organizations']);
+        _branches = _asList(refs['branches']);
+        _departments = _asList(refs['departments']);
         _loading = false;
       });
     } catch (error) {
@@ -334,6 +342,9 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
     var startTime = '${employee['workStartTime'] ?? '08:00'}';
     var endTime = '${employee['workEndTime'] ?? '16:00'}';
     var locationId = '${employee['locationId'] ?? ''}';
+    var organizationId = '${employee['organizationId'] ?? ''}';
+    var branchId = '${employee['branchId'] ?? ''}';
+    var departmentId = '${employee['departmentId'] ?? ''}';
     var rotationOn = int.tryParse('${employee['rotationDaysOn'] ?? 7}') ?? 7;
     var rotationOff = int.tryParse('${employee['rotationDaysOff'] ?? 7}') ?? 7;
     final rawDays = employee['workDays'];
@@ -477,6 +488,12 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
                       onChanged: (v) =>
                           setDialogState(() => locationId = v ?? ''),
                     ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(initialValue: _organizations.any((x) => '${x['id']}' == organizationId) ? organizationId : '', decoration: const InputDecoration(labelText: 'المؤسسة'), items: [const DropdownMenuItem(value: '', child: Text('اختر المؤسسة')), ..._organizations.map((x) => DropdownMenuItem(value: '${x['id']}', child: Text('${x['name'] ?? x['code'] ?? 'مؤسسة'}')))], onChanged: (v) => setDialogState(() { organizationId = v ?? ''; branchId = ''; departmentId = ''; })),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(initialValue: _branches.any((x) => '${x['id']}' == branchId && (organizationId.isEmpty || '${x['organizationId']}' == organizationId)) ? branchId : '', decoration: const InputDecoration(labelText: 'الفرع'), items: [const DropdownMenuItem(value: '', child: Text('غير محدد')), ..._branches.where((x) => organizationId.isEmpty || '${x['organizationId']}' == organizationId).map((x) => DropdownMenuItem(value: '${x['id']}', child: Text('${x['name'] ?? x['code'] ?? 'فرع'}')))], onChanged: (v) => setDialogState(() { branchId = v ?? ''; departmentId = ''; })),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(initialValue: _departments.any((x) => '${x['id']}' == departmentId && (organizationId.isEmpty || '${x['organizationId']}' == organizationId) && (branchId.isEmpty || '${x['branchId']}' == branchId)) ? departmentId : '', decoration: const InputDecoration(labelText: 'القسم'), items: [const DropdownMenuItem(value: '', child: Text('غير محدد')), ..._departments.where((x) => (organizationId.isEmpty || '${x['organizationId']}' == organizationId) && (branchId.isEmpty || '${x['branchId']}' == branchId)).map((x) => DropdownMenuItem(value: '${x['id']}', child: Text('${x['name'] ?? x['code'] ?? 'قسم'}')))], onChanged: (v) => setDialogState(() => departmentId = v ?? '')),
                     const SizedBox(height: 8),
                     Row(
                       children: [
@@ -630,6 +647,9 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
             ? null
             : rotationStart.text.trim(),
         'locationId': locationId.isEmpty ? null : locationId,
+        'organizationId': organizationId.isEmpty ? null : organizationId,
+        'branchId': branchId.isEmpty ? null : branchId,
+        'departmentId': departmentId.isEmpty ? null : departmentId,
         'specialties': specialties.text
             .split(',')
             .map((v) => v.trim())
