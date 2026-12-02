@@ -249,20 +249,24 @@ export async function handleEnterpriseApi(
     if (!from || !to) return json({ error: "from و to مطلوبان" }, 400, origin);
     if (!isValidDateRange(from, to))
       return json({ error: "نطاق تاريخ غير صالح" }, 400, origin);
-    if (currentActor.role !== "owner" && !employeeId)
-      return json({ error: "employeeId مطلوب ضمن نطاقك الإداري" }, 400, origin);
     if (employeeId && !(await canAccessEmployee(env, currentActor, employeeId)))
       return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
+    const employeeIds =
+      !employeeId && currentActor.role !== "owner"
+        ? (await listEmployeeIdsInScope(env.DB, currentActor)) || []
+        : undefined;
     const timezone = await systemTimeZone(env);
     const fromInstant = startOfLocalDay(from, timezone).toISOString();
     const toInstant = endOfLocalDay(to, timezone).toISOString();
     const raw = await listTimeEvents(env.DB, {
       employeeId: employeeId || undefined,
+      employeeIds,
       from: fromInstant,
       to: toInstant,
     });
     const corrections = await listCorrections(env.DB, {
       employeeId: employeeId || undefined,
+      employeeIds,
       from: fromInstant,
       to: toInstant,
     });
@@ -410,11 +414,18 @@ export async function handleEnterpriseApi(
       currentActor,
       url.searchParams.get("employeeId"),
     );
-    if (currentActor.role !== "owner" && !employeeId)
-      return json({ error: "employeeId مطلوب ضمن نطاقك الإداري" }, 400, origin);
     if (employeeId && !(await canAccessEmployee(env, currentActor, employeeId)))
       return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
-    const events = await buildActivityReport(env, day, employeeId || undefined);
+    const employeeIds =
+      !employeeId && currentActor.role !== "owner"
+        ? (await listEmployeeIdsInScope(env.DB, currentActor)) || []
+        : undefined;
+    const events = await buildActivityReport(
+      env,
+      day,
+      employeeId || undefined,
+      employeeIds,
+    );
     return json(
       {
         contractVersion: CONTRACT_VERSION,
@@ -434,13 +445,14 @@ export async function handleEnterpriseApi(
       currentActor,
       url.searchParams.get("employeeId"),
     );
-    if (currentActor.role !== "owner" && !employeeId)
-      return json({ error: "employeeId مطلوب ضمن نطاقك الإداري" }, 400, origin);
     if (employeeId && !(await canAccessEmployee(env, currentActor, employeeId)))
       return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
-    const rows = await buildDayStatus(env, day, {
-      employeeIds: employeeId ? [employeeId] : undefined,
-    });
+    const employeeIds = employeeId
+      ? [employeeId]
+      : currentActor.role !== "owner"
+        ? (await listEmployeeIdsInScope(env.DB, currentActor)) || []
+        : undefined;
+    const rows = await buildDayStatus(env, day, { employeeIds });
     const counts: Record<string, number> = {};
     for (const row of rows) counts[row.status] = (counts[row.status] || 0) + 1;
     return json(
@@ -480,15 +492,18 @@ export async function handleEnterpriseApi(
       currentActor,
       url.searchParams.get("employeeId"),
     );
-    if (currentActor.role !== "owner" && !employeeId)
-      return json({ error: "employeeId مطلوب ضمن نطاقك الإداري" }, 400, origin);
     if (employeeId && !(await canAccessEmployee(env, currentActor, employeeId)))
       return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
+    const employeeIds = employeeId
+      ? [employeeId]
+      : currentActor.role !== "owner"
+        ? (await listEmployeeIdsInScope(env.DB, currentActor)) || []
+        : undefined;
     const rows = await buildHoursReportForRange(
       env,
       from,
       to,
-      employeeId ? [employeeId] : undefined,
+      employeeIds,
     );
     return json(
       { contractVersion: CONTRACT_VERSION, from, to, rows },
@@ -507,12 +522,16 @@ export async function handleEnterpriseApi(
       currentActor,
       url.searchParams.get("employeeId"),
     );
-    if (currentActor.role !== "owner" && !employeeId)
-      return json({ error: "employeeId مطلوب ضمن نطاقك الإداري" }, 400, origin);
     if (employeeId && !(await canAccessEmployee(env, currentActor, employeeId)))
       return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
+    const employeeIds = employeeId
+      ? [employeeId]
+      : currentActor.role !== "owner"
+        ? (await listEmployeeIdsInScope(env.DB, currentActor)) || []
+        : undefined;
     const records = await listEvaluations(env.DB, {
       employeeId: employeeId || undefined,
+      employeeIds,
       fromDay: from,
       toDay: to,
     });
@@ -626,17 +645,9 @@ export async function handleEnterpriseApi(
     if (!canManage(currentActor) && currentActor.role !== "supervisor") {
       return json({ error: "غير مصرح" }, 403, origin);
     }
-    const employees = await listEmployees(env.DB);
     const allowedIds = await listEmployeeIdsInScope(env.DB, currentActor);
-    return json(
-      {
-        employees: allowedIds
-          ? employees.filter((employee) => allowedIds.includes(employee.id))
-          : employees,
-      },
-      200,
-      origin,
-    );
+    const employees = await listEmployees(env.DB, allowedIds || undefined);
+    return json({ employees }, 200, origin);
   }
 
   if (path === "/api/enterprise/timezone/resolve" && req.method === "GET") {
