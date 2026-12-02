@@ -668,6 +668,41 @@ export async function listEvaluations(
   );
 }
 
+export async function logEnterpriseAudit(
+  db: D1Database,
+  input: {
+    actorId: string;
+    actorName: string;
+    action: string;
+    subject: string;
+    detail: string;
+    timestamp?: string;
+  },
+): Promise<void> {
+  await db
+    .prepare(
+      "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) VALUES(?,?,?,?,?,?,?)",
+    )
+    .bind(
+      crypto.randomUUID(),
+      input.actorId,
+      input.actorName,
+      input.action,
+      input.subject,
+      input.detail,
+      input.timestamp || new Date().toISOString(),
+    )
+    .run();
+}
+
+export type EmployeeRecord = {
+  id: string;
+  name: string;
+  jobNumber: string;
+  status: "active" | "suspended" | "terminated";
+  locationId: string | null;
+};
+
 export async function listEmployees(
   db: D1Database,
   employeeIds?: string[],
