@@ -638,6 +638,33 @@ export async function reviewBackendHrLeaveRequest(id: string, status: "approved"
     "admin",
   );
 }
+export type HrLeaveLifecycleAction = "cancel" | "extend" | "early_return";
+export async function updateBackendHrLeaveLifecycle(input: {
+  id: string;
+  action: HrLeaveLifecycleAction;
+  idempotencyKey: string;
+  newEndAt?: string;
+  actualReturnAt?: string;
+  additionalMinutes?: number;
+  reason?: string;
+}) {
+  return requestWithRetry<{ ok: boolean; id: string; status: string; restoredMinutes?: number; additionalMinutes?: number }>(
+    `/api/hr/leave-requests/${encodeURIComponent(input.id)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({
+        action: input.action,
+        idempotencyKey: input.idempotencyKey,
+        newEndAt: input.newEndAt,
+        actualReturnAt: input.actualReturnAt,
+        additionalMinutes: input.additionalMinutes,
+        reason: input.reason?.trim() || undefined,
+      }),
+    },
+    1,
+    "employee",
+  );
+}
 export async function getBackendAudit(limit = 500) {
   return request<any[]>(
     `/api/audit?limit=${Math.min(limit, 2000)}`,

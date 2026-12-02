@@ -24,6 +24,12 @@ const positiveInt = (value: unknown) => {
   const n = Number(value);
   return Number.isInteger(n) && n > 0 ? n : null;
 };
+const lifecycleKey = (value: unknown) => {
+  const key = String(value || "").trim();
+  return /^[A-Za-z0-9:_-]{8,200}$/.test(key) ? key : null;
+};
+const minutesBetween = (from: string, to: string) =>
+  Math.ceil((Date.parse(to) - Date.parse(from)) / 60000);
 
 export async function handleHrLeaveApi(
   req: Request,
@@ -117,8 +123,69 @@ export async function handleHrLeaveApi(
   }
 
   if (requestMatch && req.method === "PATCH") {
-    if (!admin(actor)) return json({ error: "غير مصرح" }, 403, origin);
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    const action = String(body.action || "").trim();
+    if (["cancel", "extend", "early_return"].includes(action)) {
+      const request = await env.DB.prepare("SELECT * FROM hr_leave_requests WHERE id=? LIMIT 1").bind(requestMatch[1]).first<any>();
+      if (!request) return json({ error: "الطلب غير موجود" }, 404, origin);
+      if (actor.role === "staff" && request.employee_id !== actor.id)
+        return json({ error: "غير مصرح" }, 403, origin);
+      if (!admin(actor) && actor.role !== "staff") return json({ error: "غير مصرح" }, 403, origin);
+      const key = lifecycleKey(body.idempotencyKey);
+      if (!key) return json({ error: "مفتاح التكرار غير صحيح" }, 400, origin);
+      const existing = await env.DB.prepare("SELECT id FROM hr_leave_ledger WHERE idempotency_key=? LIMIT 1").bind(key).first<any>();
+      if (existing) return json({ ok: true, id: request.id, status: request.status, idempotent: true }, 200, origin);
+      const timestamp = now();
+
+      if (action === "cancel") {
+        if (!["approved", "extended"].includes(String(request.status)))
+          return json({ error: "لا يمكن إلغاء الطلب في حالته الحالية" }, 409, origin);
+        const amount = Number(request.requested_minutes);
+        const results = await env.DB.batch([
+          env.DB.prepare("INSERT INTO hr_leave_ledger(id,employee_id,leave_type_id,amount_minutes,balance_after_minutes,event_type,source_id,idempotency_key,reason,actor_id,occurred_at,created_at) SELECT ?,b.employee_id,b.leave_type_id,?,b.closing_minutes+?,'restoration',?,?,?, ?,?,? FROM hr_leave_balances b WHERE b.employee_id=? AND b.leave_type_id=? AND b.closing_minutes >= 0 AND EXISTS (SELECT 1 FROM hr_leave_requests r WHERE r.id=? AND r.status IN ('approved','extended'))").bind(uid(), amount, amount, request.id, key, String(body.reason || "إلغاء الإجازة").trim(), actor.id, timestamp, timestamp, request.employee_id, request.leave_type_id, request.id),
+          env.DB.prepare("UPDATE hr_leave_balances SET restored_minutes=restored_minutes+?,closing_minutes=closing_minutes+?,version=version+1,updated_at=? WHERE employee_id=? AND leave_type_id=? AND EXISTS (SELECT 1 FROM hr_leave_ledger l WHERE l.idempotency_key=? AND l.source_id=? )").bind(amount, amount, timestamp, request.employee_id, request.leave_type_id, key, request.id),
+          env.DB.prepare("UPDATE hr_leave_requests SET status='cancelled',cancelled_at=?,effective_end_at=?,version=version+1,updated_at=? WHERE id=? AND status IN ('approved','extended') AND EXISTS (SELECT 1 FROM hr_leave_ledger l WHERE l.idempotency_key=? AND l.source_id=? )").bind(timestamp, request.start_at, timestamp, request.id, key, request.id),
+          env.DB.prepare("INSERT INTO hr_leave_request_events(id,request_id,from_status,to_status,reason,actor_id,idempotency_key,created_at) SELECT ?,?, ?, 'cancelled',?,?,?,? WHERE EXISTS (SELECT 1 FROM hr_leave_ledger l WHERE l.idempotency_key=? AND l.source_id=? )").bind(uid(), request.id, request.status, String(body.reason || "إلغاء الإجازة").trim(), actor.id, `event:${key}`, timestamp, key, request.id),
+        ]);
+        if (!results[0]?.meta?.changes) return json({ error: "تعذر إلغاء الإجازة أو لا يوجد رصيد قابل للاستعادة" }, 409, origin);
+        return json({ ok: true, id: request.id, status: "cancelled", restoredMinutes: amount }, 200, origin);
+      }
+
+      if (!["approved", "extended"].includes(String(request.status)))
+        return json({ error: "لا يمكن تعديل الطلب في حالته الحالية" }, 409, origin);
+
+      if (action === "extend") {
+        const newEndAt = validIso(body.newEndAt);
+        if (!newEndAt || Date.parse(newEndAt) <= Date.parse(request.end_at))
+          return json({ error: "تاريخ نهاية التمديد يجب أن يكون بعد النهاية الحالية" }, 400, origin);
+        const additionalMinutes = positiveInt(body.additionalMinutes) || minutesBetween(request.end_at, newEndAt);
+        if (!additionalMinutes) return json({ error: "مدة التمديد غير صحيحة" }, 400, origin);
+        const results = await env.DB.batch([
+          env.DB.prepare("INSERT INTO hr_leave_ledger(id,employee_id,leave_type_id,amount_minutes,balance_after_minutes,event_type,source_id,idempotency_key,reason,actor_id,occurred_at,created_at) SELECT ?,b.employee_id,b.leave_type_id,?,b.closing_minutes-?,'consumption',?,?,?, ?,?,? FROM hr_leave_balances b WHERE b.employee_id=? AND b.leave_type_id=? AND b.closing_minutes >= ? AND EXISTS (SELECT 1 FROM hr_leave_requests r WHERE r.id=? AND r.status IN ('approved','extended'))").bind(uid(), -additionalMinutes, additionalMinutes, request.id, key, String(body.reason || "تمديد الإجازة").trim(), actor.id, timestamp, timestamp, request.employee_id, request.leave_type_id, additionalMinutes, request.id),
+          env.DB.prepare("UPDATE hr_leave_balances SET consumed_minutes=consumed_minutes+?,closing_minutes=closing_minutes-?,version=version+1,updated_at=? WHERE employee_id=? AND leave_type_id=? AND EXISTS (SELECT 1 FROM hr_leave_ledger l WHERE l.idempotency_key=? AND l.source_id=? )").bind(additionalMinutes, additionalMinutes, timestamp, request.employee_id, request.leave_type_id, key, request.id),
+          env.DB.prepare("UPDATE hr_leave_requests SET status='extended',end_at=?,requested_minutes=requested_minutes+?,version=version+1,updated_at=? WHERE id=? AND status IN ('approved','extended') AND EXISTS (SELECT 1 FROM hr_leave_ledger l WHERE l.idempotency_key=? AND l.source_id=? )").bind(newEndAt, additionalMinutes, timestamp, request.id, key, request.id),
+          env.DB.prepare("INSERT INTO hr_leave_request_events(id,request_id,from_status,to_status,reason,actor_id,idempotency_key,created_at) SELECT ?,?, ?, 'extended',?,?,?,? WHERE EXISTS (SELECT 1 FROM hr_leave_ledger l WHERE l.idempotency_key=? AND l.source_id=? )").bind(uid(), request.id, request.status, String(body.reason || "تمديد الإجازة").trim(), actor.id, `event:${key}`, timestamp, key, request.id),
+        ]);
+        if (!results[0]?.meta?.changes) return json({ error: "الرصيد غير كافٍ أو تمت معالجة الطلب" }, 409, origin);
+        return json({ ok: true, id: request.id, status: "extended", additionalMinutes, endAt: newEndAt }, 200, origin);
+      }
+
+      const actualReturnAt = validIso(body.actualReturnAt);
+      const currentEndAt = String(request.end_at);
+      if (!actualReturnAt || Date.parse(actualReturnAt) <= Date.parse(request.start_at) || Date.parse(actualReturnAt) >= Date.parse(currentEndAt))
+        return json({ error: "وقت العودة المبكرة يجب أن يقع داخل فترة الإجازة" }, 400, origin);
+      const restoredMinutes = minutesBetween(actualReturnAt, currentEndAt);
+      if (!restoredMinutes) return json({ error: "مدة الاستعادة غير صحيحة" }, 400, origin);
+      const results = await env.DB.batch([
+        env.DB.prepare("INSERT INTO hr_leave_ledger(id,employee_id,leave_type_id,amount_minutes,balance_after_minutes,event_type,source_id,idempotency_key,reason,actor_id,occurred_at,created_at) SELECT ?,b.employee_id,b.leave_type_id,?,b.closing_minutes+?,'restoration',?,?,?, ?,?,? FROM hr_leave_balances b WHERE b.employee_id=? AND b.leave_type_id=? AND EXISTS (SELECT 1 FROM hr_leave_requests r WHERE r.id=? AND r.status IN ('approved','extended'))").bind(uid(), restoredMinutes, restoredMinutes, request.id, key, String(body.reason || "عودة مبكرة").trim(), actor.id, timestamp, timestamp, request.employee_id, request.leave_type_id, request.id),
+        env.DB.prepare("UPDATE hr_leave_balances SET restored_minutes=restored_minutes+?,closing_minutes=closing_minutes+?,version=version+1,updated_at=? WHERE employee_id=? AND leave_type_id=? AND EXISTS (SELECT 1 FROM hr_leave_ledger l WHERE l.idempotency_key=? AND l.source_id=? )").bind(restoredMinutes, restoredMinutes, timestamp, request.employee_id, request.leave_type_id, key, request.id),
+        env.DB.prepare("UPDATE hr_leave_requests SET status='returned',actual_return_at=?,effective_end_at=?,version=version+1,updated_at=? WHERE id=? AND status IN ('approved','extended') AND EXISTS (SELECT 1 FROM hr_leave_ledger l WHERE l.idempotency_key=? AND l.source_id=? )").bind(actualReturnAt, actualReturnAt, timestamp, request.id, key, request.id),
+        env.DB.prepare("INSERT INTO hr_leave_request_events(id,request_id,from_status,to_status,reason,actor_id,idempotency_key,created_at) SELECT ?,?, ?, 'returned',?,?,?,? WHERE EXISTS (SELECT 1 FROM hr_leave_ledger l WHERE l.idempotency_key=? AND l.source_id=? )").bind(uid(), request.id, request.status, String(body.reason || "عودة مبكرة").trim(), actor.id, `event:${key}`, timestamp, key, request.id),
+      ]);
+      if (!results[0]?.meta?.changes) return json({ error: "تعذر تسجيل العودة المبكرة أو تمت معالجة الطلب" }, 409, origin);
+      return json({ ok: true, id: request.id, status: "returned", restoredMinutes, actualReturnAt }, 200, origin);
+    }
+    if (!admin(actor)) return json({ error: "غير مصرح" }, 403, origin);
     const decision = String(body.status || "");
     if (decision !== "approved" && decision !== "rejected") return json({ error: "قرار غير صحيح" }, 400, origin);
     const request = await env.DB.prepare("SELECT * FROM hr_leave_requests WHERE id=? AND status='pending' LIMIT 1").bind(requestMatch[1]).first<any>();

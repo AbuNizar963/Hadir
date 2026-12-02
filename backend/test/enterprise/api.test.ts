@@ -360,3 +360,24 @@ test("leave requests enforce staff isolation and enrich manager rows", async () 
   const anonymous = await handleHrLeaveApi(request("/api/hr/leave-requests"), { DB: d1.DB as any }, null, "*");
   assert.equal(anonymous?.status, 401);
 });
+
+test("leave lifecycle supports cancellation extension and early return idempotently", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES('emp-1','lt-annual','2026-01-01','2026-12-31',480,1440,'2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,version,created_by,created_at,updated_at) VALUES('life-cancel','emp-1','lt-annual','2026-04-01T08:00:00Z','2026-04-01T16:00:00Z',480,'إلغاء','approved','life-cancel-key',1,'emp-1','2026-03-01','2026-03-01'),('life-extend','emp-1','lt-annual','2026-04-02T08:00:00Z','2026-04-02T16:00:00Z',480,'تمديد','approved','life-extend-key',1,'emp-1','2026-03-01','2026-03-01'),('life-return','emp-1','lt-annual','2026-04-03T08:00:00Z','2026-04-03T16:00:00Z',480,'عودة','approved','life-return-key',1,'emp-1','2026-03-01','2026-03-01')");
+  const cancel = await handleHrLeaveApi(request("/api/hr/leave-requests/life-cancel", { method: "PATCH", body: JSON.stringify({ action: "cancel", idempotencyKey: "life-cancel-op-1" }) }), { DB: d1.DB as any }, staff, "*");
+  assert.equal(cancel?.status, 200);
+  assert.equal((await cancel!.json()).status, "cancelled");
+  const cancelAgain = await handleHrLeaveApi(request("/api/hr/leave-requests/life-cancel", { method: "PATCH", body: JSON.stringify({ action: "cancel", idempotencyKey: "life-cancel-op-1" }) }), { DB: d1.DB as any }, staff, "*");
+  assert.equal((await cancelAgain!.json()).idempotent, true);
+  const extend = await handleHrLeaveApi(request("/api/hr/leave-requests/life-extend", { method: "PATCH", body: JSON.stringify({ action: "extend", newEndAt: "2026-04-02T20:00:00Z", idempotencyKey: "life-extend-op-1" }) }), { DB: d1.DB as any }, staff, "*");
+  assert.equal(extend?.status, 200);
+  assert.equal((await extend!.json()).additionalMinutes, 240);
+  const early = await handleHrLeaveApi(request("/api/hr/leave-requests/life-return", { method: "PATCH", body: JSON.stringify({ action: "early_return", actualReturnAt: "2026-04-03T12:00:00Z", idempotencyKey: "life-return-op-1" }) }), { DB: d1.DB as any }, staff, "*");
+  assert.equal(early?.status, 200);
+  assert.equal((await early!.json()).restoredMinutes, 240);
+  assert.equal((await d1.DB.prepare("SELECT closing_minutes FROM hr_leave_balances WHERE employee_id='emp-1' AND leave_type_id='lt-annual'").first<any>())?.closing_minutes, 1920);
+  assert.equal((await d1.DB.prepare("SELECT COUNT(*) AS count FROM hr_leave_ledger WHERE event_type IN ('restoration','consumption')").first<any>())?.count, 3);
+});

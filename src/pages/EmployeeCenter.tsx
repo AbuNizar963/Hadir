@@ -22,6 +22,7 @@ import {
   getBackendHrLeaveBalances,
   getBackendHrLeaveRequests,
   getBackendHrLeaveTypes,
+  updateBackendHrLeaveLifecycle,
 } from "@/lib/backend";
 import { formatDurationMinutes, minutesBetween } from "@/lib/utils";
 
@@ -99,6 +100,7 @@ export default function EmployeeCenter() {
   const [leaveReason, setLeaveReason] = useState("");
   const [leaveBusy, setLeaveBusy] = useState(false);
   const [leaveError, setLeaveError] = useState("");
+  const [leaveLifecycleBusy, setLeaveLifecycleBusy] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("card");
   const [month, setMonth] = useState(
     new Date(new Date().getFullYear(), new Date().getMonth(), 1),
@@ -208,6 +210,36 @@ export default function EmployeeCenter() {
       setLeaveError(e instanceof Error ? e.message : "تعذر إرسال طلب الإجازة");
     } finally {
       setLeaveBusy(false);
+    }
+  };
+
+  const runLeaveLifecycle = async (request: any, action: "cancel" | "extend" | "early_return") => {
+    if (leaveLifecycleBusy) return;
+    const id = String(request.id || "");
+    if (!id) return;
+    if (action === "cancel" && !window.confirm("هل تريد إلغاء هذه الإجازة واستعادة رصيدها؟")) return;
+    const input = action === "extend"
+      ? window.prompt("أدخل تاريخ ووقت النهاية الجديدة بصيغة ISO", String(request.end_at || ""))
+      : action === "early_return"
+        ? window.prompt("أدخل وقت العودة الفعلي بصيغة ISO")
+        : undefined;
+    if ((action === "extend" || action === "early_return") && !input) return;
+    setLeaveLifecycleBusy(`${id}:${action}`);
+    setLeaveError("");
+    try {
+      await updateBackendHrLeaveLifecycle({
+        id,
+        action,
+        idempotencyKey: `web-leave-${action}-${crypto.randomUUID()}`,
+        ...(action === "extend" ? { newEndAt: input || undefined } : {}),
+        ...(action === "early_return" ? { actualReturnAt: input || undefined } : {}),
+      });
+      const employeeId = session?.employeeId || employee?.id;
+      if (employeeId) setLeaveRequests((await getBackendHrLeaveRequests(employeeId)) || []);
+    } catch (e) {
+      setLeaveError(e instanceof Error ? e.message : "تعذر تحديث دورة حياة الإجازة");
+    } finally {
+      setLeaveLifecycleBusy(null);
     }
   };
 
@@ -706,15 +738,30 @@ export default function EmployeeCenter() {
                     {r.reason || "بدون سبب"}
                   </div>
                 </div>
+                <div className="flex items-center gap-2">
                 <span className="badge">
                   {r.status === "approved"
                     ? "موافق عليه"
+                    : r.status === "extended"
+                      ? "ممددة"
+                      : r.status === "returned"
+                        ? "عاد مبكرًا"
+                        : r.status === "cancelled"
+                          ? "ملغاة"
                     : r.status === "confirmed"
                       ? "تم التأكيد"
                       : r.status === "rejected"
                         ? "مرفوض"
                         : "قيد المراجعة"}
                 </span>
+                {r.leave_type_id && ["approved", "extended"].includes(String(r.status)) && (
+                  <div className="flex flex-wrap gap-1">
+                    <button type="button" className="rounded-lg border px-2 py-1 text-[10px]" disabled={!!leaveLifecycleBusy} onClick={() => runLeaveLifecycle(r, "cancel")}>إلغاء</button>
+                    <button type="button" className="rounded-lg border px-2 py-1 text-[10px]" disabled={!!leaveLifecycleBusy} onClick={() => runLeaveLifecycle(r, "extend")}>تمديد</button>
+                    <button type="button" className="rounded-lg border px-2 py-1 text-[10px]" disabled={!!leaveLifecycleBusy} onClick={() => runLeaveLifecycle(r, "early_return")}>عودة مبكرة</button>
+                  </div>
+                )}
+                </div>
               </div>
             ))}
             {!requests.length && !leaveRequests.length && <Empty text="لا توجد طلبات حتى الآن." />}
