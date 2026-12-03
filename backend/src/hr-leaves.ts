@@ -2363,6 +2363,17 @@ export async function handleHrLeaveApi(
         missingTables: missingReportTables,
       }, 503, origin);
     }
+    const leaveColumns = await env.DB.prepare("PRAGMA table_info(hr_leave_requests)").all<{ name: string }>();
+    const missingReportColumns = ["completed_at"].filter((name) =>
+      !(leaveColumns.results || []).some((column) => column.name === name),
+    );
+    if (missingReportColumns.length) {
+      return json({
+        error: "HR_REPORT_SCHEMA_NOT_READY",
+        message: "يلزم تطبيق ترحيل إكمال الإجازات قبل عرض الحالات النهائية.",
+        missingColumns: missingReportColumns,
+      }, 503, origin);
+    }
     const scopePredicate = actor.role === "owner"
       ? "1=1"
       : "EXISTS (SELECT 1 FROM admin_accounts a WHERE a.id=? AND a.active=1 AND a.organization_id=e.organization_id AND (a.branch_id IS NULL OR a.branch_id=e.branch_id) AND (a.department_id IS NULL OR a.department_id=e.department_id))";
@@ -2376,13 +2387,13 @@ export async function handleHrLeaveApi(
     const rangeEndMs = Date.parse(rangeEndExclusive);
     const limit = 5000;
     const requestRows = await env.DB.prepare(
-      `SELECT r.*,e.name AS employeeName,e.job_number AS jobNumber,e.organization_id AS organizationId,e.branch_id AS branchId,e.department_id AS departmentId,t.name AS leaveTypeName,t.code AS leaveTypeCode,t.paid AS paid FROM hr_leave_requests r JOIN employees e ON e.id=r.employee_id JOIN hr_leave_types t ON t.id=r.leave_type_id WHERE r.start_at<? AND COALESCE(r.effective_end_at,r.end_at)>=? AND ${scopePredicate}${employeePredicate} AND (?='' OR r.leave_type_id=?) ORDER BY r.start_at DESC,r.id LIMIT ?`,
+      `SELECT r.id,r.employee_id,r.leave_type_id,r.start_at,r.end_at,r.effective_end_at,r.actual_return_at,r.completed_at,r.requested_minutes,r.reason,r.status,r.created_at,r.updated_at,r.approved_at,r.approved_by,e.name AS employeeName,e.job_number AS jobNumber,e.organization_id AS organizationId,e.branch_id AS branchId,e.department_id AS departmentId,t.name AS leaveTypeName,t.code AS leaveTypeCode,t.paid AS paid FROM hr_leave_requests r JOIN employees e ON e.id=r.employee_id JOIN hr_leave_types t ON t.id=r.leave_type_id WHERE r.start_at<? AND COALESCE(r.effective_end_at,r.end_at)>=? AND ${scopePredicate}${employeePredicate} AND (?='' OR r.leave_type_id=?) ORDER BY r.start_at DESC,r.id LIMIT ?`,
     ).bind(rangeEndExclusive, rangeStart, ...scopedBindings, ...employeeBindings, leaveTypeId, leaveTypeId, limit + 1).all();
     const balanceRows = await env.DB.prepare(
       `SELECT b.employee_id AS employeeId,e.name AS employeeName,e.job_number AS jobNumber,t.id AS leaveTypeId,t.name AS leaveTypeName,t.code AS leaveTypeCode,t.paid AS paid,b.period_start AS periodStart,b.period_end AS periodEnd,b.opening_minutes AS openingMinutes,b.accrued_minutes AS accruedMinutes,b.consumed_minutes AS consumedMinutes,b.restored_minutes AS restoredMinutes,b.closing_minutes AS closingMinutes,b.version,b.updated_at AS updatedAt FROM hr_leave_balances b JOIN employees e ON e.id=b.employee_id JOIN hr_leave_types t ON t.id=b.leave_type_id WHERE b.period_start<=? AND b.period_end>=? AND ${scopePredicate}${employeePredicate} AND (?='' OR b.leave_type_id=?) ORDER BY e.name,t.name,b.period_start LIMIT ?`,
     ).bind(to, from, ...scopedBindings, ...employeeBindings, leaveTypeId, leaveTypeId, limit + 1).all();
     const ledgerRows = await env.DB.prepare(
-      `SELECT l.id,l.employee_id AS employeeId,e.name AS employeeName,e.job_number AS jobNumber,l.leave_type_id AS leaveTypeId,t.name AS leaveTypeName,t.code AS leaveTypeCode,l.amount_minutes AS amountMinutes,l.balance_after_minutes AS balanceAfterMinutes,l.event_type AS eventType,l.source_id AS sourceId,l.reason,l.actor_id AS actorId,l.occurred_at AS occurredAt,l.idempotency_key AS idempotencyKey FROM hr_leave_ledger l JOIN employees e ON e.id=l.employee_id JOIN hr_leave_types t ON t.id=l.leave_type_id WHERE l.occurred_at>=? AND l.occurred_at<? AND ${scopePredicate}${employeePredicate} AND (?='' OR l.leave_type_id=?) ORDER BY l.occurred_at DESC,l.id LIMIT ?`,
+      `SELECT l.id,l.employee_id AS employeeId,e.name AS employeeName,e.job_number AS jobNumber,l.leave_type_id AS leaveTypeId,t.name AS leaveTypeName,t.code AS leaveTypeCode,l.amount_minutes AS amountMinutes,l.balance_after_minutes AS balanceAfterMinutes,l.event_type AS eventType,l.source_id AS sourceId,l.reason,l.actor_id AS actorId,l.occurred_at AS occurredAt FROM hr_leave_ledger l JOIN employees e ON e.id=l.employee_id JOIN hr_leave_types t ON t.id=l.leave_type_id WHERE l.occurred_at>=? AND l.occurred_at<? AND ${scopePredicate}${employeePredicate} AND (?='' OR l.leave_type_id=?) ORDER BY l.occurred_at DESC,l.id LIMIT ?`,
     ).bind(rangeStart, rangeEndExclusive, ...scopedBindings, ...employeeBindings, leaveTypeId, leaveTypeId, limit + 1).all();
     const permissionRows = await env.DB.prepare(
       `SELECT i.id,i.request_id AS requestId,i.employee_id AS employeeId,e.name AS employeeName,e.job_number AS jobNumber,i.start_at AS startAt,i.end_at AS endAt,i.timezone,a.decision,a.reviewer_id AS reviewerId,a.reviewed_at AS reviewedAt FROM request_time_intervals i JOIN employees e ON e.id=i.employee_id LEFT JOIN request_review_audit a ON a.request_id=i.request_id WHERE i.start_at<? AND i.end_at>? AND ${scopePredicate}${employeePredicate} ORDER BY i.start_at DESC,i.id LIMIT ?`,
