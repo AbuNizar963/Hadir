@@ -21,7 +21,7 @@ class AdminMobileShell extends StatelessWidget {
     if (path == '/manager/workforce') return 2;
     if (path == '/manager/requests') return 3;
     if (path == '/admin/audit' || path == '/manager/audit') return 4;
-    if (path == '/admin/reports' || path == '/manager/reports') return 5;
+    if (path == '/admin/reports' || path == '/manager/reports' || path == '/manager/attendance-ledger') return 5;
     if (path == '/admin/reports/archive' || path == '/manager/report-archive') {
       return 6;
     }
@@ -350,6 +350,13 @@ class AdminMobileShell extends StatelessWidget {
                   'التقارير',
                   'تقارير الحضور وتحليل بيانات العمل',
                   '/manager/reports',
+                ),
+                _optionTile(
+                  sheetContext,
+                  Icons.fact_check_outlined,
+                  'سجل الحركة',
+                  'الأحداث الفعلية وحالة اليوم والمناوبات والساعات',
+                  '/manager/attendance-ledger',
                 ),
                 _optionTile(
                   sheetContext,
