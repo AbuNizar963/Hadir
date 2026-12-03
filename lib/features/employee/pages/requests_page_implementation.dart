@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:printing/printing.dart';
 import 'package:timezone/data/latest.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as timezone;
 
@@ -346,6 +347,42 @@ class _RequestsPageState extends State<RequestsPage> {
     }
   }
 
+  Future<void> _previewLeavePdf(
+    String requestId,
+    Map<String, dynamic> attachment,
+  ) async {
+    final current = service;
+    if (current == null) return;
+    try {
+      final bytes = await current.downloadLeaveAttachment(
+        requestId: requestId,
+        attachmentId: '${attachment['id']}',
+      );
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => Dialog(
+          insetPadding: const EdgeInsets.all(12),
+          child: SizedBox(
+            width: 900,
+            height: MediaQuery.sizeOf(dialogContext).height * .82,
+            child: PdfPreview(
+              build: (_) async => bytes,
+              pdfFileName: '${attachment['fileName'] ?? 'leave-document'}.pdf',
+              allowPrinting: true,
+              allowSharing: true,
+              canChangePageFormat: false,
+              canChangeOrientation: false,
+            ),
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      _snack(HadirApi.errorMessage(error));
+    }
+  }
+
   Future<void> _previewLeaveImage(
     String requestId,
     Map<String, dynamic> attachment,
@@ -541,9 +578,15 @@ class _RequestsPageState extends State<RequestsPage> {
                           children: [
                             if (isImage)
                               IconButton(
-                                tooltip: 'معاينة',
+                                tooltip: 'معاينة الصورة',
                                 onPressed: () => _previewLeaveImage(requestId, attachment),
                                 icon: const Icon(Icons.visibility_outlined),
+                              )
+                            else if (contentType == 'application/pdf')
+                              IconButton(
+                                tooltip: 'معاينة PDF',
+                                onPressed: () => _previewLeavePdf(requestId, attachment),
+                                icon: const Icon(Icons.picture_as_pdf_outlined),
                               ),
                             IconButton(
                               tooltip: 'تنزيل',
