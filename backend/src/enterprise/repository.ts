@@ -695,6 +695,161 @@ export async function logEnterpriseAudit(
     .run();
 }
 
+export const EMPLOYEE_LIFECYCLE_EVENT_TYPES = [
+  "HIRE",
+  "START",
+  "SUSPEND",
+  "RESUME",
+  "LEAVE",
+  "RETURN",
+  "TRANSFER",
+  "TERMINATE",
+  "REHIRE",
+] as const;
+
+export type EmployeeLifecycleEventType = (typeof EMPLOYEE_LIFECYCLE_EVENT_TYPES)[number];
+
+export type EmployeeLifecycleEvent = {
+  id: string;
+  employeeId: string;
+  eventType: EmployeeLifecycleEventType;
+  effectiveDate: string;
+  data: Record<string, unknown>;
+  reason: string;
+  createdBy: string;
+  createdAt: string;
+};
+
+export async function appendEmployeeLifecycleEvent(
+  db: D1Database,
+  input: {
+    employeeId: string;
+    eventType: EmployeeLifecycleEventType;
+    effectiveDate: string;
+    data?: Record<string, unknown>;
+    reason: string;
+    createdBy: string;
+    createdAt?: string;
+  },
+): Promise<ValidationResult<EmployeeLifecycleEvent>> {
+  if (!String(input.employeeId || "").trim())
+    return fail("EMPLOYEE_REQUIRED", "معرف الموظف مطلوب");
+  if (!EMPLOYEE_LIFECYCLE_EVENT_TYPES.includes(input.eventType))
+    return fail("LIFECYCLE_EVENT_INVALID", "نوع حدث دورة الموظف غير صالح");
+  if (!isDateKey(input.effectiveDate))
+    return fail("EFFECTIVE_DATE_INVALID", "تاريخ سريان الحدث غير صالح");
+  const reason = String(input.reason || "").trim();
+  if (!reason || reason.length > 1000)
+    return fail("LIFECYCLE_REASON_REQUIRED", "سبب الحدث مطلوب وبحد أقصى 1000 حرف");
+  if (!String(input.createdBy || "").trim())
+    return fail("ACTOR_REQUIRED", "منفذ الحدث مطلوب");
+  const data = input.data && typeof input.data === "object" && !Array.isArray(input.data)
+    ? input.data
+    : {};
+  let dataJson: string;
+  try {
+    dataJson = JSON.stringify(data);
+  } catch {
+    return fail("LIFECYCLE_DATA_INVALID", "بيانات الحدث غير قابلة للتخزين");
+  }
+  const event: EmployeeLifecycleEvent = {
+    id: crypto.randomUUID(),
+    employeeId: input.employeeId,
+    eventType: input.eventType,
+    effectiveDate: input.effectiveDate,
+    data,
+    reason,
+    createdBy: input.createdBy,
+    createdAt: input.createdAt || new Date().toISOString(),
+  };
+  await db.prepare(
+    "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
+  ).bind(
+    event.id,
+    event.employeeId,
+    event.eventType,
+    event.effectiveDate,
+    dataJson,
+    event.reason,
+    event.createdBy,
+    event.createdAt,
+  ).run();
+  return { ok: true, value: event };
+}
+
+export async function listEmployeeLifecycleEvents(
+  db: D1Database,
+  employeeId: string,
+  fromDate?: string,
+  toDate?: string,
+): Promise<EmployeeLifecycleEvent[]> {
+  let sql = "SELECT id,employee_id AS employeeId,event_type AS eventType,effective_date AS effectiveDate,data_json AS dataJson,reason,created_by AS createdBy,created_at AS createdAt FROM employee_lifecycle_events WHERE employee_id=?";
+  const params: unknown[] = [employeeId];
+  if (fromDate) {
+    sql += " AND effective_date>=?";
+    params.push(fromDate);
+  }
+  if (toDate) {
+    sql += " AND effective_date<=?";
+    params.push(toDate);
+  }
+  sql += " ORDER BY effective_date ASC,created_at ASC,id ASC";
+  const rows = await db.prepare(sql).bind(...params).all<{
+    id: string;
+    employeeId: string;
+    eventType: EmployeeLifecycleEventType;
+    effectiveDate: string;
+    dataJson: string;
+    reason: string;
+    createdBy: string;
+    createdAt: string;
+  }>();
+  return (rows.results || []).map((row) => {
+    let data: Record<string, unknown> = {};
+    try {
+      const parsed = JSON.parse(row.dataJson || "{}");
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) data = parsed;
+    } catch {
+      // Corrupt historical payloads remain visible with an empty data object.
+    }
+    return { ...row, data };
+  });
+}
+
+/**
+ * Resolve employment eligibility for the historical date of a shift.
+ * HIRE marks a not-yet-started employee; START/RESUME/RETURN/REHIRE make
+ * the employee active; SUSPEND/LEAVE and TERMINATE stop attendance eligibility.
+ */
+export async function resolveEmployeeStatusAt(
+  db: D1Database,
+  employeeId: string,
+  effectiveDate: string,
+  fallback: EmployeeRecord["status"],
+): Promise<EmployeeRecord["status"]> {
+  const rows = await db.prepare(
+    "SELECT event_type AS eventType FROM employee_lifecycle_events WHERE employee_id=? AND effective_date<=? ORDER BY effective_date DESC,created_at DESC,id DESC",
+  ).bind(employeeId, effectiveDate).all<{ eventType: EmployeeLifecycleEventType }>();
+  const statusFor = (type: EmployeeLifecycleEventType): EmployeeRecord["status"] | null => {
+    if (type === "START" || type === "RESUME" || type === "RETURN" || type === "REHIRE") return "active";
+    if (type === "HIRE" || type === "SUSPEND" || type === "LEAVE") return "suspended";
+    if (type === "TERMINATE") return "terminated";
+    return null;
+  };
+  for (const row of rows.results || []) {
+    const status = statusFor(row.eventType);
+    if (status) return status;
+  }
+  if (rows.results?.length) return fallback;
+
+  const first = await db.prepare(
+    "SELECT event_type AS eventType FROM employee_lifecycle_events WHERE employee_id=? ORDER BY effective_date ASC,created_at ASC,id ASC LIMIT 1",
+  ).bind(employeeId).first<{ eventType: EmployeeLifecycleEventType }>();
+  if (first?.eventType === "HIRE" || first?.eventType === "START") return "suspended";
+  if (first?.eventType === "TERMINATE" || first?.eventType === "SUSPEND" || first?.eventType === "LEAVE") return "active";
+  return fallback;
+}
+
 export type EmployeeRecord = {
   id: string;
   name: string;
