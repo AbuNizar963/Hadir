@@ -81,7 +81,7 @@ jobs:
           # before any production migration or Worker deployment is attempted.
           python - "$backup_file" <<'PY'
           import pathlib, sqlite3, sys
-          db = sqlite3.connect(":memory:")
+          db = sqlite3.connect("/tmp/hadir-d1-restore-test.db")
           db.executescript(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
           db.execute("PRAGMA foreign_keys = ON")
           integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
@@ -135,7 +135,7 @@ jobs:
             echo "- SHA-256: $backup_sha"
             echo "- Local restore: integrity and foreign-key checks passed"
           } >> "$GITHUB_STEP_SUMMARY"
-          rm -f "$backup_file" /tmp/hadir-d1-backup-verify.sql "$manifest_file" /tmp/hadir-d1-backup-manifest-verify.json
+          rm -f "$backup_file" /tmp/hadir-d1-backup-verify.sql "$manifest_file" /tmp/hadir-d1-backup-manifest-verify.json /tmp/hadir-d1-restore-test.db
       - name: Apply pending remote D1 migrations
         working-directory: backend
         shell: bash
