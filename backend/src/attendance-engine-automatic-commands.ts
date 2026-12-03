@@ -5,6 +5,10 @@ import {
 } from "./attendance-period";
 import { submitAttendanceThroughCentralEngine } from "./attendance-engine-central";
 import {
+  calculatePermissionShiftAdjustment,
+  type ApprovedPermissionInterval,
+} from "./permission-intervals";
+import {
   DEFAULT_SYSTEM_TIME_ZONE,
   getConfiguredSystemTimeZone,
 } from "./system-timezone";
@@ -77,10 +81,33 @@ async function loadActiveAutomaticEmployees(env: Env) {
 
 async function loadActiveRequests(env: Env, day: string) {
   const result = await env.DB.prepare(
-    "SELECT employee_id AS employeeId,type,start_date AS startDate,end_date AS endDate,created_at AS createdAt FROM requests WHERE status IN ('approved','confirmed') AND type IN ('leave','permission') AND COALESCE(start_date,substr(created_at,1,10))<=? AND COALESCE(end_date,COALESCE(start_date,substr(created_at,1,10)))>=?",
+    `
+      SELECT
+        request.employee_id AS employeeId,
+        request.type,
+        request.start_date AS startDate,
+        request.end_date AS endDate,
+        request.created_at AS createdAt
+      FROM requests AS request
+      WHERE request.status IN ('approved', 'confirmed')
+        AND request.type IN ('leave', 'permission')
+        AND COALESCE(request.start_date, substr(request.created_at, 1, 10)) <= ?
+        AND COALESCE(
+          request.end_date,
+          COALESCE(request.start_date, substr(request.created_at, 1, 10))
+        ) >= ?
+        AND NOT (
+          request.type = 'permission'
+          AND EXISTS (
+            SELECT 1
+            FROM request_time_intervals AS interval
+            WHERE interval.request_id = request.id
+          )
+        )
+    `,
   )
     .bind(day, day)
-    .all<any>();
+    .all<{ employeeId: string }>();
 
   const ids = new Set<string>();
   for (const row of result.results || []) {
@@ -89,6 +116,49 @@ async function loadActiveRequests(env: Env, day: string) {
   }
 
   return ids;
+}
+
+async function loadActivePermissionIntervals(
+  env: Env,
+  from: string,
+  to: string,
+): Promise<Map<string, ApprovedPermissionInterval[]>> {
+  const result = await env.DB.prepare(
+    `
+      SELECT
+        interval.employee_id AS employeeId,
+        interval.start_at AS startAt,
+        interval.end_at AS endAt
+      FROM request_time_intervals AS interval
+      INNER JOIN requests AS request ON request.id = interval.request_id
+      WHERE request.type = 'permission'
+        AND request.status IN ('approved', 'confirmed')
+        AND interval.start_at < ?
+        AND interval.end_at > ?
+    `,
+  )
+    .bind(to, from)
+    .all<{
+      employeeId: string;
+      startAt: string;
+      endAt: string;
+    }>();
+
+  const intervalsByEmployee = new Map<
+    string,
+    ApprovedPermissionInterval[]
+  >();
+  for (const row of result.results || []) {
+    const employeeId = String(row.employeeId || "");
+    if (!employeeId) continue;
+    const intervals = intervalsByEmployee.get(employeeId) || [];
+    intervals.push({
+      startAt: String(row.startAt),
+      endAt: String(row.endAt),
+    });
+    intervalsByEmployee.set(employeeId, intervals);
+  }
+  return intervalsByEmployee;
 }
 
 async function loadAttendanceForEmployees(
@@ -164,12 +234,11 @@ export async function runAutomaticAttendance(env: Env) {
     .slice(0, 10);
   const from = new Date(`${fromDay}T00:00:00Z`).toISOString();
   const to = new Date(`${toDay}T00:00:00Z`).toISOString();
-  const attendanceByEmployee = await loadAttendanceForEmployees(
-    env,
-    employeeIds,
-    from,
-    to,
-  );
+  const [attendanceByEmployee, permissionIntervalsByEmployee] =
+    await Promise.all([
+      loadAttendanceForEmployees(env, employeeIds, from, to),
+      loadActivePermissionIntervals(env, from, to),
+    ]);
 
   const results: any[] = [];
 
@@ -178,6 +247,17 @@ export async function runAutomaticAttendance(env: Env) {
 
     const shift = operationalShift(employee, current, tz);
     if (!shift.isWorkDay) continue;
+
+    const permissionAdjustment = calculatePermissionShiftAdjustment(
+      shift.start,
+      shift.end,
+      permissionIntervalsByEmployee.get(String(employee.id)) || [],
+    );
+    if (permissionAdjustment.fullyCovered) continue;
+    const effectiveShiftStart =
+      permissionAdjustment.effectiveStart || shift.start;
+    const effectiveShiftEnd =
+      permissionAdjustment.effectiveEnd || shift.end;
 
     const rows = attendanceByEmployee.get(String(employee.id)) || [];
     const shiftRows = rows.filter((row: any) => {
@@ -194,14 +274,14 @@ export async function runAutomaticAttendance(env: Env) {
 
     if (
       (employee.autoCheckIn || employee.isVip) &&
-      current >= shift.start &&
+      current >= effectiveShiftStart &&
       !hasShiftIn
     ) {
       const record = await insertAutomaticAttendance(
         env,
         employee,
         "check-in",
-        shift.start.toISOString(),
+        effectiveShiftStart.toISOString(),
         "التلقائي",
         "تحضير تلقائي حسب بداية المناوبة للموظف VIP/التلقائي",
       );
@@ -228,13 +308,13 @@ export async function runAutomaticAttendance(env: Env) {
       (employee.autoCheckOut || employee.isVip) &&
       !hasShiftOut &&
       latestShiftIn &&
-      current >= shift.end
+      current >= effectiveShiftEnd
     ) {
       const record = await insertAutomaticAttendance(
         env,
         employee,
         "check-out",
-        shift.end.toISOString(),
+        effectiveShiftEnd.toISOString(),
         "التلقائي",
         "انصراف تلقائي حسب نهاية المناوبة للموظف VIP/التلقائي",
       );
