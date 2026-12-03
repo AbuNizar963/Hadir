@@ -947,6 +947,50 @@ test("employee lifecycle API is scoped, audited, and append-only", async () => {
   assert.equal(Number(audit?.count), 1);
 });
 
+test("employee lifecycle API rolls back its event and status when audit insertion fails", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec(`
+    CREATE TRIGGER fail_lifecycle_audit
+    BEFORE INSERT ON enterprise_audit_log
+    WHEN NEW.action = 'employee:lifecycle:suspend'
+    BEGIN
+      SELECT RAISE(ABORT, 'forced lifecycle audit failure');
+    END;
+  `);
+
+  await assert.rejects(
+    () =>
+      handleEnterpriseApi(
+        request("/api/enterprise/employees/emp-1/lifecycle", {
+          method: "POST",
+          body: JSON.stringify({
+            eventType: "SUSPEND",
+            effectiveDate: "2026-03-10",
+            reason: "اختبار ذرّية سجل التدقيق",
+          }),
+        }),
+        { DB: d1.DB as any },
+        manager,
+        "*",
+      ),
+    /forced lifecycle audit failure/,
+  );
+
+  const eventCount = await d1.DB.prepare(
+    "SELECT COUNT(*) AS count FROM employee_lifecycle_events WHERE employee_id='emp-1'",
+  ).first<any>();
+  const auditCount = await d1.DB.prepare(
+    "SELECT COUNT(*) AS count FROM enterprise_audit_log WHERE action='employee:lifecycle:suspend'",
+  ).first<any>();
+  const employee = await d1.DB.prepare(
+    "SELECT status FROM employees WHERE id='emp-1'",
+  ).first<any>();
+  assert.equal(Number(eventCount?.count), 0);
+  assert.equal(Number(auditCount?.count), 0);
+  assert.equal(employee?.status, "active");
+});
+
 test("employee lifecycle API rejects employees outside the manager scope", async () => {
   const d1 = createTestDb();
   seed(d1);
@@ -1706,10 +1750,46 @@ test("HR leave report returns scoped leave balances, ledger movements, requests 
   d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,paid,scope_type,scope_id,effective_from,active,created_by,created_at,updated_at) VALUES('leave-type-outside','outside','نوع خارج النطاق',1,'organization','org-2','2026-01-01',1,'own-1','2026-01-01','2026-01-01')");
   d1.DB.exec("INSERT INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES('emp-3','leave-other','2026-01-01','2026-12-31',0,500,'2026-06-01')");
   d1.DB.exec("INSERT INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES('emp-1','leave-other','2026-01-01','2026-12-31',0,250,'2026-06-01')");
-  d1.DB.exec("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,created_by,created_at,updated_at) VALUES('leave-request-org-2','emp-3','leave-other','2026-06-20T06:00:00.000Z','2026-06-20T14:00:00.000Z',480,'خارج نطاق المدير','approved','report-org-2-leave-key','emp-3','2026-06-01','2026-06-02')");
-  d1.DB.exec("INSERT INTO hr_leave_ledger(id,employee_id,leave_type_id,amount_minutes,balance_after_minutes,event_type,source_id,idempotency_key,reason,actor_id,occurred_at,created_at) VALUES('ledger-org-2','emp-3','leave-other',500,500,'accrual','org-2-grant','report-org-2-ledger-key','بيانات خارج النطاق','mgr-2','2026-06-01T00:00:00.000Z','2026-06-01T00:00:00.000Z')");
-  d1.DB.exec("INSERT INTO request_time_intervals(id,request_id,employee_id,start_at,end_at,timezone,created_at) VALUES('permission-interval-org-2','permission-org-2','emp-3','2026-06-21T07:00:00.000Z','2026-06-21T08:00:00.000Z','Asia/Damascus','2026-06-01')");
-  d1.DB.exec("INSERT INTO request_review_audit(id,request_id,decision,reviewer_id,reviewed_at) VALUES('permission-review-org-2','permission-org-2','approved','mgr-2','2026-06-01T10:00:00.000Z')");
+  d1.DB.exec(`
+    INSERT INTO hr_leave_requests (
+      id, employee_id, leave_type_id, start_at, end_at, requested_minutes,
+      reason, status, idempotency_key, created_by, created_at, updated_at
+    ) VALUES (
+      'leave-request-org-2', 'emp-3', 'leave-other',
+      '2026-06-20T06:00:00.000Z', '2026-06-20T14:00:00.000Z', 480,
+      'خارج نطاق المدير', 'approved', 'report-org-2-leave-key',
+      'emp-3', '2026-06-01', '2026-06-02'
+    )
+  `);
+  d1.DB.exec(`
+    INSERT INTO hr_leave_ledger (
+      id, employee_id, leave_type_id, amount_minutes, balance_after_minutes,
+      event_type, source_id, idempotency_key, reason, actor_id, occurred_at,
+      created_at
+    ) VALUES (
+      'ledger-org-2', 'emp-3', 'leave-other', 500, 500,
+      'accrual', 'org-2-grant', 'report-org-2-ledger-key',
+      'بيانات خارج النطاق', 'mgr-2',
+      '2026-06-01T00:00:00.000Z', '2026-06-01T00:00:00.000Z'
+    )
+  `);
+  d1.DB.exec(`
+    INSERT INTO request_time_intervals (
+      id, request_id, employee_id, start_at, end_at, timezone, created_at
+    ) VALUES (
+      'permission-interval-org-2', 'permission-org-2', 'emp-3',
+      '2026-06-21T07:00:00.000Z', '2026-06-21T08:00:00.000Z',
+      'Asia/Damascus', '2026-06-01'
+    )
+  `);
+  d1.DB.exec(`
+    INSERT INTO request_review_audit (
+      id, request_id, decision, reviewer_id, reviewed_at
+    ) VALUES (
+      'permission-review-org-2', 'permission-org-2', 'approved', 'mgr-2',
+      '2026-06-01T10:00:00.000Z'
+    )
+  `);
 
   const response = await handleHrLeaveApi(
     request("/api/hr/reports/leave?from=2026-06-01&to=2026-06-30"),

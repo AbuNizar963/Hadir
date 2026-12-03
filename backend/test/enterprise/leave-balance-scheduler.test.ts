@@ -71,3 +71,84 @@ test("overlapping scheduled leave-balance runs apply each accrual exactly once",
   ).first<any>();
   assert.equal(Number(ledger?.count), 1);
 });
+
+test("scheduled accrual is capped by the leave type maximum balance", async () => {
+  const { DB } = createTestDb();
+  DB.exec(`
+    INSERT INTO employees(id,job_number,name,status,branch_id,work_days_json)
+      VALUES ('emp-cap','992','موظف حد الرصيد','active','branch-cap','[]');
+    INSERT INTO hr_leave_types(
+      id,code,name,unit,default_entitlement_minutes,max_balance_minutes,
+      scope_type,scope_id,effective_from,active,created_by,created_at,updated_at
+    ) VALUES (
+      'annual-cap','ANNUAL-CAP','سنوية محدودة','day',1200,250,
+      'branch','branch-cap','2025-01-01',1,'owner','2025-01-01','2025-01-01'
+    );
+    INSERT INTO hr_leave_balances(
+      employee_id,leave_type_id,period_start,period_end,closing_minutes,updated_at
+    ) VALUES ('emp-cap','annual-cap','2026-04-01','2026-04-30',210,'2026-04-01');
+  `);
+
+  const env = { DB: DB as any, APP_TIMEZONE: "Asia/Damascus" };
+  const at = new Date("2026-04-15T00:00:00.000Z");
+  const first = await runScheduledLeaveBalances(env, at);
+  const second = await runScheduledLeaveBalances(env, at);
+  assert.equal(first.failed, 0);
+  assert.equal(second.failed, 0);
+
+  const balance = await DB.prepare(
+    "SELECT accrued_minutes,closing_minutes FROM hr_leave_balances WHERE employee_id='emp-cap' AND period_start='2026-04-01'",
+  ).first<any>();
+  assert.equal(Number(balance?.accrued_minutes), 40);
+  assert.equal(Number(balance?.closing_minutes), 250);
+  const ledger = await DB.prepare(
+    "SELECT amount_minutes FROM hr_leave_ledger WHERE idempotency_key='scheduled-accrual:2026-04-01:emp-cap:annual-cap'",
+  ).first<any>();
+  assert.equal(Number(ledger?.amount_minutes), 40);
+});
+
+test("scheduled rollover transfers only the remaining capped balance and is idempotent", async () => {
+  const { DB } = createTestDb();
+  DB.exec(`
+    INSERT INTO employees(id,job_number,name,status,branch_id,work_days_json)
+      VALUES ('emp-rollover-cap','993','موظف ترحيل محدود','active','branch-rollover-cap','[]');
+    INSERT INTO hr_leave_types(
+      id,code,name,unit,default_entitlement_minutes,max_balance_minutes,
+      carryover_limit_minutes,scope_type,scope_id,effective_from,active,created_by,created_at,updated_at
+    ) VALUES (
+      'annual-rollover-cap','ANNUAL-ROLLOVER-CAP','سنوية محدودة','day',1200,1000,
+      120,'branch','branch-rollover-cap','2025-01-01',1,'owner','2025-01-01','2025-01-01'
+    );
+    INSERT INTO hr_leave_balances(
+      employee_id,leave_type_id,period_start,period_end,closing_minutes,updated_at
+    ) VALUES
+      ('emp-rollover-cap','annual-rollover-cap','2025-01-01','2025-12-31',300,'2025-12-31'),
+      ('emp-rollover-cap','annual-rollover-cap','2026-01-01','2026-12-31',850,'2026-01-01');
+  `);
+
+  const env = { DB: DB as any, APP_TIMEZONE: "Asia/Damascus" };
+  const at = new Date("2026-01-15T00:00:00.000Z");
+  const first = await runScheduledLeaveBalances(env, at);
+  const second = await runScheduledLeaveBalances(env, at);
+  assert.equal(first.failed, 0);
+  assert.equal(second.failed, 0);
+
+  const balances = await DB.prepare(
+    "SELECT period_start AS periodStart,accrued_minutes AS accrued,closing_minutes AS closing FROM hr_leave_balances WHERE employee_id='emp-rollover-cap' AND leave_type_id='annual-rollover-cap' ORDER BY period_start",
+  ).all<any>();
+  assert.deepEqual(
+    balances.results.map((row) => [row.periodStart, Number(row.accrued), Number(row.closing)]),
+    [
+      ["2025-01-01", 0, 250],
+      ["2026-01-01", 150, 1000],
+    ],
+  );
+  const rolloverLedger = await DB.prepare(
+    "SELECT amount_minutes AS amount FROM hr_leave_ledger WHERE idempotency_key='rollover-in:scheduled-rollover:2025-01-01:2026-01-01:emp-rollover-cap:annual-rollover-cap'",
+  ).first<any>();
+  assert.equal(Number(rolloverLedger?.amount), 50);
+  const eventCount = await DB.prepare(
+    "SELECT COUNT(*) AS count FROM hr_leave_ledger WHERE idempotency_key LIKE '%emp-rollover-cap%'",
+  ).first<any>();
+  assert.equal(Number(eventCount?.count), 3);
+});

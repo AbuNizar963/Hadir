@@ -346,6 +346,19 @@ try {
   db.close();
 
   const restored = open(backupPath);
+  // Re-apply only additive migrations whose SQL is explicitly idempotent.
+  // Column-add and table-rebuild migrations are intentionally excluded.
+  for (const name of [
+    "0037_employee_lifecycle_immutable.sql",
+    "0038_hr_leave_attachment_retention.sql",
+    "0040_settings_audit_log.sql",
+    "0041_requests_review_audit.sql",
+    "0042_permission_time_intervals.sql",
+    "0044_hr_request_event_immutability.sql",
+  ]) {
+    restored.exec(migration(name));
+  }
+
   assert(
     restored.prepare("SELECT id FROM organizations WHERE id='org-default'").get()?.id === "org-default",
     "organization missing after restore",
@@ -381,6 +394,10 @@ try {
   assert(
     restored.prepare("PRAGMA foreign_key_check").all().length === 0,
     "foreign key violations after restore",
+  );
+  assert(
+    restored.prepare("PRAGMA integrity_check").get()?.integrity_check === "ok",
+    "SQLite integrity check failed after restore and safe migration replay",
   );
   restored.close();
 

@@ -216,3 +216,83 @@ test("worker compatibility gate blocks release when a required D1 migration is m
   assert.equal(body.ok, false);
   assert.ok(body.missingSchema?.includes("attendance_challenges"));
 });
+
+test("worker audit route limits managers and supervisors to their stored organizational scope", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec(`
+    CREATE TABLE auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_type TEXT NOT NULL,
+      role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+    CREATE TABLE audit (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT,
+      job_number TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      action TEXT NOT NULL,
+      result TEXT NOT NULL,
+      reason TEXT,
+      timestamp TEXT NOT NULL,
+      device_id TEXT NOT NULL,
+      ip TEXT NOT NULL,
+      lat REAL,
+      lng REAL,
+      distance_meters REAL
+    );
+    INSERT INTO admin_accounts(
+      id,username,password_hash,name,role,active,organization_id,branch_id,department_id,created_at
+    ) VALUES
+      ('scoped-manager','scoped-manager','hash','مدير النطاق','manager',1,'org-a','branch-a','dept-a','2026-01-01'),
+      ('scoped-supervisor','scoped-supervisor','hash','مشرف النطاق','supervisor',1,'org-a','branch-a','dept-a','2026-01-01'),
+      ('audit-owner','audit-owner','hash','مالك الاختبار','owner',1,NULL,NULL,NULL,'2026-01-01');
+    INSERT INTO employees(id,job_number,name,status,organization_id,branch_id,department_id)
+    VALUES
+      ('employee-in-scope','2001','ضمن النطاق','active','org-a','branch-a','dept-a'),
+      ('employee-other-dept','2002','قسم آخر','active','org-a','branch-a','dept-b'),
+      ('employee-other-branch','2003','فرع آخر','active','org-a','branch-b','dept-a'),
+      ('employee-other-org','2004','مؤسسة أخرى','active','org-b','branch-a','dept-a');
+    INSERT INTO audit(id,employee_id,job_number,actor_name,action,result,reason,timestamp,device_id,ip)
+    VALUES
+      ('audit-in','employee-in-scope','2001','موظف النطاق','check-in','success','داخل النطاق','2026-01-01T00:00:00Z','device-in','192.0.2.1'),
+      ('audit-dept','employee-other-dept','2002','قسم آخر','check-in','success','سري قسم آخر','2026-01-02T00:00:00Z','device-dept','192.0.2.2'),
+      ('audit-branch','employee-other-branch','2003','فرع آخر','check-in','success','سري فرع آخر','2026-01-03T00:00:00Z','device-branch','192.0.2.3'),
+      ('audit-org','employee-other-org','2004','مؤسسة أخرى','check-in','success','سري مؤسسة أخرى','2026-01-04T00:00:00Z','device-org','192.0.2.4');
+  `);
+
+  const requestFor = async (userId: string, role: string, token: string) => {
+    const now = new Date().toISOString();
+    await d1.prepare(
+      "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+    ).bind(`${userId}-session`, userId, "admin", role, await tokenHash(token), now, now).run();
+    return app.fetch(
+      new Request("https://hadir.local/api/audit", {
+        headers: { authorization: `Bearer ${token}` },
+      }),
+      { DB: DB as any } as any,
+      {} as ExecutionContext,
+    );
+  };
+
+  for (const [userId, role] of [
+    ["scoped-manager", "manager"],
+    ["scoped-supervisor", "supervisor"],
+  ]) {
+    const response = await requestFor(userId, role, `${userId}-token`);
+    assert.equal(response.status, 200);
+    const rows = await response.json() as Array<{ id: string; reason: string; ip: string }>;
+    assert.deepEqual(rows.map((row) => row.id), ["audit-in"]);
+    assert.equal(rows[0].reason, "داخل النطاق");
+    assert.equal(rows[0].ip, "192.0.2.1");
+  }
+
+  const ownerResponse = await requestFor("audit-owner", "owner", "audit-owner-token");
+  assert.equal(ownerResponse.status, 200);
+  const ownerRows = await ownerResponse.json() as Array<{ id: string }>;
+  assert.equal(ownerRows.length, 4);
+});

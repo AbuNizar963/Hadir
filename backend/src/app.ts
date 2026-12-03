@@ -492,10 +492,31 @@ export default {
         Math.max(Number(url.searchParams.get("limit") || 500), 1),
         2000,
       );
+      let scopeSql = "";
+      const scopeBindings: unknown[] = [];
+      if (actor.role !== "owner") {
+        const scope = await env.DB.prepare(
+          "SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
+        )
+          .bind(actor.id)
+          .first<any>();
+        if (!scope?.organization_id) return json([], 200, origin);
+        const predicates = ["employee.organization_id=?"];
+        scopeBindings.push(scope.organization_id);
+        if (scope.branch_id) {
+          predicates.push("employee.branch_id=?");
+          scopeBindings.push(scope.branch_id);
+        }
+        if (scope.department_id) {
+          predicates.push("employee.department_id=?");
+          scopeBindings.push(scope.department_id);
+        }
+        scopeSql = `WHERE EXISTS (SELECT 1 FROM employees employee WHERE employee.id=a.employee_id AND ${predicates.join(" AND ")})`;
+      }
       const rows = await env.DB.prepare(
-        "SELECT id,employee_id AS employeeId,job_number AS jobNumber,actor_name AS actorName,action,result,reason,timestamp,device_id AS deviceId,ip,lat,lng,distance_meters AS distanceMeters FROM audit ORDER BY timestamp DESC LIMIT ?",
+        `SELECT id,employee_id AS employeeId,job_number AS jobNumber,actor_name AS actorName,action,result,reason,timestamp,device_id AS deviceId,ip,lat,lng,distance_meters AS distanceMeters FROM audit a ${scopeSql} ORDER BY a.timestamp DESC LIMIT ?`,
       )
-        .bind(limit)
+        .bind(...scopeBindings, limit)
         .all<any>();
       return json(rows.results || [], 200, origin);
     }
