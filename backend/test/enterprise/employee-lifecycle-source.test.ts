@@ -41,6 +41,18 @@ function splitTopLevelArguments(value: string): string[] {
   return result;
 }
 
+test("new employees receive hire and start events when lifecycle schema is ready", () => {
+  const routeStart = source.indexOf('if (path === "/api/employees" && req.method === "POST")');
+  const routeEnd = source.indexOf('if (path.startsWith("/api/employees/")', routeStart);
+  assert.ok(routeStart >= 0 && routeEnd > routeStart);
+  const route = source.slice(routeStart, routeEnd);
+  assert.match(route, /employee_lifecycle_events/);
+  assert.match(route, /"HIRE"/);
+  assert.match(route, /"START"/);
+  assert.match(route, /env\.DB\.batch\(statements\)/);
+  assert.match(route, /employee_lifecycle_immutable_delete/);
+});
+
 test("employee creation SQL columns, placeholders and bound values stay aligned", () => {
   const match = source.match(
     /INSERT INTO employees\(([^)]*)\) VALUES\(([^)]*)\)"[\s\S]*?\.bind\(([\s\S]*?)\)\s*\.run\(\);/,
