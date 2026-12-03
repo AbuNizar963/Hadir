@@ -49,6 +49,13 @@ class _AdminHrReportsPageState extends State<AdminHrReportsPage> {
     return '${minutes ~/ 60}س ${minutes % 60}د';
   }
 
+  String _leaveStatusLabel(Map<String, dynamic> row) {
+    if (row['status'] != 'returned') return _label(row['status']);
+    if (row['completed_at'] != null) return 'مكتمل';
+    if (row['actual_return_at'] != null) return 'عودة مبكرة';
+    return 'معاد للتعديل';
+  }
+
   String _label(dynamic value) {
     const labels = <String, String>{
       'pending': 'قيد المراجعة',
@@ -259,7 +266,7 @@ class _AdminHrReportsPageState extends State<AdminHrReportsPage> {
         default:
           headers.addAll(['الموظف', 'الرقم الوظيفي', 'نوع الإجازة', 'البداية', 'النهاية', 'المدة', 'الحالة', 'السبب']);
           for (final row in _currentRows) {
-            rows.add(['${row['employeeName'] ?? ''}', '${row['jobNumber'] ?? ''}', '${row['leaveTypeName'] ?? ''}', '${row['start_at'] ?? ''}', '${row['effective_end_at'] ?? row['end_at'] ?? ''}', _minutes(row['requested_minutes']), _label(row['status']), '${row['reason'] ?? ''}']);
+            rows.add(['${row['employeeName'] ?? ''}', '${row['jobNumber'] ?? ''}', '${row['leaveTypeName'] ?? ''}', '${row['start_at'] ?? ''}', '${row['effective_end_at'] ?? row['end_at'] ?? ''}', _minutes(row['requested_minutes']), _leaveStatusLabel(row), '${row['reason'] ?? ''}']);
           }
       }
       final pdf = pw.Document();
@@ -341,7 +348,7 @@ class _AdminHrReportsPageState extends State<AdminHrReportsPage> {
         break;
       default:
         subtitle = '${row['leaveTypeName'] ?? '—'} · ${_stamp(row['start_at'])} – ${_stamp(row['effective_end_at'] ?? row['end_at'])}';
-        detail = '${_label(row['status'])} · ${_minutes(row['requested_minutes'])} · ${row['reason'] ?? ''}';
+        detail = '${_leaveStatusLabel(row)} · ${_minutes(row['requested_minutes'])} · ${row['reason'] ?? ''}';
     }
     return Card(
       child: ListTile(
