@@ -21,6 +21,8 @@ class RequestsService {
     return [...legacy, ...leaves];
   }
 
+  Future<String> systemTimeZone() => api.systemTimeZone();
+
   Future<List<Map<String, dynamic>>> leaveTypes() async {
     final rows = await api.hrLeaveTypes();
     return rows.map((e) => Map<String, dynamic>.from(e as Map)).toList();
