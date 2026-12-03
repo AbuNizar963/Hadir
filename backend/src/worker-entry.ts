@@ -14,6 +14,7 @@ import {
 import { refreshHolidayCalendar } from "./holiday-calendar";
 import { isMonthlyReportArchiveSchedule } from "./scheduled-tasks.js";
 import { runScheduledLeaveBalances } from "./leave-balance-scheduler";
+import { completeExpiredHrLeaves } from "./hr-leave-completion";
 export { HadirRealtime };
 
 type Env = {
@@ -368,6 +369,19 @@ export default {
   ) {
     if (typeof (base as any).scheduled === "function")
       await (base as any).scheduled(controller, env, ctx);
+
+    // Leave completion is checked on every configured five-minute cron tick.
+    ctx.waitUntil(
+      completeExpiredHrLeaves(env)
+        .then((result) => {
+          if (result.completed > 0)
+            console.log("[hr-leave-completion]", JSON.stringify(result));
+        })
+        .catch((error) =>
+          console.error("[hr-leave-completion] failed", error),
+        ),
+    );
+
     if (!isMonthlyReportArchiveSchedule(controller.cron)) return;
 
     ctx.waitUntil(
