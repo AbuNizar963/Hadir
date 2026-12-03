@@ -631,6 +631,43 @@ export type HrLeaveAttachment = {
   createdAt: string;
   expiresAt?: string | null;
 };
+export type HrLeaveReport = {
+  period: { from: string; to: string };
+  generatedAt: string;
+  truncated: boolean;
+  summary: {
+    requests: number;
+    pending: number;
+    approved: number;
+    rejected: number;
+    cancelled: number;
+    requestedMinutes: number;
+    balanceRows: number;
+    closingBalanceMinutes: number;
+    accruedMinutes: number;
+    consumedMinutes: number;
+    restoredMinutes: number;
+    permissionIntervals: number;
+    permissionMinutes: number;
+  };
+  requests: Array<Record<string, any>>;
+  balances: Array<Record<string, any>>;
+  movements: Array<Record<string, any>>;
+  permissions: Array<Record<string, any>>;
+};
+
+export async function getBackendHrLeaveReport(
+  from: string,
+  to: string,
+  employeeId?: string,
+  leaveTypeId?: string,
+) {
+  const query = new URLSearchParams({ from, to });
+  if (employeeId) query.set("employeeId", employeeId);
+  if (leaveTypeId) query.set("leaveTypeId", leaveTypeId);
+  return request<HrLeaveReport>(`/api/hr/reports/leave?${query.toString()}`, {}, "admin");
+}
+
 export async function getBackendHrLeaveTypes() {
   return request<HrLeaveType[]>("/api/hr/leave-types", {}, "employee");
 }
