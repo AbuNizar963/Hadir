@@ -13,6 +13,7 @@ on:
       - 'third_party/**'
       - 'scripts/**'
       - 'backend/src/**'
+      - 'backend/test/**'
       - 'backend/package.json'
       - 'backend/scripts/**'
       - 'analysis_options.yaml'
