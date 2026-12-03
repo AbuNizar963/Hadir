@@ -17,6 +17,7 @@ export type EnterpriseActivityRow = {
   source: string;
   deviceId: string | null;
   shiftId: string | null;
+  scheduleAssignmentId: string | null;
   voided: boolean;
   amended: boolean;
 };
