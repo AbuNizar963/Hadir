@@ -83,6 +83,59 @@ void main() {
     expect(evaluation.minutes.earlyLeave, 25);
   });
 
+  test('multiple unpaid breaks are accumulated without loss', () {
+    final base = (scenarios['scenarios'] as List)
+        .cast<Map<String, dynamic>>()
+        .firstWhere((item) => item['name'] == 'unpaid_break');
+    final scenario = Map<String, dynamic>.from(base)
+      ..['events'] = [
+        base['events'][0],
+        {'eventId': 'break-1-start', 'type': 'BREAK_START', 'occurredAt': '2026-03-02T09:00:00.000Z', 'source': 'WEB'},
+        {'eventId': 'break-1-end', 'type': 'BREAK_END', 'occurredAt': '2026-03-02T09:15:00.000Z', 'source': 'WEB'},
+        {'eventId': 'break-2-start', 'type': 'BREAK_START', 'occurredAt': '2026-03-02T11:00:00.000Z', 'source': 'WEB'},
+        {'eventId': 'break-2-end', 'type': 'BREAK_END', 'occurredAt': '2026-03-02T11:30:00.000Z', 'source': 'WEB'},
+        base['events'][3],
+      ];
+    final run = runScenario(scenario, policy);
+    expect(run.shifts.first.breakMinutes, 45);
+    expect(run.shifts.first.workedMinutes, 435);
+    expect(run.shifts.first.exceptions.map((item) => item.code), isNot(contains('DUPLICATE_BREAK_START')));
+  });
+
+  test('overlapping break starts block approval and retain the first break start', () {
+    final base = (scenarios['scenarios'] as List)
+        .cast<Map<String, dynamic>>()
+        .firstWhere((item) => item['name'] == 'unpaid_break');
+    final scenario = Map<String, dynamic>.from(base)
+      ..['events'] = [
+        base['events'][0],
+        {'eventId': 'break-start-1', 'type': 'BREAK_START', 'occurredAt': '2026-03-02T09:00:00.000Z', 'source': 'WEB'},
+        {'eventId': 'break-start-2', 'type': 'BREAK_START', 'occurredAt': '2026-03-02T09:15:00.000Z', 'source': 'WEB'},
+        {'eventId': 'break-end', 'type': 'BREAK_END', 'occurredAt': '2026-03-02T09:30:00.000Z', 'source': 'WEB'},
+        base['events'][3],
+      ];
+    final run = runScenario(scenario, policy);
+    expect(run.shifts.first.breakMinutes, 30);
+    expect(run.shifts.first.exceptions.map((item) => item.code), contains('DUPLICATE_BREAK_START'));
+    expect(run.evaluations.first.minutes.approved, 0);
+  });
+
+  test('checkout with an open break requires manual review', () {
+    final base = (scenarios['scenarios'] as List)
+        .cast<Map<String, dynamic>>()
+        .firstWhere((item) => item['name'] == 'unpaid_break');
+    final scenario = Map<String, dynamic>.from(base)
+      ..['events'] = [
+        base['events'][0],
+        {'eventId': 'break-start', 'type': 'BREAK_START', 'occurredAt': '2026-03-02T10:00:00.000Z', 'source': 'WEB'},
+        base['events'][3],
+      ];
+    final run = runScenario(scenario, policy);
+    expect(run.shifts.first.actualEnd, DateTime.utc(2026, 3, 2, 14));
+    expect(run.shifts.first.exceptions.map((item) => item.code), contains('OPEN_BREAK_AT_CHECKOUT'));
+    expect(run.evaluations.first.minutes.approved, 0);
+  });
+
   test('DST gap resolves forward', () {
     final resolved = localDateTimeToInstant('2026-03-08', '02:30', tz.getLocation('America/New_York'));
     expect(resolved.resolution, 'nonexistent');
