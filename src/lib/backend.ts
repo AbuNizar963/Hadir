@@ -505,13 +505,19 @@ export async function createAttendanceChallenge(input: {
   qrCode: string;
   deviceId?: string;
 }) {
+  const deviceId = input.deviceId?.trim() || getDeviceId();
   return requestWithRetry<{
     ok: boolean;
     challengeId: string;
     expiresAt: string;
+    expiresInSeconds?: number;
   }>(
     "/api/attendance/challenge",
-    { method: "POST", body: JSON.stringify(input) },
+    {
+      method: "POST",
+      headers: { "x-device-id": deviceId },
+      body: JSON.stringify({ ...input, deviceId }),
+    },
     3,
     "employee",
   );
@@ -519,15 +525,21 @@ export async function createAttendanceChallenge(input: {
 export async function createBackendAttendance(
   record: Omit<AttendanceRecord, "id" | "ip"> & { challengeId?: string },
 ) {
-  const submit = (payload: typeof record) =>
-    requestWithRetry<{ ok: boolean; record?: AttendanceRecord }>(
+  const deviceId = record.deviceId?.trim() || getDeviceId();
+  const payload = { ...record, deviceId };
+  const submit = (value: typeof payload) =>
+    requestWithRetry<{ ok: boolean; record?: AttendanceRecord; replayed?: boolean }>(
       "/api/attendance",
-      { method: "POST", body: JSON.stringify(payload) },
+      {
+        method: "POST",
+        headers: { "x-device-id": deviceId },
+        body: JSON.stringify(value),
+      },
       3,
       "employee",
     );
   try {
-    return await submit(record);
+    return await submit(payload);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error || "");
     const requiresChallenge =
@@ -544,7 +556,7 @@ export async function createBackendAttendance(
     });
     if (!challenge?.ok || !challenge.challengeId)
       throw new Error("تعذر إنشاء تحقق الحضور. أعد المحاولة.");
-    return await submit({ ...record, challengeId: challenge.challengeId });
+    return await submit({ ...payload, challengeId: challenge.challengeId });
   }
 }
 export async function getBackendRequests(role?: RoleHint) {
