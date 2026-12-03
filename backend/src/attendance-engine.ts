@@ -601,6 +601,11 @@ export async function handleDailyStatus(
       endDate: string;
       createdAt: string;
     }> = [];
+    let hourlyLeaveIntervals: Array<{
+      employeeId: string;
+      startAt: string;
+      endAt: string;
+    }> = [];
 
     if (
       hrLeaveTables.has("hr_leave_requests") &&
@@ -654,6 +659,36 @@ export async function handleDailyStatus(
         endDate: dayKey(new Date(row.endAt), timezone),
         createdAt: String(row.createdAt),
       }));
+      const hourlyRows = await env.DB.prepare(
+        `
+          SELECT
+            r.employee_id AS employeeId,
+            r.start_at AS startAt,
+            COALESCE(r.effective_end_at, r.end_at) AS endAt
+          FROM hr_leave_requests AS r
+          INNER JOIN hr_leave_types AS t ON t.id = r.leave_type_id
+          WHERE ${completionPredicate}
+            AND t.unit = 'hour'
+            AND r.start_at < ?
+            AND COALESCE(r.effective_end_at, r.end_at) > ?
+            AND r.employee_id = COALESCE(NULLIF(?, ''), r.employee_id)
+        `,
+      )
+        .bind(
+          localDateTimeUtc(addDays(day, 8), "00:00", timezone).toISOString(),
+          localDateTimeUtc(addDays(day, -8), "00:00", timezone).toISOString(),
+          requestedEmployeeId,
+        )
+        .all<{
+          employeeId: string;
+          startAt: string;
+          endAt: string;
+        }>();
+      hourlyLeaveIntervals = (hourlyRows.results || []).map((row) => ({
+        employeeId: String(row.employeeId),
+        startAt: String(row.startAt),
+        endAt: String(row.endAt),
+      }));
     }
     const now = evaluationTime,
       today = dayKey(now, timezone),
@@ -688,6 +723,17 @@ export async function handleDailyStatus(
       const intervals = permissionIntervalsByEmployee.get(employeeId) || [];
       intervals.push({ startAt: String(row.startAt), endAt: String(row.endAt) });
       permissionIntervalsByEmployee.set(employeeId, intervals);
+    }
+    const hourlyLeaveIntervalsByEmployee = new Map<
+      string,
+      ApprovedPermissionInterval[]
+    >();
+    for (const row of hourlyLeaveIntervals) {
+      const employeeId = String(row.employeeId || "");
+      if (!employeeId) continue;
+      const intervals = hourlyLeaveIntervalsByEmployee.get(employeeId) || [];
+      intervals.push({ startAt: row.startAt, endAt: row.endAt });
+      hourlyLeaveIntervalsByEmployee.set(employeeId, intervals);
     }
     const holidaySettings = await env.DB.prepare(
       "SELECT key,value FROM settings WHERE key='holidayCountry'",
@@ -920,18 +966,36 @@ export async function handleDailyStatus(
         isRotation && !dailyRotationAttendance
           ? periodCheckIn?.timestamp || null
           : checkIn?.timestamp || null;
+      const employeePermissionIntervals =
+        permissionIntervalsByEmployee.get(id) || [];
+      const employeeHourlyLeaveIntervals =
+        hourlyLeaveIntervalsByEmployee.get(id) || [];
       const permissionAdjustment = calculatePermissionShiftAdjustment(
         permissionWindowStart,
         permissionWindowEnd,
-        permissionIntervalsByEmployee.get(id) || [],
+        employeePermissionIntervals,
+      );
+      const hourlyLeaveAdjustment = calculatePermissionShiftAdjustment(
+        permissionWindowStart,
+        permissionWindowEnd,
+        employeeHourlyLeaveIntervals,
+      );
+      const totalExcusedAdjustment = calculatePermissionShiftAdjustment(
+        permissionWindowStart,
+        permissionWindowEnd,
+        [
+          ...employeePermissionIntervals,
+          ...employeeHourlyLeaveIntervals,
+        ],
         permissionCheckInAt,
         checkOut?.timestamp || null,
       );
       const fullShiftPermission = permissionAdjustment.fullyCovered;
+      const fullShiftHourlyLeave = hourlyLeaveAdjustment.fullyCovered;
       const effectiveAttendanceStart =
-        permissionAdjustment.effectiveStart || permissionWindowStart;
+        totalExcusedAdjustment.effectiveStart || permissionWindowStart;
       const effectiveAttendanceEnd =
-        permissionAdjustment.effectiveEnd || permissionWindowEnd;
+        totalExcusedAdjustment.effectiveEnd || permissionWindowEnd;
       const grace = Number.isFinite(Number(employee.gracePeriodMinutes))
         ? Math.max(0, Number(employee.gracePeriodMinutes))
         : 10;
@@ -972,7 +1036,8 @@ export async function handleDailyStatus(
         schedule.work &&
         !leaveIds.has(id) &&
         !permissionIds.has(id) &&
-        !fullShiftPermission;
+        !fullShiftPermission &&
+        !fullShiftHourlyLeave;
       // Official holidays apply only to administrative schedules. Rotation employees
       // keep their planned on/off cycle even when a date is a public holiday.
       const isAdminHoliday =
@@ -990,7 +1055,7 @@ export async function handleDailyStatus(
       else if (schedule.status === "REST") status = "REST";
       else if (schedule.status === "NOT_STARTED") status = "NOT_STARTED";
       else if (schedule.status === "INVALID") status = "INVALID";
-      else if (leaveIds.has(id)) status = "LEAVE";
+      else if (leaveIds.has(id) || fullShiftHourlyLeave) status = "LEAVE";
       else if (permissionIds.has(id) || fullShiftPermission) status = "PERMISSION";
       else if (
         checkIn ||
@@ -1105,7 +1170,7 @@ export async function handleDailyStatus(
           ? null
           : Math.max(
               0,
-              rawWorkedMinutes - permissionAdjustment.excusedWorkedMinutes,
+              rawWorkedMinutes - totalExcusedAdjustment.excusedWorkedMinutes,
             );
       const rawExpectedMinutes = dailyRotationAttendance
         ? 0
@@ -1123,7 +1188,7 @@ export async function handleDailyStatus(
       const expectedMinutes =
         rawExpectedMinutes === null
           ? null
-          : Math.max(0, rawExpectedMinutes - permissionAdjustment.coveredMinutes);
+          : Math.max(0, rawExpectedMinutes - totalExcusedAdjustment.coveredMinutes);
       const lateMinutes = dailyRotationAttendance
         ? status === "LATE" && schedule.dailyAttendanceStart && centralCheckInAt
           ? Math.max(
@@ -1239,6 +1304,8 @@ export async function handleDailyStatus(
         workedMinutes,
         expectedMinutes,
         permissionMinutes: permissionAdjustment.coveredMinutes,
+        hourlyLeaveMinutes: hourlyLeaveAdjustment.coveredMinutes,
+        approvedExcusedMinutes: totalExcusedAdjustment.coveredMinutes,
         lateMinutes,
         earlyLeaveMinutes,
         overtimeMinutes,
