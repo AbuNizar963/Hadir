@@ -304,6 +304,23 @@ class HadirApi {
     return {'timezone': timezone, 'serverNow': serverNow};
   }
 
+  Future<Map<String, dynamic>> hrLeaveReport({
+    required String from,
+    required String to,
+    String? employeeId,
+    String? leaveTypeId,
+  }) async {
+    return _asMap((await dio.get(
+      '/api/hr/reports/leave',
+      queryParameters: {
+        'from': from,
+        'to': to,
+        if (employeeId != null && employeeId.isNotEmpty) 'employeeId': employeeId,
+        if (leaveTypeId != null && leaveTypeId.isNotEmpty) 'leaveTypeId': leaveTypeId,
+      },
+    )).data);
+  }
+
   Future<List<dynamic>> hrLeaveTypes() async {
     return _asList((await dio.get('/api/hr/leave-types')).data);
   }
