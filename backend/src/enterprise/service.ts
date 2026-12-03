@@ -246,10 +246,16 @@ async function leaveDaysFor(
       createdAt: string;
     }>();
   const hrRows = await env.DB.prepare(
-    "SELECT r.start_at AS startAt,COALESCE(r.effective_end_at,r.actual_return_at,r.end_at) AS endAt FROM hr_leave_requests r INNER JOIN hr_leave_types t ON t.id=r.leave_type_id WHERE r.employee_id=? AND t.unit='day' AND (r.status IN ('approved','extended','partially_cancelled') OR r.completed_at IS NOT NULL OR r.actual_return_at IS NOT NULL)",
+    "SELECT r.start_at AS startAt,r.end_at AS originalEndAt,COALESCE(r.effective_end_at,r.actual_return_at,r.end_at) AS endAt,r.effective_end_at AS effectiveEndAt,r.actual_return_at AS actualReturnAt FROM hr_leave_requests r INNER JOIN hr_leave_types t ON t.id=r.leave_type_id WHERE r.employee_id=? AND t.unit='day' AND (r.status IN ('approved','extended','partially_cancelled') OR r.completed_at IS NOT NULL OR r.actual_return_at IS NOT NULL)",
   )
     .bind(employeeId)
-    .all<{ startAt: string; endAt: string }>();
+    .all<{
+    startAt: string;
+    originalEndAt: string;
+    endAt: string;
+    effectiveEndAt: string | null;
+    actualReturnAt: string | null;
+  }>();
 
   const days = new Set<string>();
   const addRange = (startValue: string, endValue: string) => {
@@ -271,8 +277,20 @@ async function leaveDaysFor(
     addRange(start, end);
   }
   for (const row of hrRows.results || []) {
-    const start = dayKey(row.startAt, timezone);
-    const end = dayKey(row.endAt, timezone);
+    // Older web/mobile clients encoded inclusive calendar dates as UTC
+    // 00:00:00Z..23:59:59Z. Interpret those exact sentinels as date-only
+    // boundaries; newer clients send organization-local midnight/end-of-day
+    // instants and are converted through the configured IANA timezone.
+    const start = row.startAt.endsWith("T00:00:00.000Z")
+      ? row.startAt.slice(0, 10)
+      : dayKey(row.startAt, timezone);
+    const hasAdjustedEnd =
+      row.actualReturnAt !== null ||
+      (row.effectiveEndAt !== null && row.effectiveEndAt !== row.originalEndAt);
+    const end =
+      !hasAdjustedEnd && row.endAt.endsWith("T23:59:59.000Z")
+        ? row.endAt.slice(0, 10)
+        : dayKey(row.endAt, timezone);
     addRange(start, end);
   }
   return days;
