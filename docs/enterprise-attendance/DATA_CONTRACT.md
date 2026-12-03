@@ -121,9 +121,11 @@
 |---|---|
 | `activity` | `{ events: [{ eventId, employeeId, type, occurredAt, localTime, timezone, source, deviceId, shiftId, scheduleAssignmentId, voided, amended }] }` |
 | `day-status` | `{ counts, employees: [{ employeeId, employeeName, jobNumber, attendanceDay, status, scheduled, actualStart, actualEnd, scheduledStart, scheduledEnd, minutes, exceptions, shiftIds }] }` |
-| `shifts` | `{ shifts: [{ shiftId, employeeId, scheduledStart, scheduledEnd, actualStart, actualEnd, status, breakMinutes, workedMinutes, calendarDays, spansDays, exceptions }] }` |
+| `shifts` | `{ shifts: [{ shiftId, employeeId, scheduledStart, scheduledEnd, actualStart, actualEnd, status, breakMinutes, paidBreakMinutes, unpaidBreakMinutes, workedMinutes, calendarDays, spansDays, exceptions }] }` |
 | `hours` | `{ rows: [{ employeeId, attendanceDay, shifts, minutes }] }` |
 | `employees` | `{ employees: [{ id, name, jobNumber, status }] }` |
+
+في سجل المناوبة، `breakMinutes` هو إجمالي الاستراحة المرصودة. يُحتسب `paidBreakMinutes` حتى سقف الاستراحة المدفوعة المحددة في الجدول، وما يتجاوزها يسجل `unpaidBreakMinutes` ويُخصم من `workedMinutes`. الاستراحات غير المجدولة تعامل كغير مدفوعة. كما أن `scheduledMinutes` يطرح الاستراحة المجدولة غير المدفوعة فقط.
 
 `shiftId` في تقرير الحركة لا يُملأ إلا بمعرف مناوبة مقترن فعلياً؛ `scheduleAssignmentId` يعرض إسناد الجدول ولا يجوز استخدامه بديلاً عن معرف المناوبة.\n\n`minutes` في التقارير يحوي: `scheduled, actual, expected, estimated, approved, payable, late,
 earlyLeave, overtime, night, holiday`.
