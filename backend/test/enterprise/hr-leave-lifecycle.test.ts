@@ -13,7 +13,7 @@ function seedLeave(d1: ReturnType<typeof createTestDb>, options: {
   d1.DB.exec(
     "INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes) VALUES('emp-1','100','أحمد','active','ADMIN','09:00','17:00','[0,1,2,3,4,5,6]',10)",
   );
-  d1.DB.exec("INSERT INTO settings(key,value) VALUES('timezone','\\\"Asia/Damascus\\\"')");
+  d1.DB.exec("INSERT INTO settings(key,value) VALUES('timezone','Asia/Damascus')");
   d1.DB.exec(
     "INSERT INTO hr_leave_types(id,code,name,unit,paid,default_entitlement_minutes,min_request_minutes,scope_type,effective_from,active,created_by,created_at,updated_at) VALUES('type-1','annual','إجازة سنوية','day',1,480,1,'organization','2026-01-01',1,'system','2026-01-01','2026-01-01')",
   );
@@ -87,6 +87,35 @@ test("normal completion does not close a leave before its scheduled end", async 
   assert.equal(result.completed, 0);
   assert.equal(request.status, "approved");
   assert.equal(request.completed_at, null);
+});
+
+test("a leave returned for correction can be edited and resubmitted", async () => {
+  const d1 = createTestDb();
+  seedLeave(d1, {
+    id: "leave-returned-for-edit-1",
+    status: "returned",
+    endAt: "2026-03-02T14:00:00.000Z",
+  });
+  const response = await handleHrLeaveApi(
+    apiRequest("/api/hr/leave-requests/leave-returned-for-edit-1", {
+      action: "edit",
+      idempotencyKey: "edit-returned-for-edit-1",
+      leaveTypeId: "type-1",
+      startAt: "2026-03-03T06:00:00.000Z",
+      endAt: "2026-03-03T14:00:00.000Z",
+      reason: "تعديل بيانات الإجازة",
+    }),
+    { DB: d1.DB as any },
+    { id: "emp-1", role: "staff" },
+    "*",
+  );
+  const request = await d1.DB.prepare(
+    "SELECT status,version FROM hr_leave_requests WHERE id=?",
+  ).bind("leave-returned-for-edit-1").first<any>();
+
+  assert.equal(response?.status, 200);
+  assert.equal(request.status, "pending");
+  assert.equal(request.version, 2);
 });
 
 test("a leave returned early cannot be edited as if it were returned for correction", async () => {
