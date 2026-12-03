@@ -234,6 +234,7 @@ export function downloadProfessionalAttendanceReport(args: ExportArgs) {
     { s: { r: 0, c: 0 }, e: { r: 0, c: 3 } },
     { s: { r: 4, c: 0 }, e: { r: 4, c: 3 } },
     { s: { r: 10, c: 1 }, e: { r: 10, c: 3 } },
+    { s: { r: 12, c: 1 }, e: { r: 12, c: 3 } },
   ];
   titleStyle(dashboard.A1);
   subtitleStyle(dashboard.A2);
@@ -245,8 +246,8 @@ export function downloadProfessionalAttendanceReport(args: ExportArgs) {
   ["A8", "C8", "A9"].forEach((a) => cardStyle(dashboard[a], "warning"));
   cardStyle(dashboard.C9, "neutral");
   dashboard.B6.z = "0.0%";
-  dashboard.A11.s = {
-    ...(dashboard.A11.s || {}),
+  dashboard.A13.s = {
+    ...(dashboard.A13.s || {}),
     font: { name: "Arial", sz: 10, bold: true, color: { rgb: "334E68" } },
     fill: softFill,
     alignment: { horizontal: "right", vertical: "center", readingOrder: 2 },
