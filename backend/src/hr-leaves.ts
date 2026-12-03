@@ -579,6 +579,22 @@ export async function handleHrLeaveApi(
         const object = await attachmentBucket.get(String(row.object_key));
         if (!object)
           return json({ error: "المرفق غير موجود في التخزين" }, 404, origin);
+        try {
+          await env.DB.prepare(
+            "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) VALUES(?,?,?,?,?,?,?)",
+          ).bind(
+            uid(),
+            actor.id,
+            String(actor.name || actor.id),
+            "HR_LEAVE_ATTACHMENT_DOWNLOADED",
+            `leave-request:${requestId}`,
+            JSON.stringify({ attachmentId, fileName: String(row.file_name || "") }),
+            now(),
+          ).run();
+        } catch (error) {
+          console.error("[hr-leave-attachment-audit] download access could not be recorded", error);
+          return json({ error: "تعذر تسجيل عملية الوصول إلى المرفق؛ أعد المحاولة لاحقاً." }, 503, origin);
+        }
         return new Response(object.body, {
           status: 200,
           headers: {
