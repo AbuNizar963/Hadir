@@ -1116,6 +1116,40 @@ test("partial internal permission does not suppress absence or erase its remaini
   assert.equal(employee?.permissionMinutes, 60);
 });
 
+test("approved and normally completed hourly HR leave adjusts only its covered shift interval", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec(
+    "INSERT INTO hr_leave_types(id,code,name,unit,effective_from,created_by,created_at,updated_at) VALUES('leave-hour','medical-hour','إذن طبي بالساعات','hour','2026-01-01','own-1','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z')",
+  );
+  d1.DB.exec(
+    "INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,created_by,created_at,updated_at,approved_at,completed_at) VALUES('leave-hour-completed','emp-1','leave-hour','2026-03-02T07:00:00.000Z','2026-03-02T08:00:00.000Z',60,'مراجعة طبية','returned','hr-leave-hour-completed-001','emp-1','2026-03-01T00:00:00.000Z','2026-03-03T00:00:00.000Z','2026-03-01T00:00:00.000Z','2026-03-03T00:00:00.000Z')",
+  );
+
+  const response = await handleDailyStatus(
+    request("/api/enterprise/reports/day-status?date=2026-03-02"),
+    { DB: d1.DB as unknown as D1Database },
+    owner,
+    false,
+    "Asia/Damascus",
+    new Date("2026-03-02T12:00:00.000Z"),
+  );
+  const data = await response.json() as {
+    employees: Array<{
+      employeeId: string;
+      status: string;
+      expectedMinutes: number | null;
+      hourlyLeaveMinutes: number;
+      approvedExcusedMinutes: number;
+    }>;
+  };
+  const employee = data.employees.find((row) => row.employeeId === "emp-1");
+  assert.equal(employee?.status, "ABSENT");
+  assert.equal(employee?.expectedMinutes, 420);
+  assert.equal(employee?.hourlyLeaveMinutes, 60);
+  assert.equal(employee?.approvedExcusedMinutes, 60);
+});
+
 test("permission at shift end prevents false early-leave minutes", async () => {
   const d1 = createTestDb();
   seed(d1);
