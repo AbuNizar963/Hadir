@@ -114,17 +114,41 @@ def main() -> None:
 
     db = sqlite3.connect(":memory:")
     db.execute("PRAGMA foreign_keys = ON")
+
+    # Production-shaped schema-only baseline captured before the conflicting
+    # 0036 migration, followed by the enterprise/HR foundation migrations that
+    # are not represented in that schema snapshot.
+    stage_dir = MIGRATIONS.parent / "migrations-stage"
+    baseline_files = [
+        stage_dir / "0000_production_tables_snapshot.sql",
+        stage_dir / "0001_production_indexes_snapshot.sql",
+    ]
+    for baseline in baseline_files:
+        require(baseline.is_file(), f"Missing synthetic baseline file: {baseline.name}")
+        db.executescript(baseline.read_text(encoding="utf-8"))
+
+    prerequisite_migrations = [
+        "0029_enterprise_attendance_engine.sql",
+        "0030_hr_leave_foundation.sql",
+        "0033_hr_leave_attachments.sql",
+        "0034_hr_approval_delegation_escalation.sql",
+        "0035_organizational_reference_model.sql",
+    ]
+    for name in prerequisite_migrations:
+        db.executescript((MIGRATIONS / name).read_text(encoding="utf-8"))
+
     delegation_before: dict | None = None
     delegation_rows_before: list[tuple] | None = None
     delegation_columns_before: list[str] | None = None
 
-    for path in files:
+    for name in EXPECTED_TAIL:
+        path = MIGRATIONS / name
         name = path.name
         sql = path.read_text(encoding="utf-8")
 
         if name == "0036_operational_organizational_scope.sql":
-            # Seed a synthetic legacy row before the scope migration to verify
-            # that the historical migration backfills it from employees.
+            # Seed synthetic legacy rows before the historical scope migration
+            # to prove its employee-derived backfill across all five record sets.
             db.execute(
                 """
                 INSERT INTO employees (
@@ -166,6 +190,45 @@ def main() -> None:
                     None,
                 ),
             )
+            db.execute(
+                """
+                INSERT INTO daily_attendance_status (
+                    attendance_day, employee_id, status, schedule_type, computed_at
+                ) VALUES ('2026-12-04', 'migration-test-employee', 'PRESENT', 'ADMIN', '2026-12-04')
+                """
+            )
+            db.execute(
+                """
+                INSERT INTO requests (
+                    id, employee_id, employee_name, job_number, type, status, created_at
+                ) VALUES (
+                    'scope-request-row', 'migration-test-employee', 'Migration Test',
+                    'MIGRATION-TEST', 'permission', 'pending', '2026-12-04'
+                )
+                """
+            )
+            db.execute(
+                """
+                INSERT INTO audit (
+                    id, employee_id, job_number, actor_name, action, result,
+                    timestamp, device_id, ip
+                ) VALUES (
+                    'scope-audit-row', 'migration-test-employee', 'MIGRATION-TEST',
+                    'Migration Test', 'synthetic', 'ok', '2026-12-04',
+                    'synthetic-device', '127.0.0.1'
+                )
+                """
+            )
+            db.execute(
+                """
+                INSERT INTO escape_events (
+                    id, employee_id, job_number, employee_name, status, timestamp, created_at
+                ) VALUES (
+                    'scope-escape-row', 'migration-test-employee', 'MIGRATION-TEST',
+                    'Migration Test', 'escaped', '2026-12-04', '2026-12-04'
+                )
+                """
+            )
             db.executescript(sql)
             scoped = db.execute(
                 """
@@ -177,6 +240,26 @@ def main() -> None:
                 scoped == ("org-default", "branch-test", "department-test"),
                 f"0036 organizational scope backfill mismatch: {scoped}",
             )
+            for table, row_id in (
+                ("daily_attendance_status", ("2026-12-04", "migration-test-employee")),
+                ("requests", "scope-request-row"),
+                ("audit", "scope-audit-row"),
+                ("escape_events", "scope-escape-row"),
+            ):
+                if table == "daily_attendance_status":
+                    row = db.execute(
+                        "SELECT organization_id, branch_id, department_id FROM daily_attendance_status WHERE attendance_day=? AND employee_id=?",
+                        row_id,
+                    ).fetchone()
+                else:
+                    row = db.execute(
+                        f'SELECT organization_id, branch_id, department_id FROM "{table}" WHERE id=?',
+                        (row_id,),
+                    ).fetchone()
+                require(
+                    row == ("org-default", "branch-test", "department-test"),
+                    f"0036 organizational scope backfill mismatch for {table}: {row}",
+                )
             for table in (
                 "attendance",
                 "daily_attendance_status",
@@ -504,7 +587,7 @@ def main() -> None:
     require(not fk_violations, f"SQLite foreign_key_check failed: {fk_violations[:10]}")
 
     print(
-        f"Full synthetic D1 migration sequence passed: {len(files)} migrations; "
+        f"Synthetic production-schema baseline plus {len(EXPECTED_TAIL)} migrations passed; "
         "0036-0046 collision resolved; integrity_check=ok; foreign_key_check=clean."
     )
     db.close()
