@@ -110,16 +110,6 @@ class AttendanceService {
     final code = qrCode.trim();
     if (code.isEmpty) throw Exception('امسح رمز QR أو أدخله يدويًا.');
 
-    Map<String, dynamic>? employee;
-    if (_isCheckIn(type)) {
-      final profile = await api.employeeProfile();
-      final raw = profile['employee'] is Map ? profile['employee'] : profile;
-      employee = raw is Map ? Map<String, dynamic>.from(raw) : null;
-      if (!checkInWindowOpen(employee)) {
-        throw Exception(checkInWindowError(employee));
-      }
-    }
-
     final place = await workplace();
     final lat = double.tryParse('${place['lat']}');
     final lng = double.tryParse('${place['lng']}');
@@ -161,11 +151,6 @@ class AttendanceService {
   Future<AttendanceResult> completeChallenge({required String type, required String qrCode, required AttendanceChallenge challenge}) async {
     final profile = await api.employeeProfile();
     final employee = Map<String, dynamic>.from(profile['employee'] is Map ? profile['employee'] : profile);
-    // Revalidate immediately before the mutation so a challenge prepared near
-    // shift end cannot be used to bypass the same schedule rule later.
-    if (_isCheckIn(type) && !checkInWindowOpen(employee)) {
-      throw Exception(checkInWindowError(employee));
-    }
     final response = await api.createAttendance({
       'employeeId': employee['id'],
       'jobNumber': employee['jobNumber'] ?? employee['job_number'],
