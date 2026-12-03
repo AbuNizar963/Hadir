@@ -61,6 +61,30 @@ const today = (timeZone = DEFAULT_SYSTEM_TIME_ZONE) => {
 };
 const typeLabel = (type: RequestRow["type"]) =>
   type === "permission" ? "استئذان" : type === "leave" ? "إجازة" : "انصراف";
+
+/**
+ * Atomically reviews a pending request.
+ *
+ * The status predicate is part of the UPDATE, not merely a preceding SELECT,
+ * so concurrent reviewers cannot both successfully transition the same row.
+ */
+export async function transitionPendingRequest(
+  db: D1Database,
+  requestId: string,
+  status: "approved" | "rejected",
+  reviewerId: string,
+  reviewedAt: string,
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      "UPDATE requests SET status = ?, reviewed_at = ?, reviewed_by = ? WHERE id = ? AND status = 'pending'",
+    )
+    .bind(status, reviewedAt, reviewerId, requestId)
+    .run();
+
+  return Number(result.meta.changes || 0) === 1;
+}
+
 async function adminCanAccessEmployee(
   db: D1Database,
   actor: Actor,
@@ -373,11 +397,20 @@ export async function handleRequests(
       return json({ error: "الطلب غير موجود أو تمت مراجعته" }, 409, origin);
     if (!(await adminCanAccessEmployee(env.DB, actor, row.employeeId)))
       return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
-    await env.DB.prepare(
-      "UPDATE requests SET status=? WHERE id=? AND status='pending'",
-    )
-      .bind(status, requestMatch[1])
-      .run();
+    const reviewed = await transitionPendingRequest(
+      env.DB,
+      requestMatch[1],
+      status,
+      actor.id,
+      now(),
+    );
+    if (!reviewed) {
+      return json(
+        { error: "تمت مراجعة الطلب بواسطة مستخدم آخر" },
+        409,
+        origin,
+      );
+    }
     if (status === "approved" || status === "rejected") {
       await refreshEmployeeDailyStatus(env, row.employeeId, timezone);
       await refreshEmployeeReportFacts(
