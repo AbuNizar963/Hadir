@@ -315,6 +315,27 @@ class HadirApi {
     )).data);
   }
 
+  Future<Map<String, dynamic>> createOrganizationalReference({
+    required String entity,
+    required String code,
+    required String name,
+    String? organizationId,
+    String? branchId,
+    String? timezone,
+  }) async {
+    return _asMap((await dio.post(
+      '/api/organizational-reference',
+      data: {
+        'entity': entity,
+        'code': code,
+        'name': name,
+        if (organizationId != null && organizationId.isNotEmpty) 'organizationId': organizationId,
+        if (branchId != null && branchId.isNotEmpty) 'branchId': branchId,
+        if (timezone != null && timezone.isNotEmpty) 'timezone': timezone,
+      },
+    )).data);
+  }
+
   Future<Map<String, dynamic>> createEnterprisePolicy({
     required Map<String, dynamic> policy,
   }) async {
