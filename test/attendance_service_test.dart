@@ -53,13 +53,23 @@ void main() {
 
   group('HadirTime organization timezone', () {
     test('uses a valid server timezone and retains the last valid value on bad input', () {
-      expect(HadirTime.configure('Europe/London'), isTrue);
+      expect(
+        HadirTime.configure(
+          'Europe/London',
+          serverNow: '2026-12-03T00:00:00.000Z',
+        ),
+        isTrue,
+      );
       expect(HadirTime.zoneName, 'Europe/London');
       expect(HadirTime.fromTimestamp('2026-12-03T00:00:00.000Z')!.hour, 0);
+      expect(HadirTime.now().hour, 0);
 
       expect(HadirTime.configure('Not/A_Real_Zone'), isFalse);
       expect(HadirTime.zoneName, 'Europe/London');
-      HadirTime.configure('Asia/Damascus');
+      HadirTime.configure(
+        'Asia/Damascus',
+        serverNow: DateTime.now().toUtc().toIso8601String(),
+      );
     });
   });
 
