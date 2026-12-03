@@ -65,18 +65,19 @@ class _RequestsPageState extends State<RequestsPage> {
         'confirmed': 'مؤكد',
         'cancelled': 'ملغى',
         'extended': 'ممدد',
-        'returned': 'عاد مبكرًا',
+        'returned': 'معاد للتعديل',
+        'completed': 'انتهت الإجازة',
       }[value] ?? value;
 
   Color statusColor(BuildContext context, String value) {
     final scheme = Theme.of(context).colorScheme;
-    if (value == 'approved' || value == 'confirmed') return scheme.primary;
+    if (value == 'approved' || value == 'confirmed' || value == 'completed') return scheme.primary;
     if (value == 'rejected' || value == 'cancelled') return HadirBrand.danger;
     return HadirBrand.warning;
   }
 
   IconData statusIcon(String value) {
-    if (value == 'approved' || value == 'confirmed') return Icons.check_circle_rounded;
+    if (value == 'approved' || value == 'confirmed' || value == 'completed') return Icons.check_circle_rounded;
     if (value == 'rejected' || value == 'cancelled') return Icons.cancel_rounded;
     return Icons.schedule_rounded;
   }
@@ -160,6 +161,7 @@ class _RequestsPageState extends State<RequestsPage> {
                               _filterChip('confirmed', 'مؤكد'),
                               _filterChip('rejected', 'مرفوض'),
                               _filterChip('cancelled', 'ملغى'),
+                              _filterChip('completed', 'انتهت الإجازة'),
                             ],
                           ),
                         ),
@@ -189,7 +191,12 @@ class _RequestsPageState extends State<RequestsPage> {
   }
 
   Widget _requestCard(Map<String, dynamic> row) {
-    final state = '${row['status'] ?? 'pending'}';
+    final state = row['completed_at'] != null
+        ? 'completed'
+        : '${row['status'] ?? 'pending'}' == 'returned' && row['actual_return_at'] != null
+            ? 'returned-early'
+            : '${row['status'] ?? 'pending'}';
+    final stateLabel = state == 'returned-early' ? 'عاد مبكرًا' : status(state);
     final start = '${row['startDate'] ?? ''}';
     final end = '${row['endDate'] ?? ''}';
     final date = start.isEmpty
@@ -217,7 +224,7 @@ class _RequestsPageState extends State<RequestsPage> {
                 style: const TextStyle(fontWeight: FontWeight.w900),
               ),
             ),
-            _StatusPill(text: status(state), color: color),
+            _StatusPill(text: stateLabel, color: color),
           ],
         ),
         subtitle: Padding(
