@@ -261,6 +261,7 @@ class HadirApi {
           'qrCode': qrCode,
           'deviceId': deviceId,
         },
+        options: Options(headers: {'x-device-id': deviceId}),
       ))
           .data,
     );
@@ -269,7 +270,14 @@ class HadirApi {
   Future<Map<String, dynamic>> createAttendance(
     Map<String, dynamic> record,
   ) async {
-    return _asMap((await dio.post('/api/attendance', data: record)).data);
+    final deviceId = record['deviceId']?.toString().trim() ?? '';
+    return _asMap((await dio.post(
+      '/api/attendance',
+      data: record,
+      options: Options(
+        headers: if (deviceId.isNotEmpty) {'x-device-id': deviceId},
+      ),
+    )).data);
   }
 
   Future<List<dynamic>> requests() async {
