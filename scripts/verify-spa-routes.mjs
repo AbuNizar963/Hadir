@@ -45,6 +45,7 @@ async function walk(directory) {
 const sources = await walk(join(root, "src"));
 const targetPatterns = [
   /(?:to|href)\s*=\s*["'](\/[^"'#?]*)["']/g,
+  /\b(?:to|href)\s*:\s*["'](\/[^"'#?]*)["']/g,
   /(?:to|href)\s*=\s*\{\s*`(\/[^\`#?]*)`/g,
   /(?:navigate|push|replace|go)\s*\(\s*["'](\/[^"'#?]*)["']/g,
   /(?:navigate|push|replace|go)\s*\(\s*`(\/[^\`#?]*)`/g,
