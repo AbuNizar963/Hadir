@@ -242,7 +242,7 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text(_time(event['occurredAt']),
+                Text(event['localTime']?.toString() ?? _time(event['occurredAt']),
                     style: const TextStyle(fontWeight: FontWeight.w900)),
                 Text(state, style: const TextStyle(fontSize: 10)),
               ],
