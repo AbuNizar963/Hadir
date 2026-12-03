@@ -877,7 +877,8 @@ export function employeeStatusFromLifecycle(
   )[0];
   if (first?.eventType === "HIRE" || first?.eventType === "START" || first?.eventType === "RESUME" || first?.eventType === "RETURN") return "suspended";
   if (first?.eventType === "REHIRE") return "terminated";
-  if (first?.eventType === "TERMINATE" || first?.eventType === "SUSPEND" || first?.eventType === "LEAVE") return "active";
+  if (first?.eventType === "TERMINATE") return fallback === "suspended" ? "suspended" : "active";
+  if (first?.eventType === "SUSPEND" || first?.eventType === "LEAVE") return fallback === "terminated" ? "terminated" : "active";
   return fallback;
 }
 
@@ -923,28 +924,8 @@ export async function resolveEmployeeStatusAt(
   effectiveDate: string,
   fallback: EmployeeRecord["status"],
 ): Promise<EmployeeRecord["status"]> {
-  const rows = await db.prepare(
-    "SELECT event_type AS eventType FROM employee_lifecycle_events WHERE employee_id=? AND effective_date<=? ORDER BY effective_date DESC,created_at DESC,id DESC",
-  ).bind(employeeId, effectiveDate).all<{ eventType: EmployeeLifecycleEventType }>();
-  const statusFor = (type: EmployeeLifecycleEventType): EmployeeRecord["status"] | null => {
-    if (type === "START" || type === "RESUME" || type === "RETURN" || type === "REHIRE") return "active";
-    if (type === "HIRE" || type === "SUSPEND" || type === "LEAVE") return "suspended";
-    if (type === "TERMINATE") return "terminated";
-    return null;
-  };
-  for (const row of rows.results || []) {
-    const status = statusFor(row.eventType);
-    if (status) return status;
-  }
-  if (rows.results?.length) return fallback;
-
-  const first = await db.prepare(
-    "SELECT event_type AS eventType FROM employee_lifecycle_events WHERE employee_id=? ORDER BY effective_date ASC,created_at ASC,id ASC LIMIT 1",
-  ).bind(employeeId).first<{ eventType: EmployeeLifecycleEventType }>();
-  if (first?.eventType === "HIRE" || first?.eventType === "START" || first?.eventType === "RESUME" || first?.eventType === "RETURN") return "suspended";
-  if (first?.eventType === "REHIRE") return "terminated";
-  if (first?.eventType === "TERMINATE" || first?.eventType === "SUSPEND" || first?.eventType === "LEAVE") return "active";
-  return fallback;
+  const events = await listEmployeeLifecycleEvents(db, employeeId);
+  return employeeStatusFromLifecycle(events, effectiveDate, fallback);
 }
 
 export type EmployeeRecord = {
