@@ -173,6 +173,32 @@ void main() {
     }
   });
 
+  test('role-restricted admin routes fail closed when the role cannot be verified', () {
+    expect(
+      resolveAdminRoleRedirect(location: '/admin/settings', role: null),
+      '/manager',
+    );
+    expect(
+      resolveAdminRoleRedirect(location: '/manager/reports', role: null),
+      '/manager',
+    );
+  });
+
+  test('role-restricted admin routes redirect roles outside their scope', () {
+    expect(
+      resolveAdminRoleRedirect(location: '/admin/settings', role: 'manager'),
+      '/manager',
+    );
+    expect(
+      resolveAdminRoleRedirect(location: '/manager/reports', role: 'supervisor'),
+      '/manager',
+    );
+    expect(
+      resolveAdminRoleRedirect(location: '/admin/settings', role: 'owner'),
+      isNull,
+    );
+  });
+
   test('routes premium to the employee center', () {
     final router = buildAppRouter();
     final premiumRoute = router.configuration.routes
