@@ -106,6 +106,35 @@ void main() {
     }
   });
 
+  test('paid and unpaid breaks affect worked minutes according to schedule policy', () {
+    final paidScenario = (scenarios['scenarios'] as List)
+        .cast<Map<String, dynamic>>()
+        .firstWhere((item) => item['name'] == 'paid_break');
+    final paid = runScenario(paidScenario, policy);
+    expect(paid.shifts.single.breakMinutes, 30);
+    expect(paid.shifts.single.paidBreakMinutes, 30);
+    expect(paid.shifts.single.unpaidBreakMinutes, 0);
+    expect(paid.shifts.single.workedMinutes, 480);
+
+    final unpaidScenario = (scenarios['scenarios'] as List)
+        .cast<Map<String, dynamic>>()
+        .firstWhere((item) => item['name'] == 'unpaid_break');
+    final unpaid = runScenario(unpaidScenario, policy);
+    expect(unpaid.shifts.single.breakMinutes, 30);
+    expect(unpaid.shifts.single.paidBreakMinutes, 0);
+    expect(unpaid.shifts.single.unpaidBreakMinutes, 30);
+    expect(unpaid.shifts.single.workedMinutes, 450);
+  });
+
+  test('overnight shift reports night minutes across the calendar boundary', () {
+    final scenario = (scenarios['scenarios'] as List)
+        .cast<Map<String, dynamic>>()
+        .firstWhere((item) => item['name'] == 'night_work');
+    final run = runScenario(scenario, policy);
+    expect(run.evaluations.single.minutes.night, 480);
+    expect(run.shifts.single.calendarDays, ['2026-03-02', '2026-03-03']);
+  });
+
   test('approved partial leave reduces expected minutes and adjusts late boundary', () {
     final scenario = (scenarios['scenarios'] as List)
         .cast<Map<String, dynamic>>()
