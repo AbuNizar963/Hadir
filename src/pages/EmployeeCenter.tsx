@@ -975,6 +975,22 @@ function LeaveAttachments({ requestId }: { requestId: string }) {
     }
   };
 
+  const preview = async (item: HrLeaveAttachment) => {
+    setBusy(true);
+    setError("");
+    try {
+      const blob = await downloadBackendHrLeaveAttachment(requestId, item.id, "employee");
+      const url = URL.createObjectURL(blob);
+      const opened = window.open(url, "_blank", "noopener,noreferrer");
+      if (!opened) setError("اسمح بفتح نافذة المعاينة لهذا الموقع.");
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذرت معاينة المرفق.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const remove = async (item: HrLeaveAttachment) => {
     if (!window.confirm(`حذف المرفق «${item.fileName}»؟`)) return;
     setBusy(true);
@@ -1026,6 +1042,9 @@ function LeaveAttachments({ requestId }: { requestId: string }) {
                 <div className="text-muted-foreground">{Math.max(1, Math.round(item.sizeBytes / 1024))} KB · {new Date(item.createdAt).toLocaleDateString("ar-EG")}{item.expiresAt ? ` · تنتهي ${new Date(item.expiresAt).toLocaleDateString("ar-EG")}` : ""}</div>
               </div>
               <div className="flex items-center gap-2">
+                {(item.contentType === "application/pdf" || item.contentType.startsWith("image/")) && (
+                  <button type="button" disabled={busy} onClick={() => void preview(item)} className="btn-secondary px-2 py-1">معاينة</button>
+                )}
                 <button type="button" disabled={busy} onClick={() => void download(item)} className="btn-secondary px-2 py-1">تنزيل</button>
                 <button type="button" disabled={busy} onClick={() => void remove(item)} className="btn-secondary px-2 py-1">حذف</button>
               </div>
