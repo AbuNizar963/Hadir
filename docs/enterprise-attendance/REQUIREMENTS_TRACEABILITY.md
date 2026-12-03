@@ -54,7 +54,7 @@
 |---|---|---|---|---|---|
 | SET-001 | المهمة 2 و3 | مركز إعدادات مصنف قابل للتحقق | `settings` key/value و`/api/settings` | settings API tests | منفذ جزئياً |
 | SET-002 | المهمة 2 و3 | نطاق مؤسسة/فرع/قسم/موظف وeffective dates | `0031`, `0032`, `0035` مع فلترة نطاق الإجازات؛ الإدارة الكاملة للكيانات والسياسات المؤرخة العامة ما زالت مطلوبة | scope authorization tests + schema audit | منفذ جزئياً |
-| SET-003 | المهمة 2 و3 | سجل تغييرات وrollback وصلاحيات وتأثير | لا يوجد settings audit/version model كامل | audit tests | غير منفذ |
+| SET-003 | المهمة 2 و3 | سجل تغييرات وrollback وصلاحيات وتأثير | migration `0040_settings_audit_log.sql` تضيف سجلاً append-only مع الفاعل والسبب والقيم السابقة/الجديدة؛ القيم الحساسة تُحجب؛ `GET /api/settings/history` للمالك/المدير؛ effective dating وrollback وإدارة الإصدارات ما زالت غير مكتملة | settings audit integration + append-only trigger tests؛ rollback/effective-date tests ما زالت مطلوبة | منفذ جزئياً |
 | SET-004 | المهمة 1 و2 | timezone مركزي تاريخي وDST | `system-timezone`, `timezone_history`, enterprise time | DST and boundary tests | مكتمل ومثبت |
 | SET-005 | المهمة 2 | إعدادات الإجازات والأذونات والموافقات تؤثر فعلياً | لا توجد engines لهذه السياسات | end-to-end tests | غير منفذ |
 
@@ -87,7 +87,7 @@
 |---|---|---|---|---|---|
 | SEC-001 | المهمة 1 و2 | server-side role checks وعزل بيانات الموظفين | Worker authorization وenterprise API | API authorization tests | منفذ جزئياً |
 | SEC-002 | المهمة 2 | عزل المؤسسة/الفروع/الأقسام | أساس كيانات النطاق موجود في migrations `0031/0032/0035` وبعض فلاتر الإجازات؛ التغطية الشاملة لكل API وعمليات CRUD غير مثبتة | cross-scope tests | منفذ جزئياً |
-| SEC-003 | المهمة 2 | audit كامل لكل عملية حساسة | enterprise audit جزئي؛ leave/settings غير مكتمل | audit integrity tests | منفذ جزئياً |
+| SEC-003 | المهمة 2 | audit كامل لكل عملية حساسة | `enterprise_audit_log` وسجل إعدادات `settings_audit_log` append-only موجودان؛ audit عمليات الإجازات والقرارات الحساسة والتفويضات ما زال يحتاج تغطية موحدة | audit integrity + settings history tests؛ تغطية جميع العمليات الحساسة ما زالت مطلوبة | منفذ جزئياً |
 | SEC-004 | المهمة 2 | مرفقات آمنة بروابط وصلاحيات وretention | مسارات R2 ومقيدة بالطلب والموظف موجودة؛ bucket منفصل وretention آلي واختبارات lifecycle غير مثبتة | R2 security + retention tests | منفذ جزئياً |
 | INF-001 | المهمة 2 | فحص Cloudflare resources وQueues/KV/R2/D1 وخطة backup/restore | تم توثيق حالة D1 وبدأ اختبار SQLite محلي مع استعادة؛ لا يوجد حتى الآن إثبات استعادة فعلية إلى D1 معزولة أو backup/restore production drill | isolated D1 restore test | منفذ جزئياً |
 | INF-002 | المهمتان 1 و2 | migrations قابلة للترقية والتراجع ومسار موحد | تم توحيد تسلسل `0027–0028` على فرع Flutter؛ migrations `0031/0032/0035` مطبقة مسبقاً على D1 ولا يجوز تكرارها؛ اختبار upgrade/restore المحلي يمر، وrollback الفعلي ما زال مطلوباً | migration parity + isolated upgrade/recovery test | منفذ جزئياً |
