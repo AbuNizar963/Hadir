@@ -573,6 +573,74 @@ export async function handleEnterpriseApi(
     return json({ organizations: organizations.results || [], branches: branches.results || [], departments: departments.results || [], policies: policies.results || [] }, 200, origin);
   }
 
+  if (path === "/api/organizational-reference" && req.method === "POST") {
+    if (currentActor.role !== "owner")
+      return json({ error: "إدارة الهيكل التنظيمي متاحة للمالك فقط" }, 403, origin);
+    const input = await body(req);
+    const entity = String(input.entity || "").trim();
+    const code = String(input.code || "").trim();
+    const name = String(input.name || "").trim();
+    const id = String(input.id || crypto.randomUUID()).trim();
+    const timestamp = new Date().toISOString();
+    if (!["organization", "branch", "department"].includes(entity) ||
+        !/^[A-Za-z0-9._-]{2,40}$/.test(code) ||
+        !name || name.length > 120 || id.length > 128)
+      return json({ error: "نوع العنصر أو الرمز أو الاسم غير صالح" }, 400, origin);
+    try {
+      if (entity === "organization") {
+        const timezone = String(input.timezone || "Asia/Damascus").trim();
+        if (!isValidTimeZone(timezone))
+          return json({ error: "المنطقة الزمنية غير صالحة" }, 400, origin);
+        await env.DB.prepare(
+          "INSERT INTO organizations(id,code,name,timezone,active,created_at,updated_at) VALUES(?,?,?,?,1,?,?)",
+        ).bind(id, code, name, timezone, timestamp, timestamp).run();
+        await logEnterpriseAudit(env.DB, {
+          actorId: currentActor.id, actorName: currentActor.name,
+          action: "organization:create", subject: id,
+          detail: JSON.stringify({ code, name, timezone }),
+        });
+        return json({ entity, id, code, name, timezone, active: 1 }, 201, origin);
+      }
+      const organizationId = String(input.organizationId || "").trim();
+      const organization = await env.DB.prepare(
+        "SELECT id FROM organizations WHERE id=? AND active=1",
+      ).bind(organizationId).first<{ id: string }>();
+      if (!organization) return json({ error: "المؤسسة غير موجودة أو غير نشطة" }, 404, origin);
+      if (entity === "branch") {
+        await env.DB.prepare(
+          "INSERT INTO branches(id,organization_id,code,name,active,created_at,updated_at) VALUES(?,?,?,?,1,?,?)",
+        ).bind(id, organizationId, code, name, timestamp, timestamp).run();
+        await logEnterpriseAudit(env.DB, {
+          actorId: currentActor.id, actorName: currentActor.name,
+          action: "branch:create", subject: id,
+          detail: JSON.stringify({ organizationId, code, name }),
+        });
+        return json({ entity, id, organizationId, code, name, active: 1 }, 201, origin);
+      }
+      const branchId = input.branchId == null || input.branchId === "" ? null : String(input.branchId).trim();
+      if (branchId) {
+        const branch = await env.DB.prepare(
+          "SELECT id FROM branches WHERE id=? AND organization_id=? AND active=1",
+        ).bind(branchId, organizationId).first<{ id: string }>();
+        if (!branch) return json({ error: "الفرع لا يتبع المؤسسة المحددة" }, 400, origin);
+      }
+      await env.DB.prepare(
+        "INSERT INTO departments(id,organization_id,branch_id,code,name,active,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?)",
+      ).bind(id, organizationId, branchId, code, name, timestamp, timestamp).run();
+      await logEnterpriseAudit(env.DB, {
+        actorId: currentActor.id, actorName: currentActor.name,
+        action: "department:create", subject: id,
+        detail: JSON.stringify({ organizationId, branchId, code, name }),
+      });
+      return json({ entity, id, organizationId, branchId, code, name, active: 1 }, 201, origin);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (/UNIQUE constraint failed|already exists/i.test(message))
+        return json({ error: "يوجد عنصر آخر بالرمز نفسه ضمن هذا النطاق" }, 409, origin);
+      throw error;
+    }
+  }
+
   // ---- effective-dated enterprise attendance policies ------------------
   if (path === "/api/enterprise/policies" && req.method === "GET") {
     if (!canManage(currentActor) && currentActor.role !== "supervisor")
