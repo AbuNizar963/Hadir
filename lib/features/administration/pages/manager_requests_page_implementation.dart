@@ -71,7 +71,11 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
     final row = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
     return {
       'id': '${row['id'] ?? ''}',
-      'type': type == 'device-rebind' ? 'device-rebind' : '${row['type'] ?? 'request'}',
+      'type': type == 'device-rebind'
+          ? 'device-rebind'
+          : type == 'hr-leave'
+              ? 'hr-leave'
+              : '${row['type'] ?? 'request'}',
       'employeeName': '${row['employee_name'] ?? row['employeeName'] ?? row['name'] ?? 'موظف'}',
       'jobNumber': '${row['job_number'] ?? row['jobNumber'] ?? '—'}',
       'reason': '${row['reason'] ?? row['note'] ?? 'بدون سبب'}',
