@@ -1765,6 +1765,8 @@ test("enterprise policy API versions validated policies by organization and effe
   assert.equal(first?.status, 201);
   const second = await create("policy-2027-2", "2027-06-01", 35);
   assert.equal(second?.status, 201);
+  const secondData = await second!.json() as any;
+  assert.equal(secondData.supersededPolicies, 1);
   const rows = await d1.DB.prepare(
     "SELECT version,effective_from AS effectiveFrom,effective_to AS effectiveTo FROM enterprise_policies ORDER BY effective_from",
   ).all<any>();
