@@ -525,28 +525,26 @@ export default function EmployeeHome() {
     try {
       setError(null);
       const timezone = getSystemTimeZone();
-      const permissionInterval =
-        requestType === "permission"
-          ? {
-              startAt: zonedDateTimeToIso(
-                requestStartDate,
-                requestStartTime,
-                timezone,
-              ),
-              endAt: zonedDateTimeToIso(
-                requestEndDate,
-                requestEndTime,
-                timezone,
-              ),
-              timezone,
-            }
-          : {};
-      if (
-        requestType === "permission" &&
-        Date.parse(permissionInterval.endAt) <=
-          Date.parse(permissionInterval.startAt)
-      ) {
-        throw new Error("وقت نهاية الإذن يجب أن يكون بعد وقت بدايته.");
+      let permissionInterval: {
+        startAt?: string;
+        endAt?: string;
+        timezone?: string;
+      } = {};
+      if (requestType === "permission") {
+        const startAt = zonedDateTimeToIso(
+          requestStartDate,
+          requestStartTime,
+          timezone,
+        );
+        const endAt = zonedDateTimeToIso(
+          requestEndDate,
+          requestEndTime,
+          timezone,
+        );
+        if (Date.parse(endAt) <= Date.parse(startAt)) {
+          throw new Error("وقت نهاية الإذن يجب أن يكون بعد وقت بدايته.");
+        }
+        permissionInterval = { startAt, endAt, timezone };
       }
       await createBackendRequest({
         employeeId: emp.id,
