@@ -15,6 +15,30 @@ import { startOfLocalDay, endOfLocalDay } from "./enterprise/time";
 const uid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
 
+export function isValidHrLeaveAttachmentPayload(contentType: string, bytes: ArrayBuffer): boolean {
+  const data = new Uint8Array(bytes);
+  if (data.length < 4) return false;
+  switch (contentType.toLowerCase()) {
+    case "application/pdf":
+      return data.length >= 5 && new TextDecoder().decode(data.subarray(0, 5)) === "%PDF-";
+    case "image/jpeg":
+      return data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff;
+    case "image/png":
+      return data.length >= 8 && [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((value, index) => data[index] === value);
+    case "image/webp":
+      return data.length >= 12 &&
+        new TextDecoder().decode(data.subarray(0, 4)) === "RIFF" &&
+        new TextDecoder().decode(data.subarray(8, 12)) === "WEBP";
+    case "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
+      if (data[0] !== 0x50 || data[1] !== 0x4b || data[2] !== 0x03 || data[3] !== 0x04) return false;
+      const directory = new TextDecoder().decode(data);
+      return directory.includes("[Content_Types].xml") && directory.includes("word/document.xml");
+    }
+    default:
+      return false;
+  }
+}
+
 export function calculateHrLeaveAttachmentExpiry(
   createdAt: string,
   retentionDaysValue?: string,
@@ -467,6 +491,12 @@ export async function handleHrLeaveApi(
           origin,
         );
       const bytes = await file.arrayBuffer();
+      if (!isValidHrLeaveAttachmentPayload(file.type, bytes))
+        return json(
+          { error: "محتوى الملف لا يطابق نوعه المعلن؛ ارفع ملفاً سليماً من النوع المسموح." },
+          415,
+          origin,
+        );
       const digest = await crypto.subtle.digest("SHA-256", bytes);
       const sha256 = Array.from(new Uint8Array(digest))
         .map((x) => x.toString(16).padStart(2, "0"))
