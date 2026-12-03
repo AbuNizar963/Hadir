@@ -420,6 +420,25 @@ class HadirApi {
     String? timezone,
     String? employeeId,
   }) async {
+    if (startAt != null || endAt != null) {
+      if (startAt == null ||
+          endAt == null ||
+          timezone == null ||
+          timezone.trim().isEmpty) {
+        throw ArgumentError(
+          'يجب تحديد بداية الإذن ونهايته والمنطقة الزمنية للمؤسسة.',
+        );
+      }
+      final parsedStart = DateTime.tryParse(startAt);
+      final parsedEnd = DateTime.tryParse(endAt);
+      if (parsedStart == null ||
+          parsedEnd == null ||
+          !parsedEnd.isAfter(parsedStart)) {
+        throw ArgumentError(
+          'وقت نهاية الإذن يجب أن يكون بعد وقت بدايته.',
+        );
+      }
+    }
     return _asMap(
       (await dio.post(
         '/api/requests',
