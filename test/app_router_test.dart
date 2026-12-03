@@ -70,22 +70,11 @@ void main() {
   });
 
   test('admin mobile navigation exposes the attendance ledger as its own destination', () {
-    expect(
-      adminMobileNavigationPaths[6],
-      '/manager/attendance-ledger',
-    );
-    expect(
-      adminMobileNavigationIndexForLocation('/manager/attendance-ledger'),
-      6,
-    );
-    expect(
-      adminMobileNavigationIndexForLocation('/manager/report-archive'),
-      7,
-    );
-    expect(
-      adminMobileNavigationIndexForLocation('/manager/settings'),
-      8,
-    );
+    expect(adminMobileNavigationPaths[6], '/manager/hr-reports');
+    expect(adminMobileNavigationIndexForLocation('/manager/hr-reports'), 6);
+    expect(adminMobileNavigationIndexForLocation('/manager/attendance-ledger'), 7);
+    expect(adminMobileNavigationIndexForLocation('/manager/report-archive'), 8);
+    expect(adminMobileNavigationIndexForLocation('/manager/settings'), 9);
 
     final router = buildAppRouter();
     final paths = router.configuration.routes
@@ -125,6 +114,7 @@ void main() {
       '/manager/requests',
       '/manager/audit',
       '/manager/reports',
+      '/manager/hr-reports',
       '/manager/attendance-ledger',
       '/manager/report-archive',
       '/manager/settings',
@@ -163,6 +153,7 @@ void main() {
       '/manager/requests',
       '/manager/audit',
       '/manager/reports',
+      '/manager/hr-reports',
       '/manager/attendance-ledger',
       '/manager/report-archive',
       '/manager/settings',
@@ -212,6 +203,10 @@ void main() {
       resolveAdminRoleRedirect(location: '/manager/reports', role: null),
       '/manager',
     );
+    expect(
+      resolveAdminRoleRedirect(location: '/manager/hr-reports', role: null),
+      '/manager',
+    );
   });
 
   test('role-restricted admin routes redirect roles outside their scope', () {
@@ -221,6 +216,10 @@ void main() {
     );
     expect(
       resolveAdminRoleRedirect(location: '/manager/reports', role: 'supervisor'),
+      '/manager',
+    );
+    expect(
+      resolveAdminRoleRedirect(location: '/manager/hr-reports', role: 'supervisor'),
       '/manager',
     );
     expect(
