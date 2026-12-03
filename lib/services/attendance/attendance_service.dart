@@ -174,7 +174,6 @@ class AttendanceService {
       'jobNumber': employee['jobNumber'] ?? employee['job_number'],
       'employeeName': employee['name'],
       'type': type,
-      'timestamp': DateTime.now().toUtc().toIso8601String(),
       'lat': challenge.latitude,
       'lng': challenge.longitude,
       'distanceMeters': challenge.distance,
