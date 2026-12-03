@@ -12,7 +12,6 @@ type Verification = {
     name: string;
     jobNumber: string;
     status: "active" | "inactive";
-    department: string | null;
   };
 };
 
@@ -88,12 +87,7 @@ export default function EmployeeVerify() {
                   <div className="text-xs text-muted-foreground">حالة الحساب</div>
                   <div className="mt-1 font-bold">{result.employee.status === "active" ? "نشط" : "غير نشط"}</div>
                 </div>
-                {result.employee.department && (
-                  <div className="col-span-2">
-                    <div className="text-xs text-muted-foreground">القسم</div>
-                    <div className="mt-1 font-bold">{result.employee.department}</div>
-                  </div>
-                )}
+
               </div>
             </div>
           </div>
