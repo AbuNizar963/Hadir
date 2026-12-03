@@ -125,6 +125,8 @@
 | `hours` | `{ rows: [{ employeeId, attendanceDay, shifts, minutes }] }` |
 | `employees` | `{ employees: [{ id, name, jobNumber, status }] }` |
 
+سياسة احتفاظ مرفقات الإجازة اختيارية: تضبطها قيمة `HR_LEAVE_ATTACHMENT_RETENTION_DAYS` كعدد أيام صحيح موجب (حتى 36500). إذا لم تضبط القيمة، يبقى `expiresAt` فارغاً ولا تُحذف المرفقات تلقائياً. عند ضبطها، ينظف Worker العناصر المنتهية على دفعات؛ ولا تُعلّم metadata كمحذوفة إلا بعد نجاح حذف R2، وتبقى قابلة لإعادة المحاولة عند الفشل.
+
 في سجل المناوبة، `breakMinutes` هو إجمالي الاستراحة المرصودة. يُحتسب `paidBreakMinutes` حتى سقف الاستراحة المدفوعة المحددة في الجدول، وما يتجاوزها يسجل `unpaidBreakMinutes` ويُخصم من `workedMinutes`. الاستراحات غير المجدولة تعامل كغير مدفوعة. كما أن `scheduledMinutes` يطرح الاستراحة المجدولة غير المدفوعة فقط.
 
 `shiftId` في تقرير الحركة لا يُملأ إلا بمعرف مناوبة مقترن فعلياً؛ `scheduleAssignmentId` يعرض إسناد الجدول ولا يجوز استخدامه بديلاً عن معرف المناوبة.\n\n`minutes` في التقارير يحوي: `scheduled, actual, expected, estimated, approved, payable, late,
