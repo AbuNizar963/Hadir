@@ -118,7 +118,7 @@ class AttendanceService {
 
   /// Reconciles a previously submitted challenge using its server-issued ID.
   /// The backend returns the original event if the first response was lost.
-  Future<AttendanceResult?> syncPendingAttendance() async {
+  Future<AttendanceResult?> syncPendingAttendance({String? expectedType}) async {
     final raw = await session.storage.read(key: _pendingAttendanceKey);
     if (raw == null || raw.isEmpty) return null;
 
@@ -134,6 +134,11 @@ class AttendanceService {
       throw StateError('تعذر قراءة محاولة الحضور المحفوظة؛ أعد تسجيل الحضور.');
     }
     final payload = Map<String, dynamic>.from(decoded);
+    final pendingType = payload['type']?.toString();
+    if (expectedType != null && pendingType != expectedType) {
+      final pendingLabel = pendingType == 'check-in' ? 'الحضور' : 'الانصراف';
+      throw StateError('توجد محاولة محفوظة لتسجيل $pendingLabel؛ افتح شاشة العملية نفسها لمزامنتها.');
+    }
     try {
       final response = await api.createAttendance(payload);
       final record = response['record'] is Map
