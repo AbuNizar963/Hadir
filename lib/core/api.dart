@@ -382,6 +382,10 @@ class HadirApi {
     return _asList((await dio.get('/api/hr/leave-types')).data);
   }
 
+  Future<List<dynamic>> employees() async {
+    return _asList((await dio.get('/api/employees')).data);
+  }
+
   Future<List<dynamic>> hrLeaveBalances({String? employeeId}) async {
     return _asList((await dio.get('/api/hr/leave-balances', queryParameters: {
       if (employeeId != null && employeeId.isNotEmpty) 'employeeId': employeeId,
