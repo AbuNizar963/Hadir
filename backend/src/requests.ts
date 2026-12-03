@@ -123,6 +123,34 @@ async function adminCanAccessEmployee(
     (!scope.department_id || scope.department_id === employee.department_id)
   );
 }
+/**
+ * Returns only administrators who are authorized to see the employee's request.
+ * Owners retain global visibility; scoped managers are checked against the
+ * employee's organization, branch, and department before any notification
+ * containing employee or request details is created.
+ */
+export async function getRequestNotificationRecipients(
+  db: D1Database,
+  employeeId: string,
+): Promise<string[]> {
+  const administrators = await db
+    .prepare(
+      "SELECT id, role FROM admin_accounts WHERE active = 1 AND role IN ('owner','manager') ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END",
+    )
+    .all<{ id: string; role: string }>();
+
+  const eligible = await Promise.all(
+    (administrators.results || []).map(async (administrator) => {
+      const id = String(administrator.id || "").trim();
+      if (!id) return null;
+      const actor: Actor = { id, role: administrator.role };
+      return (await adminCanAccessEmployee(db, actor, employeeId)) ? id : null;
+    }),
+  );
+
+  return eligible.filter((id): id is string => id !== null);
+}
+
 async function notify(
   env: Env,
   recipientId: string,
@@ -324,12 +352,10 @@ export async function handleRequests(
         origin,
       );
     }
-    const admins = await env.DB.prepare(
-      "SELECT id FROM admin_accounts WHERE active=1 AND role IN ('owner','manager') ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END",
-    ).all<{ id: string }>();
-    const recipients = (admins.results || [])
-      .map((row) => String(row.id || "").trim())
-      .filter(Boolean);
+    const recipients = await getRequestNotificationRecipients(
+      env.DB,
+      employee.id,
+    );
     if (!recipients.length)
       return json(
         {
