@@ -3,7 +3,7 @@ import 'package:timezone/timezone.dart' as tz;
 /// HADIR business clock.
 ///
 /// All business-day calculations and user-facing attendance timestamps must
-/// use Asia/Damascus, regardless of the device's local timezone.
+/// use the organization timezone, regardless of the device's local timezone.
 class HadirTime {
   static String zoneName = 'Asia/Damascus';
 
@@ -29,7 +29,7 @@ class HadirTime {
   /// Constructs a date/time in the HADIR business timezone.
   static DateTime date(int year, int month, [int day = 1, int hour = 0, int minute = 0]) => tz.TZDateTime(_location, year, month, day, hour, minute);
 
-  /// Converts an API timestamp (an absolute instant) to Damascus wall time.
+  /// Converts an API timestamp (an absolute instant) to organization wall time.
   /// API timestamps are expected to carry an explicit UTC/offset designator.
   static DateTime? fromTimestamp(Object? raw) {
     if (raw == null) return null;
