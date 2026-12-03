@@ -633,6 +633,11 @@ export async function handleEnterpriseApi(
       return json({ error: "بيانات السياسة أو سبب التغيير غير صالح" }, 400, origin);
     const policy = validateAttendancePolicy(input.policy, version);
     if (!policy) return json({ error: "قيم سياسة الحضور غير صالحة" }, 400, origin);
+    const duplicateVersion = await env.DB.prepare(
+      "SELECT id FROM enterprise_policies WHERE organization_id=? AND COALESCE(branch_id,'')=COALESCE(?,'') AND COALESCE(department_id,'')=COALESCE(?,'') AND version=? LIMIT 1",
+    ).bind(organizationId, branchId, departmentId, version).first<{ id: string }>();
+    if (duplicateVersion)
+      return json({ error: "رقم إصدار السياسة مستخدم مسبقاً ضمن النطاق نفسه" }, 409, origin);
     const organization = await env.DB.prepare("SELECT id FROM organizations WHERE id=? AND active=1").bind(organizationId).first<{ id: string }>();
     if (!organization) return json({ error: "المؤسسة غير موجودة أو غير نشطة" }, 404, origin);
     if (branchId) {
