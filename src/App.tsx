@@ -26,6 +26,7 @@ const EmployeeHistory = lazy(() => import("@/pages/EmployeeHistory"));
 const EmployeeScanAutoFlow = lazy(() => import("@/pages/EmployeeScanAutoFlow"));
 const EmployeeProfile = lazy(() => import("@/pages/EmployeeProfile"));
 const EmployeeCenter = lazy(() => import("@/pages/EmployeeCenter"));
+const EmployeeVerify = lazy(() => import("@/pages/EmployeeVerify"));
 const EmployeeNotifications = lazy(
   () => import("@/pages/EmployeeNotifications"),
 );
@@ -47,6 +48,8 @@ const GlobalAttendanceReports = lazy(
 const EnterpriseAttendance = lazy(
   () => import("@/pages/EnterpriseAttendance"),
 );
+const HrLeaveReports = lazy(() => import("@/pages/HrLeaveReports"));
+const ManagerAttendancePolicies = lazy(() => import("@/pages/ManagerAttendancePolicies"));
 const ReportArchive = lazy(() => import("@/pages/ReportArchive"));
 const NotFound = lazy(() => import("@/pages/NotFound"));
 
@@ -280,6 +283,7 @@ export default function App() {
               </EmployeeShell>
             }
           />
+          <Route path="/employee/verify/:employeeId" element={<EmployeeVerify />} />
           <Route
             path="/employee/premium"
             element={<Navigate to="/employee/center" replace />}
@@ -371,6 +375,26 @@ export default function App() {
               <ManagerOnly>
                 <RequireManagerRole roles={["owner", "manager"]}>
                   <GlobalAttendanceReports />
+                </RequireManagerRole>
+              </ManagerOnly>
+            }
+          />
+          <Route
+            path="/manager/attendance-policies"
+            element={
+              <ManagerOnly>
+                <RequireManagerRole roles={["owner"]}>
+                  <ManagerAttendancePolicies />
+                </RequireManagerRole>
+              </ManagerOnly>
+            }
+          />
+          <Route
+            path="/manager/hr-reports"
+            element={
+              <ManagerOnly>
+                <RequireManagerRole roles={["owner", "manager"]}>
+                  <HrLeaveReports />
                 </RequireManagerRole>
               </ManagerOnly>
             }

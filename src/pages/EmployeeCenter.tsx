@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ChangeEvent } from "react";
 import { Link } from "react-router-dom";
 import {
   Activity,
@@ -22,8 +22,15 @@ import {
   getBackendHrLeaveBalances,
   getBackendHrLeaveRequests,
   getBackendHrLeaveTypes,
+  getBackendHrLeaveAttachments,
+  uploadBackendHrLeaveAttachment,
+  downloadBackendHrLeaveAttachment,
+  deleteBackendHrLeaveAttachment,
+  getBackendSystemTimeZone,
+  updateBackendHrLeaveLifecycle,
 } from "@/lib/backend";
 import { formatDurationMinutes, minutesBetween } from "@/lib/utils";
+import type { HrLeaveAttachment } from "@/lib/backend";
 
 const API_URL = String(
   import.meta.env.VITE_API_URL || "https://hadir-api.abunizar963.workers.dev",
@@ -71,6 +78,60 @@ async function loadAvatarDataUrl(employeeId: string): Promise<string | null> {
   }
 }
 
+function zonedDateTimeToIso(date: string, time: string, timezone: string): string {
+  const dateParts = date.split("-").map(Number);
+  const timeParts = time.split(":").map(Number);
+  if (dateParts.length !== 3 || timeParts.length < 2 || [...dateParts, ...timeParts].some((value) => !Number.isInteger(value))) {
+    throw new Error("تاريخ أو وقت الإجازة غير صالح.");
+  }
+  const [year, month, day] = dateParts;
+  const [hour, minute] = timeParts;
+  const target = Date.UTC(year, month - 1, day, hour, minute, timeParts[2] || 0);
+  const formatter = new Intl.DateTimeFormat("en-GB", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  });
+  let instant = target;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const parts = Object.fromEntries(formatter.formatToParts(new Date(instant)).map((part) => [part.type, part.value]));
+    const represented = Date.UTC(
+      Number(parts.year),
+      Number(parts.month) - 1,
+      Number(parts.day),
+      Number(parts.hour),
+      Number(parts.minute),
+      Number(parts.second),
+    );
+    const difference = target - represented;
+    if (difference === 0) return new Date(instant).toISOString();
+    instant += difference;
+  }
+  throw new Error("الوقت المحدد غير موجود في المنطقة الزمنية بسبب تغيير التوقيت المحلي.");
+}
+
+function zonedDateTimeParts(value: string, timezone: string) {
+  const formatter = new Intl.DateTimeFormat("en-GB", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  const parts = Object.fromEntries(formatter.formatToParts(new Date(value)).map((part) => [part.type, part.value]));
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    time: `${parts.hour}:${parts.minute}`,
+  };
+}
+
 const arTime = (v: string) =>
   new Date(v).toLocaleTimeString("ar-EG", {
     hour: "2-digit",
@@ -93,9 +154,14 @@ export default function EmployeeCenter() {
   const [leaveBalances, setLeaveBalances] = useState<any[]>([]);
   const [leaveRequests, setLeaveRequests] = useState<any[]>([]);
   const [leaveFormOpen, setLeaveFormOpen] = useState(false);
+  const [editingLeaveId, setEditingLeaveId] = useState<string | null>(null);
   const [leaveTypeId, setLeaveTypeId] = useState("");
   const [leaveStart, setLeaveStart] = useState("");
   const [leaveEnd, setLeaveEnd] = useState("");
+  const [leaveStartTime, setLeaveStartTime] = useState("09:00");
+  const [leaveEndTime, setLeaveEndTime] = useState("17:00");
+  const [leaveTimezone, setLeaveTimezone] = useState("Asia/Damascus");
+  const [leaveTimezoneLoaded, setLeaveTimezoneLoaded] = useState(false);
   const [leaveReason, setLeaveReason] = useState("");
   const [leaveBusy, setLeaveBusy] = useState(false);
   const [leaveError, setLeaveError] = useState("");
@@ -123,12 +189,13 @@ export default function EmployeeCenter() {
           },
         );
 
-        const [attendanceResult, requestsResult, leaveTypesResult, leaveBalancesResult, leaveRequestsResult] = await Promise.allSettled([
+        const [attendanceResult, requestsResult, leaveTypesResult, leaveBalancesResult, leaveRequestsResult, timezoneResult] = await Promise.allSettled([
           getBackendAttendance(2000),
           getBackendRequests(),
           getBackendHrLeaveTypes(),
           getBackendHrLeaveBalances(profile.id || session.employeeId),
           getBackendHrLeaveRequests(profile.id || session.employeeId),
+          getBackendSystemTimeZone(),
         ]);
         if (!alive) return;
         if (attendanceResult.status === "fulfilled") {
@@ -151,7 +218,11 @@ export default function EmployeeCenter() {
         }
         if (leaveBalancesResult.status === "fulfilled") setLeaveBalances(leaveBalancesResult.value || []);
         if (leaveRequestsResult.status === "fulfilled") setLeaveRequests(leaveRequestsResult.value || []);
-        const secondaryErrors = [attendanceResult, requestsResult, leaveTypesResult, leaveBalancesResult, leaveRequestsResult].filter(
+        if (timezoneResult.status === "fulfilled" && timezoneResult.value?.timezone) {
+          setLeaveTimezone(timezoneResult.value.timezone);
+          setLeaveTimezoneLoaded(true);
+        }
+        const secondaryErrors = [attendanceResult, requestsResult, leaveTypesResult, leaveBalancesResult, leaveRequestsResult, timezoneResult].filter(
           (result) => result.status === "rejected",
         );
         if (secondaryErrors.length) {
@@ -179,24 +250,50 @@ export default function EmployeeCenter() {
       setLeaveError("اختر نوع الإجازة والتاريخين واكتب السبب.");
       return;
     }
-    const start = new Date(`${leaveStart}T00:00:00.000Z`);
-    const end = new Date(`${leaveEnd}T23:59:59.000Z`);
-    if (end < start) {
+    if (!leaveTimezoneLoaded) {
+      setLeaveError("تعذر تحديد المنطقة الزمنية للمؤسسة. حدّث الصفحة ثم حاول مجددًا.");
+      return;
+    }
+    const selectedType = leaveTypes.find((item) => String(item.id) === leaveTypeId);
+    const hourly = selectedType?.unit === "hour";
+    let start: Date;
+    let end: Date;
+    try {
+      start = new Date(zonedDateTimeToIso(leaveStart, hourly ? leaveStartTime : "00:00", leaveTimezone));
+      end = new Date(zonedDateTimeToIso(leaveEnd, hourly ? leaveEndTime : "23:59", leaveTimezone));
+    } catch (error) {
+      setLeaveError(error instanceof Error ? error.message : "تعذر تحويل وقت الإجازة.");
+      return;
+    }
+    if (end <= start) {
       setLeaveError("تاريخ النهاية يجب أن يكون بعد تاريخ البداية.");
       return;
     }
     setLeaveBusy(true);
     setLeaveError("");
     try {
-      const requestedMinutes = Math.floor((end.getTime() - start.getTime()) / 86400000 + 1) * 480;
-      await createBackendHrLeaveRequest({
-        leaveTypeId,
-        startAt: start.toISOString(),
-        endAt: end.toISOString(),
-        requestedMinutes,
-        reason: leaveReason.trim(),
-      });
+      const requestedMinutes = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / 60000));
+      if (editingLeaveId) {
+        await updateBackendHrLeaveLifecycle({
+          id: editingLeaveId,
+          action: "edit",
+          idempotencyKey: `employee-leave-edit-${editingLeaveId}-${Date.now()}`,
+          leaveTypeId,
+          startAt: start.toISOString(),
+          endAt: end.toISOString(),
+          reason: leaveReason.trim(),
+        });
+      } else {
+        await createBackendHrLeaveRequest({
+          leaveTypeId,
+          startAt: start.toISOString(),
+          endAt: end.toISOString(),
+          requestedMinutes,
+          reason: leaveReason.trim(),
+        });
+      }
       setLeaveFormOpen(false);
+      setEditingLeaveId(null);
       setLeaveReason("");
       setLeaveStart("");
       setLeaveEnd("");
@@ -211,6 +308,27 @@ export default function EmployeeCenter() {
     }
   };
 
+
+  const editReturnedLeave = (request: any) => {
+    const start = new Date(String(request.start_at || ""));
+    const end = new Date(String(request.end_at || ""));
+    if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime())) {
+      setLeaveError("تعذر قراءة تواريخ الطلب المعاد للتعديل.");
+      return;
+    }
+    setEditingLeaveId(String(request.id));
+    setLeaveTypeId(String(request.leave_type_id || ""));
+    const startParts = zonedDateTimeParts(start.toISOString(), leaveTimezone);
+    const endParts = zonedDateTimeParts(end.toISOString(), leaveTimezone);
+    setLeaveStart(startParts.date);
+    setLeaveEnd(endParts.date);
+    setLeaveStartTime(startParts.time);
+    setLeaveEndTime(endParts.time);
+    setLeaveReason(String(request.reason || ""));
+    setLeaveError("");
+    setLeaveFormOpen(true);
+    setTab("requests");
+  };
 
   const copyJobNumber = async () => {
     const value = String(employee?.jobNumber || "").trim();
@@ -289,8 +407,9 @@ export default function EmployeeCenter() {
     });
     return map;
   }, [attendance]);
+  const appBasePath = String(import.meta.env.BASE_URL || "/").replace(/\/$/, "");
   const qrValue = employee
-    ? `${window.location.origin}/employee/verify/${encodeURIComponent(employee.id)}`
+    ? `${window.location.origin}${appBasePath}/employee/verify/${encodeURIComponent(employee.id)}`
     : "";
 
   if (!session) return null;
@@ -665,11 +784,12 @@ export default function EmployeeCenter() {
               </p>
             </div>
             <button className="btn-primary text-xs" onClick={() => setLeaveFormOpen((value) => !value)} disabled={!leaveTypes.length}>
-              {leaveFormOpen ? "إغلاق النموذج" : "طلب إجازة"}
+              {leaveFormOpen ? "إغلاق النموذج" : editingLeaveId ? "متابعة التعديل" : "طلب إجازة"}
             </button>
           </div>
           {leaveError && <div className="mt-4 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{leaveError}</div>}
           {leaveFormOpen && <form onSubmit={submitLeave} className="mt-5 grid gap-3 rounded-2xl border border-primary/20 bg-primary/5 p-4 sm:grid-cols-2">
+            <div className="font-black sm:col-span-2">{editingLeaveId ? "تعديل طلب الإجازة المعاد" : "طلب إجازة جديد"}</div>
             <label className="text-xs font-bold">نوع الإجازة
               <select value={leaveTypeId} onChange={(event) => setLeaveTypeId(event.target.value)} className="mt-1 w-full rounded-xl border bg-background px-3 py-2.5 text-sm">
                 {leaveTypes.map((type) => <option key={type.id} value={type.id}>{type.name} · {type.unit === "hour" ? "بالساعات" : "بالأيام"}</option>)}
@@ -677,8 +797,13 @@ export default function EmployeeCenter() {
             </label>
             <label className="text-xs font-bold">من<input type="date" value={leaveStart} onChange={(event) => setLeaveStart(event.target.value)} className="mt-1 w-full rounded-xl border bg-background px-3 py-2.5 text-sm" /></label>
             <label className="text-xs font-bold">إلى<input type="date" value={leaveEnd} min={leaveStart || undefined} onChange={(event) => setLeaveEnd(event.target.value)} className="mt-1 w-full rounded-xl border bg-background px-3 py-2.5 text-sm" /></label>
+            {leaveTypes.find((item) => String(item.id) === leaveTypeId)?.unit === "hour" && <>
+              <label className="text-xs font-bold">وقت البداية<input type="time" value={leaveStartTime} onChange={(event) => setLeaveStartTime(event.target.value)} className="mt-1 w-full rounded-xl border bg-background px-3 py-2.5 text-sm" /></label>
+              <label className="text-xs font-bold">وقت النهاية<input type="time" value={leaveEndTime} onChange={(event) => setLeaveEndTime(event.target.value)} className="mt-1 w-full rounded-xl border bg-background px-3 py-2.5 text-sm" /></label>
+            </>}
             <label className="text-xs font-bold sm:col-span-2">السبب<textarea value={leaveReason} onChange={(event) => setLeaveReason(event.target.value)} rows={3} className="mt-1 w-full rounded-xl border bg-background px-3 py-2.5 text-sm" placeholder="اكتب سبب الطلب بوضوح" /></label>
-            <button type="submit" disabled={leaveBusy} className="btn-primary sm:col-span-2 disabled:opacity-60">{leaveBusy ? "جارٍ الإرسال…" : "إرسال للمراجعة"}</button>
+            <button type="submit" disabled={leaveBusy} className="btn-primary sm:col-span-2 disabled:opacity-60">{leaveBusy ? "جارٍ الحفظ…" : editingLeaveId ? "حفظ التعديل وإعادة الإرسال" : "إرسال للمراجعة"}</button>
+            {editingLeaveId && <button type="button" disabled={leaveBusy} onClick={() => { setEditingLeaveId(null); setLeaveFormOpen(false); setLeaveError(""); }} className="btn-secondary sm:col-span-2">إلغاء التعديل</button>}
           </form>}
           <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
             {leaveBalances.map((balance) => {
@@ -691,8 +816,9 @@ export default function EmployeeCenter() {
             {[...leaveRequests, ...requests].map((r) => (
               <div
                 key={`${r.leave_type_id || r.type}:${r.id}`}
-                className="rounded-2xl border border-border/60 p-4 flex items-center justify-between gap-3"
+                className="rounded-2xl border border-border/60 p-4 space-y-3"
               >
+                <div className="flex items-center justify-between gap-3">
                 <div>
                   <div className="font-bold text-sm">
                     {r.leave_type_id
@@ -709,24 +835,35 @@ export default function EmployeeCenter() {
                 </div>
                 <div className="flex items-center gap-2">
                 <span className="badge">
-                  {r.status === "approved"
-                    ? "موافق عليه"
-                    : r.status === "extended"
-                      ? "ممددة"
-                      : r.status === "returned"
-                        ? "عاد مبكرًا"
-                        : r.status === "cancelled"
-                          ? "ملغاة"
-                    : r.status === "confirmed"
-                      ? "تم التأكيد"
-                      : r.status === "rejected"
-                        ? "مرفوض"
-                        : "قيد المراجعة"}
+                  {r.completed_at
+                    ? "انتهت الإجازة"
+                    : r.status === "approved"
+                      ? "موافق عليه"
+                      : r.status === "extended"
+                        ? "ممددة"
+                        : r.status === "returned"
+                          ? r.actual_return_at
+                            ? "عاد مبكرًا"
+                            : "معاد للتعديل"
+                          : r.status === "cancelled"
+                            ? "ملغاة"
+                            : r.status === "confirmed"
+                              ? "تم التأكيد"
+                              : r.status === "rejected"
+                                ? "مرفوض"
+                                : "قيد المراجعة"}
                 </span>
+                {r.leave_type_id && r.status === "returned" && !r.actual_return_at && !r.completed_at && (
+                  <button type="button" onClick={() => editReturnedLeave(r)} className="btn-secondary px-3 py-1.5 text-[11px]">
+                    تعديل وإعادة الإرسال
+                  </button>
+                )}
                 {r.leave_type_id && ["approved", "extended"].includes(String(r.status)) && (
                   <span className="text-[10px] text-muted-foreground">لإلغاء الإجازة أو تمديدها أو تعديل موعد العودة، يرجى التواصل مع الإدارة.</span>
                 )}
                 </div>
+                </div>
+                {r.leave_type_id && <LeaveAttachments requestId={String(r.id)} />}
               </div>
             ))}
             {!requests.length && !leaveRequests.length && <Empty text="لا توجد طلبات حتى الآن." />}
@@ -778,5 +915,150 @@ function Info({ label, value }: { label: string; value: React.ReactNode }) {
 function Empty({ text = "لا توجد بيانات حتى الآن." }: { text?: string }) {
   return (
     <div className="text-sm text-muted-foreground py-6 text-center">{text}</div>
+  );
+}
+
+function LeaveAttachments({ requestId }: { requestId: string }) {
+  const [open, setOpen] = useState(false);
+  const [items, setItems] = useState<HrLeaveAttachment[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const refresh = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      setItems(await getBackendHrLeaveAttachments(requestId, "employee"));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر تحميل المرفقات.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const upload = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      setError("حجم الملف يتجاوز 10 ميغابايت.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await uploadBackendHrLeaveAttachment(requestId, file, "employee");
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر رفع المرفق.");
+      setBusy(false);
+    }
+  };
+
+  const download = async (item: HrLeaveAttachment) => {
+    setBusy(true);
+    setError("");
+    try {
+      const blob = await downloadBackendHrLeaveAttachment(requestId, item.id, "employee");
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = item.fileName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر تنزيل المرفق.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const preview = async (item: HrLeaveAttachment) => {
+    const previewWindow = window.open("about:blank", "_blank");
+    if (!previewWindow) {
+      setError("اسمح بفتح نافذة المعاينة لهذا الموقع.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const blob = await downloadBackendHrLeaveAttachment(requestId, item.id, "employee");
+      const url = URL.createObjectURL(blob);
+      previewWindow.opener = null;
+      previewWindow.location.href = url;
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (cause) {
+      previewWindow.close();
+      setError(cause instanceof Error ? cause.message : "تعذرت معاينة المرفق.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (item: HrLeaveAttachment) => {
+    if (!window.confirm(`حذف المرفق «${item.fileName}»؟`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      await deleteBackendHrLeaveAttachment(requestId, item.id, "employee");
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر حذف المرفق.");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="border-t border-border/60 pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <button
+          type="button"
+          className="btn-secondary px-3 py-1.5 text-xs"
+          onClick={() => {
+            const next = !open;
+            setOpen(next);
+            if (next && items.length === 0) void refresh();
+          }}
+        >
+          {open ? "إخفاء المرفقات" : `المرفقات (${items.length})`}
+        </button>
+        {open && (
+          <label className="btn-secondary px-3 py-1.5 text-xs cursor-pointer">
+            {busy ? "جارٍ المعالجة…" : "إرفاق ملف"}
+            <input
+              type="file"
+              className="sr-only"
+              accept=".pdf,.jpg,.jpeg,.png,.webp,.docx"
+              disabled={busy}
+              onChange={upload}
+            />
+          </label>
+        )}
+      </div>
+      {open && (
+        <div className="mt-3 space-y-2">
+          {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+          {busy && <p className="text-xs text-muted-foreground">جارٍ تحميل المرفقات…</p>}
+          {items.map((item) => (
+            <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/40 p-2 text-xs">
+              <div className="min-w-0">
+                <div className="truncate font-bold">{item.fileName}</div>
+                <div className="text-muted-foreground">{Math.max(1, Math.round(item.sizeBytes / 1024))} KB · {new Date(item.createdAt).toLocaleDateString("ar-EG")}{item.expiresAt ? ` · تنتهي ${new Date(item.expiresAt).toLocaleDateString("ar-EG")}` : ""}</div>
+              </div>
+              <div className="flex items-center gap-2">
+                {(item.contentType === "application/pdf" || item.contentType.startsWith("image/")) && (
+                  <button type="button" disabled={busy} onClick={() => void preview(item)} className="btn-secondary px-2 py-1">معاينة</button>
+                )}
+                <button type="button" disabled={busy} onClick={() => void download(item)} className="btn-secondary px-2 py-1">تنزيل</button>
+                <button type="button" disabled={busy} onClick={() => void remove(item)} className="btn-secondary px-2 py-1">حذف</button>
+              </div>
+            </div>
+          ))}
+          {!busy && items.length === 0 && !error && <p className="text-xs text-muted-foreground">لا توجد مرفقات لهذا الطلب.</p>}
+        </div>
+      )}
+    </div>
   );
 }

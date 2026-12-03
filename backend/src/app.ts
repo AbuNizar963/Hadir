@@ -19,6 +19,7 @@ type Env = {
   OWNER_RECOVERY_CODE?: string;
   PROFILE_IMAGES?: R2Bucket;
   LEAVE_ATTACHMENTS?: R2Bucket;
+  HR_LEAVE_ATTACHMENT_RETENTION_DAYS?: string;
   REPORT_ARCHIVES?: R2Bucket;
 };
 const original = (await import("./recovery")).default;
@@ -151,7 +152,122 @@ export default {
       return json({ ok: false, error: "D1 binding DB غير موجود" }, 503, origin);
     const url = new URL(req.url);
     const path = url.pathname.replace(/\/$/, "") || "/";
+    if (path === "/api/deployment/compatibility" && req.method === "GET") {
+      try {
+        const tableRows = await env.DB
+          .prepare("SELECT name FROM sqlite_master WHERE type='table'")
+          .all<{ name: string }>();
+        const tables = new Set((tableRows.results || []).map((row) => row.name));
+        const columnChecks = [
+          ["attendance", "challenge_id"],
+          ["hr_leave_requests", "completed_at"],
+          ["hr_leave_attachments", "expires_at"],
+        ] as const;
+        const missingSchema: string[] = [
+          "attendance_challenges",
+          "hr_leave_types",
+          "hr_leave_ledger",
+          "hr_leave_approvals",
+          "hr_leave_request_events",
+          "employee_lifecycle_events",
+          "settings_audit_log",
+          "request_review_audit",
+          "request_time_intervals",
+        ].filter((table) => !tables.has(table));
+        for (const [table, column] of columnChecks) {
+          if (!tables.has(table)) {
+            missingSchema.push(table);
+            continue;
+          }
+          const columns = await env.DB
+            .prepare(`PRAGMA table_info("${table}")`)
+            .all<{ name: string }>();
+          if (!(columns.results || []).some((row) => row.name === column)) {
+            missingSchema.push(`${table}.${column}`);
+          }
+        }
+        const requiredTriggers = [
+          "employee_lifecycle_immutable_update",
+          "employee_lifecycle_immutable_delete",
+          "settings_audit_log_immutable_update",
+          "settings_audit_log_immutable_delete",
+          "request_review_audit_immutable_update",
+          "request_review_audit_immutable_delete",
+        ] as const;
+        const triggerRows = await env.DB
+          .prepare(
+            "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (?,?,?,?,?,?)",
+          )
+          .bind(...requiredTriggers)
+          .all<{ name: string }>();
+        const existingTriggers = new Set(
+          (triggerRows.results || []).map((row) => row.name),
+        );
+        for (const trigger of requiredTriggers) {
+          if (!existingTriggers.has(trigger)) missingSchema.push(trigger);
+        }
+        const ok = missingSchema.length === 0;
+        return json(
+          {
+            ok,
+            apiVersion: "hadir-api-0042",
+            capabilities: [
+              "hr-leave-lifecycle-v2",
+              "enterprise-api-v1",
+              "attendance-challenge-idempotency-v1",
+              "organization-server-clock-v1",
+              "versioned-settings-audit-v1",
+              "request-review-audit-v1",
+              "permission-time-intervals-v1",
+            ],
+            missingSchema,
+          },
+          ok ? 200 : 503,
+          origin,
+        );
+      } catch (error) {
+        return json(
+          {
+            ok: false,
+            apiVersion: "hadir-api-0042",
+            error: error instanceof Error ? error.message : String(error),
+          },
+          503,
+          origin,
+        );
+      }
+    }
     const actor = await actorFromOriginal(req, env);
+    const publicEmployeeVerification = path.match(
+      /^\/api\/public\/employees\/([^/]+)\/verification$/,
+    );
+    if (publicEmployeeVerification && req.method === "GET") {
+      const employeeId = decodeURIComponent(publicEmployeeVerification[1]);
+      const employee = await env.DB.prepare(
+        "SELECT name,job_number AS jobNumber,status FROM employees WHERE id=? LIMIT 1",
+      )
+        .bind(employeeId)
+        .first<any>();
+      if (!employee)
+        return json(
+          { verified: false, error: "EMPLOYEE_NOT_FOUND" },
+          404,
+          origin,
+        );
+      return json(
+        {
+          verified: true,
+          employee: {
+            name: String(employee.name || ""),
+            jobNumber: String(employee.jobNumber || ""),
+            status: String(employee.status || "") === "active" ? "active" : "inactive",
+          },
+        },
+        200,
+        origin,
+      );
+    }
+
     if (path === "/api/auth/login" && req.method === "POST") {
       const response = await original.fetch(req, env, ctx);
       const clone = response.clone();
@@ -376,10 +492,31 @@ export default {
         Math.max(Number(url.searchParams.get("limit") || 500), 1),
         2000,
       );
+      let scopeSql = "";
+      const scopeBindings: unknown[] = [];
+      if (actor.role !== "owner") {
+        const scope = await env.DB.prepare(
+          "SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
+        )
+          .bind(actor.id)
+          .first<any>();
+        if (!scope?.organization_id) return json([], 200, origin);
+        const predicates = ["employee.organization_id=?"];
+        scopeBindings.push(scope.organization_id);
+        if (scope.branch_id) {
+          predicates.push("employee.branch_id=?");
+          scopeBindings.push(scope.branch_id);
+        }
+        if (scope.department_id) {
+          predicates.push("employee.department_id=?");
+          scopeBindings.push(scope.department_id);
+        }
+        scopeSql = `WHERE EXISTS (SELECT 1 FROM employees employee WHERE employee.id=a.employee_id AND ${predicates.join(" AND ")})`;
+      }
       const rows = await env.DB.prepare(
-        "SELECT id,employee_id AS employeeId,job_number AS jobNumber,actor_name AS actorName,action,result,reason,timestamp,device_id AS deviceId,ip,lat,lng,distance_meters AS distanceMeters FROM audit ORDER BY timestamp DESC LIMIT ?",
+        `SELECT id,employee_id AS employeeId,job_number AS jobNumber,actor_name AS actorName,action,result,reason,timestamp,device_id AS deviceId,ip,lat,lng,distance_meters AS distanceMeters FROM audit a ${scopeSql} ORDER BY a.timestamp DESC LIMIT ?`,
       )
-        .bind(limit)
+        .bind(...scopeBindings, limit)
         .all<any>();
       return json(rows.results || [], 200, origin);
     }
@@ -391,10 +528,25 @@ export default {
             env.DB,
             env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
           ),
+          serverNow: new Date().toISOString(),
         },
         200,
         origin,
       );
+    }
+    if (path === "/api/settings/history" && req.method === "GET") {
+      if (!actor || !["owner", "manager"].includes(actor.role))
+        return json({ error: "المالك أو المدير فقط" }, 403, origin);
+      const key = String(url.searchParams.get("key") || "").trim();
+      const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 50), 1), 200);
+      const rows = key
+        ? await env.DB.prepare(
+            "SELECT id,setting_key AS settingKey,previous_value AS previousValue,new_value AS newValue,actor_id AS actorId,actor_role AS actorRole,reason,redacted,changed_at AS changedAt FROM settings_audit_log WHERE setting_key=? ORDER BY changed_at DESC,id DESC LIMIT ?",
+          ).bind(key, limit).all<any>()
+        : await env.DB.prepare(
+            "SELECT id,setting_key AS settingKey,previous_value AS previousValue,new_value AS newValue,actor_id AS actorId,actor_role AS actorRole,reason,redacted,changed_at AS changedAt FROM settings_audit_log ORDER BY changed_at DESC,id DESC LIMIT ?",
+          ).bind(limit).all<any>();
+      return json(rows.results || [], 200, origin);
     }
     if (path === "/api/settings" && req.method === "GET") {
       if (!actor || !["owner", "manager", "supervisor"].includes(actor.role))
@@ -419,15 +571,45 @@ export default {
       if ("timezone" in b && !isValidSystemTimeZone(b.timezone))
         return json({ error: "المنطقة الزمنية غير صالحة." }, 400, origin);
       const entries = Object.entries(b).filter(
-        ([k]) => k !== "ownerPasswordHash",
+        ([key]) => key !== "ownerPasswordHash" && key !== "reason",
       );
-      for (const [key, value] of entries)
-        await env.DB.prepare(
-          "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-        )
-          .bind(key, JSON.stringify(value))
-          .run();
-      return json({ ok: true }, 200, origin);
+      if (entries.some(([key]) => !key.trim() || key.length > 120))
+        return json({ error: "اسم إعداد غير صالح." }, 400, origin);
+      const reason = String(b.reason || "تحديث إعدادات النظام").trim().slice(0, 500) || "تحديث إعدادات النظام";
+      const changedAt = new Date().toISOString();
+      const statements: D1PreparedStatement[] = [];
+      let changed = 0;
+      for (const [key, value] of entries) {
+        const serialized = JSON.stringify(value);
+        const previous = await env.DB.prepare(
+          "SELECT value FROM settings WHERE key=? LIMIT 1",
+        ).bind(key).first<{ value: string }>();
+        if (previous?.value === serialized) continue;
+        const redacted = /password|secret|token|api[_-]?key|private[_-]?key|credential/i.test(key);
+        statements.push(
+          env.DB.prepare(
+            "INSERT INTO settings_audit_log(id,setting_key,previous_value,new_value,actor_id,actor_role,reason,redacted,changed_at) VALUES(?,?,?,?,?,?,?,?,?)",
+          ).bind(
+            uid(),
+            key,
+            redacted ? null : previous?.value ?? null,
+            redacted ? null : serialized,
+            actor.id,
+            actor.role,
+            reason,
+            redacted ? 1 : 0,
+            changedAt,
+          ),
+        );
+        statements.push(
+          env.DB.prepare(
+            "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+          ).bind(key, serialized),
+        );
+        changed += 1;
+      }
+      if (statements.length) await env.DB.batch(statements);
+      return json({ ok: true, changed }, 200, origin);
     }
     if (path === "/api/holiday-countries" && req.method === "GET") {
       if (!actor || !["owner", "manager", "supervisor"].includes(actor.role))

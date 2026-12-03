@@ -228,6 +228,9 @@ export default function ProfessionalAttendanceReports() {
         open: x.open,
         off: x.rest,
         worked: x.workedMinutes,
+        permissionMinutes: x.permissionMinutes,
+        hourlyLeaveMinutes: x.hourlyLeaveMinutes,
+        approvedExcusedMinutes: x.approvedExcusedMinutes,
       })),
       dailyRows: dailyRows.map((x) => ({
         employee: x.employeeName,
@@ -239,6 +242,9 @@ export default function ProfessionalAttendanceReports() {
         checkIn: x.checkInAt || "—",
         checkOut: x.checkOutAt || "—",
         worked: fmtMinutes(x.workedMinutes || 0),
+        permissionMinutes: x.permissionMinutes,
+        hourlyLeaveMinutes: x.hourlyLeaveMinutes,
+        approvedExcusedMinutes: x.approvedExcusedMinutes,
         late: x.lateMinutes,
         early: x.earlyLeaveMinutes,
         detail:
@@ -284,6 +290,9 @@ export default function ProfessionalAttendanceReports() {
       x.checkInAt || "",
       x.checkOutAt || "",
       fmtMinutes(x.workedMinutes || 0),
+      x.permissionMinutes,
+      x.hourlyLeaveMinutes,
+      x.approvedExcusedMinutes,
       x.lateMinutes,
       x.earlyLeaveMinutes,
       x.overtimeMinutes,
@@ -303,6 +312,9 @@ export default function ProfessionalAttendanceReports() {
         "الحضور",
         "الانصراف",
         "العمل",
+        "دقائق الإذن",
+        "دقائق الإجازة الساعية",
+        "إجمالي الدقائق المعفاة",
         "التأخر",
         "الانصراف المبكر",
         "الإضافي",
@@ -561,7 +573,7 @@ export default function ProfessionalAttendanceReports() {
                 <Kpi
                   title="الاستثناءات"
                   value={exceptions.length}
-                  detail={`تأخر ${report.summary.lateMinutes}د · إضافي ${report.summary.overtimeMinutes}د`}
+                  detail={`إعفاء معتمد ${fmtMinutes(report.summary.approvedExcusedMinutes)} · تأخر ${report.summary.lateMinutes}د · إضافي ${report.summary.overtimeMinutes}د`}
                   icon={TriangleAlert}
                 />
               </div>
@@ -703,7 +715,7 @@ export default function ProfessionalAttendanceReports() {
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="overflow-x-auto">
-                    <table className="w-full min-w-[1120px] text-sm">
+                    <table className="w-full min-w-[1400px] text-sm">
                       <thead>
                         <tr className="border-b text-right">
                           <th className="p-3">التاريخ</th>
@@ -713,6 +725,9 @@ export default function ProfessionalAttendanceReports() {
                           <th className="p-3">الحضور</th>
                           <th className="p-3">الانصراف</th>
                           <th className="p-3">العمل</th>
+                          <th className="p-3">الإذن</th>
+                          <th className="p-3">الإجازة الساعية</th>
+                          <th className="p-3">الإعفاء</th>
                           <th className="p-3">تأخر</th>
                           <th className="p-3">مبكر</th>
                           <th className="p-3">إضافي</th>
@@ -773,6 +788,9 @@ export default function ProfessionalAttendanceReports() {
                             <td className="p-3">
                               {fmtMinutes(r.workedMinutes || 0)}
                             </td>
+                            <td className="p-3">{r.permissionMinutes}د</td>
+                            <td className="p-3">{r.hourlyLeaveMinutes}د</td>
+                            <td className="p-3 font-semibold">{r.approvedExcusedMinutes}د</td>
                             <td className="p-3">{r.lateMinutes}د</td>
                             <td className="p-3">{r.earlyLeaveMinutes}د</td>
                             <td className="p-3">{r.overtimeMinutes}د</td>
@@ -797,7 +815,7 @@ export default function ProfessionalAttendanceReports() {
                     <CardTitle className="text-lg">تحليل الموظفين</CardTitle>
                   </CardHeader>
                   <CardContent className="overflow-x-auto">
-                    <table className="w-full min-w-[900px] text-sm">
+                    <table className="w-full min-w-[1200px] text-sm">
                       <thead>
                         <tr className="border-b text-right">
                           <th className="p-3">الموظف</th>
@@ -807,6 +825,9 @@ export default function ProfessionalAttendanceReports() {
                           <th className="p-3">غياب</th>
                           <th className="p-3">انصراف معلق</th>
                           <th className="p-3">العمل</th>
+                          <th className="p-3">الإذن</th>
+                          <th className="p-3">الإجازة الساعية</th>
+                          <th className="p-3">الإعفاء</th>
                           <th className="p-3">التأخر</th>
                           <th className="p-3">الإضافي</th>
                         </tr>
@@ -828,6 +849,9 @@ export default function ProfessionalAttendanceReports() {
                             <td className="p-3">
                               {fmtMinutes(r.workedMinutes)}
                             </td>
+                            <td className="p-3">{fmtMinutes(r.permissionMinutes)}</td>
+                            <td className="p-3">{fmtMinutes(r.hourlyLeaveMinutes)}</td>
+                            <td className="p-3 font-semibold">{fmtMinutes(r.approvedExcusedMinutes)}</td>
                             <td className="p-3">{r.lateMinutes}د</td>
                             <td className="p-3">{r.overtimeMinutes}د</td>
                           </tr>

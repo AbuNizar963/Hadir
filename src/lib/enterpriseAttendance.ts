@@ -17,6 +17,7 @@ export type EnterpriseActivityRow = {
   source: string;
   deviceId: string | null;
   shiftId: string | null;
+  scheduleAssignmentId: string | null;
   voided: boolean;
   amended: boolean;
 };
@@ -60,6 +61,8 @@ export type EnterpriseShiftRow = {
   actualEnd: string | null;
   status: string;
   breakMinutes: number;
+  paidBreakMinutes: number;
+  unpaidBreakMinutes: number;
   workedMinutes: number;
   calendarDays: string[];
   spansDays: number;

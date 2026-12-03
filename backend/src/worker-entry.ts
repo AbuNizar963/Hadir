@@ -14,12 +14,15 @@ import {
 import { refreshHolidayCalendar } from "./holiday-calendar";
 import { isMonthlyReportArchiveSchedule } from "./scheduled-tasks.js";
 import { runScheduledLeaveBalances } from "./leave-balance-scheduler";
+import { completeExpiredHrLeaves } from "./hr-leave-completion";
+import { cleanupExpiredHrLeaveAttachments } from "./hr-leaves";
 export { HadirRealtime };
 
 type Env = {
   DB: D1Database;
   REPORT_ARCHIVES?: R2Bucket;
   LEAVE_ATTACHMENTS?: R2Bucket;
+  HR_LEAVE_ATTACHMENT_RETENTION_DAYS?: string;
   PROFILE_IMAGES?: R2Bucket;
   APP_TIMEZONE?: string;
   APP_ORIGIN?: string;
@@ -368,7 +371,33 @@ export default {
   ) {
     if (typeof (base as any).scheduled === "function")
       await (base as any).scheduled(controller, env, ctx);
+
+    // Expired R2 leave attachments are cleaned in bounded batches on every cron tick.
+    ctx.waitUntil(
+      cleanupExpiredHrLeaveAttachments(env)
+        .then((result) => {
+          if (result.scanned > 0 || result.failed > 0)
+            console.log("[hr-leave-attachments-retention]", JSON.stringify(result));
+        })
+        .catch((error) =>
+          console.error("[hr-leave-attachments-retention] failed", error),
+        ),
+    );
+
+    // Leave completion is checked on every configured five-minute cron tick.
+    ctx.waitUntil(
+      completeExpiredHrLeaves(env)
+        .then((result) => {
+          if (result.completed > 0)
+            console.log("[hr-leave-completion]", JSON.stringify(result));
+        })
+        .catch((error) =>
+          console.error("[hr-leave-completion] failed", error),
+        ),
+    );
+
     if (!isMonthlyReportArchiveSchedule(controller.cron)) return;
+
 
     ctx.waitUntil(
       runScheduledLeaveBalances(env)

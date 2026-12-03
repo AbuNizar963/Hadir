@@ -14,7 +14,7 @@ type Env = { DB: D1Database; APP_TIMEZONE?: string };
 const TZ = "Asia/Damascus";
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const PROFESSIONAL_FACT_CALCULATION_VERSION =
-  "central-engine-timezone-v6-shift-start-visibility";
+  "central-engine-timezone-v9-split-leave-retention";
 const dayNumber = (day: string) =>
   Date.UTC(
     Number(day.slice(0, 4)),
@@ -277,6 +277,9 @@ export async function materializeDay(
     const lateMinutes = Number(e.lateMinutes || 0);
     const earlyLeaveMinutes = Number(e.earlyLeaveMinutes || 0);
     const overtimeMinutes = Number(e.overtimeMinutes || 0);
+    const permissionMinutes = Number(e.permissionMinutes || 0);
+    const hourlyLeaveMinutes = Number(e.hourlyLeaveMinutes || 0);
+    const approvedExcusedMinutes = Number(e.approvedExcusedMinutes || 0);
     const exceptionCode = e.exceptionCode || null;
     // Legacy open metric is derived from the exception layer.
     // The canonical attendance status is never changed for a missing checkout.
@@ -328,12 +331,82 @@ export async function materializeDay(
       scheduledStart: e.scheduledStart || null,
       scheduledEnd: e.scheduledEnd || null,
       expectedMinutes,
+      permissionMinutes,
+      hourlyLeaveMinutes,
+      approvedExcusedMinutes,
       timezone,
       capturedAt: new Date().toISOString(),
     };
     statements.push(
       env.DB.prepare(
-        `INSERT INTO attendance_reporting_facts (attendance_day,employee_id,job_number,employee_name,location_id,status,schedule_type,scheduled_start,scheduled_end,expected_minutes,check_in_at,check_out_at,worked_minutes,late_minutes,early_leave_minutes,overtime_minutes,open,exception_code,attendance_event_ids_json,request_ids_json,audit_ids_json,calculation_source,calculation_version,historical_data_quality,timezone,computed_at,schedule_snapshot_json,data_quality_reason) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(attendance_day,employee_id) DO UPDATE SET job_number=excluded.job_number,employee_name=excluded.employee_name,location_id=excluded.location_id,status=excluded.status,schedule_type=excluded.schedule_type,scheduled_start=excluded.scheduled_start,scheduled_end=excluded.scheduled_end,expected_minutes=excluded.expected_minutes,check_in_at=excluded.check_in_at,check_out_at=excluded.check_out_at,worked_minutes=excluded.worked_minutes,late_minutes=excluded.late_minutes,early_leave_minutes=excluded.early_leave_minutes,overtime_minutes=excluded.overtime_minutes,open=excluded.open,exception_code=excluded.exception_code,attendance_event_ids_json=excluded.attendance_event_ids_json,request_ids_json=excluded.request_ids_json,audit_ids_json=excluded.audit_ids_json,calculation_source=excluded.calculation_source,calculation_version=excluded.calculation_version,computed_at=excluded.computed_at,schedule_snapshot_json=CASE WHEN attendance_reporting_facts.historical_data_quality='exact' AND excluded.historical_data_quality='reconstructed' THEN attendance_reporting_facts.schedule_snapshot_json ELSE excluded.schedule_snapshot_json END,data_quality_reason=excluded.data_quality_reason`,
+        `INSERT INTO attendance_reporting_facts (
+          attendance_day,
+          employee_id,
+          job_number,
+          employee_name,
+          location_id,
+          status,
+          schedule_type,
+          scheduled_start,
+          scheduled_end,
+          expected_minutes,
+          check_in_at,
+          check_out_at,
+          worked_minutes,
+          late_minutes,
+          early_leave_minutes,
+          overtime_minutes,
+          permission_minutes,
+          hourly_leave_minutes,
+          approved_excused_minutes,
+          open,
+          exception_code,
+          attendance_event_ids_json,
+          request_ids_json,
+          audit_ids_json,
+          calculation_source,
+          calculation_version,
+          historical_data_quality,
+          timezone,
+          computed_at,
+          schedule_snapshot_json,
+          data_quality_reason
+        ) VALUES (
+          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        )
+        ON CONFLICT(attendance_day, employee_id) DO UPDATE SET
+          job_number = excluded.job_number,
+          employee_name = excluded.employee_name,
+          location_id = excluded.location_id,
+          status = excluded.status,
+          schedule_type = excluded.schedule_type,
+          scheduled_start = excluded.scheduled_start,
+          scheduled_end = excluded.scheduled_end,
+          expected_minutes = excluded.expected_minutes,
+          check_in_at = excluded.check_in_at,
+          check_out_at = excluded.check_out_at,
+          worked_minutes = excluded.worked_minutes,
+          late_minutes = excluded.late_minutes,
+          early_leave_minutes = excluded.early_leave_minutes,
+          overtime_minutes = excluded.overtime_minutes,
+          permission_minutes = excluded.permission_minutes,
+          hourly_leave_minutes = excluded.hourly_leave_minutes,
+          approved_excused_minutes = excluded.approved_excused_minutes,
+          open = excluded.open,
+          exception_code = excluded.exception_code,
+          attendance_event_ids_json = excluded.attendance_event_ids_json,
+          request_ids_json = excluded.request_ids_json,
+          audit_ids_json = excluded.audit_ids_json,
+          calculation_source = excluded.calculation_source,
+          calculation_version = excluded.calculation_version,
+          computed_at = excluded.computed_at,
+          schedule_snapshot_json = CASE
+            WHEN attendance_reporting_facts.historical_data_quality = 'exact'
+              AND excluded.historical_data_quality = 'reconstructed'
+            THEN attendance_reporting_facts.schedule_snapshot_json
+            ELSE excluded.schedule_snapshot_json
+          END,
+          data_quality_reason = excluded.data_quality_reason`,
       ).bind(
         day,
         id,
@@ -353,6 +426,9 @@ export async function materializeDay(
         lateMinutes,
         earlyLeaveMinutes,
         overtimeMinutes,
+        permissionMinutes,
+        hourlyLeaveMinutes,
+        approvedExcusedMinutes,
         open,
         exceptionCode,
         json(events.map((x) => String(x.id))),

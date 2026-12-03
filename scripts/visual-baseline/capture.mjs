@@ -258,6 +258,15 @@ await page.locator("main").first().screenshot({ path: path.join(OUT, "daily-repo
 await page.pdf({ path: path.join(OUT, "daily-report-baseline.pdf"), format: "A4", printBackground: true });
 fs.writeFileSync(path.join(OUT, "daily-report-baseline.txt"), await page.locator("body").innerText());
 
+// Capture the same report at a narrow mobile viewport without changing report data.
+await page.setViewportSize({ width: 390, height: 844 });
+await page.goto(`${BASE}/manager/reports`, { waitUntil: "networkidle" });
+await page.waitForTimeout(2500);
+await page.screenshot({ path: path.join(OUT, "daily-report-mobile-baseline.png"), fullPage: true });
+await page.locator("main").first().screenshot({ path: path.join(OUT, "daily-report-mobile-main.png") });
+fs.writeFileSync(path.join(OUT, "daily-report-mobile-baseline.txt"), await page.locator("body").innerText());
+
+await page.setViewportSize({ width: 1440, height: 1000 });
 await page.goto(`${BASE}/manager/attendance-ledger`, { waitUntil: "networkidle" });
 await page.waitForTimeout(2000);
 await page.screenshot({ path: path.join(OUT, "enterprise-ledger.png"), fullPage: true });

@@ -8,12 +8,18 @@ const requiredFiles = [
   "manifest.webmanifest",
   "sw.js",
   "build-version.json",
+  "_redirects",
 ];
 
 for (const fileName of requiredFiles) {
   if (!existsSync(new URL(fileName, dist))) {
     throw new Error(`Production build validation failed: dist/${fileName} is missing.`);
   }
+}
+
+const redirects = readFileSync(new URL("_redirects", dist), "utf8");
+if (!redirects.split(/\r?\n/).some((line) => line.trim() === "/* /index.html 200")) {
+  throw new Error("Production build validation failed: Cloudflare Pages SPA deep-link fallback is missing.");
 }
 
 const indexHtml = readFileSync(new URL("index.html", dist), "utf8");

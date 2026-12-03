@@ -23,6 +23,9 @@ export type ProfessionalReportSummary = {
   open: number;
   off: number;
   worked: number;
+  permissionMinutes?: number;
+  hourlyLeaveMinutes?: number;
+  approvedExcusedMinutes?: number;
 };
 export type ProfessionalReportDay = {
   employee: string;
@@ -34,6 +37,9 @@ export type ProfessionalReportDay = {
   checkIn: string;
   checkOut: string;
   worked: string;
+  permissionMinutes?: number;
+  hourlyLeaveMinutes?: number;
+  approvedExcusedMinutes?: number;
   late: number;
   early: number;
   detail: string;
@@ -175,6 +181,9 @@ export function downloadProfessionalAttendanceReport(args: ExportArgs) {
       open: a.open + s.open,
       off: a.off + s.off,
       worked: a.worked + s.worked,
+      permissionMinutes: a.permissionMinutes + (s.permissionMinutes || 0),
+      hourlyLeaveMinutes: a.hourlyLeaveMinutes + (s.hourlyLeaveMinutes || 0),
+      approvedExcusedMinutes: a.approvedExcusedMinutes + (s.approvedExcusedMinutes || 0),
     }),
     {
       workDays: 0,
@@ -185,6 +194,9 @@ export function downloadProfessionalAttendanceReport(args: ExportArgs) {
       open: 0,
       off: 0,
       worked: 0,
+      permissionMinutes: 0,
+      hourlyLeaveMinutes: 0,
+      approvedExcusedMinutes: 0,
     },
   );
   const attendanceDenominator = total.present + total.late + total.absent;
@@ -210,6 +222,8 @@ export function downloadProfessionalAttendanceReport(args: ExportArgs) {
     ["حاضر", total.present, "غياب", total.absent],
     ["تأخر", total.late, "انصراف مبكر", total.early],
     ["انصراف معلق", total.open, "راحة/عطلة", total.off],
+    ["إذن معتمد (دقائق)", total.permissionMinutes, "إجازة ساعية (دقائق)", total.hourlyLeaveMinutes],
+    ["إجمالي الدقائق المعفاة", total.approvedExcusedMinutes, "", ""],
     [],
     [
       "ملاحظة تشغيلية",
@@ -220,6 +234,7 @@ export function downloadProfessionalAttendanceReport(args: ExportArgs) {
     { s: { r: 0, c: 0 }, e: { r: 0, c: 3 } },
     { s: { r: 4, c: 0 }, e: { r: 4, c: 3 } },
     { s: { r: 10, c: 1 }, e: { r: 10, c: 3 } },
+    { s: { r: 12, c: 1 }, e: { r: 12, c: 3 } },
   ];
   titleStyle(dashboard.A1);
   subtitleStyle(dashboard.A2);
@@ -231,8 +246,8 @@ export function downloadProfessionalAttendanceReport(args: ExportArgs) {
   ["A8", "C8", "A9"].forEach((a) => cardStyle(dashboard[a], "warning"));
   cardStyle(dashboard.C9, "neutral");
   dashboard.B6.z = "0.0%";
-  dashboard.A11.s = {
-    ...(dashboard.A11.s || {}),
+  dashboard.A13.s = {
+    ...(dashboard.A13.s || {}),
     font: { name: "Arial", sz: 10, bold: true, color: { rgb: "334E68" } },
     fill: softFill,
     alignment: { horizontal: "right", vertical: "center", readingOrder: 2 },
@@ -252,6 +267,9 @@ export function downloadProfessionalAttendanceReport(args: ExportArgs) {
     "انصراف معلق",
     "راحة/عطلة",
     "ساعات العمل",
+    "دقائق الإذن",
+    "دقائق الإجازة الساعية",
+    "إجمالي الدقائق المعفاة",
     "نسبة الحضور",
   ];
   const summaryData: ExcelCell[][] = summaries.map((s) => {
@@ -269,6 +287,9 @@ export function downloadProfessionalAttendanceReport(args: ExportArgs) {
       s.open,
       s.off,
       `${Math.floor(s.worked / 60)}س ${s.worked % 60}د`,
+      s.permissionMinutes || 0,
+      s.hourlyLeaveMinutes || 0,
+      s.approvedExcusedMinutes || 0,
       rate,
     ];
   });
@@ -293,7 +314,7 @@ export function downloadProfessionalAttendanceReport(args: ExportArgs) {
   );
   styleReportWorkbook(summary, 4, 3, summaryData.length + 2);
   for (let r = 3; r < summaryData.length + 3; r += 1) {
-    const c = summary[XLSX.utils.encode_cell({ r, c: 11 })];
+    const c = summary[XLSX.utils.encode_cell({ r, c: 14 })];
     if (c) {
       c.z = "0.0%";
       c.s = {
@@ -316,6 +337,9 @@ export function downloadProfessionalAttendanceReport(args: ExportArgs) {
     "وقت الحضور",
     "وقت الانصراف",
     "مدة العمل",
+    "دقائق الإذن",
+    "دقائق الإجازة الساعية",
+    "إجمالي الدقائق المعفاة",
     "دقائق التأخر",
     "دقائق الانصراف المبكر",
     "تفصيل اليوم",
@@ -333,6 +357,9 @@ export function downloadProfessionalAttendanceReport(args: ExportArgs) {
         r.checkIn,
         r.checkOut,
         r.worked,
+        r.permissionMinutes || 0,
+        r.hourlyLeaveMinutes || 0,
+        r.approvedExcusedMinutes || 0,
         r.late,
         r.early,
         r.detail,

@@ -3,12 +3,15 @@ import ManagerLayout from "@/components/layout/ManagerLayout";
 import {
   getBackendAdmins,
   getBackendHrLeaveRequests,
+  getBackendHrLeaveAttachments,
+  downloadBackendHrLeaveAttachment,
   getBackendRequests,
   reviewBackendHrLeaveRequest,
   updateBackendRequest,
   manageBackendHrLeaveApproval,
   updateBackendHrLeaveLifecycle,
 } from "@/lib/backend";
+import type { HrLeaveAttachment } from "@/lib/backend";
 import {
   getNotifications,
   markAsRead as markNotificationAsRead,
@@ -44,6 +47,12 @@ const statusLabel = (status: string) => {
       return "مرفوض";
     case "confirmed":
       return "تم التأكيد";
+    case "completed":
+      return "انتهت الإجازة";
+    case "returned-early":
+      return "عاد مبكرًا";
+    case "returned-for-edit":
+      return "معاد للتعديل";
     default:
       return status;
   }
@@ -166,10 +175,18 @@ export default function ManagerRequests() {
         employeeName: String(row.employee_name ?? row.employeeName ?? row.employee_id ?? ""),
         jobNumber: String(row.job_number ?? row.jobNumber ?? ""),
         reason: String(row.reason || "بدون سبب"),
-        status: String(row.status || "pending"),
+        status: row.completed_at
+          ? "completed"
+          : String(row.status || "pending") === "returned"
+            ? row.actual_return_at
+              ? "returned-early"
+              : "returned-for-edit"
+            : String(row.status || "pending"),
         createdAt: String(row.created_at || new Date().toISOString()),
         startAt: row.start_at,
         endAt: row.end_at,
+        actualReturnAt: row.actual_return_at,
+        completedAt: row.completed_at,
         leaveTypeId: row.leave_type_id,
       }));
       const next = [
@@ -292,7 +309,7 @@ export default function ManagerRequests() {
 
   const manageApproval = async (
     request: any,
-    action: "delegate" | "escalate" | "return_for_edit",
+    action: "delegate" | "escalate" | "return_for_edit" | "cancel_delegation",
   ) => {
     if (request.type !== "hr-leave" || busy) return;
     const reason = window.prompt(
@@ -300,11 +317,13 @@ export default function ManagerRequests() {
         ? "اذكر سبب تفويض الموافقة:"
         : action === "escalate"
           ? "اذكر سبب تصعيد الطلب إلى المالك:"
-          : "اذكر سبب إعادة الطلب للموظف للتعديل:",
+          : action === "cancel_delegation"
+            ? "اذكر سبب إلغاء التفويض الحالي:"
+            : "اذكر سبب إعادة الطلب للموظف للتعديل:",
     )?.trim();
     if (!reason) return;
     const input: {
-      action: "delegate" | "escalate" | "return_for_edit";
+      action: "delegate" | "escalate" | "return_for_edit" | "cancel_delegation";
       reason: string;
       toApproverId?: string;
       startsAt?: string;
@@ -520,9 +539,26 @@ const HistoryCard = memo(function HistoryCard({
           <div className="text-xs text-muted-foreground mt-1">
             طلب {typeLabel(request.type)} · {request.reason || "بدون سبب"}
           </div>
+          {request.type === "permission" && request.startAt && request.endAt && (
+            <div className="text-xs text-muted-foreground mt-1">
+              وقت الإذن:{" "}
+              {new Date(request.startAt).toLocaleString("ar-SA", {
+                timeZone: request.timezone || "UTC",
+                dateStyle: "medium",
+                timeStyle: "short",
+              })}
+              {" → "}
+              {new Date(request.endAt).toLocaleTimeString("ar-SA", {
+                timeZone: request.timezone || "UTC",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </div>
+          )}
         </div>
         <span className="badge">{statusLabel(request.status)}</span>
       </div>
+      {request.type === "hr-leave" && <ManagerLeaveAttachments requestId={String(request.id)} />}
       {manageableLeave && (
         <div className="mt-3 flex flex-wrap gap-2">
           <button type="button" className="rounded-lg border px-3 py-1.5 text-xs" onClick={() => void lifecycle(request, "cancel")}>إلغاء الإجازة</button>
@@ -543,7 +579,7 @@ const RequestCard = memo(function RequestCard({
 }: {
   request: any;
   busy: boolean;
-  workflow: (request: any, action: "delegate" | "escalate" | "return_for_edit") => Promise<void>;
+  workflow: (request: any, action: "delegate" | "escalate" | "return_for_edit" | "cancel_delegation") => Promise<void>;
   review: (
     id: string,
     status: "approved" | "rejected",
@@ -581,6 +617,22 @@ const RequestCard = memo(function RequestCard({
               الفترة: {String(request.startAt || "").slice(0, 10)} → {String(request.endAt || "").slice(0, 10)}
             </div>
           )}
+          {request.type === "permission" && request.startAt && request.endAt && (
+            <div className="text-xs text-muted-foreground mt-1">
+              وقت الإذن:{" "}
+              {new Date(request.startAt).toLocaleString("ar-SA", {
+                timeZone: request.timezone || "UTC",
+                dateStyle: "medium",
+                timeStyle: "short",
+              })}
+              {" → "}
+              {new Date(request.endAt).toLocaleTimeString("ar-SA", {
+                timeZone: request.timezone || "UTC",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </div>
+          )}
           {isRebind && request.deviceLabel && (
             <div className="text-xs text-muted-foreground mt-1">
               الهاتف المطلوب: {request.deviceLabel}
@@ -608,9 +660,11 @@ const RequestCard = memo(function RequestCard({
           </button>
         </div>
       </div>
+      {request.type === "hr-leave" && <ManagerLeaveAttachments requestId={String(request.id)} />}
       {request.type === "hr-leave" && (
         <div className="mt-3 flex flex-wrap gap-2 border-t border-border/60 pt-3">
           <button type="button" disabled={busy} className="rounded-lg border px-3 py-1.5 text-xs disabled:opacity-50" onClick={() => void workflow(request, "delegate")}>تفويض الموافقة</button>
+          <button type="button" disabled={busy} className="rounded-lg border px-3 py-1.5 text-xs disabled:opacity-50" onClick={() => void workflow(request, "cancel_delegation")}>إلغاء التفويض الحالي</button>
           <button type="button" disabled={busy} className="rounded-lg border px-3 py-1.5 text-xs disabled:opacity-50" onClick={() => void workflow(request, "escalate")}>تصعيد للمالك</button>
           <button type="button" disabled={busy} className="rounded-lg border px-3 py-1.5 text-xs disabled:opacity-50" onClick={() => void workflow(request, "return_for_edit")}>إرجاع للتعديل</button>
         </div>
@@ -618,3 +672,102 @@ const RequestCard = memo(function RequestCard({
     </section>
   );
 });
+
+function ManagerLeaveAttachments({ requestId }: { requestId: string }) {
+  const [open, setOpen] = useState(false);
+  const [items, setItems] = useState<HrLeaveAttachment[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const load = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      setItems(await getBackendHrLeaveAttachments(requestId, "admin"));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر تحميل مرفقات الإجازة.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const download = async (item: HrLeaveAttachment) => {
+    setBusy(true);
+    setError("");
+    try {
+      const blob = await downloadBackendHrLeaveAttachment(requestId, item.id, "admin");
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = item.fileName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر تنزيل المرفق.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const preview = async (item: HrLeaveAttachment) => {
+    const previewWindow = window.open("about:blank", "_blank");
+    if (!previewWindow) {
+      setError("اسمح بفتح نافذة المعاينة لهذا الموقع.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const blob = await downloadBackendHrLeaveAttachment(requestId, item.id, "admin");
+      const url = URL.createObjectURL(blob);
+      previewWindow.opener = null;
+      previewWindow.location.href = url;
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (cause) {
+      previewWindow.close();
+      setError(cause instanceof Error ? cause.message : "تعذرت معاينة المرفق.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-3 border-t border-border/60 pt-3">
+      <button
+        type="button"
+        disabled={busy}
+        className="rounded-lg border px-3 py-1.5 text-xs disabled:opacity-50"
+        onClick={() => {
+          const next = !open;
+          setOpen(next);
+          if (next && items.length === 0) void load();
+        }}
+      >
+        {open ? "إخفاء المرفقات" : `عرض المرفقات (${items.length})`}
+      </button>
+      {open && (
+        <div className="mt-2 space-y-2">
+          {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+          {busy && <p className="text-xs text-muted-foreground">جارٍ تحميل المرفقات…</p>}
+          {items.map((item) => (
+            <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/40 p-2 text-xs">
+              <div className="min-w-0">
+                <div className="truncate font-bold">{item.fileName}</div>
+                <div className="text-muted-foreground">{Math.max(1, Math.round(item.sizeBytes / 1024))} KB · {new Date(item.createdAt).toLocaleDateString("ar-EG")}{item.expiresAt ? ` · تنتهي ${new Date(item.expiresAt).toLocaleDateString("ar-EG")}` : ""}</div>
+              </div>
+              <div className="flex items-center gap-2">
+                {(item.contentType === "application/pdf" || item.contentType.startsWith("image/")) && (
+                  <button type="button" disabled={busy} onClick={() => void preview(item)} className="rounded-lg border px-2 py-1 disabled:opacity-50">معاينة</button>
+                )}
+                <button type="button" disabled={busy} onClick={() => void download(item)} className="rounded-lg border px-2 py-1 disabled:opacity-50">تنزيل</button>
+              </div>
+            </div>
+          ))}
+          {!busy && items.length === 0 && !error && <p className="text-xs text-muted-foreground">لا توجد مرفقات.</p>}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -169,6 +169,8 @@ export function normalise(
       actualEnd: shift.actualEnd,
       workedMinutes: shift.workedMinutes,
       breakMinutes: shift.breakMinutes,
+      paidBreakMinutes: shift.paidBreakMinutes,
+      unpaidBreakMinutes: shift.unpaidBreakMinutes,
       calendarDays: shift.calendarDays,
       exceptions: [...new Set(shift.exceptions.map((item) => item.code))].sort(),
     })),

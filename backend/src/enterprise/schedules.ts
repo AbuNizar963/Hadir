@@ -206,7 +206,9 @@ function occurrenceFromSegment(
   segment: WorkSchedule["segments"][number],
 ): ShiftOccurrence {
   const bounds = segmentBounds(date, segment, timezone);
-  const unpaidBreak = segment.paidBreak ? 0 : positiveInteger(segment.breakMinutes, 0);
+  const configuredBreak = positiveInteger(segment.breakMinutes, 0);
+  const paidBreak = segment.paidBreak ? configuredBreak : 0;
+  const unpaidBreak = segment.paidBreak ? 0 : configuredBreak;
   const durationMinutes = Math.max(0, Math.round((bounds.end.getTime() - bounds.start.getTime()) / 60_000));
   return {
     occurrenceId: shiftId(assignment, date, index),
@@ -217,6 +219,7 @@ function occurrenceFromSegment(
     start: bounds.start,
     end: bounds.end,
     scheduledMinutes: Math.max(0, durationMinutes - unpaidBreak),
+    paidBreakMinutes: paidBreak,
     unpaidBreakMinutes: unpaidBreak,
     timezone,
     schedule: assignment.schedule,

@@ -1,15 +1,95 @@
 type Env = {
   DB: D1Database;
   LEAVE_ATTACHMENTS?: R2Bucket;
+  HR_LEAVE_ATTACHMENT_RETENTION_DAYS?: string;
   PROFILE_IMAGES?: R2Bucket;
+  APP_TIMEZONE?: string;
 };
 type Actor = { id: string; role: string; name?: string };
 import { administratorCanAccessEmployee } from "./organizational-scope";
 import { getAttendanceShiftForDay, dateKey } from "./attendance-period";
 import { requestWithBodyLimit } from "./request-body-limit.js";
+import { systemTimeZone } from "./enterprise/service";
+import { startOfLocalDay, endOfLocalDay } from "./enterprise/time";
 
 const uid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
+
+export function isValidHrLeaveAttachmentPayload(contentType: string, bytes: ArrayBuffer): boolean {
+  const data = new Uint8Array(bytes);
+  if (data.length < 4) return false;
+  switch (contentType.toLowerCase()) {
+    case "application/pdf":
+      return data.length >= 5 && new TextDecoder().decode(data.subarray(0, 5)) === "%PDF-";
+    case "image/jpeg":
+      return data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff;
+    case "image/png":
+      return data.length >= 8 && [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((value, index) => data[index] === value);
+    case "image/webp":
+      return data.length >= 12 &&
+        new TextDecoder().decode(data.subarray(0, 4)) === "RIFF" &&
+        new TextDecoder().decode(data.subarray(8, 12)) === "WEBP";
+    case "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
+      if (data[0] !== 0x50 || data[1] !== 0x4b || data[2] !== 0x03 || data[3] !== 0x04) return false;
+      const directory = new TextDecoder().decode(data);
+      return directory.includes("[Content_Types].xml") && directory.includes("word/document.xml");
+    }
+    default:
+      return false;
+  }
+}
+
+export function calculateHrLeaveAttachmentExpiry(
+  createdAt: string,
+  retentionDaysValue?: string,
+): string | null {
+  const retentionDays = Number(retentionDaysValue);
+  if (!Number.isInteger(retentionDays) || retentionDays <= 0 || retentionDays > 36500)
+    return null;
+  const createdAtMs = Date.parse(createdAt);
+  if (!Number.isFinite(createdAtMs)) return null;
+  return new Date(createdAtMs + retentionDays * 24 * 60 * 60 * 1000).toISOString();
+}
+
+
+export async function cleanupExpiredHrLeaveAttachments(
+  env: Env,
+  at = new Date(),
+) {
+  if (!env.LEAVE_ATTACHMENTS)
+    return { scanned: 0, deleted: 0, failed: 0, skipped: "R2_NOT_CONFIGURED" };
+  const cutoff = at.toISOString();
+  let rows: { id: string; objectKey: string }[] = [];
+  try {
+    const result = await env.DB.prepare(
+      "SELECT id,object_key AS objectKey FROM hr_leave_attachments WHERE deleted_at IS NULL AND expires_at IS NOT NULL AND expires_at<=? ORDER BY expires_at,id LIMIT 200",
+    ).bind(cutoff).all<{ id: string; objectKey: string }>();
+    rows = result.results || [];
+  } catch (error) {
+    console.error("[hr-leave-attachments] retention scan failed", error);
+    return { scanned: 0, deleted: 0, failed: 0, skipped: "HR_SCHEMA_NOT_READY" };
+  }
+
+  let deleted = 0;
+  let failed = 0;
+  for (const row of rows) {
+    try {
+      await env.LEAVE_ATTACHMENTS.delete(row.objectKey);
+      const result = await env.DB.prepare(
+        "UPDATE hr_leave_attachments SET deleted_at=? WHERE id=? AND deleted_at IS NULL",
+      ).bind(cutoff, row.id).run();
+      if (Number(result.meta?.changes || 0) > 0) deleted += 1;
+    } catch (error) {
+      failed += 1;
+      console.error("[hr-leave-attachments] expired object cleanup failed", {
+        attachmentId: row.id,
+        error,
+      });
+    }
+  }
+  return { scanned: rows.length, deleted, failed, hasMore: rows.length === 200 };
+}
+
 const json = (data: unknown, status = 200, origin = "*") =>
   new Response(JSON.stringify(data), {
     status,
@@ -411,6 +491,12 @@ export async function handleHrLeaveApi(
           origin,
         );
       const bytes = await file.arrayBuffer();
+      if (!isValidHrLeaveAttachmentPayload(file.type, bytes))
+        return json(
+          { error: "محتوى الملف لا يطابق نوعه المعلن؛ ارفع ملفاً سليماً من النوع المسموح." },
+          415,
+          origin,
+        );
       const digest = await crypto.subtle.digest("SHA-256", bytes);
       const sha256 = Array.from(new Uint8Array(digest))
         .map((x) => x.toString(16).padStart(2, "0"))
@@ -426,11 +512,16 @@ export async function handleHrLeaveApi(
           sha256,
         },
       });
+      const createdAt = now();
+      const expiresAt = calculateHrLeaveAttachmentExpiry(
+        createdAt,
+        env.HR_LEAVE_ATTACHMENT_RETENTION_DAYS,
+      );
       try {
-        await env.DB.prepare(
-          "INSERT INTO hr_leave_attachments(id,request_id,employee_id,object_key,file_name,content_type,size_bytes,sha256,uploaded_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
-        )
-          .bind(
+        await env.DB.batch([
+          env.DB.prepare(
+            "INSERT INTO hr_leave_attachments(id,request_id,employee_id,object_key,file_name,content_type,size_bytes,sha256,uploaded_by,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+          ).bind(
             id,
             requestId,
             request.employeeId,
@@ -440,9 +531,21 @@ export async function handleHrLeaveApi(
             file.size,
             sha256,
             actor.id,
-            now(),
-          )
-          .run();
+            createdAt,
+            expiresAt,
+          ),
+          env.DB.prepare(
+            "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) SELECT ?,?,?,?,?,?,? WHERE changes()>0",
+          ).bind(
+            uid(),
+            actor.id,
+            String(actor.name || actor.id),
+            "HR_LEAVE_ATTACHMENT_UPLOADED",
+            `leave-request:${requestId}`,
+            JSON.stringify({ attachmentId: id, fileName: String(file.name).slice(0, 255), contentType: file.type, sizeBytes: file.size, sha256 }),
+            createdAt,
+          ),
+        ]);
       } catch (error) {
         await attachmentBucket.delete(key).catch(() => undefined);
         return json(
@@ -459,6 +562,7 @@ export async function handleHrLeaveApi(
           contentType: file.type,
           sizeBytes: file.size,
           sha256,
+          expiresAt,
         },
         201,
         origin,
@@ -475,6 +579,22 @@ export async function handleHrLeaveApi(
         const object = await attachmentBucket.get(String(row.object_key));
         if (!object)
           return json({ error: "المرفق غير موجود في التخزين" }, 404, origin);
+        try {
+          await env.DB.prepare(
+            "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) VALUES(?,?,?,?,?,?,?)",
+          ).bind(
+            uid(),
+            actor.id,
+            String(actor.name || actor.id),
+            "HR_LEAVE_ATTACHMENT_DOWNLOADED",
+            `leave-request:${requestId}`,
+            JSON.stringify({ attachmentId, fileName: String(row.file_name || "") }),
+            now(),
+          ).run();
+        } catch (error) {
+          console.error("[hr-leave-attachment-audit] download access could not be recorded", error);
+          return json({ error: "تعذر تسجيل عملية الوصول إلى المرفق؛ أعد المحاولة لاحقاً." }, 503, origin);
+        }
         return new Response(object.body, {
           status: 200,
           headers: {
@@ -487,14 +607,35 @@ export async function handleHrLeaveApi(
         });
       }
       if (req.method === "DELETE") {
-        await attachmentBucket
-          .delete(String(row.object_key))
-          .catch(() => undefined);
-        await env.DB.prepare(
-          "UPDATE hr_leave_attachments SET deleted_at=? WHERE id=? AND deleted_at IS NULL",
-        )
-          .bind(now(), attachmentId)
-          .run();
+        try {
+          await attachmentBucket.delete(String(row.object_key));
+        } catch (error) {
+          console.error("[hr-leave-attachment-delete] R2 deletion failed", error);
+          return json(
+            {
+              error: "تعذر حذف المرفق من التخزين؛ لم يتم تغيير سجل المرفق.",
+            },
+            502,
+            origin,
+          );
+        }
+        const deletedAt = now();
+        await env.DB.batch([
+          env.DB.prepare(
+            "UPDATE hr_leave_attachments SET deleted_at=? WHERE id=? AND deleted_at IS NULL",
+          ).bind(deletedAt, attachmentId),
+          env.DB.prepare(
+            "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) SELECT ?,?,?,?,?,?,? WHERE changes()>0",
+          ).bind(
+            uid(),
+            actor.id,
+            String(actor.name || actor.id),
+            "HR_LEAVE_ATTACHMENT_DELETED",
+            `leave-request:${requestId}`,
+            JSON.stringify({ attachmentId, fileName: String(row.file_name || "") }),
+            deletedAt,
+          ),
+        ]);
         return json({ ok: true }, 200, origin);
       }
     }
@@ -815,7 +956,14 @@ export async function handleHrLeaveApi(
       const key = lifecycleKey(body.idempotencyKey);
       if (!key) return json({ error: "مفتاح التكرار غير صحيح" }, 400, origin);
       if (action === "edit") {
-        if (!["pending", "returned"].includes(String(request.status)))
+        const editableReturnedRequest =
+          String(request.status) === "returned" &&
+          !request.actual_return_at &&
+          !request.completed_at;
+        if (
+          String(request.status) !== "pending" &&
+          !editableReturnedRequest
+        )
           return json(
             { error: "لا يمكن تعديل الطلب بعد اتخاذ قرار بشأنه" },
             409,
@@ -912,7 +1060,7 @@ export async function handleHrLeaveApi(
         const timestamp = now();
         const updated = await env.DB.batch([
           env.DB.prepare(
-            "UPDATE hr_leave_requests SET leave_type_id=?,start_at=?,end_at=?,requested_minutes=?,reason=?,version=version+1,updated_at=? WHERE id=? AND status='pending' AND version=? AND NOT EXISTS (SELECT 1 FROM hr_leave_requests other WHERE other.employee_id=? AND other.id<>? AND other.status IN ('pending','approved','extended') AND other.start_at < ? AND other.end_at > ?)",
+            "UPDATE hr_leave_requests SET leave_type_id=?,start_at=?,end_at=?,requested_minutes=?,reason=?,status='pending',version=version+1,updated_at=? WHERE id=? AND status IN ('pending','returned') AND actual_return_at IS NULL AND completed_at IS NULL AND version=? AND NOT EXISTS (SELECT 1 FROM hr_leave_requests other WHERE other.employee_id=? AND other.id<>? AND other.status IN ('pending','approved','extended') AND other.start_at < ? AND other.end_at > ?)",
           ).bind(
             leaveTypeId,
             startAt,
@@ -1213,6 +1361,13 @@ export async function handleHrLeaveApi(
             400,
             origin,
           );
+        const overlap = await env.DB.prepare(
+          "SELECT id FROM hr_leave_requests WHERE employee_id=? AND id<>? AND status IN ('pending','approved','extended') AND start_at < ? AND end_at > ? LIMIT 1",
+        )
+          .bind(request.employee_id, request.id, newEndAt, request.end_at)
+          .first();
+        if (overlap)
+          return json({ error: "يتداخل التمديد مع إجازة أخرى" }, 409, origin);
         const additionalMinutes = await scheduledLeaveMinutes(
           env,
           request.employee_id,
@@ -1223,7 +1378,7 @@ export async function handleHrLeaveApi(
           return json({ error: "مدة التمديد غير صحيحة" }, 400, origin);
         const results = await env.DB.batch([
           env.DB.prepare(
-            "INSERT INTO hr_leave_ledger(id,employee_id,leave_type_id,amount_minutes,balance_after_minutes,event_type,source_id,idempotency_key,reason,actor_id,occurred_at,created_at) SELECT ?,b.employee_id,b.leave_type_id,?,b.closing_minutes-?,'consumption',?,?,?, ?,?,? FROM hr_leave_balances b WHERE b.employee_id=? AND b.leave_type_id=? AND b.closing_minutes >= ? AND EXISTS (SELECT 1 FROM hr_leave_requests r WHERE r.id=? AND r.status IN ('approved','extended'))",
+            "INSERT INTO hr_leave_ledger(id,employee_id,leave_type_id,amount_minutes,balance_after_minutes,event_type,source_id,idempotency_key,reason,actor_id,occurred_at,created_at) SELECT ?,b.employee_id,b.leave_type_id,?,b.closing_minutes-?,'consumption',?,?,?, ?,?,? FROM hr_leave_balances b WHERE b.employee_id=? AND b.leave_type_id=? AND b.closing_minutes >= ? AND EXISTS (SELECT 1 FROM hr_leave_requests r WHERE r.id=? AND r.status IN ('approved','extended')) AND NOT EXISTS (SELECT 1 FROM hr_leave_requests overlapping WHERE overlapping.employee_id=? AND overlapping.id<>? AND overlapping.status IN ('pending','approved','extended') AND overlapping.start_at < ? AND overlapping.end_at > ?)",
           ).bind(
             uid(),
             -additionalMinutes,
@@ -1238,6 +1393,10 @@ export async function handleHrLeaveApi(
             request.leave_type_id,
             additionalMinutes,
             request.id,
+            request.employee_id,
+            request.id,
+            newEndAt,
+            request.end_at,
           ),
           env.DB.prepare(
             "UPDATE hr_leave_balances SET consumed_minutes=consumed_minutes+?,closing_minutes=closing_minutes-?,version=version+1,updated_at=? WHERE employee_id=? AND leave_type_id=? AND EXISTS (SELECT 1 FROM hr_leave_ledger l WHERE l.idempotency_key=? AND l.source_id=? )",
@@ -1411,6 +1570,19 @@ export async function handleHrLeaveApi(
         503,
         origin,
       );
+    if (
+      approvalAction === "cancel_delegation" &&
+      !availableTables.has("hr_leave_approval_delegations")
+    )
+      return json(
+        {
+          error: "HR_SCHEMA_NOT_READY",
+          message: "ترحيل تفويض الموافقات غير مطبق.",
+          missingTables: ["hr_leave_approval_delegations"],
+        },
+        503,
+        origin,
+      );
     const approvalRequest = await env.DB.prepare(
       "SELECT * FROM hr_leave_requests WHERE id=? AND status IN ('pending','returned') LIMIT 1",
     )
@@ -1442,6 +1614,74 @@ export async function handleHrLeaveApi(
           .bind(approvalRequest.id, currentApproval.sequence)
           .first<any>()
       : null;
+    const actionReason = String(body.reason || "").trim();
+    if (approvalAction === "cancel_delegation") {
+      if (!actionReason)
+        return json({ error: "سبب الإجراء مطلوب" }, 400, origin);
+      if (!activeDelegation)
+        return json({ error: "لا يوجد تفويض نشط لهذه المرحلة" }, 409, origin);
+      if (
+        actor.role !== "owner" &&
+        String(activeDelegation.fromApproverId) !== actor.id
+      )
+        return json(
+          { error: "إلغاء التفويض متاح للمفوِّض أو المالك فقط" },
+          403,
+          origin,
+        );
+
+      const revokedAt = now();
+      const results = await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE hr_leave_approval_delegations SET status='revoked' WHERE id=? AND status='active' AND EXISTS (SELECT 1 FROM hr_leave_approvals WHERE request_id=? AND sequence=? AND status='pending' AND approver_id=?)",
+        ).bind(
+          activeDelegation.id,
+          approvalRequest.id,
+          currentApproval.sequence,
+          activeDelegation.toApproverId,
+        ),
+        env.DB.prepare(
+          "UPDATE hr_leave_approvals SET approver_id=? WHERE request_id=? AND sequence=? AND status='pending' AND approver_id=? AND changes()>0",
+        ).bind(
+          activeDelegation.fromApproverId,
+          approvalRequest.id,
+          currentApproval.sequence,
+          activeDelegation.toApproverId,
+        ),
+        env.DB.prepare(
+          "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) SELECT ?,?,?,?,?,?,? WHERE changes()>0",
+        ).bind(
+          uid(),
+          actor.id,
+          String(actor.name || actor.id),
+          "HR_LEAVE_APPROVAL_DELEGATION_REVOKED",
+          `leave-request:${approvalRequest.id}`,
+          JSON.stringify({
+            delegationId: activeDelegation.id,
+            approvalSequence: currentApproval.sequence,
+            delegatedTo: activeDelegation.toApproverId,
+            reason: actionReason,
+          }),
+          revokedAt,
+        ),
+      ]);
+      if (Number(results[0]?.meta?.changes || 0) < 1)
+        return json(
+          { error: "تعذر إلغاء التفويض؛ ربما عولجت المرحلة بالتزامن" },
+          409,
+          origin,
+        );
+      return json(
+        {
+          ok: true,
+          status: "delegation_revoked",
+          approvalSequence: currentApproval.sequence,
+          approverId: activeDelegation.fromApproverId,
+        },
+        200,
+        origin,
+      );
+    }
     if (activeDelegation) {
       const checkedAt = Date.parse(now());
       const startsAt = Date.parse(String(activeDelegation.startsAt));
@@ -1497,7 +1737,6 @@ export async function handleHrLeaveApi(
       actor.role !== "owner"
     )
       return json({ error: "هذا الطلب موجه لموافق آخر" }, 403, origin);
-    const actionReason = String(body.reason || "").trim();
     if (
       ["delegate", "escalate", "return_for_edit"].includes(approvalAction) &&
       !actionReason
@@ -2252,5 +2491,160 @@ export async function handleHrLeaveApi(
       .all();
     return json(rows.results || [], 200, origin);
   }
+
+  if (path === "/api/hr/reports/leave" && req.method === "GET") {
+    if (!admin(actor)) return json({ error: "غير مصرح" }, 403, origin);
+    const from = String(url.searchParams.get("from") || "").trim();
+    const to = String(url.searchParams.get("to") || "").trim();
+    const employeeId = String(url.searchParams.get("employeeId") || "").trim();
+    const leaveTypeId = String(url.searchParams.get("leaveTypeId") || "").trim();
+    const validDay = (value: string) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+      const parsed = new Date(value + "T00:00:00.000Z");
+      return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+    };
+    if (!validDay(from) || !validDay(to) || to < from ||
+        Date.parse(to + "T00:00:00.000Z") - Date.parse(from + "T00:00:00.000Z") > 3660 * 86400000) {
+      return json({ error: "حدد فترة صحيحة لا تتجاوز عشر سنوات" }, 400, origin);
+    }
+    if (employeeId && !(await adminCanAccessEmployee(env, actor, employeeId))) {
+      return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
+    }
+    if (leaveTypeId) {
+      const selectedLeaveType = await env.DB.prepare(
+        "SELECT id,scope_type AS scopeType,scope_id AS scopeId,active FROM hr_leave_types WHERE id=? LIMIT 1",
+      ).bind(leaveTypeId).first<any>();
+      if (!selectedLeaveType || Number(selectedLeaveType.active) !== 1)
+        return json({ error: "نوع الإجازة غير موجود أو غير فعال" }, 404, origin);
+      if (actor.role !== "owner") {
+        const adminScope = await env.DB.prepare(
+          "SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
+        ).bind(actor.id).first<any>();
+        if (!leaveTypeInAdminScope(selectedLeaveType, adminScope))
+          return json({ error: "نوع الإجازة خارج نطاقك الإداري" }, 403, origin);
+      }
+    }
+    const requiredReportTables = ["request_time_intervals", "request_review_audit"];
+    const reportTableRows = await env.DB.prepare(
+      `SELECT name FROM sqlite_master WHERE type='table' AND name IN (${requiredReportTables.map(() => "?").join(",")})`,
+    ).bind(...requiredReportTables).all<{ name: string }>();
+    const existingReportTables = new Set((reportTableRows.results || []).map((row) => String(row.name)));
+    const missingReportTables = requiredReportTables.filter((name) => !existingReportTables.has(name));
+    if (missingReportTables.length) {
+      return json({
+        error: "HR_REPORT_SCHEMA_NOT_READY",
+        message: "يلزم تطبيق ترحيلات تقارير الأذونات قبل عرض التقرير.",
+        missingTables: missingReportTables,
+      }, 503, origin);
+    }
+    const leaveColumns = await env.DB.prepare("PRAGMA table_info(hr_leave_requests)").all<{ name: string }>();
+    const missingReportColumns = ["completed_at"].filter((name) =>
+      !(leaveColumns.results || []).some((column) => column.name === name),
+    );
+    if (missingReportColumns.length) {
+      return json({
+        error: "HR_REPORT_SCHEMA_NOT_READY",
+        message: "يلزم تطبيق ترحيل إكمال الإجازات قبل عرض الحالات النهائية.",
+        missingColumns: missingReportColumns,
+      }, 503, origin);
+    }
+    const scopePredicate = actor.role === "owner"
+      ? "1=1"
+      : "EXISTS (SELECT 1 FROM admin_accounts a WHERE a.id=? AND a.active=1 AND a.organization_id=e.organization_id AND (a.branch_id IS NULL OR a.branch_id=e.branch_id) AND (a.department_id IS NULL OR a.department_id=e.department_id))";
+    const scopedBindings: unknown[] = actor.role === "owner" ? [] : [actor.id];
+    const employeePredicate = employeeId ? " AND e.id=?" : "";
+    const employeeBindings: unknown[] = employeeId ? [employeeId] : [];
+    const reportTimezone = await systemTimeZone(env);
+    const rangeStart = startOfLocalDay(from, reportTimezone).toISOString();
+    const rangeEndExclusive = endOfLocalDay(to, reportTimezone).toISOString();
+    const rangeStartMs = Date.parse(rangeStart);
+    const rangeEndMs = Date.parse(rangeEndExclusive);
+    const limit = 5000;
+    const requestRows = await env.DB.prepare(
+      `SELECT r.id,r.employee_id,r.leave_type_id,r.start_at,r.end_at,r.effective_end_at,r.actual_return_at,r.completed_at,r.requested_minutes,r.reason,r.status,r.created_at,r.updated_at,r.approved_at,e.name AS employeeName,e.job_number AS jobNumber,e.organization_id AS organizationId,e.branch_id AS branchId,e.department_id AS departmentId,t.name AS leaveTypeName,t.code AS leaveTypeCode,t.paid AS paid FROM hr_leave_requests r JOIN employees e ON e.id=r.employee_id JOIN hr_leave_types t ON t.id=r.leave_type_id WHERE r.start_at<? AND COALESCE(r.effective_end_at,r.end_at)>=? AND ${scopePredicate}${employeePredicate} AND (?='' OR r.leave_type_id=?) ORDER BY r.start_at DESC,r.id LIMIT ?`,
+    ).bind(rangeEndExclusive, rangeStart, ...scopedBindings, ...employeeBindings, leaveTypeId, leaveTypeId, limit + 1).all();
+    const balanceRows = await env.DB.prepare(
+      `SELECT b.employee_id AS employeeId,e.name AS employeeName,e.job_number AS jobNumber,t.id AS leaveTypeId,t.name AS leaveTypeName,t.code AS leaveTypeCode,t.paid AS paid,b.period_start AS periodStart,b.period_end AS periodEnd,b.opening_minutes AS openingMinutes,b.accrued_minutes AS accruedMinutes,b.consumed_minutes AS consumedMinutes,b.restored_minutes AS restoredMinutes,b.closing_minutes AS closingMinutes,b.version,b.updated_at AS updatedAt FROM hr_leave_balances b JOIN employees e ON e.id=b.employee_id JOIN hr_leave_types t ON t.id=b.leave_type_id WHERE b.period_start<=? AND b.period_end>=? AND ${scopePredicate}${employeePredicate} AND (?='' OR b.leave_type_id=?) ORDER BY e.name,t.name,b.period_start LIMIT ?`,
+    ).bind(to, from, ...scopedBindings, ...employeeBindings, leaveTypeId, leaveTypeId, limit + 1).all();
+    const ledgerRows = await env.DB.prepare(
+      `SELECT l.id,l.employee_id AS employeeId,e.name AS employeeName,e.job_number AS jobNumber,l.leave_type_id AS leaveTypeId,t.name AS leaveTypeName,t.code AS leaveTypeCode,l.amount_minutes AS amountMinutes,l.balance_after_minutes AS balanceAfterMinutes,l.event_type AS eventType,l.source_id AS sourceId,l.reason,l.actor_id AS actorId,l.occurred_at AS occurredAt FROM hr_leave_ledger l JOIN employees e ON e.id=l.employee_id JOIN hr_leave_types t ON t.id=l.leave_type_id WHERE l.occurred_at>=? AND l.occurred_at<? AND ${scopePredicate}${employeePredicate} AND (?='' OR l.leave_type_id=?) ORDER BY l.occurred_at DESC,l.id LIMIT ?`,
+    ).bind(rangeStart, rangeEndExclusive, ...scopedBindings, ...employeeBindings, leaveTypeId, leaveTypeId, limit + 1).all();
+    const permissionRows = await env.DB.prepare(
+      `SELECT i.id,i.request_id AS requestId,i.employee_id AS employeeId,e.name AS employeeName,e.job_number AS jobNumber,i.start_at AS startAt,i.end_at AS endAt,i.timezone,a.decision,a.reviewer_id AS reviewerId,a.reviewed_at AS reviewedAt FROM request_time_intervals i JOIN employees e ON e.id=i.employee_id LEFT JOIN request_review_audit a ON a.request_id=i.request_id WHERE i.start_at<? AND i.end_at>? AND ${scopePredicate}${employeePredicate} ORDER BY i.start_at DESC,i.id LIMIT ?`,
+    ).bind(rangeEndExclusive, rangeStart, ...scopedBindings, ...employeeBindings, limit + 1).all();
+    const requests = requestRows.results || [];
+    const balances = balanceRows.results || [];
+    const movements = ledgerRows.results || [];
+    const permissions = permissionRows.results || [];
+    const total = (key: string, rows: any[]) => rows.reduce((sum, row) => sum + Number(row[key] || 0), 0);
+    const permissionIntervalsByEmployee = new Map<string, Array<{ start: number; end: number }>>();
+    for (const row of permissions as any[]) {
+      if (row.decision !== "approved") continue;
+      const start = Date.parse(String(row.startAt || ""));
+      const end = Date.parse(String(row.endAt || ""));
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
+      const clippedStart = Math.max(start, rangeStartMs);
+      const clippedEnd = Math.min(end, rangeEndMs);
+      if (clippedEnd <= clippedStart) continue;
+      const employeeKey = String(row.employeeId);
+      const intervals = permissionIntervalsByEmployee.get(employeeKey) || [];
+      intervals.push({ start: clippedStart, end: clippedEnd });
+      permissionIntervalsByEmployee.set(employeeKey, intervals);
+    }
+    const permissionMinutes = [...permissionIntervalsByEmployee.values()].reduce((totalMinutes, intervals) => {
+      intervals.sort((left, right) => left.start - right.start || left.end - right.end);
+      let mergedStart = -1;
+      let mergedEnd = -1;
+      let minutes = 0;
+      for (const interval of intervals) {
+        if (mergedStart < 0) {
+          mergedStart = interval.start;
+          mergedEnd = interval.end;
+        } else if (interval.start <= mergedEnd) {
+          mergedEnd = Math.max(mergedEnd, interval.end);
+        } else {
+          minutes += Math.ceil((mergedEnd - mergedStart) / 60000);
+          mergedStart = interval.start;
+          mergedEnd = interval.end;
+        }
+      }
+      if (mergedStart >= 0) minutes += Math.ceil((mergedEnd - mergedStart) / 60000);
+      return totalMinutes + minutes;
+    }, 0);
+    const completed = requests.filter((row: any) => row.status === "returned" && !!row.completed_at);
+    const earlyReturned = requests.filter((row: any) => row.status === "returned" && !!row.actual_return_at);
+    const returnedForEdit = requests.filter((row: any) => row.status === "returned" && !row.completed_at && !row.actual_return_at);
+    return json({
+      period: { from, to },
+      generatedAt: now(),
+      truncated: [requests, balances, movements, permissions].some((rows) => rows.length > limit),
+      summary: {
+        requests: requests.length,
+        pending: requests.filter((row: any) => row.status === "pending").length,
+        approved: requests.filter((row: any) => ["approved", "extended"].includes(String(row.status))).length,
+        completed: completed.length,
+        earlyReturned: earlyReturned.length,
+        returnedForEdit: returnedForEdit.length,
+        rejected: requests.filter((row: any) => row.status === "rejected").length,
+        cancelled: requests.filter((row: any) => ["cancelled", "partially_cancelled"].includes(String(row.status))).length,
+        requestedMinutes: total("requested_minutes", requests),
+        balanceRows: balances.length,
+        closingBalanceMinutes: total("closingMinutes", balances),
+        accruedMinutes: total("accruedMinutes", balances),
+        consumedMinutes: total("consumedMinutes", balances),
+        restoredMinutes: total("restoredMinutes", balances),
+        permissionIntervals: permissions.length,
+        approvedPermissionIntervals: permissions.filter((row: any) => row.decision === "approved").length,
+        pendingPermissionIntervals: permissions.filter((row: any) => !row.decision).length,
+        rejectedPermissionIntervals: permissions.filter((row: any) => row.decision === "rejected").length,
+        permissionMinutes,
+      },
+      requests,
+      balances,
+      movements,
+      permissions,
+    }, 200, origin);
+  }
+
   return json({ error: "المسار غير موجود" }, 404, origin);
 }

@@ -76,13 +76,67 @@ jobs:
           npx wrangler r2 object put "hadir-d1-backups/$object_key" --file "$backup_file" --content-type application/sql --remote --jurisdiction eu --config wrangler.jsonc
           npx wrangler r2 object get "hadir-d1-backups/$object_key" --file /tmp/hadir-d1-backup-verify.sql --remote --jurisdiction eu --config wrangler.jsonc
           cmp "$backup_file" /tmp/hadir-d1-backup-verify.sql
+
+          # Prove the exported SQL can be restored into a clean SQLite database
+          # before any production migration or Worker deployment is attempted.
+          python - "$backup_file" <<'PY'
+          import pathlib, sqlite3, sys
+          db = sqlite3.connect("/tmp/hadir-d1-restore-test.db")
+          db.executescript(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          db.execute("PRAGMA foreign_keys = ON")
+          integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
+          if integrity != "ok":
+              raise SystemExit(f"ERROR: restored D1 backup failed integrity_check: {integrity}")
+          violations = db.execute("PRAGMA foreign_key_check").fetchall()
+          if violations:
+              raise SystemExit(f"ERROR: restored D1 backup has foreign-key violations: {violations[:20]}")
+          tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+          required = {
+              "employees", "attendance", "auth_sessions", "attendance_challenges",
+              "raw_time_events", "attendance_evaluations", "hr_leave_types",
+              "hr_leave_requests", "hr_leave_request_events", "hr_leave_approvals",
+              "hr_leave_ledger", "hr_leave_attachments",
+              "request_review_audit", "request_time_intervals",
+          }
+          missing = sorted(required - tables)
+          if missing:
+              raise SystemExit(f"ERROR: restored D1 backup is missing required tables: {missing}")
+          print(f"Restored SQLite backup: {len(tables)} tables; integrity_check=ok; foreign_key_check=clean.")
+          for table in sorted(required):
+              count = db.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+              print(f"  {table}: {count} rows")
+          PY
+
+          manifest_key="${object_key%.sql}.manifest.json"
+          manifest_file="/tmp/hadir-d1-backup-$timestamp.manifest.json"
+          python - "$manifest_file" "$object_key" "$backup_bytes" "$backup_sha" "$timestamp" "$GITHUB_SHA" <<'PY'
+          import json,sys
+          path,key,size,sha,timestamp,commit=sys.argv[1:]
+          with open(path,"w",encoding="utf-8") as f:
+              json.dump({
+                  "schema":"hadir.d1-backup-manifest.v1",
+                  "database":"hadir",
+                  "environment":"production",
+                  "object_key":key,
+                  "size_bytes":int(size),
+                  "sha256":sha,
+                  "exported_at":timestamp,
+                  "source_commit":commit,
+                  "restore_test":"passed",
+              },f,ensure_ascii=False,indent=2)
+          PY
+          npx wrangler r2 object put "hadir-d1-backups/$manifest_key" --file "$manifest_file" --content-type application/json --remote --jurisdiction eu --config wrangler.jsonc
+          npx wrangler r2 object get "hadir-d1-backups/$manifest_key" --file /tmp/hadir-d1-backup-manifest-verify.json --remote --jurisdiction eu --config wrangler.jsonc
+          cmp "$manifest_file" /tmp/hadir-d1-backup-manifest-verify.json
           {
-            echo "### Production D1 backup verified"
-            echo "- R2 object: hadir-d1-backups/$object_key"
+            echo "### Production D1 backup and restore verified"
+            echo "- R2 SQL object: hadir-d1-backups/$object_key"
+            echo "- R2 manifest: hadir-d1-backups/$manifest_key"
             echo "- Size: $backup_bytes bytes"
             echo "- SHA-256: $backup_sha"
+            echo "- Local restore: integrity and foreign-key checks passed"
           } >> "$GITHUB_STEP_SUMMARY"
-          rm -f "$backup_file" /tmp/hadir-d1-backup-verify.sql
+          rm -f "$backup_file" /tmp/hadir-d1-backup-verify.sql "$manifest_file" /tmp/hadir-d1-backup-manifest-verify.json /tmp/hadir-d1-restore-test.db
       - name: Apply pending remote D1 migrations
         working-directory: backend
         shell: bash
@@ -276,6 +330,32 @@ jobs:
           import json,sys
           with open(sys.argv[1],encoding='utf-8') as f: data=json.load(f)
           assert data.get('ok') is True,data; assert data.get('d1') is True,data
+          PY
+
+      - name: Verify deployed API compatibility contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 5 --retry-delay 3 \
+            "https://hadir-api.abunizar963.workers.dev/api/deployment/compatibility?release=$GITHUB_SHA" \
+            -o /tmp/api-compatibility.json
+          python - /tmp/api-compatibility.json <<'PY'
+          import json,sys
+          with open(sys.argv[1],encoding="utf-8") as f: data=json.load(f)
+          required={
+              "hr-leave-lifecycle-v2",
+              "enterprise-api-v1",
+              "attendance-challenge-idempotency-v1",
+              "organization-server-clock-v1",
+              "versioned-settings-audit-v1",
+              "request-review-audit-v1",
+              "permission-time-intervals-v1",
+          }
+          assert data.get("ok") is True,data
+          assert data.get("apiVersion")=="hadir-api-0042",data
+          missing=required-set(data.get("capabilities") or [])
+          assert not missing, f"API compatibility capabilities missing: {sorted(missing)}"
+          print("Production API compatibility contract verified.")
           PY
 
       - name: Verify production Pages CORS

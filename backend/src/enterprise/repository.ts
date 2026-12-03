@@ -20,8 +20,8 @@ import {
   type TimeZoneChange,
   type EventCorrection,
 } from "./types";
-import { isDateKey, isValidTimeZone } from "./time";
-import { validateSchedule, validateScheduleAssignment } from "./schedules";
+import { dayKey, isDateKey, isValidTimeZone } from "./time";
+import { resolveScheduleAssignment, validateSchedule, validateScheduleAssignment } from "./schedules";
 
 export type ValidationFailure = { ok: false; code: string; error: string };
 export type ValidationSuccess<T> = { ok: true; value: T };
@@ -41,7 +41,10 @@ export function validateEventInput(
     return fail("EVENT_TYPE_INVALID", "نوع الحدث غير صالح");
   if (!EVENT_SOURCES.includes(input.source))
     return fail("EVENT_SOURCE_INVALID", "مصدر الحدث غير صالح");
-  const occurred = new Date(String(input.occurredAt || ""));
+  const occurredText = String(input.occurredAt || "").trim();
+  if (!/(?:Z|[+-]\d{2}:\d{2})$/i.test(occurredText))
+    return fail("OCCURRED_AT_OFFSET_REQUIRED", "يجب إرسال وقت الحدث كتوقيت مطلق مع Z أو فرق زمني صريح");
+  const occurred = new Date(occurredText);
   if (!Number.isFinite(occurred.getTime()))
     return fail("OCCURRED_AT_INVALID", "وقت وقوع الحدث غير صالح");
   const received = new Date(
@@ -138,6 +141,12 @@ export async function ingestTimeEvent(
   const validated = validateEventInput(input);
   if (!validated.ok) return validated;
   const event = validated.value;
+  if (!event.scheduleAssignmentId) {
+    const eventDay = dayKey(event.occurredAt, event.timezone);
+    const assignments = await listScheduleAssignments(db, event.employeeId);
+    event.scheduleAssignmentId =
+      resolveScheduleAssignment(assignments, eventDay).assignment?.id || null;
+  }
   const result = await db
     .prepare(
       "INSERT OR IGNORE INTO raw_time_events(event_id,employee_id,event_type,occurred_at,server_received_at,timezone,source,provenance_json,idempotency_key,schedule_assignment_id,policy_version,engine_version,sequence,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -679,7 +688,21 @@ export async function logEnterpriseAudit(
     timestamp?: string;
   },
 ): Promise<void> {
-  await db
+  await enterpriseAuditStatement(db, input).run();
+}
+
+function enterpriseAuditStatement(
+  db: D1Database,
+  input: {
+    actorId: string;
+    actorName: string;
+    action: string;
+    subject: string;
+    detail: string;
+    timestamp?: string;
+  },
+): D1PreparedStatement {
+  return db
     .prepare(
       "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) VALUES(?,?,?,?,?,?,?)",
     )
@@ -691,8 +714,240 @@ export async function logEnterpriseAudit(
       input.subject,
       input.detail,
       input.timestamp || new Date().toISOString(),
-    )
-    .run();
+    );
+}
+
+export const EMPLOYEE_LIFECYCLE_EVENT_TYPES = [
+  "HIRE",
+  "START",
+  "SUSPEND",
+  "RESUME",
+  "LEAVE",
+  "RETURN",
+  "TRANSFER",
+  "TERMINATE",
+  "REHIRE",
+] as const;
+
+export type EmployeeLifecycleEventType = (typeof EMPLOYEE_LIFECYCLE_EVENT_TYPES)[number];
+
+export type EmployeeLifecycleEvent = {
+  id: string;
+  employeeId: string;
+  eventType: EmployeeLifecycleEventType;
+  effectiveDate: string;
+  data: Record<string, unknown>;
+  reason: string;
+  createdBy: string;
+  createdAt: string;
+};
+
+export async function appendEmployeeLifecycleEvent(
+  db: D1Database,
+  input: {
+    employeeId: string;
+    eventType: EmployeeLifecycleEventType;
+    effectiveDate: string;
+    data?: Record<string, unknown>;
+    reason: string;
+    createdBy: string;
+    createdAt?: string;
+    syncStatusAsOf?: string;
+    fallbackStatus?: EmployeeRecord["status"];
+    audit?: {
+      actorId: string;
+      actorName: string;
+      action: string;
+      subject: string;
+      detail: string;
+      timestamp?: string;
+    };
+  },
+): Promise<ValidationResult<EmployeeLifecycleEvent>> {
+  if (!String(input.employeeId || "").trim())
+    return fail("EMPLOYEE_REQUIRED", "معرف الموظف مطلوب");
+  if (!EMPLOYEE_LIFECYCLE_EVENT_TYPES.includes(input.eventType))
+    return fail("LIFECYCLE_EVENT_INVALID", "نوع حدث دورة الموظف غير صالح");
+  if (!isDateKey(input.effectiveDate))
+    return fail("EFFECTIVE_DATE_INVALID", "تاريخ سريان الحدث غير صالح");
+  const reason = String(input.reason || "").trim();
+  if (!reason || reason.length > 1000)
+    return fail("LIFECYCLE_REASON_REQUIRED", "سبب الحدث مطلوب وبحد أقصى 1000 حرف");
+  if (!String(input.createdBy || "").trim())
+    return fail("ACTOR_REQUIRED", "منفذ الحدث مطلوب");
+  const data = input.data && typeof input.data === "object" && !Array.isArray(input.data)
+    ? input.data
+    : {};
+  let dataJson: string;
+  try {
+    dataJson = JSON.stringify(data);
+  } catch {
+    return fail("LIFECYCLE_DATA_INVALID", "بيانات الحدث غير قابلة للتخزين");
+  }
+  const event: EmployeeLifecycleEvent = {
+    id: crypto.randomUUID(),
+    employeeId: input.employeeId,
+    eventType: input.eventType,
+    effectiveDate: input.effectiveDate,
+    data,
+    reason,
+    createdBy: input.createdBy,
+    createdAt: input.createdAt || new Date().toISOString(),
+  };
+  const statements: D1PreparedStatement[] = [
+    db.prepare(
+      "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
+    ).bind(
+      event.id,
+      event.employeeId,
+      event.eventType,
+      event.effectiveDate,
+      dataJson,
+      event.reason,
+      event.createdBy,
+      event.createdAt,
+    ),
+  ];
+  if (input.syncStatusAsOf) {
+    const existingEvents = await listEmployeeLifecycleEvents(db, event.employeeId);
+    const status = employeeStatusFromLifecycle(
+      [...existingEvents, event],
+      input.syncStatusAsOf,
+      input.fallbackStatus || "active",
+    );
+    statements.push(
+      db.prepare("UPDATE employees SET status=? WHERE id=?").bind(
+        status === "terminated" ? "inactive" : status,
+        event.employeeId,
+      ),
+    );
+  }
+  if (input.audit) statements.push(enterpriseAuditStatement(db, input.audit));
+  await db.batch(statements);
+  return { ok: true, value: event };
+}
+
+export async function listEmployeeLifecycleEvents(
+  db: D1Database,
+  employeeId: string,
+  fromDate?: string,
+  toDate?: string,
+): Promise<EmployeeLifecycleEvent[]> {
+  let sql = "SELECT id,employee_id AS employeeId,event_type AS eventType,effective_date AS effectiveDate,data_json AS dataJson,reason,created_by AS createdBy,created_at AS createdAt FROM employee_lifecycle_events WHERE employee_id=?";
+  const params: unknown[] = [employeeId];
+  if (fromDate) {
+    sql += " AND effective_date>=?";
+    params.push(fromDate);
+  }
+  if (toDate) {
+    sql += " AND effective_date<=?";
+    params.push(toDate);
+  }
+  sql += " ORDER BY effective_date ASC,created_at ASC,id ASC";
+  const rows = await db.prepare(sql).bind(...params).all<{
+    id: string;
+    employeeId: string;
+    eventType: EmployeeLifecycleEventType;
+    effectiveDate: string;
+    dataJson: string;
+    reason: string;
+    createdBy: string;
+    createdAt: string;
+  }>();
+  return (rows.results || []).map((row) => {
+    let data: Record<string, unknown> = {};
+    try {
+      const parsed = JSON.parse(row.dataJson || "{}");
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) data = parsed;
+    } catch {
+      // Corrupt historical payloads remain visible with an empty data object.
+    }
+    return { ...row, data };
+  });
+}
+
+/**
+ * Resolve employment eligibility for the historical date of a shift.
+ * HIRE marks a not-yet-started employee; START/RESUME/RETURN/REHIRE make
+ * the employee active; SUSPEND/LEAVE and TERMINATE stop attendance eligibility.
+ */
+export function employeeStatusFromLifecycle(
+  events: EmployeeLifecycleEvent[],
+  effectiveDate: string,
+  fallback: EmployeeRecord["status"],
+): EmployeeRecord["status"] {
+  const ordered = [...events].sort((a, b) =>
+    b.effectiveDate.localeCompare(a.effectiveDate) ||
+    b.createdAt.localeCompare(a.createdAt) ||
+    b.id.localeCompare(a.id),
+  );
+  const statusFor = (type: EmployeeLifecycleEventType): EmployeeRecord["status"] | null => {
+    if (type === "START" || type === "RESUME" || type === "RETURN" || type === "REHIRE") return "active";
+    if (type === "HIRE" || type === "SUSPEND" || type === "LEAVE") return "suspended";
+    if (type === "TERMINATE") return "terminated";
+    return null;
+  };
+  for (const event of ordered) {
+    if (event.effectiveDate > effectiveDate) continue;
+    const status = statusFor(event.eventType);
+    if (status) return status;
+  }
+  const first = [...events].sort((a, b) =>
+    a.effectiveDate.localeCompare(b.effectiveDate) ||
+    a.createdAt.localeCompare(b.createdAt) ||
+    a.id.localeCompare(b.id),
+  )[0];
+  if (first?.eventType === "HIRE" || first?.eventType === "START" || first?.eventType === "RESUME" || first?.eventType === "RETURN") return "suspended";
+  if (first?.eventType === "REHIRE") return "terminated";
+  if (first?.eventType === "TERMINATE") return fallback === "suspended" ? "suspended" : "active";
+  if (first?.eventType === "SUSPEND" || first?.eventType === "LEAVE") return fallback === "terminated" ? "terminated" : "active";
+  return fallback;
+}
+
+export async function listEmployeeLifecycleEventsForEmployees(
+  db: D1Database,
+  employeeIds: string[],
+): Promise<Record<string, EmployeeLifecycleEvent[]>> {
+  const grouped: Record<string, EmployeeLifecycleEvent[]> = {};
+  const uniqueIds = [...new Set(employeeIds.map((id) => String(id || "").trim()).filter(Boolean))];
+  for (let offset = 0; offset < uniqueIds.length; offset += 500) {
+    const batch = uniqueIds.slice(offset, offset + 500);
+    if (!batch.length) continue;
+    const placeholders = batch.map(() => "?").join(",");
+    const rows = await db.prepare(
+      `SELECT id,employee_id AS employeeId,event_type AS eventType,effective_date AS effectiveDate,data_json AS dataJson,reason,created_by AS createdBy,created_at AS createdAt FROM employee_lifecycle_events WHERE employee_id IN (${placeholders}) ORDER BY employee_id ASC,effective_date ASC,created_at ASC,id ASC`,
+    ).bind(...batch).all<{
+      id: string;
+      employeeId: string;
+      eventType: EmployeeLifecycleEventType;
+      effectiveDate: string;
+      dataJson: string;
+      reason: string;
+      createdBy: string;
+      createdAt: string;
+    }>();
+    for (const row of rows.results || []) {
+      let data: Record<string, unknown> = {};
+      try {
+        const parsed = JSON.parse(row.dataJson || "{}");
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) data = parsed;
+      } catch {
+        // Preserve the event and its audit metadata if a legacy payload is corrupt.
+      }
+      (grouped[row.employeeId] ||= []).push({ ...row, data });
+    }
+  }
+  return grouped;
+}
+
+export async function resolveEmployeeStatusAt(
+  db: D1Database,
+  employeeId: string,
+  effectiveDate: string,
+  fallback: EmployeeRecord["status"],
+): Promise<EmployeeRecord["status"]> {
+  const events = await listEmployeeLifecycleEvents(db, employeeId);
+  return employeeStatusFromLifecycle(events, effectiveDate, fallback);
 }
 
 export type EmployeeRecord = {
@@ -712,7 +967,7 @@ export async function listEmployees(
     groups.map(async (ids) => {
       const params: unknown[] = [];
       let sql =
-        "SELECT id,name,job_number AS jobNumber,status,location_id AS locationId FROM employees";
+        "SELECT id,name,job_number AS jobNumber,CASE WHEN status='active' THEN 'active' WHEN status='suspended' THEN 'suspended' ELSE 'terminated' END AS status,location_id AS locationId FROM employees";
       if (ids) {
         sql += ` WHERE id IN (${ids.map(() => "?").join(",")})`;
         params.push(...ids);
@@ -734,7 +989,7 @@ export async function getEmployee(
 ): Promise<EmployeeRecord | null> {
   const row = await db
     .prepare(
-      "SELECT id,name,job_number AS jobNumber,status,location_id AS locationId FROM employees WHERE id=? LIMIT 1",
+      "SELECT id,name,job_number AS jobNumber,CASE WHEN status='inactive' THEN 'terminated' WHEN status='suspended' THEN 'suspended' WHEN status='terminated' THEN 'terminated' ELSE 'active' END AS status,location_id AS locationId FROM employees WHERE id=? LIMIT 1",
     )
     .bind(employeeId)
     .first<EmployeeRecord>();

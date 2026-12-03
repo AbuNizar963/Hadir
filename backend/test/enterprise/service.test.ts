@@ -1,15 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createTestDb } from "./d1";
+import { completeExpiredHrLeaves } from "../../src/hr-leave-completion";
+import { buildShiftReport } from "../../src/enterprise/reports";
 import { ingestTimeEvent } from "../../src/enterprise/repository";
 import {
   buildActivityReport,
   buildDayStatus,
   buildHoursReportForRange,
+  buildShiftReport as buildEmployeeShiftReport,
   evaluateEmployee,
   systemTimeZone,
 } from "../../src/enterprise/service";
-import { createScheduleAssignment, saveEvaluation } from "../../src/enterprise/repository";
+import { appendEmployeeLifecycleEvent, createScheduleAssignment, saveEvaluation } from "../../src/enterprise/repository";
 
 function seedEmployee(d1: ReturnType<typeof createTestDb>) {
   d1.DB.exec(
@@ -79,6 +82,173 @@ test("daily activity uses the real occurrence day across midnight", async () => 
   assert.equal(day3[0].localTime, "05:00");
 });
 
+test("approved HR leave suppresses absence and stays effective after normal completion", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  d1.DB.exec(
+    "INSERT INTO hr_leave_types(id,code,name,unit,paid,default_entitlement_minutes,min_request_minutes,scope_type,effective_from,active,created_by,created_at,updated_at) VALUES('annual-1','annual','إجازة سنوية','day',1,480,1,'organization','2026-01-01',1,'system','2026-01-01','2026-01-01')",
+  );
+  d1.DB.exec(
+    "INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,version,created_by,created_at,updated_at) VALUES('hr-leave-1','emp-1','annual-1','2026-03-03T06:00:00.000Z','2026-03-03T14:00:00.000Z',480,'إجازة معتمدة','approved','hr-leave-key-1',1,'owner','2026-03-01','2026-03-01')",
+  );
+
+  const approved = await evaluateEmployee(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-03",
+    "2026-03-03",
+    { asOf: new Date("2026-03-03T15:00:00.000Z") },
+  );
+  assert.equal(approved?.evaluations[0]?.evaluation.status, "LEAVE");
+
+  await completeExpiredHrLeaves(
+    { DB: d1.DB as any },
+    new Date("2026-03-03T15:05:00.000Z"),
+  );
+  const completed = await evaluateEmployee(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-03",
+    "2026-03-03",
+    { asOf: new Date("2026-03-03T15:10:00.000Z") },
+  );
+  assert.equal(completed?.evaluations[0]?.evaluation.status, "LEAVE");
+  const request = await d1.DB.prepare(
+    "SELECT status,completed_at FROM hr_leave_requests WHERE id='hr-leave-1'",
+  ).first<any>();
+  assert.equal(request.status, "returned");
+  assert.ok(request.completed_at);
+});
+
+test("approved hourly HR leave reduces expected minutes and remains effective after completion", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  d1.DB.exec(
+    "INSERT INTO hr_leave_types(id,code,name,unit,paid,default_entitlement_minutes,min_request_minutes,scope_type,effective_from,active,created_by,created_at,updated_at) VALUES('hourly-1','hourly','استئذان بالساعات','hour',1,0,1,'organization','2026-01-01',1,'system','2026-01-01','2026-01-01')",
+  );
+  d1.DB.exec(
+    "INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,version,created_by,created_at,updated_at) VALUES('hourly-leave-1','emp-1','hourly-1','2026-03-02T06:00:00.000Z','2026-03-02T09:00:00.000Z',180,'استئذان صباحي','approved','hourly-key-1',1,'owner','2026-03-01','2026-03-01')",
+  );
+  await ingestTimeEvent(d1.DB as any, {
+    employeeId: "emp-1",
+    type: "CHECK_IN",
+    occurredAt: "2026-03-02T09:00:00.000Z",
+    source: "WEB",
+    idempotencyKey: "hourly-checkin-01",
+    timezone: "Asia/Damascus",
+  });
+  await ingestTimeEvent(d1.DB as any, {
+    employeeId: "emp-1",
+    type: "CHECK_OUT",
+    occurredAt: "2026-03-02T14:00:00.000Z",
+    source: "WEB",
+    idempotencyKey: "hourly-checkout-01",
+    timezone: "Asia/Damascus",
+  });
+
+  const beforeCompletion = await evaluateEmployee(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-02",
+    "2026-03-02",
+    { asOf: new Date("2026-03-02T20:00:00.000Z") },
+  );
+  const before = beforeCompletion!.evaluations[0].evaluation;
+  assert.equal(before.status, "PRESENT");
+  assert.equal(before.minutes.expected, 300);
+  assert.equal(before.minutes.actual, 300);
+  assert.equal(before.minutes.late, 0);
+
+  await completeExpiredHrLeaves(
+    { DB: d1.DB as any },
+    new Date("2026-03-02T20:05:00.000Z"),
+  );
+  const afterCompletion = await evaluateEmployee(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-02",
+    "2026-03-02",
+    { asOf: new Date("2026-03-02T20:10:00.000Z") },
+  );
+  const after = afterCompletion!.evaluations[0].evaluation;
+  assert.equal(after.status, "PRESENT");
+  assert.equal(after.minutes.expected, 300);
+  assert.equal(after.minutes.late, 0);
+  const request = await d1.DB.prepare(
+    "SELECT status,completed_at FROM hr_leave_requests WHERE id='hourly-leave-1'",
+  ).first<any>();
+  assert.equal(request.status, "returned");
+  assert.ok(request.completed_at);
+});
+
+test("approved hourly leave at shift end prevents a false early-leave deduction", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  d1.DB.exec(
+    "INSERT INTO hr_leave_types(id,code,name,unit,paid,default_entitlement_minutes,min_request_minutes,scope_type,effective_from,active,created_by,created_at,updated_at) VALUES('hourly-2','hourly','استئذان بالساعات','hour',1,0,1,'organization','2026-01-01',1,'system','2026-01-01','2026-01-01')",
+  );
+  d1.DB.exec(
+    "INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,version,created_by,created_at,updated_at) VALUES('hourly-leave-2','emp-1','hourly-2','2026-03-02T11:00:00.000Z','2026-03-02T14:00:00.000Z',180,'استئذان مسائي','approved','hourly-key-2',1,'owner','2026-03-01','2026-03-01')",
+  );
+  await ingestTimeEvent(d1.DB as any, {
+    employeeId: "emp-1",
+    type: "CHECK_IN",
+    occurredAt: "2026-03-02T06:00:00.000Z",
+    source: "WEB",
+    idempotencyKey: "hourly-end-checkin-01",
+    timezone: "Asia/Damascus",
+  });
+  await ingestTimeEvent(d1.DB as any, {
+    employeeId: "emp-1",
+    type: "CHECK_OUT",
+    occurredAt: "2026-03-02T11:00:00.000Z",
+    source: "WEB",
+    idempotencyKey: "hourly-end-checkout-01",
+    timezone: "Asia/Damascus",
+  });
+
+  const result = await evaluateEmployee(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-02",
+    "2026-03-02",
+    { asOf: new Date("2026-03-02T20:00:00.000Z") },
+  );
+  const evaluation = result!.evaluations[0].evaluation;
+  assert.equal(evaluation.status, "PRESENT");
+  assert.equal(evaluation.minutes.expected, 300);
+  assert.equal(evaluation.minutes.actual, 300);
+  assert.equal(evaluation.minutes.earlyLeave, 0);
+});
+
+test("legacy UTC day-boundary leave does not spill into the next local day", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  d1.DB.exec(
+    "INSERT INTO hr_leave_types(id,code,name,unit,paid,default_entitlement_minutes,min_request_minutes,scope_type,effective_from,active,created_by,created_at,updated_at) VALUES('legacy-day-1','legacy-day','إجازة يومية','day',1,480,1,'organization','2026-01-01',1,'system','2026-01-01','2026-01-01')",
+  );
+  d1.DB.exec(
+    "INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,version,created_by,created_at,updated_at) VALUES('legacy-day-leave','emp-1','legacy-day-1','2026-03-03T00:00:00.000Z','2026-03-03T23:59:59.000Z',480,'إجازة يوم واحد','approved','legacy-day-key',1,'owner','2026-03-01','2026-03-01')",
+  );
+
+  const leaveDay = await evaluateEmployee(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-03",
+    "2026-03-03",
+    { asOf: new Date("2026-03-03T20:00:00.000Z") },
+  );
+  const followingDay = await evaluateEmployee(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-04",
+    "2026-03-04",
+    { asOf: new Date("2026-03-04T20:00:00.000Z") },
+  );
+  assert.equal(leaveDay?.evaluations[0]?.evaluation.status, "LEAVE");
+  assert.equal(followingDay?.evaluations[0]?.evaluation.status, "ABSENT");
+});
+
 test("approved leave removes the absence but keeps the schedule visible", async () => {
   const d1 = createTestDb();
   seedEmployee(d1);
@@ -142,6 +312,62 @@ test("day status combines multi-day shifts that overlap the requested day", asyn
   assert.ok(day2[0].minutes.actual > 0);
 });
 
+test("shift report includes a multi-day shift that starts before the requested day", async () => {
+  const d1 = createTestDb();
+  d1.DB.exec(
+    "INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes,rotation_start_date,rotation_days_on,rotation_days_off) VALUES('emp-1','100','أحمد','active','ROTATION','08:00','08:00','[]',10,'2026-03-01',1,3)",
+  );
+  d1.DB.exec("INSERT INTO settings(key,value) VALUES('timezone','\"Asia/Damascus\"')");
+  await createScheduleAssignment(d1.DB as any, {
+    id: "A1",
+    employeeId: "emp-1",
+    effectiveFrom: "2026-03-01",
+    effectiveTo: null,
+    schedule: {
+      kind: "ROTATION",
+      workDays: [],
+      segments: [{ start: "08:00" }],
+      rotation: {
+        anchorDate: "2026-03-01",
+        onDays: 1,
+        offDays: 3,
+        startTime: "08:00",
+        shiftDurationMinutes: 2880,
+      },
+    },
+    policyVersion: "p1",
+    createdBy: "owner",
+    reason: "مناوبة 48 ساعة",
+  });
+  await ingestTimeEvent(d1.DB as any, {
+    employeeId: "emp-1",
+    type: "CHECK_IN",
+    occurredAt: "2026-03-01T05:00:00.000Z",
+    source: "DEVICE",
+    idempotencyKey: "shift-range-checkin-01",
+    timezone: "Asia/Damascus",
+  });
+  await ingestTimeEvent(d1.DB as any, {
+    employeeId: "emp-1",
+    type: "CHECK_OUT",
+    occurredAt: "2026-03-03T05:00:00.000Z",
+    source: "DEVICE",
+    idempotencyKey: "shift-range-checkout-01",
+    timezone: "Asia/Damascus",
+  });
+  const rows = await buildEmployeeShiftReport(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-02",
+    "2026-03-02",
+    new Date("2026-03-03T06:00:00.000Z"),
+  );
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].scheduledStart, "2026-03-01T05:00:00.000Z");
+  assert.equal(rows[0].scheduledEnd, "2026-03-03T05:00:00.000Z");
+  assert.ok(rows[0].calendarDays.includes("2026-03-02"));
+});
+
 test("hours report aggregates persisted evaluation versions", async () => {
   const d1 = createTestDb();
   seedEmployee(d1);
@@ -158,4 +384,94 @@ test("hours report aggregates persisted evaluation versions", async () => {
   assert.equal(hours[0].minutes.actual, 480);
   assert.equal(hours[0].shifts, 1);
   void saveEvaluation;
+});
+
+test("employee lifecycle changes attendance eligibility only on effective dates", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  await appendEmployeeLifecycleEvent(d1.DB as any, {
+    employeeId: "emp-1",
+    eventType: "SUSPEND",
+    effectiveDate: "2026-03-03",
+    reason: "إيقاف مؤقت",
+    createdBy: "owner",
+  });
+  await appendEmployeeLifecycleEvent(d1.DB as any, {
+    employeeId: "emp-1",
+    eventType: "RETURN",
+    effectiveDate: "2026-03-04",
+    reason: "عودة إلى العمل",
+    createdBy: "owner",
+  });
+
+  const before = await evaluateEmployee(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-02",
+    "2026-03-02",
+    { asOf: new Date("2026-03-02T20:00:00.000Z") },
+  );
+  assert.equal(before?.evaluations[0]?.evaluation.status, "ABSENT");
+
+  const suspended = await evaluateEmployee(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-03",
+    "2026-03-03",
+    { asOf: new Date("2026-03-03T20:00:00.000Z") },
+  );
+  assert.equal(suspended?.evaluations[0]?.evaluation.status, "INVALID");
+  assert.ok(suspended?.evaluations[0]?.evaluation.exceptions.some((item) => item.code === "EMPLOYEE_NOT_ACTIVE"));
+  assert.equal(suspended?.evaluations[0]?.evaluation.exceptions.some((item) => item.code === "ABSENT_NO_APPROVED_REASON"), false);
+
+  const returned = await evaluateEmployee(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-04",
+    "2026-03-04",
+    { asOf: new Date("2026-03-04T20:00:00.000Z") },
+  );
+  assert.equal(returned?.evaluations[0]?.evaluation.status, "ABSENT");
+});
+
+test("daily activity never labels a schedule assignment as a paired shift id", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  await ingestTimeEvent(d1.DB as any, {
+    employeeId: "emp-1",
+    type: "CHECK_IN",
+    occurredAt: "2026-03-02T06:00:00.000Z",
+    source: "WEB",
+    idempotencyKey: "activity-assignment-001",
+    timezone: "Asia/Damascus",
+    scheduleAssignmentId: "assignment-A1",
+  });
+  const rows = await buildActivityReport({ DB: d1.DB as any }, "2026-03-02");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].shiftId, null);
+  assert.equal(rows[0].scheduleAssignmentId, "assignment-A1");
+});
+
+test("shift report preserves paid and unpaid break accounting separately", () => {
+  const [row] = buildShiftReport([{
+    shiftId: "shift-1",
+    employeeId: "emp-1",
+    scheduleAssignmentId: "schedule-1",
+    scheduledStart: "2026-03-02T06:00:00.000Z",
+    scheduledEnd: "2026-03-02T14:00:00.000Z",
+    actualStart: "2026-03-02T06:00:00.000Z",
+    actualEnd: "2026-03-02T14:00:00.000Z",
+    status: "COMPLETE",
+    breakMinutes: 45,
+    paidBreakMinutes: 30,
+    unpaidBreakMinutes: 15,
+    workedMinutes: 465,
+    calendarDays: ["2026-03-02"],
+    spansDays: 1,
+    exceptions: [],
+  }]);
+  assert.equal(row.breakMinutes, 45);
+  assert.equal(row.paidBreakMinutes, 30);
+  assert.equal(row.unpaidBreakMinutes, 15);
+  assert.equal(row.workedMinutes, 465);
 });

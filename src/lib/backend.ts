@@ -132,6 +132,7 @@ function isTransientNetworkError(error: unknown): boolean {
     error.message === "Failed to fetch" ||
     error.message === "Load failed" ||
     error.message === "NetworkError when attempting to fetch resource." ||
+    error.message.startsWith("انتهت مهلة الاتصال بخادم حاضر") ||
     error.message.startsWith("تعذر الاتصال بخادم حاضر (")
   );
 }
@@ -505,13 +506,19 @@ export async function createAttendanceChallenge(input: {
   qrCode: string;
   deviceId?: string;
 }) {
+  const deviceId = input.deviceId?.trim() || getDeviceId();
   return requestWithRetry<{
     ok: boolean;
     challengeId: string;
     expiresAt: string;
+    expiresInSeconds?: number;
   }>(
     "/api/attendance/challenge",
-    { method: "POST", body: JSON.stringify(input) },
+    {
+      method: "POST",
+      headers: { "x-device-id": deviceId },
+      body: JSON.stringify({ ...input, deviceId }),
+    },
     3,
     "employee",
   );
@@ -519,15 +526,21 @@ export async function createAttendanceChallenge(input: {
 export async function createBackendAttendance(
   record: Omit<AttendanceRecord, "id" | "ip"> & { challengeId?: string },
 ) {
-  const submit = (payload: typeof record) =>
-    requestWithRetry<{ ok: boolean; record?: AttendanceRecord }>(
+  const deviceId = record.deviceId?.trim() || getDeviceId();
+  const payload = { ...record, deviceId };
+  const submit = (value: typeof payload) =>
+    requestWithRetry<{ ok: boolean; record?: AttendanceRecord; replayed?: boolean }>(
       "/api/attendance",
-      { method: "POST", body: JSON.stringify(payload) },
+      {
+        method: "POST",
+        headers: { "x-device-id": deviceId },
+        body: JSON.stringify(value),
+      },
       3,
       "employee",
     );
   try {
-    return await submit(record);
+    return await submit(payload);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error || "");
     const requiresChallenge =
@@ -535,16 +548,39 @@ export async function createBackendAttendance(
         reason,
       );
     if (!requiresChallenge) throw error;
-    const challenge = await createAttendanceChallenge({
+  const challenge = await createAttendanceChallenge({
       type: record.type,
       lat: record.lat,
       lng: record.lng,
       qrCode: record.qrCode,
       deviceId: record.deviceId,
-    });
-    if (!challenge?.ok || !challenge.challengeId)
-      throw new Error("تعذر إنشاء تحقق الحضور. أعد المحاولة.");
-    return await submit({ ...record, challengeId: challenge.challengeId });
+  });
+  if (!challenge?.ok || !challenge.challengeId)
+    throw new Error("تعذر إنشاء تحقق الحضور. أعد المحاولة.");
+    const challengedPayload = {
+      ...payload,
+      challengeId: challenge.challengeId,
+    };
+    const expiresAt = Date.parse(String(challenge.expiresAt || ""));
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        return await submit(challengedPayload);
+      } catch (submitError) {
+        lastError = submitError;
+        if (
+          !isTransientNetworkError(submitError) ||
+          attempt > 0 ||
+          !Number.isFinite(expiresAt) ||
+          Date.now() + 1000 >= expiresAt
+        )
+          throw submitError;
+        await new Promise((resolve) => window.setTimeout(resolve, 500));
+      }
+    }
+    throw lastError instanceof Error
+      ? lastError
+      : new Error("تعذر تأكيد تسجيل الحضور.");
   }
 }
 export async function getBackendRequests(role?: RoleHint) {
@@ -606,9 +642,154 @@ export type HrLeaveRequest = {
   status: string;
   created_at: string;
   approved_at?: string | null;
+  completed_at?: string | null;
+  actual_return_at?: string | null;
 };
-export async function getBackendHrLeaveTypes() {
-  return request<HrLeaveType[]>("/api/hr/leave-types", {}, "employee");
+export type HrLeaveAttachment = {
+  id: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  sha256: string;
+  uploadedBy: string;
+  createdAt: string;
+  expiresAt?: string | null;
+};
+export type BackendOrganizationalReference = {
+  organizations: Array<{ id: string; code: string; name: string; timezone: string; active: number }>;
+  branches: Array<{ id: string; organizationId: string; code: string; name: string; active: number }>;
+  departments: Array<{ id: string; organizationId: string; branchId: string | null; code: string; name: string; active: number }>;
+  policies: Array<{ id: string; organizationId: string; branchId: string | null; departmentId: string | null; version: string; effectiveFrom: string; active: number }>;
+};
+
+export async function getBackendOrganizationalReference() {
+  return request<BackendOrganizationalReference>("/api/organizational-reference", {}, "admin");
+}
+
+export async function updateBackendOrganizationalReference(
+  entity: "organization" | "branch" | "department",
+  id: string,
+  input: { name?: string; code?: string; timezone?: string; active?: boolean },
+) {
+  return request<{ entity: string; id: string; updated: boolean; active: number }>(
+    `/api/organizational-reference/${entity}/${encodeURIComponent(id)}`,
+    { method: "PATCH", body: JSON.stringify(input) },
+    "admin",
+  );
+}
+
+export async function createBackendOrganizationalReference(input: {
+  entity: "organization" | "branch" | "department";
+  code: string;
+  name: string;
+  organizationId?: string;
+  branchId?: string | null;
+  timezone?: string;
+}) {
+  return request<{ entity: string; id: string; code: string; name: string }>(
+    "/api/organizational-reference",
+    { method: "POST", body: JSON.stringify(input) },
+    "admin",
+  );
+}
+
+export type BackendAttendancePolicy = {
+  version: string;
+  graceMinutes: number;
+  earlyLeaveGraceMinutes: number;
+  overtimeGraceMinutes: number;
+  rounding: { mode: "NONE" | "NEAREST"; stepMinutes: number };
+  maxShiftMinutes: number;
+  absenceAfterMinutes: number;
+  nightWindow: { start: string; end: string };
+  minimumOvertimeMinutes: number;
+  maximumOvertimeMinutes: number;
+  autoApprove: boolean;
+};
+
+export type BackendEnterprisePolicy = {
+  id: string;
+  organizationId: string;
+  branchId: string | null;
+  departmentId: string | null;
+  version: string;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  policy: BackendAttendancePolicy | null;
+};
+
+export async function getBackendEnterprisePolicies(date?: string) {
+  const query = date ? `?date=${encodeURIComponent(date)}` : "";
+  return request<{ policies: BackendEnterprisePolicy[]; effectiveDate: string | null }>(
+    `/api/enterprise/policies${query}`,
+    {},
+    "admin",
+  );
+}
+
+export async function createBackendEnterprisePolicy(input: {
+  organizationId: string;
+  branchId?: string | null;
+  departmentId?: string | null;
+  version: string;
+  effectiveFrom: string;
+  effectiveTo?: string | null;
+  reason: string;
+  policy: BackendAttendancePolicy;
+}) {
+  return request<BackendEnterprisePolicy>("/api/enterprise/policies", {
+    method: "POST",
+    body: JSON.stringify(input),
+  }, "admin");
+}
+
+export type HrLeaveReport = {
+  period: { from: string; to: string };
+  generatedAt: string;
+  truncated: boolean;
+  summary: {
+    requests: number;
+    pending: number;
+    approved: number;
+    completed: number;
+    earlyReturned: number;
+    returnedForEdit: number;
+    rejected: number;
+    cancelled: number;
+    requestedMinutes: number;
+    balanceRows: number;
+    closingBalanceMinutes: number;
+    accruedMinutes: number;
+    consumedMinutes: number;
+    restoredMinutes: number;
+    permissionIntervals: number;
+    approvedPermissionIntervals: number;
+    pendingPermissionIntervals: number;
+    rejectedPermissionIntervals: number;
+    permissionMinutes: number;
+  };
+  requests: Array<Record<string, any>>;
+  balances: Array<Record<string, any>>;
+  movements: Array<Record<string, any>>;
+  permissions: Array<Record<string, any>>;
+};
+
+export async function getBackendHrLeaveReport(
+  from: string,
+  to: string,
+  employeeId?: string,
+  leaveTypeId?: string,
+) {
+  const query = new URLSearchParams({ from, to });
+  if (employeeId) query.set("employeeId", employeeId);
+  if (leaveTypeId) query.set("leaveTypeId", leaveTypeId);
+  return request<HrLeaveReport>(`/api/hr/reports/leave?${query.toString()}`, {}, "admin");
+}
+
+export async function getBackendHrLeaveTypes(
+  roleHint: RoleHint = activeRole() || "employee",
+) {
+  return request<HrLeaveType[]>("/api/hr/leave-types", {}, roleHint);
 }
 export async function getBackendHrLeaveBalances(employeeId?: string) {
   const query = employeeId ? `?employeeId=${encodeURIComponent(employeeId)}` : "";
@@ -617,6 +798,79 @@ export async function getBackendHrLeaveBalances(employeeId?: string) {
 export async function getBackendHrLeaveRequests(employeeId?: string, roleHint: RoleHint = activeRole() || "employee") {
   const query = employeeId ? `?employeeId=${encodeURIComponent(employeeId)}` : "";
   return request<HrLeaveRequest[]>(`/api/hr/leave-requests${query}`, {}, roleHint);
+}
+
+export async function getBackendHrLeaveAttachments(
+  requestId: string,
+  roleHint: RoleHint = activeRole() || "employee",
+) {
+  return request<HrLeaveAttachment[]>(
+    `/api/hr/leave-requests/${encodeURIComponent(requestId)}/attachments`,
+    {},
+    roleHint,
+  );
+}
+
+export async function uploadBackendHrLeaveAttachment(
+  requestId: string,
+  file: File,
+  roleHint: RoleHint = activeRole() || "employee",
+) {
+  const form = new FormData();
+  const extension = file.name.split(".").pop()?.toLowerCase() || "";
+  const fallbackTypes: Record<string, string> = {
+    pdf: "application/pdf",
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    png: "image/png",
+    webp: "image/webp",
+    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  };
+  const contentType = file.type || fallbackTypes[extension] || "";
+  if (!contentType) throw new Error("نوع الملف غير مدعوم.");
+  const uploadFile = file.type ? file : new File([file], file.name, { type: contentType });
+  form.set("file", uploadFile);
+  return requestWithRetry<{ ok: boolean; id: string; fileName: string; contentType: string; sizeBytes: number; sha256: string }>(
+    `/api/hr/leave-requests/${encodeURIComponent(requestId)}/attachments`,
+    { method: "POST", body: form },
+    1,
+    roleHint,
+  );
+}
+
+export async function downloadBackendHrLeaveAttachment(
+  requestId: string,
+  attachmentId: string,
+  roleHint: RoleHint = activeRole() || "employee",
+) {
+  const role = roleHint || activeRole();
+  const authToken = role ? tokenForRole(role) : token();
+  const response = await fetch(
+    `${API_URL}/api/hr/leave-requests/${encodeURIComponent(requestId)}/attachments/${encodeURIComponent(attachmentId)}`,
+    {
+      headers: authToken ? { authorization: `Bearer ${authToken}` } : {},
+      credentials: "include",
+      cache: "no-store",
+    },
+  );
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(typeof data?.error === "string" ? data.error : `فشل تنزيل المرفق (${response.status})`);
+  }
+  return response.blob();
+}
+
+export async function deleteBackendHrLeaveAttachment(
+  requestId: string,
+  attachmentId: string,
+  roleHint: RoleHint = activeRole() || "employee",
+) {
+  return requestWithRetry<{ ok: boolean }>(
+    `/api/hr/leave-requests/${encodeURIComponent(requestId)}/attachments/${encodeURIComponent(attachmentId)}`,
+    { method: "DELETE" },
+    1,
+    roleHint,
+  );
 }
 export async function createBackendHrLeaveRequest(input: {
   leaveTypeId: string;
@@ -649,7 +903,7 @@ export async function reviewBackendHrLeaveRequest(id: string, status: "approved"
 export async function manageBackendHrLeaveApproval(
   id: string,
   input: {
-    action: "delegate" | "escalate" | "return_for_edit";
+    action: "delegate" | "escalate" | "return_for_edit" | "cancel_delegation";
     reason: string;
     toApproverId?: string;
     startsAt?: string;
