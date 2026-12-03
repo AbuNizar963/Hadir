@@ -1,4 +1,4 @@
--- Production D1 index schema snapshot (schema only), generated 2026-12-02. Isolated validation only.
+-- Reconstructed from live production sqlite_master on 2026-12-03. Indexes only; isolated validation only.
 
 CREATE INDEX idx_admin_accounts_scope ON admin_accounts(organization_id, branch_id, department_id);
 
