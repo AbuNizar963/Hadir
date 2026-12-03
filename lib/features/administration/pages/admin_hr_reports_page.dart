@@ -392,7 +392,7 @@ class _AdminHrReportsPageState extends State<AdminHrReportsPage> {
                       SizedBox(
                         width: 220,
                         child: DropdownButtonFormField<String>(
-                          value: _employeeId,
+                          initialValue: _employeeId,
                           isExpanded: true,
                           decoration: const InputDecoration(labelText: 'الموظف', border: OutlineInputBorder(), isDense: true),
                           items: [
@@ -411,7 +411,7 @@ class _AdminHrReportsPageState extends State<AdminHrReportsPage> {
                       SizedBox(
                         width: 220,
                         child: DropdownButtonFormField<String>(
-                          value: _leaveTypeId,
+                          initialValue: _leaveTypeId,
                           isExpanded: true,
                           decoration: const InputDecoration(labelText: 'نوع الإجازة', border: OutlineInputBorder(), isDense: true),
                           items: [
