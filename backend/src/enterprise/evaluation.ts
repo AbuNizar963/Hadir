@@ -31,6 +31,7 @@ export type EvaluationContext = {
   timezone: string;
   holidayDates?: ReadonlySet<string>;
   leaveDays?: ReadonlySet<string>;
+  approvedLeaveIntervals?: ReadonlyArray<{ startAt: string; endAt: string }>;
   approvedEarlyCheckoutMinutes?: number;
   timezoneChangeId?: string | null;
   employeeName?: string;
@@ -90,6 +91,34 @@ function onLeaveDay(occurrence: ShiftOccurrence, context: EvaluationContext): bo
   return !!context.leaveDays?.has(occurrence.date);
 }
 
+function mergeLeaveIntervals(
+  shiftStart: number,
+  shiftEnd: number,
+  intervals: EvaluationContext["approvedLeaveIntervals"],
+): Array<{ start: number; end: number }> {
+  const clipped = (intervals || [])
+    .map((interval) => ({
+      start: Math.max(shiftStart, Date.parse(interval.startAt)),
+      end: Math.min(shiftEnd, Date.parse(interval.endAt)),
+    }))
+    .filter((interval) =>
+      Number.isFinite(interval.start) &&
+      Number.isFinite(interval.end) &&
+      interval.end > interval.start,
+    )
+    .sort((a, b) => a.start - b.start || a.end - b.end);
+  const merged: Array<{ start: number; end: number }> = [];
+  for (const interval of clipped) {
+    const previous = merged[merged.length - 1];
+    if (previous && interval.start <= previous.end) {
+      previous.end = Math.max(previous.end, interval.end);
+    } else {
+      merged.push({ ...interval });
+    }
+  }
+  return merged;
+}
+
 function onHolidayDay(occurrence: ShiftOccurrence, context: EvaluationContext): boolean {
   return !!context.holidayDates?.has(occurrence.date);
 }
@@ -104,24 +133,37 @@ export function evaluateShift(
   context: EvaluationContext,
 ): ShiftEvaluation {
   const { policy, asOf, timezone } = context;
-  const exceptions = [...shift.exceptions].filter((item) =>
-    onLeaveDay(occurrence, context) || onHolidayDay(occurrence, context)
-      ? item.code !== "MISSING_CHECK_IN" && item.code !== "ABSENT_NO_APPROVED_REASON"
-      : true,
-  );
   const reasons: string[] = [];
   const start = new Date(shift.scheduledStart);
   const end = new Date(shift.scheduledEnd);
   const actualStart = shift.actualStart ? new Date(shift.actualStart) : null;
   const actualEnd = shift.actualEnd ? new Date(shift.actualEnd) : null;
   const day = occurrence.date;
-  const onLeave = context.leaveDays?.has(day) || false;
+  const leaveRanges = mergeLeaveIntervals(
+    start.getTime(),
+    end.getTime(),
+    context.approvedLeaveIntervals,
+  );
+  const leaveMinutes = leaveRanges.reduce(
+    (total, range) => total + Math.round((range.end - range.start) / 60_000),
+    0,
+  );
+  const onLeave =
+    context.leaveDays?.has(day) === true ||
+    leaveMinutes >= Math.max(1, occurrence.scheduledMinutes);
+  const exceptions = [...shift.exceptions].filter((item) =>
+    onLeave || onHolidayDay(occurrence, context)
+      ? item.code !== "MISSING_CHECK_IN" && item.code !== "ABSENT_NO_APPROVED_REASON"
+      : true,
+  );
   const onHoliday = context.holidayDates?.has(day) || false;
   const flexible = occurrence.schedule.kind === "FLEXIBLE";
 
   const minutes = emptyMinutes();
   minutes.scheduled = shift.status === "NO_SHOW" || shift.status === "SCHEDULED" ? occurrence.scheduledMinutes : occurrence.scheduledMinutes;
-  minutes.expected = onLeave ? 0 : minutes.scheduled;
+  minutes.expected = onLeave
+    ? 0
+    : Math.max(0, minutes.scheduled - leaveMinutes);
   minutes.actual = shift.status === "COMPLETE" || shift.status === "INVALID" ? shift.workedMinutes : 0;
 
   if (shift.status === "OPEN" || shift.status === "MISSING_CHECK_OUT" || shift.status === "OVERDUE_OPEN_SHIFT") {
@@ -135,13 +177,25 @@ export function evaluateShift(
     minutes.estimated = minutes.actual;
   }
 
+  const leaveAtShiftStart = leaveRanges.find(
+    (range) => range.start <= start.getTime() && range.end > start.getTime(),
+  );
+  const expectedStart = leaveAtShiftStart
+    ? new Date(leaveAtShiftStart.end)
+    : start;
+  const leaveAtShiftEnd = [...leaveRanges].reverse().find(
+    (range) => range.start < end.getTime() && range.end >= end.getTime(),
+  );
+  const expectedEnd = leaveAtShiftEnd
+    ? new Date(leaveAtShiftEnd.start)
+    : end;
   if (actualStart && !flexible) {
-    minutes.late = Math.max(0, minutesBetween(start, actualStart) - Math.max(0, policy.graceMinutes));
+    minutes.late = Math.max(0, minutesBetween(expectedStart, actualStart) - Math.max(0, policy.graceMinutes));
   }
   if (actualEnd) {
     const early = Math.max(
       0,
-      minutesBetween(actualEnd, end) - Math.max(0, policy.earlyLeaveGraceMinutes) - Math.max(0, context.approvedEarlyCheckoutMinutes || 0),
+      minutesBetween(actualEnd, expectedEnd) - Math.max(0, policy.earlyLeaveGraceMinutes) - Math.max(0, context.approvedEarlyCheckoutMinutes || 0),
     );
     minutes.earlyLeave = early;
     const overtime = Math.max(
@@ -174,6 +228,9 @@ export function evaluateShift(
     );
   }
 
+  if (leaveMinutes > 0 && !onLeave) {
+    reasons.push(`إجازة جزئية معتمدة بواقع ${leaveMinutes} دقيقة، وتم تخفيض الوقت المتوقع وفق فترتها.`);
+  }
   if (minutes.late > 0) {
     exceptions.push(exception("LATE_ARRIVAL", "INFO", `تأخر ${minutes.late} دقيقة عن بداية المناوبة`, shift.eventIds, minutes.late));
     reasons.push(`تأخر ${minutes.late} دقيقة بعد احتساب السماح ${policy.graceMinutes} دقيقة.`);
@@ -213,6 +270,8 @@ export function evaluateShift(
     shift.scheduledEnd,
     ...shift.eventIds,
     occurrence.scheduleAssignmentId,
+    onLeave ? "FULL_LEAVE" : "NO_FULL_LEAVE",
+    ...leaveRanges.flatMap((range) => [String(range.start), String(range.end)]),
     policy.version,
     ENGINE_VERSION,
   ]);
