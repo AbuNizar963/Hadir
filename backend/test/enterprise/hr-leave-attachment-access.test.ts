@@ -39,7 +39,7 @@ test("a manager outside the employee organization cannot list leave attachments"
   const { DB } = seedAttachmentDb();
   const response = await handleHrLeaveApi(
     request("/api/hr/leave-requests/leave-1/attachments"),
-    { DB: DB as any },
+    { DB: DB as any, LEAVE_ATTACHMENTS: { get: async () => null } as any },
     { id: "mgr-out", name: "مدير خارج النطاق", role: "manager" },
     "*",
   );
@@ -50,7 +50,7 @@ test("an owner can list leave attachments for an employee", async () => {
   const { DB } = seedAttachmentDb();
   const response = await handleHrLeaveApi(
     request("/api/hr/leave-requests/leave-1/attachments"),
-    { DB: DB as any },
+    { DB: DB as any, LEAVE_ATTACHMENTS: { get: async () => null } as any },
     { id: "owner-1", name: "مالك", role: "owner" },
     "*",
   );
