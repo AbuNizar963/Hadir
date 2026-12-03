@@ -487,9 +487,18 @@ export async function handleHrLeaveApi(
         });
       }
       if (req.method === "DELETE") {
-        await attachmentBucket
-          .delete(String(row.object_key))
-          .catch(() => undefined);
+        try {
+          await attachmentBucket.delete(String(row.object_key));
+        } catch (error) {
+          console.error("[hr-leave-attachment-delete] R2 deletion failed", error);
+          return json(
+            {
+              error: "تعذر حذف المرفق من التخزين؛ لم يتم تغيير سجل المرفق.",
+            },
+            502,
+            origin,
+          );
+        }
         await env.DB.prepare(
           "UPDATE hr_leave_attachments SET deleted_at=? WHERE id=? AND deleted_at IS NULL",
         )
