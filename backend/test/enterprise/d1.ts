@@ -143,6 +143,12 @@ export class TestD1 {
         "utf8",
       ),
     );
+    this.exec(
+      readFileSync(
+        resolve(process.cwd(), "migrations/0042_permission_time_intervals.sql"),
+        "utf8",
+      ),
+    );
   }
 
   exec(sql: string): void {
