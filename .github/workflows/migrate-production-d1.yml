@@ -27,8 +27,8 @@ jobs:
     timeout-minutes: 30
     environment: production-d1-migrations
     env:
-      CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: \${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       D1_DATABASE_NAME: hadir
       D1_DATABASE_ID: c9a96776-fcaa-4ae0-befa-b8c5a9345ebe
       R2_BACKUP_BUCKET: hadir-d1-backups
@@ -50,6 +50,27 @@ jobs:
       - name: Install pinned Wrangler
         working-directory: backend
         run: npm ci --no-audit --no-fund
+
+      - name: Verify configured Production D1 identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 3 --retry-delay 2 --retry-all-errors \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database?per_page=100" \
+            -o /tmp/hadir-d1-databases.json
+          python - /tmp/hadir-d1-databases.json <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              payload = json.load(handle)
+          if payload.get("success") is not True:
+              raise SystemExit(f"Cloudflare D1 database listing failed: {payload.get('errors')}")
+          matches = [item for item in payload.get("result", []) if item.get("name") == "hadir"]
+          if len(matches) != 1 or matches[0].get("uuid") != "c9a96776-fcaa-4ae0-befa-b8c5a9345ebe":
+              raise SystemExit(f"Production D1 identity mismatch: {matches}")
+          print("Production D1 name and UUID match the approved target.")
+          PY
+
 
       - name: Export, upload, download, checksum and restore the Production backup
         working-directory: backend
@@ -77,7 +98,7 @@ jobs:
           test "$(sha256sum "$verify_file" | awk '{print $1}')" = "$backup_sha"
           cmp "$backup_file" "$verify_file"
 
-          python - "$backup_file" "$manifest_file" "$backup_key" "$backup_bytes" "$backup_sha" "$GITHUB_SHA" "$D1_DATABASE_ID" <<'PY'
+          python - "$backup_file" "$manifest_file" "$backup_key" "$backup_bytes" "$backup_sha" "$GITHUB_SHA" "$D1_DATABASE_ID" "$timestamp" <<'PY'
           import json
           import pathlib
           import sqlite3
@@ -85,7 +106,8 @@ jobs:
           from datetime import datetime, timezone
           from pathlib import Path
 
-          backup_path, manifest_path, object_key, size, sha, commit, database_id = sys.argv[1:]
+          backup_path, manifest_path, object_key, size, sha, commit, database_id, exported_at = sys.argv[1:]
+          backup_time = datetime.strptime(exported_at, "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
           restored = sqlite3.connect("/tmp/hadir-production-restore-test.db")
           restored.executescript(Path(backup_path).read_text(encoding="utf-8"))
           restored.execute("PRAGMA foreign_keys = ON")
@@ -101,7 +123,7 @@ jobs:
               "database_name": "hadir",
               "database_id": database_id,
               "source_commit_sha": commit,
-              "backup_time_utc": datetime.now(timezone.utc).isoformat(),
+              "backup_time_utc": backup_time.isoformat(),
               "r2_bucket": "hadir-d1-backups",
               "r2_object_key": object_key,
               "size_bytes": int(size),

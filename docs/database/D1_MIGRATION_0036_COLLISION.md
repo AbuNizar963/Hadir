@@ -11,7 +11,7 @@ The historical migration was recovered byte-for-byte from both
 - Recovered file blob SHA-1: \`8a0d7ad35cfbc6abe6844f1897feef2910603425\`
 - File size: 6,261 bytes
 - Introducing commit: \`7dd74d8e3ddc9ee5615cf176570b752f79d66a8c\`
-- Commit time: \`2026-12-03T22:32:34Z\`
+- Commit time: \`2026-12-03T22:32:43Z\`
 - The source branch trees contain the same blob SHA.
 - The production migration ledger was read only. No ledger row was edited.
 
