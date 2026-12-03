@@ -71,6 +71,27 @@ void main() {
     expect(evaluation.minutes.late, 0);
   });
 
+  test('suspended employees are not classified as unexcused absences', () {
+    final base = (scenarios['scenarios'] as List)
+        .cast<Map<String, dynamic>>()
+        .firstWhere((item) => item['name'] == 'same_day');
+    final scenario = Map<String, dynamic>.from(base)..['events'] = <Map<String, dynamic>>[];
+    final run = runScenario(scenario, policy);
+    final evaluation = evaluateShift(
+      run.shifts.first,
+      run.occurrences.first,
+      EvaluationContext(
+        policy: policy,
+        asOf: DateTime.parse(scenario['asOf'] as String),
+        location: tz.getLocation(scenario['timezone'] as String),
+        employeeStatus: 'suspended',
+      ),
+    );
+    expect(evaluation.status, 'INVALID');
+    expect(evaluation.exceptions.map((item) => item.code), contains('EMPLOYEE_NOT_ACTIVE'));
+    expect(evaluation.exceptions.map((item) => item.code), isNot(contains('ABSENT_NO_APPROVED_REASON')));
+  });
+
   test('approved early checkout minutes reduce the unapproved early-leave amount', () {
     final scenario = (scenarios['scenarios'] as List)
         .cast<Map<String, dynamic>>()
