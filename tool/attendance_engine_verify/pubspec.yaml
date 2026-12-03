@@ -7,6 +7,8 @@ environment:
   sdk: '>=3.6.0 <4.0.0'
 
 dependencies:
+  hadir:
+    path: ../..
   timezone: ^0.10.1
   collection: ^1.18.0
 
