@@ -4,6 +4,18 @@ import 'package:go_router/go_router.dart';
 import '../../../core/hadir_theme_controller.dart';
 import '../../../pages/notifications_page.dart';
 
+const adminMobileNavigationPaths = <String>[
+  '/manager',
+  '/manager/employees',
+  '/manager/workforce',
+  '/manager/requests',
+  '/manager/audit',
+  '/manager/reports',
+  '/manager/attendance-ledger',
+  '/manager/report-archive',
+  '/manager/settings',
+];
+
 class AdminMobileShell extends StatelessWidget {
   const AdminMobileShell({super.key, required this.child});
 
@@ -21,29 +33,19 @@ class AdminMobileShell extends StatelessWidget {
     if (path == '/manager/workforce') return 2;
     if (path == '/manager/requests') return 3;
     if (path == '/admin/audit' || path == '/manager/audit') return 4;
-    if (path == '/admin/reports' || path == '/manager/reports' || path == '/manager/attendance-ledger') return 5;
+    if (path == '/admin/reports' || path == '/manager/reports') return 5;
+    if (path == '/manager/attendance-ledger') return 6;
     if (path == '/admin/reports/archive' || path == '/manager/report-archive') {
-      return 6;
+      return 7;
     }
-    if (path == '/admin/settings' || path == '/manager/settings') return 7;
+    if (path == '/admin/settings' || path == '/manager/settings') return 8;
 
     return -1;
   }
 
   void _go(BuildContext context, int index) {
-    const paths = [
-      '/manager',
-      '/manager/employees',
-      '/manager/workforce',
-      '/manager/requests',
-      '/manager/audit',
-      '/manager/reports',
-      '/manager/report-archive',
-      '/manager/settings',
-    ];
-
-    if (index >= 0 && index < paths.length) {
-      context.go(paths[index]);
+    if (index >= 0 && index < adminMobileNavigationPaths.length) {
+      context.go(adminMobileNavigationPaths[index]);
     }
   }
 
@@ -171,6 +173,11 @@ class AdminMobileShell extends StatelessWidget {
       (Icons.assignment_outlined, Icons.assignment_rounded, 'الطلبات'),
       (Icons.fact_check_outlined, Icons.fact_check_rounded, 'التدقيق'),
       (Icons.bar_chart_outlined, Icons.bar_chart_rounded, 'التقارير'),
+      (
+        Icons.access_time_outlined,
+        Icons.access_time_filled,
+        'سجل الحركة',
+      ),
       (Icons.archive_outlined, Icons.archive_rounded, 'أرشيف التقارير'),
       (Icons.settings_outlined, Icons.settings_rounded, 'الإعدادات'),
     ];
