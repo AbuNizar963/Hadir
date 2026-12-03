@@ -359,6 +359,8 @@ class _RequestsPageState extends State<RequestsPage> {
         attachmentId: '${attachment['id']}',
       );
       if (!mounted) return;
+      final rawName = attachment['fileName']?.toString() ?? 'leave-document';
+      final fileName = rawName.toLowerCase().endsWith('.pdf') ? rawName : '$rawName.pdf';
       await showDialog<void>(
         context: context,
         builder: (dialogContext) => Dialog(
@@ -368,7 +370,7 @@ class _RequestsPageState extends State<RequestsPage> {
             height: MediaQuery.sizeOf(dialogContext).height * .82,
             child: PdfPreview(
               build: (_) async => bytes,
-              pdfFileName: ('${attachment['fileName'] ?? 'leave-document'}').toLowerCase().endsWith('.pdf') ? '${attachment['fileName']}' : '${attachment['fileName'] ?? 'leave-document'}.pdf',
+              pdfFileName: fileName,
               allowPrinting: true,
               allowSharing: true,
               canChangePageFormat: false,
