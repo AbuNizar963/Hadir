@@ -21,7 +21,7 @@ export default function ManagerAttendancePolicies() {
   const [organizationId, setOrganizationId] = useState("");
   const [branchId, setBranchId] = useState("");
   const [departmentId, setDepartmentId] = useState("");
-  const [version, setVersion] = useState(`policy-${today().replaceAll("-", "")}-v2`);
+  const [version, setVersion] = useState(`policy-${today().replace(/-/g, "")}-v2`);
   const [effectiveFrom, setEffectiveFrom] = useState(today());
   const [effectiveTo, setEffectiveTo] = useState("");
   const [reason, setReason] = useState("");
@@ -101,7 +101,7 @@ export default function ManagerAttendancePolicies() {
         },
       });
       setSuccess("تم حفظ نسخة السياسة الجديدة، وإغلاق النسخة السابقة في اليوم السابق لتاريخ السريان عند الحاجة.");
-      setVersion(`policy-${today().replaceAll("-", "")}-v${policies.length + 2}`);
+      setVersion(`policy-${today().replace(/-/g, "")}-v${policies.length + 2}`);
       setReason("");
       await load();
     } catch (cause) {
