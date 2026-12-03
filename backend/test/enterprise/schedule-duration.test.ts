@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { expandScheduleOccurrences } from "../../src/enterprise/schedules";
+import { pairEvents } from "../../src/enterprise/pairing";
+import { DEFAULT_POLICY } from "../../src/enterprise/types";
+import type { EffectiveTimeEvent } from "../../src/enterprise/types";
 import type { ScheduleAssignment } from "../../src/enterprise/types";
 
 function rotationAssignment(durationMinutes: number): ScheduleAssignment {
@@ -43,5 +46,38 @@ for (const durationMinutes of [36 * 60, 96 * 60, 7 * 24 * 60]) {
       occurrence.end.getTime() - occurrence.start.getTime(),
       durationMinutes * 60_000,
     );
+
+    const event = (eventId: string, type: "CHECK_IN" | "CHECK_OUT", at: Date): EffectiveTimeEvent => ({
+      eventId,
+      employeeId: "employee-long-shift",
+      type,
+      occurredAt: at.toISOString(),
+      serverReceivedAt: at.toISOString(),
+      timezone: "Asia/Damascus",
+      source: "DEVICE",
+      provenance: { deviceId: "test-device" },
+      idempotencyKey: eventId,
+      policyVersion: "policy-test",
+      engineVersion: "enterprise-attendance-1.0.0",
+      sequence: type === "CHECK_IN" ? 1 : 2,
+      createdAt: at.toISOString(),
+      voided: false,
+      amended: false,
+      effectiveOccurredAt: at.toISOString(),
+      effectiveType: type,
+      corrections: [],
+    });
+    const paired = pairEvents(
+      [occurrence],
+      [
+        event("long-shift-in", "CHECK_IN", occurrence.start),
+        event("long-shift-out", "CHECK_OUT", occurrence.end),
+      ],
+      new Date(occurrence.end.getTime() + 60_000),
+      DEFAULT_POLICY,
+    );
+    assert.equal(paired.shifts.length, 1);
+    assert.equal(paired.shifts[0].status, "COMPLETE");
+    assert.equal(paired.shifts[0].workedMinutes, durationMinutes);
   });
 }
