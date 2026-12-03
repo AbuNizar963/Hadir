@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createTestDb } from "./d1";
 import { handleEnterpriseApi } from "../../src/enterprise/api";
+import { handleDailyStatus } from "../../src/attendance-engine";
 
 function seed(d1: ReturnType<typeof createTestDb>) {
   d1.DB.exec(
@@ -1053,4 +1054,25 @@ test("employee directory reports the lifecycle status effective today", async ()
   );
   const returnedData = await returnedDirectory!.json();
   assert.equal(returnedData.employees.find((item: any) => item.id === "emp-1")?.status, "active");
+});
+
+
+test("approved and normally completed full-day HR leave suppress daily absence", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,unit,effective_from,created_by,created_at,updated_at) VALUES('leave-day','annual','إجازة سنوية','day','2026-01-01','own-1','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z')");
+  d1.DB.exec("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,created_by,created_at,updated_at,approved_at) VALUES('leave-approved','emp-1','leave-day','2026-03-02T06:00:00.000Z','2026-03-02T14:00:00.000Z',480,'اختبار','approved','hr-leave-approved-001','emp-1','2026-03-01T00:00:00.000Z','2026-03-01T00:00:00.000Z','2026-03-01T00:00:00.000Z')");
+  d1.DB.exec("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,created_by,created_at,updated_at,approved_at,completed_at) VALUES('leave-completed','emp-2','leave-day','2026-03-02T06:00:00.000Z','2026-03-02T14:00:00.000Z',480,'اختبار','returned','hr-leave-completed-001','emp-2','2026-03-01T00:00:00.000Z','2026-03-03T00:00:00.000Z','2026-03-01T00:00:00.000Z','2026-03-03T00:00:00.000Z')");
+  const response = await handleDailyStatus(
+    request("/api/enterprise/reports/day-status?date=2026-03-02"),
+    { DB: d1.DB as any },
+    owner,
+    false,
+    "Asia/Damascus",
+    new Date("2026-03-02T12:00:00.000Z"),
+  );
+  assert.equal(response.status, 200);
+  const data = await response.json() as { employees: Array<{ employeeId: string; status: string }> };
+  assert.equal(data.employees.find((row) => row.employeeId === "emp-1")?.status, "LEAVE");
+  assert.equal(data.employees.find((row) => row.employeeId === "emp-2")?.status, "LEAVE");
 });
