@@ -61,6 +61,8 @@ export type EnterpriseShiftRow = {
   actualEnd: string | null;
   status: string;
   breakMinutes: number;
+  paidBreakMinutes: number;
+  unpaidBreakMinutes: number;
   workedMinutes: number;
   calendarDays: string[];
   spansDays: number;
