@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:http_parser/http_parser.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 
 class HadirApi {
@@ -297,6 +299,51 @@ class HadirApi {
     return _asList((await dio.get('/api/hr/leave-requests', queryParameters: {
       if (employeeId != null && employeeId.isNotEmpty) 'employeeId': employeeId,
     })).data);
+  }
+
+  Future<List<dynamic>> hrLeaveAttachments(String requestId) async {
+    return _asList((await dio.get(
+      '/api/hr/leave-requests/${Uri.encodeComponent(requestId)}/attachments',
+    )).data);
+  }
+
+  Future<Map<String, dynamic>> uploadHrLeaveAttachment({
+    required String requestId,
+    required String fileName,
+    required Uint8List bytes,
+    required String contentType,
+  }) async {
+    final form = FormData.fromMap({
+      'file': MultipartFile.fromBytes(
+        bytes,
+        filename: fileName,
+        contentType: MediaType.parse(contentType),
+      ),
+    });
+    return _asMap((await dio.post(
+      '/api/hr/leave-requests/${Uri.encodeComponent(requestId)}/attachments',
+      data: form,
+    )).data);
+  }
+
+  Future<Uint8List> downloadHrLeaveAttachment({
+    required String requestId,
+    required String attachmentId,
+  }) async {
+    final response = await dio.get<List<int>>(
+      '/api/hr/leave-requests/${Uri.encodeComponent(requestId)}/attachments/${Uri.encodeComponent(attachmentId)}',
+      options: Options(responseType: ResponseType.bytes),
+    );
+    return Uint8List.fromList(response.data ?? const <int>[]);
+  }
+
+  Future<void> deleteHrLeaveAttachment({
+    required String requestId,
+    required String attachmentId,
+  }) async {
+    await dio.delete(
+      '/api/hr/leave-requests/${Uri.encodeComponent(requestId)}/attachments/${Uri.encodeComponent(attachmentId)}',
+    );
   }
 
   Future<Map<String, dynamic>> createHrLeaveRequest({
