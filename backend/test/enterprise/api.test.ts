@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createTestDb } from "./d1";
 import { handleEnterpriseApi } from "../../src/enterprise/api";
+import { resolveEffectiveAttendancePolicy } from "../../src/enterprise/policies";
 import { handleDailyStatus } from "../../src/attendance-engine";
 import { runAutomaticAttendance } from "../../src/attendance-engine-automatic-commands";
 import {
@@ -1693,4 +1694,34 @@ test("HR leave report returns scoped leave balances, ledger movements, requests 
     "*",
   );
   assert.equal(invalidRange?.status, 400);
+});
+
+test("effective attendance policies resolve by business date and organizational specificity", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec(`CREATE TABLE enterprise_policies (
+    id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, branch_id TEXT, department_id TEXT,
+    version TEXT NOT NULL, policy_json TEXT NOT NULL, effective_from TEXT NOT NULL,
+    effective_to TEXT, active INTEGER NOT NULL DEFAULT 1, created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  )`);
+  d1.DB.exec("UPDATE employees SET branch_id='branch-1' WHERE id='emp-1'");
+  const insertPolicy = async (id: string, branchId: string | null, version: string, from: string, grace: number) => {
+    await d1.DB.prepare(
+      "INSERT INTO enterprise_policies(id,organization_id,branch_id,version,policy_json,effective_from,active,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,1,'own-1','2026-01-01','2026-01-01')",
+    ).bind(id, "org-1", branchId, version, JSON.stringify({ graceMinutes: grace }), from).run();
+  };
+  await insertPolicy("policy-org", null, "org-policy-v1", "2026-01-01", 20);
+  await insertPolicy("policy-branch", "branch-1", "branch-policy-v1", "2026-01-01", 35);
+  await insertPolicy("policy-branch-future", "branch-1", "branch-policy-v2", "2026-07-01", 45);
+
+  const branchJune = await resolveEffectiveAttendancePolicy(d1.DB as any, "emp-1", "2026-06-30");
+  const branchJuly = await resolveEffectiveAttendancePolicy(d1.DB as any, "emp-1", "2026-07-01");
+  const organizationJune = await resolveEffectiveAttendancePolicy(d1.DB as any, "emp-2", "2026-06-30");
+  assert.equal(branchJune.version, "branch-policy-v1");
+  assert.equal(branchJune.graceMinutes, 35);
+  assert.equal(branchJuly.version, "branch-policy-v2");
+  assert.equal(branchJuly.graceMinutes, 45);
+  assert.equal(organizationJune.version, "org-policy-v1");
+  assert.equal(organizationJune.graceMinutes, 20);
 });
