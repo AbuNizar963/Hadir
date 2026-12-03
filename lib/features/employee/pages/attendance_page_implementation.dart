@@ -253,7 +253,7 @@ class _AttendancePageState extends State<AttendancePage>
       _error = null;
     });
     try {
-      final result = await service.syncPendingAttendance();
+      final result = await service.syncPendingAttendance(expectedType: widget.type);
       final pending = await service.hasPendingAttendance();
       if (!mounted) return;
       _timer?.cancel();
