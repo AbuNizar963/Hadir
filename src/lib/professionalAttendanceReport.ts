@@ -34,6 +34,9 @@ export type ProfessionalAttendanceRow = {
   lateMinutes: number;
   earlyLeaveMinutes: number;
   overtimeMinutes: number;
+  permissionMinutes: number;
+  hourlyLeaveMinutes: number;
+  approvedExcusedMinutes: number;
   open: boolean;
   exceptionCode: string | null;
   notes: string;
@@ -75,6 +78,9 @@ export type ProfessionalAttendanceReport = {
     lateMinutes: number;
     earlyLeaveMinutes: number;
     overtimeMinutes: number;
+    permissionMinutes: number;
+    hourlyLeaveMinutes: number;
+    approvedExcusedMinutes: number;
     attendanceRate: number;
     punctualityRate: number;
   };
@@ -94,6 +100,9 @@ export type ProfessionalAttendanceReport = {
       lateMinutes: number;
       earlyLeaveMinutes: number;
       overtimeMinutes: number;
+      permissionMinutes: number;
+      hourlyLeaveMinutes: number;
+      approvedExcusedMinutes: number;
     }>;
     employeeSummaries: Array<{
       employeeId: string;
@@ -113,6 +122,9 @@ export type ProfessionalAttendanceReport = {
       lateMinutes: number;
       earlyLeaveMinutes: number;
       overtimeMinutes: number;
+      permissionMinutes: number;
+      hourlyLeaveMinutes: number;
+      approvedExcusedMinutes: number;
     }>;
     exceptionCounts: Record<string, number>;
     attendanceSourceCounts: Record<string, number>;
@@ -171,6 +183,9 @@ export type ProfessionalAttendanceDrilldown = {
     lateMinutes: number;
     earlyLeaveMinutes: number;
     overtimeMinutes: number;
+    permissionMinutes: number;
+    hourlyLeaveMinutes: number;
+    approvedExcusedMinutes: number;
     open: boolean;
     exceptionCode: string | null;
     calculationSource: string;
