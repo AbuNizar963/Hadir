@@ -5,6 +5,7 @@ import { handleEnterpriseApi } from "../../src/enterprise/api";
 import { handleDailyStatus } from "../../src/attendance-engine";
 import {
   getRequestNotificationRecipients,
+  handleRequests,
   transitionPendingRequest,
 } from "../../src/requests";
 
@@ -1088,6 +1089,92 @@ test("approved and normally completed full-day HR leave suppress daily absence",
   assert.equal(data.employees.find((row) => row.employeeId === "emp-2")?.status, "LEAVE");
 });
 
+
+test("permission requests persist exact timezone-aware intervals without changing legacy dates", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  const response = await handleRequests(
+    request("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        type: "permission",
+        reason: "موعد طبي",
+        startAt: "2026-03-02T09:00:00+03:00",
+        endAt: "2026-03-02T10:30:00+03:00",
+      }),
+    }),
+    { DB: d1.DB as unknown as D1Database },
+    staff,
+    "*",
+  );
+
+  assert.equal(response?.status, 201);
+  const interval = await d1.DB.prepare(
+    "SELECT r.start_date AS startDate,r.end_date AS endDate,p.start_at AS startAt,p.end_at AS endAt,p.timezone FROM requests r INNER JOIN request_time_intervals p ON p.request_id=r.id WHERE r.employee_id='emp-1' AND r.type='permission'",
+  ).first<{
+    startDate: string;
+    endDate: string;
+    startAt: string;
+    endAt: string;
+    timezone: string;
+  }>();
+
+  assert.ok(interval);
+  assert.equal(interval.startDate, "2026-03-02");
+  assert.equal(interval.endDate, "2026-03-02");
+  assert.equal(interval.startAt, "2026-03-02T06:00:00.000Z");
+  assert.equal(interval.endAt, "2026-03-02T07:30:00.000Z");
+  assert.equal(interval.timezone, "Asia/Damascus");
+
+  const listResponse = await handleRequests(
+    request("/api/requests", { method: "GET" }),
+    { DB: d1.DB as unknown as D1Database },
+    staff,
+    "*",
+  );
+  assert.equal(listResponse?.status, 200);
+  const listed = await listResponse?.json() as Array<{
+    startAt: string | null;
+    endAt: string | null;
+    timezone: string | null;
+  }>;
+  assert.equal(listed[0]?.startAt, interval.startAt);
+  assert.equal(listed[0]?.endAt, interval.endAt);
+  assert.equal(listed[0]?.timezone, interval.timezone);
+});
+
+test("permission API rejects incomplete or reversed time intervals", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  const incomplete = await handleRequests(
+    request("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        type: "permission",
+        startAt: "2026-03-02T09:00:00+03:00",
+      }),
+    }),
+    { DB: d1.DB as unknown as D1Database },
+    staff,
+    "*",
+  );
+  assert.equal(incomplete?.status, 400);
+
+  const reversed = await handleRequests(
+    request("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        type: "permission",
+        startAt: "2026-03-02T10:00:00+03:00",
+        endAt: "2026-03-02T09:00:00+03:00",
+      }),
+    }),
+    { DB: d1.DB as unknown as D1Database },
+    staff,
+    "*",
+  );
+  assert.equal(reversed?.status, 400);
+});
 
 test("request review audit migration supports both legacy requests table layouts", async () => {
   const schemas = [
