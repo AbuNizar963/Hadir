@@ -332,6 +332,7 @@ class _RequestsPageState extends State<RequestsPage> {
     DateTime end = DateTime(initialEnd.year, initialEnd.month, initialEnd.day);
     TimeOfDay startTime = TimeOfDay(hour: initialStart.hour, minute: initialStart.minute);
     TimeOfDay endTime = TimeOfDay(hour: initialEnd.hour, minute: initialEnd.minute);
+    if (!mounted) return;
     final submitted = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
