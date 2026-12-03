@@ -2,9 +2,13 @@ import {
   administratorCanAccessEmployee,
   resolveOrganizationAssignment,
 } from "./organizational-scope";
+import {
+  DEFAULT_SYSTEM_TIME_ZONE,
+  getConfiguredSystemTimeZone,
+} from "./system-timezone";
 type Role = "owner" | "manager" | "supervisor" | "staff";
 type Actor = { id: string; username: string; name: string; role: Role };
-type Env = { DB: D1Database; JWT_SECRET?: string; APP_ORIGIN?: string };
+type Env = { DB: D1Database; JWT_SECRET?: string; APP_ORIGIN?: string; APP_TIMEZONE?: string };
 const SESSION_COOKIE = "hadir_session";
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_LOCK_MS = 15 * 60 * 1000;
@@ -1319,10 +1323,11 @@ export default {
           );
         try {
           const employeeId = String(b.id || uid());
-          await env.DB.prepare(
-            "INSERT INTO employees(id,job_number,name,pin_hash,status,device_id,device_label,created_at,schedule_type,rotation_start_date,work_start_time,work_end_time,grace_period_minutes,role,location_id,organization_id,branch_id,department_id,rotation_days_on,rotation_days_off,rotation_daily_attendance_enabled,rotation_daily_attendance_time,rotation_daily_attendance_grace_minutes,early_checkout_grace_minutes,specialties_json,work_days_json,avatar) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-          )
-            .bind(
+          const createdAt = now();
+          const statements: D1PreparedStatement[] = [
+            env.DB.prepare(
+              "INSERT INTO employees(id,job_number,name,pin_hash,status,device_id,device_label,created_at,schedule_type,rotation_start_date,work_start_time,work_end_time,grace_period_minutes,role,location_id,organization_id,branch_id,department_id,rotation_days_on,rotation_days_off,rotation_daily_attendance_enabled,rotation_daily_attendance_time,rotation_daily_attendance_grace_minutes,early_checkout_grace_minutes,specialties_json,work_days_json,avatar) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            ).bind(
               employeeId,
               jobNumber,
               name,
@@ -1330,7 +1335,7 @@ export default {
               "active",
               null,
               null,
-              now(),
+              createdAt,
               b.scheduleType || "ADMIN",
               b.rotationStartDate || null,
               b.workStartTime || null,
@@ -1350,8 +1355,76 @@ export default {
               JSON.stringify(b.specialties || []),
               JSON.stringify(b.workDays || []),
               b.avatar || null,
-            )
-            .run();
+            ),
+          ];
+          const lifecycleTable = await env.DB.prepare(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='employee_lifecycle_events' LIMIT 1",
+          ).first<{ name: string }>();
+          if (lifecycleTable) {
+            const triggers = await env.DB.prepare(
+              "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN ('employee_lifecycle_immutable_update','employee_lifecycle_immutable_delete')",
+            ).all<{ name: string }>();
+            const triggerNames = new Set((triggers.results || []).map((row) => row.name));
+            if (!triggerNames.has("employee_lifecycle_immutable_update") || !triggerNames.has("employee_lifecycle_immutable_delete")) {
+              return json({ error: "يلزم إكمال ترقية سجل دورة حياة الموظف قبل إنشاء موظف جديد" }, 503, origin);
+            }
+            const timezone = await getConfiguredSystemTimeZone(
+              env.DB,
+              env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
+            );
+            const parts = new Intl.DateTimeFormat("en-CA", {
+              timeZone: timezone,
+              year: "numeric",
+              month: "2-digit",
+              day: "2-digit",
+            }).formatToParts(new Date(createdAt));
+            const part = (type: string) => parts.find((item) => item.type === type)?.value || "00";
+            const effectiveDate = `${part("year")}-${part("month")}-${part("day")}`;
+            const hireReason = "تسجيل تعيين الموظف عند إنشاء ملفه";
+            const startReason = "تسجيل مباشرة الموظف عند إنشاء ملفه";
+            statements.push(
+              env.DB.prepare(
+                "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
+              ).bind(
+                crypto.randomUUID(),
+                employeeId,
+                "HIRE",
+                effectiveDate,
+                JSON.stringify({ source: "employee-create", organizationId: assignment.organizationId, branchId: assignment.branchId, departmentId: assignment.departmentId }),
+                hireReason,
+                actor.id,
+                createdAt,
+              ),
+            );
+            statements.push(
+              env.DB.prepare(
+                "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
+              ).bind(
+                crypto.randomUUID(),
+                employeeId,
+                "START",
+                effectiveDate,
+                JSON.stringify({ source: "employee-create" }),
+                startReason,
+                actor.id,
+                new Date(Date.parse(createdAt) + 1).toISOString(),
+              ),
+            );
+            statements.push(
+              env.DB.prepare(
+                "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) VALUES(?,?,?,?,?,?,?)",
+              ).bind(
+                crypto.randomUUID(),
+                actor.id,
+                actor.name,
+                "employee:lifecycle:hire-start",
+                employeeId,
+                JSON.stringify({ effectiveDate, hireReason, startReason }),
+                createdAt,
+              ),
+            );
+          }
+          await env.DB.batch(statements);
           const employee = await env.DB.prepare(
             "SELECT * FROM employees WHERE id=?",
           )
@@ -1388,7 +1461,7 @@ export default {
           return json({ error: "معرّف الموظف غير صالح" }, 400, origin);
 
         const employee = await env.DB.prepare(
-          "SELECT id,job_number AS jobNumber,name FROM employees WHERE id=? LIMIT 1",
+          "SELECT id,job_number AS jobNumber,name,status,created_at AS createdAt FROM employees WHERE id=? LIMIT 1",
         )
           .bind(employeeId)
           .first<any>();
@@ -1400,14 +1473,68 @@ export default {
         try {
           // Archive instead of deleting: attendance, leave, payroll, review,
           // audit and compliance history must remain available for retention.
-          await env.DB.batch([
+          const timestamp = now();
+          const lifecycleTable = await env.DB.prepare(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='employee_lifecycle_events' LIMIT 1",
+          ).first<{ name: string }>();
+          const statements: D1PreparedStatement[] = [
             env.DB.prepare(
               "UPDATE employees SET status='inactive',device_id=NULL,device_label=NULL WHERE id=?",
             ).bind(employeeId),
             env.DB.prepare(
               "UPDATE auth_sessions SET revoked_at=? WHERE user_id=? AND user_type='employee' AND revoked_at IS NULL",
-            ).bind(now(), employeeId),
-          ]);
+            ).bind(timestamp, employeeId),
+          ];
+          if (lifecycleTable && employee.status !== "inactive" && employee.status !== "terminated") {
+            const triggers = await env.DB.prepare(
+              "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN ('employee_lifecycle_immutable_update','employee_lifecycle_immutable_delete')",
+            ).all<{ name: string }>();
+            const triggerNames = new Set((triggers.results || []).map((row) => row.name));
+            if (!triggerNames.has("employee_lifecycle_immutable_update") || !triggerNames.has("employee_lifecycle_immutable_delete")) {
+              return json({ error: "يلزم إكمال ترقية سجل دورة حياة الموظف قبل الأرشفة" }, 503, origin);
+            }
+            const timezone = await getConfiguredSystemTimeZone(
+              env.DB,
+              env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
+            );
+            const parts = new Intl.DateTimeFormat("en-CA", {
+              timeZone: timezone,
+              year: "numeric",
+              month: "2-digit",
+              day: "2-digit",
+            }).formatToParts(new Date(timestamp));
+            const part = (type: string) => parts.find((item) => item.type === type)?.value || "00";
+            const effectiveDate = `${part("year")}-${part("month")}-${part("day")}`;
+            const reason = "أرشفة الموظف وإنهاء خدمته مع الاحتفاظ بالسجل التاريخي";
+            statements.push(
+              env.DB.prepare(
+                "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
+              ).bind(
+                crypto.randomUUID(),
+                employeeId,
+                "TERMINATE",
+                effectiveDate,
+                JSON.stringify({ previousStatus: employee.status, nextStatus: "terminated", source: "employee-archive" }),
+                reason,
+                actor.id,
+                timestamp,
+              ),
+            );
+            statements.push(
+              env.DB.prepare(
+                "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) VALUES(?,?,?,?,?,?,?)",
+              ).bind(
+                crypto.randomUUID(),
+                actor.id,
+                actor.name,
+                "employee:lifecycle:terminate",
+                employeeId,
+                JSON.stringify({ effectiveDate, reason }),
+                timestamp,
+              ),
+            );
+          }
+          await env.DB.batch(statements);
           await audit(
             env,
             req,
