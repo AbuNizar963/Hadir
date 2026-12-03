@@ -537,6 +537,22 @@ const HistoryCard = memo(function HistoryCard({
           <div className="text-xs text-muted-foreground mt-1">
             طلب {typeLabel(request.type)} · {request.reason || "بدون سبب"}
           </div>
+          {request.type === "permission" && request.startAt && request.endAt && (
+            <div className="text-xs text-muted-foreground mt-1">
+              وقت الإذن:{" "}
+              {new Date(request.startAt).toLocaleString("ar-SA", {
+                timeZone: request.timezone || "UTC",
+                dateStyle: "medium",
+                timeStyle: "short",
+              })}
+              {" → "}
+              {new Date(request.endAt).toLocaleTimeString("ar-SA", {
+                timeZone: request.timezone || "UTC",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </div>
+          )}
         </div>
         <span className="badge">{statusLabel(request.status)}</span>
       </div>
@@ -597,6 +613,22 @@ const RequestCard = memo(function RequestCard({
           {request.type === "hr-leave" && (request.startAt || request.endAt) && (
             <div className="text-xs text-muted-foreground mt-1">
               الفترة: {String(request.startAt || "").slice(0, 10)} → {String(request.endAt || "").slice(0, 10)}
+            </div>
+          )}
+          {request.type === "permission" && request.startAt && request.endAt && (
+            <div className="text-xs text-muted-foreground mt-1">
+              وقت الإذن:{" "}
+              {new Date(request.startAt).toLocaleString("ar-SA", {
+                timeZone: request.timezone || "UTC",
+                dateStyle: "medium",
+                timeStyle: "short",
+              })}
+              {" → "}
+              {new Date(request.endAt).toLocaleTimeString("ar-SA", {
+                timeZone: request.timezone || "UTC",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
             </div>
           )}
           {isRebind && request.deviceLabel && (
