@@ -1,6 +1,6 @@
 # مصفوفة تتبع المتطلبات — Hadir
 
-**تاريخ التدقيق:** 2026-12-02
+**تاريخ التدقيق:** 2026-12-03
 
 هذه المصفوفة هي خط الأساس التنفيذي للمهمة الثالثة. لا تُستخدم حالة «مكتمل ومثبت» إلا عندما يوجد تنفيذ فعلي ودليل قابل لإعادة التشغيل. الحالات المسموح بها هي فقط: مكتمل ومثبت، منفذ جزئياً، غير منفذ، منفذ لكنه معطوب، متعذر مؤقتاً، لا ينطبق.
 
@@ -9,7 +9,7 @@
 | المعرّف | المصدر | المتطلب | المكان/الدليل | طريقة الاختبار | الحالة |
 |---|---|---|---|---|---|
 | REP-001 | المهمتان 1 و2 و3 | الاستمرار في فرعي التطوير وPR #154/#155 دون دمج أو فروع مكررة | الفرعان الحاليان، PR #154 و#155 | `gh pr view` و`git rev-parse HEAD` | مكتمل ومثبت |
-| REP-002 | المهمتان 1 و2 و3 | توحيد العقود وقواعد الأعمال بين Web وFlutter | `contracts/attendance/v1`, enterprise TS/Dart | golden scenarios وBackend CI | منفذ جزئياً |
+| REP-002 | المهمتان 1 و2 و3 | توحيد العقود وقواعد الأعمال بين Web وFlutter | `contracts/attendance/v1`, enterprise TS/Dart؛ 22 سيناريو تشمل المدفوع/غير المدفوع والليل | golden parity + 24/36/48/72/96/168h rotations + Backend/Flutter CI | منفذ جزئياً |
 | REP-003 | المهمة 1 | الحفاظ على التقرير اليومي وPDF والتصدير | `docs/enterprise-attendance/baseline`, التقرير اليومي | visual baseline وPDF comparison | مكتمل ومثبت |
 | REP-004 | المهمة 2 | مصفوفة تتبع شاملة لكل المتطلبات | هذا الملف | مراجعة مستقلة مقابل الوثيقتين | منفذ جزئياً |
 
@@ -17,10 +17,10 @@
 
 | المعرّف | المصدر | المتطلب | المكان/الدليل | طريقة الاختبار | الحالة |
 |---|---|---|---|---|---|
-| HR-001 | المهمة 2 | إنشاء وتعديل وأرشفة الموظف | `backend/src/workforce.ts`, صفحات الموظفين | API integration + صلاحيات | منفذ جزئياً |
+| HR-001 | المهمة 2 | إنشاء وتعديل وأرشفة الموظف | إنشاء HIRE/START؛ status transitions؛ transfer؛ archive/TERMINATE ضمن معاملات D1 | employee lifecycle gateway integration + scope source tests | منفذ جزئياً |
 | HR-002 | المهمة 2 | ملف وظيفي وبيانات تعيين وحالة موظف | `employees` schema ومسارات workforce | اختبارات lifecycle | منفذ جزئياً |
 | HR-003 | المهمة 2 | أقسام وفروع ومسميات وتسلسل إداري | migrations `0031`, `0032`, `0035` تنشئ أساس المؤسسة والفروع والأقسام؛ واجهات الإدارة والتحقق الكامل من التسلسل والسياسات ما زالت ناقصة | schema + cross-scope tests | منفذ جزئياً |
-| HR-004 | المهمتان 1 و2 | سجل تغييرات الموظف والتعيينات المؤرخة | `enterprise` lifecycle/schedule tables | repository tests | منفذ جزئياً |
+| HR-004 | المهمتان 1 و2 | سجل تغييرات الموظف والتعيينات المؤرخة | `employee_lifecycle_events`, migration `0037`, effective status in both employee directories; timeline events update status snapshot atomically | repository/API/gateway tests + Web/Flutter parity | منفذ جزئياً |
 | HR-005 | المهمة 2 | المستندات والمرفقات وصلاحياتها | R2 avatar موجود؛ مرفقات HR غير مكتملة | security/integration tests | منفذ جزئياً |
 
 ## 3. الإجازات والأرصدة
