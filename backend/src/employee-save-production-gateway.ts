@@ -217,6 +217,30 @@ async function saveEmployee(
 
   const sets: string[] = [];
   const values: any[] = [];
+  if (body.status !== undefined && !["active", "suspended", "inactive", "terminated"].includes(String(body.status))) {
+    return json({ error: "حالة الموظف غير صالحة" }, 400, o);
+  }
+  const currentStatus = current.status === "active"
+    ? "active"
+    : current.status === "suspended"
+      ? "suspended"
+      : "terminated";
+  const requestedStatus = body.status === undefined
+    ? currentStatus
+    : body.status === "active"
+      ? "active"
+      : body.status === "suspended"
+        ? "suspended"
+        : "terminated";
+  if (currentStatus === "terminated" && requestedStatus === "suspended") {
+    return json({ error: "يجب إعادة تعيين الموظف قبل إيقافه" }, 400, o);
+  }
+  let lifecycleEventType: "RESUME" | "REHIRE" | "SUSPEND" | "TERMINATE" | null = null;
+  if (currentStatus !== requestedStatus) {
+    if (requestedStatus === "active") lifecycleEventType = currentStatus === "terminated" ? "REHIRE" : "RESUME";
+    else if (requestedStatus === "suspended") lifecycleEventType = "SUSPEND";
+    else lifecycleEventType = "TERMINATE";
+  }
   const textMap: Record<string, string> = {
     name: "name",
     status: "status",
@@ -367,6 +391,21 @@ async function saveEmployee(
   if (!sets.length && policyMinutes === undefined)
     return json({ ok: true, employee: employeeOut(current) }, 200, o);
 
+  const timezone = await getConfiguredSystemTimeZone(
+    env.DB,
+    env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
+  );
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const dayPart = (type: string) =>
+    parts.find((part) => part.type === type)?.value || "00";
+  const systemDay = `${dayPart("year")}-${dayPart("month")}-${dayPart("day")}`;
+  const timestamp = now();
+
   try {
     const statements: D1PreparedStatement[] = [];
     if (sets.length)
@@ -375,6 +414,48 @@ async function saveEmployee(
           `UPDATE employees SET ${sets.join(",")} WHERE id=?`,
         ).bind(...values, id),
       );
+    if (lifecycleEventType) {
+      const lifecycleTable = await env.DB.prepare(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='employee_lifecycle_events' LIMIT 1",
+      ).first<{ name: string }>();
+      if (lifecycleTable) {
+        const triggers = await env.DB.prepare(
+          "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN ('employee_lifecycle_immutable_update','employee_lifecycle_immutable_delete')",
+        ).all<{ name: string }>();
+        const triggerNames = new Set((triggers.results || []).map((row) => row.name));
+        if (!triggerNames.has("employee_lifecycle_immutable_update") || !triggerNames.has("employee_lifecycle_immutable_delete")) {
+          return json({ error: "يلزم إكمال ترقية سجل دورة حياة الموظف قبل تغيير حالته" }, 503, o);
+        }
+        const lifecycleReason = String(body.lifecycleReason || body.reason || "تغيير حالة الموظف من لوحة إدارة الموظفين").trim();
+        statements.push(
+          env.DB.prepare(
+            "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
+          ).bind(
+            crypto.randomUUID(),
+            id,
+            lifecycleEventType,
+            systemDay,
+            JSON.stringify({ previousStatus: currentStatus, nextStatus: requestedStatus, source: "employee-save" }),
+            lifecycleReason,
+            a.id,
+            timestamp,
+          ),
+        );
+        statements.push(
+          env.DB.prepare(
+            "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) VALUES(?,?,?,?,?,?,?)",
+          ).bind(
+            crypto.randomUUID(),
+            a.id,
+            a.name,
+            `employee:lifecycle:${lifecycleEventType.toLowerCase()}`,
+            id,
+            JSON.stringify({ effectiveDate: systemDay, reason: lifecycleReason }),
+            timestamp,
+          ),
+        );
+      }
+    }
     if (policyMinutes !== undefined) {
       statements.push(
         env.DB.prepare(
@@ -405,19 +486,6 @@ async function saveEmployee(
     .bind(id)
     .first<any>();
   const result = employeeOut(updated, Number(policy?.minutes || 0));
-  const timezone = await getConfiguredSystemTimeZone(
-    env.DB,
-    env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
-  );
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-  const dayPart = (type: string) =>
-    parts.find((part) => part.type === type)?.value || "00";
-  const systemDay = `${dayPart("year")}-${dayPart("month")}-${dayPart("day")}`;
   try {
     await refreshProfessionalAttendanceFact(env, systemDay, a, id, timezone);
   } catch (error) {
