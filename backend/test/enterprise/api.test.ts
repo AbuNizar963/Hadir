@@ -1284,6 +1284,45 @@ test("permission requests persist exact timezone-aware intervals without changin
   assert.equal(listed[0]?.timezone, interval.timezone);
 });
 
+test("manager-created timed permissions are approved and audited in the creation transaction", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  const response = await handleRequests(
+    request("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        employeeId: "emp-1",
+        type: "permission",
+        reason: "مراجعة إدارية",
+        startDate: "2026-03-02",
+        endDate: "2026-03-02",
+        startAt: "2026-03-02T09:00:00+03:00",
+        endAt: "2026-03-02T10:00:00+03:00",
+        timezone: "Asia/Damascus",
+      }),
+    }),
+    { DB: d1.DB as unknown as D1Database },
+    manager,
+    "*",
+  );
+
+  assert.equal(response?.status, 201);
+  const requestRow = await d1.DB.prepare(
+    "SELECT id,status FROM requests WHERE employee_id='emp-1' AND type='permission'",
+  ).first<{ id: string; status: string }>();
+  assert.ok(requestRow);
+  assert.equal(requestRow.status, "approved");
+  const audit = await d1.DB.prepare(
+    "SELECT decision,reviewer_id FROM request_review_audit WHERE request_id=?",
+  )
+    .bind(requestRow.id)
+    .first<{ decision: string; reviewer_id: string }>();
+  assert.deepEqual(audit, {
+    decision: "approved",
+    reviewer_id: "mgr-1",
+  });
+});
+
 test("permission API rejects incomplete or reversed time intervals", async () => {
   const d1 = createTestDb();
   seed(d1);
@@ -1315,6 +1354,22 @@ test("permission API rejects incomplete or reversed time intervals", async () =>
     "*",
   );
   assert.equal(reversed?.status, 400);
+
+  const staleTimezone = await handleRequests(
+    request("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        type: "permission",
+        startAt: "2026-03-02T09:00:00+02:00",
+        endAt: "2026-03-02T10:00:00+02:00",
+        timezone: "Europe/Paris",
+      }),
+    }),
+    { DB: d1.DB as unknown as D1Database },
+    staff,
+    "*",
+  );
+  assert.equal(staleTimezone?.status, 409);
 });
 
 test("request review audit migration supports both legacy requests table layouts", async () => {
