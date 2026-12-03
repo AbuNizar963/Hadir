@@ -12,6 +12,7 @@ const adminMobileNavigationPaths = <String>[
   '/manager/audit',
   '/manager/reports',
   '/manager/hr-reports',
+  '/manager/attendance-policies',
   '/manager/attendance-ledger',
   '/manager/report-archive',
   '/manager/settings',
@@ -29,11 +30,12 @@ int adminMobileNavigationIndexForLocation(String path) {
   if (path == '/admin/audit' || path == '/manager/audit') return 4;
   if (path == '/admin/reports' || path == '/manager/reports') return 5;
   if (path == '/manager/hr-reports') return 6;
-  if (path == '/manager/attendance-ledger') return 7;
+  if (path == '/manager/attendance-policies') return 7;
+  if (path == '/manager/attendance-ledger') return 8;
   if (path == '/admin/reports/archive' || path == '/manager/report-archive') {
-    return 8;
+    return 9;
   }
-  if (path == '/admin/settings' || path == '/manager/settings') return 9;
+  if (path == '/admin/settings' || path == '/manager/settings') return 10;
   return -1;
 }
 
@@ -176,6 +178,7 @@ class AdminMobileShell extends StatelessWidget {
       (Icons.fact_check_outlined, Icons.fact_check_rounded, 'التدقيق'),
       (Icons.bar_chart_outlined, Icons.bar_chart_rounded, 'التقارير'),
       (Icons.assessment_outlined, Icons.assessment_rounded, 'تقارير HR'),
+      (Icons.policy_outlined, Icons.policy_rounded, 'سياسات الحضور'),
       (
         Icons.access_time_outlined,
         Icons.access_time_filled,
