@@ -8,7 +8,7 @@ const declaredRoutes = [...routeSource.matchAll(/<Route\s+path=["']([^"']+)["']/
 assert.ok(declaredRoutes.includes("*"), "React Router must declare a not-found route.");
 assert.ok(declaredRoutes.includes("/"), "React Router must declare the root route.");
 
-const lazyModules = [...routeSource.matchAll(/import\\(["']@\\/([^"']+)["']\\)/g)].map((match) => match[1]);
+const lazyModules = [...routeSource.matchAll(/import\(["']@\/([^"']+)["']\)/g)].map((match) => match[1]);
 for (const modulePath of lazyModules) {
   const candidates = [
     join(root, "src", modulePath + ".tsx"),
