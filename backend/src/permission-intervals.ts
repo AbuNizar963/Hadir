@@ -101,7 +101,12 @@ export function calculatePermissionShiftAdjustment(
     checkOut > checkIn;
   const excusedWorkedMilliseconds = hasAttendanceWindow
     ? merged.reduce((total, interval) => {
-        if (interval.start >= checkIn && interval.end <= checkOut) {
+        if (
+          interval.start > start &&
+          interval.end < end &&
+          interval.start >= checkIn &&
+          interval.end <= checkOut
+        ) {
           return total + interval.end - interval.start;
         }
         return total;
