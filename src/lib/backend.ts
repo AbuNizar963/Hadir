@@ -631,6 +631,56 @@ export type HrLeaveAttachment = {
   createdAt: string;
   expiresAt?: string | null;
 };
+export type BackendAttendancePolicy = {
+  version: string;
+  graceMinutes: number;
+  earlyLeaveGraceMinutes: number;
+  overtimeGraceMinutes: number;
+  rounding: { mode: "NONE" | "NEAREST"; stepMinutes: number };
+  maxShiftMinutes: number;
+  absenceAfterMinutes: number;
+  nightWindow: { start: string; end: string };
+  minimumOvertimeMinutes: number;
+  maximumOvertimeMinutes: number;
+  autoApprove: boolean;
+};
+
+export type BackendEnterprisePolicy = {
+  id: string;
+  organizationId: string;
+  branchId: string | null;
+  departmentId: string | null;
+  version: string;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  policy: BackendAttendancePolicy | null;
+};
+
+export async function getBackendEnterprisePolicies(date?: string) {
+  const query = date ? `?date=${encodeURIComponent(date)}` : "";
+  return request<{ policies: BackendEnterprisePolicy[]; effectiveDate: string | null }>(
+    `/api/enterprise/policies${query}`,
+    {},
+    "admin",
+  );
+}
+
+export async function createBackendEnterprisePolicy(input: {
+  organizationId: string;
+  branchId?: string | null;
+  departmentId?: string | null;
+  version: string;
+  effectiveFrom: string;
+  effectiveTo?: string | null;
+  reason: string;
+  policy: BackendAttendancePolicy;
+}) {
+  return request<BackendEnterprisePolicy>("/api/enterprise/policies", {
+    method: "POST",
+    body: JSON.stringify(input),
+  }, "admin");
+}
+
 export type HrLeaveReport = {
   period: { from: string; to: string };
   generatedAt: string;
