@@ -245,7 +245,7 @@ test("recompute requires a reason and persists a new evaluation version", async 
       body: JSON.stringify({
         employeeId: "emp-1",
         type: "CHECK_IN",
-        occurredAt: "2026-03-02T06:00:00.000Z",
+        occurredAt: "2026-03-02T06:20:00.000Z",
         source: "WEB",
         idempotencyKey: "recompute-checkin-01",
       }),
@@ -282,7 +282,7 @@ test("recompute requires a reason and persists a new evaluation version", async 
   const ok = await handleEnterpriseApi(
     request("/api/enterprise/evaluations/recompute", {
       method: "POST",
-      body: JSON.stringify({ date: "2026-03-02", employeeIds: ["emp-1"], reason: "مراجعة شهرية" }),
+      body: JSON.stringify({ date: "2026-03-02", employeeIds: ["emp-1"], reason: "مراجعة شهرية", policy: { version: "client-forged", graceMinutes: 1000, autoApprove: false, maximumOvertimeMinutes: 999999, rounding: { mode: "NEAREST", stepMinutes: 999 } } }),
     }),
     { DB: d1.DB as any },
     manager,
@@ -291,6 +291,8 @@ test("recompute requires a reason and persists a new evaluation version", async 
   assert.equal(ok?.status, 200);
   const data = await ok!.json();
   assert.equal(data.saved, 1);
+  assert.equal(data.results[0].evaluations[0].evaluation.policyVersion, "policy-default-1.0.0");
+  assert.equal(data.results[0].evaluations[0].evaluation.minutes.late, 10);
   const second = await handleEnterpriseApi(
     request("/api/enterprise/evaluations/recompute", {
       method: "POST",
