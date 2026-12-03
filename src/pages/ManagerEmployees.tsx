@@ -31,7 +31,10 @@ import { getEmployees, saveEmployees, getSettings } from "@/lib/storage";
 import { generateId } from "@/lib/utils";
 import { hash } from "@/lib/hash";
 import type { Employee, EscapeEvent, Location, ScheduleType } from "@/types";
-import { getSystemTimeZone } from "@/lib/systemTimezone";
+import {
+  getSystemTimeZone,
+  zonedDateTimeToIso,
+} from "@/lib/systemTimezone";
 type FormState = {
   name: string;
   jobNumber: string;
@@ -534,6 +537,8 @@ export default function ManagerEmployees() {
   } | null>(null);
   const [requestStartDate, setRequestStartDate] = useState("");
   const [requestEndDate, setRequestEndDate] = useState("");
+  const [requestStartTime, setRequestStartTime] = useState("09:00");
+  const [requestEndTime, setRequestEndTime] = useState("10:00");
   const [requestReason, setRequestReason] = useState("");
   const [requestSaving, setRequestSaving] = useState(false);
   const load = useCallback(async (showSpinner = true) => {
@@ -746,6 +751,8 @@ export default function ManagerEmployees() {
     setRequestDialog({ employee: e, type });
     setRequestStartDate(today);
     setRequestEndDate(today);
+    setRequestStartTime("09:00");
+    setRequestEndTime("10:00");
     setRequestReason("");
     setError(null);
   };
@@ -791,6 +798,21 @@ export default function ManagerEmployees() {
           reason: requestReason.trim(),
           startDate: requestStartDate,
           endDate: requestEndDate,
+          ...(requestDialog.type === "permission"
+            ? {
+                startAt: zonedDateTimeToIso(
+                  requestStartDate,
+                  requestStartTime,
+                  getSystemTimeZone(),
+                ),
+                endAt: zonedDateTimeToIso(
+                  requestEndDate,
+                  requestEndTime,
+                  getSystemTimeZone(),
+                ),
+                timezone: getSystemTimeZone(),
+              }
+            : {}),
         }),
       });
       const data = await response.json().catch(() => ({}));
@@ -1820,6 +1842,29 @@ export default function ManagerEmployees() {
                   />
                 </Field>
               </div>
+              {requestDialog.type === "permission" && (
+                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                  <Field label="وقت بداية الإذن">
+                    <input
+                      className="input w-full"
+                      type="time"
+                      value={requestStartTime}
+                      onChange={(event) => setRequestStartTime(event.target.value)}
+                    />
+                  </Field>
+                  <Field label="وقت نهاية الإذن">
+                    <input
+                      className="input w-full"
+                      type="time"
+                      value={requestEndTime}
+                      onChange={(event) => setRequestEndTime(event.target.value)}
+                    />
+                  </Field>
+                  <p className="sm:col-span-2 text-[11px] text-muted-foreground">
+                    سيُحتسب الإذن وفق توقيت المؤسسة، ولن يلغي تقييم بقية المناوبة.
+                  </p>
+                </div>
+              )}
               <div className="mt-4">
                 <Field label="السبب / الملاحظة">
                   <textarea
