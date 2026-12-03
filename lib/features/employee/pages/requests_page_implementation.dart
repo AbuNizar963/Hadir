@@ -330,8 +330,10 @@ class _RequestsPageState extends State<RequestsPage> {
         fileName: '${attachment['fileName'] ?? 'leave-attachment'}',
         bytes: bytes,
       );
+      if (!mounted) return;
       _snack('تم تجهيز الملف للتنزيل.');
     } catch (error) {
+      if (!mounted) return;
       _snack(HadirApi.errorMessage(error));
     }
   }
@@ -360,6 +362,7 @@ class _RequestsPageState extends State<RequestsPage> {
         ),
       );
     } catch (error) {
+      if (!mounted) return;
       _snack(HadirApi.errorMessage(error));
     }
   }
