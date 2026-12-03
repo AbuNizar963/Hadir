@@ -22,6 +22,7 @@ import {
   getBackendHrLeaveBalances,
   getBackendHrLeaveRequests,
   getBackendHrLeaveTypes,
+  updateBackendHrLeaveLifecycle,
 } from "@/lib/backend";
 import { formatDurationMinutes, minutesBetween } from "@/lib/utils";
 
@@ -93,6 +94,7 @@ export default function EmployeeCenter() {
   const [leaveBalances, setLeaveBalances] = useState<any[]>([]);
   const [leaveRequests, setLeaveRequests] = useState<any[]>([]);
   const [leaveFormOpen, setLeaveFormOpen] = useState(false);
+  const [editingLeaveId, setEditingLeaveId] = useState<string | null>(null);
   const [leaveTypeId, setLeaveTypeId] = useState("");
   const [leaveStart, setLeaveStart] = useState("");
   const [leaveEnd, setLeaveEnd] = useState("");
@@ -189,14 +191,27 @@ export default function EmployeeCenter() {
     setLeaveError("");
     try {
       const requestedMinutes = Math.floor((end.getTime() - start.getTime()) / 86400000 + 1) * 480;
-      await createBackendHrLeaveRequest({
-        leaveTypeId,
-        startAt: start.toISOString(),
-        endAt: end.toISOString(),
-        requestedMinutes,
-        reason: leaveReason.trim(),
-      });
+      if (editingLeaveId) {
+        await updateBackendHrLeaveLifecycle({
+          id: editingLeaveId,
+          action: "edit",
+          idempotencyKey: `employee-leave-edit-${editingLeaveId}-${Date.now()}`,
+          leaveTypeId,
+          startAt: start.toISOString(),
+          endAt: end.toISOString(),
+          reason: leaveReason.trim(),
+        });
+      } else {
+        await createBackendHrLeaveRequest({
+          leaveTypeId,
+          startAt: start.toISOString(),
+          endAt: end.toISOString(),
+          requestedMinutes,
+          reason: leaveReason.trim(),
+        });
+      }
       setLeaveFormOpen(false);
+      setEditingLeaveId(null);
       setLeaveReason("");
       setLeaveStart("");
       setLeaveEnd("");
@@ -211,6 +226,23 @@ export default function EmployeeCenter() {
     }
   };
 
+
+  const editReturnedLeave = (request: any) => {
+    const start = new Date(String(request.start_at || ""));
+    const end = new Date(String(request.end_at || ""));
+    if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime())) {
+      setLeaveError("تعذر قراءة تواريخ الطلب المعاد للتعديل.");
+      return;
+    }
+    setEditingLeaveId(String(request.id));
+    setLeaveTypeId(String(request.leave_type_id || ""));
+    setLeaveStart(start.toISOString().slice(0, 10));
+    setLeaveEnd(end.toISOString().slice(0, 10));
+    setLeaveReason(String(request.reason || ""));
+    setLeaveError("");
+    setLeaveFormOpen(true);
+    setTab("requests");
+  };
 
   const copyJobNumber = async () => {
     const value = String(employee?.jobNumber || "").trim();
@@ -666,11 +698,12 @@ export default function EmployeeCenter() {
               </p>
             </div>
             <button className="btn-primary text-xs" onClick={() => setLeaveFormOpen((value) => !value)} disabled={!leaveTypes.length}>
-              {leaveFormOpen ? "إغلاق النموذج" : "طلب إجازة"}
+              {leaveFormOpen ? "إغلاق النموذج" : editingLeaveId ? "متابعة التعديل" : "طلب إجازة"}
             </button>
           </div>
           {leaveError && <div className="mt-4 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{leaveError}</div>}
           {leaveFormOpen && <form onSubmit={submitLeave} className="mt-5 grid gap-3 rounded-2xl border border-primary/20 bg-primary/5 p-4 sm:grid-cols-2">
+            <div className="font-black sm:col-span-2">{editingLeaveId ? "تعديل طلب الإجازة المعاد" : "طلب إجازة جديد"}</div>
             <label className="text-xs font-bold">نوع الإجازة
               <select value={leaveTypeId} onChange={(event) => setLeaveTypeId(event.target.value)} className="mt-1 w-full rounded-xl border bg-background px-3 py-2.5 text-sm">
                 {leaveTypes.map((type) => <option key={type.id} value={type.id}>{type.name} · {type.unit === "hour" ? "بالساعات" : "بالأيام"}</option>)}
@@ -679,7 +712,8 @@ export default function EmployeeCenter() {
             <label className="text-xs font-bold">من<input type="date" value={leaveStart} onChange={(event) => setLeaveStart(event.target.value)} className="mt-1 w-full rounded-xl border bg-background px-3 py-2.5 text-sm" /></label>
             <label className="text-xs font-bold">إلى<input type="date" value={leaveEnd} min={leaveStart || undefined} onChange={(event) => setLeaveEnd(event.target.value)} className="mt-1 w-full rounded-xl border bg-background px-3 py-2.5 text-sm" /></label>
             <label className="text-xs font-bold sm:col-span-2">السبب<textarea value={leaveReason} onChange={(event) => setLeaveReason(event.target.value)} rows={3} className="mt-1 w-full rounded-xl border bg-background px-3 py-2.5 text-sm" placeholder="اكتب سبب الطلب بوضوح" /></label>
-            <button type="submit" disabled={leaveBusy} className="btn-primary sm:col-span-2 disabled:opacity-60">{leaveBusy ? "جارٍ الإرسال…" : "إرسال للمراجعة"}</button>
+            <button type="submit" disabled={leaveBusy} className="btn-primary sm:col-span-2 disabled:opacity-60">{leaveBusy ? "جارٍ الحفظ…" : editingLeaveId ? "حفظ التعديل وإعادة الإرسال" : "إرسال للمراجعة"}</button>
+            {editingLeaveId && <button type="button" disabled={leaveBusy} onClick={() => { setEditingLeaveId(null); setLeaveFormOpen(false); setLeaveError(""); }} className="btn-secondary sm:col-span-2">إلغاء التعديل</button>}
           </form>}
           <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
             {leaveBalances.map((balance) => {
@@ -728,6 +762,11 @@ export default function EmployeeCenter() {
                                 ? "مرفوض"
                                 : "قيد المراجعة"}
                 </span>
+                {r.leave_type_id && r.status === "returned" && !r.actual_return_at && !r.completed_at && (
+                  <button type="button" onClick={() => editReturnedLeave(r)} className="btn-secondary px-3 py-1.5 text-[11px]">
+                    تعديل وإعادة الإرسال
+                  </button>
+                )}
                 {r.leave_type_id && ["approved", "extended"].includes(String(r.status)) && (
                   <span className="text-[10px] text-muted-foreground">لإلغاء الإجازة أو تمديدها أو تعديل موعد العودة، يرجى التواصل مع الإدارة.</span>
                 )}
