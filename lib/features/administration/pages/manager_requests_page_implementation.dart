@@ -405,6 +405,7 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
             final contentType = item['contentType']?.toString() ?? '';
             final isImage = contentType.startsWith('image/');
             final size = (item['sizeBytes'] as num?)?.toInt() ?? 0;
+            final expiresAt = DateTime.tryParse(item['expiresAt']?.toString() ?? '');
             return ListTile(
               dense: true,
               contentPadding: EdgeInsets.zero,
