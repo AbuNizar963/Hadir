@@ -729,11 +729,11 @@ export async function handleEnterpriseApi(
         "INSERT INTO enterprise_policies(id,organization_id,branch_id,department_id,version,policy_json,effective_from,effective_to,active,created_by,created_at,updated_at) SELECT ?,?,?,?,?,?,?,?,1,?,?,? WHERE NOT EXISTS (SELECT 1 FROM enterprise_policies p WHERE p.organization_id=? AND COALESCE(p.branch_id,'')=COALESCE(?,'') AND COALESCE(p.department_id,'')=COALESCE(?,'') AND p.active=1 AND p.effective_from>? AND p.effective_from<=COALESCE(?,'9999-12-31') AND COALESCE(p.effective_to,'9999-12-31')>=?)",
       ).bind(id, organizationId, branchId, departmentId, version, JSON.stringify(policy), effectiveFrom, effectiveTo, currentActor.id, timestamp, timestamp, organizationId, branchId, departmentId, effectiveFrom, effectiveTo, effectiveFrom),
       env.DB.prepare(
-        "UPDATE enterprise_policies SET effective_to=?,updated_at=? WHERE organization_id=? AND COALESCE(branch_id,'')=COALESCE(?,'') AND COALESCE(department_id,'')=COALESCE(?,'') AND active=1 AND effective_from<? AND (effective_to IS NULL OR effective_to>=?)",
+        "UPDATE enterprise_policies SET effective_to=?,updated_at=? WHERE organization_id=? AND branch_id IS ? AND department_id IS ? AND active=1 AND effective_from<? AND (effective_to IS NULL OR effective_to>=?)",
       ).bind(previousDay, timestamp, organizationId, branchId, departmentId, effectiveFrom, effectiveFrom),
       env.DB.prepare(
-        "UPDATE enterprise_policies SET active=0,updated_at=? WHERE organization_id=? AND COALESCE(branch_id,'')=COALESCE(?,'') AND COALESCE(department_id,'')=COALESCE(?,'') AND active=1 AND effective_from=?",
-      ).bind(timestamp, organizationId, branchId, departmentId, effectiveFrom),
+        "UPDATE enterprise_policies SET active=0,updated_at=? WHERE organization_id=? AND branch_id IS ? AND department_id IS ? AND active=1 AND effective_from=? AND id<>?",
+      ).bind(timestamp, organizationId, branchId, departmentId, effectiveFrom, id),
     ]);
     if (Number((results[0] as any)?.meta?.changes || 0) !== 1)
       return json({ error: "تعارضت السياسة مع نسخة فعالة أخرى؛ لم يتم حفظها" }, 409, origin);
