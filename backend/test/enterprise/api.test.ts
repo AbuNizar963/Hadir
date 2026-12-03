@@ -1089,6 +1089,29 @@ test("approved and normally completed full-day HR leave suppress daily absence",
 });
 
 
+test("request review audit migration supports both legacy requests table layouts", async () => {
+  const schemas = [
+    createTestDb(),
+    createTestDb({ includeLegacyReviewColumns: true }),
+  ];
+
+  for (const fixture of schemas) {
+    const columns = await fixture.DB.prepare(
+      "PRAGMA table_info(requests)",
+    ).all<{ name: string }>();
+    const columnNames = new Set(columns.results.map((column) => column.name));
+    const auditTable = await fixture.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='request_review_audit'",
+    ).first<{ name: string }>();
+
+    assert.ok(auditTable);
+    assert.equal(
+      columnNames.has("reviewed_at"),
+      columnNames.has("reviewed_by"),
+    );
+  }
+});
+
 test("concurrent request reviewers cannot both transition the same pending request", async () => {
   const d1 = createTestDb();
   d1.DB.exec(
