@@ -1660,6 +1660,7 @@ test("HR leave report returns scoped leave balances, ledger movements, requests 
   d1.DB.exec("INSERT INTO request_review_audit(id,request_id,decision,reviewer_id,reviewed_at) VALUES('permission-review-1','permission-request-1','approved','mgr-1','2026-06-01T09:00:00.000Z')");
   d1.DB.exec("INSERT INTO request_review_audit(id,request_id,decision,reviewer_id,reviewed_at) VALUES('permission-review-2','permission-request-2','approved','mgr-1','2026-06-01T09:30:00.000Z')");
   d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,paid,effective_from,created_by,created_at,updated_at) VALUES('leave-other','other','أخرى',1,'2026-01-01','own-1','2026-01-01','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,paid,scope_type,scope_id,effective_from,active,created_by,created_at,updated_at) VALUES('leave-type-outside','outside','نوع خارج النطاق',1,'organization','org-2','2026-01-01',1,'own-1','2026-01-01','2026-01-01')");
   d1.DB.exec("INSERT INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES('emp-3','leave-other','2026-01-01','2026-12-31',0,500,'2026-06-01')");
   d1.DB.exec("INSERT INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES('emp-1','leave-other','2026-01-01','2026-12-31',0,250,'2026-06-01')");
 
@@ -1722,6 +1723,14 @@ test("HR leave report returns scoped leave balances, ledger movements, requests 
   const typeReport = await typeFiltered!.json() as any;
   assert.equal(typeReport.requests.length, 0);
   assert.equal(typeReport.balances.length, 1);
+
+  const outOfScopeType = await handleHrLeaveApi(
+    request("/api/hr/reports/leave?from=2026-06-01&to=2026-06-30&leaveTypeId=leave-type-outside"),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  assert.equal(outOfScopeType?.status, 403);
 });
 
 test("effective attendance policies resolve by business date and organizational specificity", async () => {
