@@ -87,20 +87,6 @@ async function body(req: Request): Promise<any> {
   return req.json().catch(() => ({}));
 }
 
-function policyFromRequest(value: unknown): AttendancePolicy {
-  if (!value || typeof value !== "object") return DEFAULT_POLICY;
-  const input = value as Partial<AttendancePolicy>;
-  return {
-    ...DEFAULT_POLICY,
-    ...input,
-    version: String(input.version || DEFAULT_POLICY.version),
-    rounding: { ...DEFAULT_POLICY.rounding, ...(input.rounding || {}) },
-    nightWindow: {
-      ...DEFAULT_POLICY.nightWindow,
-      ...(input.nightWindow || {}),
-    },
-  };
-}
 
 function scopedEmployeeId(
   actor: Actor,
@@ -619,7 +605,7 @@ export async function handleEnterpriseApi(
     }
     const results = await evaluateRange(env, from, to, {
       employeeIds,
-      policy: policyFromRequest(input.policy),
+      policy: DEFAULT_POLICY,
       persist: true,
       reason: String(input.reason),
     });
