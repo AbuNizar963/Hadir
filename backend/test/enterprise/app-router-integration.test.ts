@@ -69,6 +69,7 @@ test("worker app dispatches authenticated HR leave routes instead of returning t
 test("worker app exposes the authenticated organization timezone to mobile clients", async () => {
   const response = await authenticatedAppRequest("/api/system/timezone");
   assert.equal(response.status, 200);
-  const body = await response.json() as { timezone?: string };
+  const body = await response.json() as { timezone?: string; serverNow?: string };
   assert.equal(body.timezone, "Asia/Damascus");
+  assert.ok(Number.isFinite(Date.parse(body.serverNow ?? "")));
 });
