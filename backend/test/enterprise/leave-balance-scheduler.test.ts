@@ -152,3 +152,36 @@ test("scheduled rollover transfers only the remaining capped balance and is idem
   ).first<any>();
   assert.equal(Number(eventCount?.count), 3);
 });
+
+test("organization-scoped leave types accrue only for employees in that organization", async () => {
+  const { DB } = createTestDb();
+  DB.exec(`
+    INSERT INTO employees(id,job_number,name,status,organization_id,branch_id,work_days_json)
+      VALUES
+        ('emp-org-a','994','موظف المؤسسة أ','active','org-a','branch-a','[]'),
+        ('emp-org-b','995','موظف المؤسسة ب','active','org-b','branch-b','[]');
+    INSERT INTO hr_leave_types(
+      id,code,name,unit,default_entitlement_minutes,scope_type,scope_id,
+      effective_from,active,created_by,created_at,updated_at
+    ) VALUES (
+      'annual-org-a','ANNUAL-ORG-A','سنوية المؤسسة أ','day',1200,
+      'organization','org-a','2025-01-01',1,'owner','2025-01-01','2025-01-01'
+    );
+  `);
+
+  const result = await runScheduledLeaveBalances(
+    { DB: DB as any, APP_TIMEZONE: "Asia/Damascus" },
+    new Date("2026-04-15T00:00:00.000Z"),
+  );
+
+  assert.equal(result.processed, 1);
+  assert.equal(result.failed, 0);
+  const scoped = await DB.prepare(
+    "SELECT COUNT(*) AS count FROM hr_leave_balances WHERE employee_id='emp-org-a' AND leave_type_id='annual-org-a'",
+  ).first<any>();
+  const outside = await DB.prepare(
+    "SELECT COUNT(*) AS count FROM hr_leave_balances WHERE employee_id='emp-org-b' AND leave_type_id='annual-org-a'",
+  ).first<any>();
+  assert.equal(Number(scoped?.count), 1);
+  assert.equal(Number(outside?.count), 0);
+});
