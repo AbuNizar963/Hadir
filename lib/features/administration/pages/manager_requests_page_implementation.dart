@@ -392,7 +392,7 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
   Widget _leaveAttachmentsPanel(String requestId) => ExpansionTile(
         tilePadding: EdgeInsets.zero,
         title: Text(
-          'مرفقات الإجازة (\${_attachments[requestId]?.length ?? 0})',
+          'مرفقات الإجازة (${_attachments[requestId]?.length ?? 0})',
           style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
         ),
         onExpansionChanged: (expanded) {
@@ -406,12 +406,13 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
             final isImage = contentType.startsWith('image/');
             final size = (item['sizeBytes'] as num?)?.toInt() ?? 0;
             final expiresAt = DateTime.tryParse(item['expiresAt']?.toString() ?? '');
+            final expiryLabel = expiresAt == null ? '' : ' · تنتهي ${expiresAt.toLocal().toString().split(' ').first}';
             return ListTile(
               dense: true,
               contentPadding: EdgeInsets.zero,
               leading: Icon(isImage ? Icons.image_outlined : Icons.description_outlined),
               title: Text(item['fileName']?.toString() ?? 'مرفق', maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: Text('\${(size / 1024).ceil()} KB'),
+              subtitle: Text('${(size / 1024).ceil()} KB$expiryLabel'),
               trailing: Wrap(
                 spacing: 0,
                 children: [
