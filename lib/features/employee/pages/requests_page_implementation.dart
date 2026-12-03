@@ -621,7 +621,11 @@ class _RequestsPageState extends State<RequestsPage> {
                         DropdownMenuItem(value: 'permission', child: Text('استئذان')),
                         DropdownMenuItem(value: 'checkout', child: Text('انصراف')),
                       ],
-                      onChanged: (v) { if (v != null) type.value = v; },
+                      // A returned HR leave can only be edited as that same leave request.
+                      // Do not let the edit form silently create a separate legacy request.
+                      onChanged: editing == null
+                          ? (v) { if (v != null) type.value = v; }
+                          : null,
                       decoration: const InputDecoration(labelText: 'نوع الطلب', prefixIcon: Icon(Icons.category_outlined)),
                     ),
                   ),
