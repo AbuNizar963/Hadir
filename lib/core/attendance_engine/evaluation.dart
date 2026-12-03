@@ -124,15 +124,18 @@ ShiftEvaluation evaluateShift(ShiftRecord shift, ShiftOccurrence occurrence, Eva
       ? end
       : DateTime.fromMillisecondsSinceEpoch(endLeaveRanges.last.start, isUtc: true);
   if (actualStart != null && !flexible) {
-    minutes.late = minutesBetween(expectedStart, actualStart) - policy.graceMinutes;
+    minutes.late = minutesBetween(expectedStart, actualStart) - (policy.graceMinutes < 0 ? 0 : policy.graceMinutes);
     if (minutes.late < 0) minutes.late = 0;
   }
   if (actualEnd != null) {
-    final early = minutesBetween(actualEnd, expectedEnd) - policy.earlyLeaveGraceMinutes - context.approvedEarlyCheckoutMinutes;
+    final early = minutesBetween(actualEnd, expectedEnd) -
+        (policy.earlyLeaveGraceMinutes < 0 ? 0 : policy.earlyLeaveGraceMinutes) -
+        (context.approvedEarlyCheckoutMinutes < 0 ? 0 : context.approvedEarlyCheckoutMinutes);
     minutes.earlyLeave = early < 0 ? 0 : early;
-    final overtime = minutesBetween(end, actualEnd) - policy.overtimeGraceMinutes;
-    final capped = overtime > policy.maximumOvertimeMinutes ? policy.maximumOvertimeMinutes : overtime;
-    minutes.overtime = overtime >= policy.minimumOvertimeMinutes && capped > 0 ? capped : 0;
+    final overtime = minutesBetween(end, actualEnd) - (policy.overtimeGraceMinutes < 0 ? 0 : policy.overtimeGraceMinutes);
+    final maximumOvertime = policy.maximumOvertimeMinutes < 0 ? 0 : policy.maximumOvertimeMinutes;
+    final capped = overtime > maximumOvertime ? maximumOvertime : overtime;
+    minutes.overtime = overtime >= (policy.minimumOvertimeMinutes < 0 ? 0 : policy.minimumOvertimeMinutes) && capped > 0 ? capped : 0;
     minutes.night = nightMinutes(actualStart!, actualEnd, location, policy.nightStart, policy.nightEnd);
     minutes.holiday = onHoliday ? holidayMinutes(actualStart, actualEnd, location, context.holidayDates) : 0;
   }
