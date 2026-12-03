@@ -190,6 +190,8 @@ function finaliseShift(
     actualEnd: end ? end.toISOString() : null,
     status,
     breakMinutes: shift.breakMinutes,
+    paidBreakMinutes,
+    unpaidBreakMinutes,
     workedMinutes,
     eventIds: [...new Set(shift.eventIds)],
     exceptions,
