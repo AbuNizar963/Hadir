@@ -21,8 +21,10 @@ import {
 import {
   appendCorrection,
   appendEmployeeLifecycleEvent,
+  employeeStatusFromLifecycle,
   EMPLOYEE_LIFECYCLE_EVENT_TYPES,
   listEmployeeLifecycleEvents,
+  listEmployeeLifecycleEventsForEmployees,
   resolveEmployeeStatusAt,
   appendTimeZoneChange,
   createScheduleAssignment,
@@ -738,7 +740,21 @@ export async function handleEnterpriseApi(
     }
     const allowedIds = await listEmployeeIdsInScope(env.DB, currentActor);
     const employees = await listEmployees(env.DB, allowedIds || undefined);
-    return json({ employees }, 200, origin);
+    const timezone = await systemTimeZone(env);
+    const today = dayKey(new Date(), timezone);
+    const lifecycleByEmployee = await listEmployeeLifecycleEventsForEmployees(
+      env.DB,
+      employees.map((employee) => employee.id),
+    );
+    const currentEmployees = employees.map((employee) => ({
+      ...employee,
+      status: employeeStatusFromLifecycle(
+        lifecycleByEmployee[employee.id] || [],
+        today,
+        employee.status,
+      ),
+    }));
+    return json({ employees: currentEmployees }, 200, origin);
   }
 
   if (path === "/api/enterprise/timezone/resolve" && req.method === "GET") {
