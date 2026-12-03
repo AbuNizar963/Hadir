@@ -235,12 +235,26 @@ async function saveEmployee(
   if (currentStatus === "terminated" && requestedStatus === "suspended") {
     return json({ error: "يجب إعادة تعيين الموظف قبل إيقافه" }, 400, o);
   }
-  let lifecycleEventType: "RESUME" | "REHIRE" | "SUSPEND" | "TERMINATE" | null = null;
+  const lifecycleEventTypes: Array<"RESUME" | "REHIRE" | "SUSPEND" | "TERMINATE" | "TRANSFER"> = [];
   if (currentStatus !== requestedStatus) {
-    if (requestedStatus === "active") lifecycleEventType = currentStatus === "terminated" ? "REHIRE" : "RESUME";
-    else if (requestedStatus === "suspended") lifecycleEventType = "SUSPEND";
-    else lifecycleEventType = "TERMINATE";
+    if (requestedStatus === "active") lifecycleEventTypes.push(currentStatus === "terminated" ? "REHIRE" : "RESUME");
+    else if (requestedStatus === "suspended") lifecycleEventTypes.push("SUSPEND");
+    else lifecycleEventTypes.push("TERMINATE");
   }
+  const transferChanges: Record<string, { from: unknown; to: unknown }> = {};
+  for (const [bodyKey, column] of [
+    ["organizationId", "organization_id"],
+    ["branchId", "branch_id"],
+    ["departmentId", "department_id"],
+    ["locationId", "location_id"],
+  ] as const) {
+    if (body[bodyKey] === undefined) continue;
+    const nextValue = body[bodyKey] === "" ? null : body[bodyKey];
+    if (String(nextValue ?? "") !== String(current[column] ?? "")) {
+      transferChanges[column] = { from: current[column] ?? null, to: nextValue };
+    }
+  }
+  if (Object.keys(transferChanges).length) lifecycleEventTypes.push("TRANSFER");
   const textMap: Record<string, string> = {
     name: "name",
     status: "status",
@@ -414,7 +428,7 @@ async function saveEmployee(
           `UPDATE employees SET ${sets.join(",")} WHERE id=?`,
         ).bind(...values, id),
       );
-    if (lifecycleEventType) {
+    if (lifecycleEventTypes.length) {
       const lifecycleTable = await env.DB.prepare(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='employee_lifecycle_events' LIMIT 1",
       ).first<{ name: string }>();
@@ -426,34 +440,45 @@ async function saveEmployee(
         if (!triggerNames.has("employee_lifecycle_immutable_update") || !triggerNames.has("employee_lifecycle_immutable_delete")) {
           return json({ error: "يلزم إكمال ترقية سجل دورة حياة الموظف قبل تغيير حالته" }, 503, o);
         }
-        const lifecycleReason = String(body.lifecycleReason || body.reason || "").trim() || "تغيير حالة الموظف من لوحة إدارة الموظفين";
-        statements.push(
-          env.DB.prepare(
-            "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
-          ).bind(
-            crypto.randomUUID(),
-            id,
-            lifecycleEventType,
-            systemDay,
-            JSON.stringify({ previousStatus: currentStatus, nextStatus: requestedStatus, source: "employee-save" }),
-            lifecycleReason,
-            a.id,
-            timestamp,
-          ),
-        );
-        statements.push(
-          env.DB.prepare(
-            "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) VALUES(?,?,?,?,?,?,?)",
-          ).bind(
-            crypto.randomUUID(),
-            a.id,
-            a.name,
-            `employee:lifecycle:${lifecycleEventType.toLowerCase()}`,
-            id,
-            JSON.stringify({ effectiveDate: systemDay, reason: lifecycleReason }),
-            timestamp,
-          ),
-        );
+        for (const eventType of lifecycleEventTypes) {
+          const defaultReason = eventType === "TRANSFER"
+            ? "تحديث الارتباط المؤسسي للموظف"
+            : "تغيير حالة الموظف من لوحة إدارة الموظفين";
+          const lifecycleReason = String(body.lifecycleReason || body.reason || "").trim() || defaultReason;
+          const eventData = {
+            previousStatus: currentStatus,
+            nextStatus: requestedStatus,
+            transferChanges,
+            source: "employee-save",
+          };
+          statements.push(
+            env.DB.prepare(
+              "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
+            ).bind(
+              crypto.randomUUID(),
+              id,
+              eventType,
+              systemDay,
+              JSON.stringify(eventData),
+              lifecycleReason,
+              a.id,
+              timestamp,
+            ),
+          );
+          statements.push(
+            env.DB.prepare(
+              "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) VALUES(?,?,?,?,?,?,?)",
+            ).bind(
+              crypto.randomUUID(),
+              a.id,
+              a.name,
+              `employee:lifecycle:${eventType.toLowerCase()}`,
+              id,
+              JSON.stringify({ effectiveDate: systemDay, reason: lifecycleReason, transferChanges }),
+              timestamp,
+            ),
+          );
+        }
       }
     }
     if (policyMinutes !== undefined) {
