@@ -278,6 +278,15 @@ void main() {
     expect(resolved.instant.toUtc().toIso8601String(), '2026-11-01T05:30:00.000Z');
   });
 
+  test('date keys reject impossible calendar dates', () {
+    expect(isDateKey('2026-02-28'), isTrue);
+    expect(isDateKey('2024-02-29'), isTrue);
+    expect(isDateKey('2026-02-29'), isFalse);
+    expect(isDateKey('2026-02-30'), isFalse);
+    expect(isDateKey('2026-13-01'), isFalse);
+    expect(isDateKey('2026-00-10'), isFalse);
+  });
+
   test('Damascus keeps UTC+3', () {
     expect(zoneOffsetMs(DateTime.utc(2026, 7, 1, 12), tz.getLocation('Asia/Damascus')), 3 * 60 * 60 * 1000);
   });
