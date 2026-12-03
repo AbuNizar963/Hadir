@@ -454,6 +454,9 @@ function toPublicRow(row: FactRow) {
     lateMinutes: Number(row.lateMinutes || 0),
     earlyLeaveMinutes: Number(row.earlyLeaveMinutes || 0),
     overtimeMinutes: Number(row.overtimeMinutes || 0),
+    permissionMinutes: Number(row.permissionMinutes || 0),
+    hourlyLeaveMinutes: Number(row.hourlyLeaveMinutes || 0),
+    approvedExcusedMinutes: Number(row.approvedExcusedMinutes || 0),
     open: Boolean(row.open),
     exceptionCode: row.exceptionCode,
     notes: deriveNotes(row),
@@ -585,7 +588,7 @@ async function loadLiveTodayFacts(
         !!expectedEnd &&
         systemDay(new Date(expectedEnd), timezone) === day;
       const periodCheckInAt = row.rotationPeriodCheckInAt || checkInAt;
-      const expectedMinutes = dailyRotationAttendance
+      const calculatedExpectedMinutes = dailyRotationAttendance
         ? 0
         : isRotation && !isRotationStartDay
           ? 0
@@ -597,7 +600,11 @@ async function loadLiveTodayFacts(
                 ),
               )
             : 0;
-      const workedMinutes =
+      const expectedMinutes =
+        row.expectedMinutes !== undefined && row.expectedMinutes !== null
+          ? Math.max(0, Number(row.expectedMinutes) || 0)
+          : calculatedExpectedMinutes;
+      const calculatedWorkedMinutes =
         !dailyRotationAttendance &&
         (isRotation ? isRotationEndDay && periodCheckInAt : checkInAt) &&
         checkOutAt
@@ -610,8 +617,15 @@ async function loadLiveTodayFacts(
               ),
             )
           : null;
+      const workedMinutes =
+        row.workedMinutes === null
+          ? null
+          : row.workedMinutes !== undefined &&
+              Number.isFinite(Number(row.workedMinutes))
+            ? Math.max(0, Number(row.workedMinutes))
+            : calculatedWorkedMinutes;
       const lateMinutes = Math.max(0, Math.floor(Number(row.lateMinutes) || 0));
-      const earlyLeaveMinutes =
+      const calculatedEarlyLeaveMinutes =
         !dailyRotationAttendance &&
         (!isRotation || isRotationEndDay) &&
         checkOutAt &&
@@ -623,7 +637,11 @@ async function loadLiveTodayFacts(
               ),
             )
           : 0;
-      const overtimeMinutes =
+      const earlyLeaveMinutes =
+        row.earlyLeaveMinutes !== undefined && row.earlyLeaveMinutes !== null
+          ? Math.max(0, Number(row.earlyLeaveMinutes) || 0)
+          : calculatedEarlyLeaveMinutes;
+      const calculatedOvertimeMinutes =
         !dailyRotationAttendance &&
         (!isRotation || isRotationEndDay) &&
         checkOutAt &&
@@ -635,6 +653,16 @@ async function loadLiveTodayFacts(
               ),
             )
           : 0;
+      const overtimeMinutes =
+        row.overtimeMinutes !== undefined && row.overtimeMinutes !== null
+          ? Math.max(0, Number(row.overtimeMinutes) || 0)
+          : calculatedOvertimeMinutes;
+      const permissionMinutes = Math.max(0, Number(row.permissionMinutes) || 0);
+      const hourlyLeaveMinutes = Math.max(0, Number(row.hourlyLeaveMinutes) || 0);
+      const approvedExcusedMinutes = Math.max(
+        0,
+        Number(row.approvedExcusedMinutes) || 0,
+      );
       const shiftEnded =
         String(row.exceptionCode || "") === "MISSING_CHECKOUT" ||
         (!dailyRotationAttendance &&
@@ -675,6 +703,9 @@ async function loadLiveTodayFacts(
         lateMinutes,
         earlyLeaveMinutes,
         overtimeMinutes,
+        permissionMinutes,
+        hourlyLeaveMinutes,
+        approvedExcusedMinutes,
         open: exceptionCode === "MISSING_CHECKOUT" ? 1 : 0,
         exceptionCode,
         notes: deriveNotes({
