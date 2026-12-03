@@ -97,6 +97,20 @@ test("worker app exposes a public compatibility gate for ordered frontend deploy
   assert.ok(body.capabilities?.includes("organization-server-clock-v1"));
 });
 
+test("worker compatibility gate blocks release when employee lifecycle immutability triggers are missing", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec("DROP TRIGGER employee_lifecycle_immutable_update;");
+  const response = await app.fetch(
+    new Request("https://hadir.local/api/deployment/compatibility"),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(response.status, 503);
+  const body = await response.json() as { ok?: boolean; missingSchema?: string[] };
+  assert.equal(body.ok, false);
+  assert.ok(body.missingSchema?.includes("employee_lifecycle_immutable_update"));
+});
+
 test("worker compatibility gate blocks release when a required D1 migration is missing", async () => {
   const { DB, d1 } = createTestDb();
   d1.exec("DROP TABLE attendance_challenges;");
