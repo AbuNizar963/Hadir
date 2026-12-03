@@ -1,6 +1,7 @@
 type Env = {
   DB: D1Database;
   LEAVE_ATTACHMENTS?: R2Bucket;
+  HR_LEAVE_ATTACHMENT_RETENTION_DAYS?: string;
   PROFILE_IMAGES?: R2Bucket;
 };
 type Actor = { id: string; role: string; name?: string };
@@ -465,9 +466,16 @@ export async function handleHrLeaveApi(
           sha256,
         },
       });
+      const createdAt = now();
+      const retentionDays = Number(env.HR_LEAVE_ATTACHMENT_RETENTION_DAYS);
+      const retentionConfigured =
+        Number.isInteger(retentionDays) && retentionDays > 0 && retentionDays <= 36500;
+      const expiresAt = retentionConfigured
+        ? new Date(Date.parse(createdAt) + retentionDays * 24 * 60 * 60 * 1000).toISOString()
+        : null;
       try {
         await env.DB.prepare(
-          "INSERT INTO hr_leave_attachments(id,request_id,employee_id,object_key,file_name,content_type,size_bytes,sha256,uploaded_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+          "INSERT INTO hr_leave_attachments(id,request_id,employee_id,object_key,file_name,content_type,size_bytes,sha256,uploaded_by,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
         )
           .bind(
             id,
@@ -479,7 +487,8 @@ export async function handleHrLeaveApi(
             file.size,
             sha256,
             actor.id,
-            now(),
+            createdAt,
+            expiresAt,
           )
           .run();
       } catch (error) {
@@ -498,6 +507,7 @@ export async function handleHrLeaveApi(
           contentType: file.type,
           sizeBytes: file.size,
           sha256,
+          expiresAt,
         },
         201,
         origin,
