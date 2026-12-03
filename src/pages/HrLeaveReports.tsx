@@ -254,6 +254,11 @@ export default function HrLeaveReports() {
             </div>
           </CardContent>
         </Card>
+        {report?.truncated && (
+          <div role="status" className="rounded-lg border border-amber-400/50 bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950/30 dark:text-amber-100">
+            تم بلوغ حد السجلات المعروضة لهذا التقرير؛ النتائج الحالية جزئية وليست إجمالي الفترة. ضيّق الفترة الزمنية أو حدّد الموظف أو نوع الإجازة للحصول على نتائج أدق.
+          </div>
+        )}
         {report && <p className="text-xs text-muted-foreground">تم إنشاء التقرير {dateLabel(report.generatedAt)} للفترة {report.period.from} – {report.period.to}. البيانات تُعرض وفق نطاق صلاحيات حسابك.</p>}
       </div>
     </ManagerLayout>
