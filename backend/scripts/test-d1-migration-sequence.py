@@ -121,13 +121,14 @@ def main() -> None:
     stage_dir = MIGRATIONS.parent / "migrations-stage"
     baseline_files = [
         stage_dir / "0000_production_tables_snapshot.sql",
-        stage_dir / "0001_production_indexes_snapshot.sql",
     ]
     for baseline in baseline_files:
         require(baseline.is_file(), f"Missing synthetic baseline file: {baseline.name}")
         db.executescript(baseline.read_text(encoding="utf-8"))
 
     prerequisite_migrations = [
+        "0004_daily_attendance_status.sql",
+        "0004_requests_compatibility.sql",
         "0029_enterprise_attendance_engine.sql",
         "0030_hr_leave_foundation.sql",
         "0033_hr_leave_attachments.sql",
@@ -214,7 +215,7 @@ def main() -> None:
                     timestamp, device_id, ip
                 ) VALUES (
                     'scope-audit-row', 'migration-test-employee', 'MIGRATION-TEST',
-                    'Migration Test', 'synthetic', 'ok', '2026-12-04',
+                    'Migration Test', 'synthetic', 'success', '2026-12-04',
                     'synthetic-device', '127.0.0.1'
                 )
                 """
