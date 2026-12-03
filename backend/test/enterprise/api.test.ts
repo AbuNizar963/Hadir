@@ -82,6 +82,48 @@ test("event ingestion returns 201 then 200 for a retried idempotency key", async
   assert.equal(data.inserted, false);
 });
 
+test("offset event timestamps resolve timezone history by absolute instant", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  const timezoneChange = await handleEnterpriseApi(
+    request("/api/enterprise/timezones", {
+      method: "POST",
+      body: JSON.stringify({
+        timezone: "Europe/Istanbul",
+        effectiveFrom: "2026-06-01T00:00:00.000Z",
+        reason: "اختبار حدّ سريان المنطقة الزمنية",
+      }),
+    }),
+    { DB: d1.DB as any },
+    owner,
+    "*",
+  );
+  assert.equal(timezoneChange?.status, 201);
+
+  const response = await handleEnterpriseApi(
+    request("/api/enterprise/events", {
+      method: "POST",
+      body: JSON.stringify({
+        employeeId: "emp-1",
+        type: "CHECK_IN",
+        occurredAt: "2026-06-01T02:00:00.000+03:00",
+        source: "WEB",
+        idempotencyKey: "offset-zone-history-01",
+      }),
+    }),
+    { DB: d1.DB as any },
+    staff,
+    "*",
+  );
+  assert.equal(response?.status, 201);
+  const stored = await d1.DB
+    .prepare("SELECT timezone,occurred_at AS occurredAt FROM raw_time_events WHERE idempotency_key=?")
+    .bind("offset-zone-history-01")
+    .first<{ timezone: string; occurredAt: string }>();
+  assert.equal(stored?.timezone, "Asia/Damascus");
+  assert.equal(stored?.occurredAt, "2026-05-31T23:00:00.000Z");
+});
+
 test("event listing uses the configured local-day boundaries", async () => {
   const d1 = createTestDb();
   seed(d1);
