@@ -107,7 +107,7 @@ ShiftEvaluation evaluateShift(ShiftRecord shift, ShiftOccurrence occurrence, Eva
     if (actualStart != null) {
       final cap = end.millisecondsSinceEpoch + policy.maximumOvertimeMinutes * minuteMs;
       final projected = asOf.millisecondsSinceEpoch < cap ? asOf.millisecondsSinceEpoch : cap;
-      final raw = (projected - actualStart.millisecondsSinceEpoch) ~/ minuteMs - shift.breakMinutes;
+      final raw = (projected - actualStart.millisecondsSinceEpoch) ~/ minuteMs - shift.unpaidBreakMinutes;
       minutes.estimated = raw < 0 ? 0 : raw;
     }
     minutes.actual = 0;
