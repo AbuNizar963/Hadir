@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:hadir/app/routes/app_router.dart';
+import 'package:hadir/features/administration/widgets/admin_mobile_shell.dart';
 
 void main() {
   group('resolveAuthenticatedRedirect', () {
@@ -66,6 +67,23 @@ void main() {
         isNull,
       );
     });
+  });
+
+  test('admin mobile navigation exposes the attendance ledger as its own destination', () {
+    expect(
+      adminMobileNavigationPaths[6],
+      '/manager/attendance-ledger',
+    );
+
+    final router = buildAppRouter();
+    final paths = router.configuration.routes
+        .whereType<GoRoute>()
+        .map((route) => route.path)
+        .toSet();
+
+    for (final target in adminMobileNavigationPaths) {
+      expect(paths, contains(target), reason: 'Missing admin navigation route: $target');
+    }
   });
 
   test('all primary mobile navigation destinations are registered routes', () {
