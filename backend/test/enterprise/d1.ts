@@ -158,6 +158,24 @@ export class TestD1 {
     );
     this.exec(
       readFileSync(
+        resolve(process.cwd(), "migrations/0012_daily_attendance_status_open.sql"),
+        "utf8",
+      ),
+    );
+    this.exec(
+      readFileSync(
+        resolve(process.cwd(), "migrations/0017_daily_attendance_status_escaped_repair.sql"),
+        "utf8",
+      ),
+    );
+    this.exec(
+      readFileSync(
+        resolve(process.cwd(), "migrations/0018_repair_daily_attendance_status_constraint.sql"),
+        "utf8",
+      ),
+    );
+    this.exec(
+      readFileSync(
         resolve(process.cwd(), "migrations/0011_professional_attendance_reporting.sql"),
         "utf8",
       ),
