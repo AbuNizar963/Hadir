@@ -2376,14 +2376,48 @@ export async function handleHrLeaveApi(
     const ledgerRows = await env.DB.prepare(
       `SELECT l.id,l.employee_id AS employeeId,e.name AS employeeName,e.job_number AS jobNumber,l.leave_type_id AS leaveTypeId,t.name AS leaveTypeName,t.code AS leaveTypeCode,l.amount_minutes AS amountMinutes,l.balance_after_minutes AS balanceAfterMinutes,l.event_type AS eventType,l.source_id AS sourceId,l.reason,l.actor_id AS actorId,l.occurred_at AS occurredAt,l.idempotency_key AS idempotencyKey FROM hr_leave_ledger l JOIN employees e ON e.id=l.employee_id JOIN hr_leave_types t ON t.id=l.leave_type_id WHERE l.occurred_at>=? AND l.occurred_at<? AND ${scopePredicate}${employeePredicate} AND (?='' OR l.leave_type_id=?) ORDER BY l.occurred_at DESC,l.id LIMIT ?`,
     ).bind(from + "T00:00:00.000Z", new Date(Date.parse(to + "T00:00:00.000Z") + 86400000).toISOString(), ...scopedBindings, ...employeeBindings, leaveTypeId, leaveTypeId, limit + 1).all();
+    const permissionEndExclusive = new Date(Date.parse(to + "T00:00:00.000Z") + 86400000).toISOString();
     const permissionRows = await env.DB.prepare(
       `SELECT i.id,i.request_id AS requestId,i.employee_id AS employeeId,e.name AS employeeName,e.job_number AS jobNumber,i.start_at AS startAt,i.end_at AS endAt,i.timezone,a.decision,a.reviewer_id AS reviewerId,a.reviewed_at AS reviewedAt FROM request_time_intervals i JOIN employees e ON e.id=i.employee_id LEFT JOIN request_review_audit a ON a.request_id=i.request_id WHERE i.start_at<? AND i.end_at>? AND ${scopePredicate}${employeePredicate} ORDER BY i.start_at DESC,i.id LIMIT ?`,
-    ).bind(to + "T23:59:59.999Z", from + "T00:00:00.000Z", ...scopedBindings, ...employeeBindings, limit + 1).all();
+    ).bind(permissionEndExclusive, from + "T00:00:00.000Z", ...scopedBindings, ...employeeBindings, limit + 1).all();
     const requests = requestRows.results || [];
     const balances = balanceRows.results || [];
     const movements = ledgerRows.results || [];
     const permissions = permissionRows.results || [];
     const total = (key: string, rows: any[]) => rows.reduce((sum, row) => sum + Number(row[key] || 0), 0);
+    const permissionIntervalsByEmployee = new Map<string, Array<{ start: number; end: number }>>();
+    for (const row of permissions as any[]) {
+      const start = Date.parse(String(row.startAt || ""));
+      const end = Date.parse(String(row.endAt || ""));
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
+      const employeeKey = String(row.employeeId);
+      const intervals = permissionIntervalsByEmployee.get(employeeKey) || [];
+      intervals.push({ start, end });
+      permissionIntervalsByEmployee.set(employeeKey, intervals);
+    }
+    const permissionMinutes = [...permissionIntervalsByEmployee.values()].reduce((totalMinutes, intervals) => {
+      intervals.sort((left, right) => left.start - right.start || left.end - right.end);
+      let mergedStart = -1;
+      let mergedEnd = -1;
+      let minutes = 0;
+      for (const interval of intervals) {
+        if (mergedStart < 0) {
+          mergedStart = interval.start;
+          mergedEnd = interval.end;
+        } else if (interval.start <= mergedEnd) {
+          mergedEnd = Math.max(mergedEnd, interval.end);
+        } else {
+          minutes += Math.ceil((mergedEnd - mergedStart) / 60000);
+          mergedStart = interval.start;
+          mergedEnd = interval.end;
+        }
+      }
+      if (mergedStart >= 0) minutes += Math.ceil((mergedEnd - mergedStart) / 60000);
+      return totalMinutes + minutes;
+    }, 0);
+    const completed = requests.filter((row: any) => row.status === "returned" && !!row.completed_at);
+    const earlyReturned = requests.filter((row: any) => row.status === "returned" && !!row.actual_return_at);
+    const returnedForEdit = requests.filter((row: any) => row.status === "returned" && !row.completed_at && !row.actual_return_at);
     return json({
       period: { from, to },
       generatedAt: now(),
@@ -2391,7 +2425,10 @@ export async function handleHrLeaveApi(
       summary: {
         requests: requests.length,
         pending: requests.filter((row: any) => row.status === "pending").length,
-        approved: requests.filter((row: any) => ["approved", "extended", "returned"].includes(String(row.status)) && !row.actual_return_at).length,
+        approved: requests.filter((row: any) => ["approved", "extended"].includes(String(row.status))).length + completed.length,
+        completed: completed.length,
+        earlyReturned: earlyReturned.length,
+        returnedForEdit: returnedForEdit.length,
         rejected: requests.filter((row: any) => row.status === "rejected").length,
         cancelled: requests.filter((row: any) => ["cancelled", "partially_cancelled"].includes(String(row.status))).length,
         requestedMinutes: total("requested_minutes", requests),
@@ -2401,7 +2438,7 @@ export async function handleHrLeaveApi(
         consumedMinutes: total("consumedMinutes", balances),
         restoredMinutes: total("restoredMinutes", balances),
         permissionIntervals: permissions.length,
-        permissionMinutes: permissions.reduce((sum: number, row: any) => sum + Math.max(0, Math.ceil((Date.parse(String(row.endAt)) - Date.parse(String(row.startAt))) / 60000)), 0),
+        permissionMinutes,
       },
       requests,
       balances,
