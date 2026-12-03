@@ -158,7 +158,7 @@ export default function ManagerAttendancePolicies() {
   };
 
 
-  const usePolicyTemplate = (item: BackendEnterprisePolicy) => {
+  const applyPolicyTemplate = (item: BackendEnterprisePolicy) => {
     const policy = item.policy;
     if (!policy) {
       setError("تعذر تحميل قيم هذه النسخة.");
@@ -297,7 +297,7 @@ export default function ManagerAttendancePolicies() {
           <CardHeader><CardTitle className="flex items-center justify-between gap-3">سجل نسخ السياسات <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}><RefreshCw className="ml-2 h-4 w-4" /> تحديث</Button></CardTitle></CardHeader>
           <CardContent>
             {loading ? <p className="py-6 text-center text-sm text-muted-foreground">جارٍ التحميل…</p> : policies.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">لا توجد سياسات مسجلة.</p> :
-              <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-right text-sm"><thead><tr className="border-b bg-muted/40">{["النطاق", "الإصدار", "السريان", "الانتهاء", "سماح التأخير", "الحد الأقصى للمناوبة", "استعادة"].map((item) => <th key={item} className="px-3 py-3">{item}</th>)}</tr></thead><tbody>{policies.map((item) => <tr key={item.id} className="border-b last:border-0"><td className="px-3 py-3">{item.organizationId}{item.branchId ? ` / ${item.branchId}` : ""}{item.departmentId ? ` / ${item.departmentId}` : ""}</td><td className="px-3 py-3 font-semibold">{item.version}</td><td className="px-3 py-3">{item.effectiveFrom}</td><td className="px-3 py-3">{item.effectiveTo || "مستمر"}</td><td className="px-3 py-3">{item.policy?.graceMinutes ?? "—"} دقيقة</td><td className="px-3 py-3">{item.policy?.maxShiftMinutes ?? "—"} دقيقة</td><td className="px-3 py-3"><Button size="sm" variant="outline" onClick={() => usePolicyTemplate(item)} disabled={!item.policy}>استخدم كقالب</Button></td></tr>)}</tbody></table></div>}
+              <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-right text-sm"><thead><tr className="border-b bg-muted/40">{["النطاق", "الإصدار", "السريان", "الانتهاء", "سماح التأخير", "الحد الأقصى للمناوبة", "استعادة"].map((item) => <th key={item} className="px-3 py-3">{item}</th>)}</tr></thead><tbody>{policies.map((item) => <tr key={item.id} className="border-b last:border-0"><td className="px-3 py-3">{item.organizationId}{item.branchId ? ` / ${item.branchId}` : ""}{item.departmentId ? ` / ${item.departmentId}` : ""}</td><td className="px-3 py-3 font-semibold">{item.version}</td><td className="px-3 py-3">{item.effectiveFrom}</td><td className="px-3 py-3">{item.effectiveTo || "مستمر"}</td><td className="px-3 py-3">{item.policy?.graceMinutes ?? "—"} دقيقة</td><td className="px-3 py-3">{item.policy?.maxShiftMinutes ?? "—"} دقيقة</td><td className="px-3 py-3"><Button size="sm" variant="outline" onClick={() => applyPolicyTemplate(item)} disabled={!item.policy}>استخدم كقالب</Button></td></tr>)}</tbody></table></div>}
           </CardContent>
         </Card>
         <p className="text-xs text-muted-foreground">تُطبّق السياسة الأكثر تخصيصاً حسب القسم ثم الفرع ثم المؤسسة، وتُختار النسخة وفق تاريخ المناوبة المحلي. إنشاء نسخة جديدة يغلق النسخة السابقة في اليوم السابق لتاريخ سريانها؛ ولا يغيّر التقييمات التاريخية المحفوظة تلقائياً.</p>
