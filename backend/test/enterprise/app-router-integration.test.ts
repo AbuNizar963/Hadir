@@ -66,6 +66,80 @@ test("worker app dispatches authenticated HR leave routes instead of returning t
   const body = await response.json();
   assert.ok(Array.isArray(body));
 });
+
+test("settings writes append immutable audit history and redact secret values", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_type TEXT NOT NULL,
+      role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+  `);
+  d1.exec(
+    "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at) VALUES('settings-owner','settings-owner','hash','مالك الإعدادات','owner',1,'2026-01-01T00:00:00.000Z')",
+  );
+  const token = "settings-audit-integration-token";
+  const hash = await tokenHash(token);
+  await d1.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind("settings-session", "settings-owner", "admin", "owner", hash, "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z").run();
+
+  const put = await app.fetch(
+    new Request("https://hadir.local/api/settings", {
+      method: "PUT",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        timezone: "Europe/Paris",
+        weatherApiKey: "must-not-be-recorded",
+        reason: "تحديث إعدادات الاختبار",
+      }),
+    }),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(put.status, 200);
+  const auditRows = await DB.prepare(
+    "SELECT setting_key,previous_value,new_value,redacted,actor_id,reason FROM settings_audit_log ORDER BY setting_key",
+  ).all<any>();
+  assert.equal(auditRows.results.length, 2);
+  const secret = auditRows.results.find((row: any) => row.setting_key === "weatherApiKey");
+  assert.equal(secret.redacted, 1);
+  assert.equal(secret.previous_value, null);
+  assert.equal(secret.new_value, null);
+  const timezone = auditRows.results.find((row: any) => row.setting_key === "timezone");
+  assert.equal(timezone.new_value, JSON.stringify("Europe/Paris"));
+  assert.equal(timezone.actor_id, "settings-owner");
+  assert.equal(timezone.reason, "تحديث إعدادات الاختبار");
+
+  const history = await app.fetch(
+    new Request("https://hadir.local/api/settings/history?key=weatherApiKey", {
+      headers: { authorization: `Bearer ${token}` },
+    }),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(history.status, 200);
+  const historyRows = await history.json() as Array<{ redacted: number; newValue: string | null }>;
+  assert.equal(historyRows.length, 1);
+  assert.equal(historyRows[0].redacted, 1);
+  assert.equal(historyRows[0].newValue, null);
+
+  assert.throws(
+    () => d1.exec("UPDATE settings_audit_log SET reason='tampered'"),
+    /append-only/,
+  );
+  assert.throws(
+    () => d1.exec("DELETE FROM settings_audit_log"),
+    /append-only/,
+  );
+});
+
 test("worker app exposes the authenticated organization timezone to mobile clients", async () => {
   const response = await authenticatedAppRequest("/api/system/timezone");
   assert.equal(response.status, 200);
@@ -90,11 +164,12 @@ test("worker app exposes a public compatibility gate for ordered frontend deploy
   };
   assert.equal(body.ok, true);
   assert.deepEqual(body.missingSchema, []);
-  assert.equal(body.apiVersion, "hadir-api-0039");
+  assert.equal(body.apiVersion, "hadir-api-0040");
   assert.ok(body.capabilities?.includes("hr-leave-lifecycle-v2"));
   assert.ok(body.capabilities?.includes("enterprise-api-v1"));
   assert.ok(body.capabilities?.includes("attendance-challenge-idempotency-v1"));
   assert.ok(body.capabilities?.includes("organization-server-clock-v1"));
+  assert.ok(body.capabilities?.includes("versioned-settings-audit-v1"));
 });
 
 test("worker compatibility gate blocks release when employee lifecycle immutability triggers are missing", async () => {
