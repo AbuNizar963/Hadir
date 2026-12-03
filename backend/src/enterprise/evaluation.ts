@@ -169,7 +169,7 @@ export function evaluateShift(
   if (shift.status === "OPEN" || shift.status === "MISSING_CHECK_OUT" || shift.status === "OVERDUE_OPEN_SHIFT") {
     const projectedEnd = asOf.getTime();
     minutes.estimated = actualStart
-      ? Math.max(0, Math.round((Math.min(projectedEnd, end.getTime() + policy.maximumOvertimeMinutes * 60_000) - actualStart.getTime()) / 60_000) - shift.breakMinutes)
+      ? Math.max(0, Math.round((Math.min(projectedEnd, end.getTime() + policy.maximumOvertimeMinutes * 60_000) - actualStart.getTime()) / 60_000) - shift.unpaidBreakMinutes)
       : 0;
     minutes.actual = 0;
     reasons.push("الساعات المعروضة لحالة المناوبة المفتوحة تقديرية وليست ساعات معتمدة.");
