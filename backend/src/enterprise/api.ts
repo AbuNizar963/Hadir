@@ -13,6 +13,7 @@ import {
 } from "./types";
 import {
   endOfLocalDay,
+  dayKey,
   isDateKey,
   isValidTimeZone,
   startOfLocalDay,
@@ -22,6 +23,7 @@ import {
   appendEmployeeLifecycleEvent,
   EMPLOYEE_LIFECYCLE_EVENT_TYPES,
   listEmployeeLifecycleEvents,
+  resolveEmployeeStatusAt,
   appendTimeZoneChange,
   createScheduleAssignment,
   getEmployee,
@@ -231,9 +233,6 @@ export async function handleEnterpriseApi(
     if (!employee) return json({ error: "EMPLOYEE_NOT_FOUND" }, 404, origin);
     if (!(await canAccessEmployee(env, currentActor, employeeId)))
       return json({ error: "EMPLOYEE_OUTSIDE_ADMIN_SCOPE" }, 403, origin);
-    if (employee.status !== "active" && currentActor.role === "staff") {
-      return json({ error: "الموظف غير نشط" }, 403, origin);
-    }
     const requestedSource = String(input.source || "").toUpperCase();
     const allowedSources =
       currentActor.role === "staff"
@@ -243,6 +242,15 @@ export async function handleEnterpriseApi(
       return json({ error: "EVENT_SOURCE_NOT_ALLOWED" }, 403, origin);
     }
     const timezone = await systemTimeZone(env);
+    const effectiveStatus = await resolveEmployeeStatusAt(
+      env.DB,
+      employeeId,
+      dayKey(new Date(), timezone),
+      employee.status,
+    );
+    if (effectiveStatus !== "active" && currentActor.role === "staff") {
+      return json({ error: "الموظف غير نشط في تاريخ الحدث" }, 403, origin);
+    }
     const result = await ingestTimeEvent(env.DB, {
       employeeId,
       type: input.type,
