@@ -271,7 +271,7 @@ class _RequestsPageState extends State<RequestsPage> {
     final current = service;
     if (current == null) return;
     try {
-      final result = await FilePicker.platform.pickFiles(
+      final result = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'docx'],
         allowMultiple: false,
@@ -326,7 +326,7 @@ class _RequestsPageState extends State<RequestsPage> {
         requestId: requestId,
         attachmentId: '${attachment['id']}',
       );
-      await FilePicker.platform.saveFile(
+      await FilePicker.saveFile(
         fileName: '${attachment['fileName'] ?? 'leave-attachment'}',
         bytes: bytes,
       );
