@@ -219,6 +219,34 @@ test("approved hourly leave at shift end prevents a false early-leave deduction"
   assert.equal(evaluation.minutes.earlyLeave, 0);
 });
 
+test("legacy UTC day-boundary leave does not spill into the next local day", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  d1.DB.exec(
+    "INSERT INTO hr_leave_types(id,code,name,unit,paid,default_entitlement_minutes,min_request_minutes,scope_type,effective_from,active,created_by,created_at,updated_at) VALUES('legacy-day-1','legacy-day','إجازة يومية','day',1,480,1,'organization','2026-01-01',1,'system','2026-01-01','2026-01-01')",
+  );
+  d1.DB.exec(
+    "INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,version,created_by,created_at,updated_at) VALUES('legacy-day-leave','emp-1','legacy-day-1','2026-03-03T00:00:00.000Z','2026-03-03T23:59:59.000Z',480,'إجازة يوم واحد','approved','legacy-day-key',1,'owner','2026-03-01','2026-03-01')",
+  );
+
+  const leaveDay = await evaluateEmployee(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-03",
+    "2026-03-03",
+    { asOf: new Date("2026-03-03T20:00:00.000Z") },
+  );
+  const followingDay = await evaluateEmployee(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-04",
+    "2026-03-04",
+    { asOf: new Date("2026-03-04T20:00:00.000Z") },
+  );
+  assert.equal(leaveDay?.evaluations[0]?.evaluation.status, "LEAVE");
+  assert.equal(followingDay?.evaluations[0]?.evaluation.status, "ABSENT");
+});
+
 test("approved leave removes the absence but keeps the schedule visible", async () => {
   const d1 = createTestDb();
   seedEmployee(d1);
