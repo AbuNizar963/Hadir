@@ -193,7 +193,7 @@ export default function HrLeaveReports() {
               ["طلبات الإجازة", summary.requests],
               ["قيد المراجعة", summary.pending],
               ["الأرصدة الختامية", minutesLabel(summary.closingBalanceMinutes)],
-              ["دقائق الأذونات", minutesLabel(summary.permissionMinutes)],
+              ["دقائق الأذونات المعتمدة", minutesLabel(summary.permissionMinutes)],
               ["المعتمد", summary.approved],
               ["مكتمل", summary.completed],
               ["عودة مبكرة", summary.earlyReturned],
