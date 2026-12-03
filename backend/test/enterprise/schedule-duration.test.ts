@@ -34,12 +34,12 @@ function rotationAssignment(durationMinutes: number): ScheduleAssignment {
 
 for (const durationMinutes of [36 * 60, 96 * 60, 7 * 24 * 60]) {
   test(`rotation schedule preserves ${durationMinutes / 60}-hour shift duration`, () => {
-    const [occurrence] = expandScheduleOccurrences(
+    const occurrence = expandScheduleOccurrences(
       [rotationAssignment(durationMinutes)],
       "2026-03-01",
       "2026-03-01",
       "Asia/Damascus",
-    );
+    ).find((item) => item.date === "2026-03-01");
     assert.ok(occurrence, "expected one occurrence for the rotation anchor date");
     assert.equal(occurrence.scheduledMinutes, durationMinutes);
     assert.equal(
