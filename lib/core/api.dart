@@ -415,6 +415,9 @@ class HadirApi {
     required String reason,
     String? startDate,
     String? endDate,
+    String? startAt,
+    String? endAt,
+    String? timezone,
     String? employeeId,
   }) async {
     return _asMap(
@@ -425,6 +428,9 @@ class HadirApi {
           'reason': reason,
           if (startDate != null) 'startDate': startDate,
           if (endDate != null) 'endDate': endDate,
+          if (startAt != null) 'startAt': startAt,
+          if (endAt != null) 'endAt': endAt,
+          if (timezone != null) 'timezone': timezone,
           if (employeeId != null) 'employeeId': employeeId,
         },
       ))
