@@ -61,7 +61,7 @@ function ReferenceEditor({ entity, item, onUpdated }: {
         {error && <p className="text-xs text-destructive">{error}</p>}
       </div>
       <Button size="sm" variant="outline" onClick={() => void save()} disabled={busy || !name.trim() || name.trim() === item.name}>حفظ الاسم</Button>
-      <Button size="sm" variant="outline" color="danger" onClick={() => void archive()} disabled={busy}>أرشفة</Button>
+      <Button size="sm" variant="destructive" onClick={() => void archive()} disabled={busy}>أرشفة</Button>
     </div>
   );
 }
