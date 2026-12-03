@@ -43,3 +43,31 @@ test("scheduled leave balances are idempotent and respect leave type scope", asy
   ).first<any>();
   assert.equal(Number(ledger?.count), 3);
 });
+
+test("overlapping scheduled leave-balance runs apply each accrual exactly once", async () => {
+  const { DB } = createTestDb();
+  DB.exec(`
+    INSERT INTO employees(id,job_number,name,status,branch_id,work_days_json)
+      VALUES ('emp-race','990','موظف تزامن','active','branch-race','[]');
+    INSERT INTO hr_leave_types(id,code,name,unit,default_entitlement_minutes,carryover_limit_minutes,scope_type,scope_id,effective_from,active,created_by,created_at,updated_at)
+      VALUES ('annual-race','ANNUAL-RACE','سنوية','day',1200,120,'branch','branch-race','2025-01-01',1,'owner','2025-01-01','2025-01-01');
+  `);
+
+  const env = { DB: DB as any, APP_TIMEZONE: "Asia/Damascus" };
+  const at = new Date("2026-04-15T00:00:00.000Z");
+  const results = await Promise.all([
+    runScheduledLeaveBalances(env, at),
+    runScheduledLeaveBalances(env, at),
+  ]);
+
+  assert.equal(results.reduce((sum, result) => sum + result.failed, 0), 0);
+  const balance = await DB.prepare(
+    "SELECT accrued_minutes,closing_minutes FROM hr_leave_balances WHERE employee_id='emp-race' AND leave_type_id='annual-race' AND period_start='2026-04-01'",
+  ).first<any>();
+  assert.equal(Number(balance?.accrued_minutes), 100);
+  assert.equal(Number(balance?.closing_minutes), 100);
+  const ledger = await DB.prepare(
+    "SELECT COUNT(*) AS count FROM hr_leave_ledger WHERE employee_id='emp-race' AND event_type='accrual'",
+  ).first<any>();
+  assert.equal(Number(ledger?.count), 1);
+});
