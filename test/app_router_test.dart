@@ -71,10 +71,12 @@ void main() {
 
   test('admin mobile navigation exposes the attendance ledger as its own destination', () {
     expect(adminMobileNavigationPaths[6], '/manager/hr-reports');
+    expect(adminMobileNavigationPaths[7], '/manager/attendance-policies');
     expect(adminMobileNavigationIndexForLocation('/manager/hr-reports'), 6);
-    expect(adminMobileNavigationIndexForLocation('/manager/attendance-ledger'), 7);
-    expect(adminMobileNavigationIndexForLocation('/manager/report-archive'), 8);
-    expect(adminMobileNavigationIndexForLocation('/manager/settings'), 9);
+    expect(adminMobileNavigationIndexForLocation('/manager/attendance-policies'), 7);
+    expect(adminMobileNavigationIndexForLocation('/manager/attendance-ledger'), 8);
+    expect(adminMobileNavigationIndexForLocation('/manager/report-archive'), 9);
+    expect(adminMobileNavigationIndexForLocation('/manager/settings'), 10);
 
     final router = buildAppRouter();
     final paths = router.configuration.routes
@@ -115,6 +117,7 @@ void main() {
       '/manager/audit',
       '/manager/reports',
       '/manager/hr-reports',
+      '/manager/attendance-policies',
       '/manager/attendance-ledger',
       '/manager/report-archive',
       '/manager/settings',
@@ -207,6 +210,10 @@ void main() {
       resolveAdminRoleRedirect(location: '/manager/hr-reports', role: null),
       '/manager',
     );
+    expect(
+      resolveAdminRoleRedirect(location: '/manager/attendance-policies', role: null),
+      '/manager',
+    );
   });
 
   test('role-restricted admin routes redirect roles outside their scope', () {
@@ -220,6 +227,10 @@ void main() {
     );
     expect(
       resolveAdminRoleRedirect(location: '/manager/hr-reports', role: 'supervisor'),
+      '/manager',
+    );
+    expect(
+      resolveAdminRoleRedirect(location: '/manager/attendance-policies', role: 'manager'),
       '/manager',
     );
     expect(
