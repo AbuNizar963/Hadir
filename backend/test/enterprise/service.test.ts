@@ -8,6 +8,7 @@ import {
   buildActivityReport,
   buildDayStatus,
   buildHoursReportForRange,
+  buildShiftReport as buildEmployeeShiftReport,
   evaluateEmployee,
   systemTimeZone,
 } from "../../src/enterprise/service";
@@ -309,6 +310,62 @@ test("day status combines multi-day shifts that overlap the requested day", asyn
   assert.equal(day2[0].status, "PRESENT");
   assert.equal(day2[0].scheduled, true);
   assert.ok(day2[0].minutes.actual > 0);
+});
+
+test("shift report includes a multi-day shift that starts before the requested day", async () => {
+  const d1 = createTestDb();
+  d1.DB.exec(
+    "INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes,rotation_start_date,rotation_days_on,rotation_days_off) VALUES('emp-1','100','أحمد','active','ROTATION','08:00','08:00','[]',10,'2026-03-01',1,3)",
+  );
+  d1.DB.exec("INSERT INTO settings(key,value) VALUES('timezone','\"Asia/Damascus\"')");
+  await createScheduleAssignment(d1.DB as any, {
+    id: "A1",
+    employeeId: "emp-1",
+    effectiveFrom: "2026-03-01",
+    effectiveTo: null,
+    schedule: {
+      kind: "ROTATION",
+      workDays: [],
+      segments: [{ start: "08:00" }],
+      rotation: {
+        anchorDate: "2026-03-01",
+        onDays: 1,
+        offDays: 3,
+        startTime: "08:00",
+        shiftDurationMinutes: 2880,
+      },
+    },
+    policyVersion: "p1",
+    createdBy: "owner",
+    reason: "مناوبة 48 ساعة",
+  });
+  await ingestTimeEvent(d1.DB as any, {
+    employeeId: "emp-1",
+    type: "CHECK_IN",
+    occurredAt: "2026-03-01T05:00:00.000Z",
+    source: "DEVICE",
+    idempotencyKey: "shift-range-checkin-01",
+    timezone: "Asia/Damascus",
+  });
+  await ingestTimeEvent(d1.DB as any, {
+    employeeId: "emp-1",
+    type: "CHECK_OUT",
+    occurredAt: "2026-03-03T05:00:00.000Z",
+    source: "DEVICE",
+    idempotencyKey: "shift-range-checkout-01",
+    timezone: "Asia/Damascus",
+  });
+  const rows = await buildEmployeeShiftReport(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-02",
+    "2026-03-02",
+    new Date("2026-03-03T06:00:00.000Z"),
+  );
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].scheduledStart, "2026-03-01T05:00:00.000Z");
+  assert.equal(rows[0].scheduledEnd, "2026-03-03T05:00:00.000Z");
+  assert.ok(rows[0].calendarDays.includes("2026-03-02"));
 });
 
 test("hours report aggregates persisted evaluation versions", async () => {
