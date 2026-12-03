@@ -6,6 +6,11 @@ import {
   DEFAULT_SYSTEM_TIME_ZONE,
   getConfiguredSystemTimeZone,
 } from "./system-timezone";
+import { dayKey } from "./enterprise/time";
+import {
+  employeeStatusFromLifecycle,
+  listEmployeeLifecycleEventsForEmployees,
+} from "./enterprise/repository";
 type Role = "owner" | "manager" | "supervisor" | "staff";
 type Actor = { id: string; username: string; name: string; role: Role };
 type Env = { DB: D1Database; JWT_SECRET?: string; APP_ORIGIN?: string; APP_TIMEZONE?: string };
@@ -421,6 +426,43 @@ function arr(value: unknown) {
     return [];
   }
 }
+async function employeesOutWithLifecycle(env: Env, rows: any[]) {
+  const table = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='employee_lifecycle_events' LIMIT 1",
+  ).first<{ name: string }>();
+  if (!table) return rows.map((row) => employeeOut(row));
+  try {
+    const timezone = await getConfiguredSystemTimeZone(
+      env.DB,
+      env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
+    );
+    const today = dayKey(new Date(), timezone);
+    const timelines = await listEmployeeLifecycleEventsForEmployees(
+      env.DB,
+      rows.map((row) => String(row.id)),
+    );
+    return rows.map((row) => {
+      const fallback = row.status === "active"
+        ? "active"
+        : row.status === "suspended"
+          ? "suspended"
+          : "terminated";
+      const status = employeeStatusFromLifecycle(
+        timelines[String(row.id)] || [],
+        today,
+        fallback,
+      );
+      return employeeOut({
+        ...row,
+        status: status === "terminated" ? "inactive" : status,
+      });
+    });
+  } catch (error) {
+    console.error("employee-lifecycle-directory-fallback", error);
+    return rows.map((row) => employeeOut(row));
+  }
+}
+
 function employeeOut(r: any) {
   return {
     id: r.id,
@@ -1268,7 +1310,7 @@ export default {
           const rows = await env.DB.prepare(
             "SELECT * FROM employees ORDER BY name",
           ).all<any>();
-          return json(rows.results.map(employeeOut), 200, origin);
+          return json(await employeesOutWithLifecycle(env, rows.results), 200, origin);
         }
         const adminScope = await env.DB.prepare(
           "SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
