@@ -5,9 +5,23 @@ import 'package:timezone/timezone.dart' as tz;
 /// All business-day calculations and user-facing attendance timestamps must
 /// use Asia/Damascus, regardless of the device's local timezone.
 class HadirTime {
-  static const String zoneName = 'Asia/Damascus';
+  static String zoneName = 'Asia/Damascus';
 
   static tz.Location get _location => tz.getLocation(zoneName);
+
+  /// Applies the organization timezone returned by the authenticated API.
+  /// Invalid or unavailable values never replace the last known good zone.
+  static bool configure(String value) {
+    final candidate = value.trim();
+    if (candidate.isEmpty) return false;
+    try {
+      tz.getLocation(candidate);
+      zoneName = candidate;
+      return true;
+    } on tz.LocationNotFoundException {
+      return false;
+    }
+  }
 
   /// Current wall-clock time in the HADIR business timezone.
   static DateTime now() => tz.TZDateTime.now(_location);
