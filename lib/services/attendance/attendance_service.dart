@@ -107,7 +107,6 @@ class AttendanceService {
   static String _formatTime(DateTime value) =>
       '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
 
-  static bool _isCheckIn(String type) => type.trim().toLowerCase().replaceAll('_', '-') == 'check-in';
 
   Future<bool> hasPendingAttendance() async {
     final value = await session.pendingAttendance();
