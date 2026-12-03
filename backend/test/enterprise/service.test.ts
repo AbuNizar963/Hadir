@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createTestDb } from "./d1";
 import { completeExpiredHrLeaves } from "../../src/hr-leave-completion";
+import { buildShiftReport } from "../../src/enterprise/reports";
 import { ingestTimeEvent } from "../../src/enterprise/repository";
 import {
   buildActivityReport,
@@ -392,4 +393,28 @@ test("daily activity never labels a schedule assignment as a paired shift id", a
   assert.equal(rows.length, 1);
   assert.equal(rows[0].shiftId, null);
   assert.equal(rows[0].scheduleAssignmentId, "assignment-A1");
+});
+
+test("shift report preserves paid and unpaid break accounting separately", () => {
+  const [row] = buildShiftReport([{
+    shiftId: "shift-1",
+    employeeId: "emp-1",
+    scheduleAssignmentId: "schedule-1",
+    scheduledStart: "2026-03-02T06:00:00.000Z",
+    scheduledEnd: "2026-03-02T14:00:00.000Z",
+    actualStart: "2026-03-02T06:00:00.000Z",
+    actualEnd: "2026-03-02T14:00:00.000Z",
+    status: "COMPLETE",
+    breakMinutes: 45,
+    paidBreakMinutes: 30,
+    unpaidBreakMinutes: 15,
+    workedMinutes: 465,
+    calendarDays: ["2026-03-02"],
+    spansDays: 1,
+    exceptions: [],
+  }]);
+  assert.equal(row.breakMinutes, 45);
+  assert.equal(row.paidBreakMinutes, 30);
+  assert.equal(row.unpaidBreakMinutes, 15);
+  assert.equal(row.workedMinutes, 465);
 });
