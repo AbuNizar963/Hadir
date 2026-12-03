@@ -825,6 +825,9 @@ export default function ProfessionalAttendanceReports() {
                           <th className="p-3">غياب</th>
                           <th className="p-3">انصراف معلق</th>
                           <th className="p-3">العمل</th>
+                          <th className="p-3">الإذن</th>
+                          <th className="p-3">الإجازة الساعية</th>
+                          <th className="p-3">الإعفاء</th>
                           <th className="p-3">التأخر</th>
                           <th className="p-3">الإضافي</th>
                         </tr>
