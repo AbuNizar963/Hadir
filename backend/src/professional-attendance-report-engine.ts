@@ -869,6 +869,9 @@ export async function buildProfessionalAttendanceReport(
       lateMinutes: number;
       earlyLeaveMinutes: number;
       overtimeMinutes: number;
+      permissionMinutes: number;
+      hourlyLeaveMinutes: number;
+      approvedExcusedMinutes: number;
     }
   >();
   const daily = new Map<string, any>();
@@ -943,6 +946,9 @@ export async function buildProfessionalAttendanceReport(
       lateMinutes: 0,
       earlyLeaveMinutes: 0,
       overtimeMinutes: 0,
+      permissionMinutes: 0,
+      hourlyLeaveMinutes: 0,
+      approvedExcusedMinutes: 0,
     };
 
     current.days++;
@@ -1044,6 +1050,9 @@ export async function buildProfessionalAttendanceReport(
       lateMinutes,
       earlyLeaveMinutes,
       overtimeMinutes,
+      permissionMinutes,
+      hourlyLeaveMinutes,
+      approvedExcusedMinutes,
       attendanceRate,
       punctualityRate,
     },
