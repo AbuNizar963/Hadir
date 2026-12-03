@@ -676,6 +676,22 @@ function ManagerLeaveAttachments({ requestId }: { requestId: string }) {
     }
   };
 
+  const preview = async (item: HrLeaveAttachment) => {
+    setBusy(true);
+    setError("");
+    try {
+      const blob = await downloadBackendHrLeaveAttachment(requestId, item.id, "admin");
+      const url = URL.createObjectURL(blob);
+      const opened = window.open(url, "_blank", "noopener,noreferrer");
+      if (!opened) setError("اسمح بفتح نافذة المعاينة لهذا الموقع.");
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذرت معاينة المرفق.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="mt-3 border-t border-border/60 pt-3">
       <button
@@ -700,7 +716,12 @@ function ManagerLeaveAttachments({ requestId }: { requestId: string }) {
                 <div className="truncate font-bold">{item.fileName}</div>
                 <div className="text-muted-foreground">{Math.max(1, Math.round(item.sizeBytes / 1024))} KB · {new Date(item.createdAt).toLocaleDateString("ar-EG")}{item.expiresAt ? ` · تنتهي ${new Date(item.expiresAt).toLocaleDateString("ar-EG")}` : ""}</div>
               </div>
-              <button type="button" disabled={busy} onClick={() => void download(item)} className="rounded-lg border px-2 py-1 disabled:opacity-50">تنزيل</button>
+              <div className="flex items-center gap-2">
+                {(item.contentType === "application/pdf" || item.contentType.startsWith("image/")) && (
+                  <button type="button" disabled={busy} onClick={() => void preview(item)} className="rounded-lg border px-2 py-1 disabled:opacity-50">معاينة</button>
+                )}
+                <button type="button" disabled={busy} onClick={() => void download(item)} className="rounded-lg border px-2 py-1 disabled:opacity-50">تنزيل</button>
+              </div>
             </div>
           ))}
           {!busy && items.length === 0 && !error && <p className="text-xs text-muted-foreground">لا توجد مرفقات.</p>}
