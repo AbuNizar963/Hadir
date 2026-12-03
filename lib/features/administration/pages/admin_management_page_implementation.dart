@@ -31,6 +31,9 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
   Map<String, dynamic> _settings = {};
   Map<String, Map<String, dynamic>> _workforceControls = {};
   List<Map<String, dynamic>> _locations = [];
+  List<Map<String, dynamic>> _organizations = [];
+  List<Map<String, dynamic>> _branches = [];
+  List<Map<String, dynamic>> _departments = [];
 
   Color _statusColor(
     String status, {
@@ -127,11 +130,13 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
     return result;
   }
 
-  List<Map<String, dynamic>> _asLocations(dynamic data) =>
+  List<Map<String, dynamic>> _asObjectList(dynamic data) =>
       _asList(data)
           .whereType<Map>()
           .map((raw) => Map<String, dynamic>.from(raw))
           .toList();
+
+  List<Map<String, dynamic>> _asLocations(dynamic data) => _asObjectList(data);
 
   Future<void> _load() async {
     if (mounted)
@@ -152,6 +157,7 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
         _dio.get('/api/settings'),
         _dio.get('/api/manager/workforce-controls'),
         _dio.get('/api/locations'),
+        _dio.get('/api/organizational-reference'),
       ]);
       if (!mounted) return;
       setState(() {
@@ -162,6 +168,10 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
         _settings = _asMap(results[4].data);
         _workforceControls = _asWorkforceControls(results[5].data);
         _locations = _asLocations(results[6].data);
+        final refs = _asMap(results[7].data);
+        _organizations = _asObjectList(refs['organizations']);
+        _branches = _asObjectList(refs['branches']);
+        _departments = _asObjectList(refs['departments']);
         _loading = false;
       });
     } catch (error) {
@@ -334,6 +344,9 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
     var startTime = '${employee['workStartTime'] ?? '08:00'}';
     var endTime = '${employee['workEndTime'] ?? '16:00'}';
     var locationId = '${employee['locationId'] ?? ''}';
+    var organizationId = '${employee['organizationId'] ?? ''}';
+    var branchId = '${employee['branchId'] ?? ''}';
+    var departmentId = '${employee['departmentId'] ?? ''}';
     var rotationOn = int.tryParse('${employee['rotationDaysOn'] ?? 7}') ?? 7;
     var rotationOff = int.tryParse('${employee['rotationDaysOff'] ?? 7}') ?? 7;
     final rawDays = employee['workDays'];
@@ -476,6 +489,111 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
                       items: _locationItems(),
                       onChanged: (v) =>
                           setDialogState(() => locationId = v ?? ''),
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue:
+                          _organizations.any(
+                            (x) => '${x['id']}' == organizationId,
+                          )
+                          ? organizationId
+                          : '',
+                      decoration: const InputDecoration(labelText: 'المؤسسة'),
+                      items: [
+                        const DropdownMenuItem(
+                          value: '',
+                          child: Text('اختر المؤسسة'),
+                        ),
+                        ..._organizations.map(
+                          (x) => DropdownMenuItem(
+                            value: '${x['id']}',
+                            child: Text('${x['name'] ?? x['code'] ?? 'مؤسسة'}'),
+                          ),
+                        ),
+                      ],
+                      onChanged: (v) => setDialogState(() {
+                        organizationId = v ?? '';
+                        branchId = '';
+                        departmentId = '';
+                      }),
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue:
+                          _branches.any(
+                            (x) =>
+                                '${x['id']}' == branchId &&
+                                (organizationId.isEmpty ||
+                                    '${x['organizationId']}' == organizationId),
+                          )
+                          ? branchId
+                          : '',
+                      decoration: const InputDecoration(labelText: 'الفرع'),
+                      items: [
+                        const DropdownMenuItem(
+                          value: '',
+                          child: Text('غير محدد'),
+                        ),
+                        ..._branches
+                            .where(
+                              (x) =>
+                                  organizationId.isEmpty ||
+                                  '${x['organizationId']}' == organizationId,
+                            )
+                            .map(
+                              (x) => DropdownMenuItem(
+                                value: '${x['id']}',
+                                child: Text(
+                                  '${x['name'] ?? x['code'] ?? 'فرع'}',
+                                ),
+                              ),
+                            ),
+                      ],
+                      onChanged: (v) => setDialogState(() {
+                        branchId = v ?? '';
+                        departmentId = '';
+                      }),
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue:
+                          _departments.any(
+                            (x) =>
+                                '${x['id']}' == departmentId &&
+                                (organizationId.isEmpty ||
+                                    '${x['organizationId']}' ==
+                                        organizationId) &&
+                                (branchId.isEmpty ||
+                                    '${x['branchId']}' == branchId),
+                          )
+                          ? departmentId
+                          : '',
+                      decoration: const InputDecoration(labelText: 'القسم'),
+                      items: [
+                        const DropdownMenuItem(
+                          value: '',
+                          child: Text('غير محدد'),
+                        ),
+                        ..._departments
+                            .where(
+                              (x) =>
+                                  (organizationId.isEmpty ||
+                                      '${x['organizationId']}' ==
+                                          organizationId) &&
+                                  (branchId.isEmpty ||
+                                      '${x['branchId']}' == branchId),
+                            )
+                            .map(
+                              (x) => DropdownMenuItem(
+                                value: '${x['id']}',
+                                child: Text(
+                                  '${x['name'] ?? x['code'] ?? 'قسم'}',
+                                ),
+                              ),
+                            ),
+                      ],
+                      onChanged: (v) =>
+                          setDialogState(() => departmentId = v ?? ''),
                     ),
                     const SizedBox(height: 8),
                     Row(
@@ -630,6 +748,9 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
             ? null
             : rotationStart.text.trim(),
         'locationId': locationId.isEmpty ? null : locationId,
+        'organizationId': organizationId.isEmpty ? null : organizationId,
+        'branchId': branchId.isEmpty ? null : branchId,
+        'departmentId': departmentId.isEmpty ? null : departmentId,
         'specialties': specialties.text
             .split(',')
             .map((v) => v.trim())
@@ -1006,77 +1127,217 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
         username = TextEditingController(),
         password = TextEditingController();
     var role = 'manager';
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('إضافة حساب إدارة'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: name,
-                decoration: const InputDecoration(labelText: 'الاسم'),
+    var organizationId =
+        _organizations.any((row) => '${row['id']}' == 'org-default')
+        ? 'org-default'
+        : (_organizations.isNotEmpty ? '${_organizations.first['id']}' : '');
+    var branchId = '';
+    var departmentId = '';
+
+    try {
+      final result = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            title: const Text('إضافة حساب إدارة'),
+            content: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(context).size.height * 0.68,
               ),
-              TextField(
-                controller: username,
-                decoration: const InputDecoration(labelText: 'اسم المستخدم'),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: name,
+                      decoration: const InputDecoration(labelText: 'الاسم'),
+                    ),
+                    TextField(
+                      controller: username,
+                      decoration: const InputDecoration(
+                        labelText: 'اسم المستخدم',
+                      ),
+                    ),
+                    TextField(
+                      controller: password,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: 'كلمة المرور',
+                      ),
+                    ),
+                    DropdownButtonFormField<String>(
+                      initialValue: role,
+                      decoration: const InputDecoration(labelText: 'الصلاحية'),
+                      items: const [
+                        DropdownMenuItem(value: 'manager', child: Text('مدير')),
+                        DropdownMenuItem(
+                          value: 'supervisor',
+                          child: Text('مشرف'),
+                        ),
+                      ],
+                      onChanged: (v) => setDialogState(() => role = v ?? role),
+                    ),
+                    DropdownButtonFormField<String>(
+                      initialValue:
+                          _organizations.any(
+                            (row) => '${row['id']}' == organizationId,
+                          )
+                          ? organizationId
+                          : null,
+                      decoration: const InputDecoration(labelText: 'المؤسسة'),
+                      items: [
+                        const DropdownMenuItem(
+                          value: '',
+                          child: Text('اختر المؤسسة'),
+                        ),
+                        ..._organizations.map(
+                          (row) => DropdownMenuItem<String>(
+                            value: '${row['id']}',
+                            child: Text(
+                              '${row['name'] ?? row['code'] ?? 'مؤسسة'}',
+                            ),
+                          ),
+                        ),
+                      ],
+                      onChanged: (value) => setDialogState(() {
+                        organizationId = value ?? '';
+                        branchId = '';
+                        departmentId = '';
+                      }),
+                    ),
+                    DropdownButtonFormField<String>(
+                      initialValue:
+                          _branches.any(
+                            (row) =>
+                                '${row['id']}' == branchId &&
+                                (organizationId.isEmpty ||
+                                    '${row['organizationId']}' ==
+                                        organizationId),
+                          )
+                          ? branchId
+                          : '',
+                      decoration: const InputDecoration(labelText: 'الفرع'),
+                      items: [
+                        const DropdownMenuItem(
+                          value: '',
+                          child: Text('كل فروع المؤسسة'),
+                        ),
+                        ..._branches
+                            .where(
+                              (row) =>
+                                  organizationId.isNotEmpty &&
+                                  '${row['organizationId']}' == organizationId,
+                            )
+                            .map(
+                              (row) => DropdownMenuItem<String>(
+                                value: '${row['id']}',
+                                child: Text(
+                                  '${row['name'] ?? row['code'] ?? 'فرع'}',
+                                ),
+                              ),
+                            ),
+                      ],
+                      onChanged: (value) => setDialogState(() {
+                        branchId = value ?? '';
+                        departmentId = '';
+                      }),
+                    ),
+                    DropdownButtonFormField<String>(
+                      initialValue:
+                          _departments.any(
+                            (row) =>
+                                '${row['id']}' == departmentId &&
+                                '${row['organizationId']}' == organizationId &&
+                                (branchId.isEmpty ||
+                                    '${row['branchId']}' == branchId),
+                          )
+                          ? departmentId
+                          : '',
+                      decoration: const InputDecoration(labelText: 'القسم'),
+                      items: [
+                        const DropdownMenuItem(
+                          value: '',
+                          child: Text('كل أقسام النطاق'),
+                        ),
+                        ..._departments
+                            .where(
+                              (row) =>
+                                  organizationId.isNotEmpty &&
+                                  '${row['organizationId']}' ==
+                                      organizationId &&
+                                  (branchId.isEmpty ||
+                                      '${row['branchId']}' == branchId),
+                            )
+                            .map(
+                              (row) => DropdownMenuItem<String>(
+                                value: '${row['id']}',
+                                child: Text(
+                                  '${row['name'] ?? row['code'] ?? 'قسم'}',
+                                ),
+                              ),
+                            ),
+                      ],
+                      onChanged: (value) =>
+                          setDialogState(() => departmentId = value ?? ''),
+                    ),
+                  ],
+                ),
               ),
-              TextField(
-                controller: password,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: 'كلمة المرور'),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('إلغاء'),
               ),
-              DropdownButtonFormField<String>(
-                initialValue: role,
-                decoration: const InputDecoration(labelText: 'الصلاحية'),
-                items: const [
-                  DropdownMenuItem(value: 'manager', child: Text('مدير')),
-                  DropdownMenuItem(value: 'supervisor', child: Text('مشرف')),
-                ],
-                onChanged: (v) => setDialogState(() => role = v ?? role),
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('حفظ'),
               ),
             ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('إلغاء'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('حفظ'),
-            ),
-          ],
         ),
-      ),
-    );
-    if (result != true ||
-        name.text.trim().isEmpty ||
-        username.text.trim().isEmpty ||
-        password.text.isEmpty)
-      return;
-    await _request(
-      'POST',
-      '/api/admins',
-      data: {
-        'name': name.text.trim(),
-        'username': username.text.trim(),
-        'password': password.text,
-        'role': role,
-      },
-    );
-    name.dispose();
-    username.dispose();
-    password.dispose();
+      );
+      if (!mounted) return;
+      if (result != true ||
+          name.text.trim().isEmpty ||
+          username.text.trim().isEmpty ||
+          password.text.isEmpty) {
+        return;
+      }
+      if (organizationId.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('اختر المؤسسة قبل إنشاء الحساب')),
+        );
+        return;
+      }
+      await _request(
+        'POST',
+        '/api/admins',
+        data: {
+          'name': name.text.trim(),
+          'username': username.text.trim(),
+          'password': password.text,
+          'role': role,
+          'organizationId': organizationId,
+          'branchId': branchId.isEmpty ? null : branchId,
+          'departmentId': departmentId.isEmpty ? null : departmentId,
+        },
+      );
+    } finally {
+      name.dispose();
+      username.dispose();
+      password.dispose();
+    }
   }
 
   Future<void> _deleteEmployee(String id, String name) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('حذف الموظف؟'),
-        content: Text('سيتم حذف حساب «$name». لا يمكن التراجع عن العملية.'),
+        title: const Text('أرشفة الموظف؟'),
+        content: Text(
+          'سيتم إيقاف حساب «$name» وإلغاء جلساته مع الاحتفاظ بسجلات الحضور والإجازات والتدقيق.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(c).pop(false),
@@ -1084,7 +1345,7 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
           ),
           FilledButton.tonal(
             onPressed: () => Navigator.of(c).pop(true),
-            child: const Text('حذف'),
+            child: const Text('أرشفة'),
           ),
         ],
       ),
@@ -1677,8 +1938,8 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
                               ),
                             ),
                             _smallAction(
-                              'حذف',
-                              Icons.delete_outline_rounded,
+                              'أرشفة',
+                              Icons.archive_outlined,
                               () => _deleteEmployee(id, name),
                             ),
                           ],
@@ -1978,6 +2239,27 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
             final color = _statusColor(
               admin['active'] == false ? 'inactive' : 'active',
             );
+            final organizationRows = _organizations
+                .where(
+                  (row) => '${row['id']}' == '${admin['organizationId'] ?? ''}',
+                )
+                .toList();
+            final branchRows = _branches
+                .where((row) => '${row['id']}' == '${admin['branchId'] ?? ''}')
+                .toList();
+            final departmentRows = _departments
+                .where(
+                  (row) => '${row['id']}' == '${admin['departmentId'] ?? ''}',
+                )
+                .toList();
+            final scopeLabel = [
+              if (organizationRows.isNotEmpty)
+                '${organizationRows.first['name'] ?? organizationRows.first['code'] ?? ''}',
+              if (branchRows.isNotEmpty)
+                '${branchRows.first['name'] ?? branchRows.first['code'] ?? ''}',
+              if (departmentRows.isNotEmpty)
+                '${departmentRows.first['name'] ?? departmentRows.first['code'] ?? ''}',
+            ].where((value) => value.trim().isNotEmpty).join(' · ');
             return _card(
               Container(
                 decoration: BoxDecoration(
@@ -1994,7 +2276,7 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
                     style: const TextStyle(fontWeight: FontWeight.w800),
                   ),
                   subtitle: Text(
-                    '@${admin['username'] ?? ''} · ${admin['role'] ?? ''}',
+                    '@${admin['username'] ?? ''} · ${admin['role'] ?? ''}${scopeLabel.isEmpty ? '' : '\n$scopeLabel'}',
                   ),
                   trailing: Switch(
                     value: admin['active'] != false,

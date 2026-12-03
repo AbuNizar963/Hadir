@@ -1,60 +1,1070 @@
-type Env = { DB: D1Database; APP_ORIGIN?: string };
-
+import {
+  DEFAULT_SYSTEM_TIME_ZONE,
+  getConfiguredSystemTimeZone,
+} from "./system-timezone";
+import { publicHolidayForDay } from "./public-holidays";
+import { holidayNameFromLocalCalendar } from "./holiday-calendar";
+type Env = {
+  DB: D1Database;
+  APP_ORIGIN?: string;
+  APP_TIMEZONE?: string;
+};
 const TZ = "Asia/Damascus";
-const DAY_MS = 86_400_000;
-type Status = "PRESENT" | "LATE" | "ABSENT" | "REST" | "LEAVE" | "PERMISSION" | "ESCAPED" | "NOT_STARTED" | "INVALID" | "OPEN";
-type EmployeeRow = { id:string; name:string; jobNumber:string; status:string; scheduleType:string; workStartTime:string|null; workEndTime:string|null; workDaysJson:string|null; rotationStartDate:string|null; rotationDaysOn:number|null; rotationDaysOff:number|null; gracePeriodMinutes:number|null; isVip:number|null; autoCheckIn:number|null; autoCheckOut:number|null };
-type DailyStatusStoredRow = { employeeId:string; status:string; checkInAt:string|null; checkOutAt:string|null; scheduleType:string };
-const CORS_HEADERS={"access-control-allow-origin":"*","access-control-allow-headers":"authorization, content-type","access-control-allow-methods":"GET, OPTIONS","cache-control":"no-store"};
-const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8",...CORS_HEADERS}});
-function tzParts(date:Date){const p=new Intl.DateTimeFormat("en-CA",{timeZone:TZ,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false}).formatToParts(date);const get=(t:string)=>p.find(x=>x.type===t)?.value||"";return{year:Number(get("year")),month:Number(get("month")),day:Number(get("day")),hour:Number(get("hour")),minute:Number(get("minute"))};}
-const dayKey=(date:Date)=>{const p=tzParts(date);return `${p.year}-${String(p.month).padStart(2,"0")}-${String(p.day).padStart(2,"0")}`;};
-const dayNumber=(day:string)=>Date.UTC(Number(day.slice(0,4)),Number(day.slice(5,7))-1,Number(day.slice(8,10)))/DAY_MS;
-const addDays=(day:string,n:number)=>new Date((dayNumber(day)+n)*DAY_MS).toISOString().slice(0,10);
-function parseTime(value:string|null|undefined,fallback:string){const f=/^(\d{1,2}):(\d{2})/.exec(fallback);const m=/^(\d{1,2}):(\d{2})/.exec(String(value||""));const h=Number(m?.[1]??f?.[1]??9),min=Number(m?.[2]??f?.[2]??0);return{h:Number.isFinite(h)?Math.min(23,Math.max(0,h)):9,m:Number.isFinite(min)?Math.min(59,Math.max(0,min)):0};}
-function damascusOffsetMinutes(day:string){const noon=new Date(`${day}T12:00:00Z`);const p=tzParts(noon);return Math.round((Date.UTC(p.year,p.month-1,p.day,p.hour,p.minute)-noon.getTime())/60000);}
-function localDateTimeUtc(day:string,time:string|null|undefined){const t=parseTime(time,"09:00");return new Date(Date.UTC(Number(day.slice(0,4)),Number(day.slice(5,7))-1,Number(day.slice(8,10)),t.h,t.m)-damascusOffsetMinutes(day)*60000);}
-function workDays(employee:EmployeeRow){try{const parsed=JSON.parse(employee.workDaysJson||"[]");if(Array.isArray(parsed)){const values=[...new Set(parsed.filter((n:unknown)=>Number.isInteger(n)&&Number(n)>=0&&Number(n)<=6).map(Number))];if(values.length)return values;}}catch{}return[0,1,2,3,4];}
-function rotationParams(employee:EmployeeRow){const startDay=String(employee.rotationStartDate||"").slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(startDay))return null;const firstStart=localDateTimeUtc(startDay,employee.workStartTime||"09:00");const on=Math.max(1,Math.floor(Number(employee.rotationDaysOn??4))),off=Math.max(0,Math.floor(Number(employee.rotationDaysOff??4))),cycle=on+off;if(cycle<=0)return null;return{firstStart,on,cycle,cycleMs:cycle*DAY_MS,workMs:on*DAY_MS};}
-function rotationScheduleAt(employee:EmployeeRow,instant:Date){const p=rotationParams(employee);if(!p)return{work:false,status:"INVALID" as const,start:null,end:null};const elapsed=instant.getTime()-p.firstStart.getTime();if(elapsed<0)return{work:false,status:"NOT_STARTED" as const,start:null,end:null};const cycleIndex=Math.floor(elapsed/p.cycleMs),within=elapsed-cycleIndex*p.cycleMs,periodStart=new Date(p.firstStart.getTime()+cycleIndex*p.cycleMs),periodEnd=new Date(periodStart.getTime()+p.workMs);if(within>=p.workMs)return{work:false,status:"REST" as const,start:periodStart,end:periodEnd};return{work:true,status:"WORK" as const,start:periodStart,end:periodEnd};}
-function scheduleFor(employee:EmployeeRow,day:string){const kind=String(employee.scheduleType||"ADMIN").trim().toUpperCase();if(kind!=="ROTATION"){const weekday=new Date(dayNumber(day)*DAY_MS).getUTCDay();if(!workDays(employee).includes(weekday))return{work:false,status:"REST" as const,start:null,end:null};const start=localDateTimeUtc(day,employee.workStartTime||"09:00");const rawEnd=localDateTimeUtc(day,employee.workEndTime||"16:00");const end=rawEnd.getTime()<=start.getTime()?new Date(rawEnd.getTime()+DAY_MS):rawEnd;return{work:true,status:"WORK" as const,start,end};}const p=rotationParams(employee);if(!p)return{work:false,status:"INVALID" as const,start:null,end:null};const dayAnchor=localDateTimeUtc(day,employee.workStartTime||"09:00");return rotationScheduleAt(employee,dayAnchor);}
-
-export async function handleDailyStatus(req:Request,env:Env,actor:any){
-  if(req.method==="OPTIONS")return new Response(null,{status:204,headers:CORS_HEADERS});
-  if(req.method!=="GET")return json({error:"الطريقة غير مدعومة"},405);
-  if(!actor||!["owner","manager","supervisor","staff"].includes(String(actor.role)))return json({error:"غير مصرح"},403);
-  const url=new URL(req.url),requestedDay=String(url.searchParams.get("date")||"").trim(),day=/^\d{4}-\d{2}-\d{2}$/.test(requestedDay)?requestedDay:dayKey(new Date()),nextDay=addDays(day,1),from=localDateTimeUtc(addDays(day,-8),"00:00").toISOString(),to=localDateTimeUtc(addDays(day,9),"00:00").toISOString();
-  try{
-    const employeeQuery=await env.DB.prepare("SELECT e.id,e.name,e.job_number AS jobNumber,e.status,e.schedule_type AS scheduleType,e.work_start_time AS workStartTime,e.work_end_time AS workEndTime,e.work_days_json AS workDaysJson,e.rotation_start_date AS rotationStartDate,e.rotation_days_on AS rotationDaysOn,e.rotation_days_off AS rotationDaysOff,e.grace_period_minutes AS gracePeriodMinutes,e.is_vip AS isVip,e.auto_check_in AS autoCheckIn,e.auto_check_out AS autoCheckOut FROM employees e WHERE e.status='active' OR EXISTS (SELECT 1 FROM attendance a WHERE a.employee_id=e.id AND a.timestamp>=? AND a.timestamp<?) ORDER BY e.name").bind(localDateTimeUtc(day,"00:00").toISOString(),localDateTimeUtc(nextDay,"00:00").toISOString()).all<EmployeeRow>();
-    const attendanceQuery=await env.DB.prepare("SELECT id,employee_id AS employeeId,type,timestamp FROM attendance WHERE timestamp>=? AND timestamp<? ORDER BY timestamp ASC").bind(from,to).all<any>();
-    const requestQuery=await env.DB.prepare("SELECT employee_id AS employeeId,type,status,start_date AS startDate,end_date AS endDate,created_at AS createdAt FROM requests WHERE status IN ('approved','confirmed') AND type IN ('leave','permission')").all<any>();
-    const now=new Date(),today=dayKey(now),escapeCutoff=day===today?now:localDateTimeUtc(nextDay,"00:00");
-    const escapeQuery=await env.DB.prepare("SELECT employee_id AS employeeId,status,timestamp FROM escape_events WHERE timestamp<? ORDER BY timestamp DESC").bind(escapeCutoff.toISOString()).all<any>();
-    const latestEscapeByEmployee=new Map<string,any>();
-    for(const row of escapeQuery.results||[]){const id=String(row.employeeId||"");if(id&&!latestEscapeByEmployee.has(id))latestEscapeByEmployee.set(id,row);}
-    const employees=employeeQuery.results||[], attendance=attendanceQuery.results||[], requests=requestQuery.results||[];
-    const scopedEmployees=String(actor.role)==="staff"?employees.filter(employee=>String(employee.id)===String(actor.id)):employees;
-    const byEmployee=new Map<string,any[]>();for(const row of attendance){const id=String(row.employeeId||"");if(id){const list=byEmployee.get(id)||[];list.push(row);byEmployee.set(id,list);}}
-    const requestActive=(r:any)=>{const start=String(r.startDate||r.createdAt||"").slice(0,10);const end=String(r.endDate||r.startDate||r.createdAt||"").slice(0,10);return start<=day&&day<=end;};
-    const leaveIds=new Set(requests.filter((r:any)=>String(r.type).toLowerCase()==="leave"&&requestActive(r)).map((r:any)=>String(r.employeeId)));
-    const permissionIds=new Set(requests.filter((r:any)=>String(r.type).toLowerCase()==="permission"&&requestActive(r)).map((r:any)=>String(r.employeeId)));
-    const historicalFrom=localDateTimeUtc(addDays(day,-7),"00:00").toISOString();
-    const historical=await env.DB.prepare("SELECT employee_id AS employeeId,type,timestamp FROM attendance WHERE timestamp>=? AND timestamp<? ORDER BY timestamp ASC").bind(historicalFrom,to).all<any>();
-    const historicalByEmployee=new Map<string,any[]>();for(const row of historical.results||[]){const id=String(row.employeeId||"");if(id){const list=historicalByEmployee.get(id)||[];list.push(row);historicalByEmployee.set(id,list);}}
-    const result=scopedEmployees.map(employee=>{
-      const id=String(employee.id),isRotation=String(employee.scheduleType||"").trim().toUpperCase()==="ROTATION";let schedule=isRotation&&day===today?rotationScheduleAt(employee,now):scheduleFor(employee,day);const rows=byEmployee.get(id)||[];let checkIn=null;let checkOut=null;
-      if(isRotation){const periodStart=schedule.start;const periodEnd=schedule.end;if(schedule.work&&periodStart&&periodEnd){const periodEvents=(historicalByEmployee.get(id)||[]).filter((r:any)=>{const ts=Date.parse(String(r.timestamp));return Number.isFinite(ts)&&ts>=periodStart.getTime()&&ts<periodEnd.getTime();});checkIn=periodEvents.find((r:any)=>String(r.type)==="check-in")||null;checkOut=[...periodEvents].reverse().find((r:any)=>String(r.type)==="check-out")||null;}}
-      else {checkIn=rows.find(r=>String(r.type)==="check-in")||null;checkOut=[...rows].reverse().find(r=>String(r.type)==="check-out")||null;}
-      const isScheduledVip=Number(employee.isVip)===1&&Number(employee.autoCheckIn)===1&&schedule.work&&!leaveIds.has(id)&&!permissionIds.has(id);
-      const latestEscape=latestEscapeByEmployee.get(id);
-      let status:Status;if(latestEscape&&String(latestEscape.status||"").trim().toLowerCase()==="escaped")status="ESCAPED";else if(leaveIds.has(id))status="LEAVE";else if(permissionIds.has(id))status="PERMISSION";else if(schedule.status==="REST")status="REST";else if(schedule.status==="NOT_STARTED")status="NOT_STARTED";else if(schedule.status==="INVALID")status="INVALID";else if(checkIn){const grace=Number.isFinite(Number(employee.gracePeriodMinutes))?Math.max(0,Number(employee.gracePeriodMinutes)):10;const arrivalStatus:Status=isRotation?"PRESENT":(schedule.start&&Date.parse(String(checkIn.timestamp))>schedule.start.getTime()+grace*60000?"LATE":"PRESENT");status=checkOut?arrivalStatus:"OPEN";}else if(isScheduledVip)status="PRESENT";else if(day===today&&schedule.end&&now.getTime()>=schedule.end.getTime())status="REST";else if(day===today&&schedule.start&&now.getTime()<schedule.start.getTime())status="NOT_STARTED";else if(!schedule.work)status="REST";else status="ABSENT";
-      const vipCheckIn=isScheduledVip&&!checkIn?schedule.start?.toISOString()||null:checkIn?.timestamp||null;
-      const vipCheckOut=isScheduledVip&&Number(employee.autoCheckOut)===1&&!checkOut&&schedule.end&&(day<today||(day===today&&now.getTime()>=schedule.end.getTime()))?schedule.end.toISOString():checkOut?.timestamp||null;
-      return{attendanceDay:day,employeeId:id,employeeName:String(employee.name||""),jobNumber:String(employee.jobNumber||""),status,scheduleType:String(employee.scheduleType||"ADMIN").toUpperCase(),checkInAt:vipCheckIn,checkOutAt:vipCheckOut,scheduledStart:schedule.start?.toISOString()||null,scheduledEnd:schedule.end?.toISOString()||null};
+const DAY_MS = 86400000;
+const TZ_PARTS_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+type Status =
+  | "PRESENT"
+  | "LATE"
+  | "ABSENT"
+  | "REST"
+  | "LEAVE"
+  | "PERMISSION"
+  | "ESCAPED"
+  | "NOT_STARTED"
+  | "HOLIDAY"
+  | "INVALID";
+const statusLabel = (status: Status) =>
+  ({
+    PRESENT: "حاضر",
+    LATE: "متأخر",
+    ABSENT: "غياب",
+    REST: "راحة",
+    LEAVE: "إجازة",
+    PERMISSION: "استئذان",
+    ESCAPED: "هارب",
+    NOT_STARTED: "لم يبدأ",
+    HOLIDAY: "عطلة رسمية",
+    INVALID: "غير صالح",
+  })[status];
+function lateNote(minutes: number) {
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+  const hourLabel = (value: number) =>
+    value === 1
+      ? "ساعة"
+      : value === 2
+        ? "ساعتين"
+        : value <= 10
+          ? `${value} ساعات`
+          : `${value} ساعة`;
+  const minuteLabel = (value: number) =>
+    value === 1
+      ? "دقيقة"
+      : value === 2
+        ? "دقيقتين"
+        : value <= 10
+          ? `${value} دقائق`
+          : `${value} دقيقة`;
+  return hours
+    ? `تأخر ${hourLabel(hours)}${remainingMinutes ? ` و${minuteLabel(remainingMinutes)}` : ""}`
+    : `تأخر ${minuteLabel(remainingMinutes)}`;
+}
+type EmployeeRow = {
+  id: string;
+  name: string;
+  jobNumber: string;
+  status: string;
+  scheduleType: string;
+  workStartTime: string | null;
+  workEndTime: string | null;
+  workDaysJson: string | null;
+  rotationStartDate: string | null;
+  rotationDaysOn: number | null;
+  rotationDaysOff: number | null;
+  rotationDailyAttendanceEnabled: number | null;
+  rotationDailyAttendanceTime: string | null;
+  rotationDailyAttendanceGraceMinutes: number | null;
+  gracePeriodMinutes: number | null;
+  isVip: number | null;
+  autoCheckIn: number | null;
+  autoCheckOut: number | null;
+};
+type DailyStatusStoredRow = {
+  employeeId: string;
+  status: string;
+  checkInAt: string | null;
+  checkOutAt: string | null;
+  scheduleType: string;
+};
+type ScheduleResult = {
+  work: boolean;
+  status: "WORK" | "REST" | "NOT_STARTED" | "INVALID";
+  start: Date | null;
+  end: Date | null;
+  dailyAttendanceStart?: Date | null;
+  dailyAttendanceDeadline?: Date | null;
+};
+const CORS_HEADERS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-headers": "authorization, content-type",
+  "access-control-allow-methods": "GET, OPTIONS",
+  "cache-control": "no-store",
+};
+const json = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      ...CORS_HEADERS,
+    },
+  });
+function tzParts(date: Date, timeZone = TZ) {
+  let formatter = TZ_PARTS_FORMATTERS.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
     });
-    const computedAt=new Date().toISOString();
-    if(result.length){const storedQuery=await env.DB.prepare("SELECT employee_id AS employeeId,status,check_in_at AS checkInAt,check_out_at AS checkOutAt,schedule_type AS scheduleType FROM daily_attendance_status WHERE attendance_day=? AND employee_id IN (SELECT id FROM employees)").bind(day).all<DailyStatusStoredRow>();const stored=new Map((storedQuery.results||[]).map(row=>[String(row.employeeId),row]));const changed=result.filter(row=>{const previous=stored.get(row.employeeId);return !previous||String(previous.status||"")!==row.status||String(previous.checkInAt||"")!==String(row.checkInAt||"")||String(previous.checkOutAt||"")!==String(row.checkOutAt||"")||String(previous.scheduleType||"")!==row.scheduleType;});if(changed.length)await env.DB.batch(changed.map(row=>env.DB.prepare("INSERT INTO daily_attendance_status(attendance_day,employee_id,status,check_in_at,check_out_at,schedule_type,computed_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(attendance_day,employee_id) DO UPDATE SET status=excluded.status,check_in_at=excluded.check_in_at,check_out_at=excluded.check_out_at,schedule_type=excluded.schedule_type,computed_at=excluded.computed_at").bind(row.attendanceDay,row.employeeId,row.status,row.checkInAt,row.checkOutAt,row.scheduleType,computedAt)));}
-    const counts=result.reduce<Record<string,number>>((acc,row)=>{acc[row.status]=(acc[row.status]||0)+1;return acc;},{});
-    return json({attendanceDay:day,timezone:TZ,computedAt,total:result.length,counts,employees:result});
-  }catch(error){console.error("daily-status failed",error);return json({error:"تعذر قراءة حالة الدوام من D1"},500);}
+    TZ_PARTS_FORMATTERS.set(timeZone, formatter);
+  }
+  const p = formatter.formatToParts(date);
+  const get = (t: string) => p.find((x) => x.type === t)?.value || "";
+  return {
+    year: Number(get("year")),
+    month: Number(get("month")),
+    day: Number(get("day")),
+    hour: Number(get("hour")) % 24,
+    minute: Number(get("minute")),
+  };
+}
+function wallClockAsUtc(date: Date, timeZone: string) {
+  const p = tzParts(date, timeZone);
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+}
+const dayKey = (date: Date, timeZone = TZ) => {
+  const p = tzParts(date, timeZone);
+  return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
+};
+const dayNumber = (day: string) =>
+  Date.UTC(
+    Number(day.slice(0, 4)),
+    Number(day.slice(5, 7)) - 1,
+    Number(day.slice(8, 10)),
+  ) / DAY_MS;
+const addDays = (day: string, n: number) =>
+  new Date((dayNumber(day) + n) * DAY_MS).toISOString().slice(0, 10);
+function parseTime(value: string | null | undefined, fallback: string) {
+  const f = /(\d{1,2}):(\d{2})/.exec(fallback);
+  const m = /(\d{1,2}):(\d{2})/.exec(String(value || ""));
+  const h = Number(m?.[1] ?? f?.[1] ?? 9),
+    min = Number(m?.[2] ?? f?.[2] ?? 0);
+  return {
+    h: Number.isFinite(h) ? Math.min(23, Math.max(0, h)) : 9,
+    m: Number.isFinite(min) ? Math.min(59, Math.max(0, min)) : 0,
+  };
+}
+const minutesBetween = (
+  from: string | null | undefined,
+  to: string | null | undefined,
+) => {
+  if (!from || !to) return null;
+  const a = Date.parse(from),
+    b = Date.parse(to);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) return null;
+  return Math.round((b - a) / 60000);
+};
+function localDateTimeUtc(
+  day: string,
+  time: string | null | undefined,
+  timeZone = TZ,
+) {
+  const t = parseTime(time, "09:00");
+  const wallTime = Date.UTC(
+    Number(day.slice(0, 4)),
+    Number(day.slice(5, 7)) - 1,
+    Number(day.slice(8, 10)),
+    t.h,
+    t.m,
+  );
+  const offsets = new Set<number>();
+  for (const delta of [-36, -12, 0, 12, 36]) {
+    const probe = new Date(wallTime + delta * 60 * 60 * 1000);
+    offsets.add(
+      Math.round(
+        (wallClockAsUtc(probe, timeZone) -
+          Math.floor(probe.getTime() / 60000) * 60000) /
+          60000,
+      ),
+    );
+  }
+  const candidates = [...offsets].map(
+    (offset) => new Date(wallTime - offset * 60000),
+  );
+  const exact = candidates.filter(
+    (candidate) => wallClockAsUtc(candidate, timeZone) === wallTime,
+  );
+  if (exact.length) return exact.sort((a, b) => a.getTime() - b.getTime())[0];
+  const after = candidates
+    .map((candidate) => ({
+      candidate,
+      wall: wallClockAsUtc(candidate, timeZone),
+    }))
+    .filter((item) => item.wall > wallTime)
+    .sort(
+      (a, b) =>
+        a.wall - b.wall || a.candidate.getTime() - b.candidate.getTime(),
+    );
+  return after[0]?.candidate || candidates[0] || new Date(wallTime);
+}
+function workDays(employee: EmployeeRow) {
+  try {
+    const parsed = JSON.parse(employee.workDaysJson || "[]");
+    if (Array.isArray(parsed)) {
+      const values = [
+        ...new Set(
+          parsed
+            .filter(
+              (n: unknown) =>
+                Number.isInteger(n) && Number(n) >= 0 && Number(n) <= 6,
+            )
+            .map(Number),
+        ),
+      ];
+      if (values.length) return values;
+    }
+  } catch {}
+  return [0, 1, 2, 3, 4];
+}
+function rotationParams(employee: EmployeeRow, timeZone = TZ) {
+  const startDay = String(employee.rotationStartDate || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDay)) return null;
+  const startTime = employee.workStartTime || "09:00";
+  const firstStart = localDateTimeUtc(startDay, startTime, timeZone);
+  const on = Math.max(1, Math.floor(Number(employee.rotationDaysOn ?? 4))),
+    off = Math.max(0, Math.floor(Number(employee.rotationDaysOff ?? 4))),
+    cycle = on + off;
+  if (cycle <= 0) return null;
+  return { startDay, startTime, firstStart, on, cycle };
+}
+function rotationScheduleAt(
+  employee: EmployeeRow,
+  instant: Date,
+  timeZone = TZ,
+) {
+  const p = rotationParams(employee, timeZone);
+  if (!p)
+    return { work: false, status: "INVALID" as const, start: null, end: null };
+  if (instant.getTime() < p.firstStart.getTime())
+    return {
+      work: false,
+      status: "NOT_STARTED" as const,
+      start: null,
+      end: null,
+    };
+  const targetDay = dayKey(instant, timeZone),
+    elapsedDays = dayNumber(targetDay) - dayNumber(p.startDay);
+  if (elapsedDays < 0)
+    return {
+      work: false,
+      status: "NOT_STARTED" as const,
+      start: null,
+      end: null,
+    };
+  const cycleIndex = Math.floor(elapsedDays / p.cycle),
+    cycleDay = elapsedDays - cycleIndex * p.cycle;
+  const periodStartDay = addDays(p.startDay, cycleIndex * p.cycle);
+  const periodStart = localDateTimeUtc(periodStartDay, p.startTime, timeZone);
+  const periodEnd = localDateTimeUtc(
+    addDays(periodStartDay, p.on),
+    p.startTime,
+    timeZone,
+  );
+  if (
+    cycleDay < p.on ||
+    (cycleDay === p.on && instant.getTime() < periodEnd.getTime())
+  )
+    return {
+      work: true,
+      status: "WORK" as const,
+      start: periodStart,
+      end: periodEnd,
+    };
+  return {
+    work: false,
+    status: "REST" as const,
+    start: periodStart,
+    end: periodEnd,
+  };
+}
+export function isRotationVisibleDay(
+  employee: Pick<
+    EmployeeRow,
+    | "scheduleType"
+    | "workStartTime"
+    | "rotationStartDate"
+    | "rotationDaysOn"
+    | "rotationDaysOff"
+  >,
+  day: string,
+  timeZone = TZ,
+  asOf = new Date(),
+) {
+  const kind = String(employee.scheduleType || "")
+    .trim()
+    .toUpperCase();
+  if (kind !== "ROTATION") return true;
+  const schedule = rotationScheduleAt(
+    employee as EmployeeRow,
+    localDateTimeUtc(day, employee.workStartTime || "09:00", timeZone),
+    timeZone,
+  );
+  if (schedule.start && asOf.getTime() < schedule.start.getTime()) return false;
+  if (schedule.work) {
+    return true;
+  }
+  return (
+    schedule.status === "REST" &&
+    !!schedule.end &&
+    dayKey(schedule.end, timeZone) === day
+  );
+}
+function rotationDailyScheduleFor(
+  employee: EmployeeRow,
+  day: string,
+  timeZone = TZ,
+): ScheduleResult {
+  const p = rotationParams(employee, timeZone);
+  if (!p)
+    return { work: false, status: "INVALID" as const, start: null, end: null };
+  const dayAnchor = localDateTimeUtc(
+    day,
+    employee.workStartTime || "09:00",
+    timeZone,
+  );
+  const active = rotationScheduleAt(employee, dayAnchor, timeZone);
+  if (!active.work || !active.start || !active.end) {
+    if (
+      active.status === "REST" &&
+      active.start &&
+      active.end &&
+      dayKey(active.end, timeZone) === day
+    )
+      return {
+        work: true,
+        status: "WORK",
+        start: active.start,
+        end: active.end,
+        dailyAttendanceStart: null,
+        dailyAttendanceDeadline: null,
+      };
+    return {
+      work: false,
+      status: active.status,
+      start: active.start,
+      end: active.end,
+      dailyAttendanceStart: null,
+      dailyAttendanceDeadline: null,
+    };
+  }
+  const configuredCheckpoint = localDateTimeUtc(
+    day,
+    employee.rotationDailyAttendanceTime || "12:00",
+    timeZone,
+  );
+  const checkpoint = configuredCheckpoint;
+  const grace = Math.min(
+    180,
+    Math.max(
+      0,
+      Math.floor(Number(employee.rotationDailyAttendanceGraceMinutes ?? 0)),
+    ),
+  );
+  return {
+    work: true,
+    status: "WORK" as const,
+    start: active.start,
+    end: active.end,
+    dailyAttendanceStart: checkpoint,
+    dailyAttendanceDeadline: new Date(checkpoint.getTime() + grace * 60000),
+  };
+}
+function scheduleFor(
+  employee: EmployeeRow,
+  day: string,
+  timeZone = TZ,
+): ScheduleResult {
+  const kind = String(employee.scheduleType || "ADMIN")
+    .trim()
+    .toUpperCase();
+  if (kind !== "ROTATION") {
+    const weekday = new Date(dayNumber(day) * DAY_MS).getUTCDay();
+    if (!workDays(employee).includes(weekday))
+      return { work: false, status: "REST" as const, start: null, end: null };
+    const start = localDateTimeUtc(
+      day,
+      employee.workStartTime || "09:00",
+      timeZone,
+    );
+    const endTime = employee.workEndTime || "16:00";
+    const rawEnd = localDateTimeUtc(day, endTime, timeZone);
+    const end =
+      rawEnd.getTime() <= start.getTime()
+        ? localDateTimeUtc(addDays(day, 1), endTime, timeZone)
+        : rawEnd;
+    return { work: true, status: "WORK" as const, start, end };
+  }
+  if (Number(employee.rotationDailyAttendanceEnabled) === 1)
+    return rotationDailyScheduleFor(employee, day, timeZone);
+  const p = rotationParams(employee, timeZone);
+  if (!p)
+    return { work: false, status: "INVALID" as const, start: null, end: null };
+  const dayAnchor = localDateTimeUtc(
+    day,
+    employee.workStartTime || "09:00",
+    timeZone,
+  );
+  const scheduled = rotationScheduleAt(employee, dayAnchor, timeZone);
+  if (
+    !scheduled.work &&
+    scheduled.status === "REST" &&
+    scheduled.end &&
+    dayKey(scheduled.end, timeZone) === day
+  )
+    return {
+      work: true,
+      status: "WORK" as const,
+      start: scheduled.start,
+      end: scheduled.end,
+    };
+  return scheduled;
+}
+function checkoutCutoff(
+  employee: EmployeeRow,
+  shift: { start: Date; end: Date },
+  day: string,
+  timeZone = TZ,
+) {
+  const kind = String(employee.scheduleType || "")
+    .trim()
+    .toUpperCase();
+  if (kind === "ROTATION" && shift.end)
+    return localDateTimeUtc(
+      addDays(dayKey(shift.end, timeZone), 1),
+      "00:00",
+      timeZone,
+    );
+  return localDateTimeUtc(
+    addDays(dayKey(shift.end, timeZone), 1),
+    "00:00",
+    timeZone,
+  );
+}
+export async function handleDailyStatus(
+  req: Request,
+  env: Env,
+  actor: any,
+  persist = false,
+  timezoneOverride?: string,
+  asOfOverride?: Date,
+) {
+  if (req.method === "OPTIONS")
+    return new Response(null, { status: 204, headers: CORS_HEADERS });
+  if (req.method !== "GET") return json({ error: "الطريقة غير مدعومة" }, 405);
+  if (
+    !actor ||
+    !["owner", "manager", "supervisor", "staff"].includes(String(actor.role))
+  )
+    return json({ error: "غير مصرح" }, 403);
+  const timezone =
+    timezoneOverride ||
+    (await getConfiguredSystemTimeZone(
+      env.DB,
+      env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
+    ));
+  const evaluationTime = asOfOverride || new Date();
+  const url = new URL(req.url),
+    requestedDay = String(url.searchParams.get("date") || "").trim(),
+    day = /^\d{4}-\d{2}-\d{2}$/.test(requestedDay)
+      ? requestedDay
+      : dayKey(evaluationTime, timezone),
+    nextDay = addDays(day, 1),
+    requestedEmployeeId = String(
+      url.searchParams.get("employeeId") || "",
+    ).trim();
+  try {
+    const employeeQuery = await env.DB.prepare(
+      "SELECT e.id,e.name,e.job_number AS jobNumber,e.status,e.schedule_type AS scheduleType,e.work_start_time AS workStartTime,e.work_end_time AS workEndTime,e.work_days_json AS workDaysJson,e.rotation_start_date AS rotationStartDate,e.rotation_days_on AS rotationDaysOn,e.rotation_days_off AS rotationDaysOff,e.rotation_daily_attendance_enabled AS rotationDailyAttendanceEnabled,e.rotation_daily_attendance_time AS rotationDailyAttendanceTime,e.rotation_daily_attendance_grace_minutes AS rotationDailyAttendanceGraceMinutes,e.grace_period_minutes AS gracePeriodMinutes,e.is_vip AS isVip,e.auto_check_in AS autoCheckIn,e.auto_check_out AS autoCheckOut FROM employees e WHERE (e.status='active' OR EXISTS (SELECT 1 FROM attendance a WHERE a.employee_id=e.id AND a.timestamp>=? AND a.timestamp<?)) AND (? != 'staff' OR e.id=?) AND e.id=COALESCE(NULLIF(?, ''), e.id) ORDER BY e.name",
+    )
+      .bind(
+        localDateTimeUtc(day, "00:00", timezone).toISOString(),
+        localDateTimeUtc(nextDay, "00:00", timezone).toISOString(),
+        String(actor.role),
+        String(actor.id),
+        requestedEmployeeId,
+      )
+      .all<EmployeeRow>();
+    const requestQuery = await env.DB.prepare(
+      "SELECT employee_id AS employeeId,type,status,start_date AS startDate,end_date AS endDate,created_at AS createdAt FROM requests WHERE status IN ('approved','confirmed') AND type IN ('leave','permission') AND start_date IS NOT NULL AND start_date <= ? AND COALESCE(end_date,start_date) >= ? AND employee_id=COALESCE(NULLIF(?, ''), employee_id) UNION ALL SELECT employee_id AS employeeId,type,status,start_date AS startDate,end_date AS endDate,created_at AS createdAt FROM requests WHERE status IN ('approved','confirmed') AND type IN ('leave','permission') AND start_date IS NULL AND substr(created_at,1,10)=? AND employee_id=COALESCE(NULLIF(?, ''), employee_id)",
+    )
+      .bind(day, day, requestedEmployeeId, day, requestedEmployeeId)
+      .all<any>();
+    const now = evaluationTime,
+      today = dayKey(now, timezone),
+      escapeCutoff =
+        day === today ? now : localDateTimeUtc(nextDay, "00:00", timezone);
+    const escapeQuery = requestedEmployeeId
+      ? await env.DB.prepare(
+          "SELECT employee_id AS employeeId,status,timestamp FROM escape_events WHERE employee_id=? AND timestamp<? ORDER BY timestamp DESC LIMIT 1",
+        )
+          .bind(requestedEmployeeId, escapeCutoff.toISOString())
+          .all<any>()
+      : await env.DB.prepare(
+          "SELECT event.employee_id AS employeeId,event.status,event.timestamp FROM escape_events event INNER JOIN (SELECT employee_id,MAX(timestamp) AS latestTimestamp FROM escape_events WHERE timestamp<? GROUP BY employee_id) latest ON latest.employee_id=event.employee_id AND latest.latestTimestamp=event.timestamp ORDER BY event.timestamp DESC",
+        )
+          .bind(escapeCutoff.toISOString())
+          .all<any>();
+    const latestEscapeByEmployee = new Map<string, any>();
+    for (const row of escapeQuery.results || []) {
+      const id = String(row.employeeId || "");
+      if (id && !latestEscapeByEmployee.has(id))
+        latestEscapeByEmployee.set(id, row);
+    }
+    const employees = employeeQuery.results || [];
+    const requests = requestQuery.results || [];
+    const holidaySettings = await env.DB.prepare(
+      "SELECT key,value FROM settings WHERE key='holidayCountry'",
+    ).all<{ key: string; value: string }>();
+    const holidayCountry = holidaySettings.results?.[0]?.value
+      ? (() => {
+          try {
+            return JSON.parse(holidaySettings.results[0].value);
+          } catch {
+            return holidaySettings.results[0].value;
+          }
+        })()
+      : "";
+    const localHolidayName = holidayCountry
+      ? await holidayNameFromLocalCalendar(env.DB, day, String(holidayCountry))
+      : null;
+    const publicHolidayName =
+      localHolidayName ||
+      publicHolidayForDay(day, String(holidayCountry || ""));
+    const scopedEmployees = employees.filter((employee) =>
+      isRotationVisibleDay(employee, day, timezone, now),
+    );
+    const requestActive = (r: any) => {
+      const start = String(r.startDate || r.createdAt || "").slice(0, 10);
+      const end = String(r.endDate || r.startDate || r.createdAt || "").slice(
+        0,
+        10,
+      );
+      return start <= day && day <= end;
+    };
+    const leaveIds = new Set(
+      requests
+        .filter(
+          (r: any) =>
+            String(r.type).toLowerCase() === "leave" && requestActive(r),
+        )
+        .map((r: any) => String(r.employeeId)),
+    );
+    const permissionIds = new Set(
+      requests
+        .filter(
+          (r: any) =>
+            String(r.type).toLowerCase() === "permission" && requestActive(r),
+        )
+        .map((r: any) => String(r.employeeId)),
+    );
+    const maxRotationOn = Math.max(
+      1,
+      ...employees.map((e: any) =>
+        String(e.scheduleType || "")
+          .trim()
+          .toUpperCase() === "ROTATION"
+          ? Math.max(1, Math.floor(Number(e.rotationDaysOn ?? 4)))
+          : 1,
+      ),
+    );
+    const historicalFrom = localDateTimeUtc(
+      addDays(day, -Math.max(1, maxRotationOn - 1)),
+      "00:00",
+      timezone,
+    ).toISOString();
+    const historicalTo = localDateTimeUtc(
+      addDays(day, Math.max(2, maxRotationOn + 1)),
+      "00:00",
+      timezone,
+    ).toISOString();
+    const historical = await env.DB.prepare(
+      "SELECT employee_id AS employeeId,type,timestamp FROM attendance WHERE timestamp>=? AND timestamp<? AND employee_id=COALESCE(NULLIF(?, ''), employee_id) ORDER BY timestamp ASC",
+    )
+      .bind(historicalFrom, historicalTo, requestedEmployeeId)
+      .all<any>();
+    const historicalByEmployee = new Map<string, any[]>();
+    for (const row of historical.results || []) {
+      const id = String(row.employeeId || "");
+      if (id) {
+        const list = historicalByEmployee.get(id) || [];
+        list.push(row);
+        historicalByEmployee.set(id, list);
+      }
+    }
+    const result = scopedEmployees.map((employee) => {
+      const id = String(employee.id),
+        isRotation =
+          String(employee.scheduleType || "")
+            .trim()
+            .toUpperCase() === "ROTATION",
+        dailyRotationAttendance =
+          isRotation && Number(employee.rotationDailyAttendanceEnabled) === 1;
+      let schedule = scheduleFor(employee, day, timezone);
+      if (
+        !isRotation &&
+        day === today &&
+        !schedule.work &&
+        employee.workStartTime &&
+        employee.workEndTime
+      ) {
+        const previousDay = addDays(day, -1);
+        const previousSchedule = scheduleFor(employee, previousDay, timezone);
+        if (
+          previousSchedule.work &&
+          previousSchedule.start &&
+          previousSchedule.end &&
+          now.getTime() >= previousSchedule.start.getTime() &&
+          now.getTime() < previousSchedule.end.getTime()
+        ) {
+          schedule = previousSchedule;
+        }
+      }
+      const rows = historicalByEmployee.get(id) || [];
+      let checkIn = null;
+      let checkOut = null;
+      let periodCheckIn = null;
+      if (isRotation) {
+        const periodStart = schedule.start;
+        const periodEnd = schedule.end;
+        if (schedule.work && periodStart && periodEnd) {
+          const periodAttendanceStart = dailyRotationAttendance
+            ? localDateTimeUtc(dayKey(periodStart, timezone), "00:00", timezone)
+            : periodStart;
+          const periodEvents = (historicalByEmployee.get(id) || []).filter(
+            (r: any) => {
+              const ts = Date.parse(String(r.timestamp));
+              return (
+                Number.isFinite(ts) &&
+                ts >= periodAttendanceStart.getTime() &&
+                ts < periodEnd.getTime()
+              );
+            },
+          );
+          periodCheckIn =
+            periodEvents.find((r: any) => String(r.type) === "check-in") ||
+            null;
+          if (
+            dailyRotationAttendance &&
+            schedule.dailyAttendanceStart &&
+            schedule.dailyAttendanceDeadline
+          ) {
+            const checkpointStart = schedule.dailyAttendanceStart.getTime();
+            const checkInDayEnd = localDateTimeUtc(
+              addDays(day, 1),
+              "00:00",
+              timezone,
+            ).getTime();
+            checkIn =
+              periodEvents.find((r: any) => {
+                const ts = Date.parse(String(r.timestamp));
+                return (
+                  String(r.type) === "check-in" &&
+                  ts >= checkpointStart &&
+                  ts < checkInDayEnd
+                );
+              }) || null;
+          }
+          const checkoutCutoffAt = checkoutCutoff(
+            employee,
+            { start: periodStart, end: periodEnd },
+            day,
+            timezone,
+          ).getTime();
+          const checkoutEvents = (historicalByEmployee.get(id) || []).filter(
+            (r: any) => {
+              const ts = Date.parse(String(r.timestamp));
+              return (
+                Number.isFinite(ts) &&
+                ts >= periodAttendanceStart.getTime() &&
+                ts < checkoutCutoffAt
+              );
+            },
+          );
+          checkOut =
+            [...checkoutEvents]
+              .reverse()
+              .find((r: any) => String(r.type) === "check-out") || null;
+          if (dayKey(periodEnd, timezone) !== day) checkOut = null;
+          if (!dailyRotationAttendance)
+            checkIn =
+              dayKey(periodStart, timezone) === day ? periodCheckIn : null;
+        }
+      } else {
+        const checkInRows =
+          schedule.work && schedule.start
+            ? rows.filter((r: any) => {
+                const ts = Date.parse(String(r.timestamp));
+                return (
+                  Number.isFinite(ts) &&
+                  ts >= schedule.start!.getTime() &&
+                  ts <
+                    localDateTimeUtc(
+                      addDays(day, 1),
+                      "00:00",
+                      timezone,
+                    ).getTime()
+                );
+              })
+            : [];
+        const checkoutCutoffAt =
+          schedule.work && schedule.start && schedule.end
+            ? checkoutCutoff(
+                employee,
+                { start: schedule.start, end: schedule.end },
+                day,
+                timezone,
+              ).getTime()
+            : 0;
+        const scopedRows =
+          schedule.work && schedule.start && schedule.end
+            ? rows.filter((r: any) => {
+                const ts = Date.parse(String(r.timestamp));
+                return (
+                  Number.isFinite(ts) &&
+                  ts >= schedule.start!.getTime() &&
+                  ts < checkoutCutoffAt
+                );
+              })
+            : [];
+        checkIn =
+          checkInRows.find((r) => String(r.type) === "check-in") || null;
+        checkOut =
+          [...scopedRows]
+            .reverse()
+            .find((r: any) => String(r.type) === "check-out") || null;
+      }
+      const isScheduledVip =
+        Number(employee.isVip) === 1 &&
+        Number(employee.autoCheckIn) === 1 &&
+        schedule.work &&
+        !leaveIds.has(id) &&
+        !permissionIds.has(id);
+      // Official holidays apply only to administrative schedules. Rotation employees
+      // keep their planned on/off cycle even when a date is a public holiday.
+      const isAdminHoliday =
+        !isRotation && schedule.work && Boolean(publicHolidayName);
+      const latestEscape = latestEscapeByEmployee.get(id);
+      let status: Status;
+      if (
+        latestEscape &&
+        String(latestEscape.status || "")
+          .trim()
+          .toLowerCase() === "escaped"
+      )
+        status = "ESCAPED";
+      else if (isAdminHoliday) status = "HOLIDAY";
+      else if (schedule.status === "REST") status = "REST";
+      else if (schedule.status === "NOT_STARTED") status = "NOT_STARTED";
+      else if (schedule.status === "INVALID") status = "INVALID";
+      else if (leaveIds.has(id)) status = "LEAVE";
+      else if (permissionIds.has(id)) status = "PERMISSION";
+      else if (
+        checkIn ||
+        (isRotation && !dailyRotationAttendance && periodCheckIn)
+      ) {
+        const grace = Number.isFinite(Number(employee.gracePeriodMinutes))
+          ? Math.max(0, Number(employee.gracePeriodMinutes))
+          : 10;
+        const lateDeadline =
+          isRotation && dailyRotationAttendance
+            ? schedule.dailyAttendanceDeadline?.getTime()
+            : schedule.start
+              ? schedule.start.getTime() + grace * 60000
+              : undefined;
+        const arrivalAt =
+          checkIn?.timestamp ||
+          (isRotation &&
+          !dailyRotationAttendance &&
+          schedule.start &&
+          dayKey(schedule.start, timezone) === day
+            ? periodCheckIn?.timestamp
+            : null);
+        const arrivalStatus =
+          lateDeadline !== undefined &&
+          arrivalAt &&
+          Date.parse(String(arrivalAt)) > lateDeadline
+            ? "LATE"
+            : "PRESENT";
+
+        // A recorded check-in means the employee remains PRESENT/LATE.
+        // Missing checkout is an observation attached to the note column,
+        // not a replacement attendance status.
+        status = arrivalStatus;
+      } else if (isScheduledVip) status = "PRESENT";
+      else if (
+        isRotation &&
+        dailyRotationAttendance &&
+        schedule.work &&
+        schedule.dailyAttendanceStart &&
+        schedule.dailyAttendanceDeadline &&
+        now.getTime() <= schedule.dailyAttendanceDeadline.getTime()
+      )
+        status = "NOT_STARTED";
+      else if (
+        isRotation &&
+        dailyRotationAttendance &&
+        schedule.work &&
+        schedule.dailyAttendanceDeadline &&
+        now.getTime() > schedule.dailyAttendanceDeadline.getTime()
+      )
+        status = "ABSENT";
+      else if (
+        isRotation &&
+        dailyRotationAttendance &&
+        schedule.work &&
+        schedule.end &&
+        dayKey(schedule.end, timezone) === day &&
+        periodCheckIn
+      )
+        status = "PRESENT";
+      else if (
+        day >= today &&
+        schedule.start &&
+        now.getTime() < schedule.start.getTime()
+      )
+        status = "NOT_STARTED";
+      else if (!schedule.work) status = "REST";
+      else status = "ABSENT";
+      const vipCheckIn =
+        isScheduledVip && !checkIn
+          ? isRotation &&
+            schedule.start &&
+            dayKey(schedule.start, timezone) !== day
+            ? null
+            : schedule.start?.toISOString() || null
+          : checkIn?.timestamp || null;
+      const vipCheckOut =
+        isScheduledVip &&
+        Number(employee.autoCheckOut) === 1 &&
+        !checkOut &&
+        schedule.end &&
+        (isRotation
+          ? dayKey(schedule.end, timezone) === day &&
+            now.getTime() >= schedule.end.getTime()
+          : day < today ||
+            (day === today && now.getTime() >= schedule.end.getTime()))
+          ? schedule.end.toISOString()
+          : checkOut?.timestamp || null;
+      const centralCheckInAt = vipCheckIn;
+      const centralCheckOutAt = vipCheckOut;
+      const rotationStartDay =
+        isRotation &&
+        !!schedule.start &&
+        dayKey(schedule.start, timezone) === day;
+      const rotationEndDay =
+        isRotation && !!schedule.end && dayKey(schedule.end, timezone) === day;
+      const rotationPeriodCheckInAt =
+        isRotation && periodCheckIn
+          ? String(periodCheckIn.timestamp || "") || null
+          : isRotation && isScheduledVip
+            ? schedule.start?.toISOString() || null
+            : null;
+      const workedMinutes = dailyRotationAttendance
+        ? null
+        : isRotation
+          ? rotationEndDay && centralCheckOutAt
+            ? minutesBetween(rotationPeriodCheckInAt, centralCheckOutAt)
+            : null
+          : minutesBetween(centralCheckInAt, centralCheckOutAt);
+      const expectedMinutes = dailyRotationAttendance
+        ? 0
+        : isRotation
+          ? rotationStartDay
+            ? minutesBetween(
+                schedule.start?.toISOString() || null,
+                schedule.end?.toISOString() || null,
+              )
+            : 0
+          : minutesBetween(
+              schedule.start?.toISOString() || null,
+              schedule.end?.toISOString() || null,
+            );
+      const lateMinutes = dailyRotationAttendance
+        ? status === "LATE" && schedule.dailyAttendanceStart && centralCheckInAt
+          ? Math.max(
+              0,
+              minutesBetween(
+                schedule.dailyAttendanceStart.toISOString(),
+                centralCheckInAt,
+              ) || 0,
+            )
+          : 0
+        : status === "LATE" && schedule.start && centralCheckInAt
+          ? Math.max(
+              0,
+              minutesBetween(schedule.start.toISOString(), centralCheckInAt) ||
+                0,
+            )
+          : 0;
+      const earlyLeaveMinutes = dailyRotationAttendance
+        ? 0
+        : schedule.end && centralCheckOutAt && (!isRotation || rotationEndDay)
+          ? Math.max(
+              0,
+              minutesBetween(centralCheckOutAt, schedule.end.toISOString()) ||
+                0,
+            )
+          : 0;
+      const overtimeMinutes = dailyRotationAttendance
+        ? 0
+        : schedule.end && centralCheckOutAt && (!isRotation || rotationEndDay)
+          ? Math.max(
+              0,
+              minutesBetween(schedule.end.toISOString(), centralCheckOutAt) ||
+                0,
+            )
+          : 0;
+      const hasShiftCheckIn = isRotation
+        ? !!periodCheckIn || isScheduledVip
+        : !!checkIn;
+      const shiftEnded = isRotation
+        ? hasShiftCheckIn &&
+          !checkOut &&
+          rotationEndDay &&
+          !!schedule.end &&
+          now.getTime() >= schedule.end.getTime()
+        : !!checkIn &&
+          !checkOut &&
+          !!schedule.end &&
+          (day < today ||
+            (day === today && now.getTime() >= schedule.end.getTime()));
+      const exceptionCode =
+        checkOut && !hasShiftCheckIn
+          ? "CHECKOUT_WITHOUT_CHECKIN"
+          : shiftEnded && (status === "PRESENT" || status === "LATE")
+            ? "MISSING_CHECKOUT"
+            : status === "ABSENT"
+              ? "ABSENT_NO_APPROVED_REASON"
+              : lateMinutes
+                ? "LATE_ARRIVAL"
+                : earlyLeaveMinutes
+                  ? "EARLY_LEAVE"
+                  : overtimeMinutes
+                    ? "OVERTIME"
+                    : null;
+
+      // Legacy open metric is derived from the exception layer, never from the primary status.
+      const open = exceptionCode === "MISSING_CHECKOUT" ? 1 : 0;
+      const notes =
+        publicHolidayName && status === "HOLIDAY"
+          ? publicHolidayName
+          : status === "LATE" && lateMinutes > 0
+            ? lateNote(lateMinutes)
+            : dailyRotationAttendance &&
+                status === "ABSENT" &&
+                schedule.dailyAttendanceDeadline &&
+                now.getTime() > schedule.dailyAttendanceDeadline.getTime()
+              ? "لم يسجل حضور لهذا اليوم"
+              : shiftEnded
+                ? "لم يسجل انصراف"
+                : isRotation &&
+                    rotationEndDay &&
+                    schedule.end &&
+                    now.getTime() >= schedule.end.getTime() &&
+                    checkOut
+                  ? "انتهت المناوبة · سُجل الانصراف"
+                  : isRotation && hasShiftCheckIn
+                    ? "حضور مستمر حتى نهاية المناوبة"
+                    : exceptionCode === "MISSING_CHECKOUT"
+                      ? "لم يسجل انصراف"
+                      : "";
+      return {
+        attendanceDay: day,
+        employeeId: id,
+        employeeName: String(employee.name || ""),
+        jobNumber: String(employee.jobNumber || ""),
+        status,
+        statusLabel: statusLabel(status),
+        scheduleType: String(employee.scheduleType || "ADMIN").toUpperCase(),
+        checkInAt: centralCheckInAt,
+        checkOutAt: centralCheckOutAt,
+        rotationPeriodCheckInAt,
+        scheduledStart: schedule.start?.toISOString() || null,
+        scheduledEnd: schedule.end?.toISOString() || null,
+        rotationDailyAttendanceEnabled: dailyRotationAttendance,
+        rotationDailyAttendanceTime: dailyRotationAttendance
+          ? employee.rotationDailyAttendanceTime || null
+          : null,
+        workedMinutes,
+        expectedMinutes,
+        lateMinutes,
+        earlyLeaveMinutes,
+        overtimeMinutes,
+        open,
+        exceptionCode,
+        notes,
+      };
+    });
+    const computedAt = new Date().toISOString();
+    if (persist && result.length) {
+      const storedQuery = await env.DB.prepare(
+        "SELECT employee_id AS employeeId,status,check_in_at AS checkInAt,check_out_at AS checkOutAt,schedule_type AS scheduleType FROM daily_attendance_status WHERE attendance_day=? AND employee_id IN (SELECT id FROM employees)",
+      )
+        .bind(day)
+        .all<DailyStatusStoredRow>();
+      const stored = new Map(
+        (storedQuery.results || []).map((row) => [String(row.employeeId), row]),
+      );
+      const changed = result.filter((row) => {
+        const previous = stored.get(row.employeeId);
+        return (
+          !previous ||
+          String(previous.status || "") !== row.status ||
+          String(previous.checkInAt || "") !== String(row.checkInAt || "") ||
+          String(previous.checkOutAt || "") !== String(row.checkOutAt || "") ||
+          String(previous.scheduleType || "") !== row.scheduleType
+        );
+      });
+      if (changed.length) {
+        const batchSize = 80;
+        for (let offset = 0; offset < changed.length; offset += batchSize) {
+          const chunk = changed.slice(offset, offset + batchSize);
+          await env.DB.batch(
+            chunk.map((row) =>
+              env.DB.prepare(
+                "INSERT INTO daily_attendance_status(attendance_day,employee_id,status,check_in_at,check_out_at,schedule_type,computed_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(attendance_day,employee_id) DO UPDATE SET status=excluded.status,check_in_at=excluded.check_in_at,check_out_at=excluded.check_out_at,schedule_type=excluded.schedule_type,computed_at=excluded.computed_at",
+              ).bind(
+                row.attendanceDay,
+                row.employeeId,
+                row.status,
+                row.checkInAt,
+                row.checkOutAt,
+                row.scheduleType,
+                computedAt,
+              ),
+            ),
+          );
+        }
+      }
+    }
+    const counts = result.reduce<Record<string, number>>((acc, row) => {
+      acc[row.status] = (acc[row.status] || 0) + 1;
+      return acc;
+    }, {});
+    return json({
+      attendanceDay: day,
+      timezone,
+      computedAt,
+      total: result.length,
+      counts,
+      employees: result,
+    });
+  } catch (error) {
+    console.error("daily-status failed", error);
+    return json({ error: "تعذر قراءة حالة الدوام من D1" }, 500);
+  }
 }

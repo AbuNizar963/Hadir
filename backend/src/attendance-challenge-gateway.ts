@@ -1,4 +1,4 @@
-import base, { HadirRealtime } from "./employee-save-production-gateway";
+import base, { HadirRealtime } from "./worker-entry";
 import {
   claimAttendanceChallenge,
   createAttendanceChallenge,
@@ -10,10 +10,12 @@ type Env = {
   APP_ORIGIN?: string;
   APP_ORIGINS?: string;
   APP_TIMEZONE?: string;
-  REPORT_ARCHIVE?: R2Bucket;
+  REPORT_ARCHIVES?: R2Bucket;
   PROFILE_IMAGES?: R2Bucket;
+  LEAVE_ATTACHMENTS?: R2Bucket;
   JWT_SECRET?: string;
   OWNER_RECOVERY_CODE?: string;
+  REALTIME?: DurableObjectNamespace;
   BROWSER?: BrowserRun;
 };
 
@@ -217,10 +219,11 @@ export default {
     return base.fetch(request, env, ctx);
   },
 
-  async scheduled(controller: ScheduledEvent, env: Env, ctx: ExecutionContext) {
-    const scheduled = (base as any).scheduled;
-    if (typeof scheduled === "function") {
-      await scheduled(controller, env, ctx);
-    }
+  async scheduled(
+    controller: ScheduledController,
+    env: Env,
+    ctx: ExecutionContext,
+  ) {
+    await base.scheduled(controller, env, ctx);
   },
 };

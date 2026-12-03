@@ -3,7 +3,7 @@ name: Flutter App
 on:
   workflow_dispatch:
   push:
-    branches: [flutter-mobile-app]
+    branches: [flutter-mobile-app, feature/enterprise-attendance-engine-flutter]
     paths:
       - 'android/**'
       - 'ios/**'
@@ -100,16 +100,41 @@ jobs:
         run: |
           npx --yes prettier@3.6.2 --write \
             backend/src/index.ts \
+            backend/src/recovery.ts \
             backend/src/entry.ts \
+            backend/src/app.ts \
+            backend/src/hr-leaves.ts \
+            backend/src/enterprise/api.ts \
+            backend/src/enterprise/repository.ts \
+            backend/src/enterprise/service.ts \
+            backend/src/requests.ts \
             backend/src/company-logo.ts \
             backend/src/r2.ts \
             backend/src/workforce.ts \
             backend/src/attendance-challenge.ts \
             backend/src/attendance-challenge-gateway.ts \
+            backend/src/organizational-scope.ts \
+            backend/test/enterprise/organizational-scope.test.ts \
+            backend/test/enterprise/employee-lifecycle-source.test.ts \
+            backend/test/enterprise/hr-schema-readiness.test.ts \
+            backend/test/enterprise/enterprise-schema-readiness.test.ts \
+            backend/test/enterprise/enterprise-scope-api.test.ts \
             backend/src/request-body-limit.js \
             backend/test/request-body-limit.test.js
       - run: flutter analyze
       - run: flutter test
+      - name: Test isolated backend upgrade and recovery
+        working-directory: backend
+        run: node scripts/test-isolated-upgrade-recovery.mjs
+      - name: Free unused Android runner space
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The hosted runner does not need emulator/system-image payloads for
+          # this unsigned APK validation. Keep the SDK/toolchain used by Gradle.
+          sudo rm -rf "$ANDROID_SDK_ROOT/system-images" "$ANDROID_SDK_ROOT/emulator" || true
+          sudo apt-get clean || true
+          df -h /
       - name: Prepare ephemeral release signing key
         run: |
           keytool -genkeypair -v \
@@ -130,24 +155,25 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          # Build both variants in one Gradle invocation to reuse configuration,
-          # dependency resolution, and the Gradle daemon.
-          bash ../scripts/run-gradle-with-network-retry.sh ./gradlew clean assembleDebug assembleRelease --stacktrace
-
           debug_apk="app/build/outputs/apk/debug/app-universal-debug.apk"
-          if [ ! -f "$debug_apk" ]; then
+          release_apk="app/build/outputs/apk/release/app-universal-release.apk"
+
+          # Build one variant at a time so release native intermediates do not
+          # coexist with debug intermediates on the hosted runner.
+          bash ../scripts/run-gradle-with-network-retry.sh ./gradlew --no-daemon clean assembleDebug --stacktrace
+          if [ ! -s "$debug_apk" ]; then
             debug_apk="app/build/outputs/apk/debug/app-debug.apk"
           fi
+          test -s "$debug_apk"
+          mkdir -p ../build/app/outputs/flutter-apk
+          cp "$debug_apk" ../build/app/outputs/flutter-apk/app-debug.apk
 
-          release_apk="app/build/outputs/apk/release/app-universal-release.apk"
-          if [ ! -f "$release_apk" ]; then
+          bash ../scripts/run-gradle-with-network-retry.sh ./gradlew --no-daemon clean assembleRelease --stacktrace
+          if [ ! -s "$release_apk" ]; then
             release_apk="app/build/outputs/apk/release/app-release.apk"
           fi
 
-          test -s "$debug_apk"
           test -s "$release_apk"
-          mkdir -p ../build/app/outputs/flutter-apk
-          cp "$debug_apk" ../build/app/outputs/flutter-apk/app-debug.apk
           cp "$release_apk" ../build/app/outputs/flutter-apk/app-release.apk
       - name: Upload Android debug APK
         uses: actions/upload-artifact@v4
@@ -203,7 +229,7 @@ jobs:
       - name: Format mobile shell sources
         run: dart format lib/features/administration/widgets/admin_mobile_shell.dart lib/features/employee/widgets/employee_mobile_shell.dart lib/features/employee/widgets/employee_mobile_shell_reference.dart lib/features/administration/pages/admin_management_page_implementation.dart lib/features/administration/pages/admin_mobile_settings_reference_page.dart
       - name: Format backend worker source
-        run: npx --yes prettier@3.6.2 --write backend/src/index.ts
+        run: npx --yes prettier@3.6.2 --write backend/src/index.ts backend/src/recovery.ts backend/src/r2.ts backend/src/app.ts backend/src/hr-leaves.ts backend/src/enterprise/api.ts backend/src/enterprise/repository.ts backend/src/enterprise/service.ts backend/src/requests.ts backend/test/enterprise/hr-schema-readiness.test.ts backend/test/enterprise/enterprise-schema-readiness.test.ts backend/test/enterprise/enterprise-scope-api.test.ts
       - run: flutter analyze
       - run: flutter test
       - name: Build unsigned iOS app for CI testing
@@ -226,7 +252,7 @@ jobs:
           retention-days: 14
 
   persist-source-formatting:
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/flutter-mobile-app'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/flutter-mobile-app' || github.ref == 'refs/heads/feature/enterprise-attendance-engine-flutter')
     name: Persist source formatting on trusted Flutter branch
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -254,12 +280,25 @@ jobs:
         run: |
           npx --yes prettier@3.6.2 --write \
             backend/src/index.ts \
+            backend/src/recovery.ts \
             backend/src/entry.ts \
+            backend/src/app.ts \
+            backend/src/hr-leaves.ts \
+            backend/src/enterprise/api.ts \
+            backend/src/enterprise/repository.ts \
+            backend/src/enterprise/service.ts \
+            backend/src/requests.ts \
             backend/src/company-logo.ts \
             backend/src/r2.ts \
             backend/src/workforce.ts \
             backend/src/attendance-challenge.ts \
             backend/src/attendance-challenge-gateway.ts \
+            backend/src/organizational-scope.ts \
+            backend/test/enterprise/organizational-scope.test.ts \
+            backend/test/enterprise/employee-lifecycle-source.test.ts \
+            backend/test/enterprise/hr-schema-readiness.test.ts \
+            backend/test/enterprise/enterprise-schema-readiness.test.ts \
+            backend/test/enterprise/enterprise-scope-api.test.ts \
             backend/src/request-body-limit.js \
             backend/test/request-body-limit.test.js
       - name: Persist source formatting and lifecycle fixes
@@ -273,12 +312,25 @@ jobs:
             lib/features/administration/pages/admin_management_page_implementation.dart
             lib/features/administration/pages/admin_mobile_settings_reference_page.dart
             backend/src/index.ts
+            backend/src/recovery.ts
             backend/src/entry.ts
+            backend/src/app.ts
+            backend/src/hr-leaves.ts
+            backend/src/enterprise/api.ts
+            backend/src/enterprise/repository.ts
+            backend/src/enterprise/service.ts
+            backend/src/requests.ts
             backend/src/company-logo.ts
             backend/src/r2.ts
             backend/src/workforce.ts
             backend/src/attendance-challenge.ts
             backend/src/attendance-challenge-gateway.ts
+            backend/src/organizational-scope.ts
+            backend/test/enterprise/organizational-scope.test.ts
+            backend/test/enterprise/employee-lifecycle-source.test.ts
+            backend/test/enterprise/hr-schema-readiness.test.ts
+            backend/test/enterprise/enterprise-schema-readiness.test.ts
+            backend/test/enterprise/enterprise-scope-api.test.ts
             backend/src/request-body-limit.js
             backend/test/request-body-limit.test.js
           )
@@ -291,5 +343,8 @@ jobs:
           git add "${files[@]}"
           git commit -m "chore(apps): format mobile admin sources"
           target_branch="$GITHUB_REF_NAME"
-          test "$target_branch" = "flutter-mobile-app"
+          case "$target_branch" in
+            flutter-mobile-app|feature/enterprise-attendance-engine-flutter) ;;
+            *) echo "Refusing to persist formatting on untrusted branch: $target_branch"; exit 1 ;;
+          esac
           git push origin "HEAD:${target_branch}"

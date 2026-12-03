@@ -1,6 +1,15 @@
-import { handleDailyStatus } from "./attendance-engine";
+import { handleDailyStatus, isRotationVisibleDay } from "./attendance-engine";
+import { localDateTime } from "./attendance-period";
+import {
+  DEFAULT_SYSTEM_TIME_ZONE,
+  getConfiguredSystemTimeZone,
+} from "./system-timezone";
+import {
+  ensureProfessionalAttendanceFacts,
+  PROFESSIONAL_FACT_CALCULATION_VERSION,
+} from "./professional-attendance-fact-builder";
 
-type Env = { DB: D1Database };
+type Env = { DB: D1Database; APP_TIMEZONE?: string };
 
 type FactRow = {
   attendanceDay: string;
@@ -21,6 +30,7 @@ type FactRow = {
   overtimeMinutes: number;
   open: number;
   exceptionCode: string | null;
+  notes?: string;
   attendanceEventIdsJson: string;
   requestIdsJson: string;
   auditIdsJson: string;
@@ -33,7 +43,24 @@ type FactRow = {
 };
 
 const MAX_DAYS = 366;
-const VALID_STATUSES = new Set(["PRESENT", "LATE", "ABSENT", "REST", "LEAVE", "PERMISSION", "ESCAPED", "NOT_STARTED", "INVALID", "OPEN"]);
+type BuildOptions = {
+  rebuildStaleFacts?: boolean;
+  asOf?: Date;
+  liveStatusPayload?: unknown;
+};
+const VALID_STATUSES = new Set([
+  "PRESENT",
+  "LATE",
+  "ABSENT",
+  "REST",
+  "LEAVE",
+  "PERMISSION",
+  "ESCAPED",
+  "NOT_STARTED",
+  "HOLIDAY",
+  "INVALID",
+]);
+
 const jsonArray = (value: string | null | undefined): string[] => {
   try {
     const parsed = JSON.parse(value || "[]");
@@ -43,35 +70,363 @@ const jsonArray = (value: string | null | undefined): string[] => {
   }
 };
 
-const dateNumber = (day: string) => Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10))) / 86400000;
-const daysBetween = (from: string, to: string) => Math.round(dateNumber(to) - dateNumber(from)) + 1;
-const damascusDay = (date = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Damascus" }).format(date);
+const dateNumber = (day: string) =>
+  Date.UTC(
+    Number(day.slice(0, 4)),
+    Number(day.slice(5, 7)) - 1,
+    Number(day.slice(8, 10)),
+  ) / 86400000;
+
+const daysBetween = (from: string, to: string) =>
+  Math.round(dateNumber(to) - dateNumber(from)) + 1;
+const addDays = (day: string, amount: number) =>
+  new Date((dateNumber(day) + amount) * 86400000).toISOString().slice(0, 10);
+const SYSTEM_DAY_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+const systemDay = (date: Date, timeZone: string) => {
+  let formatter = SYSTEM_DAY_FORMATTERS.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    SYSTEM_DAY_FORMATTERS.set(timeZone, formatter);
+  }
+  const parts = formatter.formatToParts(date);
+  const get = (type: string) =>
+    parts.find((part) => part.type === type)?.value || "00";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+};
 
 function validatePeriod(from: string, to: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new Error("الفترة الزمنية غير صالحة");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+    throw new Error("الفترة الزمنية غير صالحة");
+  }
+
   const days = daysBetween(from, to);
   if (days < 1) throw new Error("الفترة الزمنية غير صالحة");
-  if (days > MAX_DAYS) throw new Error(`الفترة تتجاوز الحد المسموح (${MAX_DAYS} يومًا)`);
+  if (days > MAX_DAYS) {
+    throw new Error(`الفترة تتجاوز الحد المسموح (${MAX_DAYS} يومًا)`);
+  }
+
   return days;
 }
 
-async function loadFacts(env: Env, from: string, to: string, employeeId?: string): Promise<FactRow[]> {
+export type ScheduleMeta = {
+  scheduleType: string;
+  workDaysJson: string | null;
+  workStartTime: string | null;
+  workEndTime: string | null;
+  rotationStartDate: string | null;
+  rotationDaysOn: number | null;
+  rotationDaysOff: number | null;
+};
+
+function shouldIncludeReportRow(
+  row: Pick<
+    FactRow,
+    | "attendanceDay"
+    | "status"
+    | "scheduledStart"
+    | "scheduledEnd"
+    | "scheduleType"
+  >,
+  meta: ScheduleMeta | undefined,
+  dailyReport: boolean,
+  timeZone = DEFAULT_SYSTEM_TIME_ZONE,
+  asOf = new Date(),
+): boolean {
+  const status = String(row.status || "")
+    .trim()
+    .toUpperCase();
+  if (status === "REST" || status === "HOLIDAY") return false;
+  if (
+    (status === "LEAVE" || status === "PERMISSION") &&
+    (!row.scheduledStart || !row.scheduledEnd)
+  )
+    return false;
+
+  // Daily reports follow the canonical rotation visibility rule: a rotating
+  // employee is visible while the work block is active and on the local
+  // calendar day containing its actual end. The following day is not a
+  // reportable rotation day.
+  if (
+    dailyReport &&
+    meta &&
+    String(row.scheduleType || "")
+      .trim()
+      .toUpperCase() === "ROTATION"
+  ) {
+    return isRotationVisibleDay(
+      {
+        scheduleType: meta.scheduleType,
+        workStartTime: meta.workStartTime,
+        rotationStartDate: meta.rotationStartDate,
+        rotationDaysOn: meta.rotationDaysOn,
+        rotationDaysOff: meta.rotationDaysOff,
+      },
+      row.attendanceDay,
+      timeZone,
+      asOf,
+    );
+  }
+
+  // Rest days, holidays, and days without a scheduled shift are not workdays.
+  // Scheduled absences and approved leave remain reportable.
+  return true;
+}
+
+/**
+ * Applies the single reportable-day policy shared by daily and historical reports.
+ * The policy is evaluated server-side so every report consumer receives the same rows.
+ */
+export function isReportableEmployeeDay(
+  attendanceDay: string,
+  status: string,
+  meta: ScheduleMeta | undefined,
+  dailyReport: boolean,
+  scheduledStart: string | null = null,
+  scheduledEnd: string | null = null,
+  timeZone = DEFAULT_SYSTEM_TIME_ZONE,
+  asOf = new Date(),
+): boolean {
+  return shouldIncludeReportRow(
+    {
+      attendanceDay,
+      status,
+      scheduledStart,
+      scheduledEnd,
+      scheduleType: meta?.scheduleType || "",
+    },
+    meta,
+    dailyReport,
+    timeZone,
+    asOf,
+  );
+}
+
+async function filterReportableRows(
+  env: Env,
+  rows: FactRow[],
+  dailyReport: boolean,
+  timeZone = DEFAULT_SYSTEM_TIME_ZONE,
+  asOf = new Date(),
+): Promise<FactRow[]> {
+  if (!rows.length) return [];
+
+  const employeeIds = [...new Set(rows.map((row) => row.employeeId))];
+  const scheduleByEmployee = new Map<string, ScheduleMeta & { id: string }>();
+
+  // D1/SQLite has a finite bound-variable limit. A large monthly report can
+  // legitimately contain hundreds of employees, so never build one IN (...)
+  // clause containing every employee id.
+  const chunkSize = 80;
+
+  for (let offset = 0; offset < employeeIds.length; offset += chunkSize) {
+    const employeeChunk = employeeIds.slice(offset, offset + chunkSize);
+    const placeholders = employeeChunk.map(() => "?").join(",");
+
+    const result = await env.DB.prepare(
+      `SELECT
+        id,
+        schedule_type AS scheduleType,
+        work_days_json AS workDaysJson,
+        work_start_time AS workStartTime,
+        work_end_time AS workEndTime,
+        rotation_start_date AS rotationStartDate,
+        rotation_days_on AS rotationDaysOn,
+        rotation_days_off AS rotationDaysOff
+       FROM employees
+       WHERE id IN (${placeholders})`,
+    )
+      .bind(...employeeChunk)
+      .all<ScheduleMeta & { id: string }>();
+
+    for (const employee of result.results || []) {
+      scheduleByEmployee.set(String(employee.id), employee);
+    }
+  }
+
+  return rows.filter((row) =>
+    shouldIncludeReportRow(
+      row,
+      scheduleByEmployee.get(row.employeeId),
+      dailyReport,
+      timeZone,
+      asOf,
+    ),
+  );
+}
+
+async function loadFacts(
+  env: Env,
+  from: string,
+  to: string,
+  employeeId?: string,
+): Promise<FactRow[]> {
   const sourceExpression = `(SELECT CASE
-    WHEN EXISTS (SELECT 1 FROM json_each(f.attendance_event_ids_json) ids JOIN attendance a ON a.id = ids.value WHERE COALESCE(a.device_id,'') = 'AUTO_VIP' OR COALESCE(a.qr_code,'') = 'AUTO_VIP')
-      AND NOT EXISTS (SELECT 1 FROM json_each(f.attendance_event_ids_json) ids JOIN attendance a ON a.id = ids.value WHERE NOT (COALESCE(a.device_id,'') IN ('AUTO_VIP','ADMIN_DIRECT:التلقائي') OR COALESCE(a.qr_code,'') IN ('AUTO_VIP','AUTO_DIRECT'))) THEN 'AUTOMATIC_VIP'
-    WHEN EXISTS (SELECT 1 FROM json_each(f.attendance_event_ids_json) ids JOIN attendance a ON a.id = ids.value WHERE COALESCE(a.qr_code,'') = 'AUTO_DIRECT' OR COALESCE(a.device_id,'') = 'ADMIN_DIRECT:التلقائي')
-      AND NOT EXISTS (SELECT 1 FROM json_each(f.attendance_event_ids_json) ids JOIN attendance a ON a.id = ids.value WHERE NOT (COALESCE(a.device_id,'') IN ('AUTO_VIP','ADMIN_DIRECT:التلقائي') OR COALESCE(a.qr_code,'') IN ('AUTO_VIP','AUTO_DIRECT'))) THEN 'AUTOMATIC'
-    WHEN EXISTS (SELECT 1 FROM json_each(f.attendance_event_ids_json) ids JOIN attendance a ON a.id = ids.value WHERE COALESCE(a.device_id,'') IN ('AUTO_VIP','ADMIN_DIRECT:التلقائي') OR COALESCE(a.qr_code,'') IN ('AUTO_VIP','AUTO_DIRECT')) THEN 'MIXED'
-    WHEN EXISTS (SELECT 1 FROM json_each(f.attendance_event_ids_json) ids JOIN attendance a ON a.id = ids.value WHERE COALESCE(a.device_id,'') LIKE 'ADMIN_DIRECT:%' OR COALESCE(a.qr_code,'') = 'ADMIN_DIRECT') THEN 'MANUAL_OWNER'
+    WHEN EXISTS (
+      SELECT 1
+      FROM json_each(f.attendance_event_ids_json) ids
+      JOIN attendance a ON a.id = ids.value
+      WHERE COALESCE(a.device_id,'') = 'AUTO_VIP'
+         OR COALESCE(a.qr_code,'') = 'AUTO_VIP'
+    )
+      AND NOT EXISTS (
+        SELECT 1
+        FROM json_each(f.attendance_event_ids_json) ids
+        JOIN attendance a ON a.id = ids.value
+        WHERE NOT (
+          COALESCE(a.device_id,'') IN ('AUTO_VIP','ADMIN_DIRECT:التلقائي')
+          OR COALESCE(a.qr_code,'') IN ('AUTO_VIP','AUTO_DIRECT')
+        )
+      ) THEN 'AUTOMATIC_VIP'
+    WHEN EXISTS (
+      SELECT 1
+      FROM json_each(f.attendance_event_ids_json) ids
+      JOIN attendance a ON a.id = ids.value
+      WHERE COALESCE(a.qr_code,'') = 'AUTO_DIRECT'
+         OR COALESCE(a.device_id,'') = 'ADMIN_DIRECT:التلقائي'
+    )
+      AND NOT EXISTS (
+        SELECT 1
+        FROM json_each(f.attendance_event_ids_json) ids
+        JOIN attendance a ON a.id = ids.value
+        WHERE NOT (
+          COALESCE(a.device_id,'') IN ('AUTO_VIP','ADMIN_DIRECT:التلقائي')
+          OR COALESCE(a.qr_code,'') IN ('AUTO_VIP','AUTO_DIRECT')
+        )
+      ) THEN 'AUTOMATIC'
+    WHEN EXISTS (
+      SELECT 1
+      FROM json_each(f.attendance_event_ids_json) ids
+      JOIN attendance a ON a.id = ids.value
+      WHERE COALESCE(a.device_id,'') IN ('AUTO_VIP','ADMIN_DIRECT:التلقائي')
+         OR COALESCE(a.qr_code,'') IN ('AUTO_VIP','AUTO_DIRECT')
+    ) THEN 'MIXED'
+    WHEN EXISTS (
+      SELECT 1
+      FROM json_each(f.attendance_event_ids_json) ids
+      JOIN attendance a ON a.id = ids.value
+      WHERE COALESCE(a.device_id,'') LIKE 'ADMIN_DIRECT:%'
+         OR COALESCE(a.qr_code,'') = 'ADMIN_DIRECT'
+    ) THEN 'MANUAL_OWNER'
     WHEN json_array_length(f.attendance_event_ids_json) > 0 THEN 'MANUAL_EMPLOYEE'
     ELSE 'UNKNOWN'
-  END FROM attendance_reporting_facts f2 WHERE f2.attendance_day = f.attendance_day AND f2.employee_id = f.employee_id)`;
-  const sql = employeeId
-    ? `SELECT f.attendance_day AS attendanceDay,f.employee_id AS employeeId,f.job_number AS jobNumber,f.employee_name AS employeeName,f.location_id AS locationId,f.status,f.schedule_type AS scheduleType,f.scheduled_start AS scheduledStart,f.scheduled_end AS scheduledEnd,f.expected_minutes AS expectedMinutes,f.check_in_at AS checkInAt,f.check_out_at AS checkOutAt,f.worked_minutes AS workedMinutes,f.late_minutes AS lateMinutes,f.early_leave_minutes AS earlyLeaveMinutes,f.overtime_minutes AS overtimeMinutes,f.open,f.exception_code AS exceptionCode,f.attendance_event_ids_json AS attendanceEventIdsJson,f.request_ids_json AS requestIdsJson,f.audit_ids_json AS auditIdsJson,${sourceExpression} AS attendanceSource,f.calculation_source AS calculationSource,f.calculation_version AS calculationVersion,f.historical_data_quality AS historicalDataQuality,f.timezone,f.computed_at AS computedAt FROM attendance_reporting_facts f WHERE f.attendance_day>=? AND f.attendance_day<=? AND f.employee_id=? ORDER BY f.attendance_day ASC,f.employee_name ASC`
-    : `SELECT f.attendance_day AS attendanceDay,f.employee_id AS employeeId,f.job_number AS jobNumber,f.employee_name AS employeeName,f.location_id AS locationId,f.status,f.schedule_type AS scheduleType,f.scheduled_start AS scheduledStart,f.scheduled_end AS scheduledEnd,f.expected_minutes AS expectedMinutes,f.check_in_at AS checkInAt,f.check_out_at AS checkOutAt,f.worked_minutes AS workedMinutes,f.late_minutes AS lateMinutes,f.early_leave_minutes AS earlyLeaveMinutes,f.overtime_minutes AS overtimeMinutes,f.open,f.exception_code AS exceptionCode,f.attendance_event_ids_json AS attendanceEventIdsJson,f.request_ids_json AS requestIdsJson,f.audit_ids_json AS auditIdsJson,${sourceExpression} AS attendanceSource,f.calculation_source AS calculationSource,f.calculation_version AS calculationVersion,f.historical_data_quality AS historicalDataQuality,f.timezone,f.computed_at AS computedAt FROM attendance_reporting_facts f WHERE f.attendance_day>=? AND f.attendance_day<=? ORDER BY f.attendance_day ASC,f.employee_name ASC`;
-  const query = employeeId ? env.DB.prepare(sql).bind(from, to, employeeId) : env.DB.prepare(sql).bind(from, to);
+  END FROM attendance_reporting_facts f2
+  WHERE f2.attendance_day = f.attendance_day
+    AND f2.employee_id = f.employee_id)`;
+
+  const select = `SELECT
+    f.attendance_day AS attendanceDay,
+    f.employee_id AS employeeId,
+    f.job_number AS jobNumber,
+    f.employee_name AS employeeName,
+    f.location_id AS locationId,
+    f.status AS status,
+    f.schedule_type AS scheduleType,
+    f.scheduled_start AS scheduledStart,
+    f.scheduled_end AS scheduledEnd,
+    f.expected_minutes AS expectedMinutes,
+    f.check_in_at AS checkInAt,
+    f.check_out_at AS checkOutAt,
+    f.worked_minutes AS workedMinutes,
+    f.late_minutes AS lateMinutes,
+    f.early_leave_minutes AS earlyLeaveMinutes,
+    f.overtime_minutes AS overtimeMinutes,
+    CASE
+      WHEN f.exception_code = 'MISSING_CHECKOUT' THEN 1
+      ELSE 0
+    END AS open,
+    CASE
+      WHEN f.exception_code IS NULL AND f.check_in_at IS NOT NULL AND f.check_out_at IS NULL THEN 'MISSING_CHECKOUT'
+      ELSE f.exception_code
+    END AS exceptionCode,
+    f.attendance_event_ids_json AS attendanceEventIdsJson,
+    f.request_ids_json AS requestIdsJson,
+    f.audit_ids_json AS auditIdsJson,
+    ${sourceExpression} AS attendanceSource,
+    f.calculation_source AS calculationSource,
+    f.calculation_version AS calculationVersion,
+    f.historical_data_quality AS historicalDataQuality,
+    f.timezone,
+    f.computed_at AS computedAt
+  FROM attendance_reporting_facts f
+  WHERE f.attendance_day >= ?
+    AND f.attendance_day <= ?`;
+
+  const query = employeeId
+    ? env.DB.prepare(
+        `${select} AND f.employee_id = ? ORDER BY f.attendance_day ASC, f.employee_name ASC`,
+      ).bind(from, to, employeeId)
+    : env.DB.prepare(
+        `${select} ORDER BY f.attendance_day ASC, f.employee_name ASC`,
+      ).bind(from, to);
+
   const result = await query.all<FactRow>();
   return result.results || [];
+}
+
+function deriveNotes(
+  row: Pick<
+    FactRow,
+    | "attendanceDay"
+    | "status"
+    | "scheduleType"
+    | "checkInAt"
+    | "checkOutAt"
+    | "scheduledEnd"
+    | "exceptionCode"
+    | "lateMinutes"
+    | "timezone"
+  >,
+) {
+  if (row.status === "HOLIDAY") return "عطلة رسمية";
+  if (row.exceptionCode === "MISSING_CHECKOUT") return "لم يسجل انصراف";
+  if (row.status === "ABSENT") return "لم يسجل حضور لهذا اليوم";
+  if (
+    row.scheduleType === "ROTATION" &&
+    row.checkOutAt &&
+    row.scheduledEnd &&
+    row.attendanceDay === systemDay(new Date(row.scheduledEnd), row.timezone)
+  )
+    return Date.parse(row.checkOutAt) < Date.parse(row.scheduledEnd)
+      ? "سُجل الانصراف قبل نهاية المناوبة"
+      : "انتهت المناوبة · سُجل الانصراف";
+  if (row.status === "LATE" && row.lateMinutes > 0) {
+    const hours = Math.floor(row.lateMinutes / 60);
+    const minutes = row.lateMinutes % 60;
+    const formatHours = (value: number) =>
+      value === 1
+        ? "ساعة"
+        : value === 2
+          ? "ساعتين"
+          : value <= 10
+            ? `${value} ساعات`
+            : `${value} ساعة`;
+    const formatMinutes = (value: number) =>
+      value === 1
+        ? "دقيقة"
+        : value === 2
+          ? "دقيقتين"
+          : value <= 10
+            ? `${value} دقائق`
+            : `${value} دقيقة`;
+    return hours
+      ? `تأخر ${formatHours(hours)}${minutes ? ` و${formatMinutes(minutes)}` : ""}`
+      : `تأخر ${formatMinutes(minutes)}`;
+  }
+  if (row.scheduleType === "ROTATION" && row.checkInAt && row.scheduledEnd) {
+    const ended = Date.now() >= Date.parse(row.scheduledEnd);
+    const endDay = systemDay(new Date(row.scheduledEnd), row.timezone);
+    if (ended && row.attendanceDay === endDay)
+      return row.checkOutAt
+        ? "انتهت المناوبة · سُجل الانصراف"
+        : "لم يسجل انصراف";
+    return "حضور مستمر حتى نهاية المناوبة";
+  }
+  return "";
 }
 
 function toPublicRow(row: FactRow) {
@@ -95,6 +450,7 @@ function toPublicRow(row: FactRow) {
     overtimeMinutes: Number(row.overtimeMinutes || 0),
     open: Boolean(row.open),
     exceptionCode: row.exceptionCode,
+    notes: deriveNotes(row),
     attendanceEventIds: jsonArray(row.attendanceEventIdsJson),
     requestIds: jsonArray(row.requestIdsJson),
     auditIds: jsonArray(row.auditIdsJson),
@@ -106,28 +462,67 @@ function toPublicRow(row: FactRow) {
   };
 }
 
-async function loadLiveTodayFacts(env: Env, day: string, employeeId: string | undefined, actor: any): Promise<FactRow[]> {
-  if (day !== damascusDay() || !actor) return [];
+async function loadLiveTodayFacts(
+  env: Env,
+  day: string,
+  employeeId: string | undefined,
+  actor: any,
+  timezone: string,
+  asOf = new Date(),
+  liveStatusPayload?: unknown,
+): Promise<FactRow[] | null> {
+  if (day !== systemDay(asOf, timezone) || !actor) return null;
+
   try {
-    const response = await handleDailyStatus(
-      new Request(`https://internal/api/manager/daily-status?date=${encodeURIComponent(day)}`),
-      env,
-      actor,
-      false,
+    let payload: any;
+    if (liveStatusPayload !== undefined && liveStatusPayload !== null) {
+      payload = liveStatusPayload;
+    } else {
+      const response = await handleDailyStatus(
+        new Request(
+          `https://internal/api/manager/daily-status?date=${encodeURIComponent(day)}${
+            employeeId ? `&employeeId=${encodeURIComponent(employeeId)}` : ""
+          }`,
+        ),
+        env,
+        actor,
+        false,
+        timezone,
+        asOf,
+      );
+
+      if (!response.ok) return null;
+      payload = (await response.json()) as any;
+    }
+    const liveEmployees = (
+      Array.isArray(payload.employees) ? payload.employees : []
+    ).filter(
+      (row: any) => !employeeId || String(row.employeeId) === employeeId,
     );
-    if (!response.ok) return [];
-    const payload = await response.json() as any;
-    const liveEmployees = (Array.isArray(payload.employees) ? payload.employees : [])
-      .filter((row: any) => !employeeId || String(row.employeeId) === employeeId);
+
+    // null means the live snapshot could not be obtained. An empty array is a
+    // valid snapshot only when the server explicitly returned an empty employee
+    // collection, and the caller can then safely use that snapshot.
+    if (!Array.isArray(payload.employees)) return null;
+    if (employeeId && !liveEmployees.length) return [];
     if (!liveEmployees.length) return [];
 
-    const dayAnchor = Date.parse(`${day}T00:00:00Z`);
-    const attendanceRows = await env.DB.prepare(
-      "SELECT id,employee_id AS employeeId,type,timestamp,device_id AS deviceId,qr_code AS qrCode FROM attendance WHERE timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
-    ).bind(new Date(dayAnchor - 86400000).toISOString(), new Date(dayAnchor + 172800000).toISOString()).all<any>();
+    const dayStart = localDateTime(day, "00:00", timezone);
+    const dayEnd = localDateTime(addDays(day, 1), "00:00", timezone);
+    const attendanceQuery = employeeId
+      ? env.DB.prepare(
+          "SELECT id,employee_id AS employeeId,type,timestamp,device_id AS deviceId,qr_code AS qrCode FROM attendance WHERE employee_id=? AND timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
+        ).bind(employeeId, dayStart.toISOString(), dayEnd.toISOString())
+      : env.DB.prepare(
+          "SELECT id,employee_id AS employeeId,type,timestamp,device_id AS deviceId,qr_code AS qrCode FROM attendance WHERE timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
+        ).bind(dayStart.toISOString(), dayEnd.toISOString());
+
+    const attendanceRows = await attendanceQuery.all<any>();
     const eventsByEmployee = new Map<string, any[]>();
+
     for (const event of attendanceRows.results || []) {
-      if (damascusDay(new Date(String(event.timestamp))) !== day) continue;
+      if (systemDay(new Date(String(event.timestamp)), timezone) !== day)
+        continue;
       const id = String(event.employeeId || "");
       if (!id) continue;
       const list = eventsByEmployee.get(id) || [];
@@ -137,14 +532,29 @@ async function loadLiveTodayFacts(env: Env, day: string, employeeId: string | un
 
     const classifySource = (events: any[]) => {
       const sources = new Set<string>();
+
       for (const event of events) {
         const deviceId = String(event.deviceId || "");
         const qrCode = String(event.qrCode || "");
-        if (deviceId === "AUTO_VIP" || qrCode === "AUTO_VIP") sources.add("AUTOMATIC_VIP");
-        else if (qrCode === "AUTO_DIRECT" || deviceId === "ADMIN_DIRECT:التلقائي") sources.add("AUTOMATIC");
-        else if (deviceId.startsWith("ADMIN_DIRECT:") || deviceId === "ADMIN_DIRECT" || qrCode === "ADMIN_DIRECT") sources.add("MANUAL_OWNER");
-        else sources.add("MANUAL_EMPLOYEE");
+
+        if (deviceId === "AUTO_VIP" || qrCode === "AUTO_VIP") {
+          sources.add("AUTOMATIC_VIP");
+        } else if (
+          qrCode === "AUTO_DIRECT" ||
+          deviceId === "ADMIN_DIRECT:التلقائي"
+        ) {
+          sources.add("AUTOMATIC");
+        } else if (
+          deviceId.startsWith("ADMIN_DIRECT:") ||
+          deviceId === "ADMIN_DIRECT" ||
+          qrCode === "ADMIN_DIRECT"
+        ) {
+          sources.add("MANUAL_OWNER");
+        } else {
+          sources.add("MANUAL_EMPLOYEE");
+        }
       }
+
       if (!sources.size) return "UNKNOWN";
       if (sources.size === 1) return Array.from(sources)[0];
       return "MIXED";
@@ -156,12 +566,92 @@ async function loadLiveTodayFacts(env: Env, day: string, employeeId: string | un
       const checkOutAt = row.checkOutAt || null;
       const expectedStart = row.scheduledStart || null;
       const expectedEnd = row.scheduledEnd || null;
-      const expectedMinutes = expectedStart && expectedEnd ? Math.max(0, Math.round((Date.parse(expectedEnd) - Date.parse(expectedStart)) / 60000)) : 0;
-      const workedMinutes = checkInAt && checkOutAt ? Math.max(0, Math.round((Date.parse(checkOutAt) - Date.parse(checkInAt)) / 60000)) : null;
-      const lateMinutes = row.status === "LATE" && checkInAt && expectedStart ? Math.max(0, Math.round((Date.parse(checkInAt) - Date.parse(expectedStart)) / 60000)) : 0;
-      const earlyLeaveMinutes = checkOutAt && expectedEnd ? Math.max(0, Math.round((Date.parse(expectedEnd) - Date.parse(checkOutAt)) / 60000)) : 0;
-      const overtimeMinutes = checkOutAt && expectedEnd ? Math.max(0, Math.round((Date.parse(checkOutAt) - Date.parse(expectedEnd)) / 60000)) : 0;
-      const exceptionCode = row.status === "ABSENT" ? "ABSENT_NO_APPROVED_REASON" : row.status === "OPEN" ? "MISSING_CHECKOUT" : lateMinutes ? "LATE_ARRIVAL" : earlyLeaveMinutes ? "EARLY_LEAVE" : overtimeMinutes ? "OVERTIME" : null;
+      const isRotation =
+        String(row.scheduleType || "").toUpperCase() === "ROTATION";
+      const dailyRotationAttendance =
+        isRotation && Boolean(row.rotationDailyAttendanceEnabled);
+      const isRotationStartDay =
+        isRotation &&
+        !!expectedStart &&
+        systemDay(new Date(expectedStart), timezone) === day;
+      const isRotationEndDay =
+        isRotation &&
+        !!expectedEnd &&
+        systemDay(new Date(expectedEnd), timezone) === day;
+      const periodCheckInAt = row.rotationPeriodCheckInAt || checkInAt;
+      const expectedMinutes = dailyRotationAttendance
+        ? 0
+        : isRotation && !isRotationStartDay
+          ? 0
+          : expectedStart && expectedEnd
+            ? Math.max(
+                0,
+                Math.round(
+                  (Date.parse(expectedEnd) - Date.parse(expectedStart)) / 60000,
+                ),
+              )
+            : 0;
+      const workedMinutes =
+        !dailyRotationAttendance &&
+        (isRotation ? isRotationEndDay && periodCheckInAt : checkInAt) &&
+        checkOutAt
+          ? Math.max(
+              0,
+              Math.round(
+                (Date.parse(checkOutAt) -
+                  Date.parse(isRotation ? periodCheckInAt : checkInAt)) /
+                  60000,
+              ),
+            )
+          : null;
+      const lateMinutes = Math.max(0, Math.floor(Number(row.lateMinutes) || 0));
+      const earlyLeaveMinutes =
+        !dailyRotationAttendance &&
+        (!isRotation || isRotationEndDay) &&
+        checkOutAt &&
+        expectedEnd
+          ? Math.max(
+              0,
+              Math.round(
+                (Date.parse(expectedEnd) - Date.parse(checkOutAt)) / 60000,
+              ),
+            )
+          : 0;
+      const overtimeMinutes =
+        !dailyRotationAttendance &&
+        (!isRotation || isRotationEndDay) &&
+        checkOutAt &&
+        expectedEnd
+          ? Math.max(
+              0,
+              Math.round(
+                (Date.parse(checkOutAt) - Date.parse(expectedEnd)) / 60000,
+              ),
+            )
+          : 0;
+      const shiftEnded =
+        String(row.exceptionCode || "") === "MISSING_CHECKOUT" ||
+        (!dailyRotationAttendance &&
+          !!checkInAt &&
+          !checkOutAt &&
+          !!expectedEnd &&
+          Date.now() >= Date.parse(expectedEnd));
+      const exceptionCode =
+        row.exceptionCode ||
+        (row.status === "ABSENT"
+          ? "ABSENT_NO_APPROVED_REASON"
+          : checkOutAt && !checkInAt && !isRotationEndDay
+            ? "CHECKOUT_WITHOUT_CHECKIN"
+            : shiftEnded && (row.status === "PRESENT" || row.status === "LATE")
+              ? "MISSING_CHECKOUT"
+              : lateMinutes
+                ? "LATE_ARRIVAL"
+                : earlyLeaveMinutes
+                  ? "EARLY_LEAVE"
+                  : overtimeMinutes
+                    ? "OVERTIME"
+                    : null);
+
       return {
         attendanceDay: day,
         employeeId: String(row.employeeId),
@@ -179,38 +669,188 @@ async function loadLiveTodayFacts(env: Env, day: string, employeeId: string | un
         lateMinutes,
         earlyLeaveMinutes,
         overtimeMinutes,
-        open: row.status === "OPEN" ? 1 : 0,
+        open: exceptionCode === "MISSING_CHECKOUT" ? 1 : 0,
         exceptionCode,
-        attendanceEventIdsJson: JSON.stringify(events.map((event) => String(event.id))),
+        notes: deriveNotes({
+          attendanceDay: day,
+          status: String(row.status || "INVALID"),
+          scheduleType: String(row.scheduleType || "ADMIN"),
+          checkInAt,
+          checkOutAt,
+          scheduledEnd: expectedEnd,
+          exceptionCode,
+          lateMinutes,
+          timezone,
+        }),
+        attendanceEventIdsJson: JSON.stringify(
+          events.map((event) => String(event.id)),
+        ),
         requestIdsJson: "[]",
         auditIdsJson: "[]",
         attendanceSource: classifySource(events),
         calculationSource: "attendance-engine-live",
-        calculationVersion: "daily-status-v1",
+        calculationVersion: PROFESSIONAL_FACT_CALCULATION_VERSION,
         historicalDataQuality: "exact",
-        timezone: "Asia/Damascus",
+        timezone,
         computedAt: String(payload.computedAt || new Date().toISOString()),
       };
     });
   } catch (error) {
     console.error("professional attendance live read failed", { day, error });
-    return [];
+    return null;
   }
 }
 
-export async function buildProfessionalAttendanceReport(env: Env, from: string, to: string, employeeId?: string, actor?: any) {
+export async function buildProfessionalAttendanceReport(
+  env: Env,
+  from: string,
+  to: string,
+  employeeId?: string,
+  actor?: any,
+  options: BuildOptions = {},
+) {
   const dayCount = validatePeriod(from, to);
-  const sourceRows = await loadFacts(env, from, to, employeeId);
-  const currentDay = damascusDay();
-  const liveRows = from <= currentDay && currentDay <= to ? await loadLiveTodayFacts(env, currentDay, employeeId, actor) : [];
-  const rows = [...sourceRows.filter((row) => row.attendanceDay !== currentDay), ...liveRows]
+  const timezone = await getConfiguredSystemTimeZone(
+    env.DB,
+    env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
+  );
+  const asOf = options.asOf || new Date();
+  let sourceRows = await loadFacts(env, from, to, employeeId);
+  const employeeFilter = employeeId ? " AND employee_id=?" : "";
+  const staleQuery = env.DB.prepare(
+    `SELECT 1 AS stale FROM attendance_reporting_facts WHERE attendance_day>=? AND attendance_day<=? AND (COALESCE(timezone,'')<>? OR calculation_version<>?)${employeeFilter} LIMIT 1`,
+  );
+  const staleFact = employeeId
+    ? await staleQuery
+        .bind(
+          from,
+          to,
+          timezone,
+          PROFESSIONAL_FACT_CALCULATION_VERSION,
+          employeeId,
+        )
+        .first<any>()
+    : await staleQuery
+        .bind(from, to, timezone, PROFESSIONAL_FACT_CALCULATION_VERSION)
+        .first<any>();
+  if (staleFact) {
+    const deleteQuery = env.DB.prepare(
+      `DELETE FROM attendance_reporting_facts WHERE attendance_day>=? AND attendance_day<=? AND (COALESCE(timezone,'')<>? OR calculation_version<>?)${employeeFilter}`,
+    );
+    if (employeeId)
+      await deleteQuery
+        .bind(
+          from,
+          to,
+          timezone,
+          PROFESSIONAL_FACT_CALCULATION_VERSION,
+          employeeId,
+        )
+        .run();
+    else
+      await deleteQuery
+        .bind(from, to, timezone, PROFESSIONAL_FACT_CALCULATION_VERSION)
+        .run();
+    if (options.rebuildStaleFacts !== false)
+      await ensureProfessionalAttendanceFacts(
+        env,
+        from,
+        to,
+        actor,
+        employeeId,
+        timezone,
+        asOf,
+      );
+    sourceRows = await loadFacts(env, from, to, employeeId);
+  }
+  const reportRows = await filterReportableRows(
+    env,
+    sourceRows,
+    dayCount === 1,
+    timezone,
+    asOf,
+  );
+  const currentDay = systemDay(asOf, timezone);
+  const liveRows =
+    from <= currentDay && currentDay <= to
+      ? await loadLiveTodayFacts(
+          env,
+          currentDay,
+          employeeId,
+          actor,
+          timezone,
+          asOf,
+          options.liveStatusPayload,
+        )
+      : null;
+
+  // Historical facts are authoritative for completed days. For the current day
+  // the live engine is preferred, but it must never make a report lose employees
+  // merely because the live snapshot was temporarily incomplete/unavailable.
+  // Merge by employee/day so a fresh live row replaces its fact while every fact
+  // without a live counterpart remains visible as the stable fallback.
+  const rowsByKey = new Map<string, FactRow>();
+
+  for (const row of reportRows) {
+    rowsByKey.set(`${row.attendanceDay}:${row.employeeId}`, row);
+  }
+
+  if (liveRows !== null) {
+    const filteredLiveRows = await filterReportableRows(
+      env,
+      liveRows,
+      dayCount === 1,
+      timezone,
+      asOf,
+    );
+
+    for (const row of filteredLiveRows) {
+      rowsByKey.set(`${row.attendanceDay}:${row.employeeId}`, row);
+    }
+  }
+  const rows = Array.from(rowsByKey.values())
     .filter((row) => VALID_STATUSES.has(row.status))
     .map(toPublicRow);
-  const employees = new Map<string, { employeeId: string; employeeName: string; jobNumber: string | null; days: number; present: number; late: number; absent: number; leave: number; permission: number; rest: number; escaped: number; open: number; workedMinutes: number; expectedMinutes: number; lateMinutes: number; earlyLeaveMinutes: number; overtimeMinutes: number }>();
+
+  const employees = new Map<
+    string,
+    {
+      employeeId: string;
+      employeeName: string;
+      jobNumber: string | null;
+      days: number;
+      present: number;
+      late: number;
+      absent: number;
+      leave: number;
+      permission: number;
+      rest: number;
+      escaped: number;
+      open: number;
+      workedMinutes: number;
+      expectedMinutes: number;
+      lateMinutes: number;
+      earlyLeaveMinutes: number;
+      overtimeMinutes: number;
+    }
+  >();
   const daily = new Map<string, any>();
   const exceptionCounts: Record<string, number> = {};
-  let present = 0, late = 0, absent = 0, leave = 0, permission = 0, rest = 0, escaped = 0, notStarted = 0, invalid = 0, open = 0;
-  let workedMinutes = 0, expectedMinutes = 0, lateMinutes = 0, earlyLeaveMinutes = 0, overtimeMinutes = 0;
+  let present = 0,
+    late = 0,
+    absent = 0,
+    leave = 0,
+    permission = 0,
+    rest = 0,
+    escaped = 0,
+    notStarted = 0,
+    invalid = 0,
+    open = 0;
+  let workedMinutes = 0,
+    expectedMinutes = 0,
+    lateMinutes = 0,
+    earlyLeaveMinutes = 0,
+    overtimeMinutes = 0;
   const qualityCounts: Record<string, number> = {};
   const sourceCounts: Record<string, number> = {};
 
@@ -225,16 +865,43 @@ export async function buildProfessionalAttendanceReport(env: Env, from: string, 
     else if (row.status === "NOT_STARTED") notStarted++;
     else if (row.status === "INVALID") invalid++;
     if (row.open) open++;
+
     workedMinutes += Number(row.workedMinutes || 0);
     expectedMinutes += Number(row.expectedMinutes || 0);
     lateMinutes += row.lateMinutes;
     earlyLeaveMinutes += row.earlyLeaveMinutes;
     overtimeMinutes += row.overtimeMinutes;
-    if (row.exceptionCode) exceptionCounts[row.exceptionCode] = (exceptionCounts[row.exceptionCode] || 0) + 1;
-    qualityCounts[row.historicalDataQuality] = (qualityCounts[row.historicalDataQuality] || 0) + 1;
-    sourceCounts[row.attendanceSource] = (sourceCounts[row.attendanceSource] || 0) + 1;
 
-    const current = employees.get(row.employeeId) || { employeeId: row.employeeId, employeeName: row.employeeName, jobNumber: row.jobNumber, days: 0, present: 0, late: 0, absent: 0, leave: 0, permission: 0, rest: 0, escaped: 0, open: 0, workedMinutes: 0, expectedMinutes: 0, lateMinutes: 0, earlyLeaveMinutes: 0, overtimeMinutes: 0 };
+    if (row.exceptionCode) {
+      exceptionCounts[row.exceptionCode] =
+        (exceptionCounts[row.exceptionCode] || 0) + 1;
+    }
+
+    qualityCounts[row.historicalDataQuality] =
+      (qualityCounts[row.historicalDataQuality] || 0) + 1;
+    sourceCounts[row.attendanceSource] =
+      (sourceCounts[row.attendanceSource] || 0) + 1;
+
+    const current = employees.get(row.employeeId) || {
+      employeeId: row.employeeId,
+      employeeName: row.employeeName,
+      jobNumber: row.jobNumber,
+      days: 0,
+      present: 0,
+      late: 0,
+      absent: 0,
+      leave: 0,
+      permission: 0,
+      rest: 0,
+      escaped: 0,
+      open: 0,
+      workedMinutes: 0,
+      expectedMinutes: 0,
+      lateMinutes: 0,
+      earlyLeaveMinutes: 0,
+      overtimeMinutes: 0,
+    };
+
     current.days++;
     if (row.status === "PRESENT") current.present++;
     if (row.status === "LATE") current.late++;
@@ -251,7 +918,23 @@ export async function buildProfessionalAttendanceReport(env: Env, from: string, 
     current.overtimeMinutes += row.overtimeMinutes;
     employees.set(row.employeeId, current);
 
-    const series = daily.get(row.attendanceDay) || { attendanceDay: row.attendanceDay, present: 0, late: 0, absent: 0, leave: 0, permission: 0, rest: 0, escaped: 0, open: 0, workedMinutes: 0, expectedMinutes: 0, lateMinutes: 0, earlyLeaveMinutes: 0, overtimeMinutes: 0 };
+    const series = daily.get(row.attendanceDay) || {
+      attendanceDay: row.attendanceDay,
+      present: 0,
+      late: 0,
+      absent: 0,
+      leave: 0,
+      permission: 0,
+      rest: 0,
+      escaped: 0,
+      open: 0,
+      workedMinutes: 0,
+      expectedMinutes: 0,
+      lateMinutes: 0,
+      earlyLeaveMinutes: 0,
+      overtimeMinutes: 0,
+    };
+
     if (row.status === "PRESENT") series.present++;
     if (row.status === "LATE") series.late++;
     if (row.status === "ABSENT") series.absent++;
@@ -269,16 +952,23 @@ export async function buildProfessionalAttendanceReport(env: Env, from: string, 
   }
 
   const attendanceDenominator = present + late + absent;
-  const attendanceRate = attendanceDenominator ? Number(((present + late) / attendanceDenominator * 100).toFixed(2)) : 0;
+  const attendanceRate = attendanceDenominator
+    ? Number((((present + late) / attendanceDenominator) * 100).toFixed(2))
+    : 0;
   const punctualityDenominator = present + late;
-  const punctualityRate = punctualityDenominator ? Number((present / punctualityDenominator * 100).toFixed(2)) : 0;
+  const punctualityRate = punctualityDenominator
+    ? Number(((present / punctualityDenominator) * 100).toFixed(2))
+    : 0;
   const workVarianceMinutes = workedMinutes - expectedMinutes;
 
   return {
     ok: true,
     reportVersion: "2.0",
     generatedAt: new Date().toISOString(),
-    timezone: rows[0]?.timezone || "Asia/Damascus",
+    timezone,
+    calculationTimezones: [
+      ...new Set(rows.map((row) => row.timezone).filter(Boolean)),
+    ].sort(),
     from,
     to,
     days: dayCount,
@@ -286,31 +976,59 @@ export async function buildProfessionalAttendanceReport(env: Env, from: string, 
     summary: {
       employees: employees.size,
       employeeDays: rows.length,
-      present, late, absent, leave, permission, rest, escaped, notStarted, invalid, open,
-      workedMinutes, expectedMinutes, workVarianceMinutes, lateMinutes, earlyLeaveMinutes, overtimeMinutes,
-      attendanceRate, punctualityRate,
+      present,
+      late,
+      absent,
+      leave,
+      permission,
+      rest,
+      escaped,
+      notStarted,
+      invalid,
+      open,
+      workedMinutes,
+      expectedMinutes,
+      workVarianceMinutes,
+      lateMinutes,
+      earlyLeaveMinutes,
+      overtimeMinutes,
+      attendanceRate,
+      punctualityRate,
     },
     analytics: {
-      dailySeries: Array.from(daily.values()).sort((a, b) => a.attendanceDay.localeCompare(b.attendanceDay)),
-      employeeSummaries: Array.from(employees.values()).sort((a, b) => a.employeeName.localeCompare(b.employeeName, "ar")),
+      dailySeries: Array.from(daily.values()).sort((a, b) =>
+        a.attendanceDay.localeCompare(b.attendanceDay),
+      ),
+      employeeSummaries: Array.from(employees.values()).sort((a, b) =>
+        a.employeeName.localeCompare(b.employeeName, "ar"),
+      ),
       exceptionCounts,
       attendanceSourceCounts: sourceCounts,
-      exceptions: rows.filter((row) => row.exceptionCode).map((row) => ({
-        attendanceDay: row.attendanceDay,
-        employeeId: row.employeeId,
-        employeeName: row.employeeName,
-        jobNumber: row.jobNumber,
-        code: row.exceptionCode,
-        status: row.status,
-        attendanceSource: row.attendanceSource,
-        minutes: row.lateMinutes || row.earlyLeaveMinutes || row.overtimeMinutes || 0,
-        attendanceEventIds: row.attendanceEventIds,
-        requestIds: row.requestIds,
-        auditIds: row.auditIds,
-      })),
+      exceptions: rows
+        .filter((row) => row.exceptionCode)
+        .map((row) => ({
+          attendanceDay: row.attendanceDay,
+          employeeId: row.employeeId,
+          employeeName: row.employeeName,
+          jobNumber: row.jobNumber,
+          code: row.exceptionCode,
+          status: row.status,
+          attendanceSource: row.attendanceSource,
+          minutes:
+            row.lateMinutes ||
+            row.earlyLeaveMinutes ||
+            row.overtimeMinutes ||
+            0,
+          attendanceEventIds: row.attendanceEventIds,
+          requestIds: row.requestIds,
+          auditIds: row.auditIds,
+        })),
     },
     rows,
-    dataQuality: { byStatus: qualityCounts, complete: (qualityCounts.exact || 0) === rows.length },
+    dataQuality: {
+      byStatus: qualityCounts,
+      complete: (qualityCounts.exact || 0) === rows.length,
+    },
     integrity: {
       sourceOfTruth: "attendance_reporting_facts",
       rawSource: "attendance",

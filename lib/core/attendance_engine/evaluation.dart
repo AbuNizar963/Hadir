@@ -1,0 +1,140 @@
+/// Time evaluation mirrored from backend/src/enterprise/evaluation.ts.
+library;
+
+import 'package:timezone/timezone.dart' as tz;
+
+import 'models.dart';
+import 'time.dart';
+
+class EvaluationContext {
+  const EvaluationContext({required this.policy, required this.asOf, required this.location, this.holidayDates = const {}, this.leaveDays = const {}, this.employeeStatus = 'active'});
+  final AttendancePolicy policy;
+  final DateTime asOf;
+  final tz.Location location;
+  final Set<String> holidayDates;
+  final Set<String> leaveDays;
+  final String employeeStatus;
+}
+
+bool _blocking(List<AttendanceException> exceptions) => exceptions.any((item) => item.severity == 'BLOCKING');
+
+ShiftEvaluation evaluateShift(ShiftRecord shift, ShiftOccurrence occurrence, EvaluationContext context) {
+  final policy = context.policy;
+  final asOf = context.asOf;
+  final location = context.location;
+  final reasons = <String>[];
+  final onLeave = context.leaveDays.contains(occurrence.date);
+  final onHoliday = context.holidayDates.contains(occurrence.date);
+  final flexible = occurrence.schedule.kind == 'FLEXIBLE';
+
+  final exceptions = shift.exceptions.where((item) {
+    if (onLeave || onHoliday) return item.code != 'MISSING_CHECK_IN' && item.code != 'ABSENT_NO_APPROVED_REASON';
+    return true;
+  }).toList();
+
+  final minutes = EvaluationMinutes();
+  minutes.scheduled = occurrence.scheduledMinutes;
+  minutes.expected = onLeave ? 0 : minutes.scheduled;
+  minutes.actual = shift.status == 'COMPLETE' || shift.status == 'INVALID' ? shift.workedMinutes : 0;
+
+  final actualStart = shift.actualStart;
+  final actualEnd = shift.actualEnd;
+  final start = shift.scheduledStart;
+  final end = shift.scheduledEnd;
+
+  if (shift.status == 'OPEN' || shift.status == 'MISSING_CHECK_OUT' || shift.status == 'OVERDUE_OPEN_SHIFT') {
+    if (actualStart != null) {
+      final cap = end.millisecondsSinceEpoch + policy.maximumOvertimeMinutes * minuteMs;
+      final projected = asOf.millisecondsSinceEpoch < cap ? asOf.millisecondsSinceEpoch : cap;
+      final raw = (projected - actualStart.millisecondsSinceEpoch) ~/ minuteMs - shift.breakMinutes;
+      minutes.estimated = raw < 0 ? 0 : raw;
+    }
+    minutes.actual = 0;
+    reasons.add('الساعات المعروضة لحالة المناوبة المفتوحة تقديرية وليست ساعات معتمدة.');
+  } else {
+    minutes.estimated = minutes.actual;
+  }
+
+  if (actualStart != null && !flexible) {
+    minutes.late = minutesBetween(start, actualStart) - policy.graceMinutes;
+    if (minutes.late < 0) minutes.late = 0;
+  }
+  if (actualEnd != null) {
+    final early = minutesBetween(actualEnd, end) - policy.earlyLeaveGraceMinutes;
+    minutes.earlyLeave = early < 0 ? 0 : early;
+    final overtime = minutesBetween(end, actualEnd) - policy.overtimeGraceMinutes;
+    final capped = overtime > policy.maximumOvertimeMinutes ? policy.maximumOvertimeMinutes : overtime;
+    minutes.overtime = overtime >= policy.minimumOvertimeMinutes && capped > 0 ? capped : 0;
+    minutes.night = nightMinutes(actualStart!, actualEnd, location, policy.nightStart, policy.nightEnd);
+    minutes.holiday = onHoliday ? holidayMinutes(actualStart, actualEnd, location, context.holidayDates) : 0;
+  }
+
+  String status;
+  if (onLeave) {
+    status = 'LEAVE';
+  } else if (onHoliday && actualStart == null) {
+    status = 'HOLIDAY';
+  } else if (shift.status == 'NO_SHOW') {
+    status = 'ABSENT';
+  } else if (shift.status == 'SCHEDULED') {
+    status = 'NOT_STARTED';
+  } else if (shift.status == 'INVALID') {
+    status = 'INVALID';
+  } else if (shift.status == 'OPEN' || shift.status == 'MISSING_CHECK_OUT' || shift.status == 'OVERDUE_OPEN_SHIFT') {
+    status = 'OPEN_SHIFT';
+  } else if (minutes.late > 0) {
+    status = 'LATE';
+  } else {
+    status = 'PRESENT';
+  }
+
+  if (context.employeeStatus != 'active' && status != 'ABSENT' && status != 'NOT_STARTED') {
+    exceptions.add(const AttendanceException(code: 'EMPLOYEE_NOT_ACTIVE', severity: 'BLOCKING', message: 'الموظف غير نشط في تاريخ المناوبة', eventIds: []));
+  }
+  if (minutes.late > 0) {
+    exceptions.add(AttendanceException(code: 'LATE_ARRIVAL', severity: 'INFO', message: 'تأخر ${minutes.late} دقيقة عن بداية المناوبة', eventIds: shift.eventIds, minutes: minutes.late));
+    reasons.add('تأخر ${minutes.late} دقيقة بعد احتساب السماح ${policy.graceMinutes} دقيقة.');
+  }
+  if (minutes.earlyLeave > 0) {
+    exceptions.add(AttendanceException(code: 'EARLY_LEAVE', severity: 'INFO', message: 'انصراف مبكر ${minutes.earlyLeave} دقيقة', eventIds: shift.eventIds, minutes: minutes.earlyLeave));
+    reasons.add('انصراف مبكر ${minutes.earlyLeave} دقيقة قبل نهاية المناوبة.');
+  }
+  if (minutes.overtime > 0) {
+    exceptions.add(AttendanceException(code: 'OVERTIME', severity: 'INFO', message: 'عمل إضافي ${minutes.overtime} دقيقة', eventIds: shift.eventIds, minutes: minutes.overtime));
+    reasons.add('عمل إضافي ${minutes.overtime} دقيقة بعد احتساب سماح ${policy.overtimeGraceMinutes} دقيقة.');
+  }
+  if (minutes.night > 0) {
+    exceptions.add(AttendanceException(code: 'NIGHT_WORK', severity: 'INFO', message: 'عمل ليلي ${minutes.night} دقيقة', eventIds: shift.eventIds, minutes: minutes.night));
+  }
+  if (minutes.holiday > 0) {
+    exceptions.add(AttendanceException(code: 'HOLIDAY_WORK', severity: 'INFO', message: 'عمل في عطلة رسمية ${minutes.holiday} دقيقة', eventIds: shift.eventIds, minutes: minutes.holiday));
+  }
+  if (status == 'ABSENT' && !onLeave) {
+    exceptions.add(const AttendanceException(code: 'ABSENT_NO_APPROVED_REASON', severity: 'WARNING', message: 'غياب دون إجازة أو استئذان معتمد', eventIds: []));
+  }
+
+  final blocked = _blocking(exceptions) || status == 'ABSENT' || status == 'INVALID';
+  final closed = shift.status != 'SCHEDULED' && shift.status != 'OPEN' && shift.status != 'MISSING_CHECK_OUT' && shift.status != 'OVERDUE_OPEN_SHIFT';
+  minutes.approved = policy.autoApprove && !blocked && closed ? minutes.actual : 0;
+  minutes.payable = roundMinutes(minutes.approved, policy.roundingMode, policy.roundingStepMinutes);
+  if (policy.roundingMode == 'NEAREST' && policy.roundingStepMinutes > 1) {
+    reasons.add('تم تقريب الساعات القابلة للدفع إلى أقرب ${policy.roundingStepMinutes} دقيقة وفق السياسة ${policy.version}.');
+  }
+  reasons.add('المناوبة المجدولة ${occurrence.date} من ${start.toUtc().toIso8601String()} إلى ${end.toUtc().toIso8601String()} (${occurrence.timezone}).');
+
+  return ShiftEvaluation(
+    shiftId: shift.shiftId,
+    status: status,
+    shiftStatus: shift.status,
+    minutes: minutes,
+    exceptions: exceptions,
+    reasons: reasons,
+    scheduledStart: start,
+    scheduledEnd: end,
+    actualStart: actualStart,
+    actualEnd: actualEnd,
+    employeeId: shift.employeeId,
+    scheduleAssignmentId: shift.scheduleAssignmentId,
+    timezone: occurrence.timezone,
+  );
+}

@@ -274,6 +274,67 @@ class HadirApi {
     return _asList((await dio.get('/api/requests')).data);
   }
 
+  Future<List<dynamic>> hrLeaveTypes() async {
+    return _asList((await dio.get('/api/hr/leave-types')).data);
+  }
+
+  Future<List<dynamic>> hrLeaveBalances({String? employeeId}) async {
+    return _asList((await dio.get('/api/hr/leave-balances', queryParameters: {
+      if (employeeId != null && employeeId.isNotEmpty) 'employeeId': employeeId,
+    })).data);
+  }
+
+  Future<List<dynamic>> hrLeaveRequests({String? employeeId}) async {
+    return _asList((await dio.get('/api/hr/leave-requests', queryParameters: {
+      if (employeeId != null && employeeId.isNotEmpty) 'employeeId': employeeId,
+    })).data);
+  }
+
+  Future<Map<String, dynamic>> createHrLeaveRequest({
+    required String leaveTypeId,
+    required String startAt,
+    required String endAt,
+    int? requestedMinutes,
+    required String reason,
+    required String idempotencyKey,
+  }) async {
+    return _asMap((await dio.post('/api/hr/leave-requests', data: {
+      'leaveTypeId': leaveTypeId,
+      'startAt': startAt,
+      'endAt': endAt,
+      if (requestedMinutes != null) 'requestedMinutes': requestedMinutes,
+      'reason': reason,
+      'idempotencyKey': idempotencyKey,
+    })).data);
+  }
+
+  Future<Map<String, dynamic>> updateHrLeaveLifecycle({
+    required String id,
+    required String action,
+    required String idempotencyKey,
+    String? newEndAt,
+    String? actualReturnAt,
+    String? leaveTypeId,
+    String? startAt,
+    String? endAt,
+    String? splitAt,
+    int? additionalMinutes,
+    String? reason,
+  }) async {
+    return _asMap((await dio.patch('/api/hr/leave-requests/${Uri.encodeComponent(id)}', data: {
+      'action': action,
+      'idempotencyKey': idempotencyKey,
+      if (newEndAt != null) 'newEndAt': newEndAt,
+      if (actualReturnAt != null) 'actualReturnAt': actualReturnAt,
+      if (leaveTypeId != null) 'leaveTypeId': leaveTypeId,
+      if (startAt != null) 'startAt': startAt,
+      if (endAt != null) 'endAt': endAt,
+      if (splitAt != null) 'splitAt': splitAt,
+      if (additionalMinutes != null) 'additionalMinutes': additionalMinutes,
+      if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+    })).data);
+  }
+
   Future<Map<String, dynamic>> createRequest({
     required String type,
     required String reason,

@@ -1,5 +1,14 @@
 import { requestWithBodyLimit } from "./request-body-limit.js";
-type Env = { DB: D1Database; PROFILE_IMAGES?: R2Bucket };
+import { sendUserPush } from "./push";
+import { submitAttendanceThroughCentralEngine } from "./attendance-engine-central";
+
+type Env = {
+  DB: D1Database;
+  PROFILE_IMAGES?: R2Bucket;
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
+};
 type Actor = { id: string; role: string; name?: string };
 const J = (x: unknown, s = 200) =>
   new Response(JSON.stringify(x), {
@@ -65,49 +74,11 @@ async function verifyPassword(password: string, stored: string) {
     return false;
   }
 }
-async function ensureWorkforceSchema(db: D1Database) {
-  await db.batch([
-    db.prepare(
-      "CREATE TABLE IF NOT EXISTS notifications(id TEXT PRIMARY KEY,recipient_id TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,severity TEXT NOT NULL DEFAULT 'info',type TEXT NOT NULL DEFAULT 'info',read_at TEXT,created_at TEXT NOT NULL)",
-    ),
-    db.prepare(
-      "CREATE INDEX IF NOT EXISTS n1 ON notifications(recipient_id,created_at DESC)",
-    ),
-    db.prepare(
-      "CREATE TABLE IF NOT EXISTS violations(id TEXT PRIMARY KEY,employee_id TEXT NOT NULL,type TEXT NOT NULL,severity TEXT NOT NULL DEFAULT 'warning',occurred_at TEXT NOT NULL,minutes INTEGER NOT NULL DEFAULT 0,reason TEXT,status TEXT NOT NULL DEFAULT 'open',reviewed_by TEXT,reviewed_at TEXT,created_at TEXT NOT NULL)",
-    ),
-    db.prepare(
-      "CREATE INDEX IF NOT EXISTS v1 ON violations(employee_id,occurred_at DESC)",
-    ),
-    db.prepare(
-      "CREATE TABLE IF NOT EXISTS leave_requests(id TEXT PRIMARY KEY,employee_id TEXT NOT NULL,type TEXT NOT NULL,start_date TEXT NOT NULL,end_date TEXT NOT NULL,reason TEXT,status TEXT NOT NULL DEFAULT 'pending',reviewer_id TEXT,reviewed_at TEXT,created_at TEXT NOT NULL)",
-    ),
-    db.prepare(
-      "CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY,title TEXT NOT NULL,description TEXT,assignee_id TEXT,created_by TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'todo',priority TEXT NOT NULL DEFAULT 'normal',due_at TEXT,completed_at TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)",
-    ),
-    db.prepare(
-      "CREATE TABLE IF NOT EXISTS performance_reviews(id TEXT PRIMARY KEY,employee_id TEXT NOT NULL,period_start TEXT NOT NULL,period_end TEXT NOT NULL,attendance_score REAL NOT NULL DEFAULT 0,punctuality_score REAL NOT NULL DEFAULT 0,reliability_score REAL NOT NULL DEFAULT 0,overall_score REAL NOT NULL DEFAULT 0,notes TEXT,reviewer_id TEXT,created_at TEXT NOT NULL)",
-    ),
-    db.prepare(
-      "CREATE TABLE IF NOT EXISTS payroll_entries(id TEXT PRIMARY KEY,employee_id TEXT NOT NULL,period_start TEXT NOT NULL,period_end TEXT NOT NULL,regular_minutes INTEGER NOT NULL DEFAULT 0,overtime_minutes INTEGER NOT NULL DEFAULT 0,late_minutes INTEGER NOT NULL DEFAULT 0,absence_minutes INTEGER NOT NULL DEFAULT 0,adjustment_amount REAL NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'draft',approved_by TEXT,approved_at TEXT,created_at TEXT NOT NULL)",
-    ),
-    db.prepare(
-      "CREATE TABLE IF NOT EXISTS anomaly_events(id TEXT PRIMARY KEY,employee_id TEXT,type TEXT NOT NULL,score REAL NOT NULL DEFAULT 0,evidence TEXT,status TEXT NOT NULL DEFAULT 'new',detected_at TEXT NOT NULL,resolved_at TEXT)",
-    ),
-    db.prepare(
-      "CREATE TABLE IF NOT EXISTS ai_insights(id TEXT PRIMARY KEY,scope TEXT NOT NULL,scope_id TEXT,kind TEXT NOT NULL,title TEXT NOT NULL,summary TEXT NOT NULL,evidence TEXT,confidence REAL,created_at TEXT NOT NULL,expires_at TEXT)",
-    ),
-    db.prepare(
-      "CREATE TABLE IF NOT EXISTS push_subscriptions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,endpoint TEXT NOT NULL UNIQUE,p256dh TEXT NOT NULL,auth TEXT NOT NULL,created_at TEXT NOT NULL,last_seen_at TEXT NOT NULL)",
-    ),
-    db.prepare(
-      "CREATE TABLE IF NOT EXISTS escape_events(id TEXT PRIMARY KEY,employee_id TEXT NOT NULL,job_number TEXT NOT NULL,employee_name TEXT NOT NULL,status TEXT NOT NULL,timestamp TEXT NOT NULL,reason TEXT,actor_id TEXT,actor_name TEXT,lat REAL,lng REAL,created_at TEXT NOT NULL)",
-    ),
-    db.prepare(
-      "CREATE TABLE IF NOT EXISTS device_rebind_requests(id TEXT PRIMARY KEY,employee_id TEXT NOT NULL,job_number TEXT NOT NULL,employee_name TEXT NOT NULL,device_label TEXT,device_id TEXT,reason TEXT,status TEXT NOT NULL DEFAULT 'pending',created_at TEXT NOT NULL,resolved_at TEXT,resolved_by TEXT)",
-    ),
-  ]);
-}
+let workforcePushEnv: {
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
+} | null = null;
 async function notify(
   db: D1Database,
   u: string,
@@ -116,12 +87,48 @@ async function notify(
   severity = "info",
   type = "system",
 ) {
+  const recipient = String(u || "").trim();
+  if (!recipient) throw new Error("NOTIFICATION_RECIPIENT_REQUIRED");
+  const createdAt = now();
   await db
     .prepare(
       "INSERT INTO notifications(id,recipient_id,title,body,severity,type,created_at) VALUES(?,?,?,?,?,?,?)",
     )
-    .bind(id(), u, t, b, severity, type, now())
+    .bind(id(), recipient, t, b, severity, type, createdAt)
     .run();
+  const subscriptions = await db
+    .prepare(
+      "SELECT id,endpoint,p256dh,auth FROM push_subscriptions WHERE user_id=?",
+    )
+    .bind(recipient)
+    .all<any>();
+  const url =
+    type === "device-rebind"
+      ? "/manager/requests"
+      : type === "violation"
+        ? "/manager/audit"
+        : "/manager/requests";
+  for (const subscription of subscriptions.results || []) {
+    try {
+      const result = await sendUserPush(
+        workforcePushEnv || {},
+        {
+          endpoint: String(subscription.endpoint),
+          keys: {
+            p256dh: String(subscription.p256dh),
+            auth: String(subscription.auth),
+          },
+        },
+        { title: t, body: b, url, type, tag: `hadir-${type}` },
+      );
+      if (result.status === 404 || result.status === 410)
+        await db
+          .prepare("DELETE FROM push_subscriptions WHERE id=?")
+          .bind(subscription.id)
+          .run()
+          .catch(() => undefined);
+    } catch {}
+  }
 }
 async function rows(db: D1Database, sql: string, ...b: any[]) {
   return (
@@ -140,7 +147,7 @@ export async function handleWorkforce(
   actor: Actor | null,
   pathname: string,
 ) {
-  await ensureWorkforceSchema(env.DB);
+  workforcePushEnv = env;
   const u = new URL(req.url);
   const method = req.method;
   if (pathname === "/api/workforce/live" && method === "POST" && !actor) {
@@ -326,17 +333,10 @@ export async function handleWorkforce(
     ]);
     const att = await rows(
       env.DB,
-      "SELECT employee_id AS employeeId,type,timestamp FROM attendance WHERE timestamp>=datetime('now','-1 day') ORDER BY timestamp DESC LIMIT 5000",
+      "SELECT employee_id AS employeeId,type,timestamp FROM (SELECT employee_id,type,timestamp,ROW_NUMBER() OVER (PARTITION BY employee_id ORDER BY timestamp DESC) AS rowNumber FROM attendance WHERE timestamp>=datetime('now','-1 day')) WHERE rowNumber=1",
     );
-    const checkedIn = new Set(
-      (att as any[])
-        .filter((x) => x.type === "check-in")
-        .map((x) => x.employeeId),
-    );
-    const checkedOut = new Set(
-      (att as any[])
-        .filter((x) => x.type === "check-out")
-        .map((x) => x.employeeId),
+    const latestAttendance = new Map(
+      (att as any[]).map((x) => [String(x.employeeId), x]),
     );
     const active = (employees as any[]).filter((x) => x.status === "active");
     return J({
@@ -345,9 +345,11 @@ export async function handleWorkforce(
         total: employees.length,
         active: active.length,
         checkedIn: active.filter(
-          (x) => checkedIn.has(x.id) && !checkedOut.has(x.id),
+          (x) => latestAttendance.get(String(x.id))?.type === "check-in",
         ).length,
-        checkedOut: active.filter((x) => checkedOut.has(x.id)).length,
+        checkedOut: active.filter(
+          (x) => latestAttendance.get(String(x.id))?.type === "check-out",
+        ).length,
       },
       employees,
       notifications,
@@ -430,95 +432,28 @@ export async function handleWorkforce(
     if (!employeeId || !["check-in", "check-out"].includes(type))
       return J({ error: "بيانات الإجراء غير صحيحة" }, 400);
     const employee = await env.DB.prepare(
-      "SELECT id,job_number AS jobNumber,name,status,location_id AS locationId FROM employees WHERE id=? LIMIT 1",
+      "SELECT id,status FROM employees WHERE id=? LIMIT 1",
     )
       .bind(employeeId)
       .first<any>();
     if (!employee || employee.status !== "active")
       return J({ error: "الموظف غير موجود أو موقوف" }, 404);
-    const last = await env.DB.prepare(
-      "SELECT type FROM attendance WHERE employee_id=? ORDER BY timestamp DESC LIMIT 1",
-    )
-      .bind(employeeId)
-      .first<any>();
-    if (type === "check-in" && last?.type === "check-in")
-      return J({ error: "الموظف مسجل حضور بالفعل" }, 409);
-    if (type === "check-out" && last?.type !== "check-in")
-      return J({ error: "لا يوجد حضور مفتوح للموظف" }, 409);
-    const location =
-      (await env.DB.prepare(
-        "SELECT id,lat,lng FROM locations WHERE id=? LIMIT 1",
-      )
-        .bind(employee.locationId || "main")
-        .first<any>()) ||
-      (await env.DB.prepare(
-        "SELECT id,lat,lng FROM locations ORDER BY name LIMIT 1",
-      ).first<any>());
-    if (!location) return J({ error: "لا يوجد موقع عمل محفوظ" }, 409);
-    const recordId = id();
-    const timestamp = now();
-    const deviceId = `admin-direct:${actor.id}`;
-    await env.DB.prepare(
-      "INSERT INTO attendance(id,employee_id,job_number,employee_name,type,timestamp,lat,lng,distance_meters,device_id,ip,qr_code,location_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-    )
-      .bind(
-        recordId,
-        employee.id,
-        employee.jobNumber,
-        employee.name,
-        type,
-        timestamp,
-        Number(location.lat),
-        Number(location.lng),
-        0,
-        deviceId,
-        "unknown",
-        "ADMIN_DIRECT",
-        location.id,
-      )
-      .run();
-    await env.DB.prepare(
-      "INSERT INTO audit(id,employee_id,job_number,actor_name,action,result,reason,timestamp,device_id,ip,lat,lng,distance_meters) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-    )
-      .bind(
-        id(),
-        employee.id,
-        employee.jobNumber,
-        actor.name || "المالك",
-        type,
-        "success",
-        type === "check-in"
-          ? "تحضير مباشر من بطاقة الموظف"
-          : "انصراف مباشر من بطاقة الموظف",
-        timestamp,
-        deviceId,
-        "unknown",
-        Number(location.lat),
-        Number(location.lng),
-        0,
-      )
-      .run()
-      .catch(() => undefined);
-    return J(
-      {
-        ok: true,
-        record: {
-          id: recordId,
-          employeeId: employee.id,
-          jobNumber: employee.jobNumber,
-          employeeName: employee.name,
-          type,
-          timestamp,
-          lat: Number(location.lat),
-          lng: Number(location.lng),
-          distanceMeters: 0,
-          deviceId,
-          qrCode: "ADMIN_DIRECT",
-          locationId: location.id,
-        },
-      },
-      201,
+    const reason =
+      type === "check-in"
+        ? "تحضير مباشر من بطاقة الموظف"
+        : "انصراف مباشر من بطاقة الموظف";
+    const result = await submitAttendanceThroughCentralEngine(
+      env,
+      employeeId,
+      type,
+      `CENTRAL_WORKFORCE:${actor.id}`,
+      reason,
     );
+    if (result.error) return J({ error: result.error }, 409);
+    if (!result.response)
+      return J({ error: "تعذر الوصول إلى محرك الحضور المركزي" }, 500);
+    const payload = await result.response.json().catch(() => ({}));
+    return J(payload, result.response.status);
   }
   if (pathname === "/api/notifications" && method === "GET")
     return J(
@@ -529,7 +464,7 @@ export async function handleWorkforce(
       ),
     );
   if (pathname === "/api/notifications/read" && method === "POST") {
-    const b = (await req.json().catch(() => ({}))) as any;
+    const b = await req.json().catch(() => ({}));
     if (b.id)
       await env.DB.prepare(
         "UPDATE notifications SET read_at=? WHERE id=? AND recipient_id=?",
@@ -875,18 +810,11 @@ export async function handleWorkforce(
       if (!/no such table/i.test(message)) throw error;
     }
     let employeeCount = 0;
-    try {
-      employeeCount = Number(
-        (
-          await env.DB.prepare(
-            "SELECT COUNT(*) AS c FROM employees",
-          ).first<any>()
-        )?.c || 0,
-      );
-      await env.DB.prepare("DELETE FROM employees").run();
-    } catch (error) {
-      throw error;
-    }
+    employeeCount = Number(
+      (await env.DB.prepare("SELECT COUNT(*) AS c FROM employees").first<any>())
+        ?.c || 0,
+    );
+    await env.DB.prepare("DELETE FROM employees").run();
     deletedCounts.employees = employeeCount;
     let deletedImages = 0;
     if (env.PROFILE_IMAGES) {

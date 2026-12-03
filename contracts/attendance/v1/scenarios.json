@@ -1,0 +1,1040 @@
+{
+  "contractVersion": "hadir.attendance.v1",
+  "engineVersion": "enterprise-attendance-1.0.0",
+  "policy": {
+    "version": "policy-default-1.0.0",
+    "graceMinutes": 10,
+    "earlyLeaveGraceMinutes": 0,
+    "overtimeGraceMinutes": 15,
+    "rounding": {
+      "mode": "NONE",
+      "stepMinutes": 1
+    },
+    "maxShiftMinutes": 4320,
+    "absenceAfterMinutes": 0,
+    "nightWindow": {
+      "start": "22:00",
+      "end": "06:00"
+    },
+    "minimumOvertimeMinutes": 0,
+    "maximumOvertimeMinutes": 240,
+    "autoApprove": true
+  },
+  "scenarios": [
+    {
+      "name": "same_day",
+      "description": "دخول وخروج طبيعيان في اليوم نفسه",
+      "from": "2026-03-02",
+      "to": "2026-03-02",
+      "asOf": "2026-03-02T15:00:00.000Z",
+      "timezone": "Asia/Damascus",
+      "employeeStatus": "active",
+      "assignments": [
+        {
+          "id": "A1",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "schedule": {
+            "kind": "FIXED",
+            "workDays": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "segments": [
+              {
+                "start": "09:00",
+                "end": "17:00"
+              }
+            ],
+            "graceMinutes": 10
+          }
+        }
+      ],
+      "events": [
+        {
+          "eventId": "e1",
+          "type": "CHECK_IN",
+          "occurredAt": "2026-03-02T05:58:00.000Z",
+          "source": "WEB"
+        },
+        {
+          "eventId": "e2",
+          "type": "CHECK_OUT",
+          "occurredAt": "2026-03-02T14:05:00.000Z",
+          "source": "WEB"
+        }
+      ]
+    },
+    {
+      "name": "overnight",
+      "description": "دخول قبل منتصف الليل وخروج بعد منتصف الليل",
+      "from": "2026-03-02",
+      "to": "2026-03-02",
+      "asOf": "2026-03-03T04:00:00.000Z",
+      "timezone": "Asia/Damascus",
+      "employeeStatus": "active",
+      "assignments": [
+        {
+          "id": "A1",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "schedule": {
+            "kind": "FIXED",
+            "workDays": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "segments": [
+              {
+                "start": "22:00",
+                "end": "06:00"
+              }
+            ],
+            "graceMinutes": 10
+          }
+        }
+      ],
+      "events": [
+        {
+          "eventId": "e1",
+          "type": "CHECK_IN",
+          "occurredAt": "2026-03-02T18:55:00.000Z",
+          "source": "MOBILE"
+        },
+        {
+          "eventId": "e2",
+          "type": "CHECK_OUT",
+          "occurredAt": "2026-03-03T03:10:00.000Z",
+          "source": "MOBILE"
+        }
+      ]
+    },
+    {
+      "name": "rotation_24h",
+      "description": "مناوبة تناوب 24 ساعة",
+      "from": "2026-03-01",
+      "to": "2026-03-01",
+      "asOf": "2026-03-02T06:00:00.000Z",
+      "timezone": "Asia/Damascus",
+      "employeeStatus": "active",
+      "assignments": [
+        {
+          "id": "A1",
+          "effectiveFrom": "2026-03-01",
+          "effectiveTo": null,
+          "schedule": {
+            "kind": "ROTATION",
+            "workDays": [],
+            "segments": [
+              {
+                "start": "08:00"
+              }
+            ],
+            "graceMinutes": 10,
+            "rotation": {
+              "anchorDate": "2026-03-01",
+              "onDays": 1,
+              "offDays": 1,
+              "startTime": "08:00",
+              "shiftDurationMinutes": 1440
+            }
+          }
+        }
+      ],
+      "events": [
+        {
+          "eventId": "e1",
+          "type": "CHECK_IN",
+          "occurredAt": "2026-03-01T05:00:00.000Z",
+          "source": "DEVICE"
+        },
+        {
+          "eventId": "e2",
+          "type": "CHECK_OUT",
+          "occurredAt": "2026-03-02T05:10:00.000Z",
+          "source": "DEVICE"
+        }
+      ]
+    },
+    {
+      "name": "rotation_48h",
+      "description": "مناوبة تناوب 48 ساعة",
+      "from": "2026-03-01",
+      "to": "2026-03-01",
+      "asOf": "2026-03-03T06:00:00.000Z",
+      "timezone": "Asia/Damascus",
+      "employeeStatus": "active",
+      "assignments": [
+        {
+          "id": "A1",
+          "effectiveFrom": "2026-03-01",
+          "effectiveTo": null,
+          "schedule": {
+            "kind": "ROTATION",
+            "workDays": [],
+            "segments": [
+              {
+                "start": "08:00"
+              }
+            ],
+            "graceMinutes": 10,
+            "rotation": {
+              "anchorDate": "2026-03-01",
+              "onDays": 1,
+              "offDays": 2,
+              "startTime": "08:00",
+              "shiftDurationMinutes": 2880
+            }
+          }
+        }
+      ],
+      "events": [
+        {
+          "eventId": "e1",
+          "type": "CHECK_IN",
+          "occurredAt": "2026-03-01T05:00:00.000Z",
+          "source": "DEVICE"
+        },
+        {
+          "eventId": "e2",
+          "type": "CHECK_OUT",
+          "occurredAt": "2026-03-03T05:20:00.000Z",
+          "source": "DEVICE"
+        }
+      ]
+    },
+    {
+      "name": "rotation_72h",
+      "description": "مناوبة تناوب 72 ساعة",
+      "from": "2026-03-01",
+      "to": "2026-03-01",
+      "asOf": "2026-03-04T07:00:00.000Z",
+      "timezone": "Asia/Damascus",
+      "employeeStatus": "active",
+      "assignments": [
+        {
+          "id": "A1",
+          "effectiveFrom": "2026-03-01",
+          "effectiveTo": null,
+          "schedule": {
+            "kind": "ROTATION",
+            "workDays": [],
+            "segments": [
+              {
+                "start": "08:00"
+              }
+            ],
+            "graceMinutes": 10,
+            "rotation": {
+              "anchorDate": "2026-03-01",
+              "onDays": 1,
+              "offDays": 3,
+              "startTime": "08:00",
+              "shiftDurationMinutes": 4320
+            }
+          }
+        }
+      ],
+      "events": [
+        {
+          "eventId": "e1",
+          "type": "CHECK_IN",
+          "occurredAt": "2026-03-01T05:00:00.000Z",
+          "source": "DEVICE"
+        },
+        {
+          "eventId": "e2",
+          "type": "CHECK_OUT",
+          "occurredAt": "2026-03-04T05:30:00.000Z",
+          "source": "DEVICE"
+        }
+      ]
+    },
+    {
+      "name": "missing_checkout",
+      "description": "غياب تسجيل الخروج وبقاء المناوبة مفتوحة",
+      "from": "2026-03-02",
+      "to": "2026-03-02",
+      "asOf": "2026-03-02T20:00:00.000Z",
+      "timezone": "Asia/Damascus",
+      "employeeStatus": "active",
+      "assignments": [
+        {
+          "id": "A1",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "schedule": {
+            "kind": "FIXED",
+            "workDays": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "segments": [
+              {
+                "start": "09:00",
+                "end": "17:00"
+              }
+            ],
+            "graceMinutes": 10
+          }
+        }
+      ],
+      "events": [
+        {
+          "eventId": "e1",
+          "type": "CHECK_IN",
+          "occurredAt": "2026-03-02T06:00:00.000Z",
+          "source": "WEB"
+        }
+      ]
+    },
+    {
+      "name": "checkout_without_checkin",
+      "description": "خروج دون دخول",
+      "from": "2026-03-02",
+      "to": "2026-03-02",
+      "asOf": "2026-03-02T20:00:00.000Z",
+      "timezone": "Asia/Damascus",
+      "employeeStatus": "active",
+      "assignments": [
+        {
+          "id": "A1",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "schedule": {
+            "kind": "FIXED",
+            "workDays": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "segments": [
+              {
+                "start": "09:00",
+                "end": "17:00"
+              }
+            ],
+            "graceMinutes": 10
+          }
+        }
+      ],
+      "events": [
+        {
+          "eventId": "e1",
+          "type": "CHECK_OUT",
+          "occurredAt": "2026-03-02T14:00:00.000Z",
+          "source": "WEB"
+        }
+      ]
+    },
+    {
+      "name": "duplicate_checkin",
+      "description": "دخول متكرر قبل تسجيل الخروج",
+      "from": "2026-03-02",
+      "to": "2026-03-02",
+      "asOf": "2026-03-02T20:00:00.000Z",
+      "timezone": "Asia/Damascus",
+      "employeeStatus": "active",
+      "assignments": [
+        {
+          "id": "A1",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "schedule": {
+            "kind": "FIXED",
+            "workDays": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "segments": [
+              {
+                "start": "09:00",
+                "end": "17:00"
+              }
+            ],
+            "graceMinutes": 10
+          }
+        }
+      ],
+      "events": [
+        {
+          "eventId": "e1",
+          "type": "CHECK_IN",
+          "occurredAt": "2026-03-02T06:00:00.000Z",
+          "source": "WEB"
+        },
+        {
+          "eventId": "e2",
+          "type": "CHECK_IN",
+          "occurredAt": "2026-03-02T07:00:00.000Z",
+          "source": "WEB"
+        },
+        {
+          "eventId": "e3",
+          "type": "CHECK_OUT",
+          "occurredAt": "2026-03-02T14:00:00.000Z",
+          "source": "WEB"
+        }
+      ]
+    },
+    {
+      "name": "late_arrival",
+      "description": "تأخر عن بداية المناوبة",
+      "from": "2026-03-02",
+      "to": "2026-03-02",
+      "asOf": "2026-03-02T20:00:00.000Z",
+      "timezone": "Asia/Damascus",
+      "employeeStatus": "active",
+      "assignments": [
+        {
+          "id": "A1",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "schedule": {
+            "kind": "FIXED",
+            "workDays": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "segments": [
+              {
+                "start": "09:00",
+                "end": "17:00"
+              }
+            ],
+            "graceMinutes": 10
+          }
+        }
+      ],
+      "events": [
+        {
+          "eventId": "e1",
+          "type": "CHECK_IN",
+          "occurredAt": "2026-03-02T06:25:00.000Z",
+          "source": "WEB"
+        },
+        {
+          "eventId": "e2",
+          "type": "CHECK_OUT",
+          "occurredAt": "2026-03-02T14:00:00.000Z",
+          "source": "WEB"
+        }
+      ]
+    },
+    {
+      "name": "early_leave",
+      "description": "انصراف مبكر",
+      "from": "2026-03-02",
+      "to": "2026-03-02",
+      "asOf": "2026-03-02T20:00:00.000Z",
+      "timezone": "Asia/Damascus",
+      "employeeStatus": "active",
+      "assignments": [
+        {
+          "id": "A1",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "schedule": {
+            "kind": "FIXED",
+            "workDays": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "segments": [
+              {
+                "start": "09:00",
+                "end": "17:00"
+              }
+            ],
+            "graceMinutes": 10
+          }
+        }
+      ],
+      "events": [
+        {
+          "eventId": "e1",
+          "type": "CHECK_IN",
+          "occurredAt": "2026-03-02T06:00:00.000Z",
+          "source": "WEB"
+        },
+        {
+          "eventId": "e2",
+          "type": "CHECK_OUT",
+          "occurredAt": "2026-03-02T13:30:00.000Z",
+          "source": "WEB"
+        }
+      ]
+    },
+    {
+      "name": "overtime",
+      "description": "عمل إضافي بعد نهاية المناوبة",
+      "from": "2026-03-02",
+      "to": "2026-03-02",
+      "asOf": "2026-03-02T20:00:00.000Z",
+      "timezone": "Asia/Damascus",
+      "employeeStatus": "active",
+      "assignments": [
+        {
+          "id": "A1",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "schedule": {
+            "kind": "FIXED",
+            "workDays": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "segments": [
+              {
+                "start": "09:00",
+                "end": "17:00"
+              }
+            ],
+            "graceMinutes": 10
+          }
+        }
+      ],
+      "events": [
+        {
+          "eventId": "e1",
+          "type": "CHECK_IN",
+          "occurredAt": "2026-03-02T06:00:00.000Z",
+          "source": "WEB"
+        },
+        {
+          "eventId": "e2",
+          "type": "CHECK_OUT",
+          "occurredAt": "2026-03-02T15:00:00.000Z",
+          "source": "WEB"
+        }
+      ]
+    },
+    {
+      "name": "split_shift",
+      "description": "مناوبة مقسمة إلى فترتين",
+      "from": "2026-03-02",
+      "to": "2026-03-02",
+      "asOf": "2026-03-02T20:00:00.000Z",
+      "timezone": "Asia/Damascus",
+      "employeeStatus": "active",
+      "assignments": [
+        {
+          "id": "A1",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "schedule": {
+            "kind": "SPLIT",
+            "workDays": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "segments": [
+              {
+                "start": "09:00",
+                "end": "13:00"
+              },
+              {
+                "start": "17:00",
+                "end": "21:00"
+              }
+            ],
+            "graceMinutes": 10
+          }
+        }
+      ],
+      "events": [
+        {
+          "eventId": "e1",
+          "type": "CHECK_IN",
+          "occurredAt": "2026-03-02T05:55:00.000Z",
+          "source": "WEB"
+        },
+        {
+          "eventId": "e2",
+          "type": "CHECK_OUT",
+          "occurredAt": "2026-03-02T10:00:00.000Z",
+          "source": "WEB"
+        },
+        {
+          "eventId": "e3",
+          "type": "CHECK_IN",
+          "occurredAt": "2026-03-02T13:55:00.000Z",
+          "source": "WEB"
+        },
+        {
+          "eventId": "e4",
+          "type": "CHECK_OUT",
+          "occurredAt": "2026-03-02T18:00:00.000Z",
+          "source": "WEB"
+        }
+      ]
+    },
+    {
+      "name": "unpaid_break",
+      "description": "استراحة غير مدفوعة داخل المناوبة",
+      "from": "2026-03-02",
+      "to": "2026-03-02",
+      "asOf": "2026-03-02T20:00:00.000Z",
+      "timezone": "Asia/Damascus",
+      "employeeStatus": "active",
+      "assignments": [
+        {
+          "id": "A1",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "schedule": {
+            "kind": "FIXED",
+            "workDays": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "segments": [
+              {
+                "start": "09:00",
+                "end": "17:00"
+              }
+            ],
+            "graceMinutes": 10
+          }
+        }
+      ],
+      "events": [
+        {
+          "eventId": "e1",
+          "type": "CHECK_IN",
+          "occurredAt": "2026-03-02T06:00:00.000Z",
+          "source": "WEB"
+        },
+        {
+          "eventId": "e2",
+          "type": "BREAK_START",
+          "occurredAt": "2026-03-02T09:00:00.000Z",
+          "source": "WEB"
+        },
+        {
+          "eventId": "e3",
+          "type": "BREAK_END",
+          "occurredAt": "2026-03-02T09:30:00.000Z",
+          "source": "WEB"
+        },
+        {
+          "eventId": "e4",
+          "type": "CHECK_OUT",
+          "occurredAt": "2026-03-02T14:00:00.000Z",
+          "source": "WEB"
+        }
+      ]
+    },
+    {
+      "name": "leave_day",
+      "description": "إجازة معتمدة",
+      "from": "2026-03-03",
+      "to": "2026-03-03",
+      "asOf": "2026-03-03T15:00:00.000Z",
+      "timezone": "Asia/Damascus",
+      "employeeStatus": "active",
+      "leaveDays": [
+        "2026-03-03"
+      ],
+      "assignments": [
+        {
+          "id": "A1",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "schedule": {
+            "kind": "FIXED",
+            "workDays": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "segments": [
+              {
+                "start": "09:00",
+                "end": "17:00"
+              }
+            ],
+            "graceMinutes": 10
+          }
+        }
+      ],
+      "events": []
+    },
+    {
+      "name": "holiday_no_work",
+      "description": "عطلة رسمية دون عمل",
+      "from": "2026-03-04",
+      "to": "2026-03-04",
+      "asOf": "2026-03-04T15:00:00.000Z",
+      "timezone": "Asia/Damascus",
+      "employeeStatus": "active",
+      "holidayDates": [
+        "2026-03-04"
+      ],
+      "assignments": [
+        {
+          "id": "A1",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "schedule": {
+            "kind": "FIXED",
+            "workDays": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "segments": [
+              {
+                "start": "09:00",
+                "end": "17:00"
+              }
+            ],
+            "graceMinutes": 10
+          }
+        }
+      ],
+      "events": []
+    },
+    {
+      "name": "holiday_worked",
+      "description": "عمل في عطلة رسمية",
+      "from": "2026-03-04",
+      "to": "2026-03-04",
+      "asOf": "2026-03-04T20:00:00.000Z",
+      "timezone": "Asia/Damascus",
+      "employeeStatus": "active",
+      "holidayDates": [
+        "2026-03-04"
+      ],
+      "assignments": [
+        {
+          "id": "A1",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "schedule": {
+            "kind": "FIXED",
+            "workDays": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "segments": [
+              {
+                "start": "09:00",
+                "end": "17:00"
+              }
+            ],
+            "graceMinutes": 10
+          }
+        }
+      ],
+      "events": [
+        {
+          "eventId": "e1",
+          "type": "CHECK_IN",
+          "occurredAt": "2026-03-04T06:00:00.000Z",
+          "source": "WEB"
+        },
+        {
+          "eventId": "e2",
+          "type": "CHECK_OUT",
+          "occurredAt": "2026-03-04T14:00:00.000Z",
+          "source": "WEB"
+        }
+      ]
+    },
+    {
+      "name": "terminated_employee",
+      "description": "موظف منتهي الخدمة يحاول التسجيل",
+      "from": "2026-03-02",
+      "to": "2026-03-02",
+      "asOf": "2026-03-02T20:00:00.000Z",
+      "timezone": "Asia/Damascus",
+      "employeeStatus": "terminated",
+      "assignments": [
+        {
+          "id": "A1",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "schedule": {
+            "kind": "FIXED",
+            "workDays": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "segments": [
+              {
+                "start": "09:00",
+                "end": "17:00"
+              }
+            ],
+            "graceMinutes": 10
+          }
+        }
+      ],
+      "events": [
+        {
+          "eventId": "e1",
+          "type": "CHECK_IN",
+          "occurredAt": "2026-03-02T06:00:00.000Z",
+          "source": "WEB"
+        },
+        {
+          "eventId": "e2",
+          "type": "CHECK_OUT",
+          "occurredAt": "2026-03-02T14:00:00.000Z",
+          "source": "WEB"
+        }
+      ]
+    },
+    {
+      "name": "schedule_change_preserves_past",
+      "description": "تغيير الجدول في 16 فبراير يحفظ نتائج ما قبله",
+      "from": "2026-02-10",
+      "to": "2026-02-17",
+      "asOf": "2026-02-17T20:00:00.000Z",
+      "timezone": "Asia/Damascus",
+      "employeeStatus": "active",
+      "assignments": [
+        {
+          "id": "A1",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": "2026-02-15",
+          "schedule": {
+            "kind": "FIXED",
+            "workDays": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "segments": [
+              {
+                "start": "09:00",
+                "end": "17:00"
+              }
+            ],
+            "graceMinutes": 10
+          }
+        },
+        {
+          "id": "A2",
+          "effectiveFrom": "2026-02-16",
+          "effectiveTo": null,
+          "schedule": {
+            "kind": "FIXED",
+            "workDays": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "segments": [
+              {
+                "start": "10:00",
+                "end": "18:00"
+              }
+            ],
+            "graceMinutes": 10
+          }
+        }
+      ],
+      "events": [
+        {
+          "eventId": "e1",
+          "type": "CHECK_IN",
+          "occurredAt": "2026-02-10T06:00:00.000Z",
+          "source": "WEB"
+        },
+        {
+          "eventId": "e2",
+          "type": "CHECK_OUT",
+          "occurredAt": "2026-02-10T14:00:00.000Z",
+          "source": "WEB"
+        },
+        {
+          "eventId": "e3",
+          "type": "CHECK_IN",
+          "occurredAt": "2026-02-17T07:00:00.000Z",
+          "source": "WEB"
+        },
+        {
+          "eventId": "e4",
+          "type": "CHECK_OUT",
+          "occurredAt": "2026-02-17T15:00:00.000Z",
+          "source": "WEB"
+        }
+      ]
+    },
+    {
+      "name": "dst_spring_nonexistent",
+      "description": "وقت محلي غير موجود بسبب التوقيت الصيفي",
+      "from": "2026-03-08",
+      "to": "2026-03-08",
+      "asOf": "2026-03-08T16:00:00.000Z",
+      "timezone": "America/New_York",
+      "employeeStatus": "active",
+      "assignments": [
+        {
+          "id": "A1",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "schedule": {
+            "kind": "FIXED",
+            "workDays": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "segments": [
+              {
+                "start": "02:30",
+                "end": "10:30"
+              }
+            ],
+            "graceMinutes": 10
+          }
+        }
+      ],
+      "events": [
+        {
+          "eventId": "e1",
+          "type": "CHECK_IN",
+          "occurredAt": "2026-03-08T07:25:00.000Z",
+          "source": "WEB"
+        },
+        {
+          "eventId": "e2",
+          "type": "CHECK_OUT",
+          "occurredAt": "2026-03-08T14:30:00.000Z",
+          "source": "WEB"
+        }
+      ]
+    },
+    {
+      "name": "dst_fall_ambiguous",
+      "description": "ساعة مكررة بسبب التوقيت الشتوي",
+      "from": "2026-11-01",
+      "to": "2026-11-01",
+      "asOf": "2026-11-01T16:00:00.000Z",
+      "timezone": "America/New_York",
+      "employeeStatus": "active",
+      "assignments": [
+        {
+          "id": "A1",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "schedule": {
+            "kind": "FIXED",
+            "workDays": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "segments": [
+              {
+                "start": "01:30",
+                "end": "09:30"
+              }
+            ],
+            "graceMinutes": 10
+          }
+        }
+      ],
+      "events": [
+        {
+          "eventId": "e1",
+          "type": "CHECK_IN",
+          "occurredAt": "2026-11-01T05:20:00.000Z",
+          "source": "WEB"
+        },
+        {
+          "eventId": "e2",
+          "type": "CHECK_OUT",
+          "occurredAt": "2026-11-01T14:30:00.000Z",
+          "source": "WEB"
+        }
+      ]
+    }
+  ]
+}
