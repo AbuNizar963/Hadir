@@ -17,6 +17,15 @@ const open = (file) => {
 const assert = (value, message) => {
   if (!value) throw new Error(message);
 };
+const assertThrows = (run, message) => {
+  let blocked = false;
+  try {
+    run();
+  } catch {
+    blocked = true;
+  }
+  assert(blocked, message);
+};
 
 try {
   const db = open(path);
@@ -53,6 +62,12 @@ try {
       check_out_at TEXT,
       open INTEGER NOT NULL DEFAULT 0,
       exception_code TEXT
+    );
+    CREATE TABLE attendance (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT NOT NULL,
+      type TEXT NOT NULL,
+      timestamp TEXT NOT NULL
     );
     CREATE TABLE attendance_challenges (
       id TEXT PRIMARY KEY,
@@ -93,6 +108,14 @@ try {
     "0030_hr_leave_foundation.sql",
     "0033_hr_leave_attachments.sql",
     "0034_hr_approval_delegation_escalation.sql",
+    "0036_hr_leave_completion.sql",
+    "0037_employee_lifecycle_immutable.sql",
+    "0038_hr_leave_attachment_retention.sql",
+    "0039_attendance_challenge_idempotency.sql",
+    "0040_settings_audit_log.sql",
+    "0041_requests_review_audit.sql",
+    "0042_permission_time_intervals.sql",
+    "0043_attendance_excused_minutes.sql",
   ]) {
     db.exec(migration(name));
   }
@@ -134,6 +157,76 @@ try {
     "approval delegation table missing",
   );
 
+  // Verify every new migration changed the expected schema.
+  assert(
+    db.prepare("SELECT completed_at FROM hr_leave_requests LIMIT 1").all().length === 0,
+    "leave completion column missing",
+  );
+  assert(
+    db.prepare("SELECT challenge_id FROM attendance LIMIT 1").all().length === 0,
+    "attendance challenge idempotency column missing",
+  );
+  assert(
+    db.prepare("SELECT permission_minutes,hourly_leave_minutes,approved_excused_minutes FROM attendance_reporting_facts LIMIT 1").all().length === 0,
+    "attendance excused-minute columns missing",
+  );
+  assert(
+    db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_hr_leave_attachments_expiry'").get()?.name === "idx_hr_leave_attachments_expiry",
+    "attachment retention index missing",
+  );
+  assert(
+    db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='settings_audit_log'").get()?.name === "settings_audit_log",
+    "settings audit table missing",
+  );
+  assert(
+    db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='request_review_audit'").get()?.name === "request_review_audit",
+    "request review audit table missing",
+  );
+  assert(
+    db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='request_time_intervals'").get()?.name === "request_time_intervals",
+    "permission time intervals table missing",
+  );
+
+  // Verify immutable audit and lifecycle records, plus challenge uniqueness.
+  db.exec(`
+    INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,reason,created_by,created_at)
+    VALUES ('lifecycle-1','employee-1','HIRE','2026-01-01','fixture','admin-1',datetime('now'));
+    INSERT INTO settings_audit_log(id,setting_key,actor_id,actor_role,reason,changed_at)
+    VALUES ('settings-audit-1','timezone','admin-1','owner','fixture',datetime('now'));
+    INSERT INTO request_review_audit(id,request_id,decision,reviewer_id,reviewed_at)
+    VALUES ('review-audit-1','request-fixture','approved','admin-1',datetime('now'));
+    INSERT INTO attendance(id,employee_id,type,timestamp,challenge_id)
+    VALUES ('attendance-1','employee-1','check_in',datetime('now'),'challenge-unique-1');
+  `);
+  assertThrows(
+    () => db.prepare("UPDATE employee_lifecycle_events SET reason='changed' WHERE id='lifecycle-1'").run(),
+    "employee lifecycle update was not blocked",
+  );
+  assertThrows(
+    () => db.prepare("DELETE FROM employee_lifecycle_events WHERE id='lifecycle-1'").run(),
+    "employee lifecycle delete was not blocked",
+  );
+  assertThrows(
+    () => db.prepare("UPDATE settings_audit_log SET reason='changed' WHERE id='settings-audit-1'").run(),
+    "settings audit update was not blocked",
+  );
+  assertThrows(
+    () => db.prepare("DELETE FROM settings_audit_log WHERE id='settings-audit-1'").run(),
+    "settings audit delete was not blocked",
+  );
+  assertThrows(
+    () => db.prepare("UPDATE request_review_audit SET decision='rejected' WHERE id='review-audit-1'").run(),
+    "request review audit update was not blocked",
+  );
+  assertThrows(
+    () => db.prepare("DELETE FROM request_review_audit WHERE id='review-audit-1'").run(),
+    "request review audit delete was not blocked",
+  );
+  assertThrows(
+    () => db.prepare("INSERT INTO attendance(id,employee_id,type,timestamp,challenge_id) VALUES ('attendance-2','employee-1','check_in',datetime('now'),'challenge-unique-1')").run(),
+    "duplicate attendance challenge id was not blocked",
+  );
+
   // Exercise the attachment FK and the approval-delegation schema.
   db.exec(`
     INSERT INTO hr_leave_requests(
@@ -169,6 +262,11 @@ try {
     "0033_hr_leave_attachments.sql",
     "0034_hr_approval_delegation_escalation.sql",
     "0035_organizational_reference_model.sql",
+    "0037_employee_lifecycle_immutable.sql",
+    "0038_hr_leave_attachment_retention.sql",
+    "0040_settings_audit_log.sql",
+    "0041_requests_review_audit.sql",
+    "0042_permission_time_intervals.sql",
   ]) {
     db.exec(migration(name));
   }
@@ -184,6 +282,14 @@ try {
   assert(
     restored.prepare("SELECT id FROM hr_leave_attachments WHERE id='attachment-1'").get()?.id === "attachment-1",
     "attachment missing after restore",
+  );
+  assert(
+    restored.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name='settings_audit_log_immutable_delete'").get()?.name === "settings_audit_log_immutable_delete",
+    "settings audit immutability trigger missing after restore",
+  );
+  assert(
+    restored.prepare("SELECT completed_at FROM hr_leave_requests WHERE id='request-1'").get()?.completed_at === null,
+    "leave completion state missing after restore",
   );
   assert(
     Number(restored.prepare("SELECT COUNT(*) AS count FROM raw_time_events").get()?.count ?? -1) === 0,
