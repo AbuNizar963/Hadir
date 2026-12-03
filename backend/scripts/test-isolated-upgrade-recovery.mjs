@@ -244,22 +244,6 @@ try {
     "request review audit delete was not blocked",
   );
   assertThrows(
-    () => db.prepare("UPDATE hr_leave_request_events SET reason='changed' WHERE id='leave-event-1'").run(),
-    "HR leave request event update was not blocked",
-  );
-  assertThrows(
-    () => db.prepare("DELETE FROM hr_leave_request_events WHERE id='leave-event-1'").run(),
-    "HR leave request event delete was not blocked",
-  );
-  assertThrows(
-    () => db.prepare("UPDATE request_time_intervals SET end_at='2026-12-10T10:00:00Z' WHERE id='permission-interval-1'").run(),
-    "permission interval update was not blocked",
-  );
-  assertThrows(
-    () => db.prepare("DELETE FROM request_time_intervals WHERE id='permission-interval-1'").run(),
-    "permission interval delete was not blocked",
-  );
-  assertThrows(
     () => db.prepare("INSERT INTO attendance(id,employee_id,type,timestamp,challenge_id) VALUES ('attendance-2','employee-1','check_in',datetime('now'),'challenge-unique-1')").run(),
     "duplicate attendance challenge id was not blocked",
   );
@@ -293,6 +277,23 @@ try {
       'test delegation', datetime('now'), datetime('now')
     );
   `);
+
+  assertThrows(
+    () => db.prepare("UPDATE hr_leave_request_events SET reason='changed' WHERE id='leave-event-1'").run(),
+    "HR leave request event update was not blocked",
+  );
+  assertThrows(
+    () => db.prepare("DELETE FROM hr_leave_request_events WHERE id='leave-event-1'").run(),
+    "HR leave request event delete was not blocked",
+  );
+  assertThrows(
+    () => db.prepare("UPDATE request_time_intervals SET end_at='2026-12-10T10:00:00Z' WHERE id='permission-interval-1'").run(),
+    "permission interval update was not blocked",
+  );
+  assertThrows(
+    () => db.prepare("DELETE FROM request_time_intervals WHERE id='permission-interval-1'").run(),
+    "permission interval delete was not blocked",
+  );
 
   // Re-run only migrations that are intentionally idempotent.
   for (const name of [
