@@ -1,6 +1,7 @@
 import { requestWithBodyLimit } from "./request-body-limit.js";
 import { sendUserPush } from "./push";
 import { submitAttendanceThroughCentralEngine } from "./attendance-engine-central";
+import { listEmployeeIdsInScope } from "./organizational-scope";
 
 type Env = {
   DB: D1Database;
@@ -141,6 +142,18 @@ async function rows(db: D1Database, sql: string, ...b: any[]) {
   );
 }
 
+function employeeScopeFilter(
+  employeeIds: string[] | null,
+  column: string,
+): { sql: string; params: string[] } {
+  if (employeeIds === null) return { sql: "", params: [] };
+  if (!employeeIds.length) return { sql: " AND 1=0", params: [] };
+  return {
+    sql: ` AND ${column} IN (${employeeIds.map(() => "?").join(",")})`,
+    params: employeeIds,
+  };
+}
+
 export async function handleWorkforce(
   req: Request,
   env: Env,
@@ -277,6 +290,15 @@ export async function handleWorkforce(
   if (!actor) return J({ error: "غير مصرح" }, 401);
   if (pathname === "/api/workforce/live" && method === "GET") {
     if (!manage(actor)) return J({ error: "غير مصرح" }, 403);
+    const employeeIds = await listEmployeeIdsInScope(env.DB, actor);
+    const employeeFilter = employeeScopeFilter(employeeIds, "e.id");
+    const violationFilter = employeeScopeFilter(employeeIds, "v.employee_id");
+    const leaveFilter = employeeScopeFilter(employeeIds, "l.employee_id");
+    const taskFilter = employeeScopeFilter(employeeIds, "t.assignee_id");
+    const performanceFilter = employeeScopeFilter(employeeIds, "p.employee_id");
+    const payrollFilter = employeeScopeFilter(employeeIds, "p.employee_id");
+    const anomalyFilter = employeeScopeFilter(employeeIds, "a.employee_id");
+    const escapeFilter = employeeScopeFilter(employeeIds, "x.employee_id");
     const [
       employees,
       notifications,
@@ -291,7 +313,8 @@ export async function handleWorkforce(
     ] = await Promise.all([
       rows(
         env.DB,
-        "SELECT id,job_number AS jobNumber,name,status,role,work_start_time AS workStartTime,work_end_time AS workEndTime,schedule_type AS scheduleType,is_vip AS isVip,auto_check_in AS autoCheckIn,auto_check_out AS autoCheckOut,avatar FROM employees ORDER BY name",
+        `SELECT e.id,e.job_number AS jobNumber,e.name,e.status,e.role,e.work_start_time AS workStartTime,e.work_end_time AS workEndTime,e.schedule_type AS scheduleType,e.is_vip AS isVip,e.auto_check_in AS autoCheckIn,e.auto_check_out AS autoCheckOut,e.avatar FROM employees e WHERE 1=1${employeeFilter.sql} ORDER BY e.name`,
+        ...employeeFilter.params,
       ),
       rows(
         env.DB,
@@ -300,27 +323,33 @@ export async function handleWorkforce(
       ),
       rows(
         env.DB,
-        "SELECT v.*,e.name AS employeeName,e.job_number AS jobNumber FROM violations v LEFT JOIN employees e ON e.id=v.employee_id ORDER BY occurred_at DESC LIMIT 100",
+        `SELECT v.*,e.name AS employeeName,e.job_number AS jobNumber FROM violations v LEFT JOIN employees e ON e.id=v.employee_id WHERE 1=1${violationFilter.sql} ORDER BY occurred_at DESC LIMIT 100`,
+        ...violationFilter.params,
       ),
       rows(
         env.DB,
-        "SELECT l.*,e.name AS employeeName,e.job_number AS jobNumber FROM leave_requests l LEFT JOIN employees e ON e.id=l.employee_id ORDER BY l.created_at DESC LIMIT 100",
+        `SELECT l.*,e.name AS employeeName,e.job_number AS jobNumber FROM leave_requests l LEFT JOIN employees e ON e.id=l.employee_id WHERE 1=1${leaveFilter.sql} ORDER BY l.created_at DESC LIMIT 100`,
+        ...leaveFilter.params,
       ),
       rows(
         env.DB,
-        "SELECT t.*,e.name AS assigneeName FROM tasks t LEFT JOIN employees e ON e.id=t.assignee_id ORDER BY t.due_at IS NULL,t.due_at ASC LIMIT 100",
+        `SELECT t.*,e.name AS assigneeName FROM tasks t LEFT JOIN employees e ON e.id=t.assignee_id WHERE 1=1${taskFilter.sql} ORDER BY t.due_at IS NULL,t.due_at ASC LIMIT 100`,
+        ...taskFilter.params,
       ),
       rows(
         env.DB,
-        "SELECT p.*,e.name AS employeeName,e.job_number AS jobNumber FROM performance_reviews p LEFT JOIN employees e ON e.id=p.employee_id ORDER BY p.period_end DESC LIMIT 100",
+        `SELECT p.*,e.name AS employeeName,e.job_number AS jobNumber FROM performance_reviews p LEFT JOIN employees e ON e.id=p.employee_id WHERE 1=1${performanceFilter.sql} ORDER BY p.period_end DESC LIMIT 100`,
+        ...performanceFilter.params,
       ),
       rows(
         env.DB,
-        "SELECT p.*,e.name AS employeeName,e.job_number AS jobNumber FROM payroll_entries p LEFT JOIN employees e ON e.id=p.employee_id ORDER BY p.period_end DESC LIMIT 100",
+        `SELECT p.*,e.name AS employeeName,e.job_number AS jobNumber FROM payroll_entries p LEFT JOIN employees e ON e.id=p.employee_id WHERE 1=1${payrollFilter.sql} ORDER BY p.period_end DESC LIMIT 100`,
+        ...payrollFilter.params,
       ),
       rows(
         env.DB,
-        "SELECT a.*,e.name AS employeeName,e.job_number AS jobNumber FROM anomaly_events a LEFT JOIN employees e ON e.id=a.employee_id ORDER BY detected_at DESC LIMIT 100",
+        `SELECT a.*,e.name AS employeeName,e.job_number AS jobNumber FROM anomaly_events a LEFT JOIN employees e ON e.id=a.employee_id WHERE 1=1${anomalyFilter.sql} ORDER BY detected_at DESC LIMIT 100`,
+        ...anomalyFilter.params,
       ),
       rows(
         env.DB,
@@ -328,12 +357,14 @@ export async function handleWorkforce(
       ),
       rows(
         env.DB,
-        "SELECT x.*,e.name AS employeeName,e.job_number AS jobNumber FROM escape_events x LEFT JOIN employees e ON e.id=x.employee_id ORDER BY x.timestamp DESC LIMIT 100",
+        `SELECT x.*,e.name AS employeeName,e.job_number AS jobNumber FROM escape_events x LEFT JOIN employees e ON e.id=x.employee_id WHERE 1=1${escapeFilter.sql} ORDER BY x.timestamp DESC LIMIT 100`,
+        ...escapeFilter.params,
       ),
     ]);
     const att = await rows(
       env.DB,
-      "SELECT employee_id AS employeeId,type,timestamp FROM (SELECT employee_id,type,timestamp,ROW_NUMBER() OVER (PARTITION BY employee_id ORDER BY timestamp DESC) AS rowNumber FROM attendance WHERE timestamp>=datetime('now','-1 day')) WHERE rowNumber=1",
+      `SELECT employee_id AS employeeId,type,timestamp FROM (SELECT employee_id,type,timestamp,ROW_NUMBER() OVER (PARTITION BY employee_id ORDER BY timestamp DESC) AS rowNumber FROM attendance WHERE timestamp>=datetime('now','-1 day')${employeeScopeFilter(employeeIds, "employee_id").sql}) WHERE rowNumber=1`,
+      ...employeeScopeFilter(employeeIds, "employee_id").params,
     );
     const latestAttendance = new Map(
       (att as any[]).map((x) => [String(x.employeeId), x]),

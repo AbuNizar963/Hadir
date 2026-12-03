@@ -134,3 +134,25 @@ test("disabling an administrator revokes existing sessions immediately", () => {
     /if \(b\.active === false\)[\s\S]*?UPDATE auth_sessions SET revoked_at=\?/,
   );
 });
+
+const appSource = readFileSync(resolve(process.cwd(), "src/app.ts"), "utf8");
+const workforceSource = readFileSync(
+  resolve(process.cwd(), "src/workforce.ts"),
+  "utf8",
+);
+
+test("legacy audit and checkout-policy routes use persisted employee scope", () => {
+  assert.match(appSource, /listEmployeeIdsInScope\(env\.DB, actor\)/);
+  assert.match(
+    appSource,
+    /administratorCanAccessEmployee\(env\.DB, actor, employeeId\)/,
+  );
+  assert.match(appSource, /FROM audit\$\{scopeFilter\.sql\}/);
+});
+
+test("workforce dashboard applies fail-closed scope filters to employee-linked data", () => {
+  assert.match(workforceSource, /listEmployeeIdsInScope\(env\.DB, actor\)/);
+  assert.match(workforceSource, /function employeeScopeFilter\(/);
+  assert.match(workforceSource, /employeeFilter\.sql/);
+  assert.match(workforceSource, /escapeFilter\.sql/);
+});

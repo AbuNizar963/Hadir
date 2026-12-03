@@ -11,6 +11,10 @@ import {
   readHolidayCountries,
   refreshHolidayCalendar,
 } from "./holiday-calendar";
+import {
+  administratorCanAccessEmployee,
+  listEmployeeIdsInScope,
+} from "./organizational-scope";
 type Env = {
   DB: D1Database;
   JWT_SECRET?: string;
@@ -327,9 +331,20 @@ export default {
       }
       if (!["owner", "manager", "supervisor"].includes(actor.role))
         return json({ error: "غير مصرح" }, 403, origin);
+      const scopeIds = await listEmployeeIdsInScope(env.DB, actor);
+      if (scopeIds !== null && !scopeIds.length) return json([], 200, origin);
+      const scopeFilter =
+        scopeIds === null
+          ? { sql: "", params: [] as unknown[] }
+          : {
+              sql: ` WHERE employee_id IN (${scopeIds.map(() => "?").join(",")})`,
+              params: scopeIds as unknown[],
+            };
       const rows = await env.DB.prepare(
-        "SELECT employee_id AS id,early_checkout_minutes AS earlyCheckoutMinutes FROM employee_checkout_policies ORDER BY updated_at DESC",
-      ).all<any>();
+        `SELECT employee_id AS id,early_checkout_minutes AS earlyCheckoutMinutes FROM employee_checkout_policies${scopeFilter.sql} ORDER BY updated_at DESC`,
+      )
+        .bind(...scopeFilter.params)
+        .all<any>();
       return json(rows.results || [], 200, origin);
     }
     const checkoutPolicyMatch = path.match(
@@ -339,6 +354,11 @@ export default {
       if (!actor || !["owner", "manager"].includes(actor.role))
         return json({ error: "المالك أو المدير فقط" }, 403, origin);
       const employeeId = decodeURIComponent(checkoutPolicyMatch[1]);
+      if (
+        actor.role !== "owner" &&
+        !(await administratorCanAccessEmployee(env.DB, actor, employeeId))
+      )
+        return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
       const exists = await env.DB.prepare(
         "SELECT id FROM employees WHERE id=? LIMIT 1",
       )
@@ -376,10 +396,19 @@ export default {
         Math.max(Number(url.searchParams.get("limit") || 500), 1),
         2000,
       );
+      const scopeIds = await listEmployeeIdsInScope(env.DB, actor);
+      if (scopeIds !== null && !scopeIds.length) return json([], 200, origin);
+      const scopeFilter =
+        scopeIds === null
+          ? { sql: "", params: [] as unknown[] }
+          : {
+              sql: ` WHERE employee_id IN (${scopeIds.map(() => "?").join(",")})`,
+              params: scopeIds as unknown[],
+            };
       const rows = await env.DB.prepare(
-        "SELECT id,employee_id AS employeeId,job_number AS jobNumber,actor_name AS actorName,action,result,reason,timestamp,device_id AS deviceId,ip,lat,lng,distance_meters AS distanceMeters FROM audit ORDER BY timestamp DESC LIMIT ?",
+        `SELECT id,employee_id AS employeeId,job_number AS jobNumber,actor_name AS actorName,action,result,reason,timestamp,device_id AS deviceId,ip,lat,lng,distance_meters AS distanceMeters FROM audit${scopeFilter.sql} ORDER BY timestamp DESC LIMIT ?`,
       )
-        .bind(limit)
+        .bind(...scopeFilter.params, limit)
         .all<any>();
       return json(rows.results || [], 200, origin);
     }
