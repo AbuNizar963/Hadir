@@ -1351,10 +1351,8 @@ test("manager-created timed permissions are approved and audited in the creation
   )
     .bind(requestRow.id)
     .first<{ decision: string; reviewer_id: string }>();
-  assert.deepEqual(audit, {
-    decision: "approved",
-    reviewer_id: "mgr-1",
-  });
+  assert.equal(audit?.decision, "approved");
+  assert.equal(audit?.reviewer_id, "mgr-1");
 });
 
 test("permission API rejects incomplete or reversed time intervals", async () => {
