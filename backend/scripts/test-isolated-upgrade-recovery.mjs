@@ -159,15 +159,15 @@ try {
 
   // Verify every new migration changed the expected schema.
   assert(
-    db.prepare("SELECT completed_at FROM hr_leave_requests LIMIT 1").all().length === 0,
+    db.prepare("PRAGMA table_info(hr_leave_requests)").all().some((column) => column.name === "completed_at"),
     "leave completion column missing",
   );
   assert(
-    db.prepare("SELECT challenge_id FROM attendance LIMIT 1").all().length === 0,
+    db.prepare("PRAGMA table_info(attendance)").all().some((column) => column.name === "challenge_id"),
     "attendance challenge idempotency column missing",
   );
   assert(
-    db.prepare("SELECT permission_minutes,hourly_leave_minutes,approved_excused_minutes FROM attendance_reporting_facts LIMIT 1").all().length === 0,
+    ["permission_minutes", "hourly_leave_minutes", "approved_excused_minutes"].every((name) => db.prepare("PRAGMA table_info(attendance_reporting_facts)").all().some((column) => column.name === name)),
     "attendance excused-minute columns missing",
   );
   assert(
