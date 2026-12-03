@@ -15,6 +15,10 @@ Chrome-generated WebAPKs are controlled by Chrome's Android WebAPK runtime. The 
 - **Minimum Android:** API 23.
 - **Target Android:** API 36.
 
+## iOS installation
+
+This repository does not contain a native Xcode/iOS application. iPhone and iPad users install Hadir from Safari using **Add to Home Screen**; the web app's `apple-touch-icon.png` supplies its home-screen icon. The PWA remains the source of truth for both iOS and Android web installations.
+
 ## Build
 
 The workflow `.github/workflows/build-android-twa.yml` is manual by design. It does not run as part of the existing frontend/API deployment workflows and therefore cannot change the current web deployment accidentally.
