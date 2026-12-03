@@ -410,6 +410,13 @@ export async function handleRequests(
         ),
       );
     }
+    if (createdByManager) {
+      insertStatements.push(
+        env.DB.prepare(
+          "INSERT INTO request_review_audit(id,request_id,decision,reviewer_id,reviewed_at) VALUES(?,?,?,?,?)",
+        ).bind(uid(), requestId, "approved", actor.id, createdAt),
+      );
+    }
     await env.DB.batch(insertStatements);
     if (createdByManager) {
       await refreshEmployeeDailyStatus(env, employee.id, timezone);
