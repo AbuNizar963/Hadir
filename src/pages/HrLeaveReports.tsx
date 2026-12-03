@@ -3,6 +3,8 @@ import ManagerLayout from "@/components/layout/ManagerLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { downloadCSV } from "@/lib/csv";
+import { XLSX, autoFitColumns, styleExcelTable, setExcelRtl } from "@/lib/excelExport";
+import { generateProfessionalReportPdf } from "@/lib/professionalPdf";
 import { getBackendHrLeaveReport, type HrLeaveReport } from "@/lib/backend";
 import { getSystemTimeZone } from "@/lib/systemTimezone";
 import { AlertTriangle, Download, RefreshCw } from "lucide-react";
@@ -69,8 +71,8 @@ export default function HrLeaveReports() {
   useEffect(() => { void load(); }, [load]);
 
   const rows = useMemo(() => report?.[tab] || [], [report, tab]);
-  const exportRows = () => {
-    if (!report) return;
+  const exportData = () => {
+    if (!report) return null;
     const columns: Record<ReportTab, { headers: string[]; rows: (string | number)[][] }> = {
       requests: {
         headers: ["الموظف", "الرقم الوظيفي", "نوع الإجازة", "من", "إلى", "الدقائق المطلوبة", "الحالة", "السبب"],
@@ -89,7 +91,64 @@ export default function HrLeaveReports() {
         rows: report.permissions.map((row) => [row.employeeName || "", row.jobNumber || "", row.requestId || "", row.startAt || "", row.endAt || "", row.timezone || "", statusLabel(row.decision || "pending"), row.reviewerId || "", row.reviewedAt || ""]),
       },
     };
-    downloadCSV(`HADIR-HR-${tab}-${report.period.from}-${report.period.to}.csv`, columns[tab].headers, columns[tab].rows);
+    return columns[tab];
+  };
+
+  const exportRows = () => {
+    const data = exportData();
+    if (!report || !data) return;
+    downloadCSV(`HADIR-HR-${tab}-${report.period.from}-${report.period.to}.csv`, data.headers, data.rows);
+  };
+
+  const exportExcel = () => {
+    const data = exportData();
+    if (!report || !data) return;
+    const values = [
+      ["HADIR | تقارير الموارد البشرية"],
+      ["الفترة", report.period.from, "إلى", report.period.to],
+      [],
+      data.headers,
+      ...data.rows,
+    ];
+    const sheet = XLSX.utils.aoa_to_sheet(values);
+    sheet["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: data.headers.length - 1 } }];
+    autoFitColumns(sheet, [data.headers, ...data.rows], 12, 42);
+    styleExcelTable(sheet, 3, 3 + data.rows.length, 0, data.headers.length - 1, 3);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, sheet, tabLabels[tab]);
+    setExcelRtl(workbook, sheet);
+    const bytes = XLSX.write(workbook, { bookType: "xlsx", type: "array", compression: true });
+    const blob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `HADIR-HR-${tab}-${report.period.from}-${report.period.to}.xlsx`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const exportPdf = async () => {
+    const data = exportData();
+    if (!report || !data) return;
+    const escapeHtml = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    })[char] || char);
+    const tableHead = data.headers.map((value) => `<th>${escapeHtml(value)}</th>`).join("");
+    const tableRows = data.rows.map((row) => `<tr>${row.map((value) => `<td>${escapeHtml(value)}</td>`).join("")}</tr>`).join("");
+    const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>تقرير الموارد البشرية</title></head><body><h1>حاضر — ${escapeHtml(tabLabels[tab])}</h1><p>الفترة: ${escapeHtml(report.period.from)} – ${escapeHtml(report.period.to)}</p><table><thead><tr>${tableHead}</tr></thead><tbody>${tableRows}</tbody></table><footer>تاريخ الإنشاء: ${escapeHtml(report.generatedAt)}</footer></body></html>`;
+    const css = `@page{size:A4 landscape;margin:12mm}body{font-family:Arial,sans-serif;direction:rtl;color:#172b3a;font-size:10px}h1{font-size:20px;margin-bottom:8px}table{width:100%;border-collapse:collapse;table-layout:auto}th,td{border:1px solid #cbd5e1;padding:6px;text-align:right;vertical-align:top;overflow-wrap:anywhere}th{background:#173f5f;color:#fff;font-weight:bold}tr:nth-child(even){background:#f4f7fa}footer{margin-top:12px;color:#526477;font-size:9px}`;
+    const filename = `HADIR-HR-${tab}-${report.period.from}-${report.period.to}.pdf`;
+    const blob = await generateProfessionalReportPdf(html, css, filename);
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const summary = report?.summary;
@@ -109,7 +168,13 @@ export default function HrLeaveReports() {
               تحديث التقرير
             </Button>
             <Button variant="outline" onClick={exportRows} disabled={!report || loading}>
-              <Download className="ml-2 h-4 w-4" /> تصدير CSV
+              <Download className="ml-2 h-4 w-4" /> CSV
+            </Button>
+            <Button variant="outline" onClick={exportExcel} disabled={!report || loading}>
+              <Download className="ml-2 h-4 w-4" /> Excel
+            </Button>
+            <Button variant="outline" onClick={() => void exportPdf().catch((cause) => setError(cause instanceof Error ? cause.message : "تعذر إنشاء PDF."))} disabled={!report || loading}>
+              <Download className="ml-2 h-4 w-4" /> PDF
             </Button>
           </CardContent>
         </Card>
