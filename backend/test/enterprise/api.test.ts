@@ -1065,13 +1065,6 @@ test("employee directory reports the lifecycle status effective today", async ()
 test("approved and normally completed full-day HR leave suppress daily absence", async () => {
   const d1 = createTestDb();
   seed(d1);
-  d1.DB.exec("ALTER TABLE employees ADD COLUMN rotation_daily_attendance_enabled INTEGER NOT NULL DEFAULT 0");
-  d1.DB.exec("ALTER TABLE employees ADD COLUMN rotation_daily_attendance_time TEXT");
-  d1.DB.exec("ALTER TABLE employees ADD COLUMN rotation_daily_attendance_grace_minutes INTEGER");
-  d1.DB.exec("ALTER TABLE employees ADD COLUMN is_vip INTEGER NOT NULL DEFAULT 0");
-  d1.DB.exec("ALTER TABLE employees ADD COLUMN auto_check_in INTEGER NOT NULL DEFAULT 0");
-  d1.DB.exec("ALTER TABLE employees ADD COLUMN auto_check_out INTEGER NOT NULL DEFAULT 0");
-  d1.DB.exec("CREATE TABLE escape_events (employee_id TEXT NOT NULL,status TEXT NOT NULL,timestamp TEXT NOT NULL)");
   d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,unit,effective_from,created_by,created_at,updated_at) VALUES('leave-day','annual','إجازة سنوية','day','2026-01-01','own-1','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z')");
   d1.DB.exec("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,created_by,created_at,updated_at,approved_at) VALUES('leave-approved','emp-1','leave-day','2026-03-02T06:00:00.000Z','2026-03-02T14:00:00.000Z',480,'اختبار','approved','hr-leave-approved-001','emp-1','2026-03-01T00:00:00.000Z','2026-03-01T00:00:00.000Z','2026-03-01T00:00:00.000Z')");
   d1.DB.exec("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,created_by,created_at,updated_at,approved_at,completed_at) VALUES('leave-completed','emp-2','leave-day','2026-03-02T06:00:00.000Z','2026-03-02T14:00:00.000Z',480,'اختبار','returned','hr-leave-completed-001','emp-2','2026-03-01T00:00:00.000Z','2026-03-03T00:00:00.000Z','2026-03-01T00:00:00.000Z','2026-03-03T00:00:00.000Z')");
@@ -1089,6 +1082,82 @@ test("approved and normally completed full-day HR leave suppress daily absence",
   assert.equal(data.employees.find((row) => row.employeeId === "emp-2")?.status, "LEAVE");
 });
 
+
+test("partial internal permission does not suppress absence or erase its remaining shift", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec(
+    "INSERT INTO requests(id,employee_id,employee_name,job_number,type,reason,status,created_at,start_date,end_date) VALUES('permission-internal','emp-1','أحمد','100','permission','موعد','approved','2026-03-01T00:00:00.000Z','2026-03-02','2026-03-02')",
+  );
+  d1.DB.exec(
+    "INSERT INTO request_time_intervals(id,request_id,employee_id,start_at,end_at,timezone,created_at) VALUES('permission-interval-1','permission-internal','emp-1','2026-03-02T07:00:00.000Z','2026-03-02T08:00:00.000Z','Asia/Damascus','2026-03-01T00:00:00.000Z')",
+  );
+
+  const response = await handleDailyStatus(
+    request("/api/enterprise/reports/day-status?date=2026-03-02"),
+    { DB: d1.DB as unknown as D1Database },
+    owner,
+    false,
+    "Asia/Damascus",
+    new Date("2026-03-02T12:00:00.000Z"),
+  );
+  assert.equal(response.status, 200);
+  const data = await response.json() as {
+    employees: Array<{
+      employeeId: string;
+      status: string;
+      expectedMinutes: number | null;
+      permissionMinutes: number;
+    }>;
+  };
+  const employee = data.employees.find((row) => row.employeeId === "emp-1");
+  assert.equal(employee?.status, "ABSENT");
+  assert.equal(employee?.expectedMinutes, 420);
+  assert.equal(employee?.permissionMinutes, 60);
+});
+
+test("permission covering shift start defers absence until the approved interval and grace end", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec(
+    "INSERT INTO requests(id,employee_id,employee_name,job_number,type,reason,status,created_at,start_date,end_date) VALUES('permission-start','emp-1','أحمد','100','permission','موعد','approved','2026-03-01T00:00:00.000Z','2026-03-02','2026-03-02')",
+  );
+  d1.DB.exec(
+    "INSERT INTO request_time_intervals(id,request_id,employee_id,start_at,end_at,timezone,created_at) VALUES('permission-start-interval','permission-start','emp-1','2026-03-02T06:00:00.000Z','2026-03-02T07:00:00.000Z','Asia/Damascus','2026-03-01T00:00:00.000Z')",
+  );
+
+  const beforeDeadline = await handleDailyStatus(
+    request("/api/enterprise/reports/day-status?date=2026-03-02"),
+    { DB: d1.DB as unknown as D1Database },
+    owner,
+    false,
+    "Asia/Damascus",
+    new Date("2026-03-02T07:05:00.000Z"),
+  );
+  const beforeData = await beforeDeadline.json() as {
+    employees: Array<{ employeeId: string; status: string }>;
+  };
+  assert.equal(
+    beforeData.employees.find((row) => row.employeeId === "emp-1")?.status,
+    "NOT_STARTED",
+  );
+
+  const afterDeadline = await handleDailyStatus(
+    request("/api/enterprise/reports/day-status?date=2026-03-02"),
+    { DB: d1.DB as unknown as D1Database },
+    owner,
+    false,
+    "Asia/Damascus",
+    new Date("2026-03-02T07:11:00.000Z"),
+  );
+  const afterData = await afterDeadline.json() as {
+    employees: Array<{ employeeId: string; status: string }>;
+  };
+  assert.equal(
+    afterData.employees.find((row) => row.employeeId === "emp-1")?.status,
+    "ABSENT",
+  );
+});
 
 test("permission requests persist exact timezone-aware intervals without changing legacy dates", async () => {
   const d1 = createTestDb();
