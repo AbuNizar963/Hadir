@@ -19,6 +19,7 @@ type Env = {
   OWNER_RECOVERY_CODE?: string;
   PROFILE_IMAGES?: R2Bucket;
   LEAVE_ATTACHMENTS?: R2Bucket;
+  HR_LEAVE_ATTACHMENT_RETENTION_DAYS?: string;
   REPORT_ARCHIVES?: R2Bucket;
 };
 const original = (await import("./recovery")).default;
