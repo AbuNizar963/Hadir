@@ -732,7 +732,10 @@ class _RequestsPageState extends State<RequestsPage> {
                     },
                   ),
                   const SizedBox(height: 12),
-                  const Text('سيحتسب الخادم المدة وفق الوردية وأيام العمل والمنطقة الزمنية للمؤسسة.', style: TextStyle(fontSize: 12, color: HadirBrand.muted)),
+                  Text(
+                    'المنطقة الزمنية المعتمدة: ${location.name}. سيحتسب الخادم الفترة وفق الوردية وأيام العمل.',
+                    style: const TextStyle(fontSize: 12, color: HadirBrand.muted),
+                  ),
                   const SizedBox(height: 12),
                   TextField(controller: reason, maxLines: 4, decoration: const InputDecoration(labelText: 'السبب', prefixIcon: Icon(Icons.notes_rounded))),
                   const SizedBox(height: 18),
