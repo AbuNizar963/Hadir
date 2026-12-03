@@ -116,7 +116,7 @@ jobs:
                   "wrangler",
                   "d1",
                   "execute",
-                  "Hadir",
+                  "hadir",
                   "--remote",
                   "--json",
                   "--command",
@@ -177,7 +177,7 @@ jobs:
           python - <<'PY'
           import json, subprocess
           def query(sql):
-              raw = subprocess.check_output(["npx","wrangler","d1","execute","Hadir","--remote","--json","--command",sql], text=True)
+              raw = subprocess.check_output(["npx","wrangler","d1","execute","hadir","--remote","--json","--command",sql], text=True)
               data=json.loads(raw); rows=[]
               for result in data if isinstance(data,list) else []: rows.extend(result.get("results") or [])
               return rows
@@ -309,7 +309,7 @@ jobs:
           period_from=f"{year:04d}-{month:02d}-01"; next_month=datetime(year+(month==12),1 if month==12 else month+1,1); period_to=(next_month-timedelta(days=1)).strftime("%Y-%m-%d")
           expected_id=f"attendance_period_{period_from}"
           sql=f"SELECT report_id,period_from,period_to,status,file_key,file_size,file_sha256,locked_at FROM report_archives WHERE report_id='{expected_id}';"
-          raw=subprocess.check_output(["npx","wrangler","d1","execute","Hadir","--remote","--json","--command",sql],text=True)
+          raw=subprocess.check_output(["npx","wrangler","d1","execute","hadir","--remote","--json","--command",sql],text=True)
           data=json.loads(raw); rows=[]
           for result in data if isinstance(data,list) else []: rows.extend(result.get("results") or [])
           if not rows:
