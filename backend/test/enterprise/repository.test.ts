@@ -9,6 +9,8 @@ import {
   appendTimeZoneChange,
   createScheduleAssignment,
   ingestTimeEvent,
+  getEmployee,
+  listEmployees,
   listCorrections,
   listTimeEvents,
   resolveTimeZoneAt,
@@ -368,4 +370,13 @@ test("raw event ingestion snapshots the schedule assignment effective on its loc
   assert.ok("inserted" in after);
   assert.equal(before.event.scheduleAssignmentId, "schedule-before");
   assert.equal(after.event.scheduleAssignmentId, "schedule-after");
+});
+
+test("archived inactive employee rows normalize to terminated engine status", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO employees(id,job_number,name,status) VALUES('emp-archived','102','موظف مؤرشف','inactive')");
+  assert.equal((await getEmployee(d1.DB as any, "emp-archived"))?.status, "terminated");
+  const employees = await listEmployees(d1.DB as any);
+  assert.equal(employees.find((employee) => employee.id === "emp-archived")?.status, "terminated");
 });
