@@ -15,6 +15,7 @@ import { refreshHolidayCalendar } from "./holiday-calendar";
 import { isMonthlyReportArchiveSchedule } from "./scheduled-tasks.js";
 import { runScheduledLeaveBalances } from "./leave-balance-scheduler";
 import { completeExpiredHrLeaves } from "./hr-leave-completion";
+import { cleanupExpiredHrLeaveAttachments } from "./hr-leaves";
 export { HadirRealtime };
 
 type Env = {
@@ -383,6 +384,17 @@ export default {
     );
 
     if (!isMonthlyReportArchiveSchedule(controller.cron)) return;
+
+    ctx.waitUntil(
+      cleanupExpiredHrLeaveAttachments(env)
+        .then((result) => {
+          if (result.scanned > 0 || result.failed > 0)
+            console.log("[hr-leave-attachments-retention]", JSON.stringify(result));
+        })
+        .catch((error) =>
+          console.error("[hr-leave-attachments-retention] failed", error),
+        ),
+    );
 
     ctx.waitUntil(
       runScheduledLeaveBalances(env)
