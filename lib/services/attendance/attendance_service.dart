@@ -8,8 +8,6 @@ import '../../core/session.dart';
 import '../../features/employee/services/employee_schedule_service.dart';
 
 class AttendanceService {
-  static const _pendingAttendanceKey = 'hadir.attendance.pending.v1';
-
   final HadirApi api;
   final HadirSession session;
   AttendanceService(this.api, this.session);
@@ -112,25 +110,25 @@ class AttendanceService {
   static bool _isCheckIn(String type) => type.trim().toLowerCase().replaceAll('_', '-') == 'check-in';
 
   Future<bool> hasPendingAttendance() async {
-    final value = await session.storage.read(key: _pendingAttendanceKey);
+    final value = await session.pendingAttendance();
     return value != null && value.isNotEmpty;
   }
 
   /// Reconciles a previously submitted challenge using its server-issued ID.
   /// The backend returns the original event if the first response was lost.
   Future<AttendanceResult?> syncPendingAttendance({String? expectedType}) async {
-    final raw = await session.storage.read(key: _pendingAttendanceKey);
+    final raw = await session.pendingAttendance();
     if (raw == null || raw.isEmpty) return null;
 
     dynamic decoded;
     try {
       decoded = jsonDecode(raw);
     } catch (_) {
-      await session.storage.delete(key: _pendingAttendanceKey);
+      await session.clearPendingAttendance();
       throw StateError('تعذر قراءة محاولة الحضور المحفوظة؛ أعد تسجيل الحضور.');
     }
     if (decoded is! Map) {
-      await session.storage.delete(key: _pendingAttendanceKey);
+      await session.clearPendingAttendance();
       throw StateError('تعذر قراءة محاولة الحضور المحفوظة؛ أعد تسجيل الحضور.');
     }
     final payload = Map<String, dynamic>.from(decoded);
@@ -148,7 +146,7 @@ class AttendanceService {
       if (recordedAt == null) {
         throw StateError('لم يؤكد الخادم نتيجة محاولة الحضور المحفوظة.');
       }
-      await session.storage.delete(key: _pendingAttendanceKey);
+      await session.clearPendingAttendance();
       final distance =
           double.tryParse('${record['distanceMeters'] ?? ''}') ?? 0;
       return AttendanceResult(recordedAt, distance);
@@ -161,7 +159,7 @@ class AttendanceService {
         final authenticationFailure =
             status == 401 || (status == 403 && responseError.contains('غير مصرح'));
         if (authenticationFailure) rethrow;
-        await session.storage.delete(key: _pendingAttendanceKey);
+        await session.clearPendingAttendance();
         throw StateError(
           'لم يقبل الخادم محاولة الحضور السابقة: ${HadirApi.errorMessage(error)}',
         );
@@ -240,10 +238,7 @@ class AttendanceService {
     } on DioException catch (error) {
       final status = error.response?.statusCode;
       if (status == null || status >= 500) {
-        await session.storage.write(
-          key: _pendingAttendanceKey,
-          value: jsonEncode(payload),
-        );
+        await session.savePendingAttendance(jsonEncode(payload));
         throw StateError(
           'تعذر استلام تأكيد الخادم. حُفظت المحاولة بأمان وستتم مزامنتها عند عودة الاتصال.',
         );
@@ -255,10 +250,7 @@ class AttendanceService {
         : <String, dynamic>{};
     final recordedAt = HadirTime.fromTimestamp(record['timestamp']);
     if (recordedAt == null) {
-      await session.storage.write(
-        key: _pendingAttendanceKey,
-        value: jsonEncode(payload),
-      );
+      await session.savePendingAttendance(jsonEncode(payload));
       throw StateError(
         'لم يصل تأكيد مكتمل من الخادم. حُفظت المحاولة بأمان لمراجعتها عند عودة الاتصال.',
       );
