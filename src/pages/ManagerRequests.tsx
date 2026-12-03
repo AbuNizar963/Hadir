@@ -44,6 +44,12 @@ const statusLabel = (status: string) => {
       return "مرفوض";
     case "confirmed":
       return "تم التأكيد";
+    case "completed":
+      return "انتهت الإجازة";
+    case "returned-early":
+      return "عاد مبكرًا";
+    case "returned-for-edit":
+      return "معاد للتعديل";
     default:
       return status;
   }
@@ -166,10 +172,18 @@ export default function ManagerRequests() {
         employeeName: String(row.employee_name ?? row.employeeName ?? row.employee_id ?? ""),
         jobNumber: String(row.job_number ?? row.jobNumber ?? ""),
         reason: String(row.reason || "بدون سبب"),
-        status: String(row.status || "pending"),
+        status: row.completed_at
+          ? "completed"
+          : String(row.status || "pending") === "returned"
+            ? row.actual_return_at
+              ? "returned-early"
+              : "returned-for-edit"
+            : String(row.status || "pending"),
         createdAt: String(row.created_at || new Date().toISOString()),
         startAt: row.start_at,
         endAt: row.end_at,
+        actualReturnAt: row.actual_return_at,
+        completedAt: row.completed_at,
         leaveTypeId: row.leave_type_id,
       }));
       const next = [
