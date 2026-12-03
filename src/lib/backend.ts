@@ -648,7 +648,19 @@ export async function uploadBackendHrLeaveAttachment(
   roleHint: RoleHint = activeRole() || "employee",
 ) {
   const form = new FormData();
-  form.set("file", file);
+  const extension = file.name.split(".").pop()?.toLowerCase() || "";
+  const fallbackTypes: Record<string, string> = {
+    pdf: "application/pdf",
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    png: "image/png",
+    webp: "image/webp",
+    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  };
+  const contentType = file.type || fallbackTypes[extension] || "";
+  if (!contentType) throw new Error("نوع الملف غير مدعوم.");
+  const uploadFile = file.type ? file : new File([file], file.name, { type: contentType });
+  form.set("file", uploadFile);
   return requestWithRetry<{ ok: boolean; id: string; fileName: string; contentType: string; sizeBytes: number; sha256: string }>(
     `/api/hr/leave-requests/${encodeURIComponent(requestId)}/attachments`,
     { method: "POST", body: form },
