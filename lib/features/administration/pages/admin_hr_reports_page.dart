@@ -202,7 +202,7 @@ class _AdminHrReportsPageState extends State<AdminHrReportsPage> {
         default:
           rows.add(['الموظف', 'الرقم الوظيفي', 'نوع الإجازة', 'البداية', 'النهاية', 'الدقائق المطلوبة', 'الحالة', 'السبب']);
           for (final row in _currentRows) {
-            rows.add(['${row['employeeName'] ?? ''}', '${row['jobNumber'] ?? ''}', '${row['leaveTypeName'] ?? ''}', '${row['start_at'] ?? ''}', '${row['effective_end_at'] ?? row['end_at'] ?? ''}', '${row['requested_minutes'] ?? 0}', _label(row['status']), '${row['reason'] ?? ''}']);
+            rows.add(['${row['employeeName'] ?? ''}', '${row['jobNumber'] ?? ''}', '${row['leaveTypeName'] ?? ''}', '${row['start_at'] ?? ''}', '${row['effective_end_at'] ?? row['end_at'] ?? ''}', '${row['requested_minutes'] ?? 0}', _leaveStatusLabel(row), '${row['reason'] ?? ''}']);
           }
       }
       final header = CellStyle(
