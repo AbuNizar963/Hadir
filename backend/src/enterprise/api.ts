@@ -245,7 +245,7 @@ export async function handleEnterpriseApi(
     }
     const systemTimezone = await systemTimeZone(env);
     const occurredAt = String(input.occurredAt || "").trim();
-    if (!/(?:Z|[+-]\\d{2}:\\d{2})$/i.test(occurredAt) || !Number.isFinite(new Date(occurredAt).getTime())) {
+    if (!/(?:Z|[+-]\d{2}:\d{2})$/i.test(occurredAt) || !Number.isFinite(new Date(occurredAt).getTime())) {
       return json({ error: "وقت الحدث يجب أن يكون ISO-8601 مطلقاً مع Z أو فرق زمني" }, 400, origin);
     }
     const timezoneResolution = await resolveTimeZoneAt(env.DB, occurredAt, systemTimezone);
