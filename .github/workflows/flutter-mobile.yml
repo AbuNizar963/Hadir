@@ -10,6 +10,8 @@ on:
       - 'lib/**'
       - 'test/**'
       - 'tool/attendance_engine_verify/**'
+      - 'contracts/attendance/v1/**'
+      - 'backend/test/**'
       - 'third_party/**'
       - 'scripts/**'
       - 'backend/src/**'
