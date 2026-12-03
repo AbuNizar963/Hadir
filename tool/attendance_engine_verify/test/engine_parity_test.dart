@@ -14,6 +14,10 @@ import 'package:hadir/core/attendance_engine/evaluation.dart';
 import 'package:hadir/core/attendance_engine/engine.dart';
 // ignore: depend_on_referenced_packages
 import 'package:hadir/core/attendance_engine/time.dart';
+// ignore: depend_on_referenced_packages
+import 'package:hadir/core/attendance_engine/models.dart';
+// ignore: depend_on_referenced_packages
+import 'package:hadir/core/attendance_engine/schedules.dart';
 
 void main() {
   tzdata.initializeTimeZones();
@@ -135,6 +139,43 @@ void main() {
     expect(run.shifts.first.exceptions.map((item) => item.code), contains('OPEN_BREAK_AT_CHECKOUT'));
     expect(run.evaluations.first.minutes.approved, 0);
   });
+
+  for (final durationMinutes in [36 * 60, 96 * 60, 7 * 24 * 60]) {
+    test('rotation schedule preserves \${durationMinutes ~/ 60}-hour shift duration', () {
+      final assignment = ScheduleAssignment(
+        id: 'rotation-$durationMinutes',
+        employeeId: 'employee-long-shift',
+        effectiveFrom: '2026-03-01',
+        effectiveTo: null,
+        policyVersion: 'policy-test',
+        schedule: WorkSchedule(
+          kind: 'ROTATION',
+          timezone: 'Asia/Damascus',
+          workDays: const [],
+          segments: const [ShiftSegment(start: '08:00')],
+          rotation: RotationRule(
+            anchorDate: '2026-03-01',
+            onDays: 1,
+            offDays: 5,
+            startTime: '08:00',
+            shiftDurationMinutes: durationMinutes,
+          ),
+        ),
+      );
+      final occurrences = expandScheduleOccurrences(
+        [assignment],
+        '2026-03-01',
+        '2026-03-01',
+        tz.getLocation('Asia/Damascus'),
+      );
+      expect(occurrences, hasLength(1));
+      expect(occurrences.single.scheduledMinutes, durationMinutes);
+      expect(
+        occurrences.single.end.difference(occurrences.single.start).inMinutes,
+        durationMinutes,
+      );
+    });
+  }
 
   test('DST gap resolves forward', () {
     final resolved = localDateTimeToInstant('2026-03-08', '02:30', tz.getLocation('America/New_York'));
