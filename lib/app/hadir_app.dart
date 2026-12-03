@@ -109,8 +109,11 @@ class _UpdaterBootstrapState extends State<_UpdaterBootstrap>
       final session = HadirSession();
       final token = await session.token() ?? await session.adminToken();
       if (token == null || token.isEmpty) return;
-      final timezone = await HadirApi(token: token).systemTimeZone();
-      HadirTime.configure(timezone);
+      final clock = await HadirApi(token: token).systemClock();
+      HadirTime.configure(
+        clock['timezone']!,
+        serverNow: clock['serverNow'],
+      );
     } catch (_) {
       // Keep the last valid organization timezone while the device is offline.
     }
