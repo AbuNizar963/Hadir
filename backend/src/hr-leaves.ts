@@ -12,6 +12,19 @@ import { requestWithBodyLimit } from "./request-body-limit.js";
 const uid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
 
+export function calculateHrLeaveAttachmentExpiry(
+  createdAt: string,
+  retentionDaysValue?: string,
+): string | null {
+  const retentionDays = Number(retentionDaysValue);
+  if (!Number.isInteger(retentionDays) || retentionDays <= 0 || retentionDays > 36500)
+    return null;
+  const createdAtMs = Date.parse(createdAt);
+  if (!Number.isFinite(createdAtMs)) return null;
+  return new Date(createdAtMs + retentionDays * 24 * 60 * 60 * 1000).toISOString();
+}
+
+
 export async function cleanupExpiredHrLeaveAttachments(
   env: Env,
   at = new Date(),
@@ -467,12 +480,10 @@ export async function handleHrLeaveApi(
         },
       });
       const createdAt = now();
-      const retentionDays = Number(env.HR_LEAVE_ATTACHMENT_RETENTION_DAYS);
-      const retentionConfigured =
-        Number.isInteger(retentionDays) && retentionDays > 0 && retentionDays <= 36500;
-      const expiresAt = retentionConfigured
-        ? new Date(Date.parse(createdAt) + retentionDays * 24 * 60 * 60 * 1000).toISOString()
-        : null;
+      const expiresAt = calculateHrLeaveAttachmentExpiry(
+        createdAt,
+        env.HR_LEAVE_ATTACHMENT_RETENTION_DAYS,
+      );
       try {
         await env.DB.prepare(
           "INSERT INTO hr_leave_attachments(id,request_id,employee_id,object_key,file_name,content_type,size_bytes,sha256,uploaded_by,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
