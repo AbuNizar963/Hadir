@@ -171,6 +171,8 @@ export default {
           "hr_leave_request_events",
           "employee_lifecycle_events",
           "settings_audit_log",
+          "request_review_audit",
+          "request_time_intervals",
         ].filter((table) => !tables.has(table));
         for (const [table, column] of columnChecks) {
           if (!tables.has(table)) {
@@ -189,10 +191,12 @@ export default {
           "employee_lifecycle_immutable_delete",
           "settings_audit_log_immutable_update",
           "settings_audit_log_immutable_delete",
+          "request_review_audit_immutable_update",
+          "request_review_audit_immutable_delete",
         ] as const;
         const triggerRows = await env.DB
           .prepare(
-            "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (?,?,?,?)",
+            "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (?,?,?,?,?,?)",
           )
           .bind(...requiredTriggers)
           .all<{ name: string }>();
@@ -206,13 +210,15 @@ export default {
         return json(
           {
             ok,
-            apiVersion: "hadir-api-0040",
+            apiVersion: "hadir-api-0042",
             capabilities: [
               "hr-leave-lifecycle-v2",
               "enterprise-api-v1",
               "attendance-challenge-idempotency-v1",
               "organization-server-clock-v1",
               "versioned-settings-audit-v1",
+              "request-review-audit-v1",
+              "permission-time-intervals-v1",
             ],
             missingSchema,
           },
@@ -223,7 +229,7 @@ export default {
         return json(
           {
             ok: false,
-            apiVersion: "hadir-api-0040",
+            apiVersion: "hadir-api-0042",
             error: error instanceof Error ? error.message : String(error),
           },
           503,
