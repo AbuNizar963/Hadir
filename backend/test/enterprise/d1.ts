@@ -109,7 +109,18 @@ export class TestD1 {
         grace_period_minutes INTEGER NOT NULL DEFAULT 10,
         rotation_days_on INTEGER,
         rotation_days_off INTEGER,
+        rotation_daily_attendance_enabled INTEGER NOT NULL DEFAULT 0,
+        rotation_daily_attendance_time TEXT,
+        rotation_daily_attendance_grace_minutes INTEGER,
+        is_vip INTEGER NOT NULL DEFAULT 0,
+        auto_check_in INTEGER NOT NULL DEFAULT 0,
+        auto_check_out INTEGER NOT NULL DEFAULT 0,
         work_days_json TEXT NOT NULL DEFAULT '[]'
+      );
+      CREATE TABLE IF NOT EXISTS escape_events (
+        employee_id TEXT NOT NULL,
+        status TEXT NOT NULL,
+        timestamp TEXT NOT NULL
       );
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS requests (
