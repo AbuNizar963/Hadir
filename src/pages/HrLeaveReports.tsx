@@ -35,6 +35,12 @@ const statusLabel = (value: unknown) => {
   };
   return labels[String(value || "")] || String(value || "—");
 };
+const leaveRequestStatusLabel = (row: Record<string, any>) => {
+  if (row.status !== "returned") return statusLabel(row.status);
+  if (row.completed_at) return "مكتمل";
+  if (row.actual_return_at) return "عودة مبكرة";
+  return "معاد للتعديل";
+};
 
 const tabLabels: Record<ReportTab, string> = {
   requests: "طلبات الإجازات",
@@ -96,7 +102,7 @@ export default function HrLeaveReports() {
     const columns: Record<ReportTab, { headers: string[]; rows: (string | number)[][] }> = {
       requests: {
         headers: ["الموظف", "الرقم الوظيفي", "نوع الإجازة", "من", "إلى", "الدقائق المطلوبة", "الحالة", "السبب"],
-        rows: report.requests.map((row) => [row.employeeName || "", row.jobNumber || "", row.leaveTypeName || "", row.start_at || "", row.effective_end_at || row.end_at || "", Number(row.requested_minutes || 0), statusLabel(row.status), row.reason || ""]),
+        rows: report.requests.map((row) => [row.employeeName || "", row.jobNumber || "", row.leaveTypeName || "", row.start_at || "", row.effective_end_at || row.end_at || "", Number(row.requested_minutes || 0), leaveRequestStatusLabel(row), row.reason || ""]),
       },
       balances: {
         headers: ["الموظف", "الرقم الوظيفي", "نوع الإجازة", "بداية الفترة", "نهاية الفترة", "الرصيد الافتتاحي", "المستحق", "المستهلك", "المعاد", "الرصيد الختامي"],
@@ -272,7 +278,7 @@ export default function HrLeaveReports() {
                     {rows.map((row, index) => <tr key={String(row.id || row.requestId || index)} className="border-b last:border-0">
                       {tab === "requests" && <>
                         <td className="px-3 py-3">{row.employeeName || "—"}</td><td className="px-3 py-3">{row.leaveTypeName || "—"}</td>
-                        <td className="px-3 py-3">{dateLabel(row.start_at)} – {dateLabel(row.effective_end_at || row.end_at)}</td><td className="px-3 py-3">{minutesLabel(row.requested_minutes)}</td><td className="px-3 py-3">{statusLabel(row.status)}</td><td className="px-3 py-3">{row.reason || "—"}</td>
+                        <td className="px-3 py-3">{dateLabel(row.start_at)} – {dateLabel(row.effective_end_at || row.end_at)}</td><td className="px-3 py-3">{minutesLabel(row.requested_minutes)}</td><td className="px-3 py-3">{leaveRequestStatusLabel(row)}</td><td className="px-3 py-3">{row.reason || "—"}</td>
                       </>}
                       {tab === "balances" && <>
                         <td className="px-3 py-3">{row.employeeName || "—"}</td><td className="px-3 py-3">{row.leaveTypeName || "—"}</td><td className="px-3 py-3">{row.periodStart} – {row.periodEnd}</td>
