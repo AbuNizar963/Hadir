@@ -222,10 +222,13 @@ export function evaluateShift(
   else if (minutes.late > 0) status = "LATE";
   else status = "PRESENT";
 
-  if (context.employeeStatus && context.employeeStatus !== "active" && status !== "ABSENT" && status !== "NOT_STARTED") {
+  if (context.employeeStatus && context.employeeStatus !== "active") {
     exceptions.push(
       exception("EMPLOYEE_NOT_ACTIVE", "BLOCKING", "الموظف غير نشط في تاريخ المناوبة", [], undefined),
     );
+    // A suspended or terminated employee is not an absence; keep the
+    // scheduled occurrence visible without charging an unexcused absence.
+    if (status === "ABSENT" || status === "NOT_STARTED") status = "INVALID";
   }
 
   if (leaveMinutes > 0 && !onLeave) {
