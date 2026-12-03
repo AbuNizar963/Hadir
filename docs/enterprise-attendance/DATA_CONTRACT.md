@@ -134,4 +134,4 @@ earlyLeave, overtime, night, holiday`.
 
 - `lib/core/attendance_engine/*.dart` يعيد تنفيذ نفس الخوارزميات بلا اعتماد على Flutter.
 - `tool/attendance_engine_verify` يقرأ نفس ملفات `contracts/attendance/v1` ويقارن الناتج حقلاً بحقل.
-- 20/20 سيناريو متطابقة، إضافة إلى اختبارات DST مستقلة.
+- 22/22 سيناريو متطابقة، إضافة إلى اختبارات DST مستقلة.
