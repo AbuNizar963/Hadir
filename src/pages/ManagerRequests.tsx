@@ -3,6 +3,8 @@ import ManagerLayout from "@/components/layout/ManagerLayout";
 import {
   getBackendAdmins,
   getBackendHrLeaveRequests,
+  getBackendHrLeaveAttachments,
+  downloadBackendHrLeaveAttachment,
   getBackendRequests,
   reviewBackendHrLeaveRequest,
   updateBackendRequest,
@@ -537,6 +539,7 @@ const HistoryCard = memo(function HistoryCard({
         </div>
         <span className="badge">{statusLabel(request.status)}</span>
       </div>
+      {request.type === "hr-leave" && <ManagerLeaveAttachments requestId={String(request.id)} />}
       {manageableLeave && (
         <div className="mt-3 flex flex-wrap gap-2">
           <button type="button" className="rounded-lg border px-3 py-1.5 text-xs" onClick={() => void lifecycle(request, "cancel")}>إلغاء الإجازة</button>
@@ -622,6 +625,7 @@ const RequestCard = memo(function RequestCard({
           </button>
         </div>
       </div>
+      {request.type === "hr-leave" && <ManagerLeaveAttachments requestId={String(request.id)} />}
       {request.type === "hr-leave" && (
         <div className="mt-3 flex flex-wrap gap-2 border-t border-border/60 pt-3">
           <button type="button" disabled={busy} className="rounded-lg border px-3 py-1.5 text-xs disabled:opacity-50" onClick={() => void workflow(request, "delegate")}>تفويض الموافقة</button>
@@ -632,3 +636,75 @@ const RequestCard = memo(function RequestCard({
     </section>
   );
 });
+
+function ManagerLeaveAttachments({ requestId }: { requestId: string }) {
+  const [open, setOpen] = useState(false);
+  const [items, setItems] = useState<HrLeaveAttachment[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const load = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      setItems(await getBackendHrLeaveAttachments(requestId, "admin"));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر تحميل مرفقات الإجازة.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const download = async (item: HrLeaveAttachment) => {
+    setBusy(true);
+    setError("");
+    try {
+      const blob = await downloadBackendHrLeaveAttachment(requestId, item.id, "admin");
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = item.fileName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر تنزيل المرفق.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-3 border-t border-border/60 pt-3">
+      <button
+        type="button"
+        disabled={busy}
+        className="rounded-lg border px-3 py-1.5 text-xs disabled:opacity-50"
+        onClick={() => {
+          const next = !open;
+          setOpen(next);
+          if (next && items.length === 0) void load();
+        }}
+      >
+        {open ? "إخفاء المرفقات" : `عرض المرفقات (${items.length})`}
+      </button>
+      {open && (
+        <div className="mt-2 space-y-2">
+          {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+          {busy && <p className="text-xs text-muted-foreground">جارٍ تحميل المرفقات…</p>}
+          {items.map((item) => (
+            <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/40 p-2 text-xs">
+              <div className="min-w-0">
+                <div className="truncate font-bold">{item.fileName}</div>
+                <div className="text-muted-foreground">{Math.max(1, Math.round(item.sizeBytes / 1024))} KB · {new Date(item.createdAt).toLocaleDateString("ar-EG")}</div>
+              </div>
+              <button type="button" disabled={busy} onClick={() => void download(item)} className="rounded-lg border px-2 py-1 disabled:opacity-50">تنزيل</button>
+            </div>
+          ))}
+          {!busy && items.length === 0 && !error && <p className="text-xs text-muted-foreground">لا توجد مرفقات.</p>}
+        </div>
+      )}
+    </div>
+  );
+}
