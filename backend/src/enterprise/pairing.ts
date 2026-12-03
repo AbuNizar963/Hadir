@@ -290,7 +290,6 @@ export function pairEvents(
           breakMinutes: 0,
           eventIds: [event.eventId],
           exceptions: [],
-          duplicateOfOpen: false,
           invalidOrder: false,
         };
         mutable.push(shift);
