@@ -55,6 +55,7 @@ export class TestD1 {
     this.exec(readFileSync(resolve(process.cwd(), "migrations/0029_enterprise_attendance_engine.sql"), "utf8"));
     this.exec(readFileSync(resolve(process.cwd(), "migrations/0030_hr_leave_foundation.sql"), "utf8"));
     this.exec(readFileSync(resolve(process.cwd(), "migrations/0034_hr_approval_delegation_escalation.sql"), "utf8"));
+    this.exec(readFileSync(resolve(process.cwd(), "migrations/0036_hr_leave_completion.sql"), "utf8"));
     this.exec(`
       CREATE TABLE IF NOT EXISTS admin_accounts (
         id TEXT PRIMARY KEY,
