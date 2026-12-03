@@ -72,6 +72,8 @@ ShiftEvaluation evaluateShift(ShiftRecord shift, ShiftOccurrence occurrence, Eva
   final asOf = context.asOf;
   final location = context.location;
   final reasons = <String>[];
+  final start = shift.scheduledStart;
+  final end = shift.scheduledEnd;
   final leaveRanges = _mergeLeaveIntervals(
     start.millisecondsSinceEpoch,
     end.millisecondsSinceEpoch,
@@ -99,8 +101,6 @@ ShiftEvaluation evaluateShift(ShiftRecord shift, ShiftOccurrence occurrence, Eva
 
   final actualStart = shift.actualStart;
   final actualEnd = shift.actualEnd;
-  final start = shift.scheduledStart;
-  final end = shift.scheduledEnd;
 
   if (shift.status == 'OPEN' || shift.status == 'MISSING_CHECK_OUT' || shift.status == 'OVERDUE_OPEN_SHIFT') {
     if (actualStart != null) {
