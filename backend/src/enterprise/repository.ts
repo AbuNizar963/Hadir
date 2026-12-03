@@ -862,6 +862,42 @@ export function employeeStatusFromLifecycle(
   return fallback;
 }
 
+export async function listEmployeeLifecycleEventsForEmployees(
+  db: D1Database,
+  employeeIds: string[],
+): Promise<Record<string, EmployeeLifecycleEvent[]>> {
+  const grouped: Record<string, EmployeeLifecycleEvent[]> = {};
+  const uniqueIds = [...new Set(employeeIds.map((id) => String(id || "").trim()).filter(Boolean))];
+  for (let offset = 0; offset < uniqueIds.length; offset += 500) {
+    const batch = uniqueIds.slice(offset, offset + 500);
+    if (!batch.length) continue;
+    const placeholders = batch.map(() => "?").join(",");
+    const rows = await db.prepare(
+      `SELECT id,employee_id AS employeeId,event_type AS eventType,effective_date AS effectiveDate,data_json AS dataJson,reason,created_by AS createdBy,created_at AS createdAt FROM employee_lifecycle_events WHERE employee_id IN (${placeholders}) ORDER BY employee_id ASC,effective_date ASC,created_at ASC,id ASC`,
+    ).bind(...batch).all<{
+      id: string;
+      employeeId: string;
+      eventType: EmployeeLifecycleEventType;
+      effectiveDate: string;
+      dataJson: string;
+      reason: string;
+      createdBy: string;
+      createdAt: string;
+    }>();
+    for (const row of rows.results || []) {
+      let data: Record<string, unknown> = {};
+      try {
+        const parsed = JSON.parse(row.dataJson || "{}");
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) data = parsed;
+      } catch {
+        // Preserve the event and its audit metadata if a legacy payload is corrupt.
+      }
+      (grouped[row.employeeId] ||= []).push({ ...row, data });
+    }
+  }
+  return grouped;
+}
+
 export async function resolveEmployeeStatusAt(
   db: D1Database,
   employeeId: string,
