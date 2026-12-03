@@ -346,6 +346,7 @@ jobs:
               "attendance-challenge-idempotency-v1",
               "organization-server-clock-v1",
           }
+          assert data.get("ok") is True,data
           assert data.get("apiVersion")=="hadir-api-0039",data
           missing=required-set(data.get("capabilities") or [])
           assert not missing, f"API compatibility capabilities missing: {sorted(missing)}"
