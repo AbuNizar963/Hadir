@@ -278,6 +278,33 @@ async function leaveDaysFor(
   return days;
 }
 
+type ApprovedLeaveInterval = {
+  requestId: string;
+  startAt: string;
+  endAt: string;
+};
+
+async function leaveIntervalsFor(
+  env: EngineEnv,
+  employeeId: string,
+  fromDay: string,
+  toDay: string,
+  timezone: string,
+): Promise<ApprovedLeaveInterval[]> {
+  const from = localDateTimeToInstant(fromDay, "00:00", timezone).instant.toISOString();
+  const to = localDateTimeToInstant(addDays(toDay, 1), "00:00", timezone).instant.toISOString();
+  const rows = await env.DB.prepare(
+    "SELECT r.id AS requestId,r.start_at AS startAt,COALESCE(r.effective_end_at,r.actual_return_at,r.end_at) AS endAt FROM hr_leave_requests r INNER JOIN hr_leave_types t ON t.id=r.leave_type_id WHERE r.employee_id=? AND t.unit='hour' AND (r.status IN ('approved','extended','partially_cancelled') OR r.completed_at IS NOT NULL OR r.actual_return_at IS NOT NULL) AND r.start_at < ? AND COALESCE(r.effective_end_at,r.actual_return_at,r.end_at) > ? ORDER BY r.start_at,r.id",
+  )
+    .bind(employeeId, to, from)
+    .all<ApprovedLeaveInterval>();
+  return (rows.results || []).filter((row) => {
+    const start = Date.parse(row.startAt);
+    const end = Date.parse(row.endAt);
+    return Number.isFinite(start) && Number.isFinite(end) && end > start;
+  });
+}
+
 export type EmployeeEvaluation = {
   employee: EmployeeRecord;
   shifts: ShiftRecord[];
@@ -340,7 +367,10 @@ export async function evaluateEmployee(
   );
   const pairing = pairEvents(occurrences, activeEvents(events), asOf, policy);
   const holidays = await holidayDatesFor(env, fromDay, toDay);
-  const leaves = await leaveDaysFor(env, employeeId, fromDay, toDay, timezone);
+  const [leaves, approvedLeaveIntervals] = await Promise.all([
+    leaveDaysFor(env, employeeId, fromDay, toDay, timezone),
+    leaveIntervalsFor(env, employeeId, fromDay, toDay, timezone),
+  ]);
   const occurrenceById = new Map(
     occurrences.map((occurrence) => [occurrence.occurrenceId, occurrence]),
   );
@@ -360,6 +390,7 @@ export async function evaluateEmployee(
       timezone: occurrence.timezone,
       holidayDates: holidays,
       leaveDays: leaves,
+      approvedLeaveIntervals,
       employeeStatus:
         employee.status === "active"
           ? "active"
