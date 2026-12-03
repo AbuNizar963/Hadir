@@ -11,6 +11,7 @@ import {
   manageBackendHrLeaveApproval,
   updateBackendHrLeaveLifecycle,
 } from "@/lib/backend";
+import type { HrLeaveAttachment } from "@/lib/backend";
 import {
   getNotifications,
   markAsRead as markNotificationAsRead,
