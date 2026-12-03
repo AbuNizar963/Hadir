@@ -186,7 +186,7 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
 
   Future<void> _manageApproval(Map<String, dynamic> request, String action) async {
     if (request["type"] != "hr-leave" || _busy != null) return;
-    final reason = await _ask(action == "delegate" ? "سبب التفويض" : action == "escalate" ? "سبب التصعيد" : "سبب الإرجاع للتعديل");
+    final reason = await _ask(action == "delegate" ? "سبب التفويض" : action == "escalate" ? "سبب التصعيد" : action == "cancel_delegation" ? "سبب إلغاء التفويض الحالي" : "سبب الإرجاع للتعديل");
     if (!mounted || reason == null || reason.isEmpty) return;
     final payload = <String, dynamic>{"action": action, "reason": reason};
     if (action == "delegate") {
@@ -535,6 +535,7 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
           const SizedBox(height: 8),
           Wrap(spacing: 6, runSpacing: 6, children: [
             OutlinedButton(onPressed: busy ? null : () => _manageApproval(request, 'delegate'), child: const Text('تفويض')),
+            OutlinedButton(onPressed: busy ? null : () => _manageApproval(request, 'cancel_delegation'), child: const Text('إلغاء التفويض الحالي')),
             OutlinedButton(onPressed: busy ? null : () => _manageApproval(request, 'escalate'), child: const Text('تصعيد للمالك')),
             OutlinedButton(onPressed: busy ? null : () => _manageApproval(request, 'return_for_edit'), child: const Text('إرجاع للتعديل')),
           ]),

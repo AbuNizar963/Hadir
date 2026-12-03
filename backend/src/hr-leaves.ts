@@ -1559,6 +1559,19 @@ export async function handleHrLeaveApi(
         503,
         origin,
       );
+    if (
+      approvalAction === "cancel_delegation" &&
+      !availableTables.has("hr_leave_approval_delegations")
+    )
+      return json(
+        {
+          error: "HR_SCHEMA_NOT_READY",
+          message: "ترحيل تفويض الموافقات غير مطبق.",
+          missingTables: ["hr_leave_approval_delegations"],
+        },
+        503,
+        origin,
+      );
     const approvalRequest = await env.DB.prepare(
       "SELECT * FROM hr_leave_requests WHERE id=? AND status IN ('pending','returned') LIMIT 1",
     )
@@ -1590,6 +1603,74 @@ export async function handleHrLeaveApi(
           .bind(approvalRequest.id, currentApproval.sequence)
           .first<any>()
       : null;
+    const actionReason = String(body.reason || "").trim();
+    if (approvalAction === "cancel_delegation") {
+      if (!actionReason)
+        return json({ error: "سبب الإجراء مطلوب" }, 400, origin);
+      if (!activeDelegation)
+        return json({ error: "لا يوجد تفويض نشط لهذه المرحلة" }, 409, origin);
+      if (
+        actor.role !== "owner" &&
+        String(activeDelegation.fromApproverId) !== actor.id
+      )
+        return json(
+          { error: "إلغاء التفويض متاح للمفوِّض أو المالك فقط" },
+          403,
+          origin,
+        );
+
+      const revokedAt = now();
+      const results = await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE hr_leave_approval_delegations SET status='revoked' WHERE id=? AND status='active' AND EXISTS (SELECT 1 FROM hr_leave_approvals WHERE request_id=? AND sequence=? AND status='pending' AND approver_id=?)",
+        ).bind(
+          activeDelegation.id,
+          approvalRequest.id,
+          currentApproval.sequence,
+          activeDelegation.toApproverId,
+        ),
+        env.DB.prepare(
+          "UPDATE hr_leave_approvals SET approver_id=? WHERE request_id=? AND sequence=? AND status='pending' AND approver_id=? AND changes()>0",
+        ).bind(
+          activeDelegation.fromApproverId,
+          approvalRequest.id,
+          currentApproval.sequence,
+          activeDelegation.toApproverId,
+        ),
+        env.DB.prepare(
+          "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) SELECT ?,?,?,?,?,?,? WHERE changes()>0",
+        ).bind(
+          uid(),
+          actor.id,
+          String(actor.name || actor.id),
+          "HR_LEAVE_APPROVAL_DELEGATION_REVOKED",
+          `leave-request:${approvalRequest.id}`,
+          JSON.stringify({
+            delegationId: activeDelegation.id,
+            approvalSequence: currentApproval.sequence,
+            delegatedTo: activeDelegation.toApproverId,
+            reason: actionReason,
+          }),
+          revokedAt,
+        ),
+      ]);
+      if (Number(results[0]?.meta?.changes || 0) < 1)
+        return json(
+          { error: "تعذر إلغاء التفويض؛ ربما عولجت المرحلة بالتزامن" },
+          409,
+          origin,
+        );
+      return json(
+        {
+          ok: true,
+          status: "delegation_revoked",
+          approvalSequence: currentApproval.sequence,
+          approverId: activeDelegation.fromApproverId,
+        },
+        200,
+        origin,
+      );
+    }
     if (activeDelegation) {
       const checkedAt = Date.parse(now());
       const startsAt = Date.parse(String(activeDelegation.startsAt));
@@ -1645,7 +1726,6 @@ export async function handleHrLeaveApi(
       actor.role !== "owner"
     )
       return json({ error: "هذا الطلب موجه لموافق آخر" }, 403, origin);
-    const actionReason = String(body.reason || "").trim();
     if (
       ["delegate", "escalate", "return_for_edit"].includes(approvalAction) &&
       !actionReason

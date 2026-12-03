@@ -38,6 +38,7 @@ const mirroredMigrations = [
   "0042_permission_time_intervals.sql",
   "0043_attendance_excused_minutes.sql",
   "0044_hr_request_event_immutability.sql",
+  "0045_hr_approval_delegation_history.sql",
 ];
 for (const name of mirroredMigrations) {
   assert(migration(name) === stageMigration(name), `stage migration drift: ${name}`);
@@ -133,9 +134,26 @@ try {
     "0042_permission_time_intervals.sql",
     "0043_attendance_excused_minutes.sql",
     "0044_hr_request_event_immutability.sql",
+    "0045_hr_approval_delegation_history.sql",
   ]) {
     db.exec(migration(name));
   }
+
+  db.exec(`
+    INSERT INTO hr_leave_approval_delegations
+      (id,request_id,approval_sequence,from_approver_id,to_approver_id,reason,starts_at,status,created_at)
+    VALUES
+      ('delegation-revoked-1','recovery-request',1,'manager-1','manager-2','first','2026-01-01T00:00:00Z','revoked','2026-01-01T00:00:00Z'),
+      ('delegation-revoked-2','recovery-request',1,'manager-1','manager-3','second','2026-01-02T00:00:00Z','revoked','2026-01-02T00:00:00Z');
+  `);
+  assert(
+    db.prepare("SELECT COUNT(*) AS count FROM hr_leave_approval_delegations WHERE status='revoked'").get()?.count === 2,
+    "delegation history must allow repeated revocations for the same approval step",
+  );
+  assert(
+    db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_hr_leave_delegations_one_active'").get()?.name === "idx_hr_leave_delegations_one_active",
+    "one-active-delegation index missing",
+  );
 
   assert(
     db.prepare("SELECT organization_id FROM employees WHERE id='employee-1'").get()?.organization_id === "org-default",

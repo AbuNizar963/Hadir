@@ -199,6 +199,12 @@ export class TestD1 {
         "utf8",
       ),
     );
+    this.exec(
+      readFileSync(
+        resolve(process.cwd(), "migrations/0045_hr_approval_delegation_history.sql"),
+        "utf8",
+      ),
+    );
   }
 
   exec(sql: string): void {

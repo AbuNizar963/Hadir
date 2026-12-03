@@ -816,6 +816,49 @@ test("leave approval workflow supports delegation, escalation, and return-for-ed
   assert.equal((await d1.DB.prepare("SELECT status FROM hr_leave_approvals WHERE request_id='return-edit-1'").first<any>())?.status, "returned");
 });
 
+test("leave approval delegation can be revoked repeatedly by its original approver with audit", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,created_at) VALUES('mgr-2','mgr2','hash','مدير ثان','manager',1,'org-1','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,created_by,created_at,updated_at) VALUES('delegation-revoke','emp-1','lt-annual','2026-12-10T06:00:00Z','2026-12-10T14:00:00Z',480,'طلب إجازة','pending','delegation-revoke-key','emp-1','2026-12-01','2026-12-01')");
+  d1.DB.exec("INSERT INTO hr_leave_approvals(id,request_id,sequence,approver_role,approver_id,status,created_at) VALUES('delegation-revoke-step','delegation-revoke',1,'manager','mgr-1','pending','2026-12-01')");
+
+  const delegate = () => handleHrLeaveApi(
+    request("/api/hr/leave-requests/delegation-revoke", { method: "PATCH", body: JSON.stringify({
+      action: "delegate", toApproverId: "mgr-2", reason: "تغطية مؤقتة",
+      startsAt: "2026-01-01T00:00:00Z", endsAt: "2027-01-01T00:00:00Z",
+    }) }),
+    { DB: d1.DB as any }, manager, "*",
+  );
+  assert.equal((await delegate())?.status, 200);
+
+  const noReason = await handleHrLeaveApi(
+    request("/api/hr/leave-requests/delegation-revoke", { method: "PATCH", body: JSON.stringify({ action: "cancel_delegation" }) }),
+    { DB: d1.DB as any }, manager, "*",
+  );
+  assert.equal(noReason?.status, 400);
+  const wrongActor = await handleHrLeaveApi(
+    request("/api/hr/leave-requests/delegation-revoke", { method: "PATCH", body: JSON.stringify({ action: "cancel_delegation", reason: "إلغاء" }) }),
+    { DB: d1.DB as any }, { id: "mgr-2", name: "مدير ثان", role: "manager" }, "*",
+  );
+  assert.equal(wrongActor?.status, 403);
+
+  const revoke = () => handleHrLeaveApi(
+    request("/api/hr/leave-requests/delegation-revoke", { method: "PATCH", body: JSON.stringify({ action: "cancel_delegation", reason: "انتهت الحاجة للتفويض" }) }),
+    { DB: d1.DB as any }, manager, "*",
+  );
+  assert.equal((await revoke())?.status, 200);
+  assert.equal((await d1.DB.prepare("SELECT approver_id FROM hr_leave_approvals WHERE request_id='delegation-revoke'").first<any>())?.approver_id, "mgr-1");
+  assert.equal((await d1.DB.prepare("SELECT status FROM hr_leave_approval_delegations WHERE request_id='delegation-revoke'").first<any>())?.status, "revoked");
+  assert.equal((await d1.DB.prepare("SELECT COUNT(*) AS count FROM enterprise_audit_log WHERE action='HR_LEAVE_APPROVAL_DELEGATION_REVOKED'").first<any>())?.count, 1);
+
+  assert.equal((await delegate())?.status, 200);
+  assert.equal((await revoke())?.status, 200);
+  assert.equal((await d1.DB.prepare("SELECT COUNT(*) AS count FROM hr_leave_approval_delegations WHERE request_id='delegation-revoke' AND status='revoked'").first<any>())?.count, 2);
+  assert.equal((await d1.DB.prepare("SELECT COUNT(*) AS count FROM enterprise_audit_log WHERE action='HR_LEAVE_APPROVAL_DELEGATION_REVOKED'").first<any>())?.count, 2);
+});
+
 
 test("leave attachments require their dedicated R2 binding and never fall back to profile images", async () => {
   const d1 = createTestDb();
