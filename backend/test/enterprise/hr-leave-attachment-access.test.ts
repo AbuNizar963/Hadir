@@ -60,3 +60,70 @@ test("an owner can list leave attachments for an employee", async () => {
     { id: "attachment-1", fileName: "private.pdf" },
   ]);
 });
+
+test("attachment upload and deletion are recorded in the immutable enterprise audit log", async () => {
+  const { DB } = seedAttachmentDb();
+  const putKeys: string[] = [];
+  const deletedKeys: string[] = [];
+  const bucket = {
+    put: async (key: string) => { putKeys.push(key); },
+    delete: async (key: string) => { deletedKeys.push(key); },
+  };
+  const form = new FormData();
+  form.set("file", new File(
+    [new TextEncoder().encode("%PDF-1.7 audited attachment")],
+    "audited.pdf",
+    { type: "application/pdf" },
+  ));
+  const uploaded = await handleHrLeaveApi(
+    new Request("https://hadir.local/api/hr/leave-requests/leave-1/attachments", { method: "POST", body: form }),
+    { DB: DB as any, LEAVE_ATTACHMENTS: bucket as any },
+    { id: "owner-1", name: "مالك", role: "owner" },
+    "*",
+  );
+  assert.equal(uploaded?.status, 201);
+  const payload = await uploaded!.json() as { id: string };
+  assert.equal(putKeys.length, 1);
+  const uploadAudit = await DB.prepare(
+    "SELECT action,subject,detail FROM enterprise_audit_log WHERE action='HR_LEAVE_ATTACHMENT_UPLOADED'",
+  ).first<any>();
+  assert.equal(uploadAudit?.action, "HR_LEAVE_ATTACHMENT_UPLOADED");
+  assert.equal(uploadAudit?.subject, "leave-request:leave-1");
+  assert.equal(JSON.parse(uploadAudit?.detail || "{}").attachmentId, payload.id);
+
+  const deleted = await handleHrLeaveApi(
+    new Request(`https://hadir.local/api/hr/leave-requests/leave-1/attachments/${payload.id}`, { method: "DELETE" }),
+    { DB: DB as any, LEAVE_ATTACHMENTS: bucket as any },
+    { id: "owner-1", name: "مالك", role: "owner" },
+    "*",
+  );
+  assert.equal(deleted?.status, 200);
+  assert.deepEqual(deletedKeys, putKeys);
+  const deleteAudit = await DB.prepare(
+    "SELECT action FROM enterprise_audit_log WHERE action='HR_LEAVE_ATTACHMENT_DELETED'",
+  ).first<any>();
+  assert.equal(deleteAudit?.action, "HR_LEAVE_ATTACHMENT_DELETED");
+  const metadata = await DB.prepare(
+    "SELECT deleted_at AS deletedAt FROM hr_leave_attachments WHERE id=?",
+  ).bind(payload.id).first<any>();
+  assert.ok(metadata?.deletedAt);
+});
+
+test("attachment upload rejects MIME-spoofed content before writing to R2", async () => {
+  const { DB } = seedAttachmentDb();
+  let puts = 0;
+  const form = new FormData();
+  form.set("file", new File(
+    [new TextEncoder().encode("<html>not a PDF</html>")],
+    "spoofed.pdf",
+    { type: "application/pdf" },
+  ));
+  const response = await handleHrLeaveApi(
+    new Request("https://hadir.local/api/hr/leave-requests/leave-1/attachments", { method: "POST", body: form }),
+    { DB: DB as any, LEAVE_ATTACHMENTS: { put: async () => { puts += 1; } } as any },
+    { id: "owner-1", name: "مالك", role: "owner" },
+    "*",
+  );
+  assert.equal(response?.status, 415);
+  assert.equal(puts, 0);
+});
