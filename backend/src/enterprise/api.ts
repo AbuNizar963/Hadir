@@ -676,7 +676,7 @@ export async function handleEnterpriseApi(
       subject: id,
       detail: JSON.stringify({ organizationId, branchId, departmentId, version, effectiveFrom, effectiveTo, reason }),
     });
-    return json({ id, organizationId, branchId, departmentId, version, effectiveFrom, effectiveTo, policy }, 201, origin);
+    return json({ id, organizationId, branchId, departmentId, version, effectiveFrom, effectiveTo, supersededPolicies: Number((results[1] as any)?.meta?.changes || 0) + Number((results[2] as any)?.meta?.changes || 0), policy }, 201, origin);
   }
 
   // ---- evaluation / recomputation ---------------------------------------
