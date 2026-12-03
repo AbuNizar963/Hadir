@@ -15,11 +15,11 @@ test("leave attachment validation rejects MIME spoofing and malformed document p
   assert.equal(isValidHrLeaveAttachmentPayload("application/pdf", bytes("<html>not a PDF</html>")), false);
   assert.equal(isValidHrLeaveAttachmentPayload("image/png", bytes("%PDF-1.7")), false);
   assert.equal(isValidHrLeaveAttachmentPayload("image/gif", bytes("GIF89a")), false);
-  assert.equal(isValidHrLeaveAttachmentPayload("application/vnd.openxmlformats-officedocument.wordprocessingml.document", bytes("PK\\x03\\x04 random zip")), false);
+  assert.equal(isValidHrLeaveAttachmentPayload("application/vnd.openxmlformats-officedocument.wordprocessingml.document", new Uint8Array([0x50, 0x4b, 0x03, 0x04, ...new TextEncoder().encode("random zip")]).buffer), false);
 });
 
 test("leave attachment validation requires a DOCX package with Word document parts", () => {
-  const validDocxDirectory = bytes("PK\\x03\\x04...[Content_Types].xml...word/document.xml");
+  const validDocxDirectory = new Uint8Array([0x50, 0x4b, 0x03, 0x04, ...new TextEncoder().encode("...[Content_Types].xml...word/document.xml")]).buffer;
   assert.equal(
     isValidHrLeaveAttachmentPayload(
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
