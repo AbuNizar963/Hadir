@@ -135,7 +135,7 @@ export default function ManagerAttendancePolicies() {
     setError("");
     setSuccess("");
     try {
-      await createBackendOrganizationalReference({
+      const created = await createBackendOrganizationalReference({
         entity: newEntityType,
         code: newCode.trim(),
         name: newName.trim(),
@@ -143,6 +143,9 @@ export default function ManagerAttendancePolicies() {
         ...(newEntityType === "department" ? { branchId: branchId || null } : {}),
         ...(newEntityType === "organization" ? { timezone: newTimezone } : {}),
       });
+      if (newEntityType === "organization") setOrganizationId(created.id);
+      if (newEntityType === "branch") setBranchId(created.id);
+      if (newEntityType === "department") setDepartmentId(created.id);
       setSuccess("تمت إضافة العنصر إلى الهيكل التنظيمي.");
       setNewCode("");
       setNewName("");
