@@ -1,4 +1,7 @@
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/hadir_brand.dart';
@@ -19,6 +22,8 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
   String? _error;
   String? _busy;
   List<Map<String, dynamic>> _requests = [];
+  final Map<String, List<Map<String, dynamic>>> _attachments = {};
+  final Set<String> _loadingAttachments = {};
 
   @override
   void initState() {
@@ -324,6 +329,111 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
         ]),
       );
 
+  Future<void> _loadLeaveAttachments(String requestId) async {
+    if (_attachments.containsKey(requestId) || _loadingAttachments.contains(requestId)) return;
+    setState(() => _loadingAttachments.add(requestId));
+    try {
+      final response = await _dio.get('/api/hr/leave-requests/$requestId/attachments');
+      final rows = response.data is List ? response.data as List : const [];
+      if (!mounted) return;
+      setState(() => _attachments[requestId] = rows
+          .whereType<Map>()
+          .map((row) => Map<String, dynamic>.from(row))
+          .toList());
+    } catch (error) {
+      if (mounted) _snack('تعذر تحميل المرفقات: $error');
+    } finally {
+      if (mounted) setState(() => _loadingAttachments.remove(requestId));
+    }
+  }
+
+  Future<Uint8List?> _readLeaveAttachment(String requestId, String attachmentId) async {
+    final response = await _dio.get<List<int>>(
+      '/api/hr/leave-requests/$requestId/attachments/$attachmentId',
+      options: Options(responseType: ResponseType.bytes),
+    );
+    final bytes = response.data;
+    return bytes == null ? null : Uint8List.fromList(bytes);
+  }
+
+  Future<void> _downloadLeaveAttachment(String requestId, Map<String, dynamic> item) async {
+    try {
+      final bytes = await _readLeaveAttachment(requestId, item['id'].toString());
+      if (bytes == null || bytes.isEmpty) throw Exception('الملف فارغ.');
+      await FilePicker.platform.saveFile(
+        fileName: item['fileName']?.toString() ?? 'leave-attachment',
+        bytes: bytes,
+      );
+      _snack('تم تجهيز المرفق للتنزيل.');
+    } catch (error) {
+      _snack('تعذر تنزيل المرفق: $error');
+    }
+  }
+
+  Future<void> _previewLeaveAttachment(String requestId, Map<String, dynamic> item) async {
+    try {
+      final bytes = await _readLeaveAttachment(requestId, item['id'].toString());
+      if (bytes == null || bytes.isEmpty) throw Exception('الملف فارغ.');
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => Dialog(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: InteractiveViewer(child: Image.memory(bytes, fit: BoxFit.contain)),
+          ),
+        ),
+      );
+    } catch (error) {
+      _snack('تعذر معاينة المرفق: $error');
+    }
+  }
+
+  Widget _leaveAttachmentsPanel(String requestId) => ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        title: Text(
+          'مرفقات الإجازة (\${_attachments[requestId]?.length ?? 0})',
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+        ),
+        onExpansionChanged: (expanded) {
+          if (expanded) _loadLeaveAttachments(requestId);
+        },
+        children: [
+          if (_loadingAttachments.contains(requestId))
+            const Padding(padding: EdgeInsets.all(8), child: LinearProgressIndicator()),
+          ...(_attachments[requestId] ?? const <Map<String, dynamic>>[]).map((item) {
+            final contentType = item['contentType']?.toString() ?? '';
+            final isImage = contentType.startsWith('image/');
+            final size = (item['sizeBytes'] as num?)?.toInt() ?? 0;
+            return ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(isImage ? Icons.image_outlined : Icons.description_outlined),
+              title: Text(item['fileName']?.toString() ?? 'مرفق', maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text('\${(size / 1024).ceil()} KB'),
+              trailing: Wrap(
+                spacing: 0,
+                children: [
+                  if (isImage)
+                    IconButton(
+                      tooltip: 'معاينة',
+                      onPressed: () => _previewLeaveAttachment(requestId, item),
+                      icon: const Icon(Icons.visibility_outlined),
+                    ),
+                  IconButton(
+                    tooltip: 'تنزيل',
+                    onPressed: () => _downloadLeaveAttachment(requestId, item),
+                    icon: const Icon(Icons.download_outlined),
+                  ),
+                ],
+              ),
+            );
+          }),
+          if (!_loadingAttachments.contains(requestId) && (_attachments[requestId]?.isEmpty ?? true))
+            const Padding(padding: EdgeInsets.all(8), child: Text('لا توجد مرفقات.')),
+        ],
+      );
+
   Widget _pendingCard(Map<String, dynamic> request) {
     final id = '${request['id']}';
     final busy = _busy == id;
@@ -342,6 +452,7 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
         if (rebind && request['deviceLabel'] != null) ...[const SizedBox(height: 5), Text('الهاتف المطلوب: ${request['deviceLabel']}', style: const TextStyle(fontSize: 11))],
         const SizedBox(height: 5),
         Text(_date(request['createdAt']).toLocal().toString(), style: const TextStyle(fontSize: 10, color: HadirBrand.muted)),
+        if (request['type'] == 'hr-leave') _leaveAttachmentsPanel(id),
         const SizedBox(height: 12),
         Row(children: [
           Expanded(child: FilledButton(onPressed: busy ? null : () => _review(request, 'approved'), child: Text(busy ? 'جاري…' : 'موافقة'))),
