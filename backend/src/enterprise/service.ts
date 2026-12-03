@@ -38,7 +38,7 @@ import {
 import {
   buildDailyActivity,
   buildHoursReport,
-  buildShiftReport,
+  buildShiftReport as buildShiftReportRows,
 } from "./reports";
 import {
   getEmployee,
@@ -597,7 +597,7 @@ export async function buildShiftReport(
     const end = new Date(shift.scheduledEnd).getTime();
     return start < rangeEnd && end > rangeStart;
   });
-  return buildShiftReport(overlapping);
+  return buildShiftReportRows(overlapping);
 }
 
 export async function buildHoursReportForRange(
