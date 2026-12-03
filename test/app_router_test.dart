@@ -197,6 +197,10 @@ void main() {
       resolveAdminRoleRedirect(location: '/admin/settings', role: 'owner'),
       isNull,
     );
+    expect(
+      resolveAdminRoleRedirect(location: '/manager/employees/transfer', role: 'supervisor'),
+      isNull,
+    );
   });
 
   test('routes premium to the employee center', () {
