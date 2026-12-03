@@ -1498,7 +1498,9 @@
             "night": 480,
             "holiday": 0
           },
-          "exceptions": []
+          "exceptions": [
+            "NIGHT_WORK"
+          ]
         }
       ]
     }
