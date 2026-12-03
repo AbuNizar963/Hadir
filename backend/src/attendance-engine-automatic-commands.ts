@@ -79,7 +79,12 @@ async function loadActiveAutomaticEmployees(env: Env) {
   ).all<any>();
 }
 
-async function loadActiveRequests(env: Env, day: string) {
+async function loadActiveRequests(
+  env: Env,
+  day: string,
+  from: string,
+  to: string,
+) {
   const result = await env.DB.prepare(
     `
       SELECT
@@ -113,6 +118,40 @@ async function loadActiveRequests(env: Env, day: string) {
   for (const row of result.results || []) {
     const id = String(row.employeeId || "").trim();
     if (id) ids.add(id);
+  }
+
+  const tableRows = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('hr_leave_requests','hr_leave_types')",
+  ).all<{ name: string }>();
+  const tables = new Set((tableRows.results || []).map((row) => row.name));
+  if (tables.has("hr_leave_requests") && tables.has("hr_leave_types")) {
+    const columns = await env.DB.prepare(
+      "PRAGMA table_info(hr_leave_requests)",
+    ).all<{ name: string }>();
+    const columnNames = new Set(
+      (columns.results || []).map((column) => column.name),
+    );
+    const completionPredicate = columnNames.has("completed_at")
+      ? "(request.status IN ('approved', 'extended') OR (request.status = 'returned' AND request.completed_at IS NOT NULL))"
+      : "request.status IN ('approved', 'extended')";
+    const hrRows = await env.DB.prepare(
+      `
+        SELECT request.employee_id AS employeeId
+        FROM hr_leave_requests AS request
+        INNER JOIN hr_leave_types AS leaveType
+          ON leaveType.id = request.leave_type_id
+        WHERE ${completionPredicate}
+          AND leaveType.unit = 'day'
+          AND request.start_at < ?
+          AND COALESCE(request.effective_end_at, request.end_at) > ?
+      `,
+    )
+      .bind(to, from)
+      .all<{ employeeId: string }>();
+    for (const row of hrRows.results || []) {
+      const id = String(row.employeeId || "").trim();
+      if (id) ids.add(id);
+    }
   }
 
   return ids;
@@ -282,7 +321,6 @@ export async function runAutomaticAttendance(env: Env) {
   }
 
   const employeeIds = employees.map((employee) => String(employee.id));
-  const activeRequestIds = await loadActiveRequests(env, currentDay);
   const rotationDaysOn = maxRotationDaysOn(employees);
   const fromDay = new Date(
     Date.parse(`${currentDay}T00:00:00Z`) - rotationDaysOn * 86_400_000,
@@ -294,6 +332,12 @@ export async function runAutomaticAttendance(env: Env) {
     .slice(0, 10);
   const from = new Date(`${fromDay}T00:00:00Z`).toISOString();
   const to = new Date(`${toDay}T00:00:00Z`).toISOString();
+  const activeRequestIds = await loadActiveRequests(
+    env,
+    currentDay,
+    from,
+    to,
+  );
   const [
     attendanceByEmployee,
     permissionIntervalsByEmployee,
