@@ -169,7 +169,7 @@ class AttendanceService {
     if (_isCheckIn(type) && !checkInWindowOpen(employee)) {
       throw Exception(checkInWindowError(employee));
     }
-    await api.createAttendance({
+    final response = await api.createAttendance({
       'employeeId': employee['id'],
       'jobNumber': employee['jobNumber'] ?? employee['job_number'],
       'employeeName': employee['name'],
@@ -183,7 +183,18 @@ class AttendanceService {
       'locationId': challenge.locationId,
       'challengeId': challenge.challengeId,
     });
-    return AttendanceResult(HadirTime.now(), challenge.distance, accuracyMeters: challenge.accuracyMeters);
+    final record = response['record'] is Map
+        ? Map<String, dynamic>.from(response['record'] as Map)
+        : <String, dynamic>{};
+    final recordedAt = DateTime.tryParse(record['timestamp']?.toString() ?? '');
+    if (recordedAt == null) {
+      throw StateError('لم يؤكد الخادم وقت تسجيل الحضور.');
+    }
+    return AttendanceResult(
+      recordedAt.toUtc(),
+      challenge.distance,
+      accuracyMeters: challenge.accuracyMeters,
+    );
   }
 
   Future<AttendanceResult> record({required String type, required String qrCode}) async {
