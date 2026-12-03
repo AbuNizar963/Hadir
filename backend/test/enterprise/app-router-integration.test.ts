@@ -86,9 +86,10 @@ test("settings writes append immutable audit history and redact secret values", 
   );
   const token = "settings-audit-integration-token";
   const hash = await tokenHash(token);
+  const now = new Date().toISOString();
   await d1.prepare(
     "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
-  ).bind("settings-session", "settings-owner", "admin", "owner", hash, "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z").run();
+  ).bind("settings-session", "settings-owner", "admin", "owner", hash, now, now).run();
 
   const put = await app.fetch(
     new Request("https://hadir.local/api/settings", {
