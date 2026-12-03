@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdir, readFile } from "node:fs/promises";
+import { access, readdir, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 
 const root = process.cwd();
@@ -7,6 +7,25 @@ const routeSource = await readFile(join(root, "src/App.tsx"), "utf8");
 const declaredRoutes = [...routeSource.matchAll(/<Route\s+path=["']([^"']+)["']/g)].map((match) => match[1]);
 assert.ok(declaredRoutes.includes("*"), "React Router must declare a not-found route.");
 assert.ok(declaredRoutes.includes("/"), "React Router must declare the root route.");
+
+const lazyModules = [...routeSource.matchAll(/import\\(["']@\\/([^"']+)["']\\)/g)].map((match) => match[1]);
+for (const modulePath of lazyModules) {
+  const candidates = [
+    join(root, "src", modulePath + ".tsx"),
+    join(root, "src", modulePath + ".ts"),
+    join(root, "src", modulePath, "index.tsx"),
+    join(root, "src", modulePath, "index.ts"),
+  ];
+  let found = false;
+  for (const candidate of candidates) {
+    try {
+      await access(candidate);
+      found = true;
+      break;
+    } catch {}
+  }
+  assert.ok(found, "Lazy route module does not exist: @/" + modulePath);
+}
 
 const redirectSource = await readFile(join(root, "public/_redirects"), "utf8");
 assert.ok(
