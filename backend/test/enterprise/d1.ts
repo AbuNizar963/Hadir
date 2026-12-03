@@ -134,6 +134,13 @@ export class TestD1 {
         PRIMARY KEY (country_code, holiday_date)
       );
     `);
+    // Apply the same additive request audit migration used by production.
+    this.exec(
+      readFileSync(
+        resolve(process.cwd(), "migrations/0041_requests_review_audit.sql"),
+        "utf8",
+      ),
+    );
   }
 
   exec(sql: string): void {
