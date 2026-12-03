@@ -131,3 +131,34 @@ test("an unused valid challenge is claimed once and a second claim without a rec
   assert.equal(second.ok, false);
   if (!second.ok) assert.equal(second.status, 409);
 });
+
+test("the attendance ledger enforces one record per server-issued challenge", () => {
+  const { d1 } = createTestDb();
+  const insert = d1.db.prepare(
+    "INSERT INTO attendance(id,employee_id,job_number,employee_name,type,timestamp,lat,lng,distance_meters,device_id,ip,qr_code,location_id,challenge_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+  );
+  const values = [
+    "attendance-unique-1",
+    "emp-1",
+    "100",
+    "أحمد",
+    "check-in",
+    "2026-12-03T03:00:00.000Z",
+    33.5,
+    36.2,
+    10,
+    "device-1",
+    "127.0.0.1",
+    "qr-1",
+    "main",
+    "challenge-unique",
+  ];
+  insert.run(...values);
+  assert.throws(
+    () => insert.run(
+      "attendance-unique-2",
+      ...values.slice(1),
+    ),
+    /UNIQUE constraint failed/,
+  );
+});
