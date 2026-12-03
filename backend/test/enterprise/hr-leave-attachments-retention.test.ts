@@ -9,11 +9,11 @@ test("expired leave attachments are removed from R2 and soft-deleted without los
     "INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,created_by,created_at,updated_at) VALUES('leave-1','emp-1','annual','2026-01-01T00:00:00.000Z','2026-01-01T01:00:00.000Z',60,'اختبار','approved','retention-key','emp-1','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z')",
   );
   d1.d1.exec(`
-    INSERT INTO hr_leave_attachments(id,request_id,employee_id,object_key,file_name,content_type,size_bytes,sha256,uploaded_by,created_at,expires_at)
+    INSERT INTO hr_leave_attachments(id,request_id,employee_id,object_key,file_name,content_type,size_bytes,sha256,uploaded_by,created_at,expires_at,deleted_at)
     VALUES
-      ('expired-1','leave-1','emp-1','leave-attachments/expired-1','old.pdf','application/pdf',10,'hash-1','emp-1','2026-01-01T00:00:00.000Z','2026-11-01T00:00:00.000Z'),
-      ('expired-fail','leave-1','emp-1','leave-attachments/fail','retry.pdf','application/pdf',10,'hash-2','emp-1','2026-01-01T00:00:00.000Z','2026-11-02T00:00:00.000Z'),
-      ('future','leave-1','emp-1','leave-attachments/future','future.pdf','application/pdf',10,'hash-3','emp-1','2026-01-01T00:00:00.000Z','2027-01-01T00:00:00.000Z'),
+      ('expired-1','leave-1','emp-1','leave-attachments/expired-1','old.pdf','application/pdf',10,'hash-1','emp-1','2026-01-01T00:00:00.000Z','2026-11-01T00:00:00.000Z',NULL),
+      ('expired-fail','leave-1','emp-1','leave-attachments/fail','retry.pdf','application/pdf',10,'hash-2','emp-1','2026-01-01T00:00:00.000Z','2026-11-02T00:00:00.000Z',NULL),
+      ('future','leave-1','emp-1','leave-attachments/future','future.pdf','application/pdf',10,'hash-3','emp-1','2026-01-01T00:00:00.000Z','2027-01-01T00:00:00.000Z',NULL),
       ('already-deleted','leave-1','emp-1','leave-attachments/deleted','deleted.pdf','application/pdf',10,'hash-4','emp-1','2026-01-01T00:00:00.000Z','2026-10-01T00:00:00.000Z','2026-10-02T00:00:00.000Z')
   `);
 
