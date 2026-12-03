@@ -500,6 +500,7 @@ class _RequestsPageState extends State<RequestsPage> {
                       final contentType = '\${attachment['contentType'] ?? ''}';
                       final isImage = contentType.startsWith('image/');
                       final size = (attachment['sizeBytes'] as num?)?.toInt() ?? 0;
+                      final expiresAt = DateTime.tryParse(attachment['expiresAt']?.toString() ?? '');
                       return ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
