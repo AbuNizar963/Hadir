@@ -15,6 +15,9 @@ export interface EmployeeRequest {
   createdAt: string;
   startDate?: string | null;
   endDate?: string | null;
+  startAt?: string | null;
+  endAt?: string | null;
+  timezone?: string | null;
 }
 
 export interface Location {
