@@ -96,3 +96,17 @@ test("worker app exposes a public compatibility gate for ordered frontend deploy
   assert.ok(body.capabilities?.includes("attendance-challenge-idempotency-v1"));
   assert.ok(body.capabilities?.includes("organization-server-clock-v1"));
 });
+
+test("worker compatibility gate blocks release when a required D1 migration is missing", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec("DROP TABLE attendance_challenges;");
+  const response = await app.fetch(
+    new Request("https://hadir.local/api/deployment/compatibility"),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(response.status, 503);
+  const body = await response.json() as { ok?: boolean; missingSchema?: string[] };
+  assert.equal(body.ok, false);
+  assert.ok(body.missingSchema?.includes("attendance_challenges"));
+});
