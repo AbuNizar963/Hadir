@@ -68,7 +68,8 @@ Set<String>? _requiredAdminRoles(String location) {
       location == '/manager/employees' ||
       location == '/manager/workforce' ||
       location == '/admin/audit' ||
-      location == '/manager/audit') {
+      location == '/manager/audit' ||
+      location == '/manager/attendance-ledger') {
     return managerSupervisorOwner;
   }
 
@@ -129,6 +130,7 @@ String? resolveAuthenticatedRedirect({
     '/manager/requests',
     '/manager/audit',
     '/manager/reports',
+    '/manager/attendance-ledger',
     '/manager/report-archive',
     '/manager/settings',
     '/manager/employees/transfer',
@@ -360,6 +362,12 @@ GoRouter buildAppRouter() => GoRouter(
           path: '/manager/reports',
           builder: (_, __) => const SwipeBackPage(
             child: AdminReportsPage(),
+          ),
+        ),
+        GoRoute(
+          path: '/manager/attendance-ledger',
+          builder: (_, __) => const SwipeBackPage(
+            child: EnterpriseAttendancePage(),
           ),
         ),
         GoRoute(
