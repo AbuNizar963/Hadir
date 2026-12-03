@@ -78,7 +78,13 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
       'deviceLabel': row['device_label'] ?? row['deviceLabel'],
       'startAt': row['start_at'] ?? row['startAt'],
       'endAt': row['end_at'] ?? row['endAt'],
-      'status': '${row['status'] ?? 'pending'}',
+      'status': row['completed_at'] != null
+          ? 'completed'
+          : '${row['status'] ?? 'pending'}' == 'returned'
+              ? (row['actual_return_at'] != null ? 'returned-early' : 'returned-for-edit')
+              : '${row['status'] ?? 'pending'}',
+      'actualReturnAt': row['actual_return_at'],
+      'completedAt': row['completed_at'],
       'createdAt': '${row['created_at'] ?? row['createdAt'] ?? DateTime.now().toIso8601String()}',
     };
   }
@@ -253,6 +259,9 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
       case 'approved': return 'موافق عليه';
       case 'rejected': return 'مرفوض';
       case 'confirmed': return 'تم التأكيد';
+      case 'completed': return 'انتهت الإجازة';
+      case 'returned-early': return 'عاد مبكرًا';
+      case 'returned-for-edit': return 'معاد للتعديل';
       default: return status;
     }
   }
