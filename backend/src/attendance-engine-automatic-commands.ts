@@ -324,13 +324,17 @@ function maxRotationDaysOn(employees: any[]) {
   );
 }
 
-export async function runAutomaticAttendance(env: Env) {
+export async function runAutomaticAttendance(
+  env: Env,
+  now: Date = new Date(),
+  writeAttendance: typeof insertAutomaticAttendance = insertAutomaticAttendance,
+) {
   const tz = await getConfiguredSystemTimeZone(
     env.DB,
     env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
   );
 
-  const current = new Date();
+  const current = now;
   const currentDay = dateKeyLocal(current, tz);
   const employeesResult = await loadActiveAutomaticEmployees(env);
   const employees = (employeesResult.results || []) as any[];
@@ -407,7 +411,7 @@ export async function runAutomaticAttendance(env: Env) {
       current >= effectiveShiftStart &&
       !hasShiftIn
     ) {
-      const record = await insertAutomaticAttendance(
+      const record = await writeAttendance(
         env,
         employee,
         "check-in",
@@ -440,7 +444,7 @@ export async function runAutomaticAttendance(env: Env) {
       latestShiftIn &&
       current >= effectiveShiftEnd
     ) {
-      const record = await insertAutomaticAttendance(
+      const record = await writeAttendance(
         env,
         employee,
         "check-out",
