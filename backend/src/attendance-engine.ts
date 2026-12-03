@@ -1059,7 +1059,10 @@ export async function handleDailyStatus(
             schedule.start &&
             dayKey(schedule.start, timezone) !== day
             ? null
-            : (effectiveAttendanceStart || schedule.start)?.toISOString() || null
+            : (dailyRotationAttendance
+                ? schedule.start
+                : effectiveAttendanceStart || schedule.start
+              )?.toISOString() || null
           : checkIn?.timestamp || null;
       const vipCheckOut =
         isScheduledVip &&
@@ -1071,7 +1074,10 @@ export async function handleDailyStatus(
             now.getTime() >= schedule.end.getTime()
           : day < today ||
             (day === today && now.getTime() >= schedule.end.getTime()))
-          ? (effectiveAttendanceEnd || schedule.end).toISOString()
+          ? (dailyRotationAttendance
+              ? schedule.end
+              : effectiveAttendanceEnd || schedule.end
+            ).toISOString()
           : checkOut?.timestamp || null;
       const centralCheckInAt = vipCheckIn;
       const centralCheckOutAt = vipCheckOut;
