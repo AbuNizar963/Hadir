@@ -116,7 +116,7 @@ export async function handleEnterpriseApi(
 ): Promise<Response | null> {
   const url = new URL(req.url);
   const path = url.pathname.replace(/\/$/, "");
-  if (!path.startsWith("/api/enterprise")) return null;
+  if (!path.startsWith("/api/enterprise") && path !== "/api/organizational-reference") return null;
   if (req.method === "OPTIONS")
     return new Response(null, {
       status: 204,
@@ -175,7 +175,7 @@ export async function handleEnterpriseApi(
   const missingTables = requiredTables.filter(
     (name) => !existingTables.has(name),
   );
-  if (missingTables.length)
+  if (missingTables.length && path !== "/api/organizational-reference")
     return json(
       {
         error: "ENTERPRISE_SCHEMA_NOT_READY",
