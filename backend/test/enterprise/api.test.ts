@@ -1674,7 +1674,7 @@ test("HR leave report returns scoped leave balances, ledger movements, requests 
   assert.equal(report.summary.closingBalanceMinutes, 9120);
   assert.equal(report.summary.permissionIntervals, 2);
   assert.equal(report.summary.permissionMinutes, 90);
-  assert.deepEqual(report.requests.map((row: any) => row.id), ["leave-request-1"]);
+  assert.deepEqual(report.requests.map((row: any) => row.id), ["leave-request-completed", "leave-request-1"]);
   assert.deepEqual(report.movements.map((row: any) => row.id), ["ledger-1"]);
   assert.deepEqual(report.permissions.map((row: any) => row.requestId), ["permission-request-1"]);
 
