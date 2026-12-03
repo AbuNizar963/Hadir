@@ -60,7 +60,7 @@ test("event ingestion returns 201 then 200 for a retried idempotency key", async
   const payload = {
     employeeId: "emp-1",
     type: "CHECK_IN",
-    occurredAt: "2026-03-02T06:00:00.000Z",
+    occurredAt: "2026-03-02T09:00:00.000+03:00",
     source: "MOBILE",
     idempotencyKey: "mobile-retry-0001",
   };
