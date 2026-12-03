@@ -28,7 +28,7 @@ int _rotationCycleDay(RotationRule rotation, String date) {
   return ((diff % cycle) + cycle) % cycle;
 }
 
-ShiftOccurrence _occurrence(ShiftOccurrence Function(DateTime start, DateTime end, List<String> warnings, int durationMinutes, int unpaidBreak) build, ScheduleAssignment assignment, String date, int index, tz.Location location, ShiftSegment segment) {
+ShiftOccurrence _occurrence(ShiftOccurrence Function(DateTime start, DateTime end, List<String> warnings, int durationMinutes, int paidBreak, int unpaidBreak) build, ScheduleAssignment assignment, String date, int index, tz.Location location, ShiftSegment segment) {
   final warnings = <String>[];
   final baseDate = addDays(date, segment.dayOffset < 0 ? 0 : segment.dayOffset);
   final startResolution = localDateTimeToInstant(baseDate, segment.start, location);
@@ -47,6 +47,7 @@ ShiftOccurrence _occurrence(ShiftOccurrence Function(DateTime start, DateTime en
     if (sameDay.resolution == 'ambiguous') warnings.add('AMBIGUOUS_LOCAL_TIME');
   }
   final durationMinutes = end.difference(start).inMinutes;
+  final paidBreak = segment.paidBreak ? segment.breakMinutes : 0;
   final unpaidBreak = segment.paidBreak ? 0 : segment.breakMinutes;
   return build(start, end, warnings.toSet().toList()..sort(), durationMinutes, unpaidBreak);
 }
@@ -69,7 +70,7 @@ List<ShiftOccurrence> expandScheduleOccurrences(List<ScheduleAssignment> assignm
             breakMinutes: schedule.segments.isNotEmpty ? schedule.segments.first.breakMinutes : 0,
           );
           occurrences.add(_occurrence(
-            (start, end, warnings, durationMinutes, unpaidBreak) => ShiftOccurrence(
+            (start, end, warnings, durationMinutes, paidBreak, unpaidBreak) => ShiftOccurrence(
               occurrenceId: '${assignment.employeeId}:${assignment.id}:$cursor:0',
               employeeId: assignment.employeeId,
               scheduleAssignmentId: assignment.id,
@@ -78,6 +79,7 @@ List<ShiftOccurrence> expandScheduleOccurrences(List<ScheduleAssignment> assignm
               start: start,
               end: end,
               scheduledMinutes: durationMinutes - unpaidBreak < 0 ? 0 : durationMinutes - unpaidBreak,
+              paidBreakMinutes: paidBreak,
               unpaidBreakMinutes: unpaidBreak,
               timezone: location.name,
               schedule: schedule,
