@@ -20,6 +20,88 @@ export function getSystemTimeZone(): string {
   return runtimeTimeZone;
 }
 
+/**
+ * Converts an organization-local wall-clock value to an ISO UTC instant.
+ * Ambiguous fall-back times choose the earlier instant; nonexistent spring-
+ * forward times resolve to the first valid wall-clock instant after the gap.
+ */
+export function zonedDateTimeToIso(
+  date: string,
+  time: string,
+  timeZone = getSystemTimeZone(),
+): string {
+  if (!isValidSystemTimeZone(timeZone)) {
+    throw new RangeError("المنطقة الزمنية للمؤسسة غير صالحة.");
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) {
+    throw new RangeError("التاريخ أو الوقت المحدد غير صالح.");
+  }
+
+  const [year, month, day] = date.split("-").map(Number);
+  const [hour, minute] = time.split(":").map(Number);
+  const wallTime = Date.UTC(year, month - 1, day, hour, minute);
+  const calendarCheck = new Date(wallTime);
+  if (
+    calendarCheck.getUTCFullYear() !== year ||
+    calendarCheck.getUTCMonth() + 1 !== month ||
+    calendarCheck.getUTCDate() !== day ||
+    hour > 23 ||
+    minute > 59
+  ) {
+    throw new RangeError("التاريخ أو الوقت المحدد غير صالح.");
+  }
+
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  const wallClockAsUtc = (instant: Date) => {
+    const parts = formatter.formatToParts(instant);
+    const get = (type: string) =>
+      Number(parts.find((part) => part.type === type)?.value || 0);
+    return Date.UTC(
+      get("year"),
+      get("month") - 1,
+      get("day"),
+      get("hour") % 24,
+      get("minute"),
+    );
+  };
+
+  const offsets = new Set<number>();
+  for (const delta of [-36, -12, 0, 12, 36]) {
+    const probe = new Date(wallTime + delta * 60 * 60 * 1000);
+    offsets.add(
+      Math.round((wallClockAsUtc(probe) - probe.getTime()) / 60000),
+    );
+  }
+  const candidates = [...offsets].map(
+    (offset) => new Date(wallTime - offset * 60000),
+  );
+  const exact = candidates
+    .filter((candidate) => wallClockAsUtc(candidate) === wallTime)
+    .sort((left, right) => left.getTime() - right.getTime());
+  if (exact.length) return exact[0].toISOString();
+
+  const after = candidates
+    .map((candidate) => ({
+      candidate,
+      wall: wallClockAsUtc(candidate),
+    }))
+    .filter((item) => item.wall > wallTime)
+    .sort(
+      (left, right) =>
+        left.wall - right.wall ||
+        left.candidate.getTime() - right.candidate.getTime(),
+    );
+  return (after[0]?.candidate || candidates[0] || new Date(wallTime)).toISOString();
+}
+
 export function setSystemTimeZone(value: string): void {
   if (!isValidSystemTimeZone(value)) {
     throw new RangeError("المنطقة الزمنية غير صالحة.");
