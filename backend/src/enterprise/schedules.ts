@@ -219,6 +219,7 @@ function occurrenceFromSegment(
     start: bounds.start,
     end: bounds.end,
     scheduledMinutes: Math.max(0, durationMinutes - unpaidBreak),
+    paidBreakMinutes: paidBreak,
     unpaidBreakMinutes: unpaidBreak,
     timezone,
     schedule: assignment.schedule,
