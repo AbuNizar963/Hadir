@@ -1698,6 +1698,29 @@ test("HR leave report returns scoped leave balances, ledger movements, requests 
     "*",
   );
   assert.equal(invalidRange?.status, 400);
+
+  const employeeFiltered = await handleHrLeaveApi(
+    request("/api/hr/reports/leave?from=2026-06-01&to=2026-06-30&employeeId=emp-1"),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  assert.equal(employeeFiltered?.status, 200);
+  const employeeReport = await employeeFiltered!.json() as any;
+  assert.equal(employeeReport.requests.length, 2);
+  assert.equal(employeeReport.balances.length, 1);
+  assert.equal(employeeReport.permissions.length, 2);
+
+  const typeFiltered = await handleHrLeaveApi(
+    request("/api/hr/reports/leave?from=2026-06-01&to=2026-06-30&leaveTypeId=leave-other"),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  assert.equal(typeFiltered?.status, 200);
+  const typeReport = await typeFiltered!.json() as any;
+  assert.equal(typeReport.requests.length, 0);
+  assert.equal(typeReport.balances.length, 1);
 });
 
 test("effective attendance policies resolve by business date and organizational specificity", async () => {
