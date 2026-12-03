@@ -65,7 +65,13 @@
 ### `employee_lifecycle_events`
 
 `id`, `employee_id`, `event_type` (HIRE/START/SUSPEND/RESUME/LEAVE/RETURN/TRANSFER/TERMINATE/REHIRE),
-`effective_date`, `data_json`, `reason`, `created_by`, `created_at`. إلحاق فقط، مؤرخة السريان.
+`effective_date`, `data_json`, `reason`, `created_by`, `created_at`. إلحاق فقط، مؤرخة السريان، وتحميها migration 0037_employee_lifecycle_immutable.sql بمشغلات تمنع UPDATE/DELETE.
+
+قواعد الحالة التاريخية: HIRE يضع الموظف بانتظار المباشرة (suspended)؛ START وRESUME وRETURN وREHIRE تجعل الحالة active؛ SUSPEND وLEAVE تجعلها suspended؛ TERMINATE يجعلها terminated؛ وTRANSFER لا يغير أهلية الحضور. يُختار آخر حدث حالة ساري في تاريخ المناوبة، ولا يُعاد تفسير الماضي بحالة الموظف الحالية. إذا لم يوجد أي حدث دورة حياة، يبقى employees.status هو fallback التوافقي.
+
+الواجهات: GET /api/enterprise/employees/:id/lifecycle لقراءة التاريخ ضمن نطاق الصلاحية، وPOST /api/enterprise/employees/:id/lifecycle لإضافة حدث بسبب إلزامي، مع سجل تدقيق. الإدارة للمالك/المدير فقط؛ الموظف يقرأ سجله فقط.
+
+عند وجود موظف موقوف أو منتهي الخدمة في تاريخ المناوبة، يضاف EMPLOYEE_NOT_ACTIVE بمستوى BLOCKING، ولا يُحتسب غياب غير مبرر؛ إذا لم يوجد حدث حضور تكون الحالة INVALID بدلاً من ABSENT.
 
 ### `enterprise_audit_log`
 
