@@ -160,8 +160,10 @@ ShiftEvaluation evaluateShift(ShiftRecord shift, ShiftOccurrence occurrence, Eva
     status = 'PRESENT';
   }
 
-  if (context.employeeStatus != 'active' && status != 'ABSENT' && status != 'NOT_STARTED') {
+  if (context.employeeStatus != 'active') {
     exceptions.add(const AttendanceException(code: 'EMPLOYEE_NOT_ACTIVE', severity: 'BLOCKING', message: 'الموظف غير نشط في تاريخ المناوبة', eventIds: []));
+    // Inactive employees must not accrue an unexcused absence.
+    if (status == 'ABSENT' || status == 'NOT_STARTED') status = 'INVALID';
   }
   if (leaveMinutes > 0 && !onLeave) {
     reasons.add('إجازة جزئية معتمدة بواقع $leaveMinutes دقيقة، وتم تخفيض الوقت المتوقع وفق فترتها.');
