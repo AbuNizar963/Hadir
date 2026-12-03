@@ -2,7 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../core/api.dart';
 import '../core/hadir_brand.dart';
+import '../core/hadir_time.dart';
+import '../core/session.dart';
 import '../core/hadir_theme_controller.dart';
 import '../services/updater_service.dart';
 import 'router.dart';
@@ -96,7 +99,20 @@ class _UpdaterBootstrapState extends State<_UpdaterBootstrap>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && _started) {
+      unawaited(_refreshOrganizationTimezone());
       unawaited(_checkForUpdate());
+    }
+  }
+
+  Future<void> _refreshOrganizationTimezone() async {
+    try {
+      final session = HadirSession();
+      final token = await session.token() ?? await session.adminToken();
+      if (token == null || token.isEmpty) return;
+      final timezone = await HadirApi(token: token).systemTimeZone();
+      HadirTime.configure(timezone);
+    } catch (_) {
+      // Keep the last valid organization timezone while the device is offline.
     }
   }
 
