@@ -33,6 +33,8 @@
 قيود: `UNIQUE (employee_id, idempotency_key)`. Triggers `raw_time_events_immutable_update`
 و`raw_time_events_immutable_delete` تمنعان أي تعديل أو حذف في المكان.
 
+يجب إرسال occurred_at كتوقيت ISO-8601 مطلق مع Z أو فرق زمني صريح؛ يرفض المحرك الوقت المحلي المجرد. المنطقة الزمنية لا تؤخذ من الهاتف، بل يحلها الخادم من timezone_history في تاريخ وقوع الحدث ثم من إعداد النظام، ويحفظ معرف تغيير المنطقة ضمن provenance_json. كما يحل الخادم schedule_assignment_id من الإسناد الساري في التاريخ المحلي للحدث عند الإدراج، ولا يثق بمعرف يرسله العميل.
+
 ### `event_corrections`
 
 `correction_id`, `event_id`, `action` (`VOID` أو `AMEND`), `reason` (إلزامي), `actor_id`,
