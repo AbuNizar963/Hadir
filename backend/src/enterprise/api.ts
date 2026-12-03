@@ -9,7 +9,6 @@ import {
   CONTRACT_VERSION,
   DEFAULT_POLICY,
   ENGINE_VERSION,
-  type AttendancePolicy,
 } from "./types";
 import {
   endOfLocalDay,
