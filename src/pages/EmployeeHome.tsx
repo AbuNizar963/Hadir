@@ -577,6 +577,8 @@ export default function EmployeeHome() {
     setReason("");
     setRequestStartDate(todayIso);
     setRequestEndDate(todayIso);
+    setRequestStartTime("09:00");
+    setRequestEndTime("10:00");
     setError(null);
     setRequestSent(false);
     setShowRequest(true);
