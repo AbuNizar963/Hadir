@@ -225,19 +225,19 @@ class _AdminAttendancePoliciesPageState extends State<AdminAttendancePoliciesPag
                           const SizedBox(height: 12),
                           Wrap(spacing: 10, runSpacing: 10, children: [
                             SizedBox(width: 260, child: DropdownButtonFormField<String>(
-                              value: _organizationId,
+                              initialValue: _organizationId,
                               decoration: const InputDecoration(labelText: 'المؤسسة', border: OutlineInputBorder()),
                               items: _organizations.map((row) => DropdownMenuItem(value: '${row['id']}', child: Text('${row['name']}'))).toList(),
                               onChanged: (value) => setState(() { _organizationId = value; _branchId = null; _departmentId = null; }),
                             )),
                             SizedBox(width: 260, child: DropdownButtonFormField<String>(
-                              value: _branchId,
+                              initialValue: _branchId,
                               decoration: const InputDecoration(labelText: 'الفرع (اختياري)', border: OutlineInputBorder()),
                               items: [const DropdownMenuItem<String>(value: null, child: Text('كل الفروع')), ..._branches.map((row) => DropdownMenuItem(value: '${row['id']}', child: Text('${row['name']}')))],
                               onChanged: (value) => setState(() { _branchId = value; _departmentId = null; }),
                             )),
                             SizedBox(width: 260, child: DropdownButtonFormField<String>(
-                              value: _departmentId,
+                              initialValue: _departmentId,
                               decoration: const InputDecoration(labelText: 'القسم (اختياري)', border: OutlineInputBorder()),
                               items: [const DropdownMenuItem<String>(value: null, child: Text('كل الأقسام')), ..._departments.map((row) => DropdownMenuItem(value: '${row['id']}', child: Text('${row['name']}')))],
                               onChanged: (value) => setState(() => _departmentId = value),
@@ -259,7 +259,7 @@ class _AdminAttendancePoliciesPageState extends State<AdminAttendancePoliciesPag
                             _textField('بداية الفترة الليلية HH:MM', _nightStart),
                             _textField('نهاية الفترة الليلية HH:MM', _nightEnd),
                             SizedBox(width: 190, child: DropdownButtonFormField<String>(
-                              value: _roundingMode,
+                              initialValue: _roundingMode,
                               decoration: const InputDecoration(labelText: 'التقريب', border: OutlineInputBorder()),
                               items: const [DropdownMenuItem(value: 'NONE', child: Text('بدون تقريب')), DropdownMenuItem(value: 'NEAREST', child: Text('الأقرب'))],
                               onChanged: (value) => setState(() => _roundingMode = value ?? 'NONE'),
