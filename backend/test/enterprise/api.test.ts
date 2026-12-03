@@ -1116,6 +1116,78 @@ test("partial internal permission does not suppress absence or erase its remaini
   assert.equal(employee?.permissionMinutes, 60);
 });
 
+test("permission at shift end prevents false early-leave minutes", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec(
+    "INSERT INTO requests(id,employee_id,employee_name,job_number,type,reason,status,created_at,start_date,end_date) VALUES('permission-end','emp-1','أحمد','100','permission','موعد','approved','2026-03-01T00:00:00.000Z','2026-03-02','2026-03-02')",
+  );
+  d1.DB.exec(
+    "INSERT INTO request_time_intervals(id,request_id,employee_id,start_at,end_at,timezone,created_at) VALUES('permission-end-interval','permission-end','emp-1','2026-03-02T13:00:00.000Z','2026-03-02T14:00:00.000Z','Asia/Damascus','2026-03-01T00:00:00.000Z')",
+  );
+  d1.DB.exec(
+    "INSERT INTO attendance(id,employee_id,job_number,employee_name,type,timestamp,lat,lng,distance_meters,device_id,ip,qr_code) VALUES('checkin-end','emp-1','100','أحمد','check-in','2026-03-02T06:00:00.000Z',0,0,0,'test','127.0.0.1','test')",
+  );
+  d1.DB.exec(
+    "INSERT INTO attendance(id,employee_id,job_number,employee_name,type,timestamp,lat,lng,distance_meters,device_id,ip,qr_code) VALUES('checkout-end','emp-1','100','أحمد','check-out','2026-03-02T13:00:00.000Z',0,0,0,'test','127.0.0.1','test')",
+  );
+
+  const response = await handleDailyStatus(
+    request("/api/enterprise/reports/day-status?date=2026-03-02"),
+    { DB: d1.DB as unknown as D1Database },
+    owner,
+    false,
+    "Asia/Damascus",
+    new Date("2026-03-02T15:00:00.000Z"),
+  );
+  const data = await response.json() as {
+    employees: Array<{
+      employeeId: string;
+      status: string;
+      expectedMinutes: number | null;
+      workedMinutes: number | null;
+      earlyLeaveMinutes: number;
+    }>;
+  };
+  const employee = data.employees.find((row) => row.employeeId === "emp-1");
+  assert.equal(employee?.status, "PRESENT");
+  assert.equal(employee?.expectedMinutes, 420);
+  assert.equal(employee?.workedMinutes, 420);
+  assert.equal(employee?.earlyLeaveMinutes, 0);
+});
+
+test("permission covering the complete shift is the only timed permission that yields PERMISSION status", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec(
+    "INSERT INTO requests(id,employee_id,employee_name,job_number,type,reason,status,created_at,start_date,end_date) VALUES('permission-full','emp-1','أحمد','100','permission','إعفاء كامل','approved','2026-03-01T00:00:00.000Z','2026-03-02','2026-03-02')",
+  );
+  d1.DB.exec(
+    "INSERT INTO request_time_intervals(id,request_id,employee_id,start_at,end_at,timezone,created_at) VALUES('permission-full-interval','permission-full','emp-1','2026-03-02T05:30:00.000Z','2026-03-02T14:30:00.000Z','Asia/Damascus','2026-03-01T00:00:00.000Z')",
+  );
+
+  const response = await handleDailyStatus(
+    request("/api/enterprise/reports/day-status?date=2026-03-02"),
+    { DB: d1.DB as unknown as D1Database },
+    owner,
+    false,
+    "Asia/Damascus",
+    new Date("2026-03-02T15:00:00.000Z"),
+  );
+  const data = await response.json() as {
+    employees: Array<{
+      employeeId: string;
+      status: string;
+      expectedMinutes: number | null;
+      permissionMinutes: number;
+    }>;
+  };
+  const employee = data.employees.find((row) => row.employeeId === "emp-1");
+  assert.equal(employee?.status, "PERMISSION");
+  assert.equal(employee?.expectedMinutes, 0);
+  assert.equal(employee?.permissionMinutes, 480);
+});
+
 test("permission covering shift start defers absence until the approved interval and grace end", async () => {
   const d1 = createTestDb();
   seed(d1);
