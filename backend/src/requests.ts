@@ -25,6 +25,9 @@ type RequestRow = {
   createdAt: string;
   startDate?: string | null;
   endDate?: string | null;
+  startAt?: string | null;
+  endAt?: string | null;
+  timezone?: string | null;
 };
 const uid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
@@ -47,6 +50,28 @@ const requestType = (value: unknown): RequestRow["type"] => {
 const dateValue = (value: unknown) => {
   const v = String(value || "").trim();
   return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
+};
+const instantValue = (value: unknown): string | null => {
+  const raw = String(value || "").trim();
+  if (
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/i.test(
+      raw,
+    )
+  )
+    return null;
+  const timestamp = Date.parse(raw);
+  return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : null;
+};
+const dateInTimeZone = (value: string, timeZone: string): string => {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date(value));
+  const get = (type: string) =>
+    parts.find((part) => part.type === type)?.value || "00";
+  return `${get("year")}-${get("month")}-${get("day")}`;
 };
 const today = (timeZone = DEFAULT_SYSTEM_TIME_ZONE) => {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -260,12 +285,12 @@ export async function handleRequests(
     const rows =
       actor.role === "staff"
         ? await env.DB.prepare(
-            "SELECT id,employee_id AS employeeId,employee_name AS employeeName,job_number AS jobNumber,type,reason,status,created_at AS createdAt,start_date AS startDate,end_date AS endDate FROM requests WHERE employee_id=? ORDER BY created_at DESC LIMIT 200",
+            "SELECT r.id,r.employee_id AS employeeId,r.employee_name AS employeeName,r.job_number AS jobNumber,r.type,r.reason,r.status,r.created_at AS createdAt,r.start_date AS startDate,r.end_date AS endDate,p.start_at AS startAt,p.end_at AS endAt,p.timezone FROM requests r LEFT JOIN request_time_intervals p ON p.request_id=r.id WHERE r.employee_id=? ORDER BY r.created_at DESC LIMIT 200",
           )
             .bind(actor.id)
             .all<RequestRow>()
         : await env.DB.prepare(
-            "SELECT id,employee_id AS employeeId,employee_name AS employeeName,job_number AS jobNumber,type,reason,status,created_at AS createdAt,start_date AS startDate,end_date AS endDate FROM requests ORDER BY created_at DESC LIMIT 500",
+            "SELECT r.id,r.employee_id AS employeeId,r.employee_name AS employeeName,r.job_number AS jobNumber,r.type,r.reason,r.status,r.created_at AS createdAt,r.start_date AS startDate,r.end_date AS endDate,p.start_at AS startAt,p.end_at AS endAt,p.timezone FROM requests r LEFT JOIN request_time_intervals p ON p.request_id=r.id ORDER BY r.created_at DESC LIMIT 500",
           ).all<RequestRow>();
     const visible =
       actor.role === "staff"
@@ -293,9 +318,34 @@ export async function handleRequests(
     >;
     const type = requestType(body.type ?? body.requestType);
     if (!type) return json({ error: "نوع الطلب غير صحيح" }, 400, origin);
+    const hasStartAt = body.startAt !== undefined || body.endAt !== undefined;
+    let startAt: string | null = null;
+    let endAt: string | null = null;
+    if (hasStartAt) {
+      if (type !== "permission" || body.startAt === undefined || body.endAt === undefined) {
+        return json(
+          { error: "الفترة الزمنية متاحة لطلبات الاستئذان ويجب تحديد بدايتها ونهايتها." },
+          400,
+          origin,
+        );
+      }
+      startAt = instantValue(body.startAt);
+      endAt = instantValue(body.endAt);
+      if (!startAt || !endAt || Date.parse(endAt) <= Date.parse(startAt)) {
+        return json(
+          { error: "وقت بداية الإذن أو نهايته غير صالح." },
+          400,
+          origin,
+        );
+      }
+    }
     const fallback = today(timezone);
-    const startDate = dateValue(body.startDate) || fallback;
-    const endDate = dateValue(body.endDate) || startDate;
+    const startDate = startAt
+      ? dateInTimeZone(startAt, timezone)
+      : dateValue(body.startDate) || fallback;
+    const endDate = endAt
+      ? dateInTimeZone(new Date(Date.parse(endAt) - 1).toISOString(), timezone)
+      : dateValue(body.endDate) || startDate;
     if (endDate < startDate)
       return json(
         { error: "تاريخ النهاية يجب أن يكون بعد أو مساويًا لتاريخ البداية" },
@@ -321,10 +371,10 @@ export async function handleRequests(
     const reason = String(body.reason || "").trim();
     const createdByManager = actor.role !== "staff";
     const initialStatus = createdByManager ? "approved" : "pending";
-    await env.DB.prepare(
-      "INSERT INTO requests(id,employee_id,employee_name,job_number,type,reason,status,created_at,start_date,end_date) VALUES(?,?,?,?,?,?,?,?,?,?)",
-    )
-      .bind(
+    const insertStatements = [
+      env.DB.prepare(
+        "INSERT INTO requests(id,employee_id,employee_name,job_number,type,reason,status,created_at,start_date,end_date) VALUES(?,?,?,?,?,?,?,?,?,?)",
+      ).bind(
         requestId,
         employee.id,
         employee.name,
@@ -335,8 +385,24 @@ export async function handleRequests(
         createdAt,
         startDate,
         endDate,
-      )
-      .run();
+      ),
+    ];
+    if (startAt && endAt) {
+      insertStatements.push(
+        env.DB.prepare(
+          "INSERT INTO request_time_intervals(id,request_id,employee_id,start_at,end_at,timezone,created_at) VALUES(?,?,?,?,?,?,?)",
+        ).bind(
+          uid(),
+          requestId,
+          employee.id,
+          startAt,
+          endAt,
+          timezone,
+          createdAt,
+        ),
+      );
+    }
+    await env.DB.batch(insertStatements);
     if (createdByManager) {
       await refreshEmployeeDailyStatus(env, employee.id, timezone);
       await refreshEmployeeReportFacts(env, employee.id, startDate, endDate);
