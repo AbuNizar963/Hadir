@@ -50,6 +50,7 @@ export type EventProvenance = {
   actorRole?: string;
   ruleId?: string;
   ruleVersion?: string;
+  timezoneChangeId?: string | null;
   deviceId?: string;
   requestId?: string;
   ip?: string;
