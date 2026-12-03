@@ -48,7 +48,8 @@ function periodFor(date: Date, timezone: string) {
 function inScope(type: LeaveType, employee: Employee) {
   const kind = String(type.scope_type || "organization");
   const id = String(type.scope_id || "");
-  if (kind === "organization") return true;
+  if (kind === "organization")
+    return !id || id === String(employee.organization_id || "");
   if (!id) return false;
   if (kind === "employee") return id === employee.id;
   if (kind === "branch") return id === String(employee.branch_id || "");
