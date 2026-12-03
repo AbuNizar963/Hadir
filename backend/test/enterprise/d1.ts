@@ -193,6 +193,12 @@ export class TestD1 {
         "utf8",
       ),
     );
+    this.exec(
+      readFileSync(
+        resolve(process.cwd(), "migrations/0043_attendance_excused_minutes.sql"),
+        "utf8",
+      ),
+    );
   }
 
   exec(sql: string): void {
