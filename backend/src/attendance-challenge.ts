@@ -339,6 +339,7 @@ export async function createAttendanceChallenge(
       ok: true,
       challengeId,
       expiresAt: expiresAt.toISOString(),
+      expiresInSeconds: Math.floor(CHALLENGE_TTL_MS / 1000),
       distanceMeters: distance,
       locationId: location.id,
     },
