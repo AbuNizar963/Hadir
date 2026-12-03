@@ -47,7 +47,7 @@ jobs:
         run: |
           set -euo pipefail
           set +e
-          output="$(npx wrangler d1 execute Hadir --remote --command "SELECT 1 AS ok;" 2>&1)"
+          output="$(npx wrangler d1 execute hadir --remote --command "SELECT 1 AS ok;" 2>&1)"
           status=$?
           set -e
           printf '%s\n' "$output"
@@ -69,12 +69,12 @@ jobs:
           timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
           backup_file="/tmp/hadir-d1-production-$timestamp.sql"
           object_key="production/hadir-d1-$timestamp-$GITHUB_RUN_ID-$GITHUB_SHA.sql"
-          npx wrangler d1 export Hadir --remote --output "$backup_file"
+          npx wrangler d1 export hadir --remote --output "$backup_file"
           test -s "$backup_file"
           backup_bytes="$(wc -c < "$backup_file" | tr -d ' ')"
           backup_sha="$(sha256sum "$backup_file" | awk '{print $1}')"
-          npx wrangler r2 object put "hadir-d1-backups/$object_key" --file "$backup_file" --content-type application/sql --jurisdiction eu --config wrangler.jsonc
-          npx wrangler r2 object get "hadir-d1-backups/$object_key" --file /tmp/hadir-d1-backup-verify.sql --remote --jurisdiction eu --config wrangler.jsonc
+          npx wrangler r2 object put "hadir-d1-backups/$object_key" --file "$backup_file" --content-type application/sql --config wrangler.jsonc
+          npx wrangler r2 object get "hadir-d1-backups/$object_key" --file /tmp/hadir-d1-backup-verify.sql --remote --config wrangler.jsonc
           cmp "$backup_file" /tmp/hadir-d1-backup-verify.sql
           {
             echo "### Production D1 backup verified"
@@ -91,7 +91,7 @@ jobs:
           # The migration ledger makes this command idempotent. Applying it on
           # every backend deployment avoids shallow-history false negatives and
           # guarantees the Worker never reaches new code before its schema.
-          timeout 120s npx wrangler d1 migrations apply Hadir --remote
+          timeout 120s npx wrangler d1 migrations apply hadir --remote
 
       - name: Verify employee foreign-key lifecycle
         working-directory: backend
@@ -207,7 +207,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          schema="$(npx wrangler d1 execute Hadir --remote --json --command 'PRAGMA table_info("auth_sessions")')"
+          schema="$(npx wrangler d1 execute hadir --remote --json --command 'PRAGMA table_info("auth_sessions")')"
           printf '%s\n' "$schema"
           python - "$schema" <<'PY'
           import json, sys
