@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   createBackendEnterprisePolicy,
+  createBackendOrganizationalReference,
   getBackendEnterprisePolicies,
   getBackendOrganizationalReference,
   type BackendEnterprisePolicy,
@@ -41,6 +42,11 @@ export default function ManagerAttendancePolicies() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [newEntityType, setNewEntityType] = useState<"organization" | "branch" | "department">("branch");
+  const [newCode, setNewCode] = useState("");
+  const [newName, setNewName] = useState("");
+  const [newTimezone, setNewTimezone] = useState("Asia/Damascus");
+
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -71,6 +77,32 @@ export default function ManagerAttendancePolicies() {
       item.organizationId === organizationId && (!branchId || !item.branchId || item.branchId === branchId)),
     [refs, organizationId, branchId],
   );
+
+
+  const createReference = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    setSuccess("");
+    try {
+      await createBackendOrganizationalReference({
+        entity: newEntityType,
+        code: newCode.trim(),
+        name: newName.trim(),
+        ...(newEntityType !== "organization" ? { organizationId } : {}),
+        ...(newEntityType === "department" ? { branchId: branchId || null } : {}),
+        ...(newEntityType === "organization" ? { timezone: newTimezone } : {}),
+      });
+      setSuccess("تمت إضافة العنصر إلى الهيكل التنظيمي.");
+      setNewCode("");
+      setNewName("");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذرت إضافة العنصر.");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -151,6 +183,21 @@ export default function ManagerAttendancePolicies() {
                 <div className="min-w-[280px] flex-1 space-y-1"><Label>سبب إصدار/تعديل السياسة (إلزامي)</Label><Input required value={reason} onChange={(event) => setReason(event.target.value)} maxLength={1000} placeholder="اذكر مبرر التغيير وأثره المتوقع" /></div>
                 <Button type="submit" disabled={saving || loading || !organizationId}><Save className="ml-2 h-4 w-4" />{saving ? "جارٍ الحفظ…" : "حفظ نسخة السياسة"}</Button>
               </div>
+            </form>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle>إضافة عنصر إلى الهيكل التنظيمي</CardTitle></CardHeader>
+          <CardContent>
+            <form onSubmit={createReference} className="flex flex-wrap items-end gap-3">
+              <div className="min-w-[180px] flex-1 space-y-1"><Label>نوع العنصر</Label><select value={newEntityType} onChange={(event) => setNewEntityType(event.target.value as "organization" | "branch" | "department")} className="h-10 w-full rounded-md border bg-background px-3"><option value="organization">مؤسسة</option><option value="branch">فرع</option><option value="department">قسم</option></select></div>
+              {newEntityType !== "organization" && <div className="min-w-[220px] flex-1 space-y-1"><Label>المؤسسة</Label><select required value={organizationId} onChange={(event) => setOrganizationId(event.target.value)} className="h-10 w-full rounded-md border bg-background px-3">{(refs?.organizations || []).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>}
+              {newEntityType === "department" && <div className="min-w-[220px] flex-1 space-y-1"><Label>الفرع (اختياري)</Label><select value={branchId} onChange={(event) => setBranchId(event.target.value)} className="h-10 w-full rounded-md border bg-background px-3"><option value="">دون فرع محدد</option>{branches.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>}
+              <div className="min-w-[150px] flex-1 space-y-1"><Label>الرمز</Label><Input required value={newCode} onChange={(event) => setNewCode(event.target.value)} maxLength={40} pattern="[A-Za-z0-9._-]{2,40}" /></div>
+              <div className="min-w-[180px] flex-1 space-y-1"><Label>الاسم</Label><Input required value={newName} onChange={(event) => setNewName(event.target.value)} maxLength={120} /></div>
+              {newEntityType === "organization" && <div className="min-w-[180px] flex-1 space-y-1"><Label>المنطقة الزمنية</Label><Input required value={newTimezone} onChange={(event) => setNewTimezone(event.target.value)} placeholder="Europe/Paris" /></div>}
+              <Button type="submit" disabled={saving}><Save className="ml-2 h-4 w-4" /> إضافة</Button>
             </form>
           </CardContent>
         </Card>
