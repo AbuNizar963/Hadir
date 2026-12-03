@@ -32,7 +32,7 @@ test("an employee cannot list another employee's leave attachments", async () =>
     { id: "emp-2", name: "سارة", role: "staff" },
     "*",
   );
-  assert.equal(response?.status, 403);
+  assert.equal(response?.status, 403, JSON.stringify(await response?.clone().json()));
 });
 
 test("a manager outside the employee organization cannot list leave attachments", async () => {
@@ -54,7 +54,7 @@ test("an owner can list leave attachments for an employee", async () => {
     { id: "owner-1", name: "مالك", role: "owner" },
     "*",
   );
-  assert.equal(response?.status, 200);
+  assert.equal(response?.status, 200, JSON.stringify(await response?.clone().json()));
   const rows = await response!.json() as Array<{ id: string; fileName: string }>;
   assert.deepEqual(rows.map((row) => ({ id: row.id, fileName: row.fileName })), [
     { id: "attachment-1", fileName: "private.pdf" },
