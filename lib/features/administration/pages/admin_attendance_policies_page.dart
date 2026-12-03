@@ -22,6 +22,7 @@ class _AdminAttendancePoliciesPageState extends State<AdminAttendancePoliciesPag
   bool _saving = false;
   String? _error;
   String? _success;
+  String _newEntityType = 'branch';
 
   final _version = TextEditingController();
   final _effectiveFrom = TextEditingController();
@@ -37,6 +38,9 @@ class _AdminAttendancePoliciesPageState extends State<AdminAttendancePoliciesPag
   final _roundingStep = TextEditingController(text: '1');
   final _nightStart = TextEditingController(text: '22:00');
   final _nightEnd = TextEditingController(text: '06:00');
+  final _newCode = TextEditingController();
+  final _newName = TextEditingController();
+  final _newTimezone = TextEditingController(text: 'Asia/Damascus');
   String _roundingMode = 'NONE';
   bool _autoApprove = true;
 
@@ -63,7 +67,7 @@ class _AdminAttendancePoliciesPageState extends State<AdminAttendancePoliciesPag
     for (final controller in [
       _version, _effectiveFrom, _effectiveTo, _reason, _grace, _earlyGrace,
       _overtimeGrace, _minimumOvertime, _maximumOvertime, _maxShift,
-      _absenceAfter, _roundingStep, _nightStart, _nightEnd,
+      _absenceAfter, _roundingStep, _nightStart, _nightEnd, _newCode, _newName, _newTimezone,
     ]) {
       controller.dispose();
     }
@@ -121,6 +125,43 @@ class _AdminAttendancePoliciesPageState extends State<AdminAttendancePoliciesPag
   List<Map<String, dynamic>> get _departments => _rows(_references['departments'])
       .where((row) => row['organizationId'] == _organizationId &&
           (_branchId == null || row['branchId'] == null || row['branchId'] == _branchId)).toList();
+
+  Future<void> _createReference() async {
+    final api = _api;
+    if (api == null) return;
+    if (_newCode.text.trim().length < 2 || _newName.text.trim().isEmpty ||
+        (_newEntityType != 'organization' && _organizationId == null)) {
+      setState(() => _error = 'أدخل الرمز والاسم وحدد المؤسسة عند إضافة فرع أو قسم.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+      _success = null;
+    });
+    try {
+      await api.createOrganizationalReference(
+        entity: _newEntityType,
+        code: _newCode.text.trim(),
+        name: _newName.text.trim(),
+        organizationId: _newEntityType == 'organization' ? null : _organizationId,
+        branchId: _newEntityType == 'department' ? _branchId : null,
+        timezone: _newEntityType == 'organization' ? _newTimezone.text.trim() : null,
+      );
+      if (!mounted) return;
+      setState(() {
+        _success = 'تمت إضافة العنصر إلى الهيكل التنظيمي.';
+        _newCode.clear();
+        _newName.clear();
+      });
+      await _load();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _error = HadirApi.errorMessage(error));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
 
   Future<void> _save() async {
     final api = _api;
@@ -287,6 +328,56 @@ class _AdminAttendancePoliciesPageState extends State<AdminAttendancePoliciesPag
                     ),
                   ),
                   const SizedBox(height: 12),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('إضافة عنصر إلى الهيكل التنظيمي', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900)),
+                          const SizedBox(height: 12),
+                          Wrap(spacing: 10, runSpacing: 10, children: [
+                            SizedBox(width: 220, child: DropdownButtonFormField<String>(
+                              initialValue: _newEntityType,
+                              decoration: const InputDecoration(labelText: 'نوع العنصر', border: OutlineInputBorder()),
+                              items: const [
+                                DropdownMenuItem(value: 'organization', child: Text('مؤسسة')),
+                                DropdownMenuItem(value: 'branch', child: Text('فرع')),
+                                DropdownMenuItem(value: 'department', child: Text('قسم')),
+                              ],
+                              onChanged: (value) => setState(() => _newEntityType = value ?? 'branch'),
+                            )),
+                            if (_newEntityType != 'organization')
+                              SizedBox(width: 250, child: DropdownButtonFormField<String>(
+                                initialValue: _organizationId,
+                                decoration: const InputDecoration(labelText: 'المؤسسة', border: OutlineInputBorder()),
+                                items: _organizations.map((row) => DropdownMenuItem(value: '${row['id']}', child: Text('${row['name']}'))).toList(),
+                                onChanged: (value) => setState(() { _organizationId = value; _branchId = null; _departmentId = null; }),
+                              )),
+                            if (_newEntityType == 'department')
+                              SizedBox(width: 240, child: DropdownButtonFormField<String>(
+                                initialValue: _branchId,
+                                decoration: const InputDecoration(labelText: 'الفرع (اختياري)', border: OutlineInputBorder()),
+                                items: [const DropdownMenuItem<String>(value: null, child: Text('دون فرع محدد')), ..._branches.map((row) => DropdownMenuItem(value: '${row['id']}', child: Text('${row['name']}')))],
+                                onChanged: (value) => setState(() => _branchId = value),
+                              )),
+                            _textField('الرمز', _newCode, required: true),
+                            _textField('الاسم', _newName, required: true),
+                            if (_newEntityType == 'organization') _textField('المنطقة الزمنية', _newTimezone, required: true),
+                          ]),
+                          const SizedBox(height: 12),
+                          Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: OutlinedButton.icon(
+                              onPressed: _saving ? null : _createReference,
+                              icon: const Icon(Icons.add_business_outlined),
+                              label: const Text('إضافة إلى الهيكل'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                   Card(
                     child: Padding(
                       padding: const EdgeInsets.all(16),
