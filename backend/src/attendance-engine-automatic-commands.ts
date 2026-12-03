@@ -20,6 +20,23 @@ type Env = {
 
 const MAX_BINDINGS_PER_QUERY = 90;
 
+function buildHrLeaveCompletionPredicate(
+  columnNames: Set<string>,
+  alias: string,
+) {
+  const returnedConditions: string[] = [];
+  if (columnNames.has("completed_at")) {
+    returnedConditions.push(`${alias}.completed_at IS NOT NULL`);
+  }
+  if (columnNames.has("actual_return_at")) {
+    returnedConditions.push(`${alias}.actual_return_at IS NOT NULL`);
+  }
+  const returnedPredicate = returnedConditions.length
+    ? ` OR (${alias}.status = 'returned' AND (${returnedConditions.join(" OR ")}))`
+    : "";
+  return `(${alias}.status IN ('approved', 'extended', 'partially_cancelled')${returnedPredicate})`;
+}
+
 export function dateKeyLocal(date: Date, tz: string) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: tz,
@@ -131,9 +148,10 @@ async function loadActiveRequests(
     const columnNames = new Set(
       (columns.results || []).map((column) => column.name),
     );
-    const completionPredicate = columnNames.has("completed_at")
-      ? "(request.status IN ('approved', 'extended', 'partially_cancelled') OR (request.status = 'returned' AND request.completed_at IS NOT NULL))"
-      : "request.status IN ('approved', 'extended', 'partially_cancelled')";
+    const completionPredicate = buildHrLeaveCompletionPredicate(
+      columnNames,
+      "request",
+    );
     const hrRows = await env.DB.prepare(
       `
         SELECT request.employee_id AS employeeId
@@ -217,9 +235,10 @@ async function loadActiveHourlyLeaveIntervals(
     "PRAGMA table_info(hr_leave_requests)",
   ).all<{ name: string }>();
   const columnNames = new Set((columns.results || []).map((column) => column.name));
-  const completionPredicate = columnNames.has("completed_at")
-    ? "(request.status IN ('approved', 'extended', 'partially_cancelled') OR (request.status = 'returned' AND request.completed_at IS NOT NULL))"
-    : "request.status IN ('approved', 'extended')";
+  const completionPredicate = buildHrLeaveCompletionPredicate(
+    columnNames,
+    "request",
+  );
 
   const result = await env.DB.prepare(
     `
