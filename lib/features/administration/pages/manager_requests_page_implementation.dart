@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:printing/printing.dart';
 import 'package:timezone/data/latest.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as timezone;
 
@@ -407,15 +408,41 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
       final bytes = await _readLeaveAttachment(requestId, item['id'].toString());
       if (bytes == null || bytes.isEmpty) throw Exception('الملف فارغ.');
       if (!mounted) return;
-      await showDialog<void>(
-        context: context,
-        builder: (context) => Dialog(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: InteractiveViewer(child: Image.memory(bytes, fit: BoxFit.contain)),
+      final contentType = item['contentType']?.toString() ?? '';
+      if (contentType == 'application/pdf') {
+        final rawName = item['fileName']?.toString() ?? 'leave-document';
+        final fileName = rawName.toLowerCase().endsWith('.pdf') ? rawName : '$rawName.pdf';
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => Dialog(
+            insetPadding: const EdgeInsets.all(12),
+            child: SizedBox(
+              width: 900,
+              height: MediaQuery.sizeOf(dialogContext).height * .82,
+              child: PdfPreview(
+                build: (_) async => bytes,
+                pdfFileName: fileName,
+                allowPrinting: true,
+                allowSharing: true,
+                canChangePageFormat: false,
+                canChangeOrientation: false,
+              ),
+            ),
           ),
-        ),
-      );
+        );
+      } else if (contentType.startsWith('image/')) {
+        await showDialog<void>(
+          context: context,
+          builder: (context) => Dialog(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: InteractiveViewer(child: Image.memory(bytes, fit: BoxFit.contain)),
+            ),
+          ),
+        );
+      } else {
+        _snack('المعاينة داخل التطبيق متاحة لملفات PDF والصور فقط؛ يمكنك تنزيل هذا الملف.');
+      }
     } catch (error) {
       if (!mounted) return;
       _snack('تعذر معاينة المرفق: $error');
@@ -449,7 +476,7 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
               trailing: Wrap(
                 spacing: 0,
                 children: [
-                  if (isImage)
+                  if (isImage || contentType == 'application/pdf')
                     IconButton(
                       tooltip: 'معاينة',
                       onPressed: () => _previewLeaveAttachment(requestId, item),
