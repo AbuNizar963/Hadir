@@ -2328,5 +2328,87 @@ export async function handleHrLeaveApi(
       .all();
     return json(rows.results || [], 200, origin);
   }
+
+  if (path === "/api/hr/reports/leave" && req.method === "GET") {
+    if (!admin(actor)) return json({ error: "غير مصرح" }, 403, origin);
+    const from = String(url.searchParams.get("from") || "").trim();
+    const to = String(url.searchParams.get("to") || "").trim();
+    const employeeId = String(url.searchParams.get("employeeId") || "").trim();
+    const leaveTypeId = String(url.searchParams.get("leaveTypeId") || "").trim();
+    const validDay = (value: string) => {
+      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+      const parsed = new Date(value + "T00:00:00.000Z");
+      return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+    };
+    if (!validDay(from) || !validDay(to) || to < from ||
+        Date.parse(to + "T00:00:00.000Z") - Date.parse(from + "T00:00:00.000Z") > 3660 * 86400000) {
+      return json({ error: "حدد فترة صحيحة لا تتجاوز عشر سنوات" }, 400, origin);
+    }
+    if (employeeId && !(await adminCanAccessEmployee(env, actor, employeeId))) {
+      return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
+    }
+    const requiredReportTables = ["request_time_intervals", "request_review_audit"];
+    const reportTableRows = await env.DB.prepare(
+      `SELECT name FROM sqlite_master WHERE type='table' AND name IN (${requiredReportTables.map(() => "?").join(",")})`,
+    ).bind(...requiredReportTables).all<{ name: string }>();
+    const existingReportTables = new Set((reportTableRows.results || []).map((row) => String(row.name)));
+    const missingReportTables = requiredReportTables.filter((name) => !existingReportTables.has(name));
+    if (missingReportTables.length) {
+      return json({
+        error: "HR_REPORT_SCHEMA_NOT_READY",
+        message: "يلزم تطبيق ترحيلات تقارير الأذونات قبل عرض التقرير.",
+        missingTables: missingReportTables,
+      }, 503, origin);
+    }
+    const scopePredicate = actor.role === "owner"
+      ? "1=1"
+      : "EXISTS (SELECT 1 FROM admin_accounts a WHERE a.id=? AND a.active=1 AND a.organization_id=e.organization_id AND (a.branch_id IS NULL OR a.branch_id=e.branch_id) AND (a.department_id IS NULL OR a.department_id=e.department_id))";
+    const scopedBindings: unknown[] = actor.role === "owner" ? [] : [actor.id];
+    const employeePredicate = employeeId ? " AND e.id=?" : "";
+    const employeeBindings: unknown[] = employeeId ? [employeeId] : [];
+    const limit = 5000;
+    const requestRows = await env.DB.prepare(
+      `SELECT r.*,e.name AS employeeName,e.job_number AS jobNumber,e.organization_id AS organizationId,e.branch_id AS branchId,e.department_id AS departmentId,t.name AS leaveTypeName,t.code AS leaveTypeCode,t.paid AS paid FROM hr_leave_requests r JOIN employees e ON e.id=r.employee_id JOIN hr_leave_types t ON t.id=r.leave_type_id WHERE substr(r.start_at,1,10)<=? AND substr(COALESCE(r.effective_end_at,r.end_at),1,10)>=? AND ${scopePredicate}${employeePredicate} AND (?='' OR r.leave_type_id=?) ORDER BY r.start_at DESC,r.id LIMIT ?`,
+    ).bind(to, from, ...scopedBindings, ...employeeBindings, leaveTypeId, leaveTypeId, limit + 1).all();
+    const balanceRows = await env.DB.prepare(
+      `SELECT b.employee_id AS employeeId,e.name AS employeeName,e.job_number AS jobNumber,t.id AS leaveTypeId,t.name AS leaveTypeName,t.code AS leaveTypeCode,t.paid AS paid,b.period_start AS periodStart,b.period_end AS periodEnd,b.opening_minutes AS openingMinutes,b.accrued_minutes AS accruedMinutes,b.consumed_minutes AS consumedMinutes,b.restored_minutes AS restoredMinutes,b.closing_minutes AS closingMinutes,b.version,b.updated_at AS updatedAt FROM hr_leave_balances b JOIN employees e ON e.id=b.employee_id JOIN hr_leave_types t ON t.id=b.leave_type_id WHERE b.period_start<=? AND b.period_end>=? AND ${scopePredicate}${employeePredicate} AND (?='' OR b.leave_type_id=?) ORDER BY e.name,t.name,b.period_start LIMIT ?`,
+    ).bind(to, from, ...scopedBindings, ...employeeBindings, leaveTypeId, leaveTypeId, limit + 1).all();
+    const ledgerRows = await env.DB.prepare(
+      `SELECT l.id,l.employee_id AS employeeId,e.name AS employeeName,e.job_number AS jobNumber,l.leave_type_id AS leaveTypeId,t.name AS leaveTypeName,t.code AS leaveTypeCode,l.amount_minutes AS amountMinutes,l.balance_after_minutes AS balanceAfterMinutes,l.event_type AS eventType,l.source_id AS sourceId,l.reason,l.actor_id AS actorId,l.occurred_at AS occurredAt,l.idempotency_key AS idempotencyKey FROM hr_leave_ledger l JOIN employees e ON e.id=l.employee_id JOIN hr_leave_types t ON t.id=l.leave_type_id WHERE l.occurred_at>=? AND l.occurred_at<? AND ${scopePredicate}${employeePredicate} AND (?='' OR l.leave_type_id=?) ORDER BY l.occurred_at DESC,l.id LIMIT ?`,
+    ).bind(from + "T00:00:00.000Z", new Date(Date.parse(to + "T00:00:00.000Z") + 86400000).toISOString(), ...scopedBindings, ...employeeBindings, leaveTypeId, leaveTypeId, limit + 1).all();
+    const permissionRows = await env.DB.prepare(
+      `SELECT i.id,i.request_id AS requestId,i.employee_id AS employeeId,e.name AS employeeName,e.job_number AS jobNumber,i.start_at AS startAt,i.end_at AS endAt,i.timezone,a.decision,a.reviewer_id AS reviewerId,a.reviewed_at AS reviewedAt FROM request_time_intervals i JOIN employees e ON e.id=i.employee_id LEFT JOIN request_review_audit a ON a.request_id=i.request_id WHERE i.start_at<? AND i.end_at>? AND ${scopePredicate}${employeePredicate} ORDER BY i.start_at DESC,i.id LIMIT ?`,
+    ).bind(to + "T23:59:59.999Z", from + "T00:00:00.000Z", ...scopedBindings, ...employeeBindings, limit + 1).all();
+    const requests = requestRows.results || [];
+    const balances = balanceRows.results || [];
+    const movements = ledgerRows.results || [];
+    const permissions = permissionRows.results || [];
+    const total = (key: string, rows: any[]) => rows.reduce((sum, row) => sum + Number(row[key] || 0), 0);
+    return json({
+      period: { from, to },
+      generatedAt: now(),
+      truncated: [requests, balances, movements, permissions].some((rows) => rows.length > limit),
+      summary: {
+        requests: requests.length,
+        pending: requests.filter((row: any) => row.status === "pending").length,
+        approved: requests.filter((row: any) => ["approved", "extended", "returned"].includes(String(row.status)) && !row.actual_return_at).length,
+        rejected: requests.filter((row: any) => row.status === "rejected").length,
+        cancelled: requests.filter((row: any) => ["cancelled", "partially_cancelled"].includes(String(row.status))).length,
+        requestedMinutes: total("requested_minutes", requests),
+        balanceRows: balances.length,
+        closingBalanceMinutes: total("closingMinutes", balances),
+        accruedMinutes: total("accruedMinutes", balances),
+        consumedMinutes: total("consumedMinutes", balances),
+        restoredMinutes: total("restoredMinutes", balances),
+        permissionIntervals: permissions.length,
+        permissionMinutes: permissions.reduce((sum: number, row: any) => sum + Math.max(0, Math.ceil((Date.parse(String(row.endAt)) - Date.parse(String(row.startAt))) / 60000)), 0),
+      },
+      requests,
+      balances,
+      movements,
+      permissions,
+    }, 200, origin);
+  }
+
   return json({ error: "المسار غير موجود" }, 404, origin);
 }
