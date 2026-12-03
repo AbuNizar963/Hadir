@@ -93,9 +93,13 @@ ShiftRecord _finalise(_MutableShift shift, DateTime asOf, AttendancePolicy polic
 
   final start = shift.checkIn?.effectiveAt;
   final end = shift.checkOut?.effectiveAt;
+  final paidBreakMinutes = shift.breakMinutes < occurrence.paidBreakMinutes
+      ? shift.breakMinutes
+      : occurrence.paidBreakMinutes;
+  final unpaidBreakMinutes = shift.breakMinutes - paidBreakMinutes;
   var workedMinutes = 0;
   if (start != null && end != null && !end.isBefore(start)) {
-    final raw = end.difference(start).inMinutes - shift.breakMinutes;
+    final raw = end.difference(start).inMinutes - unpaidBreakMinutes;
     workedMinutes = raw < 0 ? 0 : raw;
   }
 
