@@ -132,9 +132,11 @@ export default function HrLeaveReports() {
   const exportPdf = async () => {
     const data = exportData();
     if (!report || !data) return;
-    const escapeHtml = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
+    const htmlReplacements: Record<string, string> = {
       "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-    })[char] || char);
+    };
+    const escapeHtml = (value: unknown) =>
+      String(value ?? "").replace(/[&<>"']/g, (char) => htmlReplacements[char] || char);
     const tableHead = data.headers.map((value) => `<th>${escapeHtml(value)}</th>`).join("");
     const tableRows = data.rows.map((row) => `<tr>${row.map((value) => `<td>${escapeHtml(value)}</td>`).join("")}</tr>`).join("");
     const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>تقرير الموارد البشرية</title></head><body><h1>حاضر — ${escapeHtml(tabLabels[tab])}</h1><p>الفترة: ${escapeHtml(report.period.from)} – ${escapeHtml(report.period.to)}</p><table><thead><tr>${tableHead}</tr></thead><tbody>${tableRows}</tbody></table><footer>تاريخ الإنشاء: ${escapeHtml(report.generatedAt)}</footer></body></html>`;
