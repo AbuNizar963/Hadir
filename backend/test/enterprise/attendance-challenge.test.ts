@@ -162,3 +162,45 @@ test("the attendance ledger enforces one record per server-issued challenge", ()
     /UNIQUE constraint failed/,
   );
 });
+
+test("challenge creation accepts the registered device and returns a server countdown", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec(
+    "CREATE TABLE locations(id TEXT PRIMARY KEY,name TEXT NOT NULL,lat REAL NOT NULL,lng REAL NOT NULL,radius_meters REAL NOT NULL)",
+  );
+  d1.db.prepare(
+    "INSERT INTO employees(id,job_number,name,status,location_id) VALUES(?,?,?,?,?)",
+  ).run("emp-1", "100", "أحمد", "active", "main");
+  d1.db.prepare(
+    "INSERT INTO locations(id,name,lat,lng,radius_meters) VALUES(?,?,?,?,?)",
+  ).run("main", "المقر", 33.5, 36.2, 150);
+
+  const { createAttendanceChallenge } = await import("../../src/attendance-challenge");
+  const response = await createAttendanceChallenge(
+    new Request("https://hadir.local/api/attendance/challenge", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-device-id": "device-1" },
+      body: JSON.stringify({
+        type: "check-in",
+        qrCode: "qr-1",
+        lat: 33.5,
+        lng: 36.2,
+        deviceId: "device-1",
+      }),
+    }),
+    { DB: DB as any },
+    { id: "emp-1", role: "staff", deviceId: "device-1" },
+    "device-1",
+    "*",
+  );
+
+  assert.equal(response.status, 201);
+  const body = await response.json() as {
+    challengeId?: string;
+    expiresAt?: string;
+    expiresInSeconds?: number;
+  };
+  assert.ok(body.challengeId);
+  assert.ok(Number.isFinite(Date.parse(body.expiresAt ?? "")));
+  assert.equal(body.expiresInSeconds, 60);
+});
