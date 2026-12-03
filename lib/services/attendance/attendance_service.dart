@@ -122,7 +122,13 @@ class AttendanceService {
     final raw = await session.storage.read(key: _pendingAttendanceKey);
     if (raw == null || raw.isEmpty) return null;
 
-    final decoded = jsonDecode(raw);
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } catch (_) {
+      await session.storage.delete(key: _pendingAttendanceKey);
+      throw StateError('تعذر قراءة محاولة الحضور المحفوظة؛ أعد تسجيل الحضور.');
+    }
     if (decoded is! Map) {
       await session.storage.delete(key: _pendingAttendanceKey);
       throw StateError('تعذر قراءة محاولة الحضور المحفوظة؛ أعد تسجيل الحضور.');
@@ -144,6 +150,12 @@ class AttendanceService {
     } on DioException catch (error) {
       final status = error.response?.statusCode;
       if (status != null && status >= 400 && status < 500) {
+        final responseError = error.response?.data is Map
+            ? (error.response!.data as Map)['error']?.toString() ?? ''
+            : '';
+        final authenticationFailure =
+            status == 401 || (status == 403 && responseError.contains('غير مصرح'));
+        if (authenticationFailure) rethrow;
         await session.storage.delete(key: _pendingAttendanceKey);
         throw StateError(
           'لم يقبل الخادم محاولة الحضور السابقة: ${HadirApi.errorMessage(error)}',
