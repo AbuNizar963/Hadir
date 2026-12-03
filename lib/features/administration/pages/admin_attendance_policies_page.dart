@@ -163,6 +163,73 @@ class _AdminAttendancePoliciesPageState extends State<AdminAttendancePoliciesPag
     }
   }
 
+  Future<void> _renameReference(String entity, Map<String, dynamic> row) async {
+    final controller = TextEditingController(text: '${row['name'] ?? ''}');
+    final name = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('تعديل الاسم'),
+        content: TextField(controller: controller, autofocus: true, decoration: const InputDecoration(labelText: 'الاسم')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim()), child: const Text('حفظ')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (name == null || name.trim().isEmpty || name.trim() == row['name']) return;
+    final api = _api;
+    if (api == null) return;
+    setState(() { _saving = true; _error = null; });
+    try {
+      await api.updateOrganizationalReference(entity: entity, id: '${row['id']}', name: name.trim());
+      await _load();
+    } catch (error) {
+      if (mounted) setState(() => _error = HadirApi.errorMessage(error));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _archiveReference(String entity, Map<String, dynamic> row) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('أرشفة العنصر'),
+        content: const Text('سيتم إيقاف العنصر دون حذف سجلاته. لا يمكن أرشفته إذا كان مرتبطاً بموظفين أو عناصر تابعة نشطة.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('أرشفة')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final api = _api;
+    if (api == null) return;
+    setState(() { _saving = true; _error = null; });
+    try {
+      await api.updateOrganizationalReference(entity: entity, id: '${row['id']}', active: false);
+      await _load();
+    } catch (error) {
+      if (mounted) setState(() => _error = HadirApi.errorMessage(error));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Widget _referenceTile(String entity, Map<String, dynamic> row) => ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text('${row['name'] ?? '—'}', style: const TextStyle(fontWeight: FontWeight.w700)),
+        subtitle: Text('${row['code'] ?? ''} · ${row['id'] ?? ''}'),
+        trailing: Wrap(
+          spacing: 0,
+          children: [
+            IconButton(onPressed: _saving ? null : () => _renameReference(entity, row), icon: const Icon(Icons.edit_outlined), tooltip: 'تعديل الاسم'),
+            IconButton(onPressed: _saving ? null : () => _archiveReference(entity, row), icon: const Icon(Icons.archive_outlined), tooltip: 'أرشفة'),
+          ],
+        ),
+      );
+
   Future<void> _save() async {
     final api = _api;
     if (api == null || _organizationId == null) return;
@@ -374,6 +441,26 @@ class _AdminAttendancePoliciesPageState extends State<AdminAttendancePoliciesPag
                               label: const Text('إضافة إلى الهيكل'),
                             ),
                           ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('تعديل وأرشفة الهيكل التنظيمي', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900)),
+                          const SizedBox(height: 8),
+                          const Text('المؤسسات'),
+                          for (final row in _organizations) _referenceTile('organization', row),
+                          const Divider(),
+                          const Text('الفروع'),
+                          for (final row in _rows(_references['branches'])) _referenceTile('branch', row),
+                          const Divider(),
+                          const Text('الأقسام'),
+                          for (final row in _rows(_references['departments'])) _referenceTile('department', row),
                         ],
                       ),
                     ),
