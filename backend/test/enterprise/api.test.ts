@@ -968,3 +968,41 @@ test("attendance event timezone comes from server history, not the client device
   assert.equal(historicalData.event.timezone, "Europe/Istanbul");
   assert.equal(historicalData.event.provenance.timezoneChangeId, "tz-history-1");
 });
+
+test("employee directory reports the lifecycle status effective today", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  const postLifecycle = async (eventType: string, effectiveDate: string) =>
+    handleEnterpriseApi(
+      request("/api/enterprise/employees/emp-1/lifecycle", {
+        method: "POST",
+        body: JSON.stringify({ eventType, effectiveDate, reason: "اختبار حالة الموظف" }),
+      }),
+      { DB: d1.DB as any },
+      manager,
+      "*",
+    );
+
+  const suspended = await postLifecycle("SUSPEND", "2026-03-01");
+  assert.equal(suspended?.status, 201);
+  const suspendedDirectory = await handleEnterpriseApi(
+    request("/api/enterprise/employees"),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  assert.equal(suspendedDirectory?.status, 200);
+  const suspendedData = await suspendedDirectory!.json();
+  assert.equal(suspendedData.employees.find((item: any) => item.id === "emp-1")?.status, "suspended");
+
+  const returned = await postLifecycle("RETURN", "2026-04-01");
+  assert.equal(returned?.status, 201);
+  const returnedDirectory = await handleEnterpriseApi(
+    request("/api/enterprise/employees"),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  const returnedData = await returnedDirectory!.json();
+  assert.equal(returnedData.employees.find((item: any) => item.id === "emp-1")?.status, "active");
+});
