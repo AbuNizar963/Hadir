@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../../core/api.dart';
 
 class RequestsService {
@@ -31,6 +33,45 @@ class RequestsService {
   Future<List<Map<String, dynamic>>> leaveBalances() async {
     final rows = await api.hrLeaveBalances();
     return rows.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  Future<List<Map<String, dynamic>>> leaveAttachments(String requestId) async {
+    final rows = await api.hrLeaveAttachments(requestId);
+    return rows.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  Future<Map<String, dynamic>> uploadLeaveAttachment({
+    required String requestId,
+    required String fileName,
+    required Uint8List bytes,
+    required String contentType,
+  }) {
+    return api.uploadHrLeaveAttachment(
+      requestId: requestId,
+      fileName: fileName,
+      bytes: bytes,
+      contentType: contentType,
+    );
+  }
+
+  Future<Uint8List> downloadLeaveAttachment({
+    required String requestId,
+    required String attachmentId,
+  }) {
+    return api.downloadHrLeaveAttachment(
+      requestId: requestId,
+      attachmentId: attachmentId,
+    );
+  }
+
+  Future<void> deleteLeaveAttachment({
+    required String requestId,
+    required String attachmentId,
+  }) {
+    return api.deleteHrLeaveAttachment(
+      requestId: requestId,
+      attachmentId: attachmentId,
+    );
   }
 
   Future<List<Map<String, dynamic>>> leaveRequests() async {
