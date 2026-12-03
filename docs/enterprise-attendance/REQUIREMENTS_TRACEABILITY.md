@@ -19,7 +19,7 @@
 |---|---|---|---|---|---|
 | HR-001 | المهمة 2 | إنشاء وتعديل وأرشفة الموظف | إنشاء HIRE/START؛ status transitions؛ transfer؛ archive/TERMINATE ضمن معاملات D1 | employee lifecycle gateway integration + scope source tests | منفذ جزئياً |
 | HR-002 | المهمة 2 | ملف وظيفي وبيانات تعيين وحالة موظف | `employees` schema ومسارات workforce | اختبارات lifecycle | منفذ جزئياً |
-| HR-003 | المهمة 2 | أقسام وفروع ومسميات وتسلسل إداري | migrations `0031`, `0032`, `0035`؛ أضيف GET/POST `/api/organizational-reference` بصلاحيات owner/manager ونطاق المؤسسة، وواجهة مالك في Web وFlutter لإنشاء مؤسسة/فرع/قسم؛ إدارة التعديل/الأرشفة ما زالت غير مكتملة | API scope/creation tests + schema readiness checks؛ CRUD lifecycle tests ما زالت مطلوبة | منفذ جزئياً |
+| HR-003 | المهمة 2 | أقسام وفروع ومسميات وتسلسل إداري | migrations `0031`, `0032`, `0035`؛ GET/POST/PATCH `/api/organizational-reference` بصلاحيات owner/manager ونطاق المؤسسة؛ Web/Flutter يدعمان إنشاء وتسمية وأرشفة المؤسسات والفروع والأقسام، مع منع الأرشفة عند وجود موظفين أو عناصر تابعة نشطة | API tests لإنشاء/تعديل/أرشفة النطاق + scope checks؛ إدارة حقول الهيكل الإضافية والتغطية الشاملة ما زالت مطلوبة | منفذ جزئياً |
 | HR-004 | المهمتان 1 و2 | سجل تغييرات الموظف والتعيينات المؤرخة | `employee_lifecycle_events`, migration `0037`, effective status in both employee directories; timeline events update status snapshot atomically | repository/API/gateway tests + Web/Flutter parity | منفذ جزئياً |
 | HR-005 | المهمة 2 | المستندات والمرفقات وصلاحياتها | R2 مرفقات HR مع صلاحيات الطلب والموظف، retention cleanup؛ Web يعاين PDF عبر المتصفح، وFlutter يعاين PDF داخل التطبيق للموظف والمدير، ويدعم معاينة الصور والتنزيل؛ ملفات Office ما زالت تنزيل فقط | attachment API + retention tests + Flutter PDF preview CI | منفذ جزئياً |
 
@@ -53,7 +53,7 @@
 | المعرّف | المصدر | المتطلب | المكان/الدليل | طريقة الاختبار | الحالة |
 |---|---|---|---|---|---|
 | SET-001 | المهمة 2 و3 | مركز إعدادات مصنف قابل للتحقق | `settings` key/value و`/api/settings` | settings API tests | منفذ جزئياً |
-| SET-002 | المهمة 2 و3 | نطاق مؤسسة/فرع/قسم/موظف وeffective dates | `0031`, `0032`, `0035`؛ أضيفت واجهات GET/POST للمراجع التنظيمية مع owner-only creation وscope-aware read، وإدارة إنشاء الهيكل وسياسات الحضور في Web/Flutter؛ rename/deactivate وCRUD الشامل ما زال مطلوباً | organizational reference API tests + cross-scope reads; full edit/archive scope tests remain outstanding | منفذ جزئياً |
+| SET-002 | المهمة 2 و3 | نطاق مؤسسة/فرع/قسم/موظف وeffective dates | `0031`, `0032`, `0035`؛ GET/POST/PATCH للمراجع التنظيمية مع owner-only mutation وscope-aware read؛ واجهات Web/Flutter لإنشاء وتسمية وأرشفة الهيكل، إضافة إلى سياسات حضور مؤرخة؛ ما زال مطلوباً استكمال الحقول الإدارية والربط الشامل بكل APIs | organizational reference API tests + cross-scope reads and safe archive dependency checks | منفذ جزئياً |
 | SET-003 | المهمة 2 و3 | سجل تغييرات وrollback وصلاحيات وتأثير | `0040_settings_audit_log.sql` وسجل settings append-only؛ أضيفت سياسات حضور versioned effective-dated مع سبب وتدقيق، وإغلاق النسخة السابقة عند إصدار نسخة لاحقة؛ rollback العام وإدارة استعادة الإصدارات ما زالا غير مكتملين | settings audit + effective policy versioning tests; rollback tests remain outstanding | منفذ جزئياً |
 | SET-004 | المهمة 1 و2 | timezone مركزي تاريخي وDST | `system-timezone`, `timezone_history`, enterprise time | DST and boundary tests | مكتمل ومثبت |
 | SET-005 | المهمة 2 | إعدادات الإجازات والأذونات والموافقات تؤثر فعلياً | أضيف resolver خادمي للسياسة الأكثر تخصيصاً (قسم/فرع/مؤسسة) حسب تاريخ المناوبة المحلي؛ recompute/preview يطبقان policy version من D1، مع API وواجهات إدارة مؤرخة في Web/Flutter؛ payroll rates and full approval policy linkage remain outstanding | effective policy date/scope/API/engine tests pass in backend CI; production D1 rollout not performed | منفذ جزئياً |
@@ -87,7 +87,7 @@
 |---|---|---|---|---|---|
 | SEC-001 | المهمة 1 و2 | server-side role checks وعزل بيانات الموظفين | Worker authorization وenterprise API | API authorization tests | منفذ جزئياً |
 | SEC-002 | المهمة 2 | عزل المؤسسة/الفروع/الأقسام | أساس كيانات النطاق موجود في migrations `0031/0032/0035` وبعض فلاتر الإجازات؛ التغطية الشاملة لكل API وعمليات CRUD غير مثبتة | cross-scope tests | منفذ جزئياً |
-| SEC-003 | المهمة 2 | audit كامل لكل عملية حساسة | `enterprise_audit_log`, `settings_audit_log`, `request_review_audit` append-only؛ أضيف تدقيق إنشاء المؤسسات/الفروع/الأقسام والسياسات، وmigration `0044` تحمي أحداث الإجازات وفترات الأذونات من التعديل/الحذف | audit integrity + policy/org API tests + migration recovery; unified audit coverage for all mutations/attachments/delegations remains outstanding | منفذ جزئياً |
+| SEC-003 | المهمة 2 | audit كامل لكل عملية حساسة | `enterprise_audit_log`, `settings_audit_log`, `request_review_audit` append-only؛ أضيف تدقيق إنشاء/تعديل/أرشفة المؤسسات والفروع والأقسام والسياسات، وmigration `0044` تحمي أحداث الإجازات وفترات الأذونات من التعديل/الحذف | audit integrity + policy/org API tests + migration recovery; unified audit coverage for all mutations/attachments/delegations remains outstanding | منفذ جزئياً |
 | SEC-004 | المهمة 2 | مرفقات آمنة بروابط وصلاحيات وretention | مسارات R2 ومقيدة بالطلب والموظف موجودة؛ bucket منفصل وretention آلي واختبارات lifecycle غير مثبتة | R2 security + retention tests | منفذ جزئياً |
 | INF-001 | المهمة 2 | فحص Cloudflare resources وQueues/KV/R2/D1 وخطة backup/restore | تم توثيق حالة D1 وبدأ اختبار SQLite محلي مع استعادة؛ لا يوجد حتى الآن إثبات استعادة فعلية إلى D1 معزولة أو backup/restore production drill | isolated D1 restore test | منفذ جزئياً |
 | INF-002 | المهمتان 1 و2 | migrations قابلة للترقية والتراجع ومسار موحد | تم توحيد تسلسل migrations `0036–0044` في `migrations/` و`migrations-stage/`؛ `0044_hr_request_event_immutability.sql` تضيف حماية append-only لأحداث الإجازة وفترات الإذن؛ اختبار upgrade/restore المحلي وفحص parity يمران؛ rollback الفعلي ما زال مطلوباً | migration parity + isolated upgrade/recovery check OK; no Stage/Production migrations applied | منفذ جزئياً |
@@ -226,10 +226,10 @@ A jurisdiction-aware read-only inventory confirmed three EU buckets: `hadir-d1-b
 |---|---|---|
 | محرك الحضور | منفذ جزئياً مع ربط الإجازات اليومية والساعية | تحقق تشغيلي على D1/Worker بعد النشر، واختبارات أكثر لحالات المناوبات المتعددة والتداخل |
 | الأذونات | منفذ جزئياً | محرك سياسة للأذونات وربط دورة الموافقة والتقارير والأرصدة |
-| الهيكل المؤسسي | منفذ جزئياً | واجهات إدارة المؤسسات والفروع والأقسام والسياسات واختبارات عزل شاملة |
+| الهيكل المؤسسي | منفذ جزئياً | اختبار عزل شامل لجميع مسارات الإدارة والتأثيرات التشغيلية بعد النشر |
 | دورة الإجازات | تحسن جوهرياً واختباراته الخادمية ناجحة | نشر migration/Worker، واستكمال دورة المرفقات والتقارير والاختبار التشغيلي |
-| تقارير HR | غير مكتملة | تقارير الأرصدة والحركات والإجازات والأذونات والتصدير |
-| الأمان والمرفقات والتزامن | منفذ جزئياً | واجهات رفع/عرض المرفقات، الاحتفاظ والتنظيف، واختبارات التزامن الفعلية |
+| تقارير HR | منفذ جزئياً | التحقق البصري بعد النشر وربط تقارير الرواتب/الاستحقاقات التشغيلية |
+| الأمان والمرفقات والتزامن | منفذ جزئياً | تغطية audit الموحدة واختبارات تزامن حقيقية على D1، والتحقق التشغيلي من retention |
 | النسخ الاحتياطي والاستعادة والترقيات | منفذ جزئياً | اختبار استعادة SQLite معزول يثبت integrity/foreign keys/triggers/index؛ ما زالت نسخة SQL دائمة في R2 واستعادة من نسخة إنتاجية إلى D1 معزول مطلوبة |
 
 
