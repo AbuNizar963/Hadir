@@ -29,7 +29,10 @@ import type {
   EscapeEvent,
   Location,
 } from "@/types";
-import { getSystemTimeZone } from "@/lib/systemTimezone";
+import {
+  getSystemTimeZone,
+  zonedDateTimeToIso,
+} from "@/lib/systemTimezone";
 const PROFILE_TIMEOUT_MS = 12000;
 const API_URL = String(
   import.meta.env.VITE_API_URL || "https://hadir-api.abunizar963.workers.dev",
@@ -177,6 +180,8 @@ export default function EmployeeHome() {
   const [requestSent, setRequestSent] = useState(false);
   const [requestStartDate, setRequestStartDate] = useState("");
   const [requestEndDate, setRequestEndDate] = useState("");
+  const [requestStartTime, setRequestStartTime] = useState("09:00");
+  const [requestEndTime, setRequestEndTime] = useState("10:00");
   const [showProfile, setShowProfile] = useState(false);
   const loadingRef = useRef(false);
 
@@ -519,6 +524,30 @@ export default function EmployeeHome() {
     }
     try {
       setError(null);
+      const timezone = getSystemTimeZone();
+      const permissionInterval =
+        requestType === "permission"
+          ? {
+              startAt: zonedDateTimeToIso(
+                requestStartDate,
+                requestStartTime,
+                timezone,
+              ),
+              endAt: zonedDateTimeToIso(
+                requestEndDate,
+                requestEndTime,
+                timezone,
+              ),
+              timezone,
+            }
+          : {};
+      if (
+        requestType === "permission" &&
+        Date.parse(permissionInterval.endAt) <=
+          Date.parse(permissionInterval.startAt)
+      ) {
+        throw new Error("وقت نهاية الإذن يجب أن يكون بعد وقت بدايته.");
+      }
       await createBackendRequest({
         employeeId: emp.id,
         employeeName: emp.name,
@@ -527,6 +556,7 @@ export default function EmployeeHome() {
         reason,
         startDate: isRangedRequest ? requestStartDate : undefined,
         endDate: isRangedRequest ? requestEndDate : undefined,
+        ...permissionInterval,
       });
       setRequestSent(true);
       window.setTimeout(() => {
@@ -535,6 +565,8 @@ export default function EmployeeHome() {
         setReason("");
         setRequestStartDate("");
         setRequestEndDate("");
+        setRequestStartTime("09:00");
+        setRequestEndTime("10:00");
       }, 1800);
     } catch (err) {
       setError(
@@ -920,6 +952,33 @@ export default function EmployeeHome() {
                     required
                   />
                 </label>
+              </div>
+            )}
+            {requestType === "permission" && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
+                <label className="block">
+                  <span className="text-xs font-semibold">وقت بداية الإذن</span>
+                  <input
+                    type="time"
+                    className="input w-full mt-1"
+                    value={requestStartTime}
+                    onChange={(e) => setRequestStartTime(e.target.value)}
+                    required
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-xs font-semibold">وقت نهاية الإذن</span>
+                  <input
+                    type="time"
+                    className="input w-full mt-1"
+                    value={requestEndTime}
+                    onChange={(e) => setRequestEndTime(e.target.value)}
+                    required
+                  />
+                </label>
+                <p className="sm:col-span-2 text-[11px] text-muted-foreground">
+                  تُفسَّر الأوقات وفق المنطقة الزمنية المعتمدة للمؤسسة، ولا يُعفى الموظف إلا من الجزء الذي يغطيه الإذن.
+                </p>
               </div>
             )}
             {requestType === "checkout" && (
