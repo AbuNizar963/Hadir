@@ -12,6 +12,7 @@ type Env = {
   APP_TIMEZONE?: string;
   REPORT_ARCHIVES?: R2Bucket;
   PROFILE_IMAGES?: R2Bucket;
+  LEAVE_ATTACHMENTS?: R2Bucket;
   JWT_SECRET?: string;
   OWNER_RECOVERY_CODE?: string;
   REALTIME?: DurableObjectNamespace;
