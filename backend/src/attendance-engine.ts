@@ -619,8 +619,8 @@ export async function handleDailyStatus(
       );
       const supportsNormalCompletion = leaveColumns.has("completed_at");
       const completionPredicate = supportsNormalCompletion
-        ? "(r.status IN ('approved', 'extended') OR (r.status = 'returned' AND r.completed_at IS NOT NULL))"
-        : "r.status IN ('approved', 'extended')";
+        ? "(r.status IN ('approved', 'extended', 'partially_cancelled') OR (r.status = 'returned' AND r.completed_at IS NOT NULL))"
+        : "r.status IN ('approved', 'extended', 'partially_cancelled')";
       const hrRows = await env.DB.prepare(
         `
           SELECT
