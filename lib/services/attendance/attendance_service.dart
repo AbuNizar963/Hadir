@@ -185,12 +185,12 @@ class AttendanceService {
     final record = response['record'] is Map
         ? Map<String, dynamic>.from(response['record'] as Map)
         : <String, dynamic>{};
-    final recordedAt = DateTime.tryParse(record['timestamp']?.toString() ?? '');
+    final recordedAt = HadirTime.fromTimestamp(record['timestamp']);
     if (recordedAt == null) {
       throw StateError('لم يؤكد الخادم وقت تسجيل الحضور.');
     }
     return AttendanceResult(
-      recordedAt.toUtc(),
+      recordedAt,
       challenge.distance,
       accuracyMeters: challenge.accuracyMeters,
     );
