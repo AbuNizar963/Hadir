@@ -4,7 +4,7 @@ type ChallengeEnv = {
 };
 
 type ChallengeResult =
-  | { ok: true; challengeId: string }
+  | { ok: true; challengeId: string; replayed?: true; record?: Record<string, unknown> }
   | { ok: false; status: number; error: string };
 
 const CHALLENGE_TTL_MS = 60_000;
@@ -355,20 +355,12 @@ export async function claimAttendanceChallenge(
 ): Promise<ChallengeResult> {
   const db = env.DB;
   if (!actor || String(actor.role).toLowerCase() !== "staff") {
-    return {
-      ok: false,
-      status: 403,
-      error: "الموظف فقط يستطيع تسجيل الحضور",
-    };
+    return { ok: false, status: 403, error: "الموظف فقط يستطيع تسجيل الحضور" };
   }
 
   const challengeId = String(body?.challengeId || "").trim();
   if (!challengeId) {
-    return {
-      ok: false,
-      status: 400,
-      error: "تحقق الحضور مطلوب. أعد المحاولة.",
-    };
+    return { ok: false, status: 400, error: "تحقق الحضور مطلوب. أعد المحاولة." };
   }
 
   const challenge = await db
@@ -392,59 +384,19 @@ export async function claimAttendanceChallenge(
     .first<any>();
 
   if (!challenge) {
-    return {
-      ok: false,
-      status: 403,
-      error: "رمز التحقق غير موجود أو انتهت صلاحيته.",
-    };
+    return { ok: false, status: 403, error: "رمز التحقق غير موجود أو انتهت صلاحيته." };
   }
-
   if (String(challenge.employeeId) !== String(actor.id)) {
-    return {
-      ok: false,
-      status: 403,
-      error: "رمز التحقق لا يخص هذا الموظف.",
-    };
+    return { ok: false, status: 403, error: "رمز التحقق لا يخص هذا الموظف." };
   }
-
   if (String(challenge.deviceId) !== String(deviceId)) {
-    return {
-      ok: false,
-      status: 403,
-      error: "رمز التحقق لا يخص هذا الجهاز.",
-    };
+    return { ok: false, status: 403, error: "رمز التحقق لا يخص هذا الجهاز." };
   }
-
-  if (challenge.usedAt) {
-    return {
-      ok: false,
-      status: 409,
-      error: "تم استخدام رمز التحقق مسبقًا.",
-    };
-  }
-
-  if (Date.now() >= Date.parse(String(challenge.expiresAt))) {
-    return {
-      ok: false,
-      status: 403,
-      error: "انتهت صلاحية التحقق. أعد المحاولة.",
-    };
-  }
-
   if (String(challenge.type) !== String(body?.type || "")) {
-    return {
-      ok: false,
-      status: 403,
-      error: "نوع عملية الحضور لا يطابق التحقق.",
-    };
+    return { ok: false, status: 403, error: "نوع عملية الحضور لا يطابق التحقق." };
   }
-
   if (String(challenge.qrCode) !== String(body?.qrCode || "").trim()) {
-    return {
-      ok: false,
-      status: 403,
-      error: "رمز QR لا يطابق التحقق.",
-    };
+    return { ok: false, status: 403, error: "رمز QR لا يطابق التحقق." };
   }
 
   const lat = coordinate(body?.lat);
@@ -457,11 +409,7 @@ export async function claimAttendanceChallenge(
     lng < -180 ||
     lng > 180
   ) {
-    return {
-      ok: false,
-      status: 400,
-      error: "إحداثيات GPS غير صالحة.",
-    };
+    return { ok: false, status: 400, error: "إحداثيات GPS غير صالحة." };
   }
 
   const drift = distanceMeters(
@@ -470,13 +418,41 @@ export async function claimAttendanceChallenge(
     Number(challenge.lat),
     Number(challenge.lng),
   );
-
   if (drift > 100) {
-    return {
-      ok: false,
-      status: 403,
-      error: "تغير الموقع بشكل كبير منذ بدء التحقق. أعد المحاولة.",
-    };
+    return { ok: false, status: 403, error: "تغير الموقع بشكل كبير منذ بدء التحقق. أعد المحاولة." };
+  }
+
+  const existing = await db
+    .prepare(
+      `SELECT
+        id,
+        employee_id AS employeeId,
+        job_number AS jobNumber,
+        employee_name AS employeeName,
+        type,
+        timestamp,
+        lat,
+        lng,
+        distance_meters AS distanceMeters,
+        device_id AS deviceId,
+        ip,
+        qr_code AS qrCode,
+        location_id AS locationId
+      FROM attendance
+      WHERE challenge_id=? AND employee_id=?
+      LIMIT 1`,
+    )
+    .bind(challengeId, actor.id)
+    .first<any>();
+
+  if (existing) {
+    return { ok: true, challengeId, replayed: true, record: existing };
+  }
+  if (challenge.usedAt) {
+    return { ok: false, status: 409, error: "تم استخدام رمز التحقق مسبقًا." };
+  }
+  if (Date.now() >= Date.parse(String(challenge.expiresAt))) {
+    return { ok: false, status: 403, error: "انتهت صلاحية التحقق. أعد المحاولة." };
   }
 
   if (String(challenge.type) === "check-out") {
@@ -487,7 +463,6 @@ export async function claimAttendanceChallenge(
       new Date(),
       configuredTimezone,
     );
-
     if (!window.allowed) {
       return { ok: false, status: 403, error: window.error };
     }
@@ -504,11 +479,32 @@ export async function claimAttendanceChallenge(
     .run();
 
   if (!result.meta?.changes) {
-    return {
-      ok: false,
-      status: 409,
-      error: "تم استخدام رمز التحقق أو انتهت صلاحيته.",
-    };
+    const racedRecord = await db
+      .prepare(
+        `SELECT
+          id,
+          employee_id AS employeeId,
+          job_number AS jobNumber,
+          employee_name AS employeeName,
+          type,
+          timestamp,
+          lat,
+          lng,
+          distance_meters AS distanceMeters,
+          device_id AS deviceId,
+          ip,
+          qr_code AS qrCode,
+          location_id AS locationId
+        FROM attendance
+        WHERE challenge_id=? AND employee_id=?
+        LIMIT 1`,
+      )
+      .bind(challengeId, actor.id)
+      .first<any>();
+    if (racedRecord) {
+      return { ok: true, challengeId, replayed: true, record: racedRecord };
+    }
+    return { ok: false, status: 409, error: "تم استخدام رمز التحقق أو انتهت صلاحيته." };
   }
 
   return { ok: true, challengeId };
