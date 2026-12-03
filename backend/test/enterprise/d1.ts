@@ -48,6 +48,7 @@ class TestStatement {
 
 export class TestD1 {
   readonly db: DatabaseSync;
+  private batchTail: Promise<void> = Promise.resolve();
 
   constructor(options: { includeLegacyReviewColumns?: boolean } = {}) {
     this.db = new DatabaseSync(":memory:");
@@ -152,18 +153,38 @@ export class TestD1 {
     return new TestStatement(this.db, sql);
   }
 
-  async batch(statements: TestStatement[]): Promise<Array<{ success: true; meta: { changes: number; last_row_id: number } }>> {
-    this.db.exec("BEGIN");
+  async batch(
+    statements: TestStatement[],
+  ): Promise<
+    Array<{ success: true; meta: { changes: number; last_row_id: number } }>
+  > {
+    // D1 serializes transactional batches. Mirror that behavior in the
+    // in-memory adapter so concurrent test calls cannot overlap BEGIN/COMMIT.
+    const previousBatch = this.batchTail;
+    let releaseBatch!: () => void;
+    this.batchTail = new Promise<void>((resolve) => {
+      releaseBatch = resolve;
+    });
+    await previousBatch;
+
     try {
-      const results: Array<{ success: true; meta: { changes: number; last_row_id: number } }> = [];
-      for (const statement of statements) {
-        results.push(await statement.run());
+      this.db.exec("BEGIN");
+      try {
+        const results: Array<{
+          success: true;
+          meta: { changes: number; last_row_id: number };
+        }> = [];
+        for (const statement of statements) {
+          results.push(await statement.run());
+        }
+        this.db.exec("COMMIT");
+        return results;
+      } catch (error) {
+        this.db.exec("ROLLBACK");
+        throw error;
       }
-      this.db.exec("COMMIT");
-      return results;
-    } catch (error) {
-      this.db.exec("ROLLBACK");
-      throw error;
+    } finally {
+      releaseBatch();
     }
   }
 }
