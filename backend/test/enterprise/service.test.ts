@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createTestDb } from "./d1";
+import { completeExpiredHrLeaves } from "../../src/hr-leave-completion";
 import { ingestTimeEvent } from "../../src/enterprise/repository";
 import {
   buildActivityReport,
@@ -77,6 +78,44 @@ test("daily activity uses the real occurrence day across midnight", async () => 
   assert.equal(day2.length, 0);
   assert.equal(day3.length, 1);
   assert.equal(day3[0].localTime, "05:00");
+});
+
+test("approved HR leave suppresses absence and stays effective after normal completion", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  d1.DB.exec(
+    "INSERT INTO hr_leave_types(id,code,name,unit,paid,default_entitlement_minutes,min_request_minutes,scope_type,effective_from,active,created_by,created_at,updated_at) VALUES('annual-1','annual','إجازة سنوية','day',1,480,1,'organization','2026-01-01',1,'system','2026-01-01','2026-01-01')",
+  );
+  d1.DB.exec(
+    "INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,version,created_by,created_at,updated_at) VALUES('hr-leave-1','emp-1','annual-1','2026-03-03T06:00:00.000Z','2026-03-03T14:00:00.000Z',480,'إجازة معتمدة','approved','hr-leave-key-1',1,'owner','2026-03-01','2026-03-01')",
+  );
+
+  const approved = await evaluateEmployee(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-03",
+    "2026-03-03",
+    { asOf: new Date("2026-03-03T15:00:00.000Z") },
+  );
+  assert.equal(approved?.evaluations[0]?.evaluation.status, "LEAVE");
+
+  await completeExpiredHrLeaves(
+    { DB: d1.DB as any },
+    new Date("2026-03-03T15:05:00.000Z"),
+  );
+  const completed = await evaluateEmployee(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-03",
+    "2026-03-03",
+    { asOf: new Date("2026-03-03T15:10:00.000Z") },
+  );
+  assert.equal(completed?.evaluations[0]?.evaluation.status, "LEAVE");
+  const request = await d1.DB.prepare(
+    "SELECT status,completed_at FROM hr_leave_requests WHERE id='hr-leave-1'",
+  ).first<any>();
+  assert.equal(request.status, "returned");
+  assert.ok(request.completed_at);
 });
 
 test("approved leave removes the absence but keeps the schedule visible", async () => {
