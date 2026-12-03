@@ -1641,3 +1641,51 @@ test("request notifications are limited to managers in the employee scope and gl
 
   assert.deepEqual(recipients, ["own-1", "mgr-1"]);
 });
+
+test("HR leave report returns scoped leave balances, ledger movements, requests and permission intervals", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO employees(id,job_number,name,status,organization_id,schedule_type,work_days_json) VALUES('emp-3','102','خالد','active','org-2','ADMIN','[0,1,2,3,4,5,6]')");
+  d1.DB.exec("INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,created_at) VALUES('mgr-2','mgr2','hash','مدير آخر','manager',1,'org-2','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,paid,effective_from,created_by,created_at,updated_at) VALUES('leave-annual','annual','سنوية',1,'2026-01-01','own-1','2026-01-01','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,accrued_minutes,consumed_minutes,restored_minutes,closing_minutes,updated_at) VALUES('emp-1','leave-annual','2026-01-01','2026-12-31',0,9600,480,0,9120,'2026-06-01')");
+  d1.DB.exec("INSERT INTO hr_leave_ledger(id,employee_id,leave_type_id,amount_minutes,balance_after_minutes,event_type,source_id,idempotency_key,reason,actor_id,occurred_at,created_at) VALUES('ledger-1','emp-1','leave-annual',9600,9600,'accrual','annual-grant','report-ledger-key','استحقاق سنوي','mgr-1','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z')");
+  d1.DB.exec("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,created_by,created_at,updated_at,approved_at) VALUES('leave-request-1','emp-1','leave-annual','2026-06-10T06:00:00.000Z','2026-06-12T14:00:00.000Z',1440,'إجازة سنوية','approved','report-leave-key','emp-1','2026-06-01','2026-06-02','2026-06-02')");
+  d1.DB.exec("INSERT INTO request_time_intervals(id,request_id,employee_id,start_at,end_at,timezone,created_at) VALUES('permission-interval-1','permission-request-1','emp-1','2026-06-11T07:00:00.000Z','2026-06-11T08:00:00.000Z','Asia/Damascus','2026-06-01')");
+  d1.DB.exec("INSERT INTO request_review_audit(id,request_id,decision,reviewer_id,reviewed_at) VALUES('permission-review-1','permission-request-1','approved','mgr-1','2026-06-01T09:00:00.000Z')");
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,paid,effective_from,created_by,created_at,updated_at) VALUES('leave-other','other','أخرى',1,'2026-01-01','own-1','2026-01-01','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES('emp-3','leave-other','2026-01-01','2026-12-31',0,500,'2026-06-01')");
+
+  const response = await handleHrLeaveApi(
+    request("/api/hr/reports/leave?from=2026-06-01&to=2026-06-30"),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  assert.equal(response?.status, 200);
+  const report = await response!.json() as any;
+  assert.equal(report.summary.requests, 1);
+  assert.equal(report.summary.approved, 1);
+  assert.equal(report.summary.closingBalanceMinutes, 9120);
+  assert.equal(report.summary.permissionIntervals, 1);
+  assert.equal(report.summary.permissionMinutes, 60);
+  assert.deepEqual(report.requests.map((row: any) => row.id), ["leave-request-1"]);
+  assert.deepEqual(report.movements.map((row: any) => row.id), ["ledger-1"]);
+  assert.deepEqual(report.permissions.map((row: any) => row.requestId), ["permission-request-1"]);
+
+  const forbidden = await handleHrLeaveApi(
+    request("/api/hr/reports/leave?from=2026-06-01&to=2026-06-30"),
+    { DB: d1.DB as any },
+    staff,
+    "*",
+  );
+  assert.equal(forbidden?.status, 403);
+
+  const invalidRange = await handleHrLeaveApi(
+    request("/api/hr/reports/leave?from=2026-02-30&to=2026-06-30"),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  assert.equal(invalidRange?.status, 400);
+});
