@@ -396,6 +396,7 @@ class _RequestsPageState extends State<RequestsPage> {
   }
 
   Widget _requestCard(Map<String, dynamic> row) {
+    final requestId = '${row['id']}';
     final state = row['completed_at'] != null
         ? 'completed'
         : '${row['status'] ?? 'pending'}' == 'returned' && row['actual_return_at'] != null
@@ -460,6 +461,86 @@ class _RequestsPageState extends State<RequestsPage> {
                 const Text(
                   'لإلغاء الإجازة أو تمديدها أو تعديل موعد العودة، يرجى التواصل مع الإدارة.',
                   style: TextStyle(fontSize: 11, color: HadirBrand.muted),
+                ),
+              ],
+              if (row['type'] == 'hr-leave') ...[
+                const SizedBox(height: 8),
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: const EdgeInsets.only(bottom: 8),
+                  title: Text(
+                    'المرفقات (\${_attachments[requestId]?.length ?? 0})',
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                  ),
+                  onExpansionChanged: (expanded) {
+                    if (expanded) _loadAttachments(requestId);
+                  },
+                  children: [
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: OutlinedButton.icon(
+                        onPressed: _loadingAttachments.contains(requestId)
+                            ? null
+                            : () => _uploadLeaveAttachment(requestId),
+                        icon: const Icon(Icons.attach_file_rounded, size: 16),
+                        label: const Text('إرفاق ملف'),
+                      ),
+                    ),
+                    if (_loadingAttachments.contains(requestId))
+                      const Padding(
+                        padding: EdgeInsets.all(8),
+                        child: LinearProgressIndicator(),
+                      ),
+                    if (_attachmentErrors[requestId] != null)
+                      Text(
+                        _attachmentErrors[requestId]!,
+                        style: const TextStyle(color: Colors.red, fontSize: 12),
+                      ),
+                    ...(_attachments[requestId] ?? const <Map<String, dynamic>>[]).map((attachment) {
+                      final contentType = '\${attachment['contentType'] ?? ''}';
+                      final isImage = contentType.startsWith('image/');
+                      final size = (attachment['sizeBytes'] as num?)?.toInt() ?? 0;
+                      return ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(isImage ? Icons.image_outlined : Icons.description_outlined),
+                        title: Text(
+                          '\${attachment['fileName'] ?? 'مرفق'}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text('\${(size / 1024).ceil()} KB'),
+                        trailing: Wrap(
+                          spacing: 0,
+                          children: [
+                            if (isImage)
+                              IconButton(
+                                tooltip: 'معاينة',
+                                onPressed: () => _previewLeaveImage(requestId, attachment),
+                                icon: const Icon(Icons.visibility_outlined),
+                              ),
+                            IconButton(
+                              tooltip: 'تنزيل',
+                              onPressed: () => _downloadLeaveAttachment(requestId, attachment),
+                              icon: const Icon(Icons.download_outlined),
+                            ),
+                            IconButton(
+                              tooltip: 'حذف',
+                              onPressed: () => _deleteLeaveAttachment(requestId, attachment),
+                              icon: const Icon(Icons.delete_outline),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                    if (!_loadingAttachments.contains(requestId) &&
+                        (_attachments[requestId]?.isEmpty ?? true) &&
+                        _attachmentErrors[requestId] == null)
+                      const Padding(
+                        padding: EdgeInsets.all(8),
+                        child: Text('لا توجد مرفقات لهذا الطلب.', style: TextStyle(fontSize: 12)),
+                      ),
+                  ],
                 ),
               ],
             ],
