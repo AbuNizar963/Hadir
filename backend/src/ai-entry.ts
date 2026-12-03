@@ -20,6 +20,8 @@ type Env = {
   APP_ORIGIN?: string;
   OWNER_RECOVERY_CODE?: string;
   PROFILE_IMAGES?: R2Bucket;
+  LEAVE_ATTACHMENTS?: R2Bucket;
+  REPORT_ARCHIVES?: R2Bucket;
   WEBAUTHN_RP_ID?: string;
   WEBAUTHN_ORIGIN?: string;
   VAPID_PUBLIC_KEY?: string;
