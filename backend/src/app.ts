@@ -152,6 +152,21 @@ export default {
       return json({ ok: false, error: "D1 binding DB غير موجود" }, 503, origin);
     const url = new URL(req.url);
     const path = url.pathname.replace(/\/$/, "") || "/";
+    if (path === "/api/deployment/compatibility" && req.method === "GET") {
+      return json(
+        {
+          apiVersion: "hadir-api-0039",
+          capabilities: [
+            "hr-leave-lifecycle-v2",
+            "enterprise-api-v1",
+            "attendance-challenge-idempotency-v1",
+            "organization-server-clock-v1",
+          ],
+        },
+        200,
+        origin,
+      );
+    }
     const actor = await actorFromOriginal(req, env);
     const publicEmployeeVerification = path.match(
       /^\/api\/public\/employees\/([^/]+)\/verification$/,
