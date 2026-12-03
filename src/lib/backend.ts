@@ -606,6 +606,18 @@ export type HrLeaveRequest = {
   status: string;
   created_at: string;
   approved_at?: string | null;
+  completed_at?: string | null;
+  actual_return_at?: string | null;
+};
+export type HrLeaveAttachment = {
+  id: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  sha256: string;
+  uploadedBy: string;
+  createdAt: string;
+  expiresAt?: string | null;
 };
 export async function getBackendHrLeaveTypes() {
   return request<HrLeaveType[]>("/api/hr/leave-types", {}, "employee");
@@ -617,6 +629,67 @@ export async function getBackendHrLeaveBalances(employeeId?: string) {
 export async function getBackendHrLeaveRequests(employeeId?: string, roleHint: RoleHint = activeRole() || "employee") {
   const query = employeeId ? `?employeeId=${encodeURIComponent(employeeId)}` : "";
   return request<HrLeaveRequest[]>(`/api/hr/leave-requests${query}`, {}, roleHint);
+}
+
+export async function getBackendHrLeaveAttachments(
+  requestId: string,
+  roleHint: RoleHint = activeRole() || "employee",
+) {
+  return request<HrLeaveAttachment[]>(
+    `/api/hr/leave-requests/${encodeURIComponent(requestId)}/attachments`,
+    {},
+    roleHint,
+  );
+}
+
+export async function uploadBackendHrLeaveAttachment(
+  requestId: string,
+  file: File,
+  roleHint: RoleHint = activeRole() || "employee",
+) {
+  const form = new FormData();
+  form.set("file", file);
+  return requestWithRetry<{ ok: boolean; id: string; fileName: string; contentType: string; sizeBytes: number; sha256: string }>(
+    `/api/hr/leave-requests/${encodeURIComponent(requestId)}/attachments`,
+    { method: "POST", body: form },
+    1,
+    roleHint,
+  );
+}
+
+export async function downloadBackendHrLeaveAttachment(
+  requestId: string,
+  attachmentId: string,
+  roleHint: RoleHint = activeRole() || "employee",
+) {
+  const role = roleHint || activeRole();
+  const authToken = role ? tokenForRole(role) : token();
+  const response = await fetch(
+    `${API_URL}/api/hr/leave-requests/${encodeURIComponent(requestId)}/attachments/${encodeURIComponent(attachmentId)}`,
+    {
+      headers: authToken ? { authorization: `Bearer ${authToken}` } : {},
+      credentials: "include",
+      cache: "no-store",
+    },
+  );
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(typeof data?.error === "string" ? data.error : `فشل تنزيل المرفق (${response.status})`);
+  }
+  return response.blob();
+}
+
+export async function deleteBackendHrLeaveAttachment(
+  requestId: string,
+  attachmentId: string,
+  roleHint: RoleHint = activeRole() || "employee",
+) {
+  return requestWithRetry<{ ok: boolean }>(
+    `/api/hr/leave-requests/${encodeURIComponent(requestId)}/attachments/${encodeURIComponent(attachmentId)}`,
+    { method: "DELETE" },
+    1,
+    roleHint,
+  );
 }
 export async function createBackendHrLeaveRequest(input: {
   leaveTypeId: string;
