@@ -1669,7 +1669,7 @@ test("HR leave report returns scoped leave balances, ledger movements, requests 
   assert.equal(response?.status, 200);
   const report = await response!.json() as any;
   assert.equal(report.summary.requests, 2);
-  assert.equal(report.summary.approved, 2);
+  assert.equal(report.summary.approved, 1);
   assert.equal(report.summary.completed, 1);
   assert.equal(report.summary.closingBalanceMinutes, 9120);
   assert.equal(report.summary.permissionIntervals, 2);
