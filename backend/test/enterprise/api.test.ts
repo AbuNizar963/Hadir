@@ -1761,6 +1761,39 @@ test("enterprise policy API versions validated policies by organization and effe
   const referenceData = await references!.json() as any;
   assert.equal(referenceData.organizations[0].id, "org-1");
 
+  const branchCreated = await handleEnterpriseApi(
+    request("/api/organizational-reference", {
+      method: "POST",
+      body: JSON.stringify({ entity: "branch", organizationId: "org-1", code: "branch-new", name: "فرع جديد" }),
+    }),
+    { DB: d1.DB as any },
+    owner,
+    "*",
+  );
+  assert.equal(branchCreated?.status, 201);
+  const branchData = await branchCreated!.json() as any;
+  const departmentCreated = await handleEnterpriseApi(
+    request("/api/organizational-reference", {
+      method: "POST",
+      body: JSON.stringify({ entity: "department", organizationId: "org-1", branchId: branchData.id, code: "dept-new", name: "قسم جديد" }),
+    }),
+    { DB: d1.DB as any },
+    owner,
+    "*",
+  );
+  assert.equal(departmentCreated?.status, 201);
+
+  const managerStructureWrite = await handleEnterpriseApi(
+    request("/api/organizational-reference", {
+      method: "POST",
+      body: JSON.stringify({ entity: "branch", organizationId: "org-1", code: "branch-denied", name: "غير مسموح" }),
+    }),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  assert.equal(managerStructureWrite?.status, 403);
+
   const first = await create("policy-2027-1", "2027-01-01", 20);
   assert.equal(first?.status, 201);
   const second = await create("policy-2027-2", "2027-06-01", 35);
