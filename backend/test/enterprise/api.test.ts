@@ -1789,3 +1789,45 @@ test("enterprise policy API versions validated policies by organization and effe
   const invalid = await create("policy-invalid", "2028-01-01", -1);
   assert.equal(invalid?.status, 400);
 });
+
+test("attendance preview applies the effective organizational policy for the shift date", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec(`
+    CREATE TABLE enterprise_policies (
+      id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, branch_id TEXT, department_id TEXT,
+      version TEXT NOT NULL, policy_json TEXT NOT NULL, effective_from TEXT NOT NULL,
+      effective_to TEXT, active INTEGER NOT NULL DEFAULT 1, created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    UPDATE employees SET branch_id='branch-policy' WHERE id='emp-1';
+    INSERT INTO enterprise_policies(id,organization_id,branch_id,version,policy_json,effective_from,active,created_by,created_at,updated_at)
+    VALUES('branch-policy-1','org-1','branch-policy','branch-policy-v1','{"graceMinutes":35}','2026-01-01',1,'own-1','2026-01-01','2026-01-01');
+  `);
+  for (const [type, occurredAt, idempotencyKey] of [
+    ["CHECK_IN", "2026-06-30T06:20:00.000Z", "policy-checkin-001"],
+    ["CHECK_OUT", "2026-06-30T14:00:00.000Z", "policy-checkout-001"],
+  ]) {
+    const ingested = await handleEnterpriseApi(
+      request("/api/enterprise/events", {
+        method: "POST",
+        body: JSON.stringify({ employeeId: "emp-1", type, occurredAt, source: "WEB", idempotencyKey }),
+      }),
+      { DB: d1.DB as any },
+      staff,
+      "*",
+    );
+    assert.equal(ingested?.status, 201);
+  }
+  const preview = await handleEnterpriseApi(
+    request("/api/enterprise/evaluations/preview?employeeId=emp-1&from=2026-06-30&to=2026-06-30"),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  assert.equal(preview?.status, 200);
+  const data = await preview!.json() as any;
+  assert.equal(data.evaluations.length, 1);
+  assert.equal(data.evaluations[0].evaluation.policyVersion, "branch-policy-v1");
+  assert.equal(data.evaluations[0].evaluation.minutes.late, 0);
+});
