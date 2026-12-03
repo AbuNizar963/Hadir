@@ -1787,6 +1787,58 @@ test("enterprise policy API versions validated policies by organization and effe
   );
   assert.equal(departmentCreated?.status, 201);
 
+  const renamedBranch = await handleEnterpriseApi(
+    request(`/api/organizational-reference/branch/${branchData.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name: "الفرع بعد التعديل" }),
+    }),
+    { DB: d1.DB as any },
+    owner,
+    "*",
+  );
+  assert.equal(renamedBranch?.status, 200);
+  const unsafeBranchArchive = await handleEnterpriseApi(
+    request(`/api/organizational-reference/branch/${branchData.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ active: false }),
+    }),
+    { DB: d1.DB as any },
+    owner,
+    "*",
+  );
+  assert.equal(unsafeBranchArchive?.status, 409);
+  const departmentData = await departmentCreated!.json() as any;
+  const departmentArchive = await handleEnterpriseApi(
+    request(`/api/organizational-reference/department/${departmentData.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ active: false }),
+    }),
+    { DB: d1.DB as any },
+    owner,
+    "*",
+  );
+  assert.equal(departmentArchive?.status, 200);
+  const branchArchive = await handleEnterpriseApi(
+    request(`/api/organizational-reference/branch/${branchData.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ active: false }),
+    }),
+    { DB: d1.DB as any },
+    owner,
+    "*",
+  );
+  assert.equal(branchArchive?.status, 200);
+  const organizationArchive = await handleEnterpriseApi(
+    request("/api/organizational-reference/organization/org-1", {
+      method: "PATCH",
+      body: JSON.stringify({ active: false }),
+    }),
+    { DB: d1.DB as any },
+    owner,
+    "*",
+  );
+  assert.equal(organizationArchive?.status, 409);
+
   const managerStructureWrite = await handleEnterpriseApi(
     request("/api/organizational-reference", {
       method: "POST",
