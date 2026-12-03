@@ -3,6 +3,8 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:timezone/data/latest.dart' as timezone_data;
+import 'package:timezone/timezone.dart' as timezone;
 
 import '../../../core/hadir_brand.dart';
 import '../../../core/session.dart';
@@ -24,6 +26,7 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
   List<Map<String, dynamic>> _requests = [];
   final Map<String, List<Map<String, dynamic>>> _attachments = {};
   final Set<String> _loadingAttachments = {};
+  bool _timezoneDatabaseReady = false;
 
   @override
   void initState() {
@@ -87,6 +90,7 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
       'deviceLabel': row['device_label'] ?? row['deviceLabel'],
       'startAt': row['start_at'] ?? row['startAt'],
       'endAt': row['end_at'] ?? row['endAt'],
+      'timezone': row['timezone'] ?? 'UTC',
       'status': row['completed_at'] != null
           ? 'completed'
           : '${row['status'] ?? 'pending'}' == 'returned'
@@ -99,6 +103,32 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
   }
 
   DateTime _date(dynamic value) => DateTime.tryParse('$value') ?? DateTime.fromMillisecondsSinceEpoch(0);
+
+  String _permissionPeriod(Map<String, dynamic> request) {
+    try {
+      if (!_timezoneDatabaseReady) {
+        timezone_data.initializeTimeZones();
+        _timezoneDatabaseReady = true;
+      }
+      final location = timezone.getLocation(
+        '${request['timezone'] ?? 'UTC'}',
+      );
+      final start = timezone.TZDateTime.from(
+        DateTime.parse('${request['startAt']}'),
+        location,
+      );
+      final end = timezone.TZDateTime.from(
+        DateTime.parse('${request['endAt']}'),
+        location,
+      );
+      String two(int value) => value.toString().padLeft(2, '0');
+      String stamp(timezone.TZDateTime value) =>
+          '${value.year}/${two(value.month)}/${two(value.day)} ${two(value.hour)}:${two(value.minute)}';
+      return '${stamp(start)} → ${stamp(end)}';
+    } catch (_) {
+      return 'تعذر عرض الفترة الزمنية';
+    }
+  }
 
   String _shortDate(dynamic value) {
     final text = '${value ?? ''}';
@@ -454,6 +484,16 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
         Text('${request['reason']}', style: const TextStyle(fontSize: 12, color: HadirBrand.muted)),
         if (request['type'] == 'hr-leave' && (request['startAt'] != null || request['endAt'] != null))
           Padding(padding: const EdgeInsets.only(top: 5), child: Text('الفترة: ${_shortDate(request['startAt'])} → ${_shortDate(request['endAt'])}', style: const TextStyle(fontSize: 11, color: HadirBrand.muted))),
+        if (request['type'] == 'permission' &&
+            request['startAt'] != null &&
+            request['endAt'] != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 5),
+            child: Text(
+              'وقت الإذن: ${_permissionPeriod(request)}',
+              style: const TextStyle(fontSize: 11, color: HadirBrand.muted),
+            ),
+          ),
         if (rebind && request['deviceLabel'] != null) ...[const SizedBox(height: 5), Text('الهاتف المطلوب: ${request['deviceLabel']}', style: const TextStyle(fontSize: 11))],
         const SizedBox(height: 5),
         Text(_date(request['createdAt']).toLocal().toString(), style: const TextStyle(fontSize: 10, color: HadirBrand.muted)),
@@ -483,7 +523,19 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             ListTile(
               title: Text('${request['employeeName']} · ${request['jobNumber']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-              subtitle: Text('طلب ${_typeLabel('${request['type']}')} · ${request['reason']}', style: const TextStyle(fontSize: 11)),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('طلب ${_typeLabel('${request['type']}')} · ${request['reason']}', style: const TextStyle(fontSize: 11)),
+                  if (request['type'] == 'permission' &&
+                      request['startAt'] != null &&
+                      request['endAt'] != null)
+                    Text(
+                      'وقت الإذن: ${_permissionPeriod(request)}',
+                      style: const TextStyle(fontSize: 10, color: HadirBrand.muted),
+                    ),
+                ],
+              ),
               trailing: Text(_statusLabel('${request['status']}'), style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800)),
             ),
             if (request['type'] == 'hr-leave') _leaveAttachmentsPanel(request['id'].toString()),
