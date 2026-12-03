@@ -248,6 +248,7 @@ export type ShiftOccurrence = {
   start: Date;
   end: Date;
   scheduledMinutes: number;
+  paidBreakMinutes: number;
   unpaidBreakMinutes: number;
   timezone: string;
   schedule: WorkSchedule;
@@ -265,7 +266,12 @@ export type ShiftRecord = {
   actualStart: string | null;
   actualEnd: string | null;
   status: ShiftStatus;
+  /** Total observed break time, regardless of whether it is paid. */
   breakMinutes: number;
+  /** Portion of observed break time covered by the schedule's paid-break allowance. */
+  paidBreakMinutes: number;
+  /** Portion of observed break time deducted from worked time. */
+  unpaidBreakMinutes: number;
   workedMinutes: number;
   eventIds: string[];
   exceptions: AttendanceException[];
