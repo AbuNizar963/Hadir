@@ -117,13 +117,13 @@
 
 | التقرير | الشكل |
 |---|---|
-| `activity` | `{ events: [{ eventId, employeeId, type, occurredAt, localTime, timezone, source, deviceId, shiftId, voided, amended }] }` |
+| `activity` | `{ events: [{ eventId, employeeId, type, occurredAt, localTime, timezone, source, deviceId, shiftId, scheduleAssignmentId, voided, amended }] }` |
 | `day-status` | `{ counts, employees: [{ employeeId, employeeName, jobNumber, attendanceDay, status, scheduled, actualStart, actualEnd, scheduledStart, scheduledEnd, minutes, exceptions, shiftIds }] }` |
 | `shifts` | `{ shifts: [{ shiftId, employeeId, scheduledStart, scheduledEnd, actualStart, actualEnd, status, breakMinutes, workedMinutes, calendarDays, spansDays, exceptions }] }` |
 | `hours` | `{ rows: [{ employeeId, attendanceDay, shifts, minutes }] }` |
 | `employees` | `{ employees: [{ id, name, jobNumber, status }] }` |
 
-`minutes` في التقارير يحوي: `scheduled, actual, expected, estimated, approved, payable, late,
+`shiftId` في تقرير الحركة لا يُملأ إلا بمعرف مناوبة مقترن فعلياً؛ `scheduleAssignmentId` يعرض إسناد الجدول ولا يجوز استخدامه بديلاً عن معرف المناوبة.\n\n`minutes` في التقارير يحوي: `scheduled, actual, expected, estimated, approved, payable, late,
 earlyLeave, overtime, night, holiday`.
 
 ## التكافؤ بين TS وDart
