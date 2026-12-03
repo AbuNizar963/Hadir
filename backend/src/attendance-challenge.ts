@@ -407,7 +407,7 @@ export async function claimAttendanceChallenge(
     lat < -90 ||
     lat > 90 ||
     lng < -180 ||
-    lng > 90
+    lng > 180
   ) {
     return { ok: false, status: 400, error: "إحداثيات GPS غير صالحة." };
   }
