@@ -368,7 +368,7 @@ class _RequestsPageState extends State<RequestsPage> {
             height: MediaQuery.sizeOf(dialogContext).height * .82,
             child: PdfPreview(
               build: (_) async => bytes,
-              pdfFileName: '${attachment['fileName'] ?? 'leave-document'}.pdf',
+              pdfFileName: ('${attachment['fileName'] ?? 'leave-document'}').toLowerCase().endsWith('.pdf') ? '${attachment['fileName']}' : '${attachment['fileName'] ?? 'leave-document'}.pdf',
               allowPrinting: true,
               allowSharing: true,
               canChangePageFormat: false,
