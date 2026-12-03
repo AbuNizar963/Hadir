@@ -42,6 +42,8 @@ import {
 } from "./reports";
 import {
   getEmployee,
+  employeeStatusFromLifecycle,
+  listEmployeeLifecycleEvents,
   listCorrections,
   listEmployees,
   listEvaluations,
@@ -397,6 +399,7 @@ export async function evaluateEmployee(
     evaluation: ShiftEvaluation;
   }> = [];
   const saved: EvaluationRecord[] = [];
+  const lifecycleEvents = await listEmployeeLifecycleEvents(env.DB, employeeId);
 
   for (const shift of pairing.shifts) {
     const baseId = shift.shiftId.split("#")[0];
@@ -409,12 +412,11 @@ export async function evaluateEmployee(
       holidayDates: holidays,
       leaveDays: leaves,
       approvedLeaveIntervals,
-      employeeStatus:
-        employee.status === "active"
-          ? "active"
-          : employee.status === "suspended"
-            ? "suspended"
-            : "terminated",
+      employeeStatus: employeeStatusFromLifecycle(
+        lifecycleEvents,
+        occurrence.date,
+        employee.status,
+      ),
       timezoneChangeId: (
         await resolveTimeZoneAt(env.DB, shift.scheduledStart, timezone)
       ).changeId,
