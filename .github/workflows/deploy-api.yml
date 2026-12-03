@@ -96,6 +96,7 @@ jobs:
               "raw_time_events", "attendance_evaluations", "hr_leave_types",
               "hr_leave_requests", "hr_leave_request_events", "hr_leave_approvals",
               "hr_leave_ledger", "hr_leave_attachments",
+              "request_review_audit", "request_time_intervals",
           }
           missing = sorted(required - tables)
           if missing:
@@ -347,9 +348,11 @@ jobs:
               "attendance-challenge-idempotency-v1",
               "organization-server-clock-v1",
               "versioned-settings-audit-v1",
+              "request-review-audit-v1",
+              "permission-time-intervals-v1",
           }
           assert data.get("ok") is True,data
-          assert data.get("apiVersion")=="hadir-api-0040",data
+          assert data.get("apiVersion")=="hadir-api-0042",data
           missing=required-set(data.get("capabilities") or [])
           assert not missing, f"API compatibility capabilities missing: {sorted(missing)}"
           print("Production API compatibility contract verified.")
