@@ -352,7 +352,10 @@ export type DailyActivityRow = {
   timezone: string;
   source: EventSource;
   deviceId: string | null;
+  /** Actual paired shift identifier; null when the event has not been paired. */
   shiftId: string | null;
+  /** Effective schedule assignment; not interchangeable with shiftId. */
+  scheduleAssignmentId: string | null;
   voided: boolean;
   amended: boolean;
 };
