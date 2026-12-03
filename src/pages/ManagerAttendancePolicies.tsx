@@ -1,0 +1,169 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import ManagerLayout from "@/components/layout/ManagerLayout";
+import { AlertTriangle, RefreshCw, Save, ShieldCheck } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  createBackendEnterprisePolicy,
+  getBackendEnterprisePolicies,
+  getBackendOrganizationalReference,
+  type BackendEnterprisePolicy,
+  type BackendOrganizationalReference,
+} from "@/lib/backend";
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+export default function ManagerAttendancePolicies() {
+  const [refs, setRefs] = useState<BackendOrganizationalReference | null>(null);
+  const [policies, setPolicies] = useState<BackendEnterprisePolicy[]>([]);
+  const [organizationId, setOrganizationId] = useState("");
+  const [branchId, setBranchId] = useState("");
+  const [departmentId, setDepartmentId] = useState("");
+  const [version, setVersion] = useState(`policy-${today().replaceAll("-", "")}-v2`);
+  const [effectiveFrom, setEffectiveFrom] = useState(today());
+  const [effectiveTo, setEffectiveTo] = useState("");
+  const [reason, setReason] = useState("");
+  const [graceMinutes, setGraceMinutes] = useState(10);
+  const [earlyLeaveGraceMinutes, setEarlyLeaveGraceMinutes] = useState(0);
+  const [overtimeGraceMinutes, setOvertimeGraceMinutes] = useState(15);
+  const [minimumOvertimeMinutes, setMinimumOvertimeMinutes] = useState(0);
+  const [maximumOvertimeMinutes, setMaximumOvertimeMinutes] = useState(240);
+  const [maxShiftMinutes, setMaxShiftMinutes] = useState(4320);
+  const [absenceAfterMinutes, setAbsenceAfterMinutes] = useState(0);
+  const [roundingMode, setRoundingMode] = useState<"NONE" | "NEAREST">("NONE");
+  const [roundingStep, setRoundingStep] = useState(1);
+  const [nightStart, setNightStart] = useState("22:00");
+  const [nightEnd, setNightEnd] = useState("06:00");
+  const [autoApprove, setAutoApprove] = useState(true);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const [reference, policyResult] = await Promise.all([
+        getBackendOrganizationalReference(),
+        getBackendEnterprisePolicies(),
+      ]);
+      setRefs(reference);
+      setPolicies(policyResult.policies || []);
+      setOrganizationId((current) => current || reference.organizations[0]?.id || "");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر تحميل سياسات المؤسسة.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const branches = useMemo(
+    () => (refs?.branches || []).filter((item) => item.organizationId === organizationId),
+    [refs, organizationId],
+  );
+  const departments = useMemo(
+    () => (refs?.departments || []).filter((item) =>
+      item.organizationId === organizationId && (!branchId || !item.branchId || item.branchId === branchId)),
+    [refs, organizationId, branchId],
+  );
+
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    setSuccess("");
+    try {
+      await createBackendEnterprisePolicy({
+        organizationId,
+        branchId: branchId || null,
+        departmentId: departmentId || null,
+        version,
+        effectiveFrom,
+        effectiveTo: effectiveTo || null,
+        reason,
+        policy: {
+          version,
+          graceMinutes,
+          earlyLeaveGraceMinutes,
+          overtimeGraceMinutes,
+          minimumOvertimeMinutes,
+          maximumOvertimeMinutes,
+          maxShiftMinutes,
+          absenceAfterMinutes,
+          rounding: { mode: roundingMode, stepMinutes: roundingStep },
+          nightWindow: { start: nightStart, end: nightEnd },
+          autoApprove,
+        },
+      });
+      setSuccess("تم حفظ نسخة السياسة الجديدة، وإغلاق النسخة السابقة في اليوم السابق لتاريخ السريان عند الحاجة.");
+      setVersion(`policy-${today().replaceAll("-", "")}-v${policies.length + 2}`);
+      setReason("");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر حفظ السياسة.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <ManagerLayout title="سياسات الحضور المؤسسية" subtitle="إدارة نسخ سياسات الحضور بسريان مؤرخ على مستوى المؤسسة أو الفرع أو القسم">
+      <div className="space-y-5" dir="rtl">
+        {error && <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"><AlertTriangle className="mt-0.5 h-4 w-4" />{error}</div>}
+        {success && <div role="status" className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3 text-sm">{success}</div>}
+
+        <Card>
+          <CardHeader><CardTitle className="flex items-center gap-2"><ShieldCheck className="h-5 w-5" /> إنشاء نسخة سياسة جديدة</CardTitle></CardHeader>
+          <CardContent>
+            <form onSubmit={save} className="space-y-5">
+              <div className="grid gap-3 md:grid-cols-3">
+                <div className="space-y-1"><Label>المؤسسة</Label><select required value={organizationId} onChange={(event) => { setOrganizationId(event.target.value); setBranchId(""); setDepartmentId(""); }} className="h-10 w-full rounded-md border bg-background px-3">{(refs?.organizations || []).map((item) => <option key={item.id} value={item.id}>{item.name} — {item.id}</option>)}</select></div>
+                <div className="space-y-1"><Label>الفرع (اختياري)</Label><select value={branchId} onChange={(event) => { setBranchId(event.target.value); setDepartmentId(""); }} className="h-10 w-full rounded-md border bg-background px-3"><option value="">كل فروع المؤسسة</option>{branches.map((item) => <option key={item.id} value={item.id}>{item.name} — {item.id}</option>)}</select></div>
+                <div className="space-y-1"><Label>القسم (اختياري)</Label><select value={departmentId} onChange={(event) => setDepartmentId(event.target.value)} className="h-10 w-full rounded-md border bg-background px-3"><option value="">كل أقسام النطاق</option>{departments.map((item) => <option key={item.id} value={item.id}>{item.name} — {item.id}</option>)}</select></div>
+                <div className="space-y-1"><Label>إصدار السياسة</Label><Input required value={version} onChange={(event) => setVersion(event.target.value)} maxLength={80} pattern="[A-Za-z0-9._-]{3,80}" /></div>
+                <div className="space-y-1"><Label>تاريخ السريان</Label><Input required type="date" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} /></div>
+                <div className="space-y-1"><Label>تاريخ الانتهاء (اختياري)</Label><Input type="date" min={effectiveFrom} value={effectiveTo} onChange={(event) => setEffectiveTo(event.target.value)} /></div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {[
+                  ["سماح التأخير بالدقائق", graceMinutes, setGraceMinutes],
+                  ["سماح الانصراف المبكر", earlyLeaveGraceMinutes, setEarlyLeaveGraceMinutes],
+                  ["سماح الإضافي", overtimeGraceMinutes, setOvertimeGraceMinutes],
+                  ["أقل إضافي مستحق", minimumOvertimeMinutes, setMinimumOvertimeMinutes],
+                  ["أقصى إضافي بالدقائق", maximumOvertimeMinutes, setMaximumOvertimeMinutes],
+                  ["أقصى طول مناوبة", maxShiftMinutes, setMaxShiftMinutes],
+                  ["دقائق الغياب بعد البداية", absenceAfterMinutes, setAbsenceAfterMinutes],
+                  ["خطوة التقريب بالدقائق", roundingStep, setRoundingStep],
+                ].map(([label, value, setter]) => <div key={String(label)} className="space-y-1"><Label>{label as string}</Label><Input type="number" min={0} value={value as number} onChange={(event) => (setter as (value: number) => void)(Number(event.target.value))} /></div>)}
+                <div className="space-y-1"><Label>طريقة التقريب</Label><select value={roundingMode} onChange={(event) => setRoundingMode(event.target.value as "NONE" | "NEAREST")} className="h-10 w-full rounded-md border bg-background px-3"><option value="NONE">بدون تقريب</option><option value="NEAREST">الأقرب</option></select></div>
+                <div className="space-y-1"><Label>بداية الفترة الليلية</Label><Input type="time" value={nightStart} onChange={(event) => setNightStart(event.target.value)} /></div>
+                <div className="space-y-1"><Label>نهاية الفترة الليلية</Label><Input type="time" value={nightEnd} onChange={(event) => setNightEnd(event.target.value)} /></div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={autoApprove} onChange={(event) => setAutoApprove(event.target.checked)} /> السماح بالاعتماد الآلي عند استيفاء الشروط</label>
+                <div className="min-w-[280px] flex-1 space-y-1"><Label>سبب إصدار/تعديل السياسة (إلزامي)</Label><Input required value={reason} onChange={(event) => setReason(event.target.value)} maxLength={1000} placeholder="اذكر مبرر التغيير وأثره المتوقع" /></div>
+                <Button type="submit" disabled={saving || loading || !organizationId}><Save className="ml-2 h-4 w-4" />{saving ? "جارٍ الحفظ…" : "حفظ نسخة السياسة"}</Button>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle className="flex items-center justify-between gap-3">سجل نسخ السياسات <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}><RefreshCw className="ml-2 h-4 w-4" /> تحديث</Button></CardTitle></CardHeader>
+          <CardContent>
+            {loading ? <p className="py-6 text-center text-sm text-muted-foreground">جارٍ التحميل…</p> : policies.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">لا توجد سياسات مسجلة.</p> :
+              <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-right text-sm"><thead><tr className="border-b bg-muted/40">{["النطاق", "الإصدار", "السريان", "الانتهاء", "سماح التأخير", "الحد الأقصى للمناوبة"].map((item) => <th key={item} className="px-3 py-3">{item}</th>)}</tr></thead><tbody>{policies.map((item) => <tr key={item.id} className="border-b last:border-0"><td className="px-3 py-3">{item.organizationId}{item.branchId ? ` / ${item.branchId}` : ""}{item.departmentId ? ` / ${item.departmentId}` : ""}</td><td className="px-3 py-3 font-semibold">{item.version}</td><td className="px-3 py-3">{item.effectiveFrom}</td><td className="px-3 py-3">{item.effectiveTo || "مستمر"}</td><td className="px-3 py-3">{item.policy?.graceMinutes ?? "—"} دقيقة</td><td className="px-3 py-3">{item.policy?.maxShiftMinutes ?? "—"} دقيقة</td></tr>)}</tbody></table></div>}
+          </CardContent>
+        </Card>
+        <p className="text-xs text-muted-foreground">تُطبّق السياسة الأكثر تخصيصاً حسب القسم ثم الفرع ثم المؤسسة، وتُختار النسخة وفق تاريخ المناوبة المحلي. إنشاء نسخة جديدة يغلق النسخة السابقة في اليوم السابق لتاريخ سريانها؛ ولا يغيّر التقييمات التاريخية المحفوظة تلقائياً.</p>
+      </div>
+    </ManagerLayout>
+  );
+}
