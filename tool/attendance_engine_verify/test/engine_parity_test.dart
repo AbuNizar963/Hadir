@@ -303,7 +303,7 @@ void main() {
   }
 
   for (final durationMinutes in [36 * 60, 96 * 60, 7 * 24 * 60]) {
-    test('pairing keeps completed \${durationMinutes ~/ 60}-hour shifts intact', () {
+    test('pairing keeps completed ${durationMinutes ~/ 60}-hour shifts intact', () {
       final location = tz.getLocation('Asia/Damascus');
       final assignment = ScheduleAssignment(
         id: 'paired-rotation-$durationMinutes',
