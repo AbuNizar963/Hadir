@@ -100,6 +100,12 @@ const NAV: ManagerNavItem[] = [
     editRoles: ["owner", "manager"],
   },
   {
+    to: "/manager/attendance-policies",
+    label: "سياسات الحضور",
+    icon: Settings,
+    editRoles: ["owner"],
+  },
+  {
     to: "/manager/hr-reports",
     label: "تقارير الموارد البشرية",
     icon: ClipboardList,
