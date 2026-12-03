@@ -17,6 +17,15 @@ class HadirSession {
 
   Future<String?> token() => _read(_tokenKey);
 
+  Future<String?> pendingAttendance() => _read('hadir.attendance.pending.v1');
+
+  Future<void> savePendingAttendance(String value) =>
+      _write('hadir.attendance.pending.v1', value);
+
+  Future<void> clearPendingAttendance() =>
+      _delete('hadir.attendance.pending.v1');
+
+
   Future<void> saveToken(String token) async {
     await _delete(_adminTokenKey);
     await _write(_tokenKey, token);
