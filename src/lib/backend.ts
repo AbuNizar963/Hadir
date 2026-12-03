@@ -631,6 +631,17 @@ export type HrLeaveAttachment = {
   createdAt: string;
   expiresAt?: string | null;
 };
+export type BackendOrganizationalReference = {
+  organizations: Array<{ id: string; code: string; name: string; timezone: string; active: number }>;
+  branches: Array<{ id: string; organizationId: string; code: string; name: string; active: number }>;
+  departments: Array<{ id: string; organizationId: string; branchId: string | null; code: string; name: string; active: number }>;
+  policies: Array<{ id: string; organizationId: string; branchId: string | null; departmentId: string | null; version: string; effectiveFrom: string; active: number }>;
+};
+
+export async function getBackendOrganizationalReference() {
+  return request<BackendOrganizationalReference>("/api/organizational-reference", {}, "admin");
+}
+
 export type BackendAttendancePolicy = {
   version: string;
   graceMinutes: number;
