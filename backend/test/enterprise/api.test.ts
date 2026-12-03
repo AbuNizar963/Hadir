@@ -1751,6 +1751,16 @@ test("enterprise policy API versions validated policies by organization and effe
     owner,
     "*",
   );
+  const references = await handleEnterpriseApi(
+    request("/api/organizational-reference"),
+    { DB: d1.DB as any },
+    owner,
+    "*",
+  );
+  assert.equal(references?.status, 200);
+  const referenceData = await references!.json() as any;
+  assert.equal(referenceData.organizations[0].id, "org-1");
+
   const first = await create("policy-2027-1", "2027-01-01", 20);
   assert.equal(first?.status, 201);
   const second = await create("policy-2027-2", "2027-06-01", 35);
