@@ -191,7 +191,7 @@ jobs:
           print("Production PWA manifest verified with iOS/Android PNG icons and SVG fallback.")
           PY
 
-          for icon in pwa-icon-180.png pwa-icon-192.png pwa-icon-512.png; do
+          for icon in apple-touch-icon.png pwa-icon-180.png pwa-icon-192.png pwa-icon-512.png; do
             curl -fsS --retry 8 --retry-delay 2 --retry-all-errors \
               -H 'Cache-Control: no-cache, no-store' \
               "$PAGES_PRODUCTION_URL/$icon?hadir_ci=$GITHUB_SHA" \
