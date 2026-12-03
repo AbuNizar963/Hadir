@@ -29,6 +29,7 @@ import {
   resolveScheduleAssignment,
 } from "./schedules";
 import { pairEvents, type PairingResult } from "./pairing";
+import { resolveEffectiveAttendancePolicy } from "./policies";
 import { applyCorrections, activeEvents } from "./corrections";
 import {
   combineEvaluations,
@@ -38,10 +39,12 @@ import {
 import {
   buildDailyActivity,
   buildHoursReport,
-  buildShiftReport,
+  buildShiftReport as buildShiftReportRows,
 } from "./reports";
 import {
   getEmployee,
+  employeeStatusFromLifecycle,
+  listEmployeeLifecycleEvents,
   listCorrections,
   listEmployees,
   listEvaluations,
@@ -234,8 +237,9 @@ async function leaveDaysFor(
   employeeId: string,
   fromDay: string,
   toDay: string,
+  timezone: string,
 ): Promise<Set<string>> {
-  const rows = await env.DB.prepare(
+  const legacyRows = await env.DB.prepare(
     "SELECT start_date AS startDate,end_date AS endDate,created_at AS createdAt FROM requests WHERE employee_id=? AND status IN ('approved','confirmed') AND type IN ('leave','permission') AND (start_date IS NOT NULL OR created_at IS NOT NULL)",
   )
     .bind(employeeId)
@@ -244,21 +248,82 @@ async function leaveDaysFor(
       endDate: string | null;
       createdAt: string;
     }>();
+  const hrRows = await env.DB.prepare(
+    "SELECT r.start_at AS startAt,r.end_at AS originalEndAt,COALESCE(r.effective_end_at,r.actual_return_at,r.end_at) AS endAt,r.effective_end_at AS effectiveEndAt,r.actual_return_at AS actualReturnAt FROM hr_leave_requests r INNER JOIN hr_leave_types t ON t.id=r.leave_type_id WHERE r.employee_id=? AND t.unit='day' AND (r.status IN ('approved','extended','partially_cancelled') OR r.completed_at IS NOT NULL OR r.actual_return_at IS NOT NULL)",
+  )
+    .bind(employeeId)
+    .all<{
+    startAt: string;
+    originalEndAt: string;
+    endAt: string;
+    effectiveEndAt: string | null;
+    actualReturnAt: string | null;
+  }>();
+
   const days = new Set<string>();
-  for (const row of rows.results || []) {
-    let cursor = String(row.startDate || row.createdAt || "").slice(0, 10);
-    const end = String(
-      row.endDate || row.startDate || row.createdAt || "",
-    ).slice(0, 10);
-    if (!isDateKey(cursor) || !isDateKey(end)) continue;
+  const addRange = (startValue: string, endValue: string) => {
+    if (!isDateKey(startValue) || !isDateKey(endValue)) return;
+    let cursor = startValue;
     let guard = 0;
-    while (cursor <= end && guard < 370) {
+    while (cursor <= endValue && guard < 370) {
       if (cursor >= fromDay && cursor <= toDay) days.add(cursor);
       cursor = addDays(cursor, 1);
       guard += 1;
     }
+  };
+
+  for (const row of legacyRows.results || []) {
+    const start = String(row.startDate || row.createdAt || "").slice(0, 10);
+    const end = String(
+      row.endDate || row.startDate || row.createdAt || "",
+    ).slice(0, 10);
+    addRange(start, end);
+  }
+  for (const row of hrRows.results || []) {
+    // Older web/mobile clients encoded inclusive calendar dates as UTC
+    // 00:00:00Z..23:59:59Z. Interpret those exact sentinels as date-only
+    // boundaries; newer clients send organization-local midnight/end-of-day
+    // instants and are converted through the configured IANA timezone.
+    const start = row.startAt.endsWith("T00:00:00.000Z")
+      ? row.startAt.slice(0, 10)
+      : dayKey(row.startAt, timezone);
+    const hasAdjustedEnd =
+      row.actualReturnAt !== null ||
+      (row.effectiveEndAt !== null && row.effectiveEndAt !== row.originalEndAt);
+    const end =
+      !hasAdjustedEnd && row.endAt.endsWith("T23:59:59.000Z")
+        ? row.endAt.slice(0, 10)
+        : dayKey(row.endAt, timezone);
+    addRange(start, end);
   }
   return days;
+}
+
+type ApprovedLeaveInterval = {
+  requestId: string;
+  startAt: string;
+  endAt: string;
+};
+
+async function leaveIntervalsFor(
+  env: EngineEnv,
+  employeeId: string,
+  fromDay: string,
+  toDay: string,
+  timezone: string,
+): Promise<ApprovedLeaveInterval[]> {
+  const from = localDateTimeToInstant(fromDay, "00:00", timezone).instant.toISOString();
+  const to = localDateTimeToInstant(addDays(toDay, 1), "00:00", timezone).instant.toISOString();
+  const rows = await env.DB.prepare(
+    "SELECT r.id AS requestId,r.start_at AS startAt,COALESCE(r.effective_end_at,r.actual_return_at,r.end_at) AS endAt FROM hr_leave_requests r INNER JOIN hr_leave_types t ON t.id=r.leave_type_id WHERE r.employee_id=? AND t.unit='hour' AND (r.status IN ('approved','extended','partially_cancelled') OR r.completed_at IS NOT NULL OR r.actual_return_at IS NOT NULL) AND r.start_at < ? AND COALESCE(r.effective_end_at,r.actual_return_at,r.end_at) > ? ORDER BY r.start_at,r.id",
+  )
+    .bind(employeeId, to, from)
+    .all<ApprovedLeaveInterval>();
+  return (rows.results || []).filter((row) => {
+    const start = Date.parse(row.startAt);
+    const end = Date.parse(row.endAt);
+    return Number.isFinite(start) && Number.isFinite(end) && end > start;
+  });
 }
 
 export type EmployeeEvaluation = {
@@ -286,7 +351,7 @@ export async function evaluateEmployee(
 ): Promise<EmployeeEvaluation | null> {
   const employee = await employeeRow(env, employeeId);
   if (!employee) return null;
-  const policy = options.policy || DEFAULT_POLICY;
+  const fallbackPolicy = options.policy || await resolveEffectiveAttendancePolicy(env.DB, employeeId, fromDay);
   const asOf = options.asOf || new Date();
   const timezone = await systemTimeZone(env);
   const resolver = await timeZoneResolver(env, timezone);
@@ -321,9 +386,25 @@ export async function evaluateEmployee(
     toDay,
     timezone,
   );
-  const pairing = pairEvents(occurrences, activeEvents(events), asOf, policy);
+  const policyDates = [...new Set([fromDay, ...occurrences.map((occurrence) => occurrence.date)])];
+  const resolvedPolicies = await Promise.all(policyDates.map(async (date) => [
+    date,
+    options.policy || await resolveEffectiveAttendancePolicy(env.DB, employeeId, date),
+  ] as const));
+  const policyByDate = new Map<string, AttendancePolicy>(resolvedPolicies);
+  const policiesForPairing = [...policyByDate.values()];
+  const pairingPolicy: AttendancePolicy = {
+    ...fallbackPolicy,
+    maxShiftMinutes: Math.max(...policiesForPairing.map((policy) => policy.maxShiftMinutes)),
+    overtimeGraceMinutes: Math.max(...policiesForPairing.map((policy) => policy.overtimeGraceMinutes)),
+    absenceAfterMinutes: Math.min(...policiesForPairing.map((policy) => policy.absenceAfterMinutes)),
+  };
+  const pairing = pairEvents(occurrences, activeEvents(events), asOf, pairingPolicy);
   const holidays = await holidayDatesFor(env, fromDay, toDay);
-  const leaves = await leaveDaysFor(env, employeeId, fromDay, toDay);
+  const [leaves, approvedLeaveIntervals] = await Promise.all([
+    leaveDaysFor(env, employeeId, fromDay, toDay, timezone),
+    leaveIntervalsFor(env, employeeId, fromDay, toDay, timezone),
+  ]);
   const occurrenceById = new Map(
     occurrences.map((occurrence) => [occurrence.occurrenceId, occurrence]),
   );
@@ -332,23 +413,24 @@ export async function evaluateEmployee(
     evaluation: ShiftEvaluation;
   }> = [];
   const saved: EvaluationRecord[] = [];
+  const lifecycleEvents = await listEmployeeLifecycleEvents(env.DB, employeeId);
 
   for (const shift of pairing.shifts) {
     const baseId = shift.shiftId.split("#")[0];
     const occurrence = occurrenceById.get(baseId);
     if (!occurrence) continue;
     const context: EvaluationContext = {
-      policy,
+      policy: policyByDate.get(occurrence.date) || fallbackPolicy,
       asOf,
       timezone: occurrence.timezone,
       holidayDates: holidays,
       leaveDays: leaves,
-      employeeStatus:
-        employee.status === "active"
-          ? "active"
-          : employee.status === "suspended"
-            ? "suspended"
-            : "terminated",
+      approvedLeaveIntervals,
+      employeeStatus: employeeStatusFromLifecycle(
+        lifecycleEvents,
+        occurrence.date,
+        employee.status,
+      ),
       timezoneChangeId: (
         await resolveTimeZoneAt(env.DB, shift.scheduledStart, timezone)
       ).changeId,
@@ -516,10 +598,20 @@ export async function buildShiftReport(
   toDay: string,
   asOf?: Date,
 ) {
-  const result = await evaluateEmployee(env, employeeId, fromDay, toDay, {
+  // Include prior starts so a multi-day shift overlapping the requested
+  // calendar range is not hidden merely because it began before fromDay.
+  const result = await evaluateEmployee(env, employeeId, addDays(fromDay, -7), toDay, {
     asOf,
   });
-  return result ? buildShiftReport(result.shifts) : [];
+  if (!result) return [];
+  const rangeStart = startOfLocalDay(fromDay, result.timezone).getTime();
+  const rangeEnd = endOfLocalDay(toDay, result.timezone).getTime();
+  const overlapping = result.shifts.filter((shift) => {
+    const start = new Date(shift.scheduledStart).getTime();
+    const end = new Date(shift.scheduledEnd).getTime();
+    return start < rangeEnd && end > rangeStart;
+  });
+  return buildShiftReportRows(overlapping);
 }
 
 export async function buildHoursReportForRange(

@@ -337,6 +337,7 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
             SizedBox(width: 210, child: _kpi('سجلات الموظف/اليوم', employeeDays, Icons.fact_check_outlined)),
             SizedBox(width: 210, child: _kpi('ساعات العمل', _minutes(_summary['workedMinutes']), Icons.schedule_outlined)),
             SizedBox(width: 210, child: _kpi('الاستثناءات', _exceptions.length, Icons.warning_amber_outlined)),
+            SizedBox(width: 210, child: _kpi('الدقائق المعفاة', _minutes(_summary['approvedExcusedMinutes']), Icons.event_available_outlined)),
           ],
         ),
         if (daily.isNotEmpty) ...[
@@ -396,6 +397,9 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
             DataColumn(label: Text('الحضور')),
             DataColumn(label: Text('الانصراف')),
             DataColumn(label: Text('الساعات')),
+            DataColumn(label: Text('الإذن')),
+            DataColumn(label: Text('الإجازة الساعية')),
+            DataColumn(label: Text('الإعفاء')),
             DataColumn(label: Text('تفاصيل')),
           ],
           rows: _rows.map((row) => DataRow(cells: [
@@ -406,6 +410,9 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
                 DataCell(Text(_clock(row['checkInAt']))),
                 DataCell(Text(_clock(row['checkOutAt']))),
                 DataCell(Text(_minutes(row['workedMinutes']))),
+                DataCell(Text('${row['permissionMinutes'] ?? 0} د')),
+                DataCell(Text('${row['hourlyLeaveMinutes'] ?? 0} د')),
+                DataCell(Text('${row['approvedExcusedMinutes'] ?? 0} د')),
                 DataCell(IconButton(onPressed: () => _loadDetail(row), icon: const Icon(Icons.open_in_new))),
               ])).toList(),
         ),
@@ -419,7 +426,9 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
       child: Column(
         children: _summaries.map((row) => ListTile(
               title: Text('${row['employeeName'] ?? row['name'] ?? row['employeeId'] ?? '—'}'),
-              subtitle: Text('حضور: ${row['attendance'] ?? row['present'] ?? 0} · ساعات: ${_minutes(row['workedMinutes'] ?? 0)}'),
+              subtitle: Text(
+                'حضور: ${row['attendance'] ?? row['present'] ?? 0} · ساعات: ${_minutes(row['workedMinutes'] ?? 0)} · إذن: ${row['permissionMinutes'] ?? 0} د · إجازة ساعية: ${row['hourlyLeaveMinutes'] ?? 0} د',
+              ),
               trailing: Text('${row['lateMinutes'] ?? 0} د تأخر'),
             )).toList(),
       ),
@@ -456,6 +465,9 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
             Text('الحضور: ${_clock(data['checkInAt'])}'),
             Text('الانصراف: ${_clock(data['checkOutAt'])}'),
             Text('الساعات: ${_minutes(data['workedMinutes'])}'),
+            Text('الإذن: ${data['permissionMinutes'] ?? 0} د'),
+            Text('الإجازة الساعية: ${data['hourlyLeaveMinutes'] ?? 0} د'),
+            Text('إجمالي الدقائق المعفاة: ${data['approvedExcusedMinutes'] ?? 0} د'),
             Text('التأخر: ${data['lateMinutes'] ?? 0} د'),
             Text('المبكر: ${data['earlyLeaveMinutes'] ?? 0} د'),
             Text('الإضافي: ${data['overtimeMinutes'] ?? 0} د'),
@@ -483,6 +495,9 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
         'الحضور',
         'الانصراف',
         'العمل',
+        'دقائق الإذن',
+        'دقائق الإجازة الساعية',
+        'إجمالي الدقائق المعفاة',
         'التأخر',
         'الانصراف المبكر',
         'الإضافي',
@@ -497,6 +512,9 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
           row['checkInAt'] ?? '',
           row['checkOutAt'] ?? '',
           _minutes(row['workedMinutes']),
+          row['permissionMinutes'] ?? 0,
+          row['hourlyLeaveMinutes'] ?? 0,
+          row['approvedExcusedMinutes'] ?? 0,
           row['lateMinutes'] ?? 0,
           row['earlyLeaveMinutes'] ?? 0,
           row['overtimeMinutes'] ?? 0,
@@ -578,6 +596,8 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
         ['حاضر', '$totalPresent', 'غياب', '$totalAbsent'],
         ['تأخر', '$totalLate', 'انصراف مبكر', '$totalEarly'],
         ['انصراف معلق', '$totalOpen', 'راحة/عطلة', '$totalOff'],
+        ['إذن معتمد (دقائق)', '${_sumRows(summaries, 'permissionMinutes')}', 'إجازة ساعية (دقائق)', '${_sumRows(summaries, 'hourlyLeaveMinutes')}'],
+        ['إجمالي الدقائق المعفاة', '${_sumRows(summaries, 'approvedExcusedMinutes')}'],
         [],
         ['ملاحظة تشغيلية', 'هذا الملف يمثل سجل الحضور اليومي للفترة المحددة، مع فصل أيام الغياب والراحة والعطلات.'],
       ]);
@@ -600,13 +620,16 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
           '${employee['open'] ?? 0}',
           '${employee['rest'] ?? 0}',
           _minutes(employee['workedMinutes']),
+          '${employee['permissionMinutes'] ?? 0}',
+          '${employee['hourlyLeaveMinutes'] ?? 0}',
+          '${employee['approvedExcusedMinutes'] ?? 0}',
           '${(rate * 100).toStringAsFixed(1)}%',
         ];
       }).toList();
       writeSheet('ملخص الموظفين', [
         ['HADIR · ملخص حضور الموظفين · $period'],
         [],
-        ['الموظف', 'الرقم الوظيفي', 'نوع العمل', 'أيام العمل', 'حاضر', 'غياب', 'انصراف مبكر', 'تأخر', 'انصراف معلق', 'راحة/عطلة', 'ساعات العمل', 'نسبة الحضور'],
+        ['الموظف', 'الرقم الوظيفي', 'نوع العمل', 'أيام العمل', 'حاضر', 'غياب', 'انصراف مبكر', 'تأخر', 'انصراف معلق', 'راحة/عطلة', 'ساعات العمل', 'دقائق الإذن', 'دقائق الإجازة الساعية', 'إجمالي الدقائق المعفاة', 'نسبة الحضور'],
         ...employeeRows,
       ]);
 
@@ -621,6 +644,9 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
             '${row['checkInAt'] ?? '—'}',
             '${row['checkOutAt'] ?? '—'}',
             _minutes(row['workedMinutes']),
+            '${row['permissionMinutes'] ?? 0}',
+            '${row['hourlyLeaveMinutes'] ?? 0}',
+            '${row['approvedExcusedMinutes'] ?? 0}',
             '${row['lateMinutes'] ?? 0}',
             '${row['earlyLeaveMinutes'] ?? 0}',
             _rowNote(row),
@@ -628,7 +654,7 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
       writeSheet('السجل اليومي', [
         ['HADIR · السجل اليومي للحضور والانصراف · $period'],
         [],
-        ['الموظف', 'الرقم الوظيفي', 'نوع العمل', 'مصدر الحضور', 'التاريخ', 'اليوم', 'الحالة', 'وقت الحضور', 'وقت الانصراف', 'مدة العمل', 'دقائق التأخر', 'دقائق الانصراف المبكر', 'تفصيل اليوم'],
+        ['الموظف', 'الرقم الوظيفي', 'نوع العمل', 'مصدر الحضور', 'التاريخ', 'اليوم', 'الحالة', 'وقت الحضور', 'وقت الانصراف', 'مدة العمل', 'دقائق الإذن', 'دقائق الإجازة الساعية', 'إجمالي الدقائق المعفاة', 'دقائق التأخر', 'دقائق الانصراف المبكر', 'تفصيل اليوم'],
         ...detailRows,
       ]);
 

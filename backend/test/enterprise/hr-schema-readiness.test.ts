@@ -33,6 +33,7 @@ test("HR endpoints report missing core migrations as 503 instead of leaking SQL 
 
 test("leave attachment endpoint identifies its missing migration after authorization", async () => {
   const { DB, d1 } = createTestDb();
+  d1.exec("DROP TABLE hr_leave_attachments;");
   d1.exec(
     "INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,created_by,created_at,updated_at) VALUES('attachment-schema','employee-1','leave-type-1','2026-12-10T08:00:00Z','2026-12-10T16:00:00Z',480,'مرفق','pending','attachment-schema-key','employee-1','2026-12-01','2026-12-01')",
   );

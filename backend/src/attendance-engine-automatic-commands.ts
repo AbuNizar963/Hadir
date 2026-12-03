@@ -5,6 +5,10 @@ import {
 } from "./attendance-period";
 import { submitAttendanceThroughCentralEngine } from "./attendance-engine-central";
 import {
+  calculatePermissionShiftAdjustment,
+  type ApprovedPermissionInterval,
+} from "./permission-intervals";
+import {
   DEFAULT_SYSTEM_TIME_ZONE,
   getConfiguredSystemTimeZone,
 } from "./system-timezone";
@@ -15,6 +19,23 @@ type Env = {
 };
 
 const MAX_BINDINGS_PER_QUERY = 90;
+
+function buildHrLeaveCompletionPredicate(
+  columnNames: Set<string>,
+  alias: string,
+) {
+  const returnedConditions: string[] = [];
+  if (columnNames.has("completed_at")) {
+    returnedConditions.push(`${alias}.completed_at IS NOT NULL`);
+  }
+  if (columnNames.has("actual_return_at")) {
+    returnedConditions.push(`${alias}.actual_return_at IS NOT NULL`);
+  }
+  const returnedPredicate = returnedConditions.length
+    ? ` OR (${alias}.status = 'returned' AND (${returnedConditions.join(" OR ")}))`
+    : "";
+  return `(${alias}.status IN ('approved', 'extended', 'partially_cancelled')${returnedPredicate})`;
+}
 
 export function dateKeyLocal(date: Date, tz: string) {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -75,12 +96,40 @@ async function loadActiveAutomaticEmployees(env: Env) {
   ).all<any>();
 }
 
-async function loadActiveRequests(env: Env, day: string) {
+async function loadActiveRequests(
+  env: Env,
+  day: string,
+  from: string,
+  to: string,
+) {
   const result = await env.DB.prepare(
-    "SELECT employee_id AS employeeId,type,start_date AS startDate,end_date AS endDate,created_at AS createdAt FROM requests WHERE status IN ('approved','confirmed') AND type IN ('leave','permission') AND COALESCE(start_date,substr(created_at,1,10))<=? AND COALESCE(end_date,COALESCE(start_date,substr(created_at,1,10)))>=?",
+    `
+      SELECT
+        request.employee_id AS employeeId,
+        request.type,
+        request.start_date AS startDate,
+        request.end_date AS endDate,
+        request.created_at AS createdAt
+      FROM requests AS request
+      WHERE request.status IN ('approved', 'confirmed')
+        AND request.type IN ('leave', 'permission')
+        AND COALESCE(request.start_date, substr(request.created_at, 1, 10)) <= ?
+        AND COALESCE(
+          request.end_date,
+          COALESCE(request.start_date, substr(request.created_at, 1, 10))
+        ) >= ?
+        AND NOT (
+          request.type = 'permission'
+          AND EXISTS (
+            SELECT 1
+            FROM request_time_intervals AS interval
+            WHERE interval.request_id = request.id
+          )
+        )
+    `,
   )
     .bind(day, day)
-    .all<any>();
+    .all<{ employeeId: string }>();
 
   const ids = new Set<string>();
   for (const row of result.results || []) {
@@ -88,7 +137,146 @@ async function loadActiveRequests(env: Env, day: string) {
     if (id) ids.add(id);
   }
 
+  const tableRows = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('hr_leave_requests','hr_leave_types')",
+  ).all<{ name: string }>();
+  const tables = new Set((tableRows.results || []).map((row) => row.name));
+  if (tables.has("hr_leave_requests") && tables.has("hr_leave_types")) {
+    const columns = await env.DB.prepare(
+      "PRAGMA table_info(hr_leave_requests)",
+    ).all<{ name: string }>();
+    const columnNames = new Set(
+      (columns.results || []).map((column) => column.name),
+    );
+    const completionPredicate = buildHrLeaveCompletionPredicate(
+      columnNames,
+      "request",
+    );
+    const hrRows = await env.DB.prepare(
+      `
+        SELECT request.employee_id AS employeeId
+        FROM hr_leave_requests AS request
+        INNER JOIN hr_leave_types AS leaveType
+          ON leaveType.id = request.leave_type_id
+        WHERE ${completionPredicate}
+          AND leaveType.unit = 'day'
+          AND request.start_at < ?
+          AND COALESCE(request.effective_end_at, request.end_at) > ?
+      `,
+    )
+      .bind(to, from)
+      .all<{ employeeId: string }>();
+    for (const row of hrRows.results || []) {
+      const id = String(row.employeeId || "").trim();
+      if (id) ids.add(id);
+    }
+  }
+
   return ids;
+}
+
+async function loadActivePermissionIntervals(
+  env: Env,
+  from: string,
+  to: string,
+): Promise<Map<string, ApprovedPermissionInterval[]>> {
+  const result = await env.DB.prepare(
+    `
+      SELECT
+        interval.employee_id AS employeeId,
+        interval.start_at AS startAt,
+        interval.end_at AS endAt
+      FROM request_time_intervals AS interval
+      INNER JOIN requests AS request ON request.id = interval.request_id
+      WHERE request.type = 'permission'
+        AND request.status IN ('approved', 'confirmed')
+        AND interval.start_at < ?
+        AND interval.end_at > ?
+    `,
+  )
+    .bind(to, from)
+    .all<{
+      employeeId: string;
+      startAt: string;
+      endAt: string;
+    }>();
+
+  const intervalsByEmployee = new Map<
+    string,
+    ApprovedPermissionInterval[]
+  >();
+  for (const row of result.results || []) {
+    const employeeId = String(row.employeeId || "");
+    if (!employeeId) continue;
+    const intervals = intervalsByEmployee.get(employeeId) || [];
+    intervals.push({
+      startAt: String(row.startAt),
+      endAt: String(row.endAt),
+    });
+    intervalsByEmployee.set(employeeId, intervals);
+  }
+  return intervalsByEmployee;
+}
+
+async function loadActiveHourlyLeaveIntervals(
+  env: Env,
+  from: string,
+  to: string,
+): Promise<Map<string, ApprovedPermissionInterval[]>> {
+  const tableRows = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('hr_leave_requests','hr_leave_types')",
+  ).all<{ name: string }>();
+  const tables = new Set((tableRows.results || []).map((row) => row.name));
+  if (!tables.has("hr_leave_requests") || !tables.has("hr_leave_types")) {
+    return new Map();
+  }
+
+  const columns = await env.DB.prepare(
+    "PRAGMA table_info(hr_leave_requests)",
+  ).all<{ name: string }>();
+  const columnNames = new Set((columns.results || []).map((column) => column.name));
+  const completionPredicate = buildHrLeaveCompletionPredicate(
+    columnNames,
+    "request",
+  );
+
+  const result = await env.DB.prepare(
+    `
+      SELECT
+        request.employee_id AS employeeId,
+        request.start_at AS startAt,
+        COALESCE(request.effective_end_at, request.end_at) AS endAt
+      FROM hr_leave_requests AS request
+      INNER JOIN hr_leave_types AS leaveType
+        ON leaveType.id = request.leave_type_id
+      WHERE ${completionPredicate}
+        AND leaveType.unit = 'hour'
+        AND request.start_at < ?
+        AND COALESCE(request.effective_end_at, request.end_at) > ?
+    `,
+  )
+    .bind(to, from)
+    .all<{
+      employeeId: string;
+      startAt: string;
+      endAt: string;
+    }>();
+
+  const intervalsByEmployee = new Map<
+    string,
+    ApprovedPermissionInterval[]
+  >();
+  for (const row of result.results || []) {
+    const employeeId = String(row.employeeId || "");
+    if (!employeeId) continue;
+    const intervals = intervalsByEmployee.get(employeeId) || [];
+    intervals.push({
+      startAt: String(row.startAt),
+      endAt: String(row.endAt),
+    });
+    intervalsByEmployee.set(employeeId, intervals);
+  }
+  return intervalsByEmployee;
 }
 
 async function loadAttendanceForEmployees(
@@ -136,13 +324,17 @@ function maxRotationDaysOn(employees: any[]) {
   );
 }
 
-export async function runAutomaticAttendance(env: Env) {
+export async function runAutomaticAttendance(
+  env: Env,
+  now: Date = new Date(),
+  writeAttendance: typeof insertAutomaticAttendance = insertAutomaticAttendance,
+) {
   const tz = await getConfiguredSystemTimeZone(
     env.DB,
     env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
   );
 
-  const current = new Date();
+  const current = now;
   const currentDay = dateKeyLocal(current, tz);
   const employeesResult = await loadActiveAutomaticEmployees(env);
   const employees = (employeesResult.results || []) as any[];
@@ -152,7 +344,6 @@ export async function runAutomaticAttendance(env: Env) {
   }
 
   const employeeIds = employees.map((employee) => String(employee.id));
-  const activeRequestIds = await loadActiveRequests(env, currentDay);
   const rotationDaysOn = maxRotationDaysOn(employees);
   const fromDay = new Date(
     Date.parse(`${currentDay}T00:00:00Z`) - rotationDaysOn * 86_400_000,
@@ -164,12 +355,21 @@ export async function runAutomaticAttendance(env: Env) {
     .slice(0, 10);
   const from = new Date(`${fromDay}T00:00:00Z`).toISOString();
   const to = new Date(`${toDay}T00:00:00Z`).toISOString();
-  const attendanceByEmployee = await loadAttendanceForEmployees(
+  const activeRequestIds = await loadActiveRequests(
     env,
-    employeeIds,
+    currentDay,
     from,
     to,
   );
+  const [
+    attendanceByEmployee,
+    permissionIntervalsByEmployee,
+    hourlyLeaveIntervalsByEmployee,
+  ] = await Promise.all([
+    loadAttendanceForEmployees(env, employeeIds, from, to),
+    loadActivePermissionIntervals(env, from, to),
+    loadActiveHourlyLeaveIntervals(env, from, to),
+  ]);
 
   const results: any[] = [];
 
@@ -178,6 +378,20 @@ export async function runAutomaticAttendance(env: Env) {
 
     const shift = operationalShift(employee, current, tz);
     if (!shift.isWorkDay) continue;
+
+    const permissionAdjustment = calculatePermissionShiftAdjustment(
+      shift.start,
+      shift.end,
+      [
+        ...(permissionIntervalsByEmployee.get(String(employee.id)) || []),
+        ...(hourlyLeaveIntervalsByEmployee.get(String(employee.id)) || []),
+      ],
+    );
+    if (permissionAdjustment.fullyCovered) continue;
+    const effectiveShiftStart =
+      permissionAdjustment.effectiveStart || shift.start;
+    const effectiveShiftEnd =
+      permissionAdjustment.effectiveEnd || shift.end;
 
     const rows = attendanceByEmployee.get(String(employee.id)) || [];
     const shiftRows = rows.filter((row: any) => {
@@ -194,14 +408,14 @@ export async function runAutomaticAttendance(env: Env) {
 
     if (
       (employee.autoCheckIn || employee.isVip) &&
-      current >= shift.start &&
+      current >= effectiveShiftStart &&
       !hasShiftIn
     ) {
-      const record = await insertAutomaticAttendance(
+      const record = await writeAttendance(
         env,
         employee,
         "check-in",
-        shift.start.toISOString(),
+        effectiveShiftStart.toISOString(),
         "التلقائي",
         "تحضير تلقائي حسب بداية المناوبة للموظف VIP/التلقائي",
       );
@@ -228,13 +442,13 @@ export async function runAutomaticAttendance(env: Env) {
       (employee.autoCheckOut || employee.isVip) &&
       !hasShiftOut &&
       latestShiftIn &&
-      current >= shift.end
+      current >= effectiveShiftEnd
     ) {
-      const record = await insertAutomaticAttendance(
+      const record = await writeAttendance(
         env,
         employee,
         "check-out",
-        shift.end.toISOString(),
+        effectiveShiftEnd.toISOString(),
         "التلقائي",
         "انصراف تلقائي حسب نهاية المناوبة للموظف VIP/التلقائي",
       );

@@ -1,9 +1,38 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:printing/printing.dart';
+import 'package:timezone/data/latest.dart' as timezone_data;
+import 'package:timezone/timezone.dart' as timezone;
 
 import '../../../core/api.dart';
 import '../../../core/hadir_brand.dart';
 import '../../../core/session.dart';
 import '../../../services/requests_service.dart';
+
+bool _timezoneDatabaseReady = false;
+
+timezone.Location _organizationTimezone(String name) {
+  if (!_timezoneDatabaseReady) {
+    timezone_data.initializeTimeZones();
+    _timezoneDatabaseReady = true;
+  }
+  return timezone.getLocation(name);
+}
+
+String _zonedIso(
+  timezone.Location location,
+  DateTime date,
+  TimeOfDay time,
+) {
+  return timezone.TZDateTime(
+    location,
+    date.year,
+    date.month,
+    date.day,
+    time.hour,
+    time.minute,
+  ).toUtc().toIso8601String();
+}
 
 class RequestsPage extends StatefulWidget {
   const RequestsPage({super.key});
@@ -20,6 +49,10 @@ class _RequestsPageState extends State<RequestsPage> {
   String? _leaveLoadError;
   String _filter = 'all';
   String _query = '';
+  String _timezoneName = 'Asia/Damascus';
+  final Map<String, List<Map<String, dynamic>>> _attachments = {};
+  final Set<String> _loadingAttachments = {};
+  final Map<String, String> _attachmentErrors = {};
 
   @override
   void initState() {
@@ -35,6 +68,13 @@ class _RequestsPageState extends State<RequestsPage> {
       service = current;
       future = current.list();
     });
+    try {
+      final timezoneName = await current.systemTimeZone();
+      if (mounted) setState(() => _timezoneName = timezoneName);
+    } catch (_) {
+      // The request list remains usable; new timed requests still fetch the
+      // authoritative organization timezone before opening their form.
+    }
     try {
       final data = await Future.wait<List<Map<String, dynamic>>>([
         current.leaveTypes(),
@@ -65,18 +105,19 @@ class _RequestsPageState extends State<RequestsPage> {
         'confirmed': 'مؤكد',
         'cancelled': 'ملغى',
         'extended': 'ممدد',
-        'returned': 'عاد مبكرًا',
+        'returned': 'معاد للتعديل',
+        'completed': 'انتهت الإجازة',
       }[value] ?? value;
 
   Color statusColor(BuildContext context, String value) {
     final scheme = Theme.of(context).colorScheme;
-    if (value == 'approved' || value == 'confirmed') return scheme.primary;
+    if (value == 'approved' || value == 'confirmed' || value == 'completed') return scheme.primary;
     if (value == 'rejected' || value == 'cancelled') return HadirBrand.danger;
     return HadirBrand.warning;
   }
 
   IconData statusIcon(String value) {
-    if (value == 'approved' || value == 'confirmed') return Icons.check_circle_rounded;
+    if (value == 'approved' || value == 'confirmed' || value == 'completed') return Icons.check_circle_rounded;
     if (value == 'rejected' || value == 'cancelled') return Icons.cancel_rounded;
     return Icons.schedule_rounded;
   }
@@ -84,7 +125,14 @@ class _RequestsPageState extends State<RequestsPage> {
   List<Map<String, dynamic>> _visible(List<Map<String, dynamic>> rows) {
     final q = _query.trim().toLowerCase();
     return rows.where((row) {
-      final state = '${row['status'] ?? 'pending'}';
+      final rawState = '${row['status'] ?? 'pending'}';
+      final state = row['completed_at'] != null
+          ? 'completed'
+          : rawState == 'returned' && row['actual_return_at'] != null
+              ? 'returned-early'
+              : rawState == 'returned'
+                  ? 'returned-for-edit'
+                  : rawState;
       if (_filter != 'all' && state != _filter) return false;
       if (q.isEmpty) return true;
       final haystack = [
@@ -160,6 +208,9 @@ class _RequestsPageState extends State<RequestsPage> {
                               _filterChip('confirmed', 'مؤكد'),
                               _filterChip('rejected', 'مرفوض'),
                               _filterChip('cancelled', 'ملغى'),
+                              _filterChip('returned-for-edit', 'معاد للتعديل'),
+                              _filterChip('returned-early', 'عاد مبكرًا'),
+                              _filterChip('completed', 'انتهت الإجازة'),
                             ],
                           ),
                         ),
@@ -188,8 +239,223 @@ class _RequestsPageState extends State<RequestsPage> {
     );
   }
 
+  String _attachmentContentType(String name) {
+    switch (name.split('.').last.toLowerCase()) {
+      case 'pdf':
+        return 'application/pdf';
+      case 'jpg':
+      case 'jpeg':
+        return 'image/jpeg';
+      case 'png':
+        return 'image/png';
+      case 'webp':
+        return 'image/webp';
+      case 'docx':
+        return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      default:
+        return '';
+    }
+  }
+
+  Future<void> _loadAttachments(String requestId) async {
+    final current = service;
+    if (current == null || _attachments.containsKey(requestId)) return;
+    setState(() {
+      _loadingAttachments.add(requestId);
+      _attachmentErrors.remove(requestId);
+    });
+    try {
+      final rows = await current.leaveAttachments(requestId);
+      if (!mounted) return;
+      setState(() => _attachments[requestId] = rows);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _attachmentErrors[requestId] = HadirApi.errorMessage(error));
+    } finally {
+      if (mounted) setState(() => _loadingAttachments.remove(requestId));
+    }
+  }
+
+  Future<void> _uploadLeaveAttachment(String requestId) async {
+    final current = service;
+    if (current == null) return;
+    try {
+      final result = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'docx'],
+        allowMultiple: false,
+        withData: true,
+      );
+      if (result == null || result.files.isEmpty) return;
+      final file = result.files.single;
+      final bytes = file.bytes;
+      if (bytes == null || bytes.isEmpty) {
+        _snack('تعذر قراءة الملف المحدد.');
+        return;
+      }
+      if (bytes.lengthInBytes > 10 * 1024 * 1024) {
+        _snack('حجم الملف يتجاوز 10 ميغابايت.');
+        return;
+      }
+      final contentType = _attachmentContentType(file.name);
+      if (contentType.isEmpty) {
+        _snack('نوع الملف غير مدعوم.');
+        return;
+      }
+      setState(() {
+        _loadingAttachments.add(requestId);
+        _attachmentErrors.remove(requestId);
+      });
+      await current.uploadLeaveAttachment(
+        requestId: requestId,
+        fileName: file.name,
+        bytes: bytes,
+        contentType: contentType,
+      );
+      _attachments.remove(requestId);
+      await _loadAttachments(requestId);
+      _snack('تم رفع المرفق بنجاح.');
+    } catch (error) {
+      if (mounted) {
+        setState(() => _attachmentErrors[requestId] = HadirApi.errorMessage(error));
+      }
+    } finally {
+      if (mounted) setState(() => _loadingAttachments.remove(requestId));
+    }
+  }
+
+  Future<void> _downloadLeaveAttachment(
+    String requestId,
+    Map<String, dynamic> attachment,
+  ) async {
+    final current = service;
+    if (current == null) return;
+    try {
+      final bytes = await current.downloadLeaveAttachment(
+        requestId: requestId,
+        attachmentId: '${attachment['id']}',
+      );
+      await FilePicker.saveFile(
+        fileName: '${attachment['fileName'] ?? 'leave-attachment'}',
+        bytes: bytes,
+      );
+      if (!mounted) return;
+      _snack('تم تجهيز الملف للتنزيل.');
+    } catch (error) {
+      if (!mounted) return;
+      _snack(HadirApi.errorMessage(error));
+    }
+  }
+
+  Future<void> _previewLeavePdf(
+    String requestId,
+    Map<String, dynamic> attachment,
+  ) async {
+    final current = service;
+    if (current == null) return;
+    try {
+      final bytes = await current.downloadLeaveAttachment(
+        requestId: requestId,
+        attachmentId: '${attachment['id']}',
+      );
+      if (!mounted) return;
+      final rawName = attachment['fileName']?.toString() ?? 'leave-document';
+      final fileName = rawName.toLowerCase().endsWith('.pdf') ? rawName : '$rawName.pdf';
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => Dialog(
+          insetPadding: const EdgeInsets.all(12),
+          child: SizedBox(
+            width: 900,
+            height: MediaQuery.sizeOf(dialogContext).height * .82,
+            child: PdfPreview(
+              build: (_) async => bytes,
+              pdfFileName: fileName,
+              allowPrinting: true,
+              allowSharing: true,
+              canChangePageFormat: false,
+              canChangeOrientation: false,
+            ),
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      _snack(HadirApi.errorMessage(error));
+    }
+  }
+
+  Future<void> _previewLeaveImage(
+    String requestId,
+    Map<String, dynamic> attachment,
+  ) async {
+    final current = service;
+    if (current == null) return;
+    try {
+      final bytes = await current.downloadLeaveAttachment(
+        requestId: requestId,
+        attachmentId: '${attachment['id']}',
+      );
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => Dialog(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: InteractiveViewer(
+              child: Image.memory(bytes, fit: BoxFit.contain),
+            ),
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      _snack(HadirApi.errorMessage(error));
+    }
+  }
+
+  Future<void> _deleteLeaveAttachment(
+    String requestId,
+    Map<String, dynamic> attachment,
+  ) async {
+    final current = service;
+    if (current == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('حذف المرفق'),
+        content: Text('هل تريد حذف «${attachment['fileName']}»؟'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('حذف')),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    try {
+      await current.deleteLeaveAttachment(
+        requestId: requestId,
+        attachmentId: '${attachment['id']}',
+      );
+      if (!mounted) return;
+      _attachments.remove(requestId);
+      await _loadAttachments(requestId);
+      if (!mounted) return;
+      _snack('تم حذف المرفق.');
+    } catch (error) {
+      if (!mounted) return;
+      _snack(HadirApi.errorMessage(error));
+    }
+  }
+
   Widget _requestCard(Map<String, dynamic> row) {
-    final state = '${row['status'] ?? 'pending'}';
+    final requestId = '${row['id']}';
+    final state = row['completed_at'] != null
+        ? 'completed'
+        : '${row['status'] ?? 'pending'}' == 'returned' && row['actual_return_at'] != null
+            ? 'returned-early'
+            : '${row['status'] ?? 'pending'}';
+    final stateLabel = state == 'returned-early' ? 'عاد مبكرًا' : status(state);
     final start = '${row['startDate'] ?? ''}';
     final end = '${row['endDate'] ?? ''}';
     final date = start.isEmpty
@@ -217,7 +483,7 @@ class _RequestsPageState extends State<RequestsPage> {
                 style: const TextStyle(fontWeight: FontWeight.w900),
               ),
             ),
-            _StatusPill(text: status(state), color: color),
+            _StatusPill(text: stateLabel, color: color),
           ],
         ),
         subtitle: Padding(
@@ -229,11 +495,123 @@ class _RequestsPageState extends State<RequestsPage> {
                 Text('${row['reason']}', maxLines: 2, overflow: TextOverflow.ellipsis),
               const SizedBox(height: 7),
               Text(date, style: Theme.of(context).textTheme.bodySmall),
+              if (row['type'] == 'permission' &&
+                  row['startAt'] != null &&
+                  row['endAt'] != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 5),
+                  child: Text(
+                    'وقت الإذن: ${_formatZonedInterval(row['startAt'], row['endAt'])}',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+              if (row['type'] == 'hr-leave' &&
+                  state == 'returned' &&
+                  row['actual_return_at'] == null &&
+                  row['completed_at'] == null) ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: OutlinedButton.icon(
+                    onPressed: () => _newRequest(editing: row),
+                    icon: const Icon(Icons.edit_rounded, size: 16),
+                    label: const Text('تعديل وإعادة الإرسال'),
+                  ),
+                ),
+              ],
               if (row['type'] == 'hr-leave' && (state == 'approved' || state == 'extended')) ...[
                 const SizedBox(height: 8),
                 const Text(
                   'لإلغاء الإجازة أو تمديدها أو تعديل موعد العودة، يرجى التواصل مع الإدارة.',
                   style: TextStyle(fontSize: 11, color: HadirBrand.muted),
+                ),
+              ],
+              if (row['type'] == 'hr-leave') ...[
+                const SizedBox(height: 8),
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: const EdgeInsets.only(bottom: 8),
+                  title: Text(
+                    'المرفقات (${_attachments[requestId]?.length ?? 0})',
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                  ),
+                  onExpansionChanged: (expanded) {
+                    if (expanded) _loadAttachments(requestId);
+                  },
+                  children: [
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: OutlinedButton.icon(
+                        onPressed: _loadingAttachments.contains(requestId)
+                            ? null
+                            : () => _uploadLeaveAttachment(requestId),
+                        icon: const Icon(Icons.attach_file_rounded, size: 16),
+                        label: const Text('إرفاق ملف'),
+                      ),
+                    ),
+                    if (_loadingAttachments.contains(requestId))
+                      const Padding(
+                        padding: EdgeInsets.all(8),
+                        child: LinearProgressIndicator(),
+                      ),
+                    if (_attachmentErrors[requestId] != null)
+                      Text(
+                        _attachmentErrors[requestId]!,
+                        style: const TextStyle(color: Colors.red, fontSize: 12),
+                      ),
+                    ...(_attachments[requestId] ?? const <Map<String, dynamic>>[]).map((attachment) {
+                      final contentType = '${attachment['contentType'] ?? ''}';
+                      final isImage = contentType.startsWith('image/');
+                      final size = (attachment['sizeBytes'] as num?)?.toInt() ?? 0;
+                      final expiresAt = DateTime.tryParse(attachment['expiresAt']?.toString() ?? '');
+                      final expiryLabel = expiresAt == null ? '' : ' · تنتهي ${expiresAt.toLocal().toString().split(' ').first}';
+                      return ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(isImage ? Icons.image_outlined : Icons.description_outlined),
+                        title: Text(
+                          '${attachment['fileName'] ?? 'مرفق'}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text('${(size / 1024).ceil()} KB$expiryLabel'),
+                        trailing: Wrap(
+                          spacing: 0,
+                          children: [
+                            if (isImage)
+                              IconButton(
+                                tooltip: 'معاينة الصورة',
+                                onPressed: () => _previewLeaveImage(requestId, attachment),
+                                icon: const Icon(Icons.visibility_outlined),
+                              )
+                            else if (contentType == 'application/pdf')
+                              IconButton(
+                                tooltip: 'معاينة PDF',
+                                onPressed: () => _previewLeavePdf(requestId, attachment),
+                                icon: const Icon(Icons.picture_as_pdf_outlined),
+                              ),
+                            IconButton(
+                              tooltip: 'تنزيل',
+                              onPressed: () => _downloadLeaveAttachment(requestId, attachment),
+                              icon: const Icon(Icons.download_outlined),
+                            ),
+                            IconButton(
+                              tooltip: 'حذف',
+                              onPressed: () => _deleteLeaveAttachment(requestId, attachment),
+                              icon: const Icon(Icons.delete_outline),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                    if (!_loadingAttachments.contains(requestId) &&
+                        (_attachments[requestId]?.isEmpty ?? true) &&
+                        _attachmentErrors[requestId] == null)
+                      const Padding(
+                        padding: EdgeInsets.all(8),
+                        child: Text('لا توجد مرفقات لهذا الطلب.', style: TextStyle(fontSize: 12)),
+                      ),
+                  ],
                 ),
               ],
             ],
@@ -244,14 +622,38 @@ class _RequestsPageState extends State<RequestsPage> {
   }
 
 
-  Future<void> _newRequest() async {
+  Future<void> _newRequest({Map<String, dynamic>? editing}) async {
     final current = service;
     if (current == null) return;
+    timezone.Location location;
+    try {
+      location = _organizationTimezone(await current.systemTimeZone());
+    } catch (error) {
+      _snack(HadirApi.errorMessage(error));
+      return;
+    }
     final type = ValueNotifier<String>('leave');
-    String leaveTypeId = _leaveTypes.isEmpty ? '' : '${_leaveTypes.first['id'] ?? ''}';
-    final reason = TextEditingController();
-    DateTime start = DateTime.now();
-    DateTime end = DateTime.now();
+    String leaveTypeId = editing != null
+        ? '${editing['leave_type_id'] ?? ''}'
+        : (_leaveTypes.isEmpty ? '' : '${_leaveTypes.first['id'] ?? ''}');
+    final reason = TextEditingController(text: editing?['reason']?.toString() ?? '');
+    final parsedStart = editing == null || editing['start_at'] == null
+        ? null
+        : DateTime.tryParse('${editing['start_at']}');
+    final parsedEnd = editing == null || editing['end_at'] == null
+        ? null
+        : DateTime.tryParse('${editing['end_at']}');
+    final initialStart = parsedStart == null
+        ? timezone.TZDateTime.now(location)
+        : timezone.TZDateTime.from(parsedStart, location);
+    final initialEnd = parsedEnd == null
+        ? initialStart.add(const Duration(hours: 8))
+        : timezone.TZDateTime.from(parsedEnd, location);
+    DateTime start = DateTime(initialStart.year, initialStart.month, initialStart.day);
+    DateTime end = DateTime(initialEnd.year, initialEnd.month, initialEnd.day);
+    TimeOfDay startTime = TimeOfDay(hour: initialStart.hour, minute: initialStart.minute);
+    TimeOfDay endTime = TimeOfDay(hour: initialEnd.hour, minute: initialEnd.minute);
+    if (!mounted) return;
     final submitted = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -269,7 +671,7 @@ class _RequestsPageState extends State<RequestsPage> {
                 children: [
                   Center(child: Container(width: 42, height: 4, decoration: BoxDecoration(color: HadirBrand.border, borderRadius: BorderRadius.circular(4)))),
                   const SizedBox(height: 18),
-                  const Text('إنشاء طلب', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+                  Text(editing == null ? 'إنشاء طلب' : 'تعديل طلب الإجازة المعاد', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
                   const SizedBox(height: 6),
                   const Text('أدخل التفاصيل ثم أرسل الطلب للمراجعة.'),
                   const SizedBox(height: 18),
@@ -282,7 +684,20 @@ class _RequestsPageState extends State<RequestsPage> {
                         DropdownMenuItem(value: 'permission', child: Text('استئذان')),
                         DropdownMenuItem(value: 'checkout', child: Text('انصراف')),
                       ],
-                      onChanged: (v) { if (v != null) type.value = v; },
+                      // A returned HR leave can only be edited as that same leave request.
+                      // Do not let the edit form silently create a separate legacy request.
+                      onChanged: editing == null
+                          ? (v) {
+                              if (v != null) {
+                                type.value = v;
+                                if (v == 'permission') {
+                                  startTime = const TimeOfDay(hour: 9, minute: 0);
+                                  endTime = const TimeOfDay(hour: 10, minute: 0);
+                                  setDialog(() {});
+                                }
+                              }
+                            }
+                          : null,
                       decoration: const InputDecoration(labelText: 'نوع الطلب', prefixIcon: Icon(Icons.category_outlined)),
                     ),
                   ),
@@ -295,7 +710,12 @@ class _RequestsPageState extends State<RequestsPage> {
                           : StatefulBuilder(builder: (_, setLeaveType) => DropdownButtonFormField<String>(
                               initialValue: leaveTypeId.isEmpty ? null : leaveTypeId,
                               items: _leaveTypes.map((row) => DropdownMenuItem<String>(value: '${row['id']}', child: Text('${row['name'] ?? 'إجازة'}'))).toList(),
-                              onChanged: (v) { if (v != null) setLeaveType(() => leaveTypeId = v); },
+                              onChanged: (v) {
+                                if (v != null) {
+                                  setLeaveType(() => leaveTypeId = v);
+                                  setDialog(() {});
+                                }
+                              },
                               decoration: const InputDecoration(labelText: 'سياسة الإجازة', prefixIcon: Icon(Icons.policy_outlined)),
                             )),
                     ),
@@ -314,12 +734,57 @@ class _RequestsPageState extends State<RequestsPage> {
                       if (d != null) setDialog(() => end = d);
                     })),
                   ]),
+                  ValueListenableBuilder<String>(
+                    valueListenable: type,
+                    builder: (_, requestType, __) {
+                      final selectedLeaveType = _leaveTypes.firstWhere(
+                        (row) => '${row['id']}' == leaveTypeId,
+                        orElse: () => const <String, dynamic>{},
+                      );
+                      final permission = requestType == 'permission';
+                      final hourlyLeave =
+                          requestType == 'leave' &&
+                          selectedLeaveType['unit'] == 'hour';
+                      if (!permission && !hourlyLeave) {
+                        return const SizedBox.shrink();
+                      }
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Row(children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                final picked = await showTimePicker(context: dialogContext, initialTime: startTime);
+                                if (dialogContext.mounted && picked != null) setDialog(() => startTime = picked);
+                              },
+                              icon: const Icon(Icons.login_rounded, size: 17),
+                              label: Text('من ${startTime.format(dialogContext)}'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                final picked = await showTimePicker(context: dialogContext, initialTime: endTime);
+                                if (dialogContext.mounted && picked != null) setDialog(() => endTime = picked);
+                              },
+                              icon: const Icon(Icons.logout_rounded, size: 17),
+                              label: Text('إلى ${endTime.format(dialogContext)}'),
+                            ),
+                          ),
+                        ]),
+                      );
+                    },
+                  ),
                   const SizedBox(height: 12),
-                  const Text('سيحتسب الخادم المدة وفق الوردية وأيام العمل والمنطقة الزمنية.', style: TextStyle(fontSize: 12, color: HadirBrand.muted)),
+                  Text(
+                    'المنطقة الزمنية المعتمدة: ${location.name}. سيحتسب الخادم الفترة وفق الوردية وأيام العمل.',
+                    style: const TextStyle(fontSize: 12, color: HadirBrand.muted),
+                  ),
                   const SizedBox(height: 12),
                   TextField(controller: reason, maxLines: 4, decoration: const InputDecoration(labelText: 'السبب', prefixIcon: Icon(Icons.notes_rounded))),
                   const SizedBox(height: 18),
-                  FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('إرسال الطلب', style: TextStyle(fontWeight: FontWeight.w900))),
+                  FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text(editing == null ? 'إرسال الطلب' : 'حفظ التعديل وإعادة الإرسال', style: const TextStyle(fontWeight: FontWeight.w900))),
                   TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('إلغاء')),
                 ],
               ),
@@ -338,14 +803,63 @@ class _RequestsPageState extends State<RequestsPage> {
         try {
           if (type.value == 'leave') {
             if (leaveTypeId.isEmpty) throw StateError('لا توجد سياسة إجازة متاحة لهذا الحساب.');
-            await current.createLeave(
-              leaveTypeId: leaveTypeId,
-              startAt: DateTime.utc(start.year, start.month, start.day).toIso8601String(),
-              endAt: DateTime.utc(end.year, end.month, end.day, 23, 59, 59).toIso8601String(),
+            final selectedLeaveType = _leaveTypes.firstWhere(
+              (row) => '${row['id']}' == leaveTypeId,
+              orElse: () => const <String, dynamic>{},
+            );
+            final hourly = selectedLeaveType['unit'] == 'hour';
+            final startAt = _zonedIso(
+              location,
+              start,
+              hourly ? startTime : const TimeOfDay(hour: 0, minute: 0),
+            );
+            final endAt = _zonedIso(
+              location,
+              end,
+              hourly ? endTime : const TimeOfDay(hour: 23, minute: 59),
+            );
+            if (!DateTime.parse(endAt).isAfter(DateTime.parse(startAt))) {
+              throw StateError('وقت نهاية الإجازة يجب أن يكون بعد وقت بدايتها.');
+            }
+            if (editing != null) {
+              await current.updateLeaveLifecycle(
+                id: '${editing['id']}',
+                action: 'edit',
+                leaveTypeId: leaveTypeId,
+                startAt: startAt,
+                endAt: endAt,
+                reason: reason.text.trim(),
+              );
+            } else {
+              await current.createLeave(
+                leaveTypeId: leaveTypeId,
+                startAt: startAt,
+                endAt: endAt,
+                reason: reason.text.trim(),
+              );
+            }
+          } else if (type.value == 'permission') {
+            final startAt = _zonedIso(location, start, startTime);
+            final endAt = _zonedIso(location, end, endTime);
+            if (!DateTime.parse(endAt).isAfter(DateTime.parse(startAt))) {
+              throw StateError('وقت نهاية الإذن يجب أن يكون بعد وقت بدايته.');
+            }
+            await current.create(
+              type: 'permission',
               reason: reason.text.trim(),
+              startDate: fmt(start),
+              endDate: fmt(end),
+              startAt: startAt,
+              endAt: endAt,
+              timezone: location.name,
             );
           } else {
-            await current.create(type: type.value, reason: reason.text.trim(), startDate: fmt(start), endDate: fmt(end));
+            await current.create(
+              type: type.value,
+              reason: reason.text.trim(),
+              startDate: fmt(start),
+              endDate: fmt(end),
+            );
           }
           if (mounted) { _snack('تم إرسال الطلب بنجاح.'); await _load(); }
         } catch (e) {
@@ -355,6 +869,26 @@ class _RequestsPageState extends State<RequestsPage> {
     }
     reason.dispose();
     type.dispose();
+  }
+
+  String _formatZonedInterval(dynamic startValue, dynamic endValue) {
+    try {
+      final location = _organizationTimezone(_timezoneName);
+      final start = timezone.TZDateTime.from(
+        DateTime.parse('$startValue'),
+        location,
+      );
+      final end = timezone.TZDateTime.from(
+        DateTime.parse('$endValue'),
+        location,
+      );
+      String two(int value) => value.toString().padLeft(2, '0');
+      String stamp(timezone.TZDateTime value) =>
+          '${value.year}/${two(value.month)}/${two(value.day)} ${two(value.hour)}:${two(value.minute)}';
+      return '${stamp(start)} → ${stamp(end)}';
+    } catch (_) {
+      return 'تعذر عرض الفترة الزمنية';
+    }
   }
 
   Widget _dateButton(BuildContext c, String title, DateTime date, VoidCallback onTap) => OutlinedButton.icon(onPressed: onTap, icon: const Icon(Icons.calendar_month_rounded, size: 18), label: Text('$title: ${date.year}/${date.month}/${date.day}'));

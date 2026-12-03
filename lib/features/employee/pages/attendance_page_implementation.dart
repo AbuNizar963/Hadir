@@ -51,6 +51,7 @@ class _AttendancePageState extends State<AttendancePage>
   bool _deviceBound = false;
   bool _deviceStatusKnown = false;
   bool _success = false;
+  bool _pendingAttendance = false;
 
   double? _distance;
   double? _accuracy;
@@ -92,6 +93,17 @@ class _AttendancePageState extends State<AttendancePage>
     if (state != AppLifecycleState.resumed && _scanning) {
       _stopScanner();
     }
+    if (state == AppLifecycleState.resumed && _challenge != null) {
+      _timer?.cancel();
+      setState(() {
+        _challenge = null;
+        _remainingSeconds = 0;
+        _error = 'أعد مسح رمز QR بعد العودة إلى التطبيق لإتمام التحقق بأمان.';
+      });
+    }
+    if (state == AppLifecycleState.resumed && _pendingAttendance) {
+      unawaited(_syncPendingAttendance());
+    }
   }
 
   void _onQrTextChanged() {
@@ -124,13 +136,17 @@ class _AttendancePageState extends State<AttendancePage>
       final place = Map<String, dynamic>.from(results[0] as Map);
       final device = Map<String, dynamic>.from(results[1] as Map);
 
+      final hasPending = await service.hasPendingAttendance();
+      if (!mounted) return;
       setState(() {
         _service = service;
         _place = place;
         _deviceBound = device['bound'] == true;
         _deviceStatusKnown = true;
+        _pendingAttendance = hasPending;
         _loading = false;
       });
+      if (hasPending) unawaited(_syncPendingAttendance());
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -229,7 +245,44 @@ class _AttendancePageState extends State<AttendancePage>
     if (mounted && _inRange) await _prepareChallenge();
   }
 
+  Future<void> _syncPendingAttendance() async {
+    final service = _service;
+    if (service == null || _submitting) return;
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      final result = await service.syncPendingAttendance(expectedType: widget.type);
+      final pending = await service.hasPendingAttendance();
+      if (!mounted) return;
+      _timer?.cancel();
+      setState(() {
+        _submitting = false;
+        _pendingAttendance = pending;
+        if (result != null) {
+          _success = true;
+          _result = result;
+          _challenge = null;
+          _remainingSeconds = 0;
+        }
+      });
+    } catch (error) {
+      final pending = await service.hasPendingAttendance();
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _pendingAttendance = pending;
+        _error = HadirApi.errorMessage(error);
+      });
+    }
+  }
+
   Future<void> _prepareChallenge() async {
+    if (_pendingAttendance) {
+      await _syncPendingAttendance();
+      return;
+    }
     final service = _service;
     final code = _qr.text.trim();
 
@@ -254,11 +307,7 @@ class _AttendancePageState extends State<AttendancePage>
 
       if (!mounted) return;
 
-      final seconds = challenge.expiresAt
-          .difference(DateTime.now().toUtc())
-          .inSeconds
-          .clamp(1, 60)
-          .toInt();
+      final seconds = challenge.expiresInSeconds.clamp(1, 60).toInt();
 
       setState(() {
         _challenge = challenge;
@@ -268,7 +317,7 @@ class _AttendancePageState extends State<AttendancePage>
         _accuracy = challenge.accuracyMeters;
       });
 
-      _startTimer(challenge.expiresAt);
+      _startTimer(seconds);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -278,19 +327,13 @@ class _AttendancePageState extends State<AttendancePage>
     }
   }
 
-  void _startTimer(DateTime expiresAt) {
+  void _startTimer(int seconds) {
     _timer?.cancel();
-    _timer = Timer.periodic(const Duration(milliseconds: 250), (_) {
-      final seconds =
-          ((expiresAt.difference(DateTime.now().toUtc()).inMilliseconds +
-                      999) ~/
-                  1000)
-              .clamp(0, 60)
-              .toInt();
-
+    var remaining = seconds;
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
-
-      if (seconds <= 0) {
+      remaining = (remaining - 1).clamp(0, 60).toInt();
+      if (remaining <= 0) {
         _timer?.cancel();
         setState(() {
           _challenge = null;
@@ -299,7 +342,7 @@ class _AttendancePageState extends State<AttendancePage>
               'انتهت مهلة التحقق. أعد مسح رمز QR ثم أكّد العملية مرة أخرى.';
         });
       } else {
-        setState(() => _remainingSeconds = seconds);
+        setState(() => _remainingSeconds = remaining);
       }
     });
   }
@@ -325,7 +368,6 @@ class _AttendancePageState extends State<AttendancePage>
     if (service == null ||
         challenge == null ||
         code.isEmpty ||
-        _remainingSeconds <= 0 ||
         _submitting) {
       return;
     }
@@ -353,9 +395,11 @@ class _AttendancePageState extends State<AttendancePage>
         _remainingSeconds = 0;
       });
     } catch (e) {
+      final pending = await service.hasPendingAttendance();
       if (!mounted) return;
       setState(() {
         _submitting = false;
+        _pendingAttendance = pending;
         _error = HadirApi.errorMessage(e);
       });
     }
@@ -485,6 +529,15 @@ class _AttendancePageState extends State<AttendancePage>
             if (_error != null) ...[
               const SizedBox(height: 12),
               _errorCard(_error!),
+              if (_pendingAttendance)
+                Align(
+                  alignment: Alignment.center,
+                  child: TextButton.icon(
+                    onPressed: _submitting ? null : _syncPendingAttendance,
+                    icon: const Icon(Icons.sync_rounded),
+                    label: const Text('إعادة مزامنة محاولة الحضور المحفوظة'),
+                  ),
+                ),
             ],
             const SizedBox(height: 14),
             _actionArea(),

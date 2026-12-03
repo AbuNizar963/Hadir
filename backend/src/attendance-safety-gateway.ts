@@ -12,6 +12,7 @@ type Env = {
   PROFILE_IMAGES?: R2Bucket;
   REPORT_ARCHIVES?: R2Bucket;
   LEAVE_ATTACHMENTS?: R2Bucket;
+  HR_LEAVE_ATTACHMENT_RETENTION_DAYS?: string;
   BROWSER?: BrowserRun;
 };
 function origin(request: Request, env: Env) {

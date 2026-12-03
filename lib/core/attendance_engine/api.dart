@@ -18,6 +18,13 @@ class EnterpriseAttendanceApi {
     return <String, dynamic>{};
   }
 
+  Future<List<Map<String, dynamic>>> employees() async {
+    final result = await _get('/api/enterprise/employees', const {});
+    final rows = result['employees'];
+    if (rows is! List) return <Map<String, dynamic>>[];
+    return rows.whereType<Map>().map((row) => Map<String, dynamic>.from(row)).toList();
+  }
+
   Future<Map<String, dynamic>> dayStatus(String date, {String? employeeId}) => _get(
         '/api/enterprise/reports/day-status',
         {

@@ -28,6 +28,9 @@ type FactRow = {
   lateMinutes: number;
   earlyLeaveMinutes: number;
   overtimeMinutes: number;
+  permissionMinutes: number;
+  hourlyLeaveMinutes: number;
+  approvedExcusedMinutes: number;
   open: number;
   exceptionCode: string | null;
   notes?: string;
@@ -335,6 +338,9 @@ async function loadFacts(
     f.late_minutes AS lateMinutes,
     f.early_leave_minutes AS earlyLeaveMinutes,
     f.overtime_minutes AS overtimeMinutes,
+    f.permission_minutes AS permissionMinutes,
+    f.hourly_leave_minutes AS hourlyLeaveMinutes,
+    f.approved_excused_minutes AS approvedExcusedMinutes,
     CASE
       WHEN f.exception_code = 'MISSING_CHECKOUT' THEN 1
       ELSE 0
@@ -448,6 +454,9 @@ function toPublicRow(row: FactRow) {
     lateMinutes: Number(row.lateMinutes || 0),
     earlyLeaveMinutes: Number(row.earlyLeaveMinutes || 0),
     overtimeMinutes: Number(row.overtimeMinutes || 0),
+    permissionMinutes: Number(row.permissionMinutes || 0),
+    hourlyLeaveMinutes: Number(row.hourlyLeaveMinutes || 0),
+    approvedExcusedMinutes: Number(row.approvedExcusedMinutes || 0),
     open: Boolean(row.open),
     exceptionCode: row.exceptionCode,
     notes: deriveNotes(row),
@@ -579,7 +588,7 @@ async function loadLiveTodayFacts(
         !!expectedEnd &&
         systemDay(new Date(expectedEnd), timezone) === day;
       const periodCheckInAt = row.rotationPeriodCheckInAt || checkInAt;
-      const expectedMinutes = dailyRotationAttendance
+      const calculatedExpectedMinutes = dailyRotationAttendance
         ? 0
         : isRotation && !isRotationStartDay
           ? 0
@@ -591,7 +600,11 @@ async function loadLiveTodayFacts(
                 ),
               )
             : 0;
-      const workedMinutes =
+      const expectedMinutes =
+        row.expectedMinutes !== undefined && row.expectedMinutes !== null
+          ? Math.max(0, Number(row.expectedMinutes) || 0)
+          : calculatedExpectedMinutes;
+      const calculatedWorkedMinutes =
         !dailyRotationAttendance &&
         (isRotation ? isRotationEndDay && periodCheckInAt : checkInAt) &&
         checkOutAt
@@ -604,8 +617,15 @@ async function loadLiveTodayFacts(
               ),
             )
           : null;
+      const workedMinutes =
+        row.workedMinutes === null
+          ? null
+          : row.workedMinutes !== undefined &&
+              Number.isFinite(Number(row.workedMinutes))
+            ? Math.max(0, Number(row.workedMinutes))
+            : calculatedWorkedMinutes;
       const lateMinutes = Math.max(0, Math.floor(Number(row.lateMinutes) || 0));
-      const earlyLeaveMinutes =
+      const calculatedEarlyLeaveMinutes =
         !dailyRotationAttendance &&
         (!isRotation || isRotationEndDay) &&
         checkOutAt &&
@@ -617,7 +637,11 @@ async function loadLiveTodayFacts(
               ),
             )
           : 0;
-      const overtimeMinutes =
+      const earlyLeaveMinutes =
+        row.earlyLeaveMinutes !== undefined && row.earlyLeaveMinutes !== null
+          ? Math.max(0, Number(row.earlyLeaveMinutes) || 0)
+          : calculatedEarlyLeaveMinutes;
+      const calculatedOvertimeMinutes =
         !dailyRotationAttendance &&
         (!isRotation || isRotationEndDay) &&
         checkOutAt &&
@@ -629,6 +653,16 @@ async function loadLiveTodayFacts(
               ),
             )
           : 0;
+      const overtimeMinutes =
+        row.overtimeMinutes !== undefined && row.overtimeMinutes !== null
+          ? Math.max(0, Number(row.overtimeMinutes) || 0)
+          : calculatedOvertimeMinutes;
+      const permissionMinutes = Math.max(0, Number(row.permissionMinutes) || 0);
+      const hourlyLeaveMinutes = Math.max(0, Number(row.hourlyLeaveMinutes) || 0);
+      const approvedExcusedMinutes = Math.max(
+        0,
+        Number(row.approvedExcusedMinutes) || 0,
+      );
       const shiftEnded =
         String(row.exceptionCode || "") === "MISSING_CHECKOUT" ||
         (!dailyRotationAttendance &&
@@ -669,6 +703,9 @@ async function loadLiveTodayFacts(
         lateMinutes,
         earlyLeaveMinutes,
         overtimeMinutes,
+        permissionMinutes,
+        hourlyLeaveMinutes,
+        approvedExcusedMinutes,
         open: exceptionCode === "MISSING_CHECKOUT" ? 1 : 0,
         exceptionCode,
         notes: deriveNotes({
@@ -832,6 +869,9 @@ export async function buildProfessionalAttendanceReport(
       lateMinutes: number;
       earlyLeaveMinutes: number;
       overtimeMinutes: number;
+      permissionMinutes: number;
+      hourlyLeaveMinutes: number;
+      approvedExcusedMinutes: number;
     }
   >();
   const daily = new Map<string, any>();
@@ -850,7 +890,10 @@ export async function buildProfessionalAttendanceReport(
     expectedMinutes = 0,
     lateMinutes = 0,
     earlyLeaveMinutes = 0,
-    overtimeMinutes = 0;
+    overtimeMinutes = 0,
+    permissionMinutes = 0,
+    hourlyLeaveMinutes = 0,
+    approvedExcusedMinutes = 0;
   const qualityCounts: Record<string, number> = {};
   const sourceCounts: Record<string, number> = {};
 
@@ -871,6 +914,9 @@ export async function buildProfessionalAttendanceReport(
     lateMinutes += row.lateMinutes;
     earlyLeaveMinutes += row.earlyLeaveMinutes;
     overtimeMinutes += row.overtimeMinutes;
+    permissionMinutes += row.permissionMinutes;
+    hourlyLeaveMinutes += row.hourlyLeaveMinutes;
+    approvedExcusedMinutes += row.approvedExcusedMinutes;
 
     if (row.exceptionCode) {
       exceptionCounts[row.exceptionCode] =
@@ -900,6 +946,9 @@ export async function buildProfessionalAttendanceReport(
       lateMinutes: 0,
       earlyLeaveMinutes: 0,
       overtimeMinutes: 0,
+      permissionMinutes: 0,
+      hourlyLeaveMinutes: 0,
+      approvedExcusedMinutes: 0,
     };
 
     current.days++;
@@ -916,6 +965,9 @@ export async function buildProfessionalAttendanceReport(
     current.lateMinutes += row.lateMinutes;
     current.earlyLeaveMinutes += row.earlyLeaveMinutes;
     current.overtimeMinutes += row.overtimeMinutes;
+    current.permissionMinutes += row.permissionMinutes;
+    current.hourlyLeaveMinutes += row.hourlyLeaveMinutes;
+    current.approvedExcusedMinutes += row.approvedExcusedMinutes;
     employees.set(row.employeeId, current);
 
     const series = daily.get(row.attendanceDay) || {
@@ -933,6 +985,9 @@ export async function buildProfessionalAttendanceReport(
       lateMinutes: 0,
       earlyLeaveMinutes: 0,
       overtimeMinutes: 0,
+      permissionMinutes: 0,
+      hourlyLeaveMinutes: 0,
+      approvedExcusedMinutes: 0,
     };
 
     if (row.status === "PRESENT") series.present++;
@@ -948,6 +1003,9 @@ export async function buildProfessionalAttendanceReport(
     series.lateMinutes += row.lateMinutes;
     series.earlyLeaveMinutes += row.earlyLeaveMinutes;
     series.overtimeMinutes += row.overtimeMinutes;
+    series.permissionMinutes += row.permissionMinutes;
+    series.hourlyLeaveMinutes += row.hourlyLeaveMinutes;
+    series.approvedExcusedMinutes += row.approvedExcusedMinutes;
     daily.set(row.attendanceDay, series);
   }
 
@@ -992,6 +1050,9 @@ export async function buildProfessionalAttendanceReport(
       lateMinutes,
       earlyLeaveMinutes,
       overtimeMinutes,
+      permissionMinutes,
+      hourlyLeaveMinutes,
+      approvedExcusedMinutes,
       attendanceRate,
       punctualityRate,
     },

@@ -42,7 +42,16 @@ String dayKey(DateTime instant, tz.Location location) {
 String formatDateKey(int year, int month, int day) =>
     '${year.toString().padLeft(4, '0')}-${twoDigits(month)}-${twoDigits(day)}';
 
-bool isDateKey(String value) => RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value);
+bool isDateKey(String value) {
+  final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(value);
+  if (match == null) return false;
+  final year = int.parse(match.group(1)!);
+  final month = int.parse(match.group(2)!);
+  final day = int.parse(match.group(3)!);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  final parsed = DateTime.utc(year, month, day);
+  return parsed.year == year && parsed.month == month && parsed.day == day;
+}
 
 int dayNumber(String date) => DateTime.utc(int.parse(date.substring(0, 4)), int.parse(date.substring(5, 7)), int.parse(date.substring(8, 10))).millisecondsSinceEpoch ~/ dayMs;
 

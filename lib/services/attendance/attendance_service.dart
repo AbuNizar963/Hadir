@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
 import 'package:geolocator/geolocator.dart';
 import '../../core/api.dart';
 import '../../core/hadir_time.dart';
@@ -104,21 +107,70 @@ class AttendanceService {
   static String _formatTime(DateTime value) =>
       '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
 
-  static bool _isCheckIn(String type) => type.trim().toLowerCase().replaceAll('_', '-') == 'check-in';
+
+  Future<bool> hasPendingAttendance() async {
+    final value = await session.pendingAttendance();
+    return value != null && value.isNotEmpty;
+  }
+
+  /// Reconciles a previously submitted challenge using its server-issued ID.
+  /// The backend returns the original event if the first response was lost.
+  Future<AttendanceResult?> syncPendingAttendance({String? expectedType}) async {
+    final raw = await session.pendingAttendance();
+    if (raw == null || raw.isEmpty) return null;
+
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } catch (_) {
+      await session.clearPendingAttendance();
+      throw StateError('تعذر قراءة محاولة الحضور المحفوظة؛ أعد تسجيل الحضور.');
+    }
+    if (decoded is! Map) {
+      await session.clearPendingAttendance();
+      throw StateError('تعذر قراءة محاولة الحضور المحفوظة؛ أعد تسجيل الحضور.');
+    }
+    final payload = Map<String, dynamic>.from(decoded);
+    final pendingType = payload['type']?.toString();
+    if (expectedType != null && pendingType != expectedType) {
+      final pendingLabel = pendingType == 'check-in' ? 'الحضور' : 'الانصراف';
+      throw StateError('توجد محاولة محفوظة لتسجيل $pendingLabel؛ افتح شاشة العملية نفسها لمزامنتها.');
+    }
+    try {
+      final response = await api.createAttendance(payload);
+      final record = response['record'] is Map
+          ? Map<String, dynamic>.from(response['record'] as Map)
+          : <String, dynamic>{};
+      final recordedAt = HadirTime.fromTimestamp(record['timestamp']);
+      if (recordedAt == null) {
+        throw StateError('لم يؤكد الخادم نتيجة محاولة الحضور المحفوظة.');
+      }
+      await session.clearPendingAttendance();
+      final distance =
+          double.tryParse('${record['distanceMeters'] ?? ''}') ?? 0;
+      return AttendanceResult(recordedAt, distance);
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      if (status != null && status >= 400 && status < 500) {
+        final responseError = error.response?.data is Map
+            ? (error.response!.data as Map)['error']?.toString() ?? ''
+            : '';
+        final authenticationFailure =
+            status == 401 || (status == 403 && responseError.contains('غير مصرح'));
+        final retryableStatus = const {408, 425, 429}.contains(status);
+        if (authenticationFailure || retryableStatus) rethrow;
+        await session.clearPendingAttendance();
+        throw StateError(
+          'لم يقبل الخادم محاولة الحضور السابقة: ${HadirApi.errorMessage(error)}',
+        );
+      }
+      rethrow;
+    }
+  }
 
   Future<AttendanceChallenge> prepareChallenge({required String type, required String qrCode}) async {
     final code = qrCode.trim();
     if (code.isEmpty) throw Exception('امسح رمز QR أو أدخله يدويًا.');
-
-    Map<String, dynamic>? employee;
-    if (_isCheckIn(type)) {
-      final profile = await api.employeeProfile();
-      final raw = profile['employee'] is Map ? profile['employee'] : profile;
-      employee = raw is Map ? Map<String, dynamic>.from(raw) : null;
-      if (!checkInWindowOpen(employee)) {
-        throw Exception(checkInWindowError(employee));
-      }
-    }
 
     final place = await workplace();
     final lat = double.tryParse('${place['lat']}');
@@ -142,12 +194,15 @@ class AttendanceService {
     );
     final challengeId = challenge['challengeId']?.toString();
     final expiresAt = DateTime.tryParse('${challenge['expiresAt'] ?? ''}');
+    final expiresInSeconds =
+        int.tryParse('${challenge['expiresInSeconds'] ?? 60}') ?? 60;
     if (challengeId == null || challengeId.isEmpty || expiresAt == null) {
       throw Exception('لم يكتمل التحقق من الحضور على الخادم.');
     }
     return AttendanceChallenge(
       challengeId: challengeId,
       expiresAt: expiresAt.toUtc(),
+      expiresInSeconds: expiresInSeconds.clamp(1, 60).toInt(),
       distance: distance,
       accuracyMeters: position.accuracy,
       locationName: '${place['name'] ?? 'موقع العمل'}',
@@ -159,22 +214,16 @@ class AttendanceService {
   }
 
   Future<AttendanceResult> completeChallenge({required String type, required String qrCode, required AttendanceChallenge challenge}) async {
-    if (DateTime.now().toUtc().isAfter(challenge.expiresAt)) {
-      throw Exception('انتهت مهلة التحقق. أعد مسح رمز QR ثم أكّد العملية مرة أخرى.');
-    }
     final profile = await api.employeeProfile();
     final employee = Map<String, dynamic>.from(profile['employee'] is Map ? profile['employee'] : profile);
-    // Revalidate immediately before the mutation so a challenge prepared near
-    // shift end cannot be used to bypass the same schedule rule later.
-    if (_isCheckIn(type) && !checkInWindowOpen(employee)) {
-      throw Exception(checkInWindowError(employee));
+    if (await hasPendingAttendance()) {
+      throw StateError('هناك محاولة حضور سابقة محفوظة؛ أعد مزامنتها قبل تسجيل محاولة جديدة.');
     }
-    await api.createAttendance({
+    final payload = <String, dynamic>{
       'employeeId': employee['id'],
       'jobNumber': employee['jobNumber'] ?? employee['job_number'],
       'employeeName': employee['name'],
       'type': type,
-      'timestamp': DateTime.now().toUtc().toIso8601String(),
       'lat': challenge.latitude,
       'lng': challenge.longitude,
       'distanceMeters': challenge.distance,
@@ -182,8 +231,35 @@ class AttendanceService {
       'qrCode': qrCode.trim(),
       'locationId': challenge.locationId,
       'challengeId': challenge.challengeId,
-    });
-    return AttendanceResult(HadirTime.now(), challenge.distance, accuracyMeters: challenge.accuracyMeters);
+    };
+    Map<String, dynamic> response;
+    try {
+      response = await api.createAttendance(payload);
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      if (status == null || status >= 500 || const {408, 425, 429}.contains(status)) {
+        await session.savePendingAttendance(jsonEncode(payload));
+        throw StateError(
+          'تعذر استلام تأكيد الخادم. حُفظت المحاولة بأمان وستتم مزامنتها عند عودة الاتصال.',
+        );
+      }
+      rethrow;
+    }
+    final record = response['record'] is Map
+        ? Map<String, dynamic>.from(response['record'] as Map)
+        : <String, dynamic>{};
+    final recordedAt = HadirTime.fromTimestamp(record['timestamp']);
+    if (recordedAt == null) {
+      await session.savePendingAttendance(jsonEncode(payload));
+      throw StateError(
+        'لم يصل تأكيد مكتمل من الخادم. حُفظت المحاولة بأمان لمراجعتها عند عودة الاتصال.',
+      );
+    }
+    return AttendanceResult(
+      recordedAt,
+      challenge.distance,
+      accuracyMeters: challenge.accuracyMeters,
+    );
   }
 
   Future<AttendanceResult> record({required String type, required String qrCode}) async {
@@ -195,6 +271,7 @@ class AttendanceService {
 class AttendanceChallenge {
   final String challengeId;
   final DateTime expiresAt;
+  final int expiresInSeconds;
   final double distance;
   final double accuracyMeters;
   final String locationName;
@@ -206,6 +283,7 @@ class AttendanceChallenge {
   const AttendanceChallenge({
     required this.challengeId,
     required this.expiresAt,
+    required this.expiresInSeconds,
     required this.distance,
     required this.accuracyMeters,
     required this.locationName,

@@ -1,5 +1,11 @@
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:printing/printing.dart';
+import 'package:timezone/data/latest.dart' as timezone_data;
+import 'package:timezone/timezone.dart' as timezone;
 
 import '../../../core/hadir_brand.dart';
 import '../../../core/session.dart';
@@ -19,6 +25,9 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
   String? _error;
   String? _busy;
   List<Map<String, dynamic>> _requests = [];
+  final Map<String, List<Map<String, dynamic>>> _attachments = {};
+  final Set<String> _loadingAttachments = {};
+  bool _timezoneDatabaseReady = false;
 
   @override
   void initState() {
@@ -71,19 +80,56 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
     final row = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
     return {
       'id': '${row['id'] ?? ''}',
-      'type': type == 'device-rebind' ? 'device-rebind' : '${row['type'] ?? 'request'}',
+      'type': type == 'device-rebind'
+          ? 'device-rebind'
+          : type == 'hr-leave'
+              ? 'hr-leave'
+              : '${row['type'] ?? 'request'}',
       'employeeName': '${row['employee_name'] ?? row['employeeName'] ?? row['name'] ?? 'موظف'}',
       'jobNumber': '${row['job_number'] ?? row['jobNumber'] ?? '—'}',
       'reason': '${row['reason'] ?? row['note'] ?? 'بدون سبب'}',
       'deviceLabel': row['device_label'] ?? row['deviceLabel'],
       'startAt': row['start_at'] ?? row['startAt'],
       'endAt': row['end_at'] ?? row['endAt'],
-      'status': '${row['status'] ?? 'pending'}',
+      'timezone': row['timezone'] ?? 'UTC',
+      'status': row['completed_at'] != null
+          ? 'completed'
+          : '${row['status'] ?? 'pending'}' == 'returned'
+              ? (row['actual_return_at'] != null ? 'returned-early' : 'returned-for-edit')
+              : '${row['status'] ?? 'pending'}',
+      'actualReturnAt': row['actual_return_at'],
+      'completedAt': row['completed_at'],
       'createdAt': '${row['created_at'] ?? row['createdAt'] ?? DateTime.now().toIso8601String()}',
     };
   }
 
   DateTime _date(dynamic value) => DateTime.tryParse('$value') ?? DateTime.fromMillisecondsSinceEpoch(0);
+
+  String _permissionPeriod(Map<String, dynamic> request) {
+    try {
+      if (!_timezoneDatabaseReady) {
+        timezone_data.initializeTimeZones();
+        _timezoneDatabaseReady = true;
+      }
+      final location = timezone.getLocation(
+        '${request['timezone'] ?? 'UTC'}',
+      );
+      final start = timezone.TZDateTime.from(
+        DateTime.parse('${request['startAt']}'),
+        location,
+      );
+      final end = timezone.TZDateTime.from(
+        DateTime.parse('${request['endAt']}'),
+        location,
+      );
+      String two(int value) => value.toString().padLeft(2, '0');
+      String stamp(timezone.TZDateTime value) =>
+          '${value.year}/${two(value.month)}/${two(value.day)} ${two(value.hour)}:${two(value.minute)}';
+      return '${stamp(start)} → ${stamp(end)}';
+    } catch (_) {
+      return 'تعذر عرض الفترة الزمنية';
+    }
+  }
 
   String _shortDate(dynamic value) {
     final text = '${value ?? ''}';
@@ -140,7 +186,7 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
 
   Future<void> _manageApproval(Map<String, dynamic> request, String action) async {
     if (request["type"] != "hr-leave" || _busy != null) return;
-    final reason = await _ask(action == "delegate" ? "سبب التفويض" : action == "escalate" ? "سبب التصعيد" : "سبب الإرجاع للتعديل");
+    final reason = await _ask(action == "delegate" ? "سبب التفويض" : action == "escalate" ? "سبب التصعيد" : action == "cancel_delegation" ? "سبب إلغاء التفويض الحالي" : "سبب الإرجاع للتعديل");
     if (!mounted || reason == null || reason.isEmpty) return;
     final payload = <String, dynamic>{"action": action, "reason": reason};
     if (action == "delegate") {
@@ -253,6 +299,9 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
       case 'approved': return 'موافق عليه';
       case 'rejected': return 'مرفوض';
       case 'confirmed': return 'تم التأكيد';
+      case 'completed': return 'انتهت الإجازة';
+      case 'returned-early': return 'عاد مبكرًا';
+      case 'returned-for-edit': return 'معاد للتعديل';
       default: return status;
     }
   }
@@ -311,6 +360,142 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
         ]),
       );
 
+  Future<void> _loadLeaveAttachments(String requestId) async {
+    if (_attachments.containsKey(requestId) || _loadingAttachments.contains(requestId)) return;
+    setState(() => _loadingAttachments.add(requestId));
+    try {
+      final response = await _dio.get('/api/hr/leave-requests/$requestId/attachments');
+      final rows = response.data is List ? response.data as List : const [];
+      if (!mounted) return;
+      setState(() => _attachments[requestId] = rows
+          .whereType<Map>()
+          .map((row) => Map<String, dynamic>.from(row))
+          .toList());
+    } catch (error) {
+      if (mounted) _snack('تعذر تحميل المرفقات: $error');
+    } finally {
+      if (mounted) setState(() => _loadingAttachments.remove(requestId));
+    }
+  }
+
+  Future<Uint8List?> _readLeaveAttachment(String requestId, String attachmentId) async {
+    final response = await _dio.get<List<int>>(
+      '/api/hr/leave-requests/$requestId/attachments/$attachmentId',
+      options: Options(responseType: ResponseType.bytes),
+    );
+    final bytes = response.data;
+    return bytes == null ? null : Uint8List.fromList(bytes);
+  }
+
+  Future<void> _downloadLeaveAttachment(String requestId, Map<String, dynamic> item) async {
+    try {
+      final bytes = await _readLeaveAttachment(requestId, item['id'].toString());
+      if (bytes == null || bytes.isEmpty) throw Exception('الملف فارغ.');
+      await FilePicker.saveFile(
+        fileName: item['fileName']?.toString() ?? 'leave-attachment',
+        bytes: bytes,
+      );
+      if (!mounted) return;
+      _snack('تم تجهيز المرفق للتنزيل.');
+    } catch (error) {
+      if (!mounted) return;
+      _snack('تعذر تنزيل المرفق: $error');
+    }
+  }
+
+  Future<void> _previewLeaveAttachment(String requestId, Map<String, dynamic> item) async {
+    try {
+      final bytes = await _readLeaveAttachment(requestId, item['id'].toString());
+      if (bytes == null || bytes.isEmpty) throw Exception('الملف فارغ.');
+      if (!mounted) return;
+      final contentType = item['contentType']?.toString() ?? '';
+      if (contentType == 'application/pdf') {
+        final rawName = item['fileName']?.toString() ?? 'leave-document';
+        final fileName = rawName.toLowerCase().endsWith('.pdf') ? rawName : '$rawName.pdf';
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => Dialog(
+            insetPadding: const EdgeInsets.all(12),
+            child: SizedBox(
+              width: 900,
+              height: MediaQuery.sizeOf(dialogContext).height * .82,
+              child: PdfPreview(
+                build: (_) async => bytes,
+                pdfFileName: fileName,
+                allowPrinting: true,
+                allowSharing: true,
+                canChangePageFormat: false,
+                canChangeOrientation: false,
+              ),
+            ),
+          ),
+        );
+      } else if (contentType.startsWith('image/')) {
+        await showDialog<void>(
+          context: context,
+          builder: (context) => Dialog(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: InteractiveViewer(child: Image.memory(bytes, fit: BoxFit.contain)),
+            ),
+          ),
+        );
+      } else {
+        _snack('المعاينة داخل التطبيق متاحة لملفات PDF والصور فقط؛ يمكنك تنزيل هذا الملف.');
+      }
+    } catch (error) {
+      if (!mounted) return;
+      _snack('تعذر معاينة المرفق: $error');
+    }
+  }
+
+  Widget _leaveAttachmentsPanel(String requestId) => ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        title: Text(
+          'مرفقات الإجازة (${_attachments[requestId]?.length ?? 0})',
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+        ),
+        onExpansionChanged: (expanded) {
+          if (expanded) _loadLeaveAttachments(requestId);
+        },
+        children: [
+          if (_loadingAttachments.contains(requestId))
+            const Padding(padding: EdgeInsets.all(8), child: LinearProgressIndicator()),
+          ...(_attachments[requestId] ?? const <Map<String, dynamic>>[]).map((item) {
+            final contentType = item['contentType']?.toString() ?? '';
+            final isImage = contentType.startsWith('image/');
+            final size = (item['sizeBytes'] as num?)?.toInt() ?? 0;
+            final expiresAt = DateTime.tryParse(item['expiresAt']?.toString() ?? '');
+            final expiryLabel = expiresAt == null ? '' : ' · تنتهي ${expiresAt.toLocal().toString().split(' ').first}';
+            return ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(isImage ? Icons.image_outlined : Icons.description_outlined),
+              title: Text(item['fileName']?.toString() ?? 'مرفق', maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text('${(size / 1024).ceil()} KB$expiryLabel'),
+              trailing: Wrap(
+                spacing: 0,
+                children: [
+                  if (isImage || contentType == 'application/pdf')
+                    IconButton(
+                      tooltip: 'معاينة',
+                      onPressed: () => _previewLeaveAttachment(requestId, item),
+                      icon: const Icon(Icons.visibility_outlined),
+                    ),
+                  IconButton(
+                    tooltip: 'تنزيل',
+                    onPressed: () => _downloadLeaveAttachment(requestId, item),
+                    icon: const Icon(Icons.download_outlined),
+                  ),
+                ],
+              ),
+            );
+          }),
+          if (!_loadingAttachments.contains(requestId) && (_attachments[requestId]?.isEmpty ?? true))
+            const Padding(padding: EdgeInsets.all(8), child: Text('لا توجد مرفقات.')),
+        ],
+      );
+
   Widget _pendingCard(Map<String, dynamic> request) {
     final id = '${request['id']}';
     final busy = _busy == id;
@@ -326,9 +511,20 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
         Text('${request['reason']}', style: const TextStyle(fontSize: 12, color: HadirBrand.muted)),
         if (request['type'] == 'hr-leave' && (request['startAt'] != null || request['endAt'] != null))
           Padding(padding: const EdgeInsets.only(top: 5), child: Text('الفترة: ${_shortDate(request['startAt'])} → ${_shortDate(request['endAt'])}', style: const TextStyle(fontSize: 11, color: HadirBrand.muted))),
+        if (request['type'] == 'permission' &&
+            request['startAt'] != null &&
+            request['endAt'] != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 5),
+            child: Text(
+              'وقت الإذن: ${_permissionPeriod(request)}',
+              style: const TextStyle(fontSize: 11, color: HadirBrand.muted),
+            ),
+          ),
         if (rebind && request['deviceLabel'] != null) ...[const SizedBox(height: 5), Text('الهاتف المطلوب: ${request['deviceLabel']}', style: const TextStyle(fontSize: 11))],
         const SizedBox(height: 5),
         Text(_date(request['createdAt']).toLocal().toString(), style: const TextStyle(fontSize: 10, color: HadirBrand.muted)),
+        if (request['type'] == 'hr-leave') _leaveAttachmentsPanel(id),
         const SizedBox(height: 12),
         Row(children: [
           Expanded(child: FilledButton(onPressed: busy ? null : () => _review(request, 'approved'), child: Text(busy ? 'جاري…' : 'موافقة'))),
@@ -339,6 +535,7 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
           const SizedBox(height: 8),
           Wrap(spacing: 6, runSpacing: 6, children: [
             OutlinedButton(onPressed: busy ? null : () => _manageApproval(request, 'delegate'), child: const Text('تفويض')),
+            OutlinedButton(onPressed: busy ? null : () => _manageApproval(request, 'cancel_delegation'), child: const Text('إلغاء التفويض الحالي')),
             OutlinedButton(onPressed: busy ? null : () => _manageApproval(request, 'escalate'), child: const Text('تصعيد للمالك')),
             OutlinedButton(onPressed: busy ? null : () => _manageApproval(request, 'return_for_edit'), child: const Text('إرجاع للتعديل')),
           ]),
@@ -354,9 +551,22 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             ListTile(
               title: Text('${request['employeeName']} · ${request['jobNumber']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-              subtitle: Text('طلب ${_typeLabel('${request['type']}')} · ${request['reason']}', style: const TextStyle(fontSize: 11)),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('طلب ${_typeLabel('${request['type']}')} · ${request['reason']}', style: const TextStyle(fontSize: 11)),
+                  if (request['type'] == 'permission' &&
+                      request['startAt'] != null &&
+                      request['endAt'] != null)
+                    Text(
+                      'وقت الإذن: ${_permissionPeriod(request)}',
+                      style: const TextStyle(fontSize: 10, color: HadirBrand.muted),
+                    ),
+                ],
+              ),
               trailing: Text(_statusLabel('${request['status']}'), style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800)),
             ),
+            if (request['type'] == 'hr-leave') _leaveAttachmentsPanel(request['id'].toString()),
             if (request['type'] == 'hr-leave' && (request['status'] == 'approved' || request['status'] == 'extended'))
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8),

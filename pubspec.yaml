@@ -11,6 +11,8 @@ dependencies:
   flutter:
     sdk: flutter
   dio: ^5.9.0
+  file_picker: ^11.0.3
+  http_parser: ^4.1.2
   excel: ^4.0.6
   flutter_image_compress: ^2.5.1
   flutter_secure_storage: ^9.2.4

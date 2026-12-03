@@ -4,9 +4,8 @@
  * Rules (documented in docs/enterprise-attendance/ARCHITECTURE.md):
  * - events are paired inside a scheduled shift occurrence, never by calendar
  *   day, so a shift can cross midnight or last 24/36/48/72+ hours;
- * - a second CHECK_IN while a shift is open opens a new shift and flags the
- *   previous one as DUPLICATE_CHECK_IN; the latest CHECK_OUT closes the most
- *   recent open shift (LIFO), which is deterministic for out-of-order arrival;
+ * - a second CHECK_IN while a shift is open is retained and flagged as
+ *   DUPLICATE_CHECK_IN; the first check-in remains authoritative;
  * - a CHECK_OUT without a CHECK_IN is kept as an exception, never invented into
  *   a complete shift;
  * - a missing CHECK_OUT leaves the shift open; no midnight or schedule-end
@@ -36,7 +35,6 @@ type MutableShift = {
   breakMinutes: number;
   eventIds: string[];
   exceptions: AttendanceException[];
-  duplicateOfOpen: boolean;
   invalidOrder: boolean;
 };
 
@@ -154,11 +152,13 @@ function finaliseShift(
 
   const start = shift.checkIn ? new Date(shift.checkIn.effectiveOccurredAt) : null;
   const end = shift.checkOut ? new Date(shift.checkOut.effectiveOccurredAt) : null;
+  const paidBreakMinutes = Math.min(shift.breakMinutes, occurrence.paidBreakMinutes);
+  const unpaidBreakMinutes = Math.max(0, shift.breakMinutes - paidBreakMinutes);
   let workedMinutes = 0;
   if (start && end && end.getTime() >= start.getTime()) {
     workedMinutes = Math.max(
       0,
-      Math.round((end.getTime() - start.getTime()) / 60_000) - shift.breakMinutes,
+      Math.round((end.getTime() - start.getTime()) / 60_000) - unpaidBreakMinutes,
     );
   }
 
@@ -188,6 +188,8 @@ function finaliseShift(
     actualEnd: end ? end.toISOString() : null,
     status,
     breakMinutes: shift.breakMinutes,
+    paidBreakMinutes,
+    unpaidBreakMinutes,
     workedMinutes,
     eventIds: [...new Set(shift.eventIds)],
     exceptions,
@@ -257,7 +259,6 @@ export function pairEvents(
         breakMinutes: 0,
         eventIds: [],
         exceptions: [],
-        duplicateOfOpen: false,
         invalidOrder: false,
       },
     ];
@@ -269,7 +270,6 @@ export function pairEvents(
         if (current) {
           // First check-in wins. A repeated check-in is preserved and flagged,
           // but it never opens a second shift or moves the arrival time.
-          current.duplicateOfOpen = true;
           current.exceptions.push(
             exception(
               "DUPLICATE_CHECK_IN",
@@ -290,7 +290,6 @@ export function pairEvents(
           breakMinutes: 0,
           eventIds: [event.eventId],
           exceptions: [],
-          duplicateOfOpen: false,
           invalidOrder: false,
         };
         mutable.push(shift);
@@ -307,6 +306,17 @@ export function pairEvents(
           );
           mutable[0].eventIds.push(event.eventId);
           continue;
+        }
+        if (current.breakStart) {
+          current.exceptions.push(
+            exception(
+              "OPEN_BREAK_AT_CHECKOUT",
+              "BLOCKING",
+              "تم تسجيل الانصراف قبل إغلاق الاستراحة",
+              [current.breakStart.eventId, event.eventId],
+            ),
+          );
+          current.breakStart = null;
         }
         current.checkOut = event;
         current.eventIds.push(event.eventId);
@@ -330,6 +340,18 @@ export function pairEvents(
           mutable[0].exceptions.push(
             exception("UNMATCHED_BREAK_START", "INFO", "بداية استراحة دون مناوبة مفتوحة", [event.eventId]),
           );
+          continue;
+        }
+        if (current.breakStart) {
+          current.exceptions.push(
+            exception(
+              "DUPLICATE_BREAK_START",
+              "BLOCKING",
+              "بداية استراحة جديدة قبل إغلاق الاستراحة السابقة",
+              [current.breakStart.eventId, event.eventId],
+            ),
+          );
+          current.eventIds.push(event.eventId);
           continue;
         }
         current.breakStart = event;

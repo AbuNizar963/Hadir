@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:http_parser/http_parser.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 
 class HadirApi {
@@ -9,16 +11,17 @@ class HadirApi {
 
   final Dio dio;
 
-  HadirApi({String? token})
-      : dio = Dio(
-          BaseOptions(
-            baseUrl: baseUrl,
-            connectTimeout: const Duration(seconds: 20),
-            receiveTimeout: const Duration(seconds: 20),
-            sendTimeout: const Duration(seconds: 20),
-            headers: const {'Accept': 'application/json'},
-          ),
-        ) {
+  HadirApi({String? token, Dio? client})
+      : dio = client ??
+            Dio(
+              BaseOptions(
+                baseUrl: baseUrl,
+                connectTimeout: const Duration(seconds: 20),
+                receiveTimeout: const Duration(seconds: 20),
+                sendTimeout: const Duration(seconds: 20),
+                headers: const {'Accept': 'application/json'},
+              ),
+            ) {
     if (token != null && token.isNotEmpty) {
       dio.options.headers['Authorization'] = 'Bearer $token';
     }
@@ -259,6 +262,7 @@ class HadirApi {
           'qrCode': qrCode,
           'deviceId': deviceId,
         },
+        options: Options(headers: {'x-device-id': deviceId}),
       ))
           .data,
     );
@@ -267,15 +271,119 @@ class HadirApi {
   Future<Map<String, dynamic>> createAttendance(
     Map<String, dynamic> record,
   ) async {
-    return _asMap((await dio.post('/api/attendance', data: record)).data);
+    final deviceId = record['deviceId']?.toString().trim() ?? '';
+    return _asMap((await dio.post(
+      '/api/attendance',
+      data: record,
+      options: Options(
+        headers: deviceId.isNotEmpty ? {'x-device-id': deviceId} : null,
+      ),
+    )).data);
   }
 
   Future<List<dynamic>> requests() async {
     return _asList((await dio.get('/api/requests')).data);
   }
 
+  Future<String> systemTimeZone() async {
+    final data = _asMap((await dio.get('/api/system/timezone')).data);
+    final timezone = data['timezone']?.toString().trim() ?? '';
+    if (timezone.isEmpty) {
+      throw StateError('تعذر تحديد المنطقة الزمنية للمؤسسة.');
+    }
+    return timezone;
+  }
+
+  Future<Map<String, String>> systemClock() async {
+    final data = _asMap((await dio.get('/api/system/timezone')).data);
+    final timezone = data['timezone']?.toString().trim() ?? '';
+    final serverNow = data['serverNow']?.toString().trim() ?? '';
+    if (timezone.isEmpty || DateTime.tryParse(serverNow) == null) {
+      throw StateError('تعذر مزامنة ساعة المؤسسة.');
+    }
+    return {'timezone': timezone, 'serverNow': serverNow};
+  }
+
+  Future<Map<String, dynamic>> organizationalReference() async {
+    return _asMap((await dio.get('/api/organizational-reference')).data);
+  }
+
+  Future<Map<String, dynamic>> enterprisePolicies({String? date}) async {
+    return _asMap((await dio.get(
+      '/api/enterprise/policies',
+      queryParameters: {if (date != null && date.isNotEmpty) 'date': date},
+    )).data);
+  }
+
+  Future<Map<String, dynamic>> updateOrganizationalReference({
+    required String entity,
+    required String id,
+    String? name,
+    bool? active,
+    String? code,
+    String? timezone,
+  }) async {
+    return _asMap((await dio.patch(
+      '/api/organizational-reference/$entity/${Uri.encodeComponent(id)}',
+      data: {
+        if (name != null) 'name': name,
+        if (active != null) 'active': active,
+        if (code != null) 'code': code,
+        if (timezone != null) 'timezone': timezone,
+      },
+    )).data);
+  }
+
+  Future<Map<String, dynamic>> createOrganizationalReference({
+    required String entity,
+    required String code,
+    required String name,
+    String? organizationId,
+    String? branchId,
+    String? timezone,
+  }) async {
+    return _asMap((await dio.post(
+      '/api/organizational-reference',
+      data: {
+        'entity': entity,
+        'code': code,
+        'name': name,
+        if (organizationId != null && organizationId.isNotEmpty) 'organizationId': organizationId,
+        if (branchId != null && branchId.isNotEmpty) 'branchId': branchId,
+        if (timezone != null && timezone.isNotEmpty) 'timezone': timezone,
+      },
+    )).data);
+  }
+
+  Future<Map<String, dynamic>> createEnterprisePolicy({
+    required Map<String, dynamic> policy,
+  }) async {
+    return _asMap((await dio.post('/api/enterprise/policies', data: policy)).data);
+  }
+
+  Future<Map<String, dynamic>> hrLeaveReport({
+    required String from,
+    required String to,
+    String? employeeId,
+    String? leaveTypeId,
+  }) async {
+    return _asMap((await dio.get(
+      '/api/hr/reports/leave',
+      queryParameters: {
+        'from': from,
+        'to': to,
+        if (employeeId != null && employeeId.isNotEmpty) 'employeeId': employeeId,
+        if (leaveTypeId != null && leaveTypeId.isNotEmpty) 'leaveTypeId': leaveTypeId,
+      },
+    )).data);
+  }
+
   Future<List<dynamic>> hrLeaveTypes() async {
     return _asList((await dio.get('/api/hr/leave-types')).data);
+  }
+
+  Future<List<dynamic>> employees() async {
+    return _asList((await dio.get('/api/employees')).data);
   }
 
   Future<List<dynamic>> hrLeaveBalances({String? employeeId}) async {
@@ -288,6 +396,51 @@ class HadirApi {
     return _asList((await dio.get('/api/hr/leave-requests', queryParameters: {
       if (employeeId != null && employeeId.isNotEmpty) 'employeeId': employeeId,
     })).data);
+  }
+
+  Future<List<dynamic>> hrLeaveAttachments(String requestId) async {
+    return _asList((await dio.get(
+      '/api/hr/leave-requests/${Uri.encodeComponent(requestId)}/attachments',
+    )).data);
+  }
+
+  Future<Map<String, dynamic>> uploadHrLeaveAttachment({
+    required String requestId,
+    required String fileName,
+    required Uint8List bytes,
+    required String contentType,
+  }) async {
+    final form = FormData.fromMap({
+      'file': MultipartFile.fromBytes(
+        bytes,
+        filename: fileName,
+        contentType: MediaType.parse(contentType),
+      ),
+    });
+    return _asMap((await dio.post(
+      '/api/hr/leave-requests/${Uri.encodeComponent(requestId)}/attachments',
+      data: form,
+    )).data);
+  }
+
+  Future<Uint8List> downloadHrLeaveAttachment({
+    required String requestId,
+    required String attachmentId,
+  }) async {
+    final response = await dio.get<List<int>>(
+      '/api/hr/leave-requests/${Uri.encodeComponent(requestId)}/attachments/${Uri.encodeComponent(attachmentId)}',
+      options: Options(responseType: ResponseType.bytes),
+    );
+    return Uint8List.fromList(response.data ?? const <int>[]);
+  }
+
+  Future<void> deleteHrLeaveAttachment({
+    required String requestId,
+    required String attachmentId,
+  }) async {
+    await dio.delete(
+      '/api/hr/leave-requests/${Uri.encodeComponent(requestId)}/attachments/${Uri.encodeComponent(attachmentId)}',
+    );
   }
 
   Future<Map<String, dynamic>> createHrLeaveRequest({
@@ -340,8 +493,30 @@ class HadirApi {
     required String reason,
     String? startDate,
     String? endDate,
+    String? startAt,
+    String? endAt,
+    String? timezone,
     String? employeeId,
   }) async {
+    if (startAt != null || endAt != null) {
+      if (startAt == null ||
+          endAt == null ||
+          timezone == null ||
+          timezone.trim().isEmpty) {
+        throw ArgumentError(
+          'يجب تحديد بداية الإذن ونهايته والمنطقة الزمنية للمؤسسة.',
+        );
+      }
+      final parsedStart = DateTime.tryParse(startAt);
+      final parsedEnd = DateTime.tryParse(endAt);
+      if (parsedStart == null ||
+          parsedEnd == null ||
+          !parsedEnd.isAfter(parsedStart)) {
+        throw ArgumentError(
+          'وقت نهاية الإذن يجب أن يكون بعد وقت بدايته.',
+        );
+      }
+    }
     return _asMap(
       (await dio.post(
         '/api/requests',
@@ -350,6 +525,9 @@ class HadirApi {
           'reason': reason,
           if (startDate != null) 'startDate': startDate,
           if (endDate != null) 'endDate': endDate,
+          if (startAt != null) 'startAt': startAt,
+          if (endAt != null) 'endAt': endAt,
+          if (timezone != null) 'timezone': timezone,
           if (employeeId != null) 'employeeId': employeeId,
         },
       ))

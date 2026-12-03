@@ -25,6 +25,9 @@ type RequestRow = {
   createdAt: string;
   startDate?: string | null;
   endDate?: string | null;
+  startAt?: string | null;
+  endAt?: string | null;
+  timezone?: string | null;
 };
 const uid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
@@ -48,6 +51,28 @@ const dateValue = (value: unknown) => {
   const v = String(value || "").trim();
   return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
 };
+const instantValue = (value: unknown): string | null => {
+  const raw = String(value || "").trim();
+  if (
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/i.test(
+      raw,
+    )
+  )
+    return null;
+  const timestamp = Date.parse(raw);
+  return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : null;
+};
+const dateInTimeZone = (value: string, timeZone: string): string => {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date(value));
+  const get = (type: string) =>
+    parts.find((part) => part.type === type)?.value || "00";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+};
 const today = (timeZone = DEFAULT_SYSTEM_TIME_ZONE) => {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone,
@@ -61,6 +86,41 @@ const today = (timeZone = DEFAULT_SYSTEM_TIME_ZONE) => {
 };
 const typeLabel = (type: RequestRow["type"]) =>
   type === "permission" ? "استئذان" : type === "leave" ? "إجازة" : "انصراف";
+
+/**
+ * Atomically transitions one pending request and records the decision.
+ *
+ * D1 batches are transactional. The audit insert uses SQLite changes() to
+ * observe the immediately preceding conditional UPDATE, so a concurrent
+ * reviewer cannot create an audit entry for a transition they did not win.
+ */
+export async function transitionPendingRequest(
+  db: D1Database,
+  requestId: string,
+  status: "approved" | "rejected",
+  reviewerId: string,
+  reviewedAt: string,
+): Promise<boolean> {
+  const results = await db.batch([
+    db
+      .prepare(
+        "UPDATE requests SET status = ? WHERE id = ? AND status = 'pending'",
+      )
+      .bind(status, requestId),
+    db
+      .prepare(
+        `INSERT INTO request_review_audit
+          (id, request_id, decision, reviewer_id, reviewed_at)
+         SELECT ?, ?, ?, ?, ?
+         WHERE changes() = 1
+         ON CONFLICT(request_id) DO NOTHING`,
+      )
+      .bind(uid(), requestId, status, reviewerId, reviewedAt),
+  ]);
+
+  return Number(results[0]?.meta.changes || 0) === 1;
+}
+
 async function adminCanAccessEmployee(
   db: D1Database,
   actor: Actor,
@@ -83,8 +143,6 @@ async function adminCanAccessEmployee(
       .first<any>()
       .catch(() => null),
   ]);
-  // Scoped administrators must never fall back to global access when scope
-  // columns are absent, incomplete, or the target employee is unknown.
   if (
     !scope ||
     !employee ||
@@ -99,6 +157,29 @@ async function adminCanAccessEmployee(
     (!scope.department_id || scope.department_id === employee.department_id)
   );
 }
+
+export async function getRequestNotificationRecipients(
+  db: D1Database,
+  employeeId: string,
+): Promise<string[]> {
+  const administrators = await db
+    .prepare(
+      "SELECT id, role FROM admin_accounts WHERE active = 1 AND role IN ('owner','manager') ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END",
+    )
+    .all<{ id: string; role: string }>();
+
+  const eligible = await Promise.all(
+    (administrators.results || []).map(async (administrator) => {
+      const id = String(administrator.id || "").trim();
+      if (!id) return null;
+      const actor: Actor = { id, role: administrator.role };
+      return (await adminCanAccessEmployee(db, actor, employeeId)) ? id : null;
+    }),
+  );
+
+  return eligible.filter((id): id is string => id !== null);
+}
+
 async function notify(
   env: Env,
   recipientId: string,
@@ -204,12 +285,12 @@ export async function handleRequests(
     const rows =
       actor.role === "staff"
         ? await env.DB.prepare(
-            "SELECT id,employee_id AS employeeId,employee_name AS employeeName,job_number AS jobNumber,type,reason,status,created_at AS createdAt,start_date AS startDate,end_date AS endDate FROM requests WHERE employee_id=? ORDER BY created_at DESC LIMIT 200",
+            "SELECT r.id,r.employee_id AS employeeId,r.employee_name AS employeeName,r.job_number AS jobNumber,r.type,r.reason,r.status,r.created_at AS createdAt,r.start_date AS startDate,r.end_date AS endDate,p.start_at AS startAt,p.end_at AS endAt,p.timezone FROM requests r LEFT JOIN request_time_intervals p ON p.request_id=r.id WHERE r.employee_id=? ORDER BY r.created_at DESC LIMIT 200",
           )
             .bind(actor.id)
             .all<RequestRow>()
         : await env.DB.prepare(
-            "SELECT id,employee_id AS employeeId,employee_name AS employeeName,job_number AS jobNumber,type,reason,status,created_at AS createdAt,start_date AS startDate,end_date AS endDate FROM requests ORDER BY created_at DESC LIMIT 500",
+            "SELECT r.id,r.employee_id AS employeeId,r.employee_name AS employeeName,r.job_number AS jobNumber,r.type,r.reason,r.status,r.created_at AS createdAt,r.start_date AS startDate,r.end_date AS endDate,p.start_at AS startAt,p.end_at AS endAt,p.timezone FROM requests r LEFT JOIN request_time_intervals p ON p.request_id=r.id ORDER BY r.created_at DESC LIMIT 500",
           ).all<RequestRow>();
     const visible =
       actor.role === "staff"
@@ -237,9 +318,42 @@ export async function handleRequests(
     >;
     const type = requestType(body.type ?? body.requestType);
     if (!type) return json({ error: "نوع الطلب غير صحيح" }, 400, origin);
+    const hasStartAt = body.startAt !== undefined || body.endAt !== undefined;
+    let startAt: string | null = null;
+    let endAt: string | null = null;
+    if (hasStartAt) {
+      const submittedTimezone = String(body.timezone || timezone).trim();
+      if (submittedTimezone !== timezone) {
+        return json(
+          { error: "تغيرت المنطقة الزمنية للمؤسسة. حدّث الصفحة ثم أعد إرسال الطلب." },
+          409,
+          origin,
+        );
+      }
+      if (type !== "permission" || body.startAt === undefined || body.endAt === undefined) {
+        return json(
+          { error: "الفترة الزمنية متاحة لطلبات الاستئذان ويجب تحديد بدايتها ونهايتها." },
+          400,
+          origin,
+        );
+      }
+      startAt = instantValue(body.startAt);
+      endAt = instantValue(body.endAt);
+      if (!startAt || !endAt || Date.parse(endAt) <= Date.parse(startAt)) {
+        return json(
+          { error: "وقت بداية الإذن أو نهايته غير صالح." },
+          400,
+          origin,
+        );
+      }
+    }
     const fallback = today(timezone);
-    const startDate = dateValue(body.startDate) || fallback;
-    const endDate = dateValue(body.endDate) || startDate;
+    const startDate = startAt
+      ? dateInTimeZone(startAt, timezone)
+      : dateValue(body.startDate) || fallback;
+    const endDate = endAt
+      ? dateInTimeZone(new Date(Date.parse(endAt) - 1).toISOString(), timezone)
+      : dateValue(body.endDate) || startDate;
     if (endDate < startDate)
       return json(
         { error: "تاريخ النهاية يجب أن يكون بعد أو مساويًا لتاريخ البداية" },
@@ -265,10 +379,10 @@ export async function handleRequests(
     const reason = String(body.reason || "").trim();
     const createdByManager = actor.role !== "staff";
     const initialStatus = createdByManager ? "approved" : "pending";
-    await env.DB.prepare(
-      "INSERT INTO requests(id,employee_id,employee_name,job_number,type,reason,status,created_at,start_date,end_date) VALUES(?,?,?,?,?,?,?,?,?,?)",
-    )
-      .bind(
+    const insertStatements = [
+      env.DB.prepare(
+        "INSERT INTO requests(id,employee_id,employee_name,job_number,type,reason,status,created_at,start_date,end_date) VALUES(?,?,?,?,?,?,?,?,?,?)",
+      ).bind(
         requestId,
         employee.id,
         employee.name,
@@ -279,8 +393,31 @@ export async function handleRequests(
         createdAt,
         startDate,
         endDate,
-      )
-      .run();
+      ),
+    ];
+    if (startAt && endAt) {
+      insertStatements.push(
+        env.DB.prepare(
+          "INSERT INTO request_time_intervals(id,request_id,employee_id,start_at,end_at,timezone,created_at) VALUES(?,?,?,?,?,?,?)",
+        ).bind(
+          uid(),
+          requestId,
+          employee.id,
+          startAt,
+          endAt,
+          timezone,
+          createdAt,
+        ),
+      );
+    }
+    if (createdByManager) {
+      insertStatements.push(
+        env.DB.prepare(
+          "INSERT INTO request_review_audit(id,request_id,decision,reviewer_id,reviewed_at) VALUES(?,?,?,?,?)",
+        ).bind(uid(), requestId, "approved", actor.id, createdAt),
+      );
+    }
+    await env.DB.batch(insertStatements);
     if (createdByManager) {
       await refreshEmployeeDailyStatus(env, employee.id, timezone);
       await refreshEmployeeReportFacts(env, employee.id, startDate, endDate);
@@ -300,12 +437,10 @@ export async function handleRequests(
         origin,
       );
     }
-    const admins = await env.DB.prepare(
-      "SELECT id FROM admin_accounts WHERE active=1 AND role IN ('owner','manager') ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END",
-    ).all<{ id: string }>();
-    const recipients = (admins.results || [])
-      .map((row) => String(row.id || "").trim())
-      .filter(Boolean);
+    const recipients = await getRequestNotificationRecipients(
+      env.DB,
+      employee.id,
+    );
     if (!recipients.length)
       return json(
         {
@@ -373,20 +508,28 @@ export async function handleRequests(
       return json({ error: "الطلب غير موجود أو تمت مراجعته" }, 409, origin);
     if (!(await adminCanAccessEmployee(env.DB, actor, row.employeeId)))
       return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
-    await env.DB.prepare(
-      "UPDATE requests SET status=? WHERE id=? AND status='pending'",
-    )
-      .bind(status, requestMatch[1])
-      .run();
-    if (status === "approved" || status === "rejected") {
-      await refreshEmployeeDailyStatus(env, row.employeeId, timezone);
-      await refreshEmployeeReportFacts(
-        env,
-        row.employeeId,
-        row.startDate || today(timezone),
-        row.endDate || row.startDate || today(timezone),
+    const reviewed = await transitionPendingRequest(
+      env.DB,
+      requestMatch[1],
+      status,
+      actor.id,
+      now(),
+    );
+    if (!reviewed) {
+      return json(
+        { error: "تمت مراجعة الطلب بواسطة مستخدم آخر" },
+        409,
+        origin,
       );
     }
+    await refreshEmployeeDailyStatus(env, row.employeeId, timezone);
+    await refreshEmployeeReportFacts(
+      env,
+      row.employeeId,
+      row.startDate || today(timezone),
+      row.endDate || row.startDate || today(timezone),
+    );
+    let notificationWarning: string | null = null;
     try {
       await notify(
         env,
@@ -399,29 +542,23 @@ export async function handleRequests(
         "/employee/notifications",
       );
     } catch (error) {
-      await env.DB.prepare(
-        "UPDATE requests SET status='pending' WHERE id=? AND status=?",
-      )
-        .bind(requestMatch[1], status)
-        .run()
-        .catch(() => undefined);
-      await refreshEmployeeDailyStatus(env, row.employeeId, timezone);
-      await refreshEmployeeReportFacts(
-        env,
-        row.employeeId,
-        row.startDate || today(timezone),
-        row.endDate || row.startDate || today(timezone),
-      );
-      return json(
-        {
-          error: "تمت إعادة الطلب إلى قيد المراجعة لأن إشعار الموظف لم يُنشأ",
-          detail: error instanceof Error ? error.message : String(error),
-        },
-        500,
-        origin,
-      );
+      notificationWarning =
+        error instanceof Error ? error.message : String(error);
     }
-    return json({ ok: true, status }, 200, origin);
+    return json(
+      {
+        ok: true,
+        status,
+        ...(notificationWarning
+          ? {
+              notificationWarning:
+                "تم حفظ قرار المراجعة، لكن تعذر إنشاء إشعار الموظف.",
+            }
+          : {}),
+      },
+      200,
+      origin,
+    );
   }
   if (confirmMatch && method === "POST") {
     if (!actor || actor.role !== "staff")

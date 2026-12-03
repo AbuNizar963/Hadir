@@ -6,14 +6,64 @@ import 'package:timezone/timezone.dart' as tz;
 import 'models.dart';
 import 'time.dart';
 
+/// Approved leave is represented as absolute UTC instants and clipped to each shift.
+class ApprovedLeaveInterval {
+  const ApprovedLeaveInterval({required this.startAt, required this.endAt});
+
+  final DateTime startAt;
+  final DateTime endAt;
+}
+
 class EvaluationContext {
-  const EvaluationContext({required this.policy, required this.asOf, required this.location, this.holidayDates = const {}, this.leaveDays = const {}, this.employeeStatus = 'active'});
+  const EvaluationContext({
+    required this.policy,
+    required this.asOf,
+    required this.location,
+    this.holidayDates = const {},
+    this.leaveDays = const {},
+    this.approvedLeaveIntervals = const [],
+    this.approvedEarlyCheckoutMinutes = 0,
+    this.employeeStatus = 'active',
+  });
+
   final AttendancePolicy policy;
   final DateTime asOf;
   final tz.Location location;
   final Set<String> holidayDates;
   final Set<String> leaveDays;
+  final List<ApprovedLeaveInterval> approvedLeaveIntervals;
+  final int approvedEarlyCheckoutMinutes;
   final String employeeStatus;
+}
+
+List<({int start, int end})> _mergeLeaveIntervals(
+  int shiftStart,
+  int shiftEnd,
+  List<ApprovedLeaveInterval> intervals,
+) {
+  final clipped = intervals
+      .map((interval) => (
+            start: interval.startAt.toUtc().millisecondsSinceEpoch > shiftStart
+                ? interval.startAt.toUtc().millisecondsSinceEpoch
+                : shiftStart,
+            end: interval.endAt.toUtc().millisecondsSinceEpoch < shiftEnd
+                ? interval.endAt.toUtc().millisecondsSinceEpoch
+                : shiftEnd,
+          ))
+      .where((interval) => interval.end > interval.start)
+      .toList()
+    ..sort((a, b) => a.start != b.start ? a.start.compareTo(b.start) : a.end.compareTo(b.end));
+
+  final merged = <({int start, int end})>[];
+  for (final interval in clipped) {
+    if (merged.isNotEmpty && interval.start <= merged.last.end) {
+      final previous = merged.removeLast();
+      merged.add((start: previous.start, end: interval.end > previous.end ? interval.end : previous.end));
+    } else {
+      merged.add(interval);
+    }
+  }
+  return merged;
 }
 
 bool _blocking(List<AttendanceException> exceptions) => exceptions.any((item) => item.severity == 'BLOCKING');
@@ -23,7 +73,19 @@ ShiftEvaluation evaluateShift(ShiftRecord shift, ShiftOccurrence occurrence, Eva
   final asOf = context.asOf;
   final location = context.location;
   final reasons = <String>[];
-  final onLeave = context.leaveDays.contains(occurrence.date);
+  final start = shift.scheduledStart;
+  final end = shift.scheduledEnd;
+  final leaveRanges = _mergeLeaveIntervals(
+    start.millisecondsSinceEpoch,
+    end.millisecondsSinceEpoch,
+    context.approvedLeaveIntervals,
+  );
+  final leaveMinutes = leaveRanges.fold<int>(
+    0,
+    (total, range) => total + ((range.end - range.start) / minuteMs).round(),
+  );
+  final onLeave = context.leaveDays.contains(occurrence.date) ||
+      leaveMinutes >= (occurrence.scheduledMinutes > 1 ? occurrence.scheduledMinutes : 1);
   final onHoliday = context.holidayDates.contains(occurrence.date);
   final flexible = occurrence.schedule.kind == 'FLEXIBLE';
 
@@ -34,19 +96,18 @@ ShiftEvaluation evaluateShift(ShiftRecord shift, ShiftOccurrence occurrence, Eva
 
   final minutes = EvaluationMinutes();
   minutes.scheduled = occurrence.scheduledMinutes;
-  minutes.expected = onLeave ? 0 : minutes.scheduled;
+  final expectedMinutes = minutes.scheduled - leaveMinutes;
+  minutes.expected = onLeave ? 0 : (expectedMinutes < 0 ? 0 : expectedMinutes);
   minutes.actual = shift.status == 'COMPLETE' || shift.status == 'INVALID' ? shift.workedMinutes : 0;
 
   final actualStart = shift.actualStart;
   final actualEnd = shift.actualEnd;
-  final start = shift.scheduledStart;
-  final end = shift.scheduledEnd;
 
   if (shift.status == 'OPEN' || shift.status == 'MISSING_CHECK_OUT' || shift.status == 'OVERDUE_OPEN_SHIFT') {
     if (actualStart != null) {
       final cap = end.millisecondsSinceEpoch + policy.maximumOvertimeMinutes * minuteMs;
       final projected = asOf.millisecondsSinceEpoch < cap ? asOf.millisecondsSinceEpoch : cap;
-      final raw = (projected - actualStart.millisecondsSinceEpoch) ~/ minuteMs - shift.breakMinutes;
+      final raw = (projected - actualStart.millisecondsSinceEpoch) ~/ minuteMs - shift.unpaidBreakMinutes;
       minutes.estimated = raw < 0 ? 0 : raw;
     }
     minutes.actual = 0;
@@ -55,16 +116,27 @@ ShiftEvaluation evaluateShift(ShiftRecord shift, ShiftOccurrence occurrence, Eva
     minutes.estimated = minutes.actual;
   }
 
+  final startLeaveRanges = leaveRanges.where((range) => range.start <= start.millisecondsSinceEpoch && range.end > start.millisecondsSinceEpoch).toList();
+  final expectedStart = startLeaveRanges.isEmpty
+      ? start
+      : DateTime.fromMillisecondsSinceEpoch(startLeaveRanges.first.end, isUtc: true);
+  final endLeaveRanges = leaveRanges.where((range) => range.start < end.millisecondsSinceEpoch && range.end >= end.millisecondsSinceEpoch).toList();
+  final expectedEnd = endLeaveRanges.isEmpty
+      ? end
+      : DateTime.fromMillisecondsSinceEpoch(endLeaveRanges.last.start, isUtc: true);
   if (actualStart != null && !flexible) {
-    minutes.late = minutesBetween(start, actualStart) - policy.graceMinutes;
+    minutes.late = minutesBetween(expectedStart, actualStart) - (policy.graceMinutes < 0 ? 0 : policy.graceMinutes);
     if (minutes.late < 0) minutes.late = 0;
   }
   if (actualEnd != null) {
-    final early = minutesBetween(actualEnd, end) - policy.earlyLeaveGraceMinutes;
+    final early = minutesBetween(actualEnd, expectedEnd) -
+        (policy.earlyLeaveGraceMinutes < 0 ? 0 : policy.earlyLeaveGraceMinutes) -
+        (context.approvedEarlyCheckoutMinutes < 0 ? 0 : context.approvedEarlyCheckoutMinutes);
     minutes.earlyLeave = early < 0 ? 0 : early;
-    final overtime = minutesBetween(end, actualEnd) - policy.overtimeGraceMinutes;
-    final capped = overtime > policy.maximumOvertimeMinutes ? policy.maximumOvertimeMinutes : overtime;
-    minutes.overtime = overtime >= policy.minimumOvertimeMinutes && capped > 0 ? capped : 0;
+    final overtime = minutesBetween(end, actualEnd) - (policy.overtimeGraceMinutes < 0 ? 0 : policy.overtimeGraceMinutes);
+    final maximumOvertime = policy.maximumOvertimeMinutes < 0 ? 0 : policy.maximumOvertimeMinutes;
+    final capped = overtime > maximumOvertime ? maximumOvertime : overtime;
+    minutes.overtime = overtime >= (policy.minimumOvertimeMinutes < 0 ? 0 : policy.minimumOvertimeMinutes) && capped > 0 ? capped : 0;
     minutes.night = nightMinutes(actualStart!, actualEnd, location, policy.nightStart, policy.nightEnd);
     minutes.holiday = onHoliday ? holidayMinutes(actualStart, actualEnd, location, context.holidayDates) : 0;
   }
@@ -88,8 +160,13 @@ ShiftEvaluation evaluateShift(ShiftRecord shift, ShiftOccurrence occurrence, Eva
     status = 'PRESENT';
   }
 
-  if (context.employeeStatus != 'active' && status != 'ABSENT' && status != 'NOT_STARTED') {
+  if (context.employeeStatus != 'active') {
     exceptions.add(const AttendanceException(code: 'EMPLOYEE_NOT_ACTIVE', severity: 'BLOCKING', message: 'الموظف غير نشط في تاريخ المناوبة', eventIds: []));
+    // Inactive employees must not accrue an unexcused absence.
+    if (status == 'ABSENT' || status == 'NOT_STARTED') status = 'INVALID';
+  }
+  if (leaveMinutes > 0 && !onLeave) {
+    reasons.add('إجازة جزئية معتمدة بواقع $leaveMinutes دقيقة، وتم تخفيض الوقت المتوقع وفق فترتها.');
   }
   if (minutes.late > 0) {
     exceptions.add(AttendanceException(code: 'LATE_ARRIVAL', severity: 'INFO', message: 'تأخر ${minutes.late} دقيقة عن بداية المناوبة', eventIds: shift.eventIds, minutes: minutes.late));

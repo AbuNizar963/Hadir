@@ -35,6 +35,8 @@ class ContractRun {
               'actualEnd': item.actualEnd == null ? null : iso(item.actualEnd!),
               'workedMinutes': item.workedMinutes,
               'breakMinutes': item.breakMinutes,
+              'paidBreakMinutes': item.paidBreakMinutes,
+              'unpaidBreakMinutes': item.unpaidBreakMinutes,
               'calendarDays': item.calendarDays,
               'exceptions': item.exceptions.map((exception) => exception.code).toSet().toList()..sort(),
             }).toList(),

@@ -13,6 +13,7 @@ type Env = {
   REPORT_ARCHIVES?: R2Bucket;
   PROFILE_IMAGES?: R2Bucket;
   LEAVE_ATTACHMENTS?: R2Bucket;
+  HR_LEAVE_ATTACHMENT_RETENTION_DAYS?: string;
   JWT_SECRET?: string;
   OWNER_RECOVERY_CODE?: string;
   REALTIME?: DurableObjectNamespace;
@@ -190,6 +191,15 @@ export default {
           return json(
             { ok: false, error: claim.error },
             claim.status,
+            request,
+            env,
+          );
+        }
+
+        if (claim.replayed && claim.record) {
+          return json(
+            { ok: true, record: claim.record, replayed: true },
+            200,
             request,
             env,
           );

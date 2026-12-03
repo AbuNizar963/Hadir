@@ -4,11 +4,32 @@ import {
 } from "./system-timezone";
 import { publicHolidayForDay } from "./public-holidays";
 import { holidayNameFromLocalCalendar } from "./holiday-calendar";
+import {
+  calculatePermissionShiftAdjustment,
+  type ApprovedPermissionInterval,
+} from "./permission-intervals";
 type Env = {
   DB: D1Database;
   APP_ORIGIN?: string;
   APP_TIMEZONE?: string;
 };
+function buildHrLeaveCompletionPredicate(
+  columnNames: Set<string>,
+  alias: string,
+) {
+  const returnedConditions: string[] = [];
+  if (columnNames.has("completed_at")) {
+    returnedConditions.push(`${alias}.completed_at IS NOT NULL`);
+  }
+  if (columnNames.has("actual_return_at")) {
+    returnedConditions.push(`${alias}.actual_return_at IS NOT NULL`);
+  }
+  const returnedPredicate = returnedConditions.length
+    ? ` OR (${alias}.status = 'returned' AND (${returnedConditions.join(" OR ")}))`
+    : "";
+  return `(${alias}.status IN ('approved', 'extended', 'partially_cancelled')${returnedPredicate})`;
+}
+
 const TZ = "Asia/Damascus";
 const DAY_MS = 86400000;
 const TZ_PARTS_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
@@ -499,10 +520,193 @@ export async function handleDailyStatus(
       )
       .all<EmployeeRow>();
     const requestQuery = await env.DB.prepare(
-      "SELECT employee_id AS employeeId,type,status,start_date AS startDate,end_date AS endDate,created_at AS createdAt FROM requests WHERE status IN ('approved','confirmed') AND type IN ('leave','permission') AND start_date IS NOT NULL AND start_date <= ? AND COALESCE(end_date,start_date) >= ? AND employee_id=COALESCE(NULLIF(?, ''), employee_id) UNION ALL SELECT employee_id AS employeeId,type,status,start_date AS startDate,end_date AS endDate,created_at AS createdAt FROM requests WHERE status IN ('approved','confirmed') AND type IN ('leave','permission') AND start_date IS NULL AND substr(created_at,1,10)=? AND employee_id=COALESCE(NULLIF(?, ''), employee_id)",
+      `
+        SELECT
+          r.employee_id AS employeeId,
+          r.type,
+          r.status,
+          r.start_date AS startDate,
+          r.end_date AS endDate,
+          r.created_at AS createdAt
+        FROM requests AS r
+        WHERE r.status IN ('approved', 'confirmed')
+          AND r.type IN ('leave', 'permission')
+          AND r.start_date IS NOT NULL
+          AND r.start_date <= ?
+          AND COALESCE(r.end_date, r.start_date) >= ?
+          AND r.employee_id = COALESCE(NULLIF(?, ''), r.employee_id)
+          AND NOT (
+            r.type = 'permission'
+            AND EXISTS (
+              SELECT 1
+              FROM request_time_intervals AS interval
+              WHERE interval.request_id = r.id
+            )
+          )
+        UNION ALL
+        SELECT
+          r.employee_id AS employeeId,
+          r.type,
+          r.status,
+          r.start_date AS startDate,
+          r.end_date AS endDate,
+          r.created_at AS createdAt
+        FROM requests AS r
+        WHERE r.status IN ('approved', 'confirmed')
+          AND r.type IN ('leave', 'permission')
+          AND r.start_date IS NULL
+          AND substr(r.created_at, 1, 10) = ?
+          AND r.employee_id = COALESCE(NULLIF(?, ''), r.employee_id)
+          AND NOT (
+            r.type = 'permission'
+            AND EXISTS (
+              SELECT 1
+              FROM request_time_intervals AS interval
+              WHERE interval.request_id = r.id
+            )
+          )
+      `,
     )
       .bind(day, day, requestedEmployeeId, day, requestedEmployeeId)
-      .all<any>();
+      .all<{
+        employeeId: string;
+        type: string;
+        status: string;
+        startDate: string | null;
+        endDate: string | null;
+        createdAt: string;
+      }>();
+    const permissionIntervalQuery = await env.DB.prepare(
+      `
+        SELECT
+          interval.employee_id AS employeeId,
+          interval.start_at AS startAt,
+          interval.end_at AS endAt
+        FROM request_time_intervals AS interval
+        INNER JOIN requests AS request ON request.id = interval.request_id
+        WHERE request.type = 'permission'
+          AND request.status IN ('approved', 'confirmed')
+          AND interval.start_at < ?
+          AND interval.end_at > ?
+          AND interval.employee_id = COALESCE(NULLIF(?, ''), interval.employee_id)
+      `,
+    )
+      .bind(
+        localDateTimeUtc(addDays(day, 8), "00:00", timezone).toISOString(),
+        localDateTimeUtc(addDays(day, -8), "00:00", timezone).toISOString(),
+        requestedEmployeeId,
+      )
+      .all<{
+        employeeId: string;
+        startAt: string;
+        endAt: string;
+      }>();
+    // HR leave requests are stored separately from legacy employee requests.
+    // Read only full-day leave here; hourly leave requires interval-aware shift
+    // evaluation and must not suppress the employee's entire attendance day.
+    const hrLeaveTablesResult = await env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('hr_leave_requests', 'hr_leave_types')",
+    ).all<{ name: string }>();
+    const hrLeaveTables = new Set(
+      (hrLeaveTablesResult.results || []).map((row) => row.name),
+    );
+    let hrLeaveRequests: Array<{
+      employeeId: string;
+      type: "leave";
+      status: string;
+      startDate: string;
+      endDate: string;
+      createdAt: string;
+    }> = [];
+    let hourlyLeaveIntervals: Array<{
+      employeeId: string;
+      startAt: string;
+      endAt: string;
+    }> = [];
+
+    if (
+      hrLeaveTables.has("hr_leave_requests") &&
+      hrLeaveTables.has("hr_leave_types")
+    ) {
+      const leaveColumnsResult = await env.DB.prepare(
+        "PRAGMA table_info(hr_leave_requests)",
+      ).all<{ name: string }>();
+      const leaveColumns = new Set(
+        (leaveColumnsResult.results || []).map((column) => column.name),
+      );
+      const completionPredicate = buildHrLeaveCompletionPredicate(
+        leaveColumns,
+        "r",
+      );
+      const hrRows = await env.DB.prepare(
+        `
+          SELECT
+            r.employee_id AS employeeId,
+            r.status,
+            r.start_at AS startAt,
+            COALESCE(r.effective_end_at, r.end_at) AS endAt,
+            r.created_at AS createdAt
+          FROM hr_leave_requests AS r
+          INNER JOIN hr_leave_types AS t ON t.id = r.leave_type_id
+          WHERE ${completionPredicate}
+            AND t.unit = 'day'
+            AND r.start_at < ?
+            AND COALESCE(r.effective_end_at, r.end_at) > ?
+            AND r.employee_id = COALESCE(NULLIF(?, ''), r.employee_id)
+        `,
+      )
+        .bind(
+          localDateTimeUtc(nextDay, "00:00", timezone).toISOString(),
+          localDateTimeUtc(day, "00:00", timezone).toISOString(),
+          requestedEmployeeId,
+        )
+        .all<{
+          employeeId: string;
+          status: string;
+          startAt: string;
+          endAt: string;
+          createdAt: string;
+        }>();
+
+      hrLeaveRequests = (hrRows.results || []).map((row) => ({
+        employeeId: String(row.employeeId),
+        type: "leave",
+        status: String(row.status),
+        startDate: dayKey(new Date(row.startAt), timezone),
+        endDate: dayKey(new Date(row.endAt), timezone),
+        createdAt: String(row.createdAt),
+      }));
+      const hourlyRows = await env.DB.prepare(
+        `
+          SELECT
+            r.employee_id AS employeeId,
+            r.start_at AS startAt,
+            COALESCE(r.effective_end_at, r.end_at) AS endAt
+          FROM hr_leave_requests AS r
+          INNER JOIN hr_leave_types AS t ON t.id = r.leave_type_id
+          WHERE ${completionPredicate}
+            AND t.unit = 'hour'
+            AND r.start_at < ?
+            AND COALESCE(r.effective_end_at, r.end_at) > ?
+            AND r.employee_id = COALESCE(NULLIF(?, ''), r.employee_id)
+        `,
+      )
+        .bind(
+          localDateTimeUtc(addDays(day, 8), "00:00", timezone).toISOString(),
+          localDateTimeUtc(addDays(day, -8), "00:00", timezone).toISOString(),
+          requestedEmployeeId,
+        )
+        .all<{
+          employeeId: string;
+          startAt: string;
+          endAt: string;
+        }>();
+      hourlyLeaveIntervals = (hourlyRows.results || []).map((row) => ({
+        employeeId: String(row.employeeId),
+        startAt: String(row.startAt),
+        endAt: String(row.endAt),
+      }));
+    }
     const now = evaluationTime,
       today = dayKey(now, timezone),
       escapeCutoff =
@@ -525,7 +729,29 @@ export async function handleDailyStatus(
         latestEscapeByEmployee.set(id, row);
     }
     const employees = employeeQuery.results || [];
-    const requests = requestQuery.results || [];
+    const requests = [...(requestQuery.results || []), ...hrLeaveRequests];
+    const permissionIntervalsByEmployee = new Map<
+      string,
+      ApprovedPermissionInterval[]
+    >();
+    for (const row of permissionIntervalQuery.results || []) {
+      const employeeId = String(row.employeeId || "");
+      if (!employeeId) continue;
+      const intervals = permissionIntervalsByEmployee.get(employeeId) || [];
+      intervals.push({ startAt: String(row.startAt), endAt: String(row.endAt) });
+      permissionIntervalsByEmployee.set(employeeId, intervals);
+    }
+    const hourlyLeaveIntervalsByEmployee = new Map<
+      string,
+      ApprovedPermissionInterval[]
+    >();
+    for (const row of hourlyLeaveIntervals) {
+      const employeeId = String(row.employeeId || "");
+      if (!employeeId) continue;
+      const intervals = hourlyLeaveIntervalsByEmployee.get(employeeId) || [];
+      intervals.push({ startAt: row.startAt, endAt: row.endAt });
+      hourlyLeaveIntervalsByEmployee.set(employeeId, intervals);
+    }
     const holidaySettings = await env.DB.prepare(
       "SELECT key,value FROM settings WHERE key='holidayCountry'",
     ).all<{ key: string; value: string }>();
@@ -747,12 +973,89 @@ export async function handleDailyStatus(
             .reverse()
             .find((r: any) => String(r.type) === "check-out") || null;
       }
+      const permissionWindowStart = dailyRotationAttendance
+        ? schedule.dailyAttendanceStart
+        : schedule.start;
+      const permissionWindowEnd = dailyRotationAttendance
+        ? schedule.dailyAttendanceDeadline
+        : schedule.end;
+      const permissionCheckInAt =
+        isRotation && !dailyRotationAttendance
+          ? periodCheckIn?.timestamp || null
+          : checkIn?.timestamp || null;
+      const employeePermissionIntervals =
+        permissionIntervalsByEmployee.get(id) || [];
+      const employeeHourlyLeaveIntervals =
+        hourlyLeaveIntervalsByEmployee.get(id) || [];
+      const permissionAdjustment = calculatePermissionShiftAdjustment(
+        permissionWindowStart,
+        permissionWindowEnd,
+        employeePermissionIntervals,
+      );
+      const hourlyLeaveAdjustment = calculatePermissionShiftAdjustment(
+        permissionWindowStart,
+        permissionWindowEnd,
+        employeeHourlyLeaveIntervals,
+      );
+      const totalExcusedAdjustment = calculatePermissionShiftAdjustment(
+        permissionWindowStart,
+        permissionWindowEnd,
+        [
+          ...employeePermissionIntervals,
+          ...employeeHourlyLeaveIntervals,
+        ],
+        permissionCheckInAt,
+        checkOut?.timestamp || null,
+      );
+      const fullShiftPermission = permissionAdjustment.fullyCovered;
+      const fullShiftHourlyLeave = hourlyLeaveAdjustment.fullyCovered;
+      const fullShiftExcused = totalExcusedAdjustment.fullyCovered;
+      const hasHourlyLeaveCoverage = hourlyLeaveAdjustment.coveredMinutes > 0;
+      const effectiveAttendanceStart =
+        totalExcusedAdjustment.effectiveStart || permissionWindowStart;
+      const effectiveAttendanceEnd =
+        totalExcusedAdjustment.effectiveEnd || permissionWindowEnd;
+      const grace = Number.isFinite(Number(employee.gracePeriodMinutes))
+        ? Math.max(0, Number(employee.gracePeriodMinutes))
+        : 10;
+      const dailyAttendanceGrace =
+        schedule.dailyAttendanceStart && schedule.dailyAttendanceDeadline
+          ? Math.max(
+              0,
+              schedule.dailyAttendanceDeadline.getTime() -
+                schedule.dailyAttendanceStart.getTime(),
+            )
+          : 0;
+      const adjustedDailyAttendanceDeadline =
+        dailyRotationAttendance &&
+        schedule.dailyAttendanceStart &&
+        schedule.dailyAttendanceDeadline &&
+        effectiveAttendanceStart &&
+        effectiveAttendanceStart.getTime() >
+          schedule.dailyAttendanceStart.getTime()
+          ? new Date(
+              effectiveAttendanceStart.getTime() + dailyAttendanceGrace,
+            )
+          : schedule.dailyAttendanceDeadline;
+      const lateDeadline = dailyRotationAttendance
+        ? adjustedDailyAttendanceDeadline?.getTime()
+        : effectiveAttendanceStart
+          ? effectiveAttendanceStart.getTime() + grace * 60000
+          : undefined;
+      const permissionAdjustedNoCheckInDeadline =
+        !dailyRotationAttendance &&
+        schedule.start &&
+        effectiveAttendanceStart &&
+        effectiveAttendanceStart.getTime() > schedule.start.getTime()
+          ? effectiveAttendanceStart.getTime() + grace * 60000
+          : schedule.start?.getTime();
       const isScheduledVip =
         Number(employee.isVip) === 1 &&
         Number(employee.autoCheckIn) === 1 &&
         schedule.work &&
         !leaveIds.has(id) &&
-        !permissionIds.has(id);
+        !permissionIds.has(id) &&
+        !fullShiftExcused;
       // Official holidays apply only to administrative schedules. Rotation employees
       // keep their planned on/off cycle even when a date is a public holiday.
       const isAdminHoliday =
@@ -770,21 +1073,18 @@ export async function handleDailyStatus(
       else if (schedule.status === "REST") status = "REST";
       else if (schedule.status === "NOT_STARTED") status = "NOT_STARTED";
       else if (schedule.status === "INVALID") status = "INVALID";
-      else if (leaveIds.has(id)) status = "LEAVE";
-      else if (permissionIds.has(id)) status = "PERMISSION";
+      else if (
+        leaveIds.has(id) ||
+        fullShiftHourlyLeave ||
+        (fullShiftExcused && hasHourlyLeaveCoverage)
+      )
+        status = "LEAVE";
+      else if (permissionIds.has(id) || fullShiftPermission || fullShiftExcused)
+        status = "PERMISSION";
       else if (
         checkIn ||
         (isRotation && !dailyRotationAttendance && periodCheckIn)
       ) {
-        const grace = Number.isFinite(Number(employee.gracePeriodMinutes))
-          ? Math.max(0, Number(employee.gracePeriodMinutes))
-          : 10;
-        const lateDeadline =
-          isRotation && dailyRotationAttendance
-            ? schedule.dailyAttendanceDeadline?.getTime()
-            : schedule.start
-              ? schedule.start.getTime() + grace * 60000
-              : undefined;
         const arrivalAt =
           checkIn?.timestamp ||
           (isRotation &&
@@ -811,7 +1111,8 @@ export async function handleDailyStatus(
         schedule.work &&
         schedule.dailyAttendanceStart &&
         schedule.dailyAttendanceDeadline &&
-        now.getTime() <= schedule.dailyAttendanceDeadline.getTime()
+        adjustedDailyAttendanceDeadline &&
+        now.getTime() <= adjustedDailyAttendanceDeadline.getTime()
       )
         status = "NOT_STARTED";
       else if (
@@ -819,7 +1120,8 @@ export async function handleDailyStatus(
         dailyRotationAttendance &&
         schedule.work &&
         schedule.dailyAttendanceDeadline &&
-        now.getTime() > schedule.dailyAttendanceDeadline.getTime()
+        adjustedDailyAttendanceDeadline &&
+        now.getTime() > adjustedDailyAttendanceDeadline.getTime()
       )
         status = "ABSENT";
       else if (
@@ -834,7 +1136,8 @@ export async function handleDailyStatus(
       else if (
         day >= today &&
         schedule.start &&
-        now.getTime() < schedule.start.getTime()
+        now.getTime() <
+          (permissionAdjustedNoCheckInDeadline ?? schedule.start.getTime())
       )
         status = "NOT_STARTED";
       else if (!schedule.work) status = "REST";
@@ -845,7 +1148,10 @@ export async function handleDailyStatus(
             schedule.start &&
             dayKey(schedule.start, timezone) !== day
             ? null
-            : schedule.start?.toISOString() || null
+            : (dailyRotationAttendance
+                ? schedule.start
+                : effectiveAttendanceStart || schedule.start
+              )?.toISOString() || null
           : checkIn?.timestamp || null;
       const vipCheckOut =
         isScheduledVip &&
@@ -857,7 +1163,10 @@ export async function handleDailyStatus(
             now.getTime() >= schedule.end.getTime()
           : day < today ||
             (day === today && now.getTime() >= schedule.end.getTime()))
-          ? schedule.end.toISOString()
+          ? (dailyRotationAttendance
+              ? schedule.end
+              : effectiveAttendanceEnd || schedule.end
+            ).toISOString()
           : checkOut?.timestamp || null;
       const centralCheckInAt = vipCheckIn;
       const centralCheckOutAt = vipCheckOut;
@@ -873,14 +1182,21 @@ export async function handleDailyStatus(
           : isRotation && isScheduledVip
             ? schedule.start?.toISOString() || null
             : null;
-      const workedMinutes = dailyRotationAttendance
+      const rawWorkedMinutes = dailyRotationAttendance
         ? null
         : isRotation
           ? rotationEndDay && centralCheckOutAt
             ? minutesBetween(rotationPeriodCheckInAt, centralCheckOutAt)
             : null
           : minutesBetween(centralCheckInAt, centralCheckOutAt);
-      const expectedMinutes = dailyRotationAttendance
+      const workedMinutes =
+        rawWorkedMinutes === null
+          ? null
+          : Math.max(
+              0,
+              rawWorkedMinutes - totalExcusedAdjustment.excusedWorkedMinutes,
+            );
+      const rawExpectedMinutes = dailyRotationAttendance
         ? 0
         : isRotation
           ? rotationStartDay
@@ -893,12 +1209,16 @@ export async function handleDailyStatus(
               schedule.start?.toISOString() || null,
               schedule.end?.toISOString() || null,
             );
+      const expectedMinutes =
+        rawExpectedMinutes === null
+          ? null
+          : Math.max(0, rawExpectedMinutes - totalExcusedAdjustment.coveredMinutes);
       const lateMinutes = dailyRotationAttendance
         ? status === "LATE" && schedule.dailyAttendanceStart && centralCheckInAt
           ? Math.max(
               0,
               minutesBetween(
-                schedule.dailyAttendanceStart.toISOString(),
+                (effectiveAttendanceStart || schedule.dailyAttendanceStart).toISOString(),
                 centralCheckInAt,
               ) || 0,
             )
@@ -906,7 +1226,10 @@ export async function handleDailyStatus(
         : status === "LATE" && schedule.start && centralCheckInAt
           ? Math.max(
               0,
-              minutesBetween(schedule.start.toISOString(), centralCheckInAt) ||
+              minutesBetween(
+                (effectiveAttendanceStart || schedule.start).toISOString(),
+                centralCheckInAt,
+              ) ||
                 0,
             )
           : 0;
@@ -915,7 +1238,10 @@ export async function handleDailyStatus(
         : schedule.end && centralCheckOutAt && (!isRotation || rotationEndDay)
           ? Math.max(
               0,
-              minutesBetween(centralCheckOutAt, schedule.end.toISOString()) ||
+              minutesBetween(
+                centralCheckOutAt,
+                (effectiveAttendanceEnd || schedule.end).toISOString(),
+              ) ||
                 0,
             )
           : 0;
@@ -1001,6 +1327,9 @@ export async function handleDailyStatus(
           : null,
         workedMinutes,
         expectedMinutes,
+        permissionMinutes: permissionAdjustment.coveredMinutes,
+        hourlyLeaveMinutes: hourlyLeaveAdjustment.coveredMinutes,
+        approvedExcusedMinutes: totalExcusedAdjustment.coveredMinutes,
         lateMinutes,
         earlyLeaveMinutes,
         overtimeMinutes,

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/api.dart';
+import '../../core/hadir_time.dart';
 import '../../core/session.dart';
 import '../../features/authentication/authentication.dart';
 import '../../features/administration/administration.dart';
@@ -27,7 +28,8 @@ Future<_TokenValidation> _validateToken(
   required String role,
 }) async {
   try {
-    final data = await HadirApi(token: token).me();
+    final api = HadirApi(token: token);
+    final data = await api.me();
     final user = data['user'] is Map
         ? Map<String, dynamic>.from(data['user'] as Map)
         : data;
@@ -36,6 +38,18 @@ Future<_TokenValidation> _validateToken(
     final valid = role == 'admin'
         ? const {'owner', 'manager', 'supervisor'}.contains(actualRole)
         : actualRole == 'staff';
+
+    if (valid) {
+      try {
+        final clock = await api.systemClock();
+        HadirTime.configure(
+          clock['timezone']!,
+          serverNow: clock['serverNow'],
+        );
+      } catch (_) {
+        // A timezone endpoint outage must not invalidate an otherwise valid session.
+      }
+    }
 
     return (valid: valid, role: valid ? actualRole : null);
   } on DioException catch (error) {
@@ -58,7 +72,7 @@ Set<String>? _requiredAdminRoles(String location) {
   const managerAndOwner = {'owner', 'manager'};
   const managerSupervisorOwner = {'owner', 'manager', 'supervisor'};
 
-  if (location == '/admin/roles') return ownerOnly;
+  if (location == '/admin/roles' || location == '/manager/attendance-policies') return ownerOnly;
   if (location == '/admin/settings' || location == '/manager/settings') {
     return ownerOnly;
   }
@@ -66,9 +80,11 @@ Set<String>? _requiredAdminRoles(String location) {
 
   if (location == '/admin/manage' ||
       location == '/manager/employees' ||
+      location == '/manager/employees/transfer' ||
       location == '/manager/workforce' ||
       location == '/admin/audit' ||
-      location == '/manager/audit') {
+      location == '/manager/audit' ||
+      location == '/manager/attendance-ledger') {
     return managerSupervisorOwner;
   }
 
@@ -76,6 +92,7 @@ Set<String>? _requiredAdminRoles(String location) {
       location == '/admin/reports/archive' ||
       location == '/manager/requests' ||
       location == '/manager/reports' ||
+      location == '/manager/hr-reports' ||
       location == '/manager/report-archive') {
     return managerAndOwner;
   }
@@ -129,6 +146,9 @@ String? resolveAuthenticatedRedirect({
     '/manager/requests',
     '/manager/audit',
     '/manager/reports',
+    '/manager/hr-reports',
+    '/manager/attendance-policies',
+    '/manager/attendance-ledger',
     '/manager/report-archive',
     '/manager/settings',
     '/manager/employees/transfer',
@@ -162,6 +182,20 @@ String? resolveAuthenticatedRedirect({
     return '/login';
   }
 
+  return null;
+}
+
+String? resolveAdminRoleRedirect({
+  required String location,
+  required String? role,
+}) {
+  final requiredRoles = _requiredAdminRoles(location);
+  if (requiredRoles != null &&
+      (role == null || !requiredRoles.contains(role))) {
+    // Role-sensitive routes fail closed when the server could not verify the
+    // stored token (for example, during an offline startup).
+    return '/manager';
+  }
   return null;
 }
 
@@ -227,12 +261,11 @@ GoRouter buildAppRouter() => GoRouter(
           _validatedAdminRole = validation.role;
         }
 
-        final requiredRoles = _requiredAdminRoles(location);
-        if (requiredRoles != null &&
-            _validatedAdminRole != null &&
-            !requiredRoles.contains(_validatedAdminRole)) {
-          return '/manager';
-        }
+        final roleRedirect = resolveAdminRoleRedirect(
+          location: location,
+          role: _validatedAdminRole,
+        );
+        if (roleRedirect != null) return roleRedirect;
 
         return resolveAuthenticatedRedirect(
           location: location,
@@ -360,6 +393,24 @@ GoRouter buildAppRouter() => GoRouter(
           path: '/manager/reports',
           builder: (_, __) => const SwipeBackPage(
             child: AdminReportsPage(),
+          ),
+        ),
+        GoRoute(
+          path: '/manager/attendance-policies',
+          builder: (_, __) => const SwipeBackPage(
+            child: AdminAttendancePoliciesPage(),
+          ),
+        ),
+        GoRoute(
+          path: '/manager/hr-reports',
+          builder: (_, __) => const SwipeBackPage(
+            child: AdminHrReportsPage(),
+          ),
+        ),
+        GoRoute(
+          path: '/manager/attendance-ledger',
+          builder: (_, __) => const SwipeBackPage(
+            child: EnterpriseAttendancePage(),
           ),
         ),
         GoRoute(

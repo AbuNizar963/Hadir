@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../../core/api.dart';
 
 class RequestsService {
@@ -21,6 +23,8 @@ class RequestsService {
     return [...legacy, ...leaves];
   }
 
+  Future<String> systemTimeZone() => api.systemTimeZone();
+
   Future<List<Map<String, dynamic>>> leaveTypes() async {
     final rows = await api.hrLeaveTypes();
     return rows.map((e) => Map<String, dynamic>.from(e as Map)).toList();
@@ -29,6 +33,45 @@ class RequestsService {
   Future<List<Map<String, dynamic>>> leaveBalances() async {
     final rows = await api.hrLeaveBalances();
     return rows.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  Future<List<Map<String, dynamic>>> leaveAttachments(String requestId) async {
+    final rows = await api.hrLeaveAttachments(requestId);
+    return rows.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  Future<Map<String, dynamic>> uploadLeaveAttachment({
+    required String requestId,
+    required String fileName,
+    required Uint8List bytes,
+    required String contentType,
+  }) {
+    return api.uploadHrLeaveAttachment(
+      requestId: requestId,
+      fileName: fileName,
+      bytes: bytes,
+      contentType: contentType,
+    );
+  }
+
+  Future<Uint8List> downloadLeaveAttachment({
+    required String requestId,
+    required String attachmentId,
+  }) {
+    return api.downloadHrLeaveAttachment(
+      requestId: requestId,
+      attachmentId: attachmentId,
+    );
+  }
+
+  Future<void> deleteLeaveAttachment({
+    required String requestId,
+    required String attachmentId,
+  }) {
+    return api.deleteHrLeaveAttachment(
+      requestId: requestId,
+      attachmentId: attachmentId,
+    );
   }
 
   Future<List<Map<String, dynamic>>> leaveRequests() async {
@@ -76,6 +119,23 @@ class RequestsService {
     );
   }
 
-  Future<Map<String, dynamic>> create({required String type, required String reason, String? startDate, String? endDate}) => api.createRequest(type: type, reason: reason, startDate: startDate, endDate: endDate);
+  Future<Map<String, dynamic>> create({
+    required String type,
+    required String reason,
+    String? startDate,
+    String? endDate,
+    String? startAt,
+    String? endAt,
+    String? timezone,
+  }) =>
+      api.createRequest(
+        type: type,
+        reason: reason,
+        startDate: startDate,
+        endDate: endDate,
+        startAt: startAt,
+        endAt: endAt,
+        timezone: timezone,
+      );
   Future<Map<String, dynamic>> confirm(String id) => api.confirmRequest(id);
 }

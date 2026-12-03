@@ -26,7 +26,9 @@
           "calendarDays": [
             "2026-03-02"
           ],
-          "exceptions": []
+          "exceptions": [],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0
         }
       ],
       "evaluations": [
@@ -75,7 +77,9 @@
             "2026-03-02",
             "2026-03-03"
           ],
-          "exceptions": []
+          "exceptions": [],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0
         }
       ],
       "evaluations": [
@@ -126,7 +130,9 @@
             "2026-03-01",
             "2026-03-02"
           ],
-          "exceptions": []
+          "exceptions": [],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0
         }
       ],
       "evaluations": [
@@ -178,7 +184,9 @@
             "2026-03-02",
             "2026-03-03"
           ],
-          "exceptions": []
+          "exceptions": [],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0
         }
       ],
       "evaluations": [
@@ -232,7 +240,9 @@
             "2026-03-03",
             "2026-03-04"
           ],
-          "exceptions": []
+          "exceptions": [],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0
         }
       ],
       "evaluations": [
@@ -285,7 +295,9 @@
           ],
           "exceptions": [
             "OPEN_SHIFT"
-          ]
+          ],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0
         }
       ],
       "evaluations": [
@@ -336,7 +348,9 @@
           "exceptions": [
             "CHECK_OUT_WITHOUT_CHECK_IN",
             "MISSING_CHECK_IN"
-          ]
+          ],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0
         }
       ],
       "evaluations": [
@@ -390,7 +404,9 @@
           ],
           "exceptions": [
             "DUPLICATE_CHECK_IN"
-          ]
+          ],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0
         }
       ],
       "evaluations": [
@@ -440,7 +456,9 @@
           "calendarDays": [
             "2026-03-02"
           ],
-          "exceptions": []
+          "exceptions": [],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0
         }
       ],
       "evaluations": [
@@ -490,7 +508,9 @@
           "calendarDays": [
             "2026-03-02"
           ],
-          "exceptions": []
+          "exceptions": [],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0
         }
       ],
       "evaluations": [
@@ -540,7 +560,9 @@
           "calendarDays": [
             "2026-03-02"
           ],
-          "exceptions": []
+          "exceptions": [],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0
         }
       ],
       "evaluations": [
@@ -597,7 +619,9 @@
           "calendarDays": [
             "2026-03-02"
           ],
-          "exceptions": []
+          "exceptions": [],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0
         },
         {
           "shiftId": "emp-1:A1:2026-03-02:1",
@@ -611,7 +635,9 @@
           "calendarDays": [
             "2026-03-02"
           ],
-          "exceptions": []
+          "exceptions": [],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0
         }
       ],
       "evaluations": [
@@ -661,7 +687,7 @@
           "occurrenceId": "emp-1:A1:2026-03-02:0",
           "start": "2026-03-02T06:00:00.000Z",
           "end": "2026-03-02T14:00:00.000Z",
-          "scheduledMinutes": 480,
+          "scheduledMinutes": 450,
           "warnings": []
         }
       ],
@@ -678,7 +704,9 @@
           "calendarDays": [
             "2026-03-02"
           ],
-          "exceptions": []
+          "exceptions": [],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 30
         }
       ],
       "evaluations": [
@@ -687,9 +715,9 @@
           "status": "PRESENT",
           "shiftStatus": "COMPLETE",
           "minutes": {
-            "scheduled": 480,
+            "scheduled": 450,
             "actual": 450,
-            "expected": 480,
+            "expected": 450,
             "estimated": 450,
             "approved": 450,
             "payable": 450,
@@ -726,7 +754,9 @@
           "calendarDays": [],
           "exceptions": [
             "MISSING_CHECK_IN"
-          ]
+          ],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0
         }
       ],
       "evaluations": [
@@ -774,7 +804,9 @@
           "calendarDays": [],
           "exceptions": [
             "MISSING_CHECK_IN"
-          ]
+          ],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0
         }
       ],
       "evaluations": [
@@ -822,7 +854,9 @@
           "calendarDays": [
             "2026-03-04"
           ],
-          "exceptions": []
+          "exceptions": [],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0
         }
       ],
       "evaluations": [
@@ -872,7 +906,9 @@
           "calendarDays": [
             "2026-03-02"
           ],
-          "exceptions": []
+          "exceptions": [],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0
         }
       ],
       "evaluations": [
@@ -971,7 +1007,9 @@
           "calendarDays": [
             "2026-02-10"
           ],
-          "exceptions": []
+          "exceptions": [],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0
         },
         {
           "shiftId": "emp-1:A1:2026-02-11:0",
@@ -985,7 +1023,9 @@
           "calendarDays": [],
           "exceptions": [
             "MISSING_CHECK_IN"
-          ]
+          ],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0
         },
         {
           "shiftId": "emp-1:A1:2026-02-12:0",
@@ -999,7 +1039,9 @@
           "calendarDays": [],
           "exceptions": [
             "MISSING_CHECK_IN"
-          ]
+          ],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0
         },
         {
           "shiftId": "emp-1:A1:2026-02-13:0",
@@ -1013,7 +1055,9 @@
           "calendarDays": [],
           "exceptions": [
             "MISSING_CHECK_IN"
-          ]
+          ],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0
         },
         {
           "shiftId": "emp-1:A1:2026-02-14:0",
@@ -1027,7 +1071,9 @@
           "calendarDays": [],
           "exceptions": [
             "MISSING_CHECK_IN"
-          ]
+          ],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0
         },
         {
           "shiftId": "emp-1:A1:2026-02-15:0",
@@ -1041,7 +1087,9 @@
           "calendarDays": [],
           "exceptions": [
             "MISSING_CHECK_IN"
-          ]
+          ],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0
         },
         {
           "shiftId": "emp-1:A2:2026-02-16:0",
@@ -1055,7 +1103,9 @@
           "calendarDays": [],
           "exceptions": [
             "MISSING_CHECK_IN"
-          ]
+          ],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0
         },
         {
           "shiftId": "emp-1:A2:2026-02-17:0",
@@ -1069,7 +1119,9 @@
           "calendarDays": [
             "2026-02-17"
           ],
-          "exceptions": []
+          "exceptions": [],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0
         }
       ],
       "evaluations": [
@@ -1270,7 +1322,9 @@
           "calendarDays": [
             "2026-03-08"
           ],
-          "exceptions": []
+          "exceptions": [],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0
         }
       ],
       "evaluations": [
@@ -1320,7 +1374,9 @@
           "calendarDays": [
             "2026-11-01"
           ],
-          "exceptions": []
+          "exceptions": [],
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0
         }
       ],
       "evaluations": [
@@ -1342,6 +1398,109 @@
             "holiday": 0
           },
           "exceptions": []
+        }
+      ]
+    },
+    "paid_break": {
+      "occurrences": [
+        {
+          "occurrenceId": "emp-1:A1:2026-03-02:0",
+          "start": "2026-03-02T06:00:00.000Z",
+          "end": "2026-03-02T14:00:00.000Z",
+          "scheduledMinutes": 480,
+          "warnings": []
+        }
+      ],
+      "shifts": [
+        {
+          "shiftId": "emp-1:A1:2026-03-02:0",
+          "status": "COMPLETE",
+          "scheduledStart": "2026-03-02T06:00:00.000Z",
+          "scheduledEnd": "2026-03-02T14:00:00.000Z",
+          "actualStart": "2026-03-02T06:00:00.000Z",
+          "actualEnd": "2026-03-02T14:00:00.000Z",
+          "workedMinutes": 480,
+          "breakMinutes": 30,
+          "paidBreakMinutes": 30,
+          "unpaidBreakMinutes": 0,
+          "calendarDays": [
+            "2026-03-02"
+          ],
+          "exceptions": []
+        }
+      ],
+      "evaluations": [
+        {
+          "shiftId": "emp-1:A1:2026-03-02:0",
+          "status": "PRESENT",
+          "shiftStatus": "COMPLETE",
+          "minutes": {
+            "scheduled": 480,
+            "actual": 480,
+            "expected": 480,
+            "estimated": 480,
+            "approved": 480,
+            "payable": 480,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 0,
+            "night": 0,
+            "holiday": 0
+          },
+          "exceptions": []
+        }
+      ]
+    },
+    "night_work": {
+      "occurrences": [
+        {
+          "occurrenceId": "emp-1:A1:2026-03-02:0",
+          "start": "2026-03-02T19:00:00.000Z",
+          "end": "2026-03-03T03:00:00.000Z",
+          "scheduledMinutes": 480,
+          "warnings": []
+        }
+      ],
+      "shifts": [
+        {
+          "shiftId": "emp-1:A1:2026-03-02:0",
+          "status": "COMPLETE",
+          "scheduledStart": "2026-03-02T19:00:00.000Z",
+          "scheduledEnd": "2026-03-03T03:00:00.000Z",
+          "actualStart": "2026-03-02T19:00:00.000Z",
+          "actualEnd": "2026-03-03T03:00:00.000Z",
+          "workedMinutes": 480,
+          "breakMinutes": 0,
+          "paidBreakMinutes": 0,
+          "unpaidBreakMinutes": 0,
+          "calendarDays": [
+            "2026-03-02",
+            "2026-03-03"
+          ],
+          "exceptions": []
+        }
+      ],
+      "evaluations": [
+        {
+          "shiftId": "emp-1:A1:2026-03-02:0",
+          "status": "PRESENT",
+          "shiftStatus": "COMPLETE",
+          "minutes": {
+            "scheduled": 480,
+            "actual": 480,
+            "expected": 480,
+            "estimated": 480,
+            "approved": 480,
+            "payable": 480,
+            "late": 0,
+            "earlyLeave": 0,
+            "overtime": 0,
+            "night": 480,
+            "holiday": 0
+          },
+          "exceptions": [
+            "NIGHT_WORK"
+          ]
         }
       ]
     }

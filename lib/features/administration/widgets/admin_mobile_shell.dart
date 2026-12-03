@@ -4,46 +4,52 @@ import 'package:go_router/go_router.dart';
 import '../../../core/hadir_theme_controller.dart';
 import '../../../pages/notifications_page.dart';
 
+const adminMobileNavigationPaths = <String>[
+  '/manager',
+  '/manager/employees',
+  '/manager/workforce',
+  '/manager/requests',
+  '/manager/audit',
+  '/manager/reports',
+  '/manager/hr-reports',
+  '/manager/attendance-policies',
+  '/manager/attendance-ledger',
+  '/manager/report-archive',
+  '/manager/settings',
+];
+
+int adminMobileNavigationIndexForLocation(String path) {
+  if (path == '/admin' || path == '/manager') return 0;
+  if (path == '/manager/employees' ||
+      path == '/admin/manage' ||
+      path == '/manager/employees/transfer') {
+    return 1;
+  }
+  if (path == '/manager/workforce') return 2;
+  if (path == '/manager/requests') return 3;
+  if (path == '/admin/audit' || path == '/manager/audit') return 4;
+  if (path == '/admin/reports' || path == '/manager/reports') return 5;
+  if (path == '/manager/hr-reports') return 6;
+  if (path == '/manager/attendance-policies') return 7;
+  if (path == '/manager/attendance-ledger') return 8;
+  if (path == '/admin/reports/archive' || path == '/manager/report-archive') {
+    return 9;
+  }
+  if (path == '/admin/settings' || path == '/manager/settings') return 10;
+  return -1;
+}
+
 class AdminMobileShell extends StatelessWidget {
   const AdminMobileShell({super.key, required this.child});
 
   final Widget child;
 
-  int _selectedIndex(BuildContext context) {
-    final path = GoRouterState.of(context).uri.path;
-
-    if (path == '/admin' || path == '/manager') return 0;
-    if (path == '/manager/employees' ||
-        path == '/admin/manage' ||
-        path == '/manager/employees/transfer') {
-      return 1;
-    }
-    if (path == '/manager/workforce') return 2;
-    if (path == '/manager/requests') return 3;
-    if (path == '/admin/audit' || path == '/manager/audit') return 4;
-    if (path == '/admin/reports' || path == '/manager/reports') return 5;
-    if (path == '/admin/reports/archive' || path == '/manager/report-archive') {
-      return 6;
-    }
-    if (path == '/admin/settings' || path == '/manager/settings') return 7;
-
-    return -1;
-  }
+  int _selectedIndex(BuildContext context) =>
+      adminMobileNavigationIndexForLocation(GoRouterState.of(context).uri.path);
 
   void _go(BuildContext context, int index) {
-    const paths = [
-      '/manager',
-      '/manager/employees',
-      '/manager/workforce',
-      '/manager/requests',
-      '/manager/audit',
-      '/manager/reports',
-      '/manager/report-archive',
-      '/manager/settings',
-    ];
-
-    if (index >= 0 && index < paths.length) {
-      context.go(paths[index]);
+    if (index >= 0 && index < adminMobileNavigationPaths.length) {
+      context.go(adminMobileNavigationPaths[index]);
     }
   }
 
@@ -171,6 +177,13 @@ class AdminMobileShell extends StatelessWidget {
       (Icons.assignment_outlined, Icons.assignment_rounded, 'الطلبات'),
       (Icons.fact_check_outlined, Icons.fact_check_rounded, 'التدقيق'),
       (Icons.bar_chart_outlined, Icons.bar_chart_rounded, 'التقارير'),
+      (Icons.assessment_outlined, Icons.assessment_rounded, 'تقارير HR'),
+      (Icons.policy_outlined, Icons.policy_rounded, 'سياسات الحضور'),
+      (
+        Icons.access_time_outlined,
+        Icons.access_time_filled,
+        'سجل الحركة',
+      ),
       (Icons.archive_outlined, Icons.archive_rounded, 'أرشيف التقارير'),
       (Icons.settings_outlined, Icons.settings_rounded, 'الإعدادات'),
     ];
@@ -350,6 +363,13 @@ class AdminMobileShell extends StatelessWidget {
                   'التقارير',
                   'تقارير الحضور وتحليل بيانات العمل',
                   '/manager/reports',
+                ),
+                _optionTile(
+                  sheetContext,
+                  Icons.fact_check_outlined,
+                  'سجل الحركة',
+                  'الأحداث الفعلية وحالة اليوم والمناوبات والساعات',
+                  '/manager/attendance-ledger',
                 ),
                 _optionTile(
                   sheetContext,

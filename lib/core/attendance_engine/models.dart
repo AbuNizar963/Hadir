@@ -173,7 +173,7 @@ class ScheduleAssignment {
 }
 
 class ShiftOccurrence {
-  const ShiftOccurrence({required this.occurrenceId, required this.employeeId, required this.scheduleAssignmentId, required this.occurrenceIndex, required this.date, required this.start, required this.end, required this.scheduledMinutes, required this.unpaidBreakMinutes, required this.timezone, required this.schedule, required this.warnings});
+  const ShiftOccurrence({required this.occurrenceId, required this.employeeId, required this.scheduleAssignmentId, required this.occurrenceIndex, required this.date, required this.start, required this.end, required this.scheduledMinutes, required this.paidBreakMinutes, required this.unpaidBreakMinutes, required this.timezone, required this.schedule, required this.warnings});
   final String occurrenceId;
   final String employeeId;
   final String scheduleAssignmentId;
@@ -182,6 +182,7 @@ class ShiftOccurrence {
   final DateTime start;
   final DateTime end;
   final int scheduledMinutes;
+  final int paidBreakMinutes;
   final int unpaidBreakMinutes;
   final String timezone;
   final WorkSchedule schedule;
@@ -244,7 +245,7 @@ class AttendanceException {
 }
 
 class ShiftRecord {
-  ShiftRecord({required this.shiftId, required this.employeeId, required this.scheduleAssignmentId, required this.occurrenceIndex, required this.scheduledStart, required this.scheduledEnd, required this.actualStart, required this.actualEnd, required this.status, required this.breakMinutes, required this.workedMinutes, required this.eventIds, required this.exceptions, required this.calendarDays});
+  ShiftRecord({required this.shiftId, required this.employeeId, required this.scheduleAssignmentId, required this.occurrenceIndex, required this.scheduledStart, required this.scheduledEnd, required this.actualStart, required this.actualEnd, required this.status, required this.breakMinutes, required this.paidBreakMinutes, required this.unpaidBreakMinutes, required this.workedMinutes, required this.eventIds, required this.exceptions, required this.calendarDays});
   final String shiftId;
   final String employeeId;
   final String scheduleAssignmentId;
@@ -255,6 +256,8 @@ class ShiftRecord {
   final DateTime? actualEnd;
   final String status;
   final int breakMinutes;
+  final int paidBreakMinutes;
+  final int unpaidBreakMinutes;
   final int workedMinutes;
   final List<String> eventIds;
   final List<AttendanceException> exceptions;

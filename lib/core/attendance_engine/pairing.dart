@@ -93,9 +93,13 @@ ShiftRecord _finalise(_MutableShift shift, DateTime asOf, AttendancePolicy polic
 
   final start = shift.checkIn?.effectiveAt;
   final end = shift.checkOut?.effectiveAt;
+  final paidBreakMinutes = shift.breakMinutes < occurrence.paidBreakMinutes
+      ? shift.breakMinutes
+      : occurrence.paidBreakMinutes;
+  final unpaidBreakMinutes = shift.breakMinutes - paidBreakMinutes;
   var workedMinutes = 0;
   if (start != null && end != null && !end.isBefore(start)) {
-    final raw = end.difference(start).inMinutes - shift.breakMinutes;
+    final raw = end.difference(start).inMinutes - unpaidBreakMinutes;
     workedMinutes = raw < 0 ? 0 : raw;
   }
 
@@ -123,6 +127,8 @@ ShiftRecord _finalise(_MutableShift shift, DateTime asOf, AttendancePolicy polic
     actualEnd: end,
     status: status,
     breakMinutes: shift.breakMinutes,
+    paidBreakMinutes: paidBreakMinutes,
+    unpaidBreakMinutes: unpaidBreakMinutes,
     workedMinutes: workedMinutes,
     eventIds: shift.eventIds.toSet().toList(),
     exceptions: exceptions,
@@ -191,6 +197,15 @@ PairingResult pairEvents(List<ShiftOccurrence> occurrences, List<RawTimeEvent> e
           mutable.first.eventIds.add(event.eventId);
           continue;
         }
+        if (current.breakStart != null) {
+          current.exceptions.add(_exception(
+            'OPEN_BREAK_AT_CHECKOUT',
+            'BLOCKING',
+            'تم تسجيل الانصراف قبل إغلاق الاستراحة',
+            [current.breakStart!.eventId, event.eventId],
+          ));
+          current.breakStart = null;
+        }
         current.checkOut = event;
         current.eventIds.add(event.eventId);
         if (!event.effectiveAt.isAfter(current.checkIn!.effectiveAt)) {
@@ -201,6 +216,16 @@ PairingResult pairEvents(List<ShiftOccurrence> occurrences, List<RawTimeEvent> e
       } else if (event.effectiveKind == EventType.breakStart) {
         if (current == null) {
           mutable.first.exceptions.add(_exception('UNMATCHED_BREAK_START', 'INFO', 'بداية استراحة دون مناوبة مفتوحة', [event.eventId]));
+          continue;
+        }
+        if (current.breakStart != null) {
+          current.exceptions.add(_exception(
+            'DUPLICATE_BREAK_START',
+            'BLOCKING',
+            'بداية استراحة جديدة قبل إغلاق الاستراحة السابقة',
+            [current.breakStart!.eventId, event.eventId],
+          ));
+          current.eventIds.add(event.eventId);
           continue;
         }
         current.breakStart = event;
