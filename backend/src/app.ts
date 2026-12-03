@@ -153,19 +153,62 @@ export default {
     const url = new URL(req.url);
     const path = url.pathname.replace(/\/$/, "") || "/";
     if (path === "/api/deployment/compatibility" && req.method === "GET") {
-      return json(
-        {
-          apiVersion: "hadir-api-0039",
-          capabilities: [
-            "hr-leave-lifecycle-v2",
-            "enterprise-api-v1",
-            "attendance-challenge-idempotency-v1",
-            "organization-server-clock-v1",
-          ],
-        },
-        200,
-        origin,
-      );
+      try {
+        const tableRows = await env.DB
+          .prepare("SELECT name FROM sqlite_master WHERE type='table'")
+          .all<{ name: string }>();
+        const tables = new Set((tableRows.results || []).map((row) => row.name));
+        const columnChecks = [
+          ["attendance", "challenge_id"],
+          ["hr_leave_requests", "completed_at"],
+          ["hr_leave_attachments", "expires_at"],
+        ] as const;
+        const missingSchema: string[] = [
+          "attendance_challenges",
+          "hr_leave_types",
+          "hr_leave_ledger",
+          "hr_leave_approvals",
+          "hr_leave_request_events",
+        ].filter((table) => !tables.has(table));
+        for (const [table, column] of columnChecks) {
+          if (!tables.has(table)) {
+            missingSchema.push(table);
+            continue;
+          }
+          const columns = await env.DB
+            .prepare(`PRAGMA table_info("${table}")`)
+            .all<{ name: string }>();
+          if (!(columns.results || []).some((row) => row.name === column)) {
+            missingSchema.push(`${table}.${column}`);
+          }
+        }
+        const ok = missingSchema.length === 0;
+        return json(
+          {
+            ok,
+            apiVersion: "hadir-api-0039",
+            capabilities: [
+              "hr-leave-lifecycle-v2",
+              "enterprise-api-v1",
+              "attendance-challenge-idempotency-v1",
+              "organization-server-clock-v1",
+            ],
+            missingSchema,
+          },
+          ok ? 200 : 503,
+          origin,
+        );
+      } catch (error) {
+        return json(
+          {
+            ok: false,
+            apiVersion: "hadir-api-0039",
+            error: error instanceof Error ? error.message : String(error),
+          },
+          503,
+          origin,
+        );
+      }
     }
     const actor = await actorFromOriginal(req, env);
     const publicEmployeeVerification = path.match(
