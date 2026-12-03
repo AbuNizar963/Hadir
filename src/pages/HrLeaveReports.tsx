@@ -1,0 +1,191 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import ManagerLayout from "@/components/layout/ManagerLayout";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { downloadCSV } from "@/lib/csv";
+import { getBackendHrLeaveReport, type HrLeaveReport } from "@/lib/backend";
+import { getSystemTimeZone } from "@/lib/systemTimezone";
+import { AlertTriangle, Download, RefreshCw } from "lucide-react";
+
+type ReportTab = "requests" | "balances" | "movements" | "permissions";
+
+const todayKey = () =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: getSystemTimeZone() }).format(new Date());
+const monthStart = (value: string) => value.slice(0, 7) + "-01";
+const minutesLabel = (value: unknown) => {
+  const minutes = Math.max(0, Number(value) || 0);
+  return `${Math.floor(minutes / 60)}س ${minutes % 60}د`;
+};
+const dateLabel = (value: unknown) => {
+  if (!value) return "—";
+  const parsed = new Date(String(value));
+  return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toLocaleString("ar-EG");
+};
+const statusLabel = (value: unknown) => {
+  const labels: Record<string, string> = {
+    pending: "قيد المراجعة",
+    approved: "معتمد",
+    extended: "ممدد",
+    returned: "مغلق/معاد",
+    rejected: "مرفوض",
+    cancelled: "ملغى",
+    partially_cancelled: "ملغى جزئياً",
+  };
+  return labels[String(value || "")] || String(value || "—");
+};
+
+const tabLabels: Record<ReportTab, string> = {
+  requests: "طلبات الإجازات",
+  balances: "الأرصدة",
+  movements: "حركات الرصيد",
+  permissions: "الأذونات الزمنية",
+};
+
+export default function HrLeaveReports() {
+  const today = todayKey();
+  const [from, setFrom] = useState(monthStart(today));
+  const [to, setTo] = useState(today);
+  const [tab, setTab] = useState<ReportTab>("requests");
+  const [report, setReport] = useState<HrLeaveReport | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to) {
+      setError("حدد فترة زمنية صحيحة.");
+      return;
+    }
+    setLoading(true);
+    setError("");
+    try {
+      setReport(await getBackendHrLeaveReport(from, to));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر تحميل تقرير الموارد البشرية.");
+    } finally {
+      setLoading(false);
+    }
+  }, [from, to]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const rows = useMemo(() => report?.[tab] || [], [report, tab]);
+  const exportRows = () => {
+    if (!report) return;
+    const columns: Record<ReportTab, { headers: string[]; rows: (string | number)[][] }> = {
+      requests: {
+        headers: ["الموظف", "الرقم الوظيفي", "نوع الإجازة", "من", "إلى", "الدقائق المطلوبة", "الحالة", "السبب"],
+        rows: report.requests.map((row) => [row.employeeName || "", row.jobNumber || "", row.leaveTypeName || "", row.start_at || "", row.effective_end_at || row.end_at || "", Number(row.requested_minutes || 0), statusLabel(row.status), row.reason || ""]),
+      },
+      balances: {
+        headers: ["الموظف", "الرقم الوظيفي", "نوع الإجازة", "بداية الفترة", "نهاية الفترة", "الرصيد الافتتاحي", "المستحق", "المستهلك", "المعاد", "الرصيد الختامي"],
+        rows: report.balances.map((row) => [row.employeeName || "", row.jobNumber || "", row.leaveTypeName || "", row.periodStart || "", row.periodEnd || "", Number(row.openingMinutes || 0), Number(row.accruedMinutes || 0), Number(row.consumedMinutes || 0), Number(row.restoredMinutes || 0), Number(row.closingMinutes || 0)]),
+      },
+      movements: {
+        headers: ["الموظف", "الرقم الوظيفي", "نوع الإجازة", "نوع الحركة", "المقدار بالدقائق", "الرصيد بعدها", "التاريخ", "السبب", "المنفذ"],
+        rows: report.movements.map((row) => [row.employeeName || "", row.jobNumber || "", row.leaveTypeName || "", row.eventType || "", Number(row.amountMinutes || 0), Number(row.balanceAfterMinutes || 0), row.occurredAt || "", row.reason || "", row.actorId || ""]),
+      },
+      permissions: {
+        headers: ["الموظف", "الرقم الوظيفي", "معرف الطلب", "بداية الإذن", "نهاية الإذن", "المنطقة الزمنية", "القرار", "المراجع", "تاريخ المراجعة"],
+        rows: report.permissions.map((row) => [row.employeeName || "", row.jobNumber || "", row.requestId || "", row.startAt || "", row.endAt || "", row.timezone || "", statusLabel(row.decision || "pending"), row.reviewerId || "", row.reviewedAt || ""]),
+      },
+    };
+    downloadCSV(`HADIR-HR-${tab}-${report.period.from}-${report.period.to}.csv`, columns[tab].headers, columns[tab].rows);
+  };
+
+  const summary = report?.summary;
+  return (
+    <ManagerLayout title="تقارير الموارد البشرية" subtitle="الأرصدة وحركات الإجازات والطلبات والأذونات ضمن نطاقك الإداري">
+      <div className="space-y-5" dir="rtl">
+        <Card>
+          <CardContent className="flex flex-wrap items-end gap-3 p-4">
+            <label className="grid gap-1 text-sm font-medium">من
+              <input type="date" value={from} max={to} onChange={(event) => setFrom(event.target.value)} className="h-10 rounded-md border bg-background px-3" />
+            </label>
+            <label className="grid gap-1 text-sm font-medium">إلى
+              <input type="date" value={to} min={from} onChange={(event) => setTo(event.target.value)} className="h-10 rounded-md border bg-background px-3" />
+            </label>
+            <Button onClick={() => void load()} disabled={loading}>
+              <RefreshCw className={`ml-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+              تحديث التقرير
+            </Button>
+            <Button variant="outline" onClick={exportRows} disabled={!report || loading}>
+              <Download className="ml-2 h-4 w-4" /> تصدير CSV
+            </Button>
+          </CardContent>
+        </Card>
+
+        {error && (
+          <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> <span>{error}</span>
+          </div>
+        )}
+
+        {summary && (
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            {[
+              ["طلبات الإجازة", summary.requests],
+              ["قيد المراجعة", summary.pending],
+              ["الأرصدة الختامية", minutesLabel(summary.closingBalanceMinutes)],
+              ["دقائق الأذونات", minutesLabel(summary.permissionMinutes)],
+              ["المعتمد", summary.approved],
+              ["المرفوض", summary.rejected],
+              ["المستحق", minutesLabel(summary.accruedMinutes)],
+              ["المستهلك", minutesLabel(summary.consumedMinutes)],
+            ].map(([label, value]) => (
+              <Card key={String(label)}><CardContent className="p-4">
+                <p className="text-xs text-muted-foreground">{label}</p>
+                <p className="mt-2 text-xl font-bold tabular-nums">{value}</p>
+              </CardContent></Card>
+            ))}
+          </div>
+        )}
+
+        <Card>
+          <CardHeader><CardTitle>تفاصيل التقرير</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex flex-wrap gap-2">
+              {(Object.keys(tabLabels) as ReportTab[]).map((key) => (
+                <Button key={key} size="sm" variant={tab === key ? "default" : "outline"} onClick={() => setTab(key)}>
+                  {tabLabels[key]}
+                </Button>
+              ))}
+            </div>
+            {report?.truncated && <p className="text-sm text-amber-700">تم بلوغ حد الصفوف؛ ضيّق الفترة أو حدد موظفاً للحصول على نتائج كاملة.</p>}
+            <div className="overflow-x-auto">
+              {loading ? <p className="py-8 text-center text-sm text-muted-foreground">جارٍ تحميل التقرير…</p> :
+                !report ? <p className="py-8 text-center text-sm text-muted-foreground">لا توجد بيانات لعرضها.</p> :
+                rows.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">لا توجد سجلات في الفترة المحددة.</p> :
+                <table className="w-full min-w-[760px] text-right text-sm">
+                  <thead><tr className="border-b bg-muted/40">
+                    {(tab === "requests" ? ["الموظف", "نوع الإجازة", "الفترة", "المدة", "الحالة", "السبب"] :
+                      tab === "balances" ? ["الموظف", "نوع الإجازة", "الفترة", "الافتتاحي", "المستحق", "المستهلك", "المعاد", "الختامي"] :
+                      tab === "movements" ? ["الموظف", "نوع الإجازة", "الحركة", "المقدار", "الرصيد بعدها", "التاريخ", "السبب"] :
+                      ["الموظف", "الفترة", "المنطقة الزمنية", "القرار", "المراجع", "تاريخ المراجعة"]).map((label) => <th key={label} className="px-3 py-3 font-semibold">{label}</th>)}
+                  </tr></thead>
+                  <tbody>
+                    {rows.map((row, index) => <tr key={String(row.id || row.requestId || index)} className="border-b last:border-0">
+                      {tab === "requests" && <>
+                        <td className="px-3 py-3">{row.employeeName || "—"}</td><td className="px-3 py-3">{row.leaveTypeName || "—"}</td>
+                        <td className="px-3 py-3">{dateLabel(row.start_at)} – {dateLabel(row.effective_end_at || row.end_at)}</td><td className="px-3 py-3">{minutesLabel(row.requested_minutes)}</td><td className="px-3 py-3">{statusLabel(row.status)}</td><td className="px-3 py-3">{row.reason || "—"}</td>
+                      </>}
+                      {tab === "balances" && <>
+                        <td className="px-3 py-3">{row.employeeName || "—"}</td><td className="px-3 py-3">{row.leaveTypeName || "—"}</td><td className="px-3 py-3">{row.periodStart} – {row.periodEnd}</td>
+                        <td className="px-3 py-3">{minutesLabel(row.openingMinutes)}</td><td className="px-3 py-3">{minutesLabel(row.accruedMinutes)}</td><td className="px-3 py-3">{minutesLabel(row.consumedMinutes)}</td><td className="px-3 py-3">{minutesLabel(row.restoredMinutes)}</td><td className="px-3 py-3 font-bold">{minutesLabel(row.closingMinutes)}</td>
+                      </>}
+                      {tab === "movements" && <>
+                        <td className="px-3 py-3">{row.employeeName || "—"}</td><td className="px-3 py-3">{row.leaveTypeName || "—"}</td><td className="px-3 py-3">{row.eventType || "—"}</td><td className="px-3 py-3">{minutesLabel(Math.abs(Number(row.amountMinutes || 0)))}</td><td className="px-3 py-3">{minutesLabel(row.balanceAfterMinutes)}</td><td className="px-3 py-3">{dateLabel(row.occurredAt)}</td><td className="px-3 py-3">{row.reason || "—"}</td>
+                      </>}
+                      {tab === "permissions" && <>
+                        <td className="px-3 py-3">{row.employeeName || "—"}</td><td className="px-3 py-3">{dateLabel(row.startAt)} – {dateLabel(row.endAt)}</td><td className="px-3 py-3">{row.timezone || "—"}</td><td className="px-3 py-3">{statusLabel(row.decision || "pending")}</td><td className="px-3 py-3">{row.reviewerId || "—"}</td><td className="px-3 py-3">{dateLabel(row.reviewedAt)}</td>
+                      </>}
+                    </tr>)}
+                  </tbody>
+                </table>}
+            </div>
+          </CardContent>
+        </Card>
+        {report && <p className="text-xs text-muted-foreground">تم إنشاء التقرير {dateLabel(report.generatedAt)} للفترة {report.period.from} – {report.period.to}. البيانات تُعرض وفق نطاق صلاحيات حسابك.</p>}
+      </div>
+    </ManagerLayout>
+  );
+}
