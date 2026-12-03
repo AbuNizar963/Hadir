@@ -48,6 +48,7 @@ class _RequestsPageState extends State<RequestsPage> {
   String? _leaveLoadError;
   String _filter = 'all';
   String _query = '';
+  String _timezoneName = 'Asia/Damascus';
   final Map<String, List<Map<String, dynamic>>> _attachments = {};
   final Set<String> _loadingAttachments = {};
   final Map<String, String> _attachmentErrors = {};
@@ -66,6 +67,13 @@ class _RequestsPageState extends State<RequestsPage> {
       service = current;
       future = current.list();
     });
+    try {
+      final timezoneName = await current.systemTimeZone();
+      if (mounted) setState(() => _timezoneName = timezoneName);
+    } catch (_) {
+      // The request list remains usable; new timed requests still fetch the
+      // authoritative organization timezone before opening their form.
+    }
     try {
       final data = await Future.wait<List<Map<String, dynamic>>>([
         current.leaveTypes(),
@@ -448,6 +456,16 @@ class _RequestsPageState extends State<RequestsPage> {
                 Text('${row['reason']}', maxLines: 2, overflow: TextOverflow.ellipsis),
               const SizedBox(height: 7),
               Text(date, style: Theme.of(context).textTheme.bodySmall),
+              if (row['type'] == 'permission' &&
+                  row['startAt'] != null &&
+                  row['endAt'] != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 5),
+                  child: Text(
+                    'وقت الإذن: ${_formatZonedInterval(row['startAt'], row['endAt'])}',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
               if (row['type'] == 'hr-leave' &&
                   state == 'returned' &&
                   row['actual_return_at'] == null &&
@@ -624,7 +642,16 @@ class _RequestsPageState extends State<RequestsPage> {
                       // A returned HR leave can only be edited as that same leave request.
                       // Do not let the edit form silently create a separate legacy request.
                       onChanged: editing == null
-                          ? (v) { if (v != null) type.value = v; }
+                          ? (v) {
+                              if (v != null) {
+                                type.value = v;
+                                if (v == 'permission') {
+                                  startTime = const TimeOfDay(hour: 9, minute: 0);
+                                  endTime = const TimeOfDay(hour: 10, minute: 0);
+                                  setDialog(() {});
+                                }
+                              }
+                            }
                           : null,
                       decoration: const InputDecoration(labelText: 'نوع الطلب', prefixIcon: Icon(Icons.category_outlined)),
                     ),
@@ -669,7 +696,11 @@ class _RequestsPageState extends State<RequestsPage> {
                         (row) => '${row['id']}' == leaveTypeId,
                         orElse: () => const <String, dynamic>{},
                       );
-                      if (requestType != 'leave' || selectedLeaveType['unit'] != 'hour') {
+                      final permission = requestType == 'permission';
+                      final hourlyLeave =
+                          requestType == 'leave' &&
+                          selectedLeaveType['unit'] == 'hour';
+                      if (!permission && !hourlyLeave) {
                         return const SizedBox.shrink();
                       }
                       return Padding(
@@ -759,8 +790,28 @@ class _RequestsPageState extends State<RequestsPage> {
                 reason: reason.text.trim(),
               );
             }
+          } else if (type.value == 'permission') {
+            final startAt = _zonedIso(location, start, startTime);
+            final endAt = _zonedIso(location, end, endTime);
+            if (!DateTime.parse(endAt).isAfter(DateTime.parse(startAt))) {
+              throw StateError('وقت نهاية الإذن يجب أن يكون بعد وقت بدايته.');
+            }
+            await current.create(
+              type: 'permission',
+              reason: reason.text.trim(),
+              startDate: fmt(start),
+              endDate: fmt(end),
+              startAt: startAt,
+              endAt: endAt,
+              timezone: location.name,
+            );
           } else {
-            await current.create(type: type.value, reason: reason.text.trim(), startDate: fmt(start), endDate: fmt(end));
+            await current.create(
+              type: type.value,
+              reason: reason.text.trim(),
+              startDate: fmt(start),
+              endDate: fmt(end),
+            );
           }
           if (mounted) { _snack('تم إرسال الطلب بنجاح.'); await _load(); }
         } catch (e) {
@@ -770,6 +821,26 @@ class _RequestsPageState extends State<RequestsPage> {
     }
     reason.dispose();
     type.dispose();
+  }
+
+  String _formatZonedInterval(dynamic startValue, dynamic endValue) {
+    try {
+      final location = _organizationTimezone(_timezoneName);
+      final start = timezone.TZDateTime.from(
+        DateTime.parse('$startValue'),
+        location,
+      );
+      final end = timezone.TZDateTime.from(
+        DateTime.parse('$endValue'),
+        location,
+      );
+      String two(int value) => value.toString().padLeft(2, '0');
+      String stamp(timezone.TZDateTime value) =>
+          '${value.year}/${two(value.month)}/${two(value.day)} ${two(value.hour)}:${two(value.minute)}';
+      return '${stamp(start)} → ${stamp(end)}';
+    } catch (_) {
+      return 'تعذر عرض الفترة الزمنية';
+    }
   }
 
   Widget _dateButton(BuildContext c, String title, DateTime date, VoidCallback onTap) => OutlinedButton.icon(onPressed: onTap, icon: const Icon(Icons.calendar_month_rounded, size: 18), label: Text('$title: ${date.year}/${date.month}/${date.day}'));
