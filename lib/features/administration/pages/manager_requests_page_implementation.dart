@@ -364,8 +364,10 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
         fileName: item['fileName']?.toString() ?? 'leave-attachment',
         bytes: bytes,
       );
+      if (!mounted) return;
       _snack('تم تجهيز المرفق للتنزيل.');
     } catch (error) {
+      if (!mounted) return;
       _snack('تعذر تنزيل المرفق: $error');
     }
   }
@@ -385,6 +387,7 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
         ),
       );
     } catch (error) {
+      if (!mounted) return;
       _snack('تعذر معاينة المرفق: $error');
     }
   }
