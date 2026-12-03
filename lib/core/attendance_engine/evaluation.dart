@@ -93,7 +93,8 @@ ShiftEvaluation evaluateShift(ShiftRecord shift, ShiftOccurrence occurrence, Eva
 
   final minutes = EvaluationMinutes();
   minutes.scheduled = occurrence.scheduledMinutes;
-  minutes.expected = onLeave ? 0 : (minutes.scheduled - leaveMinutes).clamp(0, minutes.scheduled);
+  final expectedMinutes = minutes.scheduled - leaveMinutes;
+  minutes.expected = onLeave ? 0 : (expectedMinutes < 0 ? 0 : expectedMinutes);
   minutes.actual = shift.status == 'COMPLETE' || shift.status == 'INVALID' ? shift.workedMinutes : 0;
 
   final actualStart = shift.actualStart;
