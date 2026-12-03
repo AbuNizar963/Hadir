@@ -1113,10 +1113,14 @@ test("concurrent request reviewers cannot both transition the same pending reque
     ),
   ]);
   const requestRow = await d1.DB.prepare(
-    "SELECT status,reviewed_by,reviewed_at FROM requests WHERE id='request-review-race'",
-  ).first<{
-    status: string;
-    reviewed_by: string;
+    "SELECT status FROM requests WHERE id='request-review-race'",
+  ).first<{ status: string }>();
+  const auditRows = await d1.DB.prepare(
+    "SELECT request_id,decision,reviewer_id,reviewed_at FROM request_review_audit WHERE request_id='request-review-race'",
+  ).all<{
+    request_id: string;
+    decision: string;
+    reviewer_id: string;
     reviewed_at: string;
   }>();
 
@@ -1124,8 +1128,10 @@ test("concurrent request reviewers cannot both transition the same pending reque
   assert.equal(outcomes.filter((value) => !value).length, 1);
   assert.ok(requestRow);
   assert.ok(["approved", "rejected"].includes(requestRow.status));
-  assert.ok(["manager-1", "manager-2"].includes(requestRow.reviewed_by));
-  assert.equal(requestRow.reviewed_at, reviewedAt);
+  assert.equal(auditRows.results.length, 1);
+  assert.equal(auditRows.results[0].decision, requestRow.status);
+  assert.ok(["manager-1", "manager-2"].includes(auditRows.results[0].reviewer_id));
+  assert.equal(auditRows.results[0].reviewed_at, reviewedAt);
 });
 
 
