@@ -47,6 +47,65 @@ void main() {
     });
   }
 
+  test('rotation schedules and pairing preserve 24 to 168 hour shifts', () {
+    for (final durationHours in [24, 36, 48, 72, 96, 168]) {
+      final durationMinutes = durationHours * 60;
+      final assignment = ScheduleAssignment(
+        id: 'rotation-$durationHours',
+        employeeId: 'employee-long-shift',
+        effectiveFrom: '2026-03-01',
+        effectiveTo: null,
+        policyVersion: 'policy-test',
+        schedule: WorkSchedule(
+          kind: 'ROTATION',
+          timezone: 'Asia/Damascus',
+          workDays: const [],
+          segments: const [ShiftSegment(start: '08:00')],
+          rotation: RotationRule(
+            anchorDate: '2026-03-01',
+            onDays: 1,
+            offDays: 5,
+            startTime: '08:00',
+            shiftDurationMinutes: durationMinutes,
+          ),
+        ),
+      );
+      final occurrence = expandScheduleOccurrences(
+        [assignment],
+        '2026-03-01',
+        '2026-03-01',
+        tz.getLocation('Asia/Damascus'),
+      ).single;
+      expect(occurrence.scheduledMinutes, durationMinutes);
+      expect(occurrence.end.difference(occurrence.start).inMinutes, durationMinutes);
+
+      RawTimeEvent event(String id, EventType type, DateTime at, int sequence) => RawTimeEvent(
+            eventId: id,
+            employeeId: assignment.employeeId,
+            type: type,
+            occurredAt: at,
+            serverReceivedAt: at,
+            timezone: 'Asia/Damascus',
+            source: 'DEVICE',
+            idempotencyKey: id,
+            sequence: sequence,
+            scheduleAssignmentId: assignment.id,
+          );
+      final paired = pairEvents(
+        [occurrence],
+        [
+          event('long-$durationHours-in', EventType.checkIn, occurrence.start, 1),
+          event('long-$durationHours-out', EventType.checkOut, occurrence.end, 2),
+        ],
+        occurrence.end.add(const Duration(minutes: 1)),
+        policy,
+      );
+      expect(paired.shifts, hasLength(1));
+      expect(paired.shifts.single.status, 'COMPLETE');
+      expect(paired.shifts.single.workedMinutes, durationMinutes);
+    }
+  });
+
   test('approved partial leave reduces expected minutes and adjusts late boundary', () {
     final scenario = (scenarios['scenarios'] as List)
         .cast<Map<String, dynamic>>()
