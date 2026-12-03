@@ -525,8 +525,8 @@ export async function handleDailyStatus(
         employeeId: String(row.employeeId),
         type: "leave",
         status: row.status,
-        startDate: dateKey(new Date(String(row.startAt)), timezone),
-        endDate: dateKey(new Date(String(row.endAt)), timezone),
+        startDate: dayKey(new Date(String(row.startAt)), timezone),
+        endDate: dayKey(new Date(String(row.endAt)), timezone),
         createdAt: row.createdAt,
         leaveUnit: row.leaveUnit,
       }));
