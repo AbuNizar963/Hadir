@@ -7,7 +7,7 @@
 ## التخزين
 
 - `requests` يبقى جدول الطلبات المتوافق مع البيانات التاريخية.
-- migration `0042_permission_time_intervals.sql` تنشئ `request_time_intervals` بصف واحد لكل طلب إذن زمني.
+- migration `0043_permission_time_intervals.sql` تنشئ `request_time_intervals` بصف واحد لكل طلب إذن زمني.
 - تحفظ `start_at` و`end_at` كـ UTC ISO instants، ويحفظ `timezone` مع الفترة لتوثيق المنطقة الزمنية التي أُنشئ الطلب وفقها.
 - يفرض قيد قاعدة البيانات أن تكون النهاية بعد البداية، ويمنع `UNIQUE(request_id)` إنشاء أكثر من فترة زمنية للطلب نفسه.
 - لا توجد foreign key إلى جدول الطلبات عمداً؛ لأن مخطط `requests` التاريخي يختلف بين قواعد البيانات القديمة والجديدة.
@@ -54,7 +54,7 @@
 
 ## سجل المراجعة
 
-migration `0041_requests_review_audit.sql` تنشئ `request_review_audit` منفصلاً append-only. الانتقال من pending إلى approved/rejected وسجل المراجع والوقت يتمان في D1 batch واحدة. كما يسجل إنشاء المدير لطلب بحالة approved مباشرة في سجل التدقيق نفسه.
+migration `0042_requests_review_audit.sql` تنشئ `request_review_audit` منفصلاً append-only. الانتقال من pending إلى approved/rejected وسجل المراجع والوقت يتمان في D1 batch واحدة. كما يسجل إنشاء المدير لطلب بحالة approved مباشرة في سجل التدقيق نفسه.
 
 ## الاختبارات
 

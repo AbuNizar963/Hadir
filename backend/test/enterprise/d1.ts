@@ -75,11 +75,11 @@ export class TestD1 {
     this.exec(readFileSync(resolve(process.cwd(), "migrations/0030_hr_leave_foundation.sql"), "utf8"));
     this.exec(readFileSync(resolve(process.cwd(), "migrations/0033_hr_leave_attachments.sql"), "utf8"));
     this.exec(readFileSync(resolve(process.cwd(), "migrations/0034_hr_approval_delegation_escalation.sql"), "utf8"));
-    this.exec(readFileSync(resolve(process.cwd(), "migrations/0036_hr_leave_completion.sql"), "utf8"));
-    this.exec(readFileSync(resolve(process.cwd(), "migrations/0037_employee_lifecycle_immutable.sql"), "utf8"));
-    this.exec(readFileSync(resolve(process.cwd(), "migrations/0038_hr_leave_attachment_retention.sql"), "utf8"));
-    this.exec(readFileSync(resolve(process.cwd(), "migrations/0039_attendance_challenge_idempotency.sql"), "utf8"));
-    this.exec(readFileSync(resolve(process.cwd(), "migrations/0040_settings_audit_log.sql"), "utf8"));
+    this.exec(readFileSync(resolve(process.cwd(), "migrations/0037_hr_leave_completion.sql"), "utf8"));
+    this.exec(readFileSync(resolve(process.cwd(), "migrations/0038_employee_lifecycle_immutable.sql"), "utf8"));
+    this.exec(readFileSync(resolve(process.cwd(), "migrations/0039_hr_leave_attachment_retention.sql"), "utf8"));
+    this.exec(readFileSync(resolve(process.cwd(), "migrations/0040_attendance_challenge_idempotency.sql"), "utf8"));
+    this.exec(readFileSync(resolve(process.cwd(), "migrations/0041_settings_audit_log.sql"), "utf8"));
     this.exec(`
       CREATE TABLE IF NOT EXISTS admin_accounts (
         id TEXT PRIMARY KEY,
@@ -183,25 +183,31 @@ export class TestD1 {
     // Apply the same additive request audit migration used by production.
     this.exec(
       readFileSync(
-        resolve(process.cwd(), "migrations/0041_requests_review_audit.sql"),
+        resolve(process.cwd(), "migrations/0042_requests_review_audit.sql"),
         "utf8",
       ),
     );
     this.exec(
       readFileSync(
-        resolve(process.cwd(), "migrations/0042_permission_time_intervals.sql"),
+        resolve(process.cwd(), "migrations/0043_permission_time_intervals.sql"),
         "utf8",
       ),
     );
     this.exec(
       readFileSync(
-        resolve(process.cwd(), "migrations/0043_attendance_excused_minutes.sql"),
+        resolve(process.cwd(), "migrations/0044_attendance_excused_minutes.sql"),
         "utf8",
       ),
     );
     this.exec(
       readFileSync(
-        resolve(process.cwd(), "migrations/0045_hr_approval_delegation_history.sql"),
+        resolve(process.cwd(), "migrations/0045_hr_request_event_immutability.sql"),
+        "utf8",
+      ),
+    );
+    this.exec(
+      readFileSync(
+        resolve(process.cwd(), "migrations/0046_hr_approval_delegation_history.sql"),
         "utf8",
       ),
     );

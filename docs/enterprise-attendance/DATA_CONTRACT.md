@@ -38,7 +38,7 @@
 
 في مسار الحضور العام عبر \`/api/attendance\` لا يُقبل وقت الحدث من الهاتف؛ يحدد Worker \`timestamp\` من ساعته عند الاستلام، ويكتب \`server_received_at\` في سجل المرآة. يعيد \`/api/system/timezone\` المنطقة الزمنية و\`serverNow\`، ويزامن تطبيق Flutter ساعة العمل مع الخادم ثم يستخدم ساعة monotonic بين عمليات المزامنة. عدّاد التحقق في الواجهة إرشادي فقط، والتحقق النهائي من صلاحية التحدي ووقت المناوبة على الخادم.
 
-لمنع ضياع نتيجة الحضور عند انقطاع الاتصال بعد نجاح الكتابة، يربط migration \`0039_attendance_challenge_idempotency.sql\` معرّف التحدي الصادر من الخادم بعمود \`attendance.challenge_id\` مع فهرس فريد جزئي. إعادة إرسال التحدي نفسه من الموظف والجهاز نفسيهما تعيد سجل الحضور الأصلي بدلاً من إنشاء حدث ثانٍ أو إظهار فشل مضلل. يحتفظ Flutter بمحاولة غير مؤكدة في \`flutter_secure_storage\` ويعيد مزامنتها؛ إذا انتهت صلاحية التحدي ولم يكن هناك سجل محفوظ، يرفض الخادم المحاولة ويطلب تسجيلًا جديدًا.
+لمنع ضياع نتيجة الحضور عند انقطاع الاتصال بعد نجاح الكتابة، يربط migration \`0040_attendance_challenge_idempotency.sql\` معرّف التحدي الصادر من الخادم بعمود \`attendance.challenge_id\` مع فهرس فريد جزئي. إعادة إرسال التحدي نفسه من الموظف والجهاز نفسيهما تعيد سجل الحضور الأصلي بدلاً من إنشاء حدث ثانٍ أو إظهار فشل مضلل. يحتفظ Flutter بمحاولة غير مؤكدة في \`flutter_secure_storage\` ويعيد مزامنتها؛ إذا انتهت صلاحية التحدي ولم يكن هناك سجل محفوظ، يرفض الخادم المحاولة ويطلب تسجيلًا جديدًا.
 
 ### `event_corrections`
 
@@ -72,7 +72,7 @@
 ### `employee_lifecycle_events`
 
 `id`, `employee_id`, `event_type` (HIRE/START/SUSPEND/RESUME/LEAVE/RETURN/TRANSFER/TERMINATE/REHIRE),
-`effective_date`, `data_json`, `reason`, `created_by`, `created_at`. إلحاق فقط، مؤرخة السريان، وتحميها migration 0037_employee_lifecycle_immutable.sql بمشغلات تمنع UPDATE/DELETE.
+`effective_date`, `data_json`, `reason`, `created_by`, `created_at`. إلحاق فقط، مؤرخة السريان، وتحميها migration 0038_employee_lifecycle_immutable.sql بمشغلات تمنع UPDATE/DELETE.
 
 قواعد الحالة التاريخية: HIRE يضع الموظف بانتظار المباشرة (suspended)؛ START وRESUME وRETURN وREHIRE تجعل الحالة active؛ SUSPEND وLEAVE تجعلها suspended؛ TERMINATE يجعلها terminated؛ وTRANSFER لا يغير أهلية الحضور. يُختار آخر حدث حالة ساري في تاريخ المناوبة، ولا يُعاد تفسير الماضي بحالة الموظف الحالية. إذا لم يوجد أي حدث دورة حياة، يبقى employees.status هو fallback التوافقي.
 
