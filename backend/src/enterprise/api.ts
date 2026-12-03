@@ -604,7 +604,6 @@ export async function handleEnterpriseApi(
     }
     const results = await evaluateRange(env, from, to, {
       employeeIds,
-      policy: DEFAULT_POLICY,
       persist: true,
       reason: String(input.reason),
     });
