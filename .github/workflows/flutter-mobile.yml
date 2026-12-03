@@ -26,6 +26,7 @@ on:
       - 'ios/**'
       - 'lib/**'
       - 'test/**'
+      - 'tool/attendance_engine_verify/**'
       - 'third_party/**'
       - 'scripts/**'
       - 'backend/src/**'
