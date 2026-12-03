@@ -5,6 +5,7 @@ import {
   DEFAULT_SYSTEM_TIME_ZONE,
   getConfiguredSystemTimeZone,
 } from "./system-timezone";
+import { administratorCanAccessEmployee, resolveOrganizationAssignment } from "./organizational-scope";
 
 type Env = {
   DB: D1Database;
@@ -214,6 +215,25 @@ async function saveEmployee(
     .bind(id)
     .first<any>();
   if (!current) return json({ error: "الموظف غير موجود" }, 404, o);
+  if (!(await administratorCanAccessEmployee(env.DB, a, id)))
+    return json({ error: "الموظف خارج نطاقك الإداري" }, 403, o);
+
+  if (
+    body.organizationId !== undefined ||
+    body.branchId !== undefined ||
+    body.departmentId !== undefined
+  ) {
+    const assignment = await resolveOrganizationAssignment(env.DB, a, {
+      organizationId: body.organizationId ?? current.organization_id,
+      branchId: body.branchId ?? current.branch_id,
+      departmentId: body.departmentId ?? current.department_id,
+    });
+    if (!assignment)
+      return json({ error: "لا يمكن نقل الموظف خارج النطاق المؤسسي المصرح به" }, 403, o);
+    body.organizationId = assignment.organizationId;
+    body.branchId = assignment.branchId;
+    body.departmentId = assignment.departmentId;
+  }
 
   const sets: string[] = [];
   const values: any[] = [];
