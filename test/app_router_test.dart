@@ -76,6 +76,19 @@ void main() {
         .toSet();
 
     const navigationTargets = [
+      '/app/about-update',
+      '/login',
+      '/employee-login',
+      '/admin-login',
+      '/manager/login',
+      '/admin',
+      '/admin/roles',
+      '/admin/manage',
+      '/admin/operations',
+      '/admin/reports',
+      '/admin/reports/archive',
+      '/admin/audit',
+      '/admin/settings',
       '/manager',
       '/manager/employees',
       '/manager/workforce',
@@ -139,8 +152,7 @@ void main() {
       '/profile',
       '/employee/profile',
       '/services',
-      '/employee/scan/check-in',
-      '/employee/scan/check-out',
+      '/employee/scan/:type',
     ];
 
     for (final target in adminTargets) {
