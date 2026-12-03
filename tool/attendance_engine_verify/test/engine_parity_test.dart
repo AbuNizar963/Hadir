@@ -18,6 +18,8 @@ import 'package:hadir/core/attendance_engine/time.dart';
 import 'package:hadir/core/attendance_engine/models.dart';
 // ignore: depend_on_referenced_packages
 import 'package:hadir/core/attendance_engine/schedules.dart';
+// ignore: depend_on_referenced_packages
+import 'package:hadir/core/attendance_engine/pairing.dart';
 
 void main() {
   tzdata.initializeTimeZones();
@@ -174,6 +176,72 @@ void main() {
         occurrences.single.end.difference(occurrences.single.start).inMinutes,
         durationMinutes,
       );
+    });
+  }
+
+  for (final durationMinutes in [36 * 60, 96 * 60, 7 * 24 * 60]) {
+    test('pairing keeps completed \${durationMinutes ~/ 60}-hour shifts intact', () {
+      final location = tz.getLocation('Asia/Damascus');
+      final assignment = ScheduleAssignment(
+        id: 'paired-rotation-$durationMinutes',
+        employeeId: 'employee-long-shift',
+        effectiveFrom: '2026-03-01',
+        effectiveTo: null,
+        policyVersion: 'policy-test',
+        schedule: WorkSchedule(
+          kind: 'ROTATION',
+          timezone: 'Asia/Damascus',
+          workDays: const [],
+          segments: const [ShiftSegment(start: '08:00')],
+          rotation: RotationRule(
+            anchorDate: '2026-03-01',
+            onDays: 1,
+            offDays: 5,
+            startTime: '08:00',
+            shiftDurationMinutes: durationMinutes,
+          ),
+        ),
+      );
+      final occurrences = expandScheduleOccurrences(
+        [assignment],
+        '2026-03-01',
+        '2026-03-01',
+        location,
+      );
+      final occurrence = occurrences.single;
+      final events = [
+        RawTimeEvent(
+          eventId: 'long-in',
+          employeeId: assignment.employeeId,
+          type: EventType.checkIn,
+          occurredAt: occurrence.start,
+          serverReceivedAt: occurrence.start,
+          timezone: location.name,
+          source: 'DEVICE',
+          idempotencyKey: 'long-in-$durationMinutes',
+          sequence: 1,
+        ),
+        RawTimeEvent(
+          eventId: 'long-out',
+          employeeId: assignment.employeeId,
+          type: EventType.checkOut,
+          occurredAt: occurrence.end,
+          serverReceivedAt: occurrence.end,
+          timezone: location.name,
+          source: 'DEVICE',
+          idempotencyKey: 'long-out-$durationMinutes',
+          sequence: 2,
+        ),
+      ];
+      final paired = pairEvents(
+        occurrences,
+        events,
+        occurrence.end.add(const Duration(minutes: 1)),
+        policy,
+      );
+      expect(paired.shifts, hasLength(1));
+      expect(paired.shifts.single.status, 'COMPLETE');
+      expect(paired.shifts.single.workedMinutes, durationMinutes);
     });
   }
 
