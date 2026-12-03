@@ -4,9 +4,8 @@
  * Rules (documented in docs/enterprise-attendance/ARCHITECTURE.md):
  * - events are paired inside a scheduled shift occurrence, never by calendar
  *   day, so a shift can cross midnight or last 24/36/48/72+ hours;
- * - a second CHECK_IN while a shift is open opens a new shift and flags the
- *   previous one as DUPLICATE_CHECK_IN; the latest CHECK_OUT closes the most
- *   recent open shift (LIFO), which is deterministic for out-of-order arrival;
+ * - a second CHECK_IN while a shift is open is retained and flagged as
+ *   DUPLICATE_CHECK_IN; the first check-in remains authoritative;
  * - a CHECK_OUT without a CHECK_IN is kept as an exception, never invented into
  *   a complete shift;
  * - a missing CHECK_OUT leaves the shift open; no midnight or schedule-end
@@ -36,7 +35,6 @@ type MutableShift = {
   breakMinutes: number;
   eventIds: string[];
   exceptions: AttendanceException[];
-  duplicateOfOpen: boolean;
   invalidOrder: boolean;
 };
 
@@ -261,7 +259,6 @@ export function pairEvents(
         breakMinutes: 0,
         eventIds: [],
         exceptions: [],
-        duplicateOfOpen: false,
         invalidOrder: false,
       },
     ];
@@ -273,7 +270,6 @@ export function pairEvents(
         if (current) {
           // First check-in wins. A repeated check-in is preserved and flagged,
           // but it never opens a second shift or moves the arrival time.
-          current.duplicateOfOpen = true;
           current.exceptions.push(
             exception(
               "DUPLICATE_CHECK_IN",
