@@ -1758,7 +1758,7 @@ test("enterprise policy API versions validated policies by organization and effe
   const rows = await d1.DB.prepare(
     "SELECT version,effective_from AS effectiveFrom,effective_to AS effectiveTo FROM enterprise_policies ORDER BY effective_from",
   ).all<any>();
-  assert.deepEqual(rows.results, [
+  assert.deepEqual(rows.results.map((row: any) => ({ ...row })), [
     { version: "policy-2027-1", effectiveFrom: "2027-01-01", effectiveTo: "2027-05-31" },
     { version: "policy-2027-2", effectiveFrom: "2027-06-01", effectiveTo: null },
   ]);
