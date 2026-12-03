@@ -22,10 +22,15 @@ import {
   getBackendHrLeaveBalances,
   getBackendHrLeaveRequests,
   getBackendHrLeaveTypes,
+  getBackendHrLeaveAttachments,
+  uploadBackendHrLeaveAttachment,
+  downloadBackendHrLeaveAttachment,
+  deleteBackendHrLeaveAttachment,
   getBackendSystemTimeZone,
   updateBackendHrLeaveLifecycle,
 } from "@/lib/backend";
 import { formatDurationMinutes, minutesBetween } from "@/lib/utils";
+import type { HrLeaveAttachment } from "@/lib/backend";
 
 const API_URL = String(
   import.meta.env.VITE_API_URL || "https://hadir-api.abunizar963.workers.dev",
@@ -811,8 +816,9 @@ export default function EmployeeCenter() {
             {[...leaveRequests, ...requests].map((r) => (
               <div
                 key={`${r.leave_type_id || r.type}:${r.id}`}
-                className="rounded-2xl border border-border/60 p-4 flex items-center justify-between gap-3"
+                className="rounded-2xl border border-border/60 p-4 space-y-3"
               >
+                <div className="flex items-center justify-between gap-3">
                 <div>
                   <div className="font-bold text-sm">
                     {r.leave_type_id
@@ -856,6 +862,7 @@ export default function EmployeeCenter() {
                   <span className="text-[10px] text-muted-foreground">لإلغاء الإجازة أو تمديدها أو تعديل موعد العودة، يرجى التواصل مع الإدارة.</span>
                 )}
                 </div>
+                {r.leave_type_id && <LeaveAttachments requestId={String(r.id)} />}
               </div>
             ))}
             {!requests.length && !leaveRequests.length && <Empty text="لا توجد طلبات حتى الآن." />}
@@ -907,5 +914,125 @@ function Info({ label, value }: { label: string; value: React.ReactNode }) {
 function Empty({ text = "لا توجد بيانات حتى الآن." }: { text?: string }) {
   return (
     <div className="text-sm text-muted-foreground py-6 text-center">{text}</div>
+  );
+}
+
+function LeaveAttachments({ requestId }: { requestId: string }) {
+  const [open, setOpen] = useState(false);
+  const [items, setItems] = useState<HrLeaveAttachment[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const refresh = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      setItems(await getBackendHrLeaveAttachments(requestId, "employee"));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر تحميل المرفقات.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const upload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      setError("حجم الملف يتجاوز 10 ميغابايت.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await uploadBackendHrLeaveAttachment(requestId, file, "employee");
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر رفع المرفق.");
+      setBusy(false);
+    }
+  };
+
+  const download = async (item: HrLeaveAttachment) => {
+    setBusy(true);
+    setError("");
+    try {
+      const blob = await downloadBackendHrLeaveAttachment(requestId, item.id, "employee");
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = item.fileName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر تنزيل المرفق.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (item: HrLeaveAttachment) => {
+    if (!window.confirm(`حذف المرفق «${item.fileName}»؟`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      await deleteBackendHrLeaveAttachment(requestId, item.id, "employee");
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر حذف المرفق.");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="border-t border-border/60 pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <button
+          type="button"
+          className="btn-secondary px-3 py-1.5 text-xs"
+          onClick={() => {
+            const next = !open;
+            setOpen(next);
+            if (next && items.length === 0) void refresh();
+          }}
+        >
+          {open ? "إخفاء المرفقات" : `المرفقات (${items.length})`}
+        </button>
+        {open && (
+          <label className="btn-secondary px-3 py-1.5 text-xs cursor-pointer">
+            {busy ? "جارٍ المعالجة…" : "إرفاق ملف"}
+            <input
+              type="file"
+              className="sr-only"
+              accept=".pdf,.jpg,.jpeg,.png,.webp,.docx"
+              disabled={busy}
+              onChange={upload}
+            />
+          </label>
+        )}
+      </div>
+      {open && (
+        <div className="mt-3 space-y-2">
+          {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+          {busy && <p className="text-xs text-muted-foreground">جارٍ تحميل المرفقات…</p>}
+          {items.map((item) => (
+            <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/40 p-2 text-xs">
+              <div className="min-w-0">
+                <div className="truncate font-bold">{item.fileName}</div>
+                <div className="text-muted-foreground">{Math.max(1, Math.round(item.sizeBytes / 1024))} KB · {new Date(item.createdAt).toLocaleDateString("ar-EG")}</div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button type="button" disabled={busy} onClick={() => void download(item)} className="btn-secondary px-2 py-1">تنزيل</button>
+                <button type="button" disabled={busy} onClick={() => void remove(item)} className="btn-secondary px-2 py-1">حذف</button>
+              </div>
+            </div>
+          ))}
+          {!busy && items.length === 0 && !error && <p className="text-xs text-muted-foreground">لا توجد مرفقات لهذا الطلب.</p>}
+        </div>
+      )}
+    </div>
   );
 }
