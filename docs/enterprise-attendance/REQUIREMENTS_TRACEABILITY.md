@@ -97,13 +97,13 @@
 
 | المعرّف | الدليل | النتيجة |
 |---|---|---|
-| TST-001 | Web Frontend CI [47169513631](https://github.com/AbuNizar963/Hadir/actions/runs/47169513631) | Success on Web head `751ec4be11adb9d671c464da21d8979d75de6db8`; route verification, typecheck, lint and production build passed |
-| TST-002 | Web Backend [47169513616](https://github.com/AbuNizar963/Hadir/actions/runs/47169513616), Flutter Backend [47169351008](https://github.com/AbuNizar963/Hadir/actions/runs/47169351008) | Success — 193/193 tests per branch, zero failures/skips; isolated migration/recovery check OK |
-| TST-003 | Flutter App run [47169350911](https://github.com/AbuNizar963/Hadir/actions/runs/47169350911) | `flutter analyze`, Flutter tests, cross-platform contract and isolated recovery passed; Android APK build in progress and iOS unsigned job queued at documentation time |
-| TST-004 | Flutter iOS job في run 46952777031 أُلغي دون سجل قابل للقراءة | متعذر مؤقتاً |
-| TST-005 | Local Flutter SDK على ARM64 | متعذر مؤقتاً؛ المرجع الرسمي هو CI |
+| TST-001 | Web Frontend CI [47186853319](https://github.com/AbuNizar963/Hadir/actions/runs/47186853319) | نجاح على Web SHA `7faf9d20dc30a76ddf55e9db342209dbe0476380`: فحوص المسارات وtypecheck وlint وproduction build اكتملت بنجاح |
+| TST-002 | Web Backend [47186853341](https://github.com/AbuNizar963/Hadir/actions/runs/47186853341)، Flutter Backend [47186874911](https://github.com/AbuNizar963/Hadir/actions/runs/47186874911) | CI ناجح على SHA الجديدة لكل فرع؛ محلياً 202/202 اختباراً لكل فرع، وفحص الترقية/الاستعادة المعزول ناجح |
+| TST-003 | Flutter App [47186874788](https://github.com/AbuNizar963/Hadir/actions/runs/47186874788) | نجاح على Flutter SHA `a4a9aa00258e78fdc98a8e22e8bb883a42f92fc4`: `flutter analyze` و`flutter test` والتحقق من عقد المنصتين والاستعادة؛ بناء ورفع APK debug/release ناجح، وكذلك iOS unsigned build |
+| TST-004 | iOS unsigned build ضمن [Flutter App CI 47186874788](https://github.com/AbuNizar963/Hadir/actions/runs/47186874788) | نجاح على SHA Flutter الحالية؛ تحقق بناء CI غير موقع، ولا يثبت التشغيل على جهاز iOS فعلي |
+| TST-005 | Flutter SDK محلياً في Sandbox | متعذر محلياً لعدم توفر SDK؛ تم الاعتماد على CI على SHA الجديدة، ولا يوجد تشغيل مثبت على أجهزة فعلية |
 | TST-006 | Firebase Emulator/Security Rules | لا ينطبق؛ المشروع Cloudflare Workers + D1 + R2 وليس Firebase |
-| TST-007 | Latest verified Backend Checks: Web and Flutter each pass 201/201 tests plus isolated migration recovery; workflow validation passes on both. Web Frontend CI and Flutter Android/iOS builds are still running on newer UI commits | منفذ جزئياً |
+| TST-007 | Web Frontend/Backend/Workflow validation [47186853319](https://github.com/AbuNizar963/Hadir/actions/runs/47186853319)، [47186853341](https://github.com/AbuNizar963/Hadir/actions/runs/47186853341)، [47186853399](https://github.com/AbuNizar963/Hadir/actions/runs/47186853399)؛ Flutter Backend/Workflow/App [47186874911](https://github.com/AbuNizar963/Hadir/actions/runs/47186874911)، [47186874874](https://github.com/AbuNizar963/Hadir/actions/runs/47186874874)، [47186874788](https://github.com/AbuNizar963/Hadir/actions/runs/47186874788) | جميع الفحوص ناجحة على رأسي الفرعين الحاليين؛ لا يغيّر ذلك حالة المتطلبات الوظيفية الجزئية أو إثبات التشغيل على أجهزة فعلية |
 
 ## الأولويات التنفيذية التالية
 
@@ -113,7 +113,7 @@
 4. تنفيذ early return/extension/cancellation/idempotency والاختبارات المتزامنة؛ تم تنفيذ الانتقالات الأساسية واختبارها، وتبقى اختبارات التزامن والتعديل/التقسيم.
 5. بناء مركز settings مؤرخ ونطاقي وربطه فعلياً بالمحركات.
 6. إكمال اختبارات الأمن والمرفقات والتكامل والتقارير.
-7. إعادة تحقق iOS CI، ثم طلب موافقة الدمج فقط بعد إغلاق البنود الحرجة.
+7. اكتمل تحقق CI لـ iOS وAndroid على الرؤوس الحالية؛ تبقى اختبارات الأجهزة الفعلية غير مثبتة، وتُراجع البنود الوظيفية المتبقية قبل أي قرار دمج.
 
 
 ## Production rollout snapshot — 2026-12-02
