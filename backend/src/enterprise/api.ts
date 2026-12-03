@@ -199,7 +199,7 @@ export async function handleEnterpriseApi(
   const missingLifecycleTriggers = lifecycleTriggers.filter(
     (name) => !existingLifecycleTriggers.has(name),
   );
-  if (missingLifecycleTriggers.length)
+  if (missingLifecycleTriggers.length && path !== "/api/organizational-reference")
     return json(
       {
         error: "EMPLOYEE_LIFECYCLE_SCHEMA_NOT_READY",
