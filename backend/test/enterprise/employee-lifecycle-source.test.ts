@@ -42,8 +42,13 @@ function splitTopLevelArguments(value: string): string[] {
 }
 
 test("new employees receive hire and start events when lifecycle schema is ready", () => {
-  const routeStart = source.indexOf('if (path === "/api/employees" && req.method === "POST")');
-  const routeEnd = source.indexOf('path.startsWith("/api/employees/")', routeStart);
+  const routeStart = source.indexOf(
+    'if (path === "/api/employees" && req.method === "POST")',
+  );
+  const routeEnd = source.indexOf(
+    'path.startsWith("/api/employees/")',
+    routeStart,
+  );
   assert.ok(routeStart >= 0 && routeEnd > routeStart);
   const route = source.slice(routeStart, routeEnd);
   assert.match(route, /employee_lifecycle_events/);
@@ -163,9 +168,15 @@ const employeeSaveSource = readFileSync(
 );
 
 test("employee lifecycle updates enforce source and destination organizational scope", () => {
-  assert.match(employeeSaveSource, /administratorCanAccessEmployee\(env\.DB, a, id\)/);
+  assert.match(
+    employeeSaveSource,
+    /administratorCanAccessEmployee\(env\.DB, a, id\)/,
+  );
   assert.match(employeeSaveSource, /resolveOrganizationAssignment\(env\.DB, a/);
-  assert.match(employeeSaveSource, /لا يمكن نقل الموظف خارج النطاق المؤسسي المصرح به/);
+  assert.match(
+    employeeSaveSource,
+    /لا يمكن نقل الموظف خارج النطاق المؤسسي المصرح به/,
+  );
 });
 
 test("employee status changes append effective-dated lifecycle events atomically", () => {

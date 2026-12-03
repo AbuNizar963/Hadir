@@ -253,12 +253,12 @@ async function leaveDaysFor(
   )
     .bind(employeeId)
     .all<{
-    startAt: string;
-    originalEndAt: string;
-    endAt: string;
-    effectiveEndAt: string | null;
-    actualReturnAt: string | null;
-  }>();
+      startAt: string;
+      originalEndAt: string;
+      endAt: string;
+      effectiveEndAt: string | null;
+      actualReturnAt: string | null;
+    }>();
 
   const days = new Set<string>();
   const addRange = (startValue: string, endValue: string) => {
@@ -312,8 +312,16 @@ async function leaveIntervalsFor(
   toDay: string,
   timezone: string,
 ): Promise<ApprovedLeaveInterval[]> {
-  const from = localDateTimeToInstant(fromDay, "00:00", timezone).instant.toISOString();
-  const to = localDateTimeToInstant(addDays(toDay, 1), "00:00", timezone).instant.toISOString();
+  const from = localDateTimeToInstant(
+    fromDay,
+    "00:00",
+    timezone,
+  ).instant.toISOString();
+  const to = localDateTimeToInstant(
+    addDays(toDay, 1),
+    "00:00",
+    timezone,
+  ).instant.toISOString();
   const rows = await env.DB.prepare(
     "SELECT r.id AS requestId,r.start_at AS startAt,COALESCE(r.effective_end_at,r.actual_return_at,r.end_at) AS endAt FROM hr_leave_requests r INNER JOIN hr_leave_types t ON t.id=r.leave_type_id WHERE r.employee_id=? AND t.unit='hour' AND (r.status IN ('approved','extended','partially_cancelled') OR r.completed_at IS NOT NULL OR r.actual_return_at IS NOT NULL) AND r.start_at < ? AND COALESCE(r.effective_end_at,r.actual_return_at,r.end_at) > ? ORDER BY r.start_at,r.id",
   )
@@ -351,7 +359,9 @@ export async function evaluateEmployee(
 ): Promise<EmployeeEvaluation | null> {
   const employee = await employeeRow(env, employeeId);
   if (!employee) return null;
-  const fallbackPolicy = options.policy || await resolveEffectiveAttendancePolicy(env.DB, employeeId, fromDay);
+  const fallbackPolicy =
+    options.policy ||
+    (await resolveEffectiveAttendancePolicy(env.DB, employeeId, fromDay));
   const asOf = options.asOf || new Date();
   const timezone = await systemTimeZone(env);
   const resolver = await timeZoneResolver(env, timezone);
@@ -386,20 +396,39 @@ export async function evaluateEmployee(
     toDay,
     timezone,
   );
-  const policyDates = [...new Set([fromDay, ...occurrences.map((occurrence) => occurrence.date)])];
-  const resolvedPolicies = await Promise.all(policyDates.map(async (date) => [
-    date,
-    options.policy || await resolveEffectiveAttendancePolicy(env.DB, employeeId, date),
-  ] as const));
+  const policyDates = [
+    ...new Set([fromDay, ...occurrences.map((occurrence) => occurrence.date)]),
+  ];
+  const resolvedPolicies = await Promise.all(
+    policyDates.map(
+      async (date) =>
+        [
+          date,
+          options.policy ||
+            (await resolveEffectiveAttendancePolicy(env.DB, employeeId, date)),
+        ] as const,
+    ),
+  );
   const policyByDate = new Map<string, AttendancePolicy>(resolvedPolicies);
   const policiesForPairing = [...policyByDate.values()];
   const pairingPolicy: AttendancePolicy = {
     ...fallbackPolicy,
-    maxShiftMinutes: Math.max(...policiesForPairing.map((policy) => policy.maxShiftMinutes)),
-    overtimeGraceMinutes: Math.max(...policiesForPairing.map((policy) => policy.overtimeGraceMinutes)),
-    absenceAfterMinutes: Math.min(...policiesForPairing.map((policy) => policy.absenceAfterMinutes)),
+    maxShiftMinutes: Math.max(
+      ...policiesForPairing.map((policy) => policy.maxShiftMinutes),
+    ),
+    overtimeGraceMinutes: Math.max(
+      ...policiesForPairing.map((policy) => policy.overtimeGraceMinutes),
+    ),
+    absenceAfterMinutes: Math.min(
+      ...policiesForPairing.map((policy) => policy.absenceAfterMinutes),
+    ),
   };
-  const pairing = pairEvents(occurrences, activeEvents(events), asOf, pairingPolicy);
+  const pairing = pairEvents(
+    occurrences,
+    activeEvents(events),
+    asOf,
+    pairingPolicy,
+  );
   const holidays = await holidayDatesFor(env, fromDay, toDay);
   const [leaves, approvedLeaveIntervals] = await Promise.all([
     leaveDaysFor(env, employeeId, fromDay, toDay, timezone),
@@ -600,9 +629,15 @@ export async function buildShiftReport(
 ) {
   // Include prior starts so a multi-day shift overlapping the requested
   // calendar range is not hidden merely because it began before fromDay.
-  const result = await evaluateEmployee(env, employeeId, addDays(fromDay, -7), toDay, {
-    asOf,
-  });
+  const result = await evaluateEmployee(
+    env,
+    employeeId,
+    addDays(fromDay, -7),
+    toDay,
+    {
+      asOf,
+    },
+  );
   if (!result) return [];
   const rangeStart = startOfLocalDay(fromDay, result.timezone).getTime();
   const rangeEnd = endOfLocalDay(toDay, result.timezone).getTime();

@@ -21,7 +21,11 @@ import {
   type EventCorrection,
 } from "./types";
 import { dayKey, isDateKey, isValidTimeZone } from "./time";
-import { resolveScheduleAssignment, validateSchedule, validateScheduleAssignment } from "./schedules";
+import {
+  resolveScheduleAssignment,
+  validateSchedule,
+  validateScheduleAssignment,
+} from "./schedules";
 
 export type ValidationFailure = { ok: false; code: string; error: string };
 export type ValidationSuccess<T> = { ok: true; value: T };
@@ -43,7 +47,10 @@ export function validateEventInput(
     return fail("EVENT_SOURCE_INVALID", "مصدر الحدث غير صالح");
   const occurredText = String(input.occurredAt || "").trim();
   if (!/(?:Z|[+-]\d{2}:\d{2})$/i.test(occurredText))
-    return fail("OCCURRED_AT_OFFSET_REQUIRED", "يجب إرسال وقت الحدث كتوقيت مطلق مع Z أو فرق زمني صريح");
+    return fail(
+      "OCCURRED_AT_OFFSET_REQUIRED",
+      "يجب إرسال وقت الحدث كتوقيت مطلق مع Z أو فرق زمني صريح",
+    );
   const occurred = new Date(occurredText);
   if (!Number.isFinite(occurred.getTime()))
     return fail("OCCURRED_AT_INVALID", "وقت وقوع الحدث غير صالح");
@@ -729,7 +736,8 @@ export const EMPLOYEE_LIFECYCLE_EVENT_TYPES = [
   "REHIRE",
 ] as const;
 
-export type EmployeeLifecycleEventType = (typeof EMPLOYEE_LIFECYCLE_EVENT_TYPES)[number];
+export type EmployeeLifecycleEventType =
+  (typeof EMPLOYEE_LIFECYCLE_EVENT_TYPES)[number];
 
 export type EmployeeLifecycleEvent = {
   id: string;
@@ -772,12 +780,16 @@ export async function appendEmployeeLifecycleEvent(
     return fail("EFFECTIVE_DATE_INVALID", "تاريخ سريان الحدث غير صالح");
   const reason = String(input.reason || "").trim();
   if (!reason || reason.length > 1000)
-    return fail("LIFECYCLE_REASON_REQUIRED", "سبب الحدث مطلوب وبحد أقصى 1000 حرف");
+    return fail(
+      "LIFECYCLE_REASON_REQUIRED",
+      "سبب الحدث مطلوب وبحد أقصى 1000 حرف",
+    );
   if (!String(input.createdBy || "").trim())
     return fail("ACTOR_REQUIRED", "منفذ الحدث مطلوب");
-  const data = input.data && typeof input.data === "object" && !Array.isArray(input.data)
-    ? input.data
-    : {};
+  const data =
+    input.data && typeof input.data === "object" && !Array.isArray(input.data)
+      ? input.data
+      : {};
   let dataJson: string;
   try {
     dataJson = JSON.stringify(data);
@@ -795,31 +807,35 @@ export async function appendEmployeeLifecycleEvent(
     createdAt: input.createdAt || new Date().toISOString(),
   };
   const statements: D1PreparedStatement[] = [
-    db.prepare(
-      "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
-    ).bind(
-      event.id,
-      event.employeeId,
-      event.eventType,
-      event.effectiveDate,
-      dataJson,
-      event.reason,
-      event.createdBy,
-      event.createdAt,
-    ),
+    db
+      .prepare(
+        "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
+      )
+      .bind(
+        event.id,
+        event.employeeId,
+        event.eventType,
+        event.effectiveDate,
+        dataJson,
+        event.reason,
+        event.createdBy,
+        event.createdAt,
+      ),
   ];
   if (input.syncStatusAsOf) {
-    const existingEvents = await listEmployeeLifecycleEvents(db, event.employeeId);
+    const existingEvents = await listEmployeeLifecycleEvents(
+      db,
+      event.employeeId,
+    );
     const status = employeeStatusFromLifecycle(
       [...existingEvents, event],
       input.syncStatusAsOf,
       input.fallbackStatus || "active",
     );
     statements.push(
-      db.prepare("UPDATE employees SET status=? WHERE id=?").bind(
-        status === "terminated" ? "inactive" : status,
-        event.employeeId,
-      ),
+      db
+        .prepare("UPDATE employees SET status=? WHERE id=?")
+        .bind(status === "terminated" ? "inactive" : status, event.employeeId),
     );
   }
   if (input.audit) statements.push(enterpriseAuditStatement(db, input.audit));
@@ -833,7 +849,8 @@ export async function listEmployeeLifecycleEvents(
   fromDate?: string,
   toDate?: string,
 ): Promise<EmployeeLifecycleEvent[]> {
-  let sql = "SELECT id,employee_id AS employeeId,event_type AS eventType,effective_date AS effectiveDate,data_json AS dataJson,reason,created_by AS createdBy,created_at AS createdAt FROM employee_lifecycle_events WHERE employee_id=?";
+  let sql =
+    "SELECT id,employee_id AS employeeId,event_type AS eventType,effective_date AS effectiveDate,data_json AS dataJson,reason,created_by AS createdBy,created_at AS createdAt FROM employee_lifecycle_events WHERE employee_id=?";
   const params: unknown[] = [employeeId];
   if (fromDate) {
     sql += " AND effective_date>=?";
@@ -844,21 +861,25 @@ export async function listEmployeeLifecycleEvents(
     params.push(toDate);
   }
   sql += " ORDER BY effective_date ASC,created_at ASC,id ASC";
-  const rows = await db.prepare(sql).bind(...params).all<{
-    id: string;
-    employeeId: string;
-    eventType: EmployeeLifecycleEventType;
-    effectiveDate: string;
-    dataJson: string;
-    reason: string;
-    createdBy: string;
-    createdAt: string;
-  }>();
+  const rows = await db
+    .prepare(sql)
+    .bind(...params)
+    .all<{
+      id: string;
+      employeeId: string;
+      eventType: EmployeeLifecycleEventType;
+      effectiveDate: string;
+      dataJson: string;
+      reason: string;
+      createdBy: string;
+      createdAt: string;
+    }>();
   return (rows.results || []).map((row) => {
     let data: Record<string, unknown> = {};
     try {
       const parsed = JSON.parse(row.dataJson || "{}");
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) data = parsed;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+        data = parsed;
     } catch {
       // Corrupt historical payloads remain visible with an empty data object.
     }
@@ -876,14 +897,24 @@ export function employeeStatusFromLifecycle(
   effectiveDate: string,
   fallback: EmployeeRecord["status"],
 ): EmployeeRecord["status"] {
-  const ordered = [...events].sort((a, b) =>
-    b.effectiveDate.localeCompare(a.effectiveDate) ||
-    b.createdAt.localeCompare(a.createdAt) ||
-    b.id.localeCompare(a.id),
+  const ordered = [...events].sort(
+    (a, b) =>
+      b.effectiveDate.localeCompare(a.effectiveDate) ||
+      b.createdAt.localeCompare(a.createdAt) ||
+      b.id.localeCompare(a.id),
   );
-  const statusFor = (type: EmployeeLifecycleEventType): EmployeeRecord["status"] | null => {
-    if (type === "START" || type === "RESUME" || type === "RETURN" || type === "REHIRE") return "active";
-    if (type === "HIRE" || type === "SUSPEND" || type === "LEAVE") return "suspended";
+  const statusFor = (
+    type: EmployeeLifecycleEventType,
+  ): EmployeeRecord["status"] | null => {
+    if (
+      type === "START" ||
+      type === "RESUME" ||
+      type === "RETURN" ||
+      type === "REHIRE"
+    )
+      return "active";
+    if (type === "HIRE" || type === "SUSPEND" || type === "LEAVE")
+      return "suspended";
     if (type === "TERMINATE") return "terminated";
     return null;
   };
@@ -892,15 +923,24 @@ export function employeeStatusFromLifecycle(
     const status = statusFor(event.eventType);
     if (status) return status;
   }
-  const first = [...events].sort((a, b) =>
-    a.effectiveDate.localeCompare(b.effectiveDate) ||
-    a.createdAt.localeCompare(b.createdAt) ||
-    a.id.localeCompare(b.id),
+  const first = [...events].sort(
+    (a, b) =>
+      a.effectiveDate.localeCompare(b.effectiveDate) ||
+      a.createdAt.localeCompare(b.createdAt) ||
+      a.id.localeCompare(b.id),
   )[0];
-  if (first?.eventType === "HIRE" || first?.eventType === "START" || first?.eventType === "RESUME" || first?.eventType === "RETURN") return "suspended";
+  if (
+    first?.eventType === "HIRE" ||
+    first?.eventType === "START" ||
+    first?.eventType === "RESUME" ||
+    first?.eventType === "RETURN"
+  )
+    return "suspended";
   if (first?.eventType === "REHIRE") return "terminated";
-  if (first?.eventType === "TERMINATE") return fallback === "suspended" ? "suspended" : "active";
-  if (first?.eventType === "SUSPEND" || first?.eventType === "LEAVE") return fallback === "terminated" ? "terminated" : "active";
+  if (first?.eventType === "TERMINATE")
+    return fallback === "suspended" ? "suspended" : "active";
+  if (first?.eventType === "SUSPEND" || first?.eventType === "LEAVE")
+    return fallback === "terminated" ? "terminated" : "active";
   return fallback;
 }
 
@@ -909,28 +949,36 @@ export async function listEmployeeLifecycleEventsForEmployees(
   employeeIds: string[],
 ): Promise<Record<string, EmployeeLifecycleEvent[]>> {
   const grouped: Record<string, EmployeeLifecycleEvent[]> = {};
-  const uniqueIds = [...new Set(employeeIds.map((id) => String(id || "").trim()).filter(Boolean))];
+  const uniqueIds = [
+    ...new Set(
+      employeeIds.map((id) => String(id || "").trim()).filter(Boolean),
+    ),
+  ];
   for (let offset = 0; offset < uniqueIds.length; offset += 500) {
     const batch = uniqueIds.slice(offset, offset + 500);
     if (!batch.length) continue;
     const placeholders = batch.map(() => "?").join(",");
-    const rows = await db.prepare(
-      `SELECT id,employee_id AS employeeId,event_type AS eventType,effective_date AS effectiveDate,data_json AS dataJson,reason,created_by AS createdBy,created_at AS createdAt FROM employee_lifecycle_events WHERE employee_id IN (${placeholders}) ORDER BY employee_id ASC,effective_date ASC,created_at ASC,id ASC`,
-    ).bind(...batch).all<{
-      id: string;
-      employeeId: string;
-      eventType: EmployeeLifecycleEventType;
-      effectiveDate: string;
-      dataJson: string;
-      reason: string;
-      createdBy: string;
-      createdAt: string;
-    }>();
+    const rows = await db
+      .prepare(
+        `SELECT id,employee_id AS employeeId,event_type AS eventType,effective_date AS effectiveDate,data_json AS dataJson,reason,created_by AS createdBy,created_at AS createdAt FROM employee_lifecycle_events WHERE employee_id IN (${placeholders}) ORDER BY employee_id ASC,effective_date ASC,created_at ASC,id ASC`,
+      )
+      .bind(...batch)
+      .all<{
+        id: string;
+        employeeId: string;
+        eventType: EmployeeLifecycleEventType;
+        effectiveDate: string;
+        dataJson: string;
+        reason: string;
+        createdBy: string;
+        createdAt: string;
+      }>();
     for (const row of rows.results || []) {
       let data: Record<string, unknown> = {};
       try {
         const parsed = JSON.parse(row.dataJson || "{}");
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) data = parsed;
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+          data = parsed;
       } catch {
         // Preserve the event and its audit metadata if a legacy payload is corrupt.
       }

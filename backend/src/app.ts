@@ -154,10 +154,12 @@ export default {
     const path = url.pathname.replace(/\/$/, "") || "/";
     if (path === "/api/deployment/compatibility" && req.method === "GET") {
       try {
-        const tableRows = await env.DB
-          .prepare("SELECT name FROM sqlite_master WHERE type='table'")
-          .all<{ name: string }>();
-        const tables = new Set((tableRows.results || []).map((row) => row.name));
+        const tableRows = await env.DB.prepare(
+          "SELECT name FROM sqlite_master WHERE type='table'",
+        ).all<{ name: string }>();
+        const tables = new Set(
+          (tableRows.results || []).map((row) => row.name),
+        );
         const columnChecks = [
           ["attendance", "challenge_id"],
           ["hr_leave_requests", "completed_at"],
@@ -179,9 +181,9 @@ export default {
             missingSchema.push(table);
             continue;
           }
-          const columns = await env.DB
-            .prepare(`PRAGMA table_info("${table}")`)
-            .all<{ name: string }>();
+          const columns = await env.DB.prepare(
+            `PRAGMA table_info("${table}")`,
+          ).all<{ name: string }>();
           if (!(columns.results || []).some((row) => row.name === column)) {
             missingSchema.push(`${table}.${column}`);
           }
@@ -194,10 +196,9 @@ export default {
           "request_review_audit_immutable_update",
           "request_review_audit_immutable_delete",
         ] as const;
-        const triggerRows = await env.DB
-          .prepare(
-            "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (?,?,?,?,?,?)",
-          )
+        const triggerRows = await env.DB.prepare(
+          "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (?,?,?,?,?,?)",
+        )
           .bind(...requiredTriggers)
           .all<{ name: string }>();
         const existingTriggers = new Set(
@@ -260,7 +261,10 @@ export default {
           employee: {
             name: String(employee.name || ""),
             jobNumber: String(employee.jobNumber || ""),
-            status: String(employee.status || "") === "active" ? "active" : "inactive",
+            status:
+              String(employee.status || "") === "active"
+                ? "active"
+                : "inactive",
           },
         },
         200,
@@ -538,14 +542,21 @@ export default {
       if (!actor || !["owner", "manager"].includes(actor.role))
         return json({ error: "المالك أو المدير فقط" }, 403, origin);
       const key = String(url.searchParams.get("key") || "").trim();
-      const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 50), 1), 200);
+      const limit = Math.min(
+        Math.max(Number(url.searchParams.get("limit") || 50), 1),
+        200,
+      );
       const rows = key
         ? await env.DB.prepare(
             "SELECT id,setting_key AS settingKey,previous_value AS previousValue,new_value AS newValue,actor_id AS actorId,actor_role AS actorRole,reason,redacted,changed_at AS changedAt FROM settings_audit_log WHERE setting_key=? ORDER BY changed_at DESC,id DESC LIMIT ?",
-          ).bind(key, limit).all<any>()
+          )
+            .bind(key, limit)
+            .all<any>()
         : await env.DB.prepare(
             "SELECT id,setting_key AS settingKey,previous_value AS previousValue,new_value AS newValue,actor_id AS actorId,actor_role AS actorRole,reason,redacted,changed_at AS changedAt FROM settings_audit_log ORDER BY changed_at DESC,id DESC LIMIT ?",
-          ).bind(limit).all<any>();
+          )
+            .bind(limit)
+            .all<any>();
       return json(rows.results || [], 200, origin);
     }
     if (path === "/api/settings" && req.method === "GET") {
@@ -575,7 +586,10 @@ export default {
       );
       if (entries.some(([key]) => !key.trim() || key.length > 120))
         return json({ error: "اسم إعداد غير صالح." }, 400, origin);
-      const reason = String(b.reason || "تحديث إعدادات النظام").trim().slice(0, 500) || "تحديث إعدادات النظام";
+      const reason =
+        String(b.reason || "تحديث إعدادات النظام")
+          .trim()
+          .slice(0, 500) || "تحديث إعدادات النظام";
       const changedAt = new Date().toISOString();
       const statements: D1PreparedStatement[] = [];
       let changed = 0;
@@ -583,16 +597,21 @@ export default {
         const serialized = JSON.stringify(value);
         const previous = await env.DB.prepare(
           "SELECT value FROM settings WHERE key=? LIMIT 1",
-        ).bind(key).first<{ value: string }>();
+        )
+          .bind(key)
+          .first<{ value: string }>();
         if (previous?.value === serialized) continue;
-        const redacted = /password|secret|token|api[_-]?key|private[_-]?key|credential/i.test(key);
+        const redacted =
+          /password|secret|token|api[_-]?key|private[_-]?key|credential/i.test(
+            key,
+          );
         statements.push(
           env.DB.prepare(
             "INSERT INTO settings_audit_log(id,setting_key,previous_value,new_value,actor_id,actor_role,reason,redacted,changed_at) VALUES(?,?,?,?,?,?,?,?,?)",
           ).bind(
             uid(),
             key,
-            redacted ? null : previous?.value ?? null,
+            redacted ? null : (previous?.value ?? null),
             redacted ? null : serialized,
             actor.id,
             actor.role,

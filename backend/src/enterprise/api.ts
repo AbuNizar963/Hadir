@@ -5,11 +5,7 @@
  * report endpoints. Until the shadow-parity phase is signed off, the legacy
  * endpoints remain the production write path.
  */
-import {
-  CONTRACT_VERSION,
-  DEFAULT_POLICY,
-  ENGINE_VERSION,
-} from "./types";
+import { CONTRACT_VERSION, DEFAULT_POLICY, ENGINE_VERSION } from "./types";
 import {
   endOfLocalDay,
   dayKey,
@@ -87,7 +83,6 @@ async function body(req: Request): Promise<any> {
   return req.json().catch(() => ({}));
 }
 
-
 function scopedEmployeeId(
   actor: Actor,
   requested: string | null,
@@ -116,7 +111,12 @@ export async function handleEnterpriseApi(
 ): Promise<Response | null> {
   const url = new URL(req.url);
   const path = url.pathname.replace(/\/$/, "");
-  if (!path.startsWith("/api/enterprise") && path !== "/api/organizational-reference" && !path.startsWith("/api/organizational-reference/")) return null;
+  if (
+    !path.startsWith("/api/enterprise") &&
+    path !== "/api/organizational-reference" &&
+    !path.startsWith("/api/organizational-reference/")
+  )
+    return null;
   if (req.method === "OPTIONS")
     return new Response(null, {
       status: 204,
@@ -192,14 +192,19 @@ export async function handleEnterpriseApi(
   ];
   const triggerRows = await env.DB.prepare(
     `SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (${lifecycleTriggers.map(() => "?").join(",")})`,
-  ).bind(...lifecycleTriggers).all<{ name: string }>();
+  )
+    .bind(...lifecycleTriggers)
+    .all<{ name: string }>();
   const existingLifecycleTriggers = new Set(
     (triggerRows.results || []).map((row) => String(row.name)),
   );
   const missingLifecycleTriggers = lifecycleTriggers.filter(
     (name) => !existingLifecycleTriggers.has(name),
   );
-  if (missingLifecycleTriggers.length && !path.startsWith("/api/organizational-reference"))
+  if (
+    missingLifecycleTriggers.length &&
+    !path.startsWith("/api/organizational-reference")
+  )
     return json(
       {
         error: "EMPLOYEE_LIFECYCLE_SCHEMA_NOT_READY",
@@ -232,12 +237,23 @@ export async function handleEnterpriseApi(
     const systemTimezone = await systemTimeZone(env);
     const occurredAtInput = String(input.occurredAt || "").trim();
     const occurredInstant = new Date(occurredAtInput);
-    if (!/(?:Z|[+-]\d{2}:\d{2})$/i.test(occurredAtInput) || !Number.isFinite(occurredInstant.getTime())) {
-      return json({ error: "وقت الحدث يجب أن يكون ISO-8601 مطلقاً مع Z أو فرق زمني" }, 400, origin);
+    if (
+      !/(?:Z|[+-]\d{2}:\d{2})$/i.test(occurredAtInput) ||
+      !Number.isFinite(occurredInstant.getTime())
+    ) {
+      return json(
+        { error: "وقت الحدث يجب أن يكون ISO-8601 مطلقاً مع Z أو فرق زمني" },
+        400,
+        origin,
+      );
     }
     // Normalize to UTC before comparing with effective-dated timezone history.
     const occurredAt = occurredInstant.toISOString();
-    const timezoneResolution = await resolveTimeZoneAt(env.DB, occurredAt, systemTimezone);
+    const timezoneResolution = await resolveTimeZoneAt(
+      env.DB,
+      occurredAt,
+      systemTimezone,
+    );
     const eventTimezone = timezoneResolution.timezone;
     const effectiveStatus = await resolveEmployeeStatusAt(
       env.DB,
@@ -543,49 +559,138 @@ export async function handleEnterpriseApi(
   if (path === "/api/organizational-reference" && req.method === "GET") {
     if (!canManage(currentActor) && currentActor.role !== "supervisor")
       return json({ error: "غير مصرح" }, 403, origin);
-    const required = ["organizations", "branches", "departments", "enterprise_policies"];
+    const required = [
+      "organizations",
+      "branches",
+      "departments",
+      "enterprise_policies",
+    ];
     const found = await env.DB.prepare(
       `SELECT name FROM sqlite_master WHERE type='table' AND name IN (${required.map(() => "?").join(",")})`,
-    ).bind(...required).all<{ name: string }>();
+    )
+      .bind(...required)
+      .all<{ name: string }>();
     const existing = new Set((found.results || []).map((row) => row.name));
     const missing = required.filter((name) => !existing.has(name));
-    if (missing.length) return json({ error: "ORGANIZATIONAL_SCHEMA_NOT_READY", missingTables: missing }, 503, origin);
+    if (missing.length)
+      return json(
+        { error: "ORGANIZATIONAL_SCHEMA_NOT_READY", missingTables: missing },
+        503,
+        origin,
+      );
     if (currentActor.role === "owner") {
-      const [organizations, branches, departments, policies] = await Promise.all([
-        env.DB.prepare("SELECT id,code,name,timezone,active FROM organizations WHERE active=1 ORDER BY name").all(),
-        env.DB.prepare("SELECT id,organization_id AS organizationId,code,name,active FROM branches WHERE active=1 ORDER BY name").all(),
-        env.DB.prepare("SELECT id,organization_id AS organizationId,branch_id AS branchId,code,name,active FROM departments WHERE active=1 ORDER BY name").all(),
-        env.DB.prepare("SELECT id,organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId,version,effective_from AS effectiveFrom,effective_to AS effectiveTo,active FROM enterprise_policies WHERE active=1 ORDER BY effective_from DESC").all(),
-      ]);
-      return json({ organizations: organizations.results || [], branches: branches.results || [], departments: departments.results || [], policies: policies.results || [] }, 200, origin);
+      const [organizations, branches, departments, policies] =
+        await Promise.all([
+          env.DB.prepare(
+            "SELECT id,code,name,timezone,active FROM organizations WHERE active=1 ORDER BY name",
+          ).all(),
+          env.DB.prepare(
+            "SELECT id,organization_id AS organizationId,code,name,active FROM branches WHERE active=1 ORDER BY name",
+          ).all(),
+          env.DB.prepare(
+            "SELECT id,organization_id AS organizationId,branch_id AS branchId,code,name,active FROM departments WHERE active=1 ORDER BY name",
+          ).all(),
+          env.DB.prepare(
+            "SELECT id,organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId,version,effective_from AS effectiveFrom,effective_to AS effectiveTo,active FROM enterprise_policies WHERE active=1 ORDER BY effective_from DESC",
+          ).all(),
+        ]);
+      return json(
+        {
+          organizations: organizations.results || [],
+          branches: branches.results || [],
+          departments: departments.results || [],
+          policies: policies.results || [],
+        },
+        200,
+        origin,
+      );
     }
     const scope = await env.DB.prepare(
       "SELECT organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
-    ).bind(currentActor.id).first<{ organizationId: string | null; branchId: string | null; departmentId: string | null }>();
+    )
+      .bind(currentActor.id)
+      .first<{
+        organizationId: string | null;
+        branchId: string | null;
+        departmentId: string | null;
+      }>();
     if (!scope?.organizationId)
-      return json({ error: "الحساب الإداري غير مرتبط بنطاق مؤسسي" }, 403, origin);
+      return json(
+        { error: "الحساب الإداري غير مرتبط بنطاق مؤسسي" },
+        403,
+        origin,
+      );
     const [organizations, branches, departments, policies] = await Promise.all([
-      env.DB.prepare("SELECT id,code,name,timezone,active FROM organizations WHERE id=? AND active=1").bind(scope.organizationId).all(),
-      env.DB.prepare("SELECT id,organization_id AS organizationId,code,name,active FROM branches WHERE organization_id=? AND (? IS NULL OR id=?) AND active=1 ORDER BY name").bind(scope.organizationId, scope.branchId, scope.branchId).all(),
-      env.DB.prepare("SELECT id,organization_id AS organizationId,branch_id AS branchId,code,name,active FROM departments WHERE organization_id=? AND (? IS NULL OR branch_id=?) AND (? IS NULL OR id=?) AND active=1 ORDER BY name").bind(scope.organizationId, scope.branchId, scope.branchId, scope.departmentId, scope.departmentId).all(),
-      env.DB.prepare("SELECT id,organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId,version,effective_from AS effectiveFrom,effective_to AS effectiveTo,active FROM enterprise_policies WHERE organization_id=? AND (? IS NULL OR branch_id IS NULL OR branch_id=?) AND (? IS NULL OR department_id IS NULL OR department_id=?) AND active=1 ORDER BY effective_from DESC").bind(scope.organizationId, scope.branchId, scope.branchId, scope.departmentId, scope.departmentId).all(),
+      env.DB.prepare(
+        "SELECT id,code,name,timezone,active FROM organizations WHERE id=? AND active=1",
+      )
+        .bind(scope.organizationId)
+        .all(),
+      env.DB.prepare(
+        "SELECT id,organization_id AS organizationId,code,name,active FROM branches WHERE organization_id=? AND (? IS NULL OR id=?) AND active=1 ORDER BY name",
+      )
+        .bind(scope.organizationId, scope.branchId, scope.branchId)
+        .all(),
+      env.DB.prepare(
+        "SELECT id,organization_id AS organizationId,branch_id AS branchId,code,name,active FROM departments WHERE organization_id=? AND (? IS NULL OR branch_id=?) AND (? IS NULL OR id=?) AND active=1 ORDER BY name",
+      )
+        .bind(
+          scope.organizationId,
+          scope.branchId,
+          scope.branchId,
+          scope.departmentId,
+          scope.departmentId,
+        )
+        .all(),
+      env.DB.prepare(
+        "SELECT id,organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId,version,effective_from AS effectiveFrom,effective_to AS effectiveTo,active FROM enterprise_policies WHERE organization_id=? AND (? IS NULL OR branch_id IS NULL OR branch_id=?) AND (? IS NULL OR department_id IS NULL OR department_id=?) AND active=1 ORDER BY effective_from DESC",
+      )
+        .bind(
+          scope.organizationId,
+          scope.branchId,
+          scope.branchId,
+          scope.departmentId,
+          scope.departmentId,
+        )
+        .all(),
     ]);
-    return json({ organizations: organizations.results || [], branches: branches.results || [], departments: departments.results || [], policies: policies.results || [] }, 200, origin);
+    return json(
+      {
+        organizations: organizations.results || [],
+        branches: branches.results || [],
+        departments: departments.results || [],
+        policies: policies.results || [],
+      },
+      200,
+      origin,
+    );
   }
 
   if (path === "/api/organizational-reference" && req.method === "POST") {
     if (currentActor.role !== "owner")
-      return json({ error: "إدارة الهيكل التنظيمي متاحة للمالك فقط" }, 403, origin);
+      return json(
+        { error: "إدارة الهيكل التنظيمي متاحة للمالك فقط" },
+        403,
+        origin,
+      );
     const input = await body(req);
     const entity = String(input.entity || "").trim();
     const code = String(input.code || "").trim();
     const name = String(input.name || "").trim();
     const id = String(input.id || crypto.randomUUID()).trim();
     const timestamp = new Date().toISOString();
-    if (!["organization", "branch", "department"].includes(entity) ||
-        !/^[A-Za-z0-9._-]{2,40}$/.test(code) ||
-        !name || name.length > 120 || id.length > 128)
-      return json({ error: "نوع العنصر أو الرمز أو الاسم غير صالح" }, 400, origin);
+    if (
+      !["organization", "branch", "department"].includes(entity) ||
+      !/^[A-Za-z0-9._-]{2,40}$/.test(code) ||
+      !name ||
+      name.length > 120 ||
+      id.length > 128
+    )
+      return json(
+        { error: "نوع العنصر أو الرمز أو الاسم غير صالح" },
+        400,
+        origin,
+      );
     try {
       if (entity === "organization") {
         const timezone = String(input.timezone || "Asia/Damascus").trim();
@@ -593,57 +698,101 @@ export async function handleEnterpriseApi(
           return json({ error: "المنطقة الزمنية غير صالحة" }, 400, origin);
         await env.DB.prepare(
           "INSERT INTO organizations(id,code,name,timezone,active,created_at,updated_at) VALUES(?,?,?,?,1,?,?)",
-        ).bind(id, code, name, timezone, timestamp, timestamp).run();
+        )
+          .bind(id, code, name, timezone, timestamp, timestamp)
+          .run();
         await logEnterpriseAudit(env.DB, {
-          actorId: currentActor.id, actorName: currentActor.name,
-          action: "organization:create", subject: id,
+          actorId: currentActor.id,
+          actorName: currentActor.name,
+          action: "organization:create",
+          subject: id,
           detail: JSON.stringify({ code, name, timezone }),
         });
-        return json({ entity, id, code, name, timezone, active: 1 }, 201, origin);
+        return json(
+          { entity, id, code, name, timezone, active: 1 },
+          201,
+          origin,
+        );
       }
       const organizationId = String(input.organizationId || "").trim();
       const organization = await env.DB.prepare(
         "SELECT id FROM organizations WHERE id=? AND active=1",
-      ).bind(organizationId).first<{ id: string }>();
-      if (!organization) return json({ error: "المؤسسة غير موجودة أو غير نشطة" }, 404, origin);
+      )
+        .bind(organizationId)
+        .first<{ id: string }>();
+      if (!organization)
+        return json({ error: "المؤسسة غير موجودة أو غير نشطة" }, 404, origin);
       if (entity === "branch") {
         await env.DB.prepare(
           "INSERT INTO branches(id,organization_id,code,name,active,created_at,updated_at) VALUES(?,?,?,?,1,?,?)",
-        ).bind(id, organizationId, code, name, timestamp, timestamp).run();
+        )
+          .bind(id, organizationId, code, name, timestamp, timestamp)
+          .run();
         await logEnterpriseAudit(env.DB, {
-          actorId: currentActor.id, actorName: currentActor.name,
-          action: "branch:create", subject: id,
+          actorId: currentActor.id,
+          actorName: currentActor.name,
+          action: "branch:create",
+          subject: id,
           detail: JSON.stringify({ organizationId, code, name }),
         });
-        return json({ entity, id, organizationId, code, name, active: 1 }, 201, origin);
+        return json(
+          { entity, id, organizationId, code, name, active: 1 },
+          201,
+          origin,
+        );
       }
-      const branchId = input.branchId == null || input.branchId === "" ? null : String(input.branchId).trim();
+      const branchId =
+        input.branchId == null || input.branchId === ""
+          ? null
+          : String(input.branchId).trim();
       if (branchId) {
         const branch = await env.DB.prepare(
           "SELECT id FROM branches WHERE id=? AND organization_id=? AND active=1",
-        ).bind(branchId, organizationId).first<{ id: string }>();
-        if (!branch) return json({ error: "الفرع لا يتبع المؤسسة المحددة" }, 400, origin);
+        )
+          .bind(branchId, organizationId)
+          .first<{ id: string }>();
+        if (!branch)
+          return json({ error: "الفرع لا يتبع المؤسسة المحددة" }, 400, origin);
       }
       await env.DB.prepare(
         "INSERT INTO departments(id,organization_id,branch_id,code,name,active,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?)",
-      ).bind(id, organizationId, branchId, code, name, timestamp, timestamp).run();
+      )
+        .bind(id, organizationId, branchId, code, name, timestamp, timestamp)
+        .run();
       await logEnterpriseAudit(env.DB, {
-        actorId: currentActor.id, actorName: currentActor.name,
-        action: "department:create", subject: id,
+        actorId: currentActor.id,
+        actorName: currentActor.name,
+        action: "department:create",
+        subject: id,
         detail: JSON.stringify({ organizationId, branchId, code, name }),
       });
-      return json({ entity, id, organizationId, branchId, code, name, active: 1 }, 201, origin);
+      return json(
+        { entity, id, organizationId, branchId, code, name, active: 1 },
+        201,
+        origin,
+      );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (/UNIQUE constraint failed|already exists/i.test(message))
-        return json({ error: "يوجد عنصر آخر بالرمز نفسه ضمن هذا النطاق" }, 409, origin);
+        return json(
+          { error: "يوجد عنصر آخر بالرمز نفسه ضمن هذا النطاق" },
+          409,
+          origin,
+        );
       throw error;
     }
   }
 
-  if (path.startsWith("/api/organizational-reference/") && req.method === "PATCH") {
+  if (
+    path.startsWith("/api/organizational-reference/") &&
+    req.method === "PATCH"
+  ) {
     if (currentActor.role !== "owner")
-      return json({ error: "تعديل الهيكل التنظيمي متاح للمالك فقط" }, 403, origin);
+      return json(
+        { error: "تعديل الهيكل التنظيمي متاح للمالك فقط" },
+        403,
+        origin,
+      );
     const [, , , entity, encodedId] = path.split("/");
     const id = decodeURIComponent(encodedId || "");
     if (!id || !["organization", "branch", "department"].includes(entity))
@@ -651,47 +800,103 @@ export async function handleEnterpriseApi(
     const input = await body(req);
     const name = input.name == null ? null : String(input.name).trim();
     const code = input.code == null ? null : String(input.code).trim();
-    const active = input.active == null ? null : input.active === true ? 1 : input.active === false ? 0 : -1;
-    const timezone = input.timezone == null ? null : String(input.timezone).trim();
+    const active =
+      input.active == null
+        ? null
+        : input.active === true
+          ? 1
+          : input.active === false
+            ? 0
+            : -1;
+    const timezone =
+      input.timezone == null ? null : String(input.timezone).trim();
     if (name !== null && (!name || name.length > 120))
       return json({ error: "اسم العنصر غير صالح" }, 400, origin);
     if (code !== null && !/^[A-Za-z0-9._-]{2,40}$/.test(code))
       return json({ error: "رمز العنصر غير صالح" }, 400, origin);
-    if (active === -1) return json({ error: "قيمة الأرشفة غير صالحة" }, 400, origin);
+    if (active === -1)
+      return json({ error: "قيمة الأرشفة غير صالحة" }, 400, origin);
     if (entity !== "organization" && timezone !== null)
       return json({ error: "المنطقة الزمنية تخص المؤسسة فقط" }, 400, origin);
     if (timezone !== null && !isValidTimeZone(timezone))
       return json({ error: "المنطقة الزمنية غير صالحة" }, 400, origin);
-    const table = entity === "organization" ? "organizations" : entity === "branch" ? "branches" : "departments";
+    const table =
+      entity === "organization"
+        ? "organizations"
+        : entity === "branch"
+          ? "branches"
+          : "departments";
     const current = await env.DB.prepare(
       `SELECT id,active FROM ${table} WHERE id=? LIMIT 1`,
-    ).bind(id).first<{ id: string; active: number }>();
+    )
+      .bind(id)
+      .first<{ id: string; active: number }>();
     if (!current) return json({ error: "العنصر غير موجود" }, 404, origin);
     if (active === 0 && current.active !== 0) {
-      const references = entity === "organization"
-        ? await env.DB.prepare("SELECT (SELECT COUNT(*) FROM employees WHERE organization_id=?) + (SELECT COUNT(*) FROM branches WHERE organization_id=? AND active=1) AS count").bind(id, id).first<{ count: number }>()
-        : entity === "branch"
-          ? await env.DB.prepare("SELECT (SELECT COUNT(*) FROM employees WHERE branch_id=?) + (SELECT COUNT(*) FROM departments WHERE branch_id=? AND active=1) AS count").bind(id, id).first<{ count: number }>()
-          : await env.DB.prepare("SELECT COUNT(*) AS count FROM employees WHERE department_id=?").bind(id).first<{ count: number }>();
+      const references =
+        entity === "organization"
+          ? await env.DB.prepare(
+              "SELECT (SELECT COUNT(*) FROM employees WHERE organization_id=?) + (SELECT COUNT(*) FROM branches WHERE organization_id=? AND active=1) AS count",
+            )
+              .bind(id, id)
+              .first<{ count: number }>()
+          : entity === "branch"
+            ? await env.DB.prepare(
+                "SELECT (SELECT COUNT(*) FROM employees WHERE branch_id=?) + (SELECT COUNT(*) FROM departments WHERE branch_id=? AND active=1) AS count",
+              )
+                .bind(id, id)
+                .first<{ count: number }>()
+            : await env.DB.prepare(
+                "SELECT COUNT(*) AS count FROM employees WHERE department_id=?",
+              )
+                .bind(id)
+                .first<{ count: number }>();
       if (Number(references?.count || 0) > 0)
-        return json({ error: "لا يمكن أرشفة العنصر قبل نقل الموظفين أو أرشفة العناصر التابعة" }, 409, origin);
+        return json(
+          {
+            error:
+              "لا يمكن أرشفة العنصر قبل نقل الموظفين أو أرشفة العناصر التابعة",
+          },
+          409,
+          origin,
+        );
     }
     const assignments: string[] = [];
     const bindings: unknown[] = [];
-    if (name !== null) { assignments.push("name=?"); bindings.push(name); }
-    if (code !== null) { assignments.push("code=?"); bindings.push(code); }
-    if (timezone !== null && entity === "organization") { assignments.push("timezone=?"); bindings.push(timezone); }
-    if (active !== null) { assignments.push("active=?"); bindings.push(active); }
+    if (name !== null) {
+      assignments.push("name=?");
+      bindings.push(name);
+    }
+    if (code !== null) {
+      assignments.push("code=?");
+      bindings.push(code);
+    }
+    if (timezone !== null && entity === "organization") {
+      assignments.push("timezone=?");
+      bindings.push(timezone);
+    }
+    if (active !== null) {
+      assignments.push("active=?");
+      bindings.push(active);
+    }
     if (!assignments.length)
       return json({ error: "لا توجد تغييرات لحفظها" }, 400, origin);
     assignments.push("updated_at=?");
     bindings.push(new Date().toISOString(), id);
     try {
-      await env.DB.prepare(`UPDATE ${table} SET ${assignments.join(",")} WHERE id=?`).bind(...bindings).run();
+      await env.DB.prepare(
+        `UPDATE ${table} SET ${assignments.join(",")} WHERE id=?`,
+      )
+        .bind(...bindings)
+        .run();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (/UNIQUE constraint failed/i.test(message))
-        return json({ error: "الرمز مستخدم بالفعل ضمن هذا النطاق" }, 409, origin);
+        return json(
+          { error: "الرمز مستخدم بالفعل ضمن هذا النطاق" },
+          409,
+          origin,
+        );
       throw error;
     }
     await logEnterpriseAudit(env.DB, {
@@ -701,7 +906,11 @@ export async function handleEnterpriseApi(
       subject: id,
       detail: JSON.stringify({ name, code, timezone, active }),
     });
-    return json({ entity, id, updated: true, active: active ?? current.active }, 200, origin);
+    return json(
+      { entity, id, updated: true, active: active ?? current.active },
+      200,
+      origin,
+    );
   }
 
   // ---- effective-dated enterprise attendance policies ------------------
@@ -711,13 +920,28 @@ export async function handleEnterpriseApi(
     const effectiveDate = String(url.searchParams.get("date") || "").trim();
     if (effectiveDate && !isDateKey(effectiveDate))
       return json({ error: "تاريخ السياسة غير صالح" }, 400, origin);
-    const actorScope = currentActor.role === "owner" ? null : await env.DB.prepare(
-      "SELECT organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
-    ).bind(currentActor.id).first<{ organizationId: string | null; branchId: string | null; departmentId: string | null }>();
+    const actorScope =
+      currentActor.role === "owner"
+        ? null
+        : await env.DB.prepare(
+            "SELECT organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
+          )
+            .bind(currentActor.id)
+            .first<{
+              organizationId: string | null;
+              branchId: string | null;
+              departmentId: string | null;
+            }>();
     if (currentActor.role !== "owner" && !actorScope?.organizationId)
       return json({ error: "لا يوجد نطاق مؤسسي مرتبط بحسابك" }, 403, origin);
-    const requestedOrganization = String(url.searchParams.get("organizationId") || "").trim();
-    if (actorScope?.organizationId && requestedOrganization && requestedOrganization !== actorScope.organizationId)
+    const requestedOrganization = String(
+      url.searchParams.get("organizationId") || "",
+    ).trim();
+    if (
+      actorScope?.organizationId &&
+      requestedOrganization &&
+      requestedOrganization !== actorScope.organizationId
+    )
       return json({ error: "المؤسسة خارج نطاقك الإداري" }, 403, origin);
     const conditions = ["active=1"];
     const bindings: unknown[] = [];
@@ -726,88 +950,234 @@ export async function handleEnterpriseApi(
       bindings.push(actorScope!.organizationId);
       conditions.push("(? IS NULL OR branch_id IS NULL OR branch_id=?)");
       bindings.push(actorScope!.branchId, actorScope!.branchId);
-      conditions.push("(? IS NULL OR department_id IS NULL OR department_id=?)");
+      conditions.push(
+        "(? IS NULL OR department_id IS NULL OR department_id=?)",
+      );
       bindings.push(actorScope!.departmentId, actorScope!.departmentId);
     } else if (requestedOrganization) {
       conditions.push("organization_id=?");
       bindings.push(requestedOrganization);
     }
     if (effectiveDate) {
-      conditions.push("effective_from<=? AND (effective_to IS NULL OR effective_to>=?)");
+      conditions.push(
+        "effective_from<=? AND (effective_to IS NULL OR effective_to>=?)",
+      );
       bindings.push(effectiveDate, effectiveDate);
     }
     const rows = await env.DB.prepare(
       `SELECT id,organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId,version,policy_json AS policyJson,effective_from AS effectiveFrom,effective_to AS effectiveTo,active,created_by AS createdBy,created_at AS createdAt,updated_at AS updatedAt FROM enterprise_policies WHERE ${conditions.join(" AND ")} ORDER BY organization_id,branch_id,department_id,effective_from DESC,version DESC LIMIT 1000`,
-    ).bind(...bindings).all();
+    )
+      .bind(...bindings)
+      .all();
     const policies = (rows.results || []).map((row: any) => {
       let policy: unknown = null;
-      try { policy = JSON.parse(String(row.policyJson)); } catch { policy = null; }
+      try {
+        policy = JSON.parse(String(row.policyJson));
+      } catch {
+        policy = null;
+      }
       return { ...row, policy };
     });
-    return json({ policies, effectiveDate: effectiveDate || null }, 200, origin);
+    return json(
+      { policies, effectiveDate: effectiveDate || null },
+      200,
+      origin,
+    );
   }
 
   if (path === "/api/enterprise/policies" && req.method === "POST") {
     if (currentActor.role !== "owner")
-      return json({ error: "إدارة سياسات الحضور متاحة للمالك فقط" }, 403, origin);
+      return json(
+        { error: "إدارة سياسات الحضور متاحة للمالك فقط" },
+        403,
+        origin,
+      );
     const input = await body(req);
     const organizationId = String(input.organizationId || "").trim();
-    const branchId = input.branchId == null || input.branchId === "" ? null : String(input.branchId).trim();
-    const departmentId = input.departmentId == null || input.departmentId === "" ? null : String(input.departmentId).trim();
+    const branchId =
+      input.branchId == null || input.branchId === ""
+        ? null
+        : String(input.branchId).trim();
+    const departmentId =
+      input.departmentId == null || input.departmentId === ""
+        ? null
+        : String(input.departmentId).trim();
     const version = String(input.version || "").trim();
     const effectiveFrom = String(input.effectiveFrom || "").trim();
-    const effectiveTo = input.effectiveTo == null || input.effectiveTo === "" ? null : String(input.effectiveTo).trim();
+    const effectiveTo =
+      input.effectiveTo == null || input.effectiveTo === ""
+        ? null
+        : String(input.effectiveTo).trim();
     const reason = String(input.reason || "").trim();
-    if (!organizationId || !/^[A-Za-z0-9._-]{3,80}$/.test(version) ||
-        !isDateKey(effectiveFrom) || (effectiveTo && (!isDateKey(effectiveTo) || effectiveTo < effectiveFrom)) ||
-        !reason || reason.length > 1000)
-      return json({ error: "بيانات السياسة أو سبب التغيير غير صالح" }, 400, origin);
+    if (
+      !organizationId ||
+      !/^[A-Za-z0-9._-]{3,80}$/.test(version) ||
+      !isDateKey(effectiveFrom) ||
+      (effectiveTo &&
+        (!isDateKey(effectiveTo) || effectiveTo < effectiveFrom)) ||
+      !reason ||
+      reason.length > 1000
+    )
+      return json(
+        { error: "بيانات السياسة أو سبب التغيير غير صالح" },
+        400,
+        origin,
+      );
     const policy = validateAttendancePolicy(input.policy, version);
-    if (!policy) return json({ error: "قيم سياسة الحضور غير صالحة" }, 400, origin);
+    if (!policy)
+      return json({ error: "قيم سياسة الحضور غير صالحة" }, 400, origin);
     const duplicateVersion = await env.DB.prepare(
       "SELECT id FROM enterprise_policies WHERE organization_id=? AND COALESCE(branch_id,'')=COALESCE(?,'') AND COALESCE(department_id,'')=COALESCE(?,'') AND version=? LIMIT 1",
-    ).bind(organizationId, branchId, departmentId, version).first<{ id: string }>();
+    )
+      .bind(organizationId, branchId, departmentId, version)
+      .first<{ id: string }>();
     if (duplicateVersion)
-      return json({ error: "رقم إصدار السياسة مستخدم مسبقاً ضمن النطاق نفسه" }, 409, origin);
-    const organization = await env.DB.prepare("SELECT id FROM organizations WHERE id=? AND active=1").bind(organizationId).first<{ id: string }>();
-    if (!organization) return json({ error: "المؤسسة غير موجودة أو غير نشطة" }, 404, origin);
+      return json(
+        { error: "رقم إصدار السياسة مستخدم مسبقاً ضمن النطاق نفسه" },
+        409,
+        origin,
+      );
+    const organization = await env.DB.prepare(
+      "SELECT id FROM organizations WHERE id=? AND active=1",
+    )
+      .bind(organizationId)
+      .first<{ id: string }>();
+    if (!organization)
+      return json({ error: "المؤسسة غير موجودة أو غير نشطة" }, 404, origin);
     if (branchId) {
-      const branch = await env.DB.prepare("SELECT id FROM branches WHERE id=? AND organization_id=? AND active=1").bind(branchId, organizationId).first<{ id: string }>();
-      if (!branch) return json({ error: "الفرع لا يتبع المؤسسة المحددة" }, 400, origin);
+      const branch = await env.DB.prepare(
+        "SELECT id FROM branches WHERE id=? AND organization_id=? AND active=1",
+      )
+        .bind(branchId, organizationId)
+        .first<{ id: string }>();
+      if (!branch)
+        return json({ error: "الفرع لا يتبع المؤسسة المحددة" }, 400, origin);
     }
     if (departmentId) {
-      const department = await env.DB.prepare("SELECT id FROM departments WHERE id=? AND organization_id=? AND (? IS NULL OR branch_id=? ) AND active=1").bind(departmentId, organizationId, branchId, branchId).first<{ id: string }>();
-      if (!department) return json({ error: "القسم لا يتبع المؤسسة/الفرع المحدد" }, 400, origin);
+      const department = await env.DB.prepare(
+        "SELECT id FROM departments WHERE id=? AND organization_id=? AND (? IS NULL OR branch_id=? ) AND active=1",
+      )
+        .bind(departmentId, organizationId, branchId, branchId)
+        .first<{ id: string }>();
+      if (!department)
+        return json(
+          { error: "القسم لا يتبع المؤسسة/الفرع المحدد" },
+          400,
+          origin,
+        );
     }
     const overlappingFuture = await env.DB.prepare(
       "SELECT id FROM enterprise_policies WHERE organization_id=? AND COALESCE(branch_id,'')=COALESCE(?,'') AND COALESCE(department_id,'')=COALESCE(?,'') AND active=1 AND effective_from<=COALESCE(?,'9999-12-31') AND COALESCE(effective_to,'9999-12-31')>=? AND effective_from>? LIMIT 1",
-    ).bind(organizationId, branchId, departmentId, effectiveTo, effectiveFrom, effectiveFrom).first<{ id: string }>();
+    )
+      .bind(
+        organizationId,
+        branchId,
+        departmentId,
+        effectiveTo,
+        effectiveFrom,
+        effectiveFrom,
+      )
+      .first<{ id: string }>();
     if (overlappingFuture)
-      return json({ error: "توجد نسخة سياسة مستقبلية متداخلة؛ اختر تاريخاً لاحقاً أو عالج النسخة المستقبلية أولاً" }, 409, origin);
-    const previousDay = new Date(Date.parse(effectiveFrom + "T00:00:00.000Z") - 86400000).toISOString().slice(0, 10);
+      return json(
+        {
+          error:
+            "توجد نسخة سياسة مستقبلية متداخلة؛ اختر تاريخاً لاحقاً أو عالج النسخة المستقبلية أولاً",
+        },
+        409,
+        origin,
+      );
+    const previousDay = new Date(
+      Date.parse(effectiveFrom + "T00:00:00.000Z") - 86400000,
+    )
+      .toISOString()
+      .slice(0, 10);
     const id = crypto.randomUUID();
     const timestamp = new Date().toISOString();
     const results = await env.DB.batch([
       env.DB.prepare(
         "INSERT INTO enterprise_policies(id,organization_id,branch_id,department_id,version,policy_json,effective_from,effective_to,active,created_by,created_at,updated_at) SELECT ?,?,?,?,?,?,?,?,1,?,?,? WHERE NOT EXISTS (SELECT 1 FROM enterprise_policies p WHERE p.organization_id=? AND COALESCE(p.branch_id,'')=COALESCE(?,'') AND COALESCE(p.department_id,'')=COALESCE(?,'') AND p.active=1 AND p.effective_from>? AND p.effective_from<=COALESCE(?,'9999-12-31') AND COALESCE(p.effective_to,'9999-12-31')>=?)",
-      ).bind(id, organizationId, branchId, departmentId, version, JSON.stringify(policy), effectiveFrom, effectiveTo, currentActor.id, timestamp, timestamp, organizationId, branchId, departmentId, effectiveFrom, effectiveTo, effectiveFrom),
+      ).bind(
+        id,
+        organizationId,
+        branchId,
+        departmentId,
+        version,
+        JSON.stringify(policy),
+        effectiveFrom,
+        effectiveTo,
+        currentActor.id,
+        timestamp,
+        timestamp,
+        organizationId,
+        branchId,
+        departmentId,
+        effectiveFrom,
+        effectiveTo,
+        effectiveFrom,
+      ),
       env.DB.prepare(
         "UPDATE enterprise_policies SET effective_to=?,updated_at=? WHERE organization_id=? AND branch_id IS ? AND department_id IS ? AND active=1 AND effective_from<? AND (effective_to IS NULL OR effective_to>=?) AND EXISTS (SELECT 1 FROM enterprise_policies WHERE id=?)",
-      ).bind(previousDay, timestamp, organizationId, branchId, departmentId, effectiveFrom, effectiveFrom, id),
+      ).bind(
+        previousDay,
+        timestamp,
+        organizationId,
+        branchId,
+        departmentId,
+        effectiveFrom,
+        effectiveFrom,
+        id,
+      ),
       env.DB.prepare(
         "UPDATE enterprise_policies SET active=0,updated_at=? WHERE organization_id=? AND branch_id IS ? AND department_id IS ? AND active=1 AND effective_from=? AND id<>? AND EXISTS (SELECT 1 FROM enterprise_policies WHERE id=?)",
-      ).bind(timestamp, organizationId, branchId, departmentId, effectiveFrom, id, id),
+      ).bind(
+        timestamp,
+        organizationId,
+        branchId,
+        departmentId,
+        effectiveFrom,
+        id,
+        id,
+      ),
     ]);
     if (Number((results[0] as any)?.meta?.changes || 0) !== 1)
-      return json({ error: "تعارضت السياسة مع نسخة فعالة أخرى؛ لم يتم حفظها" }, 409, origin);
+      return json(
+        { error: "تعارضت السياسة مع نسخة فعالة أخرى؛ لم يتم حفظها" },
+        409,
+        origin,
+      );
     await logEnterpriseAudit(env.DB, {
       actorId: currentActor.id,
       actorName: currentActor.name,
       action: "attendance:policy:create",
       subject: id,
-      detail: JSON.stringify({ organizationId, branchId, departmentId, version, effectiveFrom, effectiveTo, reason }),
+      detail: JSON.stringify({
+        organizationId,
+        branchId,
+        departmentId,
+        version,
+        effectiveFrom,
+        effectiveTo,
+        reason,
+      }),
     });
-    return json({ id, organizationId, branchId, departmentId, version, effectiveFrom, effectiveTo, supersededPolicies: Number((results[1] as any)?.meta?.changes || 0) + Number((results[2] as any)?.meta?.changes || 0), policy }, 201, origin);
+    return json(
+      {
+        id,
+        organizationId,
+        branchId,
+        departmentId,
+        version,
+        effectiveFrom,
+        effectiveTo,
+        supersededPolicies:
+          Number((results[1] as any)?.meta?.changes || 0) +
+          Number((results[2] as any)?.meta?.changes || 0),
+        policy,
+      },
+      201,
+      origin,
+    );
   }
 
   // ---- evaluation / recomputation ---------------------------------------
@@ -951,9 +1321,18 @@ export async function handleEnterpriseApi(
     if (req.method === "GET") {
       const from = url.searchParams.get("from") || undefined;
       const to = url.searchParams.get("to") || undefined;
-      if ((from && !isDateKey(from)) || (to && !isDateKey(to)) || (from && to && from > to))
+      if (
+        (from && !isDateKey(from)) ||
+        (to && !isDateKey(to)) ||
+        (from && to && from > to)
+      )
         return json({ error: "نطاق تاريخ غير صالح" }, 400, origin);
-      const events = await listEmployeeLifecycleEvents(env.DB, employeeId, from, to);
+      const events = await listEmployeeLifecycleEvents(
+        env.DB,
+        employeeId,
+        from,
+        to,
+      );
       return json({ employeeId, events }, 200, origin);
     }
 

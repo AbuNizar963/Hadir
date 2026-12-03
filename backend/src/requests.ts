@@ -325,14 +325,24 @@ export async function handleRequests(
       const submittedTimezone = String(body.timezone || timezone).trim();
       if (submittedTimezone !== timezone) {
         return json(
-          { error: "تغيرت المنطقة الزمنية للمؤسسة. حدّث الصفحة ثم أعد إرسال الطلب." },
+          {
+            error:
+              "تغيرت المنطقة الزمنية للمؤسسة. حدّث الصفحة ثم أعد إرسال الطلب.",
+          },
           409,
           origin,
         );
       }
-      if (type !== "permission" || body.startAt === undefined || body.endAt === undefined) {
+      if (
+        type !== "permission" ||
+        body.startAt === undefined ||
+        body.endAt === undefined
+      ) {
         return json(
-          { error: "الفترة الزمنية متاحة لطلبات الاستئذان ويجب تحديد بدايتها ونهايتها." },
+          {
+            error:
+              "الفترة الزمنية متاحة لطلبات الاستئذان ويجب تحديد بدايتها ونهايتها.",
+          },
           400,
           origin,
         );
@@ -516,11 +526,7 @@ export async function handleRequests(
       now(),
     );
     if (!reviewed) {
-      return json(
-        { error: "تمت مراجعة الطلب بواسطة مستخدم آخر" },
-        409,
-        origin,
-      );
+      return json({ error: "تمت مراجعة الطلب بواسطة مستخدم آخر" }, 409, origin);
     }
     await refreshEmployeeDailyStatus(env, row.employeeId, timezone);
     await refreshEmployeeReportFacts(

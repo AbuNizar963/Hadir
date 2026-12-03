@@ -179,11 +179,7 @@ class AdminMobileShell extends StatelessWidget {
       (Icons.bar_chart_outlined, Icons.bar_chart_rounded, 'التقارير'),
       (Icons.assessment_outlined, Icons.assessment_rounded, 'تقارير HR'),
       (Icons.policy_outlined, Icons.policy_rounded, 'سياسات الحضور'),
-      (
-        Icons.access_time_outlined,
-        Icons.access_time_filled,
-        'سجل الحركة',
-      ),
+      (Icons.access_time_outlined, Icons.access_time_filled, 'سجل الحركة'),
       (Icons.archive_outlined, Icons.archive_rounded, 'أرشيف التقارير'),
       (Icons.settings_outlined, Icons.settings_rounded, 'الإعدادات'),
     ];

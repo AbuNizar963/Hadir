@@ -15,24 +15,46 @@ import { startOfLocalDay, endOfLocalDay } from "./enterprise/time";
 const uid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
 
-export function isValidHrLeaveAttachmentPayload(contentType: string, bytes: ArrayBuffer): boolean {
+export function isValidHrLeaveAttachmentPayload(
+  contentType: string,
+  bytes: ArrayBuffer,
+): boolean {
   const data = new Uint8Array(bytes);
   if (data.length < 4) return false;
   switch (contentType.toLowerCase()) {
     case "application/pdf":
-      return data.length >= 5 && new TextDecoder().decode(data.subarray(0, 5)) === "%PDF-";
+      return (
+        data.length >= 5 &&
+        new TextDecoder().decode(data.subarray(0, 5)) === "%PDF-"
+      );
     case "image/jpeg":
       return data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff;
     case "image/png":
-      return data.length >= 8 && [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((value, index) => data[index] === value);
+      return (
+        data.length >= 8 &&
+        [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every(
+          (value, index) => data[index] === value,
+        )
+      );
     case "image/webp":
-      return data.length >= 12 &&
+      return (
+        data.length >= 12 &&
         new TextDecoder().decode(data.subarray(0, 4)) === "RIFF" &&
-        new TextDecoder().decode(data.subarray(8, 12)) === "WEBP";
+        new TextDecoder().decode(data.subarray(8, 12)) === "WEBP"
+      );
     case "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
-      if (data[0] !== 0x50 || data[1] !== 0x4b || data[2] !== 0x03 || data[3] !== 0x04) return false;
+      if (
+        data[0] !== 0x50 ||
+        data[1] !== 0x4b ||
+        data[2] !== 0x03 ||
+        data[3] !== 0x04
+      )
+        return false;
       const directory = new TextDecoder().decode(data);
-      return directory.includes("[Content_Types].xml") && directory.includes("word/document.xml");
+      return (
+        directory.includes("[Content_Types].xml") &&
+        directory.includes("word/document.xml")
+      );
     }
     default:
       return false;
@@ -44,13 +66,18 @@ export function calculateHrLeaveAttachmentExpiry(
   retentionDaysValue?: string,
 ): string | null {
   const retentionDays = Number(retentionDaysValue);
-  if (!Number.isInteger(retentionDays) || retentionDays <= 0 || retentionDays > 36500)
+  if (
+    !Number.isInteger(retentionDays) ||
+    retentionDays <= 0 ||
+    retentionDays > 36500
+  )
     return null;
   const createdAtMs = Date.parse(createdAt);
   if (!Number.isFinite(createdAtMs)) return null;
-  return new Date(createdAtMs + retentionDays * 24 * 60 * 60 * 1000).toISOString();
+  return new Date(
+    createdAtMs + retentionDays * 24 * 60 * 60 * 1000,
+  ).toISOString();
 }
-
 
 export async function cleanupExpiredHrLeaveAttachments(
   env: Env,
@@ -63,11 +90,18 @@ export async function cleanupExpiredHrLeaveAttachments(
   try {
     const result = await env.DB.prepare(
       "SELECT id,object_key AS objectKey FROM hr_leave_attachments WHERE deleted_at IS NULL AND expires_at IS NOT NULL AND expires_at<=? ORDER BY expires_at,id LIMIT 200",
-    ).bind(cutoff).all<{ id: string; objectKey: string }>();
+    )
+      .bind(cutoff)
+      .all<{ id: string; objectKey: string }>();
     rows = result.results || [];
   } catch (error) {
     console.error("[hr-leave-attachments] retention scan failed", error);
-    return { scanned: 0, deleted: 0, failed: 0, skipped: "HR_SCHEMA_NOT_READY" };
+    return {
+      scanned: 0,
+      deleted: 0,
+      failed: 0,
+      skipped: "HR_SCHEMA_NOT_READY",
+    };
   }
 
   let deleted = 0;
@@ -77,7 +111,9 @@ export async function cleanupExpiredHrLeaveAttachments(
       await env.LEAVE_ATTACHMENTS.delete(row.objectKey);
       const result = await env.DB.prepare(
         "UPDATE hr_leave_attachments SET deleted_at=? WHERE id=? AND deleted_at IS NULL",
-      ).bind(cutoff, row.id).run();
+      )
+        .bind(cutoff, row.id)
+        .run();
       if (Number(result.meta?.changes || 0) > 0) deleted += 1;
     } catch (error) {
       failed += 1;
@@ -87,7 +123,12 @@ export async function cleanupExpiredHrLeaveAttachments(
       });
     }
   }
-  return { scanned: rows.length, deleted, failed, hasMore: rows.length === 200 };
+  return {
+    scanned: rows.length,
+    deleted,
+    failed,
+    hasMore: rows.length === 200,
+  };
 }
 
 const json = (data: unknown, status = 200, origin = "*") =>
@@ -493,7 +534,10 @@ export async function handleHrLeaveApi(
       const bytes = await file.arrayBuffer();
       if (!isValidHrLeaveAttachmentPayload(file.type, bytes))
         return json(
-          { error: "محتوى الملف لا يطابق نوعه المعلن؛ ارفع ملفاً سليماً من النوع المسموح." },
+          {
+            error:
+              "محتوى الملف لا يطابق نوعه المعلن؛ ارفع ملفاً سليماً من النوع المسموح.",
+          },
           415,
           origin,
         );
@@ -542,7 +586,13 @@ export async function handleHrLeaveApi(
             String(actor.name || actor.id),
             "HR_LEAVE_ATTACHMENT_UPLOADED",
             `leave-request:${requestId}`,
-            JSON.stringify({ attachmentId: id, fileName: String(file.name).slice(0, 255), contentType: file.type, sizeBytes: file.size, sha256 }),
+            JSON.stringify({
+              attachmentId: id,
+              fileName: String(file.name).slice(0, 255),
+              contentType: file.type,
+              sizeBytes: file.size,
+              sha256,
+            }),
             createdAt,
           ),
         ]);
@@ -582,18 +632,32 @@ export async function handleHrLeaveApi(
         try {
           await env.DB.prepare(
             "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) VALUES(?,?,?,?,?,?,?)",
-          ).bind(
-            uid(),
-            actor.id,
-            String(actor.name || actor.id),
-            "HR_LEAVE_ATTACHMENT_DOWNLOADED",
-            `leave-request:${requestId}`,
-            JSON.stringify({ attachmentId, fileName: String(row.file_name || "") }),
-            now(),
-          ).run();
+          )
+            .bind(
+              uid(),
+              actor.id,
+              String(actor.name || actor.id),
+              "HR_LEAVE_ATTACHMENT_DOWNLOADED",
+              `leave-request:${requestId}`,
+              JSON.stringify({
+                attachmentId,
+                fileName: String(row.file_name || ""),
+              }),
+              now(),
+            )
+            .run();
         } catch (error) {
-          console.error("[hr-leave-attachment-audit] download access could not be recorded", error);
-          return json({ error: "تعذر تسجيل عملية الوصول إلى المرفق؛ أعد المحاولة لاحقاً." }, 503, origin);
+          console.error(
+            "[hr-leave-attachment-audit] download access could not be recorded",
+            error,
+          );
+          return json(
+            {
+              error: "تعذر تسجيل عملية الوصول إلى المرفق؛ أعد المحاولة لاحقاً.",
+            },
+            503,
+            origin,
+          );
         }
         return new Response(object.body, {
           status: 200,
@@ -610,7 +674,10 @@ export async function handleHrLeaveApi(
         try {
           await attachmentBucket.delete(String(row.object_key));
         } catch (error) {
-          console.error("[hr-leave-attachment-delete] R2 deletion failed", error);
+          console.error(
+            "[hr-leave-attachment-delete] R2 deletion failed",
+            error,
+          );
           return json(
             {
               error: "تعذر حذف المرفق من التخزين؛ لم يتم تغيير سجل المرفق.",
@@ -632,7 +699,10 @@ export async function handleHrLeaveApi(
             String(actor.name || actor.id),
             "HR_LEAVE_ATTACHMENT_DELETED",
             `leave-request:${requestId}`,
-            JSON.stringify({ attachmentId, fileName: String(row.file_name || "") }),
+            JSON.stringify({
+              attachmentId,
+              fileName: String(row.file_name || ""),
+            }),
             deletedAt,
           ),
         ]);
@@ -960,10 +1030,7 @@ export async function handleHrLeaveApi(
           String(request.status) === "returned" &&
           !request.actual_return_at &&
           !request.completed_at;
-        if (
-          String(request.status) !== "pending" &&
-          !editableReturnedRequest
-        )
+        if (String(request.status) !== "pending" && !editableReturnedRequest)
           return json(
             { error: "لا يمكن تعديل الطلب بعد اتخاذ قرار بشأنه" },
             409,
@@ -2497,14 +2564,24 @@ export async function handleHrLeaveApi(
     const from = String(url.searchParams.get("from") || "").trim();
     const to = String(url.searchParams.get("to") || "").trim();
     const employeeId = String(url.searchParams.get("employeeId") || "").trim();
-    const leaveTypeId = String(url.searchParams.get("leaveTypeId") || "").trim();
+    const leaveTypeId = String(
+      url.searchParams.get("leaveTypeId") || "",
+    ).trim();
     const validDay = (value: string) => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
       const parsed = new Date(value + "T00:00:00.000Z");
-      return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+      return (
+        Number.isFinite(parsed.getTime()) &&
+        parsed.toISOString().slice(0, 10) === value
+      );
     };
-    if (!validDay(from) || !validDay(to) || to < from ||
-        Date.parse(to + "T00:00:00.000Z") - Date.parse(from + "T00:00:00.000Z") > 3660 * 86400000) {
+    if (
+      !validDay(from) ||
+      !validDay(to) ||
+      to < from ||
+      Date.parse(to + "T00:00:00.000Z") - Date.parse(from + "T00:00:00.000Z") >
+        3660 * 86400000
+    ) {
       return json({ error: "حدد فترة صحيحة لا تتجاوز عشر سنوات" }, 400, origin);
     }
     if (employeeId && !(await adminCanAccessEmployee(env, actor, employeeId))) {
@@ -2513,44 +2590,73 @@ export async function handleHrLeaveApi(
     if (leaveTypeId) {
       const selectedLeaveType = await env.DB.prepare(
         "SELECT id,scope_type AS scopeType,scope_id AS scopeId,active FROM hr_leave_types WHERE id=? LIMIT 1",
-      ).bind(leaveTypeId).first<any>();
+      )
+        .bind(leaveTypeId)
+        .first<any>();
       if (!selectedLeaveType || Number(selectedLeaveType.active) !== 1)
-        return json({ error: "نوع الإجازة غير موجود أو غير فعال" }, 404, origin);
+        return json(
+          { error: "نوع الإجازة غير موجود أو غير فعال" },
+          404,
+          origin,
+        );
       if (actor.role !== "owner") {
         const adminScope = await env.DB.prepare(
           "SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
-        ).bind(actor.id).first<any>();
+        )
+          .bind(actor.id)
+          .first<any>();
         if (!leaveTypeInAdminScope(selectedLeaveType, adminScope))
           return json({ error: "نوع الإجازة خارج نطاقك الإداري" }, 403, origin);
       }
     }
-    const requiredReportTables = ["request_time_intervals", "request_review_audit"];
+    const requiredReportTables = [
+      "request_time_intervals",
+      "request_review_audit",
+    ];
     const reportTableRows = await env.DB.prepare(
       `SELECT name FROM sqlite_master WHERE type='table' AND name IN (${requiredReportTables.map(() => "?").join(",")})`,
-    ).bind(...requiredReportTables).all<{ name: string }>();
-    const existingReportTables = new Set((reportTableRows.results || []).map((row) => String(row.name)));
-    const missingReportTables = requiredReportTables.filter((name) => !existingReportTables.has(name));
+    )
+      .bind(...requiredReportTables)
+      .all<{ name: string }>();
+    const existingReportTables = new Set(
+      (reportTableRows.results || []).map((row) => String(row.name)),
+    );
+    const missingReportTables = requiredReportTables.filter(
+      (name) => !existingReportTables.has(name),
+    );
     if (missingReportTables.length) {
-      return json({
-        error: "HR_REPORT_SCHEMA_NOT_READY",
-        message: "يلزم تطبيق ترحيلات تقارير الأذونات قبل عرض التقرير.",
-        missingTables: missingReportTables,
-      }, 503, origin);
+      return json(
+        {
+          error: "HR_REPORT_SCHEMA_NOT_READY",
+          message: "يلزم تطبيق ترحيلات تقارير الأذونات قبل عرض التقرير.",
+          missingTables: missingReportTables,
+        },
+        503,
+        origin,
+      );
     }
-    const leaveColumns = await env.DB.prepare("PRAGMA table_info(hr_leave_requests)").all<{ name: string }>();
-    const missingReportColumns = ["completed_at"].filter((name) =>
-      !(leaveColumns.results || []).some((column) => column.name === name),
+    const leaveColumns = await env.DB.prepare(
+      "PRAGMA table_info(hr_leave_requests)",
+    ).all<{ name: string }>();
+    const missingReportColumns = ["completed_at"].filter(
+      (name) =>
+        !(leaveColumns.results || []).some((column) => column.name === name),
     );
     if (missingReportColumns.length) {
-      return json({
-        error: "HR_REPORT_SCHEMA_NOT_READY",
-        message: "يلزم تطبيق ترحيل إكمال الإجازات قبل عرض الحالات النهائية.",
-        missingColumns: missingReportColumns,
-      }, 503, origin);
+      return json(
+        {
+          error: "HR_REPORT_SCHEMA_NOT_READY",
+          message: "يلزم تطبيق ترحيل إكمال الإجازات قبل عرض الحالات النهائية.",
+          missingColumns: missingReportColumns,
+        },
+        503,
+        origin,
+      );
     }
-    const scopePredicate = actor.role === "owner"
-      ? "1=1"
-      : "EXISTS (SELECT 1 FROM admin_accounts a WHERE a.id=? AND a.active=1 AND a.organization_id=e.organization_id AND (a.branch_id IS NULL OR a.branch_id=e.branch_id) AND (a.department_id IS NULL OR a.department_id=e.department_id))";
+    const scopePredicate =
+      actor.role === "owner"
+        ? "1=1"
+        : "EXISTS (SELECT 1 FROM admin_accounts a WHERE a.id=? AND a.active=1 AND a.organization_id=e.organization_id AND (a.branch_id IS NULL OR a.branch_id=e.branch_id) AND (a.department_id IS NULL OR a.department_id=e.department_id))";
     const scopedBindings: unknown[] = actor.role === "owner" ? [] : [actor.id];
     const employeePredicate = employeeId ? " AND e.id=?" : "";
     const employeeBindings: unknown[] = employeeId ? [employeeId] : [];
@@ -2562,27 +2668,70 @@ export async function handleHrLeaveApi(
     const limit = 5000;
     const requestRows = await env.DB.prepare(
       `SELECT r.id,r.employee_id,r.leave_type_id,r.start_at,r.end_at,r.effective_end_at,r.actual_return_at,r.completed_at,r.requested_minutes,r.reason,r.status,r.created_at,r.updated_at,r.approved_at,e.name AS employeeName,e.job_number AS jobNumber,e.organization_id AS organizationId,e.branch_id AS branchId,e.department_id AS departmentId,t.name AS leaveTypeName,t.code AS leaveTypeCode,t.paid AS paid FROM hr_leave_requests r JOIN employees e ON e.id=r.employee_id JOIN hr_leave_types t ON t.id=r.leave_type_id WHERE r.start_at<? AND COALESCE(r.effective_end_at,r.end_at)>=? AND ${scopePredicate}${employeePredicate} AND (?='' OR r.leave_type_id=?) ORDER BY r.start_at DESC,r.id LIMIT ?`,
-    ).bind(rangeEndExclusive, rangeStart, ...scopedBindings, ...employeeBindings, leaveTypeId, leaveTypeId, limit + 1).all();
+    )
+      .bind(
+        rangeEndExclusive,
+        rangeStart,
+        ...scopedBindings,
+        ...employeeBindings,
+        leaveTypeId,
+        leaveTypeId,
+        limit + 1,
+      )
+      .all();
     const balanceRows = await env.DB.prepare(
       `SELECT b.employee_id AS employeeId,e.name AS employeeName,e.job_number AS jobNumber,t.id AS leaveTypeId,t.name AS leaveTypeName,t.code AS leaveTypeCode,t.paid AS paid,b.period_start AS periodStart,b.period_end AS periodEnd,b.opening_minutes AS openingMinutes,b.accrued_minutes AS accruedMinutes,b.consumed_minutes AS consumedMinutes,b.restored_minutes AS restoredMinutes,b.closing_minutes AS closingMinutes,b.version,b.updated_at AS updatedAt FROM hr_leave_balances b JOIN employees e ON e.id=b.employee_id JOIN hr_leave_types t ON t.id=b.leave_type_id WHERE b.period_start<=? AND b.period_end>=? AND ${scopePredicate}${employeePredicate} AND (?='' OR b.leave_type_id=?) ORDER BY e.name,t.name,b.period_start LIMIT ?`,
-    ).bind(to, from, ...scopedBindings, ...employeeBindings, leaveTypeId, leaveTypeId, limit + 1).all();
+    )
+      .bind(
+        to,
+        from,
+        ...scopedBindings,
+        ...employeeBindings,
+        leaveTypeId,
+        leaveTypeId,
+        limit + 1,
+      )
+      .all();
     const ledgerRows = await env.DB.prepare(
       `SELECT l.id,l.employee_id AS employeeId,e.name AS employeeName,e.job_number AS jobNumber,l.leave_type_id AS leaveTypeId,t.name AS leaveTypeName,t.code AS leaveTypeCode,l.amount_minutes AS amountMinutes,l.balance_after_minutes AS balanceAfterMinutes,l.event_type AS eventType,l.source_id AS sourceId,l.reason,l.actor_id AS actorId,l.occurred_at AS occurredAt FROM hr_leave_ledger l JOIN employees e ON e.id=l.employee_id JOIN hr_leave_types t ON t.id=l.leave_type_id WHERE l.occurred_at>=? AND l.occurred_at<? AND ${scopePredicate}${employeePredicate} AND (?='' OR l.leave_type_id=?) ORDER BY l.occurred_at DESC,l.id LIMIT ?`,
-    ).bind(rangeStart, rangeEndExclusive, ...scopedBindings, ...employeeBindings, leaveTypeId, leaveTypeId, limit + 1).all();
+    )
+      .bind(
+        rangeStart,
+        rangeEndExclusive,
+        ...scopedBindings,
+        ...employeeBindings,
+        leaveTypeId,
+        leaveTypeId,
+        limit + 1,
+      )
+      .all();
     const permissionRows = await env.DB.prepare(
       `SELECT i.id,i.request_id AS requestId,i.employee_id AS employeeId,e.name AS employeeName,e.job_number AS jobNumber,i.start_at AS startAt,i.end_at AS endAt,i.timezone,a.decision,a.reviewer_id AS reviewerId,a.reviewed_at AS reviewedAt FROM request_time_intervals i JOIN employees e ON e.id=i.employee_id LEFT JOIN request_review_audit a ON a.request_id=i.request_id WHERE i.start_at<? AND i.end_at>? AND ${scopePredicate}${employeePredicate} ORDER BY i.start_at DESC,i.id LIMIT ?`,
-    ).bind(rangeEndExclusive, rangeStart, ...scopedBindings, ...employeeBindings, limit + 1).all();
+    )
+      .bind(
+        rangeEndExclusive,
+        rangeStart,
+        ...scopedBindings,
+        ...employeeBindings,
+        limit + 1,
+      )
+      .all();
     const requests = requestRows.results || [];
     const balances = balanceRows.results || [];
     const movements = ledgerRows.results || [];
     const permissions = permissionRows.results || [];
-    const total = (key: string, rows: any[]) => rows.reduce((sum, row) => sum + Number(row[key] || 0), 0);
-    const permissionIntervalsByEmployee = new Map<string, Array<{ start: number; end: number }>>();
+    const total = (key: string, rows: any[]) =>
+      rows.reduce((sum, row) => sum + Number(row[key] || 0), 0);
+    const permissionIntervalsByEmployee = new Map<
+      string,
+      Array<{ start: number; end: number }>
+    >();
     for (const row of permissions as any[]) {
       if (row.decision !== "approved") continue;
       const start = Date.parse(String(row.startAt || ""));
       const end = Date.parse(String(row.endAt || ""));
-      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start)
+        continue;
       const clippedStart = Math.max(start, rangeStartMs);
       const clippedEnd = Math.min(end, rangeEndMs);
       if (clippedEnd <= clippedStart) continue;
@@ -2591,8 +2740,12 @@ export async function handleHrLeaveApi(
       intervals.push({ start: clippedStart, end: clippedEnd });
       permissionIntervalsByEmployee.set(employeeKey, intervals);
     }
-    const permissionMinutes = [...permissionIntervalsByEmployee.values()].reduce((totalMinutes, intervals) => {
-      intervals.sort((left, right) => left.start - right.start || left.end - right.end);
+    const permissionMinutes = [
+      ...permissionIntervalsByEmployee.values(),
+    ].reduce((totalMinutes, intervals) => {
+      intervals.sort(
+        (left, right) => left.start - right.start || left.end - right.end,
+      );
       let mergedStart = -1;
       let mergedEnd = -1;
       let minutes = 0;
@@ -2608,42 +2761,68 @@ export async function handleHrLeaveApi(
           mergedEnd = interval.end;
         }
       }
-      if (mergedStart >= 0) minutes += Math.ceil((mergedEnd - mergedStart) / 60000);
+      if (mergedStart >= 0)
+        minutes += Math.ceil((mergedEnd - mergedStart) / 60000);
       return totalMinutes + minutes;
     }, 0);
-    const completed = requests.filter((row: any) => row.status === "returned" && !!row.completed_at);
-    const earlyReturned = requests.filter((row: any) => row.status === "returned" && !!row.actual_return_at);
-    const returnedForEdit = requests.filter((row: any) => row.status === "returned" && !row.completed_at && !row.actual_return_at);
-    return json({
-      period: { from, to },
-      generatedAt: now(),
-      truncated: [requests, balances, movements, permissions].some((rows) => rows.length > limit),
-      summary: {
-        requests: requests.length,
-        pending: requests.filter((row: any) => row.status === "pending").length,
-        approved: requests.filter((row: any) => ["approved", "extended"].includes(String(row.status))).length,
-        completed: completed.length,
-        earlyReturned: earlyReturned.length,
-        returnedForEdit: returnedForEdit.length,
-        rejected: requests.filter((row: any) => row.status === "rejected").length,
-        cancelled: requests.filter((row: any) => ["cancelled", "partially_cancelled"].includes(String(row.status))).length,
-        requestedMinutes: total("requested_minutes", requests),
-        balanceRows: balances.length,
-        closingBalanceMinutes: total("closingMinutes", balances),
-        accruedMinutes: total("accruedMinutes", balances),
-        consumedMinutes: total("consumedMinutes", balances),
-        restoredMinutes: total("restoredMinutes", balances),
-        permissionIntervals: permissions.length,
-        approvedPermissionIntervals: permissions.filter((row: any) => row.decision === "approved").length,
-        pendingPermissionIntervals: permissions.filter((row: any) => !row.decision).length,
-        rejectedPermissionIntervals: permissions.filter((row: any) => row.decision === "rejected").length,
-        permissionMinutes,
+    const completed = requests.filter(
+      (row: any) => row.status === "returned" && !!row.completed_at,
+    );
+    const earlyReturned = requests.filter(
+      (row: any) => row.status === "returned" && !!row.actual_return_at,
+    );
+    const returnedForEdit = requests.filter(
+      (row: any) =>
+        row.status === "returned" && !row.completed_at && !row.actual_return_at,
+    );
+    return json(
+      {
+        period: { from, to },
+        generatedAt: now(),
+        truncated: [requests, balances, movements, permissions].some(
+          (rows) => rows.length > limit,
+        ),
+        summary: {
+          requests: requests.length,
+          pending: requests.filter((row: any) => row.status === "pending")
+            .length,
+          approved: requests.filter((row: any) =>
+            ["approved", "extended"].includes(String(row.status)),
+          ).length,
+          completed: completed.length,
+          earlyReturned: earlyReturned.length,
+          returnedForEdit: returnedForEdit.length,
+          rejected: requests.filter((row: any) => row.status === "rejected")
+            .length,
+          cancelled: requests.filter((row: any) =>
+            ["cancelled", "partially_cancelled"].includes(String(row.status)),
+          ).length,
+          requestedMinutes: total("requested_minutes", requests),
+          balanceRows: balances.length,
+          closingBalanceMinutes: total("closingMinutes", balances),
+          accruedMinutes: total("accruedMinutes", balances),
+          consumedMinutes: total("consumedMinutes", balances),
+          restoredMinutes: total("restoredMinutes", balances),
+          permissionIntervals: permissions.length,
+          approvedPermissionIntervals: permissions.filter(
+            (row: any) => row.decision === "approved",
+          ).length,
+          pendingPermissionIntervals: permissions.filter(
+            (row: any) => !row.decision,
+          ).length,
+          rejectedPermissionIntervals: permissions.filter(
+            (row: any) => row.decision === "rejected",
+          ).length,
+          permissionMinutes,
+        },
+        requests,
+        balances,
+        movements,
+        permissions,
       },
-      requests,
-      balances,
-      movements,
-      permissions,
-    }, 200, origin);
+      200,
+      origin,
+    );
   }
 
   return json({ error: "المسار غير موجود" }, 404, origin);
