@@ -115,6 +115,7 @@ export class TestD1 {
         is_vip INTEGER NOT NULL DEFAULT 0,
         auto_check_in INTEGER NOT NULL DEFAULT 0,
         auto_check_out INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT '2026-01-01T00:00:00.000Z',
         work_days_json TEXT NOT NULL DEFAULT '[]'
       );
       CREATE TABLE IF NOT EXISTS escape_events (
@@ -147,6 +148,20 @@ export class TestD1 {
         PRIMARY KEY (country_code, holiday_date)
       );
     `);
+    // Derived attendance tables mirror the production migrations used by
+    // request creation and professional attendance fact refresh.
+    this.exec(
+      readFileSync(
+        resolve(process.cwd(), "migrations/0004_daily_attendance_status.sql"),
+        "utf8",
+      ),
+    );
+    this.exec(
+      readFileSync(
+        resolve(process.cwd(), "migrations/0011_professional_attendance_reporting.sql"),
+        "utf8",
+      ),
+    );
     // Apply the same additive request audit migration used by production.
     this.exec(
       readFileSync(
