@@ -248,6 +248,7 @@ export type ShiftOccurrence = {
   start: Date;
   end: Date;
   scheduledMinutes: number;
+  paidBreakMinutes: number;
   unpaidBreakMinutes: number;
   timezone: string;
   schedule: WorkSchedule;
