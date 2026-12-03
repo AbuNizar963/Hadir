@@ -309,7 +309,7 @@ export default function ManagerRequests() {
 
   const manageApproval = async (
     request: any,
-    action: "delegate" | "escalate" | "return_for_edit",
+    action: "delegate" | "escalate" | "return_for_edit" | "cancel_delegation",
   ) => {
     if (request.type !== "hr-leave" || busy) return;
     const reason = window.prompt(
@@ -317,11 +317,13 @@ export default function ManagerRequests() {
         ? "اذكر سبب تفويض الموافقة:"
         : action === "escalate"
           ? "اذكر سبب تصعيد الطلب إلى المالك:"
-          : "اذكر سبب إعادة الطلب للموظف للتعديل:",
+          : action === "cancel_delegation"
+            ? "اذكر سبب إلغاء التفويض الحالي:"
+            : "اذكر سبب إعادة الطلب للموظف للتعديل:",
     )?.trim();
     if (!reason) return;
     const input: {
-      action: "delegate" | "escalate" | "return_for_edit";
+      action: "delegate" | "escalate" | "return_for_edit" | "cancel_delegation";
       reason: string;
       toApproverId?: string;
       startsAt?: string;
@@ -577,7 +579,7 @@ const RequestCard = memo(function RequestCard({
 }: {
   request: any;
   busy: boolean;
-  workflow: (request: any, action: "delegate" | "escalate" | "return_for_edit") => Promise<void>;
+  workflow: (request: any, action: "delegate" | "escalate" | "return_for_edit" | "cancel_delegation") => Promise<void>;
   review: (
     id: string,
     status: "approved" | "rejected",
@@ -662,6 +664,7 @@ const RequestCard = memo(function RequestCard({
       {request.type === "hr-leave" && (
         <div className="mt-3 flex flex-wrap gap-2 border-t border-border/60 pt-3">
           <button type="button" disabled={busy} className="rounded-lg border px-3 py-1.5 text-xs disabled:opacity-50" onClick={() => void workflow(request, "delegate")}>تفويض الموافقة</button>
+          <button type="button" disabled={busy} className="rounded-lg border px-3 py-1.5 text-xs disabled:opacity-50" onClick={() => void workflow(request, "cancel_delegation")}>إلغاء التفويض الحالي</button>
           <button type="button" disabled={busy} className="rounded-lg border px-3 py-1.5 text-xs disabled:opacity-50" onClick={() => void workflow(request, "escalate")}>تصعيد للمالك</button>
           <button type="button" disabled={busy} className="rounded-lg border px-3 py-1.5 text-xs disabled:opacity-50" onClick={() => void workflow(request, "return_for_edit")}>إرجاع للتعديل</button>
         </div>

@@ -879,7 +879,7 @@ export async function reviewBackendHrLeaveRequest(id: string, status: "approved"
 export async function manageBackendHrLeaveApproval(
   id: string,
   input: {
-    action: "delegate" | "escalate" | "return_for_edit";
+    action: "delegate" | "escalate" | "return_for_edit" | "cancel_delegation";
     reason: string;
     toApproverId?: string;
     startsAt?: string;
