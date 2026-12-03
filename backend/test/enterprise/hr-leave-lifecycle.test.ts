@@ -126,7 +126,7 @@ test("failed R2 attachment deletion preserves the database attachment record", a
     endAt: "2026-03-02T14:00:00.000Z",
   });
   d1.DB.exec(`
-    CREATE TABLE hr_leave_attachments (
+    CREATE TABLE IF NOT EXISTS hr_leave_attachments (
       id TEXT PRIMARY KEY,
       request_id TEXT NOT NULL REFERENCES hr_leave_requests(id) ON DELETE CASCADE,
       employee_id TEXT NOT NULL,
