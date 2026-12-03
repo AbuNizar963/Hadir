@@ -37,8 +37,8 @@ const statusLabel = (value: unknown) => {
 };
 const leaveRequestStatusLabel = (row: Record<string, unknown>) => {
   if (row.status !== "returned") return statusLabel(row.status);
-  if (Boolean(row.completed_at)) return "مكتمل";
-  if (Boolean(row.actual_return_at)) return "عودة مبكرة";
+  if (row.completed_at !== null && row.completed_at !== undefined) return "مكتمل";
+  if (row.actual_return_at !== null && row.actual_return_at !== undefined) return "عودة مبكرة";
   return "معاد للتعديل";
 };
 
