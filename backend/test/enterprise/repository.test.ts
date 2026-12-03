@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { createTestDb } from "./d1";
 import {
   appendCorrection,
+  appendEmployeeLifecycleEvent,
+  listEmployeeLifecycleEvents,
+  resolveEmployeeStatusAt,
   appendTimeZoneChange,
   createScheduleAssignment,
   ingestTimeEvent,
@@ -237,4 +240,77 @@ test("evaluation versions are appended with a diff, never overwritten", async ()
   );
   const count = d1.d1.db.prepare("SELECT COUNT(*) AS count FROM attendance_evaluations").get() as any;
   assert.equal(Number(count.count), 2);
+});
+
+test("employee lifecycle is append-only and resolves status by effective date", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  const append = async (
+    eventType: "HIRE" | "START" | "SUSPEND" | "RESUME" | "LEAVE" | "RETURN" | "TRANSFER" | "TERMINATE" | "REHIRE",
+    effectiveDate: string,
+  ) => {
+    const result = await appendEmployeeLifecycleEvent(d1.DB as any, {
+      employeeId: "emp-1",
+      eventType,
+      effectiveDate,
+      reason: `اختبار حدث ${eventType}`,
+      createdBy: "owner-1",
+      data: { source: "test-suite" },
+      createdAt: `${effectiveDate}T12:00:00.000Z`,
+    });
+    if (!result.ok) throw new Error(result.error);
+    return result.value;
+  };
+
+  await append("HIRE", "2026-01-01");
+  await append("START", "2026-01-05");
+  await append("SUSPEND", "2026-02-01");
+  await append("RESUME", "2026-02-10");
+  await append("TRANSFER", "2026-02-15");
+  await append("TERMINATE", "2026-03-01");
+  await append("REHIRE", "2026-04-01");
+
+  assert.equal(await resolveEmployeeStatusAt(d1.DB as any, "emp-1", "2025-12-31", "terminated"), "suspended");
+  assert.equal(await resolveEmployeeStatusAt(d1.DB as any, "emp-1", "2026-01-03", "terminated"), "suspended");
+  assert.equal(await resolveEmployeeStatusAt(d1.DB as any, "emp-1", "2026-01-10", "terminated"), "active");
+  assert.equal(await resolveEmployeeStatusAt(d1.DB as any, "emp-1", "2026-02-05", "active"), "suspended");
+  assert.equal(await resolveEmployeeStatusAt(d1.DB as any, "emp-1", "2026-02-20", "suspended"), "active");
+  assert.equal(await resolveEmployeeStatusAt(d1.DB as any, "emp-1", "2026-03-15", "active"), "terminated");
+  assert.equal(await resolveEmployeeStatusAt(d1.DB as any, "emp-1", "2026-04-02", "terminated"), "active");
+
+  const history = await listEmployeeLifecycleEvents(d1.DB as any, "emp-1");
+  assert.equal(history.length, 7);
+  assert.deepEqual(history.map((event) => event.eventType), [
+    "HIRE", "START", "SUSPEND", "RESUME", "TRANSFER", "TERMINATE", "REHIRE",
+  ]);
+  assert.equal(history[0].data.source, "test-suite");
+  assert.throws(
+    () => d1.d1.db.exec("UPDATE employee_lifecycle_events SET reason='rewritten'"),
+    /EMPLOYEE_LIFECYCLE_IMMUTABLE/,
+  );
+  assert.throws(
+    () => d1.d1.db.exec("DELETE FROM employee_lifecycle_events"),
+    /EMPLOYEE_LIFECYCLE_IMMUTABLE/,
+  );
+});
+
+test("employee lifecycle rejects invalid dates and missing reasons", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  const invalidDate = await appendEmployeeLifecycleEvent(d1.DB as any, {
+    employeeId: "emp-1",
+    eventType: "START",
+    effectiveDate: "2026-02-30",
+    reason: "تاريخ غير صالح",
+    createdBy: "owner-1",
+  });
+  assert.ok("ok" in invalidDate && !invalidDate.ok);
+  const missingReason = await appendEmployeeLifecycleEvent(d1.DB as any, {
+    employeeId: "emp-1",
+    eventType: "TERMINATE",
+    effectiveDate: "2026-03-01",
+    reason: "  ",
+    createdBy: "owner-1",
+  });
+  assert.ok("ok" in missingReason && !missingReason.ok);
 });
