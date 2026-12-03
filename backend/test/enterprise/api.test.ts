@@ -1091,8 +1091,6 @@ test("approved and normally completed full-day HR leave suppress daily absence",
 
 test("concurrent request reviewers cannot both transition the same pending request", async () => {
   const d1 = createTestDb();
-  d1.DB.exec("ALTER TABLE requests ADD COLUMN reviewed_at TEXT");
-  d1.DB.exec("ALTER TABLE requests ADD COLUMN reviewed_by TEXT");
   d1.DB.exec(
     "INSERT INTO requests(id,employee_id,employee_name,job_number,type,reason,status,created_at,start_date,end_date) VALUES('request-review-race','emp-1','أحمد','100','permission','اختبار التزامن','pending','2026-03-02T08:00:00.000Z','2026-03-02','2026-03-02')",
   );
