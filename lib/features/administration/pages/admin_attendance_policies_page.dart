@@ -140,7 +140,7 @@ class _AdminAttendancePoliciesPageState extends State<AdminAttendancePoliciesPag
       _success = null;
     });
     try {
-      await api.createOrganizationalReference(
+      final created = await api.createOrganizationalReference(
         entity: _newEntityType,
         code: _newCode.text.trim(),
         name: _newName.text.trim(),
@@ -150,6 +150,9 @@ class _AdminAttendancePoliciesPageState extends State<AdminAttendancePoliciesPag
       );
       if (!mounted) return;
       setState(() {
+        if (_newEntityType == 'organization') _organizationId = '${created['id']}';
+        if (_newEntityType == 'branch') _branchId = '${created['id']}';
+        if (_newEntityType == 'department') _departmentId = '${created['id']}';
         _success = 'تمت إضافة العنصر إلى الهيكل التنظيمي.';
         _newCode.clear();
         _newName.clear();
