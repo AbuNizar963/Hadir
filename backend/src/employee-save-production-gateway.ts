@@ -6,6 +6,8 @@ import {
   getConfiguredSystemTimeZone,
 } from "./system-timezone";
 import { administratorCanAccessEmployee, resolveOrganizationAssignment } from "./organizational-scope";
+import { dayKey } from "./enterprise/time";
+import { resolveEmployeeStatusAt } from "./enterprise/repository";
 
 type Env = {
   DB: D1Database;
@@ -235,16 +237,28 @@ async function saveEmployee(
     body.departmentId = assignment.departmentId;
   }
 
+  const timezone = await getConfiguredSystemTimeZone(
+    env.DB,
+    env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
+  );
+  const systemDay = dayKey(new Date(), timezone);
+  const lifecycleTable = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='employee_lifecycle_events' LIMIT 1",
+  ).first<{ name: string }>();
+  const legacyStatus = current.status === "active"
+    ? "active"
+    : current.status === "suspended"
+      ? "suspended"
+      : "terminated";
+  const currentStatus = lifecycleTable
+    ? await resolveEmployeeStatusAt(env.DB, id, systemDay, legacyStatus)
+    : legacyStatus;
+
   const sets: string[] = [];
   const values: any[] = [];
   if (body.status !== undefined && !["active", "suspended", "inactive", "terminated"].includes(String(body.status))) {
     return json({ error: "حالة الموظف غير صالحة" }, 400, o);
   }
-  const currentStatus = current.status === "active"
-    ? "active"
-    : current.status === "suspended"
-      ? "suspended"
-      : "terminated";
   const requestedStatus = body.status === undefined
     ? currentStatus
     : body.status === "active"
@@ -425,19 +439,6 @@ async function saveEmployee(
   if (!sets.length && policyMinutes === undefined)
     return json({ ok: true, employee: employeeOut(current) }, 200, o);
 
-  const timezone = await getConfiguredSystemTimeZone(
-    env.DB,
-    env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
-  );
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-  const dayPart = (type: string) =>
-    parts.find((part) => part.type === type)?.value || "00";
-  const systemDay = `${dayPart("year")}-${dayPart("month")}-${dayPart("day")}`;
   const timestamp = now();
 
   try {
