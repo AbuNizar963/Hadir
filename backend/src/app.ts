@@ -158,7 +158,7 @@ export default {
     if (publicEmployeeVerification && req.method === "GET") {
       const employeeId = decodeURIComponent(publicEmployeeVerification[1]);
       const employee = await env.DB.prepare(
-        "SELECT name,job_number AS jobNumber,status,department FROM employees WHERE id=? LIMIT 1",
+        "SELECT name,job_number AS jobNumber,status FROM employees WHERE id=? LIMIT 1",
       )
         .bind(employeeId)
         .first<any>();
@@ -175,7 +175,6 @@ export default {
             name: String(employee.name || ""),
             jobNumber: String(employee.jobNumber || ""),
             status: String(employee.status || "") === "active" ? "active" : "inactive",
-            department: employee.department ? String(employee.department) : null,
           },
         },
         200,
