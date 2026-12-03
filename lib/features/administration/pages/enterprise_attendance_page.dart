@@ -294,7 +294,14 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
                 const SizedBox(height: 4),
                 Wrap(
                   spacing: 10,
+                  runSpacing: 5,
                   children: [
+                    Text('مجدول ' + _minutes(minutes['scheduled'])),
+                    Text('فعلي ' + _minutes(minutes['actual'])),
+                    Text('متوقع ' + _minutes(minutes['expected'])),
+                    Text('مقدّر ' + _minutes(minutes['estimated'])),
+                    Text('معتمد ' + _minutes(minutes['approved'])),
+                    Text('قابل للدفع ' + _minutes(minutes['payable'])),
                     Text('تأخير ' + _int(minutes['late']).toString() + ' د'),
                     Text('مبكر ' + _int(minutes['earlyLeave']).toString() + ' د'),
                     Text('إضافي ' + _int(minutes['overtime']).toString() + ' د'),
@@ -354,18 +361,32 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
       children: _hourRows.map((row) {
         final minutes = _map(row['minutes']);
         return Card(
-          child: ListTile(
-            title: Text(_employeeName(row['employeeId']?.toString() ?? '')),
-            subtitle: Text('التاريخ: ' +
-                (row['attendanceDay']?.toString() ?? '—') +
-                ' · المناوبات: ' + _int(row['shifts']).toString()),
-            trailing: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.end,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('فعلي ' + _minutes(minutes['actual'])),
-                Text('معتمد ' + _minutes(minutes['approved'])),
-                Text('إضافي ' + _minutes(minutes['overtime'])),
+                Text(_employeeName(row['employeeId']?.toString() ?? ''),
+                    style: const TextStyle(fontWeight: FontWeight.w900)),
+                Text('التاريخ: ' +
+                    (row['attendanceDay']?.toString() ?? '—') +
+                    ' · المناوبات: ' + _int(row['shifts']).toString()),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 6,
+                  children: [
+                    Text('مجدول ' + _minutes(minutes['scheduled'])),
+                    Text('فعلي ' + _minutes(minutes['actual'])),
+                    Text('متوقع ' + _minutes(minutes['expected'])),
+                    Text('مقدّر ' + _minutes(minutes['estimated'])),
+                    Text('معتمد ' + _minutes(minutes['approved'])),
+                    Text('قابل للدفع ' + _minutes(minutes['payable'])),
+                    Text('إضافي ' + _minutes(minutes['overtime'])),
+                    Text('ليلي ' + _minutes(minutes['night'])),
+                    Text('عطلة ' + _minutes(minutes['holiday'])),
+                  ],
+                ),
               ],
             ),
           ),
