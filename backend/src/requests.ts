@@ -63,10 +63,11 @@ const typeLabel = (type: RequestRow["type"]) =>
   type === "permission" ? "استئذان" : type === "leave" ? "إجازة" : "انصراف";
 
 /**
- * Atomically reviews a pending request.
+ * Atomically transitions one pending request and records the decision.
  *
- * The status predicate is part of the UPDATE, not merely a preceding SELECT,
- * so concurrent reviewers cannot both successfully transition the same row.
+ * D1 batches are transactional. The audit insert uses SQLite changes() to
+ * observe the immediately preceding conditional UPDATE, so a concurrent
+ * reviewer cannot create an audit entry for a transition they did not win.
  */
 export async function transitionPendingRequest(
   db: D1Database,
@@ -75,14 +76,24 @@ export async function transitionPendingRequest(
   reviewerId: string,
   reviewedAt: string,
 ): Promise<boolean> {
-  const result = await db
-    .prepare(
-      "UPDATE requests SET status = ?, reviewed_at = ?, reviewed_by = ? WHERE id = ? AND status = 'pending'",
-    )
-    .bind(status, reviewedAt, reviewerId, requestId)
-    .run();
+  const results = await db.batch([
+    db
+      .prepare(
+        "UPDATE requests SET status = ? WHERE id = ? AND status = 'pending'",
+      )
+      .bind(status, requestId),
+    db
+      .prepare(
+        `INSERT INTO request_review_audit
+          (id, request_id, decision, reviewer_id, reviewed_at)
+         SELECT ?, ?, ?, ?, ?
+         WHERE changes() = 1
+         ON CONFLICT(request_id) DO NOTHING`,
+      )
+      .bind(uid(), requestId, status, reviewerId, reviewedAt),
+  ]);
 
-  return Number(result.meta.changes || 0) === 1;
+  return Number(results[0]?.meta.changes || 0) === 1;
 }
 
 async function adminCanAccessEmployee(
@@ -107,8 +118,6 @@ async function adminCanAccessEmployee(
       .first<any>()
       .catch(() => null),
   ]);
-  // Scoped administrators must never fall back to global access when scope
-  // columns are absent, incomplete, or the target employee is unknown.
   if (
     !scope ||
     !employee ||
@@ -123,12 +132,7 @@ async function adminCanAccessEmployee(
     (!scope.department_id || scope.department_id === employee.department_id)
   );
 }
-/**
- * Returns only administrators who are authorized to see the employee's request.
- * Owners retain global visibility; scoped managers are checked against the
- * employee's organization, branch, and department before any notification
- * containing employee or request details is created.
- */
+
 export async function getRequestNotificationRecipients(
   db: D1Database,
   employeeId: string,
@@ -437,15 +441,14 @@ export async function handleRequests(
         origin,
       );
     }
-    if (status === "approved" || status === "rejected") {
-      await refreshEmployeeDailyStatus(env, row.employeeId, timezone);
-      await refreshEmployeeReportFacts(
-        env,
-        row.employeeId,
-        row.startDate || today(timezone),
-        row.endDate || row.startDate || today(timezone),
-      );
-    }
+    await refreshEmployeeDailyStatus(env, row.employeeId, timezone);
+    await refreshEmployeeReportFacts(
+      env,
+      row.employeeId,
+      row.startDate || today(timezone),
+      row.endDate || row.startDate || today(timezone),
+    );
+    let notificationWarning: string | null = null;
     try {
       await notify(
         env,
@@ -458,29 +461,23 @@ export async function handleRequests(
         "/employee/notifications",
       );
     } catch (error) {
-      await env.DB.prepare(
-        "UPDATE requests SET status='pending', reviewed_at=NULL, reviewed_by=NULL WHERE id=? AND status=?",
-      )
-        .bind(requestMatch[1], status)
-        .run()
-        .catch(() => undefined);
-      await refreshEmployeeDailyStatus(env, row.employeeId, timezone);
-      await refreshEmployeeReportFacts(
-        env,
-        row.employeeId,
-        row.startDate || today(timezone),
-        row.endDate || row.startDate || today(timezone),
-      );
-      return json(
-        {
-          error: "تمت إعادة الطلب إلى قيد المراجعة لأن إشعار الموظف لم يُنشأ",
-          detail: error instanceof Error ? error.message : String(error),
-        },
-        500,
-        origin,
-      );
+      notificationWarning =
+        error instanceof Error ? error.message : String(error);
     }
-    return json({ ok: true, status }, 200, origin);
+    return json(
+      {
+        ok: true,
+        status,
+        ...(notificationWarning
+          ? {
+              notificationWarning:
+                "تم حفظ قرار المراجعة، لكن تعذر إنشاء إشعار الموظف.",
+            }
+          : {}),
+      },
+      200,
+      origin,
+    );
   }
   if (confirmMatch && method === "POST") {
     if (!actor || actor.role !== "staff")
