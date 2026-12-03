@@ -18,7 +18,7 @@ for (const fileName of requiredFiles) {
 }
 
 const redirects = readFileSync(new URL("_redirects", dist), "utf8");
-if (!redirects.split(/\\r?\\n/).some((line) => line.trim() === "/* /index.html 200")) {
+if (!redirects.split(/\r?\n/).some((line) => line.trim() === "/* /index.html 200")) {
   throw new Error("Production build validation failed: Cloudflare Pages SPA deep-link fallback is missing.");
 }
 
