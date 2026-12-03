@@ -220,7 +220,7 @@ export default function HrLeaveReports() {
                 </Button>
               ))}
             </div>
-            {report?.truncated && <p className="text-sm text-amber-700">تم بلوغ حد الصفوف؛ ضيّق الفترة أو حدد موظفاً للحصول على نتائج كاملة.</p>}
+            {report?.truncated && <p className="text-sm text-amber-700">تم بلوغ حد الصفوف؛ ضيّق الفترة الزمنية للحصول على نتائج كاملة.</p>}
             <div className="overflow-x-auto">
               {loading ? <p className="py-8 text-center text-sm text-muted-foreground">جارٍ تحميل التقرير…</p> :
                 !report ? <p className="py-8 text-center text-sm text-muted-foreground">لا توجد بيانات لعرضها.</p> :
