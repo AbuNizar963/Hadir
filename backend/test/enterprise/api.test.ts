@@ -1706,6 +1706,10 @@ test("HR leave report returns scoped leave balances, ledger movements, requests 
   d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,paid,scope_type,scope_id,effective_from,active,created_by,created_at,updated_at) VALUES('leave-type-outside','outside','نوع خارج النطاق',1,'organization','org-2','2026-01-01',1,'own-1','2026-01-01','2026-01-01')");
   d1.DB.exec("INSERT INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES('emp-3','leave-other','2026-01-01','2026-12-31',0,500,'2026-06-01')");
   d1.DB.exec("INSERT INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES('emp-1','leave-other','2026-01-01','2026-12-31',0,250,'2026-06-01')");
+  d1.DB.exec("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,created_by,created_at,updated_at) VALUES('leave-request-org-2','emp-3','leave-other','2026-06-20T06:00:00.000Z','2026-06-20T14:00:00.000Z',480,'خارج نطاق المدير','approved','report-org-2-leave-key','emp-3','2026-06-01','2026-06-02')");
+  d1.DB.exec("INSERT INTO hr_leave_ledger(id,employee_id,leave_type_id,amount_minutes,balance_after_minutes,event_type,source_id,idempotency_key,reason,actor_id,occurred_at,created_at) VALUES('ledger-org-2','emp-3','leave-other',500,500,'accrual','org-2-grant','report-org-2-ledger-key','بيانات خارج النطاق','mgr-2','2026-06-01T00:00:00.000Z','2026-06-01T00:00:00.000Z')");
+  d1.DB.exec("INSERT INTO request_time_intervals(id,request_id,employee_id,start_at,end_at,timezone,created_at) VALUES('permission-interval-org-2','permission-org-2','emp-3','2026-06-21T07:00:00.000Z','2026-06-21T08:00:00.000Z','Asia/Damascus','2026-06-01')");
+  d1.DB.exec("INSERT INTO request_review_audit(id,request_id,decision,reviewer_id,reviewed_at) VALUES('permission-review-org-2','permission-org-2','approved','mgr-2','2026-06-01T10:00:00.000Z')");
 
   const response = await handleHrLeaveApi(
     request("/api/hr/reports/leave?from=2026-06-01&to=2026-06-30"),
@@ -1727,6 +1731,18 @@ test("HR leave report returns scoped leave balances, ledger movements, requests 
   assert.equal("created_by" in report.requests[0], false);
   assert.deepEqual(report.movements.map((row: any) => row.id), ["ledger-1"]);
   assert.deepEqual(report.permissions.map((row: any) => row.requestId), ["permission-request-2", "permission-request-1"]);
+  assert.equal(report.requests.some((row: any) => row.id === "leave-request-org-2"), false);
+  assert.equal(report.balances.some((row: any) => row.employeeId === "emp-3"), false);
+  assert.equal(report.movements.some((row: any) => row.id === "ledger-org-2"), false);
+  assert.equal(report.permissions.some((row: any) => row.requestId === "permission-org-2"), false);
+
+  const forbiddenEmployee = await handleHrLeaveApi(
+    request("/api/hr/reports/leave?from=2026-06-01&to=2026-06-30&employeeId=emp-3"),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  assert.equal(forbiddenEmployee?.status, 403);
 
   const forbidden = await handleHrLeaveApi(
     request("/api/hr/reports/leave?from=2026-06-01&to=2026-06-30"),

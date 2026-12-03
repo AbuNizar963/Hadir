@@ -77,7 +77,7 @@
 | المعرّف | المصدر | المتطلب | المكان/الدليل | طريقة الاختبار | الحالة |
 |---|---|---|---|---|---|
 | RPT-001 | المهمة 1 و2 | التقرير اليومي بلا تغيير بصري | baseline images/PDF | pixel comparison | مكتمل ومثبت |
-| RPT-002 | المهمة 2 | تقارير الإجازات والأذونات والأرصدة والقطع والتمديد | `/api/hr/reports/leave` يعرض الطلبات وحالات الإكمال/العودة، الأرصدة، ledger movements، وقرارات الأذونات ودقائق اتحاد فتراتها؛ يدعم نطاق المدير وفلاتر الموظف ونوع الإجازة مع رفض leave type خارج النطاق؛ واجهات Web وFlutter تعرض التفاصيل | HR report API/filter/scope tests؛ production Worker and D1 schema rollout remain pending | منفذ جزئياً |
+| RPT-002 | المهمة 2 | تقارير الإجازات والأذونات والأرصدة والقطع والتمديد | `/api/hr/reports/leave` يعرض الطلبات وحالات الإكمال/العودة، الأرصدة، ledger movements، وقرارات الأذونات ودقائق اتحاد فتراتها؛ يدعم نطاق المدير وفلاتر الموظف ونوع الإجازة مع رفض الموظف/نوع الإجازة خارج النطاق | اختبارات API للبيانات متعددة المجموعات وفلاتر التاريخ/الموظف/النوع والعزل بين المؤسسات؛ production Worker وD1 schema rollout ما زالا غير منفذين | منفذ جزئياً |
 | RPT-003 | المهمة 2 | PDF/Excel والطباعة والتحقق من الصلاحيات | تقارير HR تدعم CSV/Excel/PDF في Web وExcel/PDF في Flutter؛ تعرض حالات completed/early-return/returned-for-edit في الملخص والصفوف والتصدير؛ التقرير اليومي الأصلي لم يتغير | export code covered by CI; production PDF worker compatibility and visual print verification remain outstanding | منفذ جزئياً |
 | UX-001 | المهمة 2 | دورة الموظف كاملة على Web وFlutter | إنشاء الطلب وعرض الأرصدة موجودان؛ عمليات ما بعد الاعتماد أصبحت في واجهات الإدارة، لكن سجل الحركات والمرفقات والتقارير وواجهات الأذونات ما زالت ناقصة | end-to-end cross-platform test | منفذ جزئياً |
 
@@ -86,7 +86,7 @@
 | المعرّف | المصدر | المتطلب | المكان/الدليل | طريقة الاختبار | الحالة |
 |---|---|---|---|---|---|
 | SEC-001 | المهمة 1 و2 | server-side role checks وعزل بيانات الموظفين | Worker authorization وenterprise API | API authorization tests | منفذ جزئياً |
-| SEC-002 | المهمة 2 | عزل المؤسسة/الفروع/الأقسام | أساس كيانات النطاق موجود في migrations `0031/0032/0035` وبعض فلاتر الإجازات؛ التغطية الشاملة لكل API وعمليات CRUD غير مثبتة | cross-scope tests | منفذ جزئياً |
+| SEC-002 | المهمة 2 | عزل المؤسسة/الفروع/الأقسام | أساس كيانات النطاق موجود في migrations `0031/0032/0035` وبعض فلاتر الإجازات؛ تقرير HR يفلتر الطلبات والأرصدة والحركات وفترات الأذونات بنطاق المدير | اختبار API يزرع بيانات مؤسسة ثانية ويثبت استبعادها من مجموعات التقرير الأربع ورفض `employeeId` خارج النطاق؛ التغطية الشاملة لبقية APIs وعمليات CRUD ما زالت غير مثبتة | منفذ جزئياً |
 | SEC-003 | المهمة 2 | audit كامل لكل عملية حساسة | سجلات التدقيق append-only؛ عمليات رفع/تنزيل/حذف مرفقات الإجازة تسجل في `enterprise_audit_log`؛ migration `0044` تحمي السجلات وأحداث الإجازة وفترات الإذن من التعديل/الحذف | attachment audit tests pass; unified audit coverage for remaining mutations/delegations remains outstanding | منفذ جزئياً |
 | SEC-004 | المهمة 2 | مرفقات آمنة بروابط وصلاحيات وretention | مسارات R2 مقيدة بالطلب والموظف؛ توقيع الملف يتحقق قبل التخزين؛ فشل تسجيل تدقيق التنزيل يمنع تسليم الملف؛ cleanup آلي bounded/retry-safe عند ضبط retention | access/signature/audit/retention tests pass; actual R2 retention configuration and post-deploy verification remain pending | منفذ جزئياً |
 | INF-001 | المهمة 2 | فحص Cloudflare resources وQueues/KV/R2/D1 وخطة backup/restore | تم توثيق حالة D1 وبدأ اختبار SQLite محلي مع استعادة؛ لا يوجد حتى الآن إثبات استعادة فعلية إلى D1 معزولة أو backup/restore production drill | isolated D1 restore test | منفذ جزئياً |
