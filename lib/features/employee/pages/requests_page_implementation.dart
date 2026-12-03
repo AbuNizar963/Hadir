@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:timezone/data/latest.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as timezone;
@@ -47,6 +48,9 @@ class _RequestsPageState extends State<RequestsPage> {
   String? _leaveLoadError;
   String _filter = 'all';
   String _query = '';
+  final Map<String, List<Map<String, dynamic>>> _attachments = {};
+  final Set<String> _loadingAttachments = {};
+  final Map<String, String> _attachmentErrors = {};
 
   @override
   void initState() {
@@ -224,6 +228,171 @@ class _RequestsPageState extends State<RequestsPage> {
         onSelected: (_) => setState(() => _filter = value),
       ),
     );
+  }
+
+  String _attachmentContentType(String name) {
+    switch (name.split('.').last.toLowerCase()) {
+      case 'pdf':
+        return 'application/pdf';
+      case 'jpg':
+      case 'jpeg':
+        return 'image/jpeg';
+      case 'png':
+        return 'image/png';
+      case 'webp':
+        return 'image/webp';
+      case 'docx':
+        return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      default:
+        return '';
+    }
+  }
+
+  Future<void> _loadAttachments(String requestId) async {
+    final current = service;
+    if (current == null || _attachments.containsKey(requestId)) return;
+    setState(() {
+      _loadingAttachments.add(requestId);
+      _attachmentErrors.remove(requestId);
+    });
+    try {
+      final rows = await current.leaveAttachments(requestId);
+      if (!mounted) return;
+      setState(() => _attachments[requestId] = rows);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _attachmentErrors[requestId] = HadirApi.errorMessage(error));
+    } finally {
+      if (mounted) setState(() => _loadingAttachments.remove(requestId));
+    }
+  }
+
+  Future<void> _uploadLeaveAttachment(String requestId) async {
+    final current = service;
+    if (current == null) return;
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'docx'],
+        allowMultiple: false,
+        withData: true,
+      );
+      if (result == null || result.files.isEmpty) return;
+      final file = result.files.single;
+      final bytes = file.bytes;
+      if (bytes == null || bytes.isEmpty) {
+        _snack('تعذر قراءة الملف المحدد.');
+        return;
+      }
+      if (bytes.lengthInBytes > 10 * 1024 * 1024) {
+        _snack('حجم الملف يتجاوز 10 ميغابايت.');
+        return;
+      }
+      final contentType = _attachmentContentType(file.name);
+      if (contentType.isEmpty) {
+        _snack('نوع الملف غير مدعوم.');
+        return;
+      }
+      setState(() {
+        _loadingAttachments.add(requestId);
+        _attachmentErrors.remove(requestId);
+      });
+      await current.uploadLeaveAttachment(
+        requestId: requestId,
+        fileName: file.name,
+        bytes: bytes,
+        contentType: contentType,
+      );
+      _attachments.remove(requestId);
+      await _loadAttachments(requestId);
+      _snack('تم رفع المرفق بنجاح.');
+    } catch (error) {
+      if (mounted) {
+        setState(() => _attachmentErrors[requestId] = HadirApi.errorMessage(error));
+      }
+    } finally {
+      if (mounted) setState(() => _loadingAttachments.remove(requestId));
+    }
+  }
+
+  Future<void> _downloadLeaveAttachment(
+    String requestId,
+    Map<String, dynamic> attachment,
+  ) async {
+    final current = service;
+    if (current == null) return;
+    try {
+      final bytes = await current.downloadLeaveAttachment(
+        requestId: requestId,
+        attachmentId: '\${attachment['id']}',
+      );
+      await FilePicker.platform.saveFile(
+        fileName: '\${attachment['fileName'] ?? 'leave-attachment'}',
+        bytes: bytes,
+      );
+      _snack('تم تجهيز الملف للتنزيل.');
+    } catch (error) {
+      _snack(HadirApi.errorMessage(error));
+    }
+  }
+
+  Future<void> _previewLeaveImage(
+    String requestId,
+    Map<String, dynamic> attachment,
+  ) async {
+    final current = service;
+    if (current == null) return;
+    try {
+      final bytes = await current.downloadLeaveAttachment(
+        requestId: requestId,
+        attachmentId: '\${attachment['id']}',
+      );
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => Dialog(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: InteractiveViewer(
+              child: Image.memory(bytes, fit: BoxFit.contain),
+            ),
+          ),
+        ),
+      );
+    } catch (error) {
+      _snack(HadirApi.errorMessage(error));
+    }
+  }
+
+  Future<void> _deleteLeaveAttachment(
+    String requestId,
+    Map<String, dynamic> attachment,
+  ) async {
+    final current = service;
+    if (current == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('حذف المرفق'),
+        content: Text('هل تريد حذف «\${attachment['fileName']}»؟'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('حذف')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await current.deleteLeaveAttachment(
+        requestId: requestId,
+        attachmentId: '\${attachment['id']}',
+      );
+      _attachments.remove(requestId);
+      await _loadAttachments(requestId);
+      _snack('تم حذف المرفق.');
+    } catch (error) {
+      _snack(HadirApi.errorMessage(error));
+    }
   }
 
   Widget _requestCard(Map<String, dynamic> row) {
