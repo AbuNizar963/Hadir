@@ -132,12 +132,15 @@ class AttendanceService {
     );
     final challengeId = challenge['challengeId']?.toString();
     final expiresAt = DateTime.tryParse('${challenge['expiresAt'] ?? ''}');
+    final expiresInSeconds =
+        int.tryParse('${challenge['expiresInSeconds'] ?? 60}') ?? 60;
     if (challengeId == null || challengeId.isEmpty || expiresAt == null) {
       throw Exception('لم يكتمل التحقق من الحضور على الخادم.');
     }
     return AttendanceChallenge(
       challengeId: challengeId,
       expiresAt: expiresAt.toUtc(),
+      expiresInSeconds: expiresInSeconds.clamp(1, 60),
       distance: distance,
       accuracyMeters: position.accuracy,
       locationName: '${place['name'] ?? 'موقع العمل'}',
@@ -187,6 +190,7 @@ class AttendanceService {
 class AttendanceChallenge {
   final String challengeId;
   final DateTime expiresAt;
+  final int expiresInSeconds;
   final double distance;
   final double accuracyMeters;
   final String locationName;
@@ -198,6 +202,7 @@ class AttendanceChallenge {
   const AttendanceChallenge({
     required this.challengeId,
     required this.expiresAt,
+    required this.expiresInSeconds,
     required this.distance,
     required this.accuracyMeters,
     required this.locationName,
