@@ -74,7 +74,7 @@ export default function HrLeaveReports() {
 
   useEffect(() => {
     let active = true;
-    void Promise.all([getBackendEmployees(), getBackendHrLeaveTypes()])
+    void Promise.all([getBackendEmployees(), getBackendHrLeaveTypes("admin")])
       .then(([employeeRows, leaveTypeRows]) => {
         if (!active) return;
         setEmployees(employeeRows.map((row) => ({
