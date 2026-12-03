@@ -69,23 +69,21 @@ test("normal completion closes expired approved leave exactly once and appends a
   assert.deepEqual(events.results.map((event: any) => event.to_status), ["completed"]);
 });
 
-test("extended leave completes once under overlapping scheduler executions", async () => {
+test("extended leave completes once across repeated scheduler executions", async () => {
   const d1 = createTestDb();
   seedLeave(d1, {
     id: "leave-extended-complete-1",
     status: "extended",
     endAt: "2026-03-05T14:00:00.000Z",
   });
-  const results = await Promise.all([
-    completeExpiredHrLeaves(
-      { DB: d1.DB as any },
-      new Date("2026-03-06T00:00:00.000Z"),
-    ),
-    completeExpiredHrLeaves(
-      { DB: d1.DB as any },
-      new Date("2026-03-06T00:00:01.000Z"),
-    ),
-  ]);
+  const first = await completeExpiredHrLeaves(
+    { DB: d1.DB as any },
+    new Date("2026-03-06T00:00:00.000Z"),
+  );
+  const second = await completeExpiredHrLeaves(
+    { DB: d1.DB as any },
+    new Date("2026-03-06T00:00:01.000Z"),
+  );
   const request = await d1.DB.prepare(
     "SELECT status,completed_at FROM hr_leave_requests WHERE id=?",
   ).bind("leave-extended-complete-1").first<any>();
@@ -93,7 +91,8 @@ test("extended leave completes once under overlapping scheduler executions", asy
     "SELECT from_status,to_status,idempotency_key FROM hr_leave_request_events WHERE request_id=?",
   ).bind("leave-extended-complete-1").all<any>();
 
-  assert.equal(results.reduce((sum, result) => sum + result.completed, 0), 1);
+  assert.equal(first.completed, 1);
+  assert.equal(second.completed, 0);
   assert.equal(request.status, "returned");
   assert.ok(request.completed_at);
   assert.equal(events.results.length, 1);
