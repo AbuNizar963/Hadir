@@ -384,6 +384,14 @@ class _AdminHrReportsPageState extends State<AdminHrReportsPage> {
                 const Card(child: Padding(padding: EdgeInsets.all(12), child: Text('تم بلوغ حد الصفوف؛ ضيّق الفترة الزمنية للحصول على نتائج كاملة.'))),
               if (_error != null)
                 Card(color: Theme.of(context).colorScheme.errorContainer, child: Padding(padding: const EdgeInsets.all(12), child: Text(_error!))),
+              if (_report['truncated'] == true)
+                Card(
+                  color: Theme.of(context).colorScheme.tertiaryContainer,
+                  child: const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Text('تم بلوغ حد السجلات المعروضة؛ هذه النتائج جزئية وليست إجمالي الفترة. ضيّق الفترة أو حدّد موظفاً أو نوع إجازة للحصول على نتائج أدق.'),
+                  ),
+                ),
               if (summary.isNotEmpty) ...[
                 GridView.count(
                   crossAxisCount: MediaQuery.sizeOf(context).width > 650 ? 4 : 2,
