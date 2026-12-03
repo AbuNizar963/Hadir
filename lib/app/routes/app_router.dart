@@ -80,6 +80,7 @@ Set<String>? _requiredAdminRoles(String location) {
 
   if (location == '/admin/manage' ||
       location == '/manager/employees' ||
+      location == '/manager/employees/transfer' ||
       location == '/manager/workforce' ||
       location == '/admin/audit' ||
       location == '/manager/audit' ||
