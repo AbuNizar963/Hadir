@@ -26,6 +26,8 @@ export type ShiftReportRow = {
   actualEnd: string | null;
   status: string;
   breakMinutes: number;
+  paidBreakMinutes: number;
+  unpaidBreakMinutes: number;
   workedMinutes: number;
   calendarDays: string[];
   spansDays: number;
@@ -73,6 +75,8 @@ export function buildShiftReport(shifts: ShiftRecord[]): ShiftReportRow[] {
       actualEnd: shift.actualEnd,
       status: shift.status,
       breakMinutes: shift.breakMinutes,
+      paidBreakMinutes: shift.paidBreakMinutes,
+      unpaidBreakMinutes: shift.unpaidBreakMinutes,
       workedMinutes: shift.workedMinutes,
       calendarDays: shift.calendarDays,
       spansDays: shift.calendarDays.length,
