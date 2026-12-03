@@ -2425,7 +2425,7 @@ export async function handleHrLeaveApi(
       summary: {
         requests: requests.length,
         pending: requests.filter((row: any) => row.status === "pending").length,
-        approved: requests.filter((row: any) => ["approved", "extended"].includes(String(row.status))).length + completed.length,
+        approved: requests.filter((row: any) => ["approved", "extended"].includes(String(row.status))).length,
         completed: completed.length,
         earlyReturned: earlyReturned.length,
         returnedForEdit: returnedForEdit.length,
