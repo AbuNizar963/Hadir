@@ -11,3 +11,6 @@ BEFORE DELETE ON employee_lifecycle_events
 BEGIN
   SELECT RAISE(ABORT, 'EMPLOYEE_LIFECYCLE_IMMUTABLE');
 END;
+
+CREATE INDEX IF NOT EXISTS idx_employee_lifecycle_effective
+ON employee_lifecycle_events(employee_id, effective_date DESC, created_at DESC, id DESC);
