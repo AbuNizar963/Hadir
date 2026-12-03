@@ -26,6 +26,7 @@ const EmployeeHistory = lazy(() => import("@/pages/EmployeeHistory"));
 const EmployeeScanAutoFlow = lazy(() => import("@/pages/EmployeeScanAutoFlow"));
 const EmployeeProfile = lazy(() => import("@/pages/EmployeeProfile"));
 const EmployeeCenter = lazy(() => import("@/pages/EmployeeCenter"));
+const EmployeeVerify = lazy(() => import("@/pages/EmployeeVerify"));
 const EmployeeNotifications = lazy(
   () => import("@/pages/EmployeeNotifications"),
 );
@@ -280,6 +281,7 @@ export default function App() {
               </EmployeeShell>
             }
           />
+          <Route path="/employee/verify/:employeeId" element={<EmployeeVerify />} />
           <Route
             path="/employee/premium"
             element={<Navigate to="/employee/center" replace />}
