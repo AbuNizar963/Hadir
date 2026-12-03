@@ -8,55 +8,65 @@ type PolicyRow = {
 const validClock = (value: unknown): value is string =>
   typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
 
+export function validateAttendancePolicy(
+  input: unknown,
+  version = DEFAULT_POLICY.version,
+): AttendancePolicy | null {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const parsed = input as Record<string, unknown>;
+  const rounding = parsed.rounding && typeof parsed.rounding === "object"
+    ? parsed.rounding as Record<string, unknown>
+    : {};
+  const nightWindow = parsed.nightWindow && typeof parsed.nightWindow === "object"
+    ? parsed.nightWindow as Record<string, unknown>
+    : {};
+  const candidate: AttendancePolicy = {
+    ...DEFAULT_POLICY,
+    ...parsed,
+    version: String(version || parsed.version || DEFAULT_POLICY.version),
+    rounding: {
+      ...DEFAULT_POLICY.rounding,
+      ...rounding,
+    } as AttendancePolicy["rounding"],
+    nightWindow: {
+      ...DEFAULT_POLICY.nightWindow,
+      ...nightWindow,
+    } as AttendancePolicy["nightWindow"],
+  };
+  const numericValues = [
+    candidate.graceMinutes,
+    candidate.earlyLeaveGraceMinutes,
+    candidate.overtimeGraceMinutes,
+    candidate.rounding.stepMinutes,
+    candidate.maxShiftMinutes,
+    candidate.absenceAfterMinutes,
+    candidate.minimumOvertimeMinutes,
+    candidate.maximumOvertimeMinutes,
+  ];
+  if (
+    !numericValues.every((value) => Number.isFinite(value) && value >= 0) ||
+    candidate.maxShiftMinutes < 60 ||
+    candidate.rounding.stepMinutes < 1 ||
+    !["NONE", "NEAREST"].includes(candidate.rounding.mode) ||
+    typeof candidate.autoApprove !== "boolean" ||
+    !validClock(candidate.nightWindow.start) ||
+    !validClock(candidate.nightWindow.end) ||
+    candidate.minimumOvertimeMinutes > candidate.maximumOvertimeMinutes
+  ) return null;
+  return candidate;
+}
+
+function defaultForVersion(version: string | null | undefined): AttendancePolicy {
+  return { ...DEFAULT_POLICY, version: String(version || DEFAULT_POLICY.version) };
+}
+
 function validatedPolicy(row: PolicyRow | null): AttendancePolicy {
   if (!row) return DEFAULT_POLICY;
   try {
-    const parsed = JSON.parse(row.policy_json) as Record<string, unknown>;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return DEFAULT_POLICY;
-    const rounding = parsed.rounding && typeof parsed.rounding === "object"
-      ? parsed.rounding as Record<string, unknown>
-      : {};
-    const nightWindow = parsed.nightWindow && typeof parsed.nightWindow === "object"
-      ? parsed.nightWindow as Record<string, unknown>
-      : {};
-    const candidate: AttendancePolicy = {
-      ...DEFAULT_POLICY,
-      ...parsed,
-      version: String(row.version || parsed.version || DEFAULT_POLICY.version),
-      rounding: {
-        ...DEFAULT_POLICY.rounding,
-        ...rounding,
-      } as AttendancePolicy["rounding"],
-      nightWindow: {
-        ...DEFAULT_POLICY.nightWindow,
-        ...nightWindow,
-      } as AttendancePolicy["nightWindow"],
-    };
-    const numericValues = [
-      candidate.graceMinutes,
-      candidate.earlyLeaveGraceMinutes,
-      candidate.overtimeGraceMinutes,
-      candidate.rounding.stepMinutes,
-      candidate.maxShiftMinutes,
-      candidate.absenceAfterMinutes,
-      candidate.minimumOvertimeMinutes,
-      candidate.maximumOvertimeMinutes,
-    ];
-    if (
-      !numericValues.every((value) => Number.isFinite(value) && value >= 0) ||
-      candidate.maxShiftMinutes < 60 ||
-      candidate.rounding.stepMinutes < 1 ||
-      !["NONE", "NEAREST"].includes(candidate.rounding.mode) ||
-      typeof candidate.autoApprove !== "boolean" ||
-      !validClock(candidate.nightWindow.start) ||
-      !validClock(candidate.nightWindow.end) ||
-      candidate.minimumOvertimeMinutes > candidate.maximumOvertimeMinutes
-    ) {
-      return { ...DEFAULT_POLICY, version: String(row.version || DEFAULT_POLICY.version) };
-    }
-    return candidate;
+    const parsed = JSON.parse(row.policy_json);
+    return validateAttendancePolicy(parsed, row.version) || defaultForVersion(row.version);
   } catch {
-    return { ...DEFAULT_POLICY, version: String(row.version || DEFAULT_POLICY.version) };
+    return defaultForVersion(row.version);
   }
 }
 
