@@ -23,6 +23,10 @@ class _AdminHrReportsPageState extends State<AdminHrReportsPage> {
   DateTime _from = DateTime(HadirTime.now().year, HadirTime.now().month, 1);
   DateTime _to = DateTime(HadirTime.now().year, HadirTime.now().month, HadirTime.now().day);
   Map<String, dynamic> _report = <String, dynamic>{};
+  List<Map<String, dynamic>> _employees = [];
+  List<Map<String, dynamic>> _leaveTypes = [];
+  String _employeeId = '';
+  String _leaveTypeId = '';
   String _tab = 'requests';
   bool _loading = true;
   bool _exporting = false;
@@ -94,6 +98,16 @@ class _AdminHrReportsPageState extends State<AdminHrReportsPage> {
       final token = await HadirSession().adminToken();
       if (token == null || token.isEmpty) throw StateError('انتهت جلسة الإدارة.');
       _api = HadirApi(token: token);
+      try {
+        final results = await Future.wait([_api!.employees(), _api!.hrLeaveTypes()]);
+        if (!mounted) return;
+        setState(() {
+          _employees = results[0].whereType<Map>().map((row) => Map<String, dynamic>.from(row)).toList();
+          _leaveTypes = results[1].whereType<Map>().map((row) => Map<String, dynamic>.from(row)).toList();
+        });
+      } catch (_) {
+        // Report access remains available if optional filter lists are unavailable.
+      }
       await _load();
     } catch (error) {
       if (!mounted) return;
@@ -116,7 +130,7 @@ class _AdminHrReportsPageState extends State<AdminHrReportsPage> {
       _error = null;
     });
     try {
-      final report = await api.hrLeaveReport(from: _date(_from), to: _date(_to));
+      final report = await api.hrLeaveReport(from: _date(_from), to: _date(_to), employeeId: _employeeId, leaveTypeId: _leaveTypeId);
       if (!mounted) return;
       setState(() {
         _report = report;
@@ -375,6 +389,44 @@ class _AdminHrReportsPageState extends State<AdminHrReportsPage> {
                     children: [
                       OutlinedButton.icon(onPressed: () => _pickDate(true), icon: const Icon(Icons.calendar_today), label: Text('من ${_date(_from)}')),
                       OutlinedButton.icon(onPressed: () => _pickDate(false), icon: const Icon(Icons.event), label: Text('إلى ${_date(_to)}')),
+                      SizedBox(
+                        width: 220,
+                        child: DropdownButtonFormField<String>(
+                          value: _employeeId,
+                          isExpanded: true,
+                          decoration: const InputDecoration(labelText: 'الموظف', border: OutlineInputBorder(), isDense: true),
+                          items: [
+                            const DropdownMenuItem(value: '', child: Text('جميع الموظفين')),
+                            ..._employees.map((row) => DropdownMenuItem(
+                              value: '${row['id']}',
+                              child: Text('${row['name'] ?? row['id']} · ${row['job_number'] ?? row['jobNumber'] ?? ''}', overflow: TextOverflow.ellipsis),
+                            )),
+                          ],
+                          onChanged: _loading ? null : (value) {
+                            setState(() => _employeeId = value ?? '');
+                            _load();
+                          },
+                        ),
+                      ),
+                      SizedBox(
+                        width: 220,
+                        child: DropdownButtonFormField<String>(
+                          value: _leaveTypeId,
+                          isExpanded: true,
+                          decoration: const InputDecoration(labelText: 'نوع الإجازة', border: OutlineInputBorder(), isDense: true),
+                          items: [
+                            const DropdownMenuItem(value: '', child: Text('جميع الأنواع')),
+                            ..._leaveTypes.map((row) => DropdownMenuItem(
+                              value: '${row['id']}',
+                              child: Text('${row['name'] ?? row['id']}', overflow: TextOverflow.ellipsis),
+                            )),
+                          ],
+                          onChanged: _loading ? null : (value) {
+                            setState(() => _leaveTypeId = value ?? '');
+                            _load();
+                          },
+                        ),
+                      ),
                       FilledButton.icon(onPressed: _loading ? null : _load, icon: const Icon(Icons.search), label: const Text('عرض التقرير')),
                     ],
                   ),
