@@ -22,6 +22,7 @@ import {
   getBackendHrLeaveBalances,
   getBackendHrLeaveRequests,
   getBackendHrLeaveTypes,
+  getBackendSystemTimeZone,
   updateBackendHrLeaveLifecycle,
 } from "@/lib/backend";
 import { formatDurationMinutes, minutesBetween } from "@/lib/utils";
@@ -72,6 +73,60 @@ async function loadAvatarDataUrl(employeeId: string): Promise<string | null> {
   }
 }
 
+function zonedDateTimeToIso(date: string, time: string, timezone: string): string {
+  const dateParts = date.split("-").map(Number);
+  const timeParts = time.split(":").map(Number);
+  if (dateParts.length !== 3 || timeParts.length < 2 || [...dateParts, ...timeParts].some((value) => !Number.isInteger(value))) {
+    throw new Error("تاريخ أو وقت الإجازة غير صالح.");
+  }
+  const [year, month, day] = dateParts;
+  const [hour, minute] = timeParts;
+  const target = Date.UTC(year, month - 1, day, hour, minute, timeParts[2] || 0);
+  const formatter = new Intl.DateTimeFormat("en-GB", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  });
+  let instant = target;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const parts = Object.fromEntries(formatter.formatToParts(new Date(instant)).map((part) => [part.type, part.value]));
+    const represented = Date.UTC(
+      Number(parts.year),
+      Number(parts.month) - 1,
+      Number(parts.day),
+      Number(parts.hour),
+      Number(parts.minute),
+      Number(parts.second),
+    );
+    const difference = target - represented;
+    if (difference === 0) return new Date(instant).toISOString();
+    instant += difference;
+  }
+  throw new Error("الوقت المحدد غير موجود في المنطقة الزمنية بسبب تغيير التوقيت المحلي.");
+}
+
+function zonedDateTimeParts(value: string, timezone: string) {
+  const formatter = new Intl.DateTimeFormat("en-GB", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  const parts = Object.fromEntries(formatter.formatToParts(new Date(value)).map((part) => [part.type, part.value]));
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    time: `${parts.hour}:${parts.minute}`,
+  };
+}
+
 const arTime = (v: string) =>
   new Date(v).toLocaleTimeString("ar-EG", {
     hour: "2-digit",
@@ -98,6 +153,10 @@ export default function EmployeeCenter() {
   const [leaveTypeId, setLeaveTypeId] = useState("");
   const [leaveStart, setLeaveStart] = useState("");
   const [leaveEnd, setLeaveEnd] = useState("");
+  const [leaveStartTime, setLeaveStartTime] = useState("09:00");
+  const [leaveEndTime, setLeaveEndTime] = useState("17:00");
+  const [leaveTimezone, setLeaveTimezone] = useState("Asia/Damascus");
+  const [leaveTimezoneLoaded, setLeaveTimezoneLoaded] = useState(false);
   const [leaveReason, setLeaveReason] = useState("");
   const [leaveBusy, setLeaveBusy] = useState(false);
   const [leaveError, setLeaveError] = useState("");
@@ -125,12 +184,13 @@ export default function EmployeeCenter() {
           },
         );
 
-        const [attendanceResult, requestsResult, leaveTypesResult, leaveBalancesResult, leaveRequestsResult] = await Promise.allSettled([
+        const [attendanceResult, requestsResult, leaveTypesResult, leaveBalancesResult, leaveRequestsResult, timezoneResult] = await Promise.allSettled([
           getBackendAttendance(2000),
           getBackendRequests(),
           getBackendHrLeaveTypes(),
           getBackendHrLeaveBalances(profile.id || session.employeeId),
           getBackendHrLeaveRequests(profile.id || session.employeeId),
+          getBackendSystemTimeZone(),
         ]);
         if (!alive) return;
         if (attendanceResult.status === "fulfilled") {
@@ -153,7 +213,11 @@ export default function EmployeeCenter() {
         }
         if (leaveBalancesResult.status === "fulfilled") setLeaveBalances(leaveBalancesResult.value || []);
         if (leaveRequestsResult.status === "fulfilled") setLeaveRequests(leaveRequestsResult.value || []);
-        const secondaryErrors = [attendanceResult, requestsResult, leaveTypesResult, leaveBalancesResult, leaveRequestsResult].filter(
+        if (timezoneResult.status === "fulfilled" && timezoneResult.value?.timezone) {
+          setLeaveTimezone(timezoneResult.value.timezone);
+          setLeaveTimezoneLoaded(true);
+        }
+        const secondaryErrors = [attendanceResult, requestsResult, leaveTypesResult, leaveBalancesResult, leaveRequestsResult, timezoneResult].filter(
           (result) => result.status === "rejected",
         );
         if (secondaryErrors.length) {
@@ -181,16 +245,29 @@ export default function EmployeeCenter() {
       setLeaveError("اختر نوع الإجازة والتاريخين واكتب السبب.");
       return;
     }
-    const start = new Date(`${leaveStart}T00:00:00.000Z`);
-    const end = new Date(`${leaveEnd}T23:59:59.000Z`);
-    if (end < start) {
+    if (!leaveTimezoneLoaded) {
+      setLeaveError("تعذر تحديد المنطقة الزمنية للمؤسسة. حدّث الصفحة ثم حاول مجددًا.");
+      return;
+    }
+    const selectedType = leaveTypes.find((item) => String(item.id) === leaveTypeId);
+    const hourly = selectedType?.unit === "hour";
+    let start: Date;
+    let end: Date;
+    try {
+      start = new Date(zonedDateTimeToIso(leaveStart, hourly ? leaveStartTime : "00:00", leaveTimezone));
+      end = new Date(zonedDateTimeToIso(leaveEnd, hourly ? leaveEndTime : "23:59", leaveTimezone));
+    } catch (error) {
+      setLeaveError(error instanceof Error ? error.message : "تعذر تحويل وقت الإجازة.");
+      return;
+    }
+    if (end <= start) {
       setLeaveError("تاريخ النهاية يجب أن يكون بعد تاريخ البداية.");
       return;
     }
     setLeaveBusy(true);
     setLeaveError("");
     try {
-      const requestedMinutes = Math.floor((end.getTime() - start.getTime()) / 86400000 + 1) * 480;
+      const requestedMinutes = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / 60000));
       if (editingLeaveId) {
         await updateBackendHrLeaveLifecycle({
           id: editingLeaveId,
@@ -236,8 +313,12 @@ export default function EmployeeCenter() {
     }
     setEditingLeaveId(String(request.id));
     setLeaveTypeId(String(request.leave_type_id || ""));
-    setLeaveStart(start.toISOString().slice(0, 10));
-    setLeaveEnd(end.toISOString().slice(0, 10));
+    const startParts = zonedDateTimeParts(start.toISOString(), leaveTimezone);
+    const endParts = zonedDateTimeParts(end.toISOString(), leaveTimezone);
+    setLeaveStart(startParts.date);
+    setLeaveEnd(endParts.date);
+    setLeaveStartTime(startParts.time);
+    setLeaveEndTime(endParts.time);
     setLeaveReason(String(request.reason || ""));
     setLeaveError("");
     setLeaveFormOpen(true);
@@ -711,6 +792,10 @@ export default function EmployeeCenter() {
             </label>
             <label className="text-xs font-bold">من<input type="date" value={leaveStart} onChange={(event) => setLeaveStart(event.target.value)} className="mt-1 w-full rounded-xl border bg-background px-3 py-2.5 text-sm" /></label>
             <label className="text-xs font-bold">إلى<input type="date" value={leaveEnd} min={leaveStart || undefined} onChange={(event) => setLeaveEnd(event.target.value)} className="mt-1 w-full rounded-xl border bg-background px-3 py-2.5 text-sm" /></label>
+            {leaveTypes.find((item) => String(item.id) === leaveTypeId)?.unit === "hour" && <>
+              <label className="text-xs font-bold">وقت البداية<input type="time" value={leaveStartTime} onChange={(event) => setLeaveStartTime(event.target.value)} className="mt-1 w-full rounded-xl border bg-background px-3 py-2.5 text-sm" /></label>
+              <label className="text-xs font-bold">وقت النهاية<input type="time" value={leaveEndTime} onChange={(event) => setLeaveEndTime(event.target.value)} className="mt-1 w-full rounded-xl border bg-background px-3 py-2.5 text-sm" /></label>
+            </>}
             <label className="text-xs font-bold sm:col-span-2">السبب<textarea value={leaveReason} onChange={(event) => setLeaveReason(event.target.value)} rows={3} className="mt-1 w-full rounded-xl border bg-background px-3 py-2.5 text-sm" placeholder="اكتب سبب الطلب بوضوح" /></label>
             <button type="submit" disabled={leaveBusy} className="btn-primary sm:col-span-2 disabled:opacity-60">{leaveBusy ? "جارٍ الحفظ…" : editingLeaveId ? "حفظ التعديل وإعادة الإرسال" : "إرسال للمراجعة"}</button>
             {editingLeaveId && <button type="button" disabled={leaveBusy} onClick={() => { setEditingLeaveId(null); setLeaveFormOpen(false); setLeaveError(""); }} className="btn-secondary sm:col-span-2">إلغاء التعديل</button>}
