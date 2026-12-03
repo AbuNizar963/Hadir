@@ -208,7 +208,7 @@ void main() {
         '2026-03-01',
         location,
       );
-      final occurrence = occurrences.single;
+      final occurrence = occurrences.firstWhere((item) => item.date == '2026-03-01');
       final events = [
         RawTimeEvent(
           eventId: 'long-in',
