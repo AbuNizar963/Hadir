@@ -401,7 +401,7 @@ class _AdminHrReportsPageState extends State<AdminHrReportsPage> {
                     _metric('الرصيد الختامي', _minutes(summary['closingBalanceMinutes'])),
                     _metric('المستحق', _minutes(summary['accruedMinutes'])),
                     _metric('المستهلك', _minutes(summary['consumedMinutes'])),
-                    _metric('دقائق الأذونات', _minutes(summary['permissionMinutes'])),
+                    _metric('دقائق الأذونات المعتمدة', _minutes(summary['permissionMinutes'])),
                   ],
                 ),
               ],
