@@ -289,8 +289,9 @@ export default function EmployeeCenter() {
     });
     return map;
   }, [attendance]);
+  const appBasePath = String(import.meta.env.BASE_URL || "/").replace(/\/$/, "");
   const qrValue = employee
-    ? `${window.location.origin}/employee/verify/${encodeURIComponent(employee.id)}`
+    ? `${window.location.origin}${appBasePath}/employee/verify/${encodeURIComponent(employee.id)}`
     : "";
 
   if (!session) return null;
