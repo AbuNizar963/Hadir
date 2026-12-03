@@ -304,6 +304,23 @@ class HadirApi {
     return {'timezone': timezone, 'serverNow': serverNow};
   }
 
+  Future<Map<String, dynamic>> organizationalReference() async {
+    return _asMap((await dio.get('/api/organizational-reference')).data);
+  }
+
+  Future<Map<String, dynamic>> enterprisePolicies({String? date}) async {
+    return _asMap((await dio.get(
+      '/api/enterprise/policies',
+      queryParameters: {if (date != null && date.isNotEmpty) 'date': date},
+    )).data);
+  }
+
+  Future<Map<String, dynamic>> createEnterprisePolicy({
+    required Map<String, dynamic> policy,
+  }) async {
+    return _asMap((await dio.post('/api/enterprise/policies', data: policy)).data);
+  }
+
   Future<Map<String, dynamic>> hrLeaveReport({
     required String from,
     required String to,
