@@ -100,6 +100,12 @@ const NAV: ManagerNavItem[] = [
     editRoles: ["owner", "manager"],
   },
   {
+    to: "/manager/hr-reports",
+    label: "تقارير الموارد البشرية",
+    icon: ClipboardList,
+    editRoles: ["owner", "manager"],
+  },
+  {
     to: "/manager/attendance-ledger",
     label: "سجل الحركة",
     icon: Clock3,
