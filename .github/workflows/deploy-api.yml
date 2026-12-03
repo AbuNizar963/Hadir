@@ -137,15 +137,42 @@ jobs:
             echo "- Local restore: integrity and foreign-key checks passed"
           } >> "$GITHUB_STEP_SUMMARY"
           rm -f "$backup_file" /tmp/hadir-d1-backup-verify.sql "$manifest_file" /tmp/hadir-d1-backup-manifest-verify.json /tmp/hadir-d1-restore-test.db
-      - name: Apply pending remote D1 migrations
+      - name: Verify required D1 migration ledger before Worker deployment
         working-directory: backend
         shell: bash
         run: |
           set -euo pipefail
-          # The migration ledger makes this command idempotent. Applying it on
-          # every backend deployment avoids shallow-history false negatives and
-          # guarantees the Worker never reaches new code before its schema.
-          timeout 120s npx wrangler d1 migrations apply hadir --remote
+          raw="$(npx wrangler d1 execute hadir --remote --json --command 'SELECT name FROM d1_migrations')"
+          python - "$raw" <<'PY'
+          import json, sys
+
+          payload = json.loads(sys.argv[1])
+          rows = []
+          for item in payload if isinstance(payload, list) else [payload]:
+              rows.extend(item.get("results") or [])
+
+          applied = {str(row.get("name")) for row in rows}
+          expected = [
+              "0036_operational_organizational_scope.sql",
+              "0037_hr_leave_completion.sql",
+              "0038_employee_lifecycle_immutable.sql",
+              "0039_hr_leave_attachment_retention.sql",
+              "0040_attendance_challenge_idempotency.sql",
+              "0041_settings_audit_log.sql",
+              "0042_requests_review_audit.sql",
+              "0043_permission_time_intervals.sql",
+              "0044_attendance_excused_minutes.sql",
+              "0045_hr_request_event_immutability.sql",
+              "0046_hr_approval_delegation_history.sql",
+          ]
+          missing = [name for name in expected if name not in applied]
+          if missing:
+              raise SystemExit(
+                  "Worker deployment blocked: the independent D1 migrations workflow "
+                  f"has not applied: {missing}"
+              )
+          print("Required D1 migration ledger is present; continuing with Worker checks.")
+          PY
 
       - name: Verify employee foreign-key lifecycle
         working-directory: backend

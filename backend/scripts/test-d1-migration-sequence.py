@@ -1,0 +1,514 @@
+#!/usr/bin/env python3
+"""Exercise the complete checked-in D1 migration chain against an empty SQLite DB.
+
+This test uses synthetic rows only. It never connects to Cloudflare or Production.
+"""
+from __future__ import annotations
+
+import re
+import sqlite3
+from pathlib import Path
+
+MIGRATIONS = Path(__file__).resolve().parents[1] / "migrations"
+EXPECTED_TAIL = [
+    "0036_operational_organizational_scope.sql",
+    "0037_hr_leave_completion.sql",
+    "0038_employee_lifecycle_immutable.sql",
+    "0039_hr_leave_attachment_retention.sql",
+    "0040_attendance_challenge_idempotency.sql",
+    "0041_settings_audit_log.sql",
+    "0042_requests_review_audit.sql",
+    "0043_permission_time_intervals.sql",
+    "0044_attendance_excused_minutes.sql",
+    "0045_hr_request_event_immutability.sql",
+    "0046_hr_approval_delegation_history.sql",
+]
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise AssertionError(message)
+
+
+def table_columns(db: sqlite3.Connection, table: str) -> list[str]:
+    return [str(row[1]) for row in db.execute(f'PRAGMA table_info("{table}")')]
+
+
+def index_details(db: sqlite3.Connection, table: str) -> dict[str, dict]:
+    details: dict[str, dict] = {}
+    for row in db.execute(f'PRAGMA index_list("{table}")'):
+        name = str(row[1])
+        columns = [
+            str(info[2])
+            for info in db.execute(f'PRAGMA index_info("{name}")')
+        ]
+        details[name] = {
+            "unique": int(row[2]),
+            "origin": str(row[3]),
+            "partial": int(row[4]) if len(row) > 4 else 0,
+            "columns": columns,
+        }
+    return details
+
+
+def expect_trigger_rejection(db: sqlite3.Connection, sql: str, params: tuple, label: str) -> None:
+    try:
+        db.execute(sql, params)
+    except sqlite3.IntegrityError:
+        return
+    raise AssertionError(f"{label}: immutability trigger did not reject the write")
+
+
+def insert_attendance(db: sqlite3.Connection, row_id: str, challenge_id: str | None = None) -> None:
+    db.execute(
+        """
+        INSERT INTO attendance (
+            id, employee_id, job_number, employee_name, type, timestamp,
+            lat, lng, distance_meters, device_id, ip, qr_code, location_id,
+            challenge_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            row_id,
+            "migration-test-employee",
+            "MIGRATION-TEST",
+            "Migration Test",
+            "check_in",
+            "2026-12-04T00:00:00Z",
+            0.0,
+            0.0,
+            0.0,
+            "synthetic-device",
+            "127.0.0.1",
+            "synthetic-qr",
+            None,
+            challenge_id,
+        ),
+    )
+
+
+def main() -> None:
+    files = sorted(MIGRATIONS.glob("*.sql"), key=lambda path: path.name)
+    names = [path.name for path in files]
+    missing = [name for name in EXPECTED_TAIL if name not in names]
+    require(not missing, f"Required migration sequence is incomplete: {missing}")
+
+    tail = [name for name in names if re.match(r"^(003[6-9]|004[0-6])_", name)]
+    require(tail == EXPECTED_TAIL, f"Unexpected 0036-0046 migration order: {tail}")
+    prefixes = [name[:4] for name in tail]
+    require(len(prefixes) == len(set(prefixes)), "Duplicate numeric prefixes exist in 0036-0046")
+
+    legacy_prefixes: dict[str, list[str]] = {}
+    for name in names:
+        match = re.match(r"^(\d{4})_", name)
+        if match and int(match.group(1)) < 36:
+            legacy_prefixes.setdefault(match.group(1), []).append(name)
+    legacy_duplicates = {
+        prefix: entries for prefix, entries in legacy_prefixes.items() if len(entries) > 1
+    }
+    if legacy_duplicates:
+        print(
+            "Existing pre-0036 duplicate numeric prefixes retained unchanged: "
+            + ", ".join(sorted(legacy_duplicates))
+        )
+
+    db = sqlite3.connect(":memory:")
+    db.execute("PRAGMA foreign_keys = ON")
+    delegation_before: dict | None = None
+    delegation_rows_before: list[tuple] | None = None
+    delegation_columns_before: list[str] | None = None
+
+    for path in files:
+        name = path.name
+        sql = path.read_text(encoding="utf-8")
+
+        if name == "0036_operational_organizational_scope.sql":
+            # Seed a synthetic legacy row before the scope migration to verify
+            # that the historical migration backfills it from employees.
+            db.execute(
+                """
+                INSERT INTO employees (
+                    id, job_number, name, pin_hash, created_at,
+                    organization_id, branch_id, department_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    "migration-test-employee",
+                    "MIGRATION-TEST",
+                    "Migration Test",
+                    "synthetic-pin-hash",
+                    "2026-12-04T00:00:00Z",
+                    "org-default",
+                    "branch-test",
+                    "department-test",
+                ),
+            )
+            db.execute(
+                """
+                INSERT INTO attendance (
+                    id, employee_id, job_number, employee_name, type, timestamp,
+                    lat, lng, distance_meters, device_id, ip, qr_code, location_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    "scope-backfill-row",
+                    "migration-test-employee",
+                    "MIGRATION-TEST",
+                    "Migration Test",
+                    "check_in",
+                    "2026-12-04T00:00:00Z",
+                    0.0,
+                    0.0,
+                    0.0,
+                    "synthetic-device",
+                    "127.0.0.1",
+                    "synthetic-qr",
+                    None,
+                ),
+            )
+            db.executescript(sql)
+            scoped = db.execute(
+                """
+                SELECT organization_id, branch_id, department_id
+                FROM attendance WHERE id = 'scope-backfill-row'
+                """
+            ).fetchone()
+            require(
+                scoped == ("org-default", "branch-test", "department-test"),
+                f"0036 organizational scope backfill mismatch: {scoped}",
+            )
+            for table in (
+                "attendance",
+                "daily_attendance_status",
+                "requests",
+                "audit",
+                "escape_events",
+            ):
+                columns = set(table_columns(db, table))
+                require(
+                    {"organization_id", "branch_id", "department_id"} <= columns,
+                    f"0036 did not add all scope columns to {table}",
+                )
+            expected_indexes = {
+                "idx_attendance_org_scope",
+                "idx_daily_status_org_scope",
+                "idx_requests_org_scope",
+                "idx_audit_org_scope",
+                "idx_escape_events_org_scope",
+            }
+            actual_indexes = {
+                str(row[0])
+                for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='index'"
+                )
+            }
+            require(
+                expected_indexes <= actual_indexes,
+                f"0036 scope indexes missing: {sorted(expected_indexes - actual_indexes)}",
+            )
+            expected_triggers = {
+                "trg_attendance_scope_insert",
+                "trg_attendance_scope_employee_update",
+                "trg_daily_status_scope_insert",
+                "trg_requests_scope_insert",
+                "trg_requests_scope_employee_update",
+                "trg_audit_scope_insert",
+                "trg_escape_scope_insert",
+            }
+            actual_triggers = {
+                str(row[0])
+                for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='trigger'"
+                )
+            }
+            require(
+                expected_triggers <= actual_triggers,
+                f"0036 scope triggers missing: {sorted(expected_triggers - actual_triggers)}",
+            )
+            print("0036 operational organizational scope: schema, backfill, indexes, triggers OK.")
+            continue
+
+        if name == "0040_attendance_challenge_idempotency.sql":
+            # Execute the ALTER first, seed unique synthetic challenge IDs, and
+            # prove the dataset is duplicate-free before creating the unique index.
+            alter_sql, index_sql = sql.split("CREATE UNIQUE INDEX", 1)
+            db.executescript(alter_sql)
+            insert_attendance(db, "challenge-row-1", "challenge-test-1")
+            insert_attendance(db, "challenge-row-2", "challenge-test-2")
+            duplicates = db.execute(
+                """
+                SELECT challenge_id, COUNT(*)
+                FROM attendance
+                WHERE challenge_id IS NOT NULL
+                GROUP BY challenge_id
+                HAVING COUNT(*) > 1
+                """
+            ).fetchall()
+            require(not duplicates, f"Duplicate challenge IDs before unique index: {duplicates}")
+            db.executescript("CREATE UNIQUE INDEX" + index_sql)
+            try:
+                insert_attendance(db, "challenge-row-duplicate", "challenge-test-1")
+            except sqlite3.IntegrityError:
+                pass
+            else:
+                raise AssertionError("0040 unique challenge index allowed a duplicate challenge_id")
+            print("0040 attendance challenge idempotency: duplicate precheck and unique index OK.")
+            continue
+
+        if name == "0046_hr_approval_delegation_history.sql":
+            db.executemany(
+                """
+                INSERT INTO hr_leave_approval_delegations (
+                    id, request_id, approval_sequence, from_approver_id,
+                    to_approver_id, reason, starts_at, ends_at, status, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        "delegation-active",
+                        "synthetic-request",
+                        1,
+                        "approver-a",
+                        "delegate-a",
+                        "synthetic active record",
+                        "2026-12-04T00:00:00Z",
+                        None,
+                        "active",
+                        "2026-12-04T00:00:00Z",
+                    ),
+                    (
+                        "delegation-revoked",
+                        "synthetic-request",
+                        1,
+                        "approver-a",
+                        "delegate-b",
+                        "synthetic revoked record",
+                        "2026-12-03T00:00:00Z",
+                        "2026-12-03T01:00:00Z",
+                        "revoked",
+                        "2026-12-03T00:00:00Z",
+                    ),
+                    (
+                        "delegation-expired",
+                        "synthetic-request",
+                        1,
+                        "approver-a",
+                        "delegate-c",
+                        "synthetic expired record",
+                        "2026-12-02T00:00:00Z",
+                        "2026-12-02T01:00:00Z",
+                        "expired",
+                        "2026-12-02T00:00:00Z",
+                    ),
+                ],
+            )
+            delegation_columns_before = table_columns(db, "hr_leave_approval_delegations")
+            delegation_rows_before = db.execute(
+                "SELECT * FROM hr_leave_approval_delegations ORDER BY id"
+            ).fetchall()
+            delegation_before = index_details(db, "hr_leave_approval_delegations")
+            db.executescript(sql)
+
+            columns_after = table_columns(db, "hr_leave_approval_delegations")
+            rows_after = db.execute(
+                "SELECT * FROM hr_leave_approval_delegations ORDER BY id"
+            ).fetchall()
+            indexes_after = index_details(db, "hr_leave_approval_delegations")
+            require(
+                columns_after == delegation_columns_before,
+                f"0046 changed delegation columns: before={delegation_columns_before}, after={columns_after}",
+            )
+            require(
+                rows_after == delegation_rows_before,
+                f"0046 lost or changed delegation rows: before={delegation_rows_before}, after={rows_after}",
+            )
+            require(
+                len(rows_after) == len(delegation_rows_before or []),
+                "0046 changed the number of delegation rows",
+            )
+            old_target = (delegation_before or {}).get("idx_hr_leave_delegations_target")
+            new_target = indexes_after.get("idx_hr_leave_delegations_target")
+            require(old_target is not None and new_target is not None, "0046 did not preserve the target index")
+            require(
+                old_target["columns"] == new_target["columns"],
+                "0046 changed target index columns",
+            )
+            active_index = indexes_after.get("idx_hr_leave_delegations_one_active")
+            require(active_index is not None, "0046 active-delegation unique index is missing")
+            require(
+                active_index["unique"] == 1
+                and active_index["partial"] == 1
+                and active_index["columns"] == ["request_id", "approval_sequence"],
+                f"0046 active-delegation index is incorrect: {active_index}",
+            )
+            multiple_active = db.execute(
+                """
+                SELECT request_id, approval_sequence, COUNT(*)
+                FROM hr_leave_approval_delegations
+                WHERE status='active'
+                GROUP BY request_id, approval_sequence
+                HAVING COUNT(*) > 1
+                """
+            ).fetchall()
+            require(not multiple_active, f"0046 left duplicate active delegations: {multiple_active}")
+            try:
+                db.execute(
+                    """
+                    INSERT INTO hr_leave_approval_delegations (
+                        id, request_id, approval_sequence, from_approver_id,
+                        to_approver_id, reason, starts_at, status, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?)
+                    """,
+                    (
+                        "delegation-second-active",
+                        "synthetic-request",
+                        1,
+                        "approver-a",
+                        "delegate-d",
+                        "must be rejected",
+                        "2026-12-04T02:00:00Z",
+                        "2026-12-04T02:00:00Z",
+                    ),
+                )
+            except sqlite3.IntegrityError:
+                pass
+            else:
+                raise AssertionError("0046 allowed two active delegations for the same request sequence")
+            print(
+                "0046 delegation history: row count/data, columns, indexes and active uniqueness OK."
+            )
+            continue
+
+        try:
+            db.executescript(sql)
+        except sqlite3.Error as error:
+            raise RuntimeError(f"Migration failed in synthetic baseline: {name}: {error}") from error
+
+    # Verify the permission-minute columns added by 0044 (renumbered from 0043).
+    fact_columns = set(table_columns(db, "attendance_reporting_facts"))
+    required_fact_columns = {
+        "permission_minutes",
+        "hourly_leave_minutes",
+        "approved_excused_minutes",
+    }
+    require(
+        required_fact_columns <= fact_columns,
+        f"0044 attendance fact columns missing: {sorted(required_fact_columns - fact_columns)}",
+    )
+    print("0044 attendance excused-minute columns: OK.")
+
+    # Seed rows and prove all immutability triggers introduced by the tail work.
+    immutable_rows = [
+        (
+            "employee_lifecycle_events",
+            "employee-lifecycle-test",
+            """
+            INSERT INTO employee_lifecycle_events (
+                id, employee_id, event_type, effective_date, reason, created_by, created_at
+            ) VALUES (?, 'migration-test-employee', 'HIRE', '2026-12-04', 'test', 'test', '2026-12-04')
+            """,
+        ),
+        (
+            "settings_audit_log",
+            "settings-audit-test",
+            """
+            INSERT INTO settings_audit_log (
+                id, setting_key, actor_id, actor_role, reason, changed_at
+            ) VALUES (?, 'synthetic.setting', 'test', 'owner', 'test', '2026-12-04')
+            """,
+        ),
+        (
+            "request_review_audit",
+            "request-review-test",
+            """
+            INSERT INTO request_review_audit (
+                id, request_id, decision, reviewer_id, reviewed_at
+            ) VALUES (?, 'synthetic-request-review', 'approved', 'test', '2026-12-04')
+            """,
+        ),
+        (
+            "hr_leave_request_events",
+            "hr-leave-event-test",
+            """
+            INSERT INTO hr_leave_request_events (
+                id, request_id, to_status, actor_id, idempotency_key, created_at
+            ) VALUES (?, 'synthetic-request-event', 'approved', 'test', 'synthetic-event-key', '2026-12-04')
+            """,
+        ),
+        (
+            "request_time_intervals",
+            "request-time-interval-test",
+            """
+            INSERT INTO request_time_intervals (
+                id, request_id, employee_id, start_at, end_at, timezone, created_at
+            ) VALUES (?, 'synthetic-interval-request', 'migration-test-employee',
+                      '2026-12-04T09:00:00Z', '2026-12-04T10:00:00Z', 'UTC', '2026-12-04')
+            """,
+        ),
+        (
+            "enterprise_audit_log",
+            "enterprise-audit-test",
+            """
+            INSERT INTO enterprise_audit_log (
+                id, actor_id, actor_name, action, subject, detail, timestamp
+            ) VALUES (?, 'test', 'test', 'test', 'test', '{}', '2026-12-04')
+            """,
+        ),
+    ]
+
+    for table, row_id, insert_sql in immutable_rows:
+        db.execute(insert_sql, (row_id,))
+        expect_trigger_rejection(
+            db,
+            f'UPDATE "{table}" SET id=id WHERE id=?',
+            (row_id,),
+            f"{table} update",
+        )
+        expect_trigger_rejection(
+            db,
+            f'DELETE FROM "{table}" WHERE id=?',
+            (row_id,),
+            f"{table} delete",
+        )
+        require(
+            db.execute(f'SELECT COUNT(*) FROM "{table}" WHERE id=?', (row_id,)).fetchone()[0] == 1,
+            f"{table} immutable row was lost",
+        )
+
+    trigger_names = {
+        str(row[0])
+        for row in db.execute("SELECT name FROM sqlite_master WHERE type='trigger'")
+    }
+    expected_immutable_triggers = {
+        "employee_lifecycle_immutable_update",
+        "employee_lifecycle_immutable_delete",
+        "settings_audit_log_immutable_update",
+        "settings_audit_log_immutable_delete",
+        "request_review_audit_immutable_update",
+        "request_review_audit_immutable_delete",
+        "hr_leave_request_events_immutable_update",
+        "hr_leave_request_events_immutable_delete",
+        "request_time_intervals_immutable_update",
+        "request_time_intervals_immutable_delete",
+        "enterprise_audit_log_immutable_update",
+        "enterprise_audit_log_immutable_delete",
+    }
+    require(
+        expected_immutable_triggers <= trigger_names,
+        f"Missing immutability triggers: {sorted(expected_immutable_triggers - trigger_names)}",
+    )
+
+    integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
+    require(integrity == "ok", f"SQLite integrity_check failed: {integrity}")
+    fk_violations = db.execute("PRAGMA foreign_key_check").fetchall()
+    require(not fk_violations, f"SQLite foreign_key_check failed: {fk_violations[:10]}")
+
+    print(
+        f"Full synthetic D1 migration sequence passed: {len(files)} migrations; "
+        "0036-0046 collision resolved; integrity_check=ok; foreign_key_check=clean."
+    )
+    db.close()
+
+
+if __name__ == "__main__":
+    main()
