@@ -31,7 +31,7 @@
 | LV-002 | المهمة 2 و3 | قواعد الاستحقاق والحدود والترحيل والتسوية | مسارا `accrue` و`rollover` خادميان مع سقف الترحيل، expiry/accrual ledger وidempotency؛ `leave-balance-scheduler.ts` مربوط بنافذة Cloudflare الشهرية ويستخدم timezone ومفاتيح ثابتة | اختبار الجدولة وإعادة التشغيل والنطاق `69/69`؛ تفعيل cron البعيد والنشر غير منفذين دون موافقة | منفذ جزئياً |
 | LV-003 | المهمة 2 و3 | رصيد append-only وحركات مع السبب | `hr_leave_ledger` مع UNIQUE idempotency وtriggers append-only، واستهلاك/تسوية موثقين | transaction tests؛ اختبارات update/delete المباشرة ما زالت مطلوبة | منفذ جزئياً |
 | LV-004 | المهمة 2 و3 و5 | طلب إجازة بدورة حياة كاملة | `backend/src/hr-leaves.ts`: إنشاء/قراءة/موافقة/رفض/إلغاء/تمديد/عودة مبكرة مع events وledger | `leave lifecycle supports cancellation extension and early return idempotently`؛ التعديل قبل الموافقة ومحرك الموافقات العام ما زالا مطلوبين | منفذ جزئياً |
-| LV-005 | المهمة 2 و3 | مستندات الإجازة وحمايتها | Web/Flutter upload/download/delete؛ معاينة الصور؛ مدير HR يعرض وينزّل؛ R2 expiry cleanup في كل cron مع retry آمن وmigration `0038`؛ مدة الاحتفاظ اختيارية عبر `HR_LEAVE_ATTACHMENT_RETENTION_DAYS` ولا تُفرض افتراضياً | attachment API + retention tests + UI CI؛ معاينة PDF داخل التطبيق ما زالت غير متاحة | منفذ جزئياً |
+| LV-005 | المهمة 2 و3 | مستندات الإجازة وحمايتها | Web/Flutter upload/download/delete؛ معاينة الصور؛ Web يعاين PDF عبر المتصفح، وFlutter ينزّله؛ مدير HR يعرض وينزّل؛ R2 expiry cleanup في كل cron مع retry آمن وmigration `0038`؛ مدة الاحتفاظ اختيارية عبر `HR_LEAVE_ATTACHMENT_RETENTION_DAYS` ولا تُفرض افتراضياً | attachment API + retention tests + UI CI؛ معاينة PDF داخل التطبيق ما زالت غير متاحة | منفذ جزئياً |
 | LV-006 | المهمة 2 و3 و5 | الإلغاء والتعديل والتمديد والتقسيم | تعديل الطلب المعلّق؛ أزرار إدارة الإلغاء/التمديد/العودة المبكرة/التقسيم أضيفت في Web وFlutter، وأزيلت من واجهة الموظف لمنع تنفيذ صلاحيات محظورة | اختبارات دورة الحياة والتقسيم + CI | منفذ جزئياً |
 | LV-007 | المهمة 2 و3 و5 | القطع والعودة المبكرة وإرجاع الرصيد مرة واحدة | `actual_return_at` و`effective_end_at` واستعادة ledger idempotent | اختبار دورة الحياة في `api.test.ts` على Web وFlutter | منفذ جزئياً |
 | LV-008 | المهمة 2 و3 | منع التداخل والخصم المزدوج والطلبات المتزامنة | overlap check، idempotency للطلب، وledger consumption key | D1 tests تثبت retry وduplicate approval؛ اختبار concurrency الحقيقي ما زال مطلوباً | منفذ جزئياً |
@@ -67,9 +67,10 @@
 | ATT-003 | المهمة 1 و2 | overnight و24/36/48/72 ساعة وsplit shifts | schedules/pairing/evaluation | golden scenarios | مكتمل ومثبت |
 | ATT-004 | المهمة 1 و2 | DST والمناطق الزمنية وحدود اليوم المحلي | enterprise time/API events | Damascus boundary + DST tests | مكتمل ومثبت |
 | ATT-005 | المهمة 2 | تغطية كل مسارات الإدخال اليدوي والإداري والتلقائي/VIP/AUTO_DIRECT/ADMIN_DIRECT والأجهزة | `entry.ts`, `workforce.ts`, automatic/admin commands, mirror | route-level parity tests | منفذ جزئياً |
-| ATT-006 | المهمة 1 و2 | المصدر والفاعل ووقت الحدث ووقت الاستلام وidempotency | raw event schema/mirror | repository/mirror tests | منفذ جزئياً |
+| ATT-006 | المهمة 1 و2 | المصدر والفاعل ووقت الحدث ووقت الاستلام وidempotency | raw event schema/mirror؛ `/api/system/timezone` يعيد `serverNow`؛ Flutter يزامن ساعة monotonic؛ migration `0039` يربط challenge بالحدث | repository/mirror/challenge replay tests | منفذ جزئياً |
 | ATT-007 | المهمة 1 و2 | missing checkout وعدم اختلاق checkout | pairing/evaluation | golden scenario | مكتمل ومثبت |
 | ATT-008 | المهمة 1 و2 | lifecycle للموظف وإعادة الحساب بسبب إلزامي وdiff | enterprise lifecycle/evaluation | repository/API tests | مكتمل ومثبت |
+| ATT-009 | المهمة 1 و2 | منع فقد تسجيل الحضور عند انقطاع الاتصال بعد الإرسال | `attendance.challenge_id` فريد؛ إعادة الإرسال تعيد السجل الأصلي؛ Flutter يحفظ المحاولة غير المؤكدة في `flutter_secure_storage` ويزامنها عند عودة الاتصال، مع رفض challenge المنتهي إن لم يكن قد سُجل | challenge replay/unique index tests + Flutter transport tests | منفذ جزئياً |
 
 ## 7. التقارير والتجربة
 
