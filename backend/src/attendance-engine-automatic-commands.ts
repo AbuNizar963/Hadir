@@ -132,8 +132,8 @@ async function loadActiveRequests(
       (columns.results || []).map((column) => column.name),
     );
     const completionPredicate = columnNames.has("completed_at")
-      ? "(request.status IN ('approved', 'extended') OR (request.status = 'returned' AND request.completed_at IS NOT NULL))"
-      : "request.status IN ('approved', 'extended')";
+      ? "(request.status IN ('approved', 'extended', 'partially_cancelled') OR (request.status = 'returned' AND request.completed_at IS NOT NULL))"
+      : "request.status IN ('approved', 'extended', 'partially_cancelled')";
     const hrRows = await env.DB.prepare(
       `
         SELECT request.employee_id AS employeeId
