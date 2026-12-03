@@ -642,6 +642,18 @@ export async function getBackendOrganizationalReference() {
   return request<BackendOrganizationalReference>("/api/organizational-reference", {}, "admin");
 }
 
+export async function updateBackendOrganizationalReference(
+  entity: "organization" | "branch" | "department",
+  id: string,
+  input: { name?: string; code?: string; timezone?: string; active?: boolean },
+) {
+  return request<{ entity: string; id: string; updated: boolean; active: number }>(
+    `/api/organizational-reference/${entity}/${encodeURIComponent(id)}`,
+    { method: "PATCH", body: JSON.stringify(input) },
+    "admin",
+  );
+}
+
 export async function createBackendOrganizationalReference(input: {
   entity: "organization" | "branch" | "department";
   code: string;
