@@ -943,4 +943,28 @@ test("attendance event timezone comes from server history, not the client device
   const data = await response!.json();
   assert.equal(data.event.timezone, "Asia/Damascus");
   assert.equal(data.event.provenance.timezoneChangeId, null);
+
+  d1.DB.exec(
+    "INSERT INTO timezone_history(id,timezone,effective_from,effective_to,reason,changed_by,created_at) VALUES('tz-history-1','Europe/Istanbul','2026-01-01T00:00:00.000Z',NULL,'منطقة تاريخية','owner','2026-01-01T00:00:00.000Z')",
+  );
+  const historical = await handleEnterpriseApi(
+    request("/api/enterprise/events", {
+      method: "POST",
+      body: JSON.stringify({
+        employeeId: "emp-1",
+        type: "CHECK_IN",
+        occurredAt: "2026-03-03T06:00:00.000Z",
+        timezone: "Europe/Berlin",
+        source: "MOBILE",
+        idempotencyKey: "server-zone-history-002",
+      }),
+    }),
+    { DB: d1.DB as any },
+    staff,
+    "*",
+  );
+  assert.equal(historical?.status, 201);
+  const historicalData = await historical!.json();
+  assert.equal(historicalData.event.timezone, "Europe/Istanbul");
+  assert.equal(historicalData.event.provenance.timezoneChangeId, "tz-history-1");
 });
