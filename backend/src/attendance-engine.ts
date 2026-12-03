@@ -13,6 +13,23 @@ type Env = {
   APP_ORIGIN?: string;
   APP_TIMEZONE?: string;
 };
+function buildHrLeaveCompletionPredicate(
+  columnNames: Set<string>,
+  alias: string,
+) {
+  const returnedConditions: string[] = [];
+  if (columnNames.has("completed_at")) {
+    returnedConditions.push(`${alias}.completed_at IS NOT NULL`);
+  }
+  if (columnNames.has("actual_return_at")) {
+    returnedConditions.push(`${alias}.actual_return_at IS NOT NULL`);
+  }
+  const returnedPredicate = returnedConditions.length
+    ? ` OR (${alias}.status = 'returned' AND (${returnedConditions.join(" OR ")}))`
+    : "";
+  return `(${alias}.status IN ('approved', 'extended', 'partially_cancelled')${returnedPredicate})`;
+}
+
 const TZ = "Asia/Damascus";
 const DAY_MS = 86400000;
 const TZ_PARTS_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
@@ -617,10 +634,10 @@ export async function handleDailyStatus(
       const leaveColumns = new Set(
         (leaveColumnsResult.results || []).map((column) => column.name),
       );
-      const supportsNormalCompletion = leaveColumns.has("completed_at");
-      const completionPredicate = supportsNormalCompletion
-        ? "(r.status IN ('approved', 'extended', 'partially_cancelled') OR (r.status = 'returned' AND r.completed_at IS NOT NULL))"
-        : "r.status IN ('approved', 'extended', 'partially_cancelled')";
+      const completionPredicate = buildHrLeaveCompletionPredicate(
+        leaveColumns,
+        "r",
+      );
       const hrRows = await env.DB.prepare(
         `
           SELECT
