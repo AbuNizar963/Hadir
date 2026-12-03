@@ -196,6 +196,15 @@ export default {
           );
         }
 
+        if (claim.replayed && claim.record) {
+          return json(
+            { ok: true, record: claim.record, replayed: true },
+            200,
+            request,
+            env,
+          );
+        }
+
         const response = await base.fetch(request, env, ctx);
         if (!response.ok) {
           await releaseAttendanceChallenge(env.DB, challengeId);
