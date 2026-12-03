@@ -49,6 +49,7 @@ const EnterpriseAttendance = lazy(
   () => import("@/pages/EnterpriseAttendance"),
 );
 const HrLeaveReports = lazy(() => import("@/pages/HrLeaveReports"));
+const ManagerAttendancePolicies = lazy(() => import("@/pages/ManagerAttendancePolicies"));
 const ReportArchive = lazy(() => import("@/pages/ReportArchive"));
 const NotFound = lazy(() => import("@/pages/NotFound"));
 
@@ -374,6 +375,16 @@ export default function App() {
               <ManagerOnly>
                 <RequireManagerRole roles={["owner", "manager"]}>
                   <GlobalAttendanceReports />
+                </RequireManagerRole>
+              </ManagerOnly>
+            }
+          />
+          <Route
+            path="/manager/attendance-policies"
+            element={
+              <ManagerOnly>
+                <RequireManagerRole roles={["owner"]}>
+                  <ManagerAttendancePolicies />
                 </RequireManagerRole>
               </ManagerOnly>
             }
