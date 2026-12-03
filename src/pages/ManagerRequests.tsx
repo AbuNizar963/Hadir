@@ -698,7 +698,7 @@ function ManagerLeaveAttachments({ requestId }: { requestId: string }) {
             <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/40 p-2 text-xs">
               <div className="min-w-0">
                 <div className="truncate font-bold">{item.fileName}</div>
-                <div className="text-muted-foreground">{Math.max(1, Math.round(item.sizeBytes / 1024))} KB · {new Date(item.createdAt).toLocaleDateString("ar-EG")}</div>
+                <div className="text-muted-foreground">{Math.max(1, Math.round(item.sizeBytes / 1024))} KB · {new Date(item.createdAt).toLocaleDateString("ar-EG")}{item.expiresAt ? ` · تنتهي ${new Date(item.expiresAt).toLocaleDateString("ar-EG")}` : ""}</div>
               </div>
               <button type="button" disabled={busy} onClick={() => void download(item)} className="rounded-lg border px-2 py-1 disabled:opacity-50">تنزيل</button>
             </div>
