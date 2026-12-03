@@ -29,7 +29,7 @@ function seedLeave(d1: ReturnType<typeof createTestDb>, options: {
       options.status,
       `request-${options.id}`,
       options.actualReturnAt || null,
-    );
+    ).run();
 }
 
 function apiRequest(path: string, body: unknown) {
