@@ -640,7 +640,9 @@
             "segments": [
               {
                 "start": "09:00",
-                "end": "17:00"
+                "end": "17:00",
+                "breakMinutes": 30,
+                "paidBreak": false
               }
             ],
             "graceMinutes": 10
@@ -1032,6 +1034,117 @@
           "eventId": "e2",
           "type": "CHECK_OUT",
           "occurredAt": "2026-11-01T14:30:00.000Z",
+          "source": "WEB"
+        }
+      ]
+    },
+    {
+      "name": "paid_break",
+      "description": "استراحة غير مدفوعة داخل المناوبة",
+      "from": "2026-03-02",
+      "to": "2026-03-02",
+      "asOf": "2026-03-02T20:00:00.000Z",
+      "timezone": "Asia/Damascus",
+      "employeeStatus": "active",
+      "assignments": [
+        {
+          "id": "A1",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "schedule": {
+            "kind": "FIXED",
+            "workDays": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "segments": [
+              {
+                "start": "09:00",
+                "end": "17:00",
+                "breakMinutes": 30,
+                "paidBreak": true
+              }
+            ],
+            "graceMinutes": 10
+          }
+        }
+      ],
+      "events": [
+        {
+          "eventId": "e1",
+          "type": "CHECK_IN",
+          "occurredAt": "2026-03-02T06:00:00.000Z",
+          "source": "WEB"
+        },
+        {
+          "eventId": "e2",
+          "type": "BREAK_START",
+          "occurredAt": "2026-03-02T09:00:00.000Z",
+          "source": "WEB"
+        },
+        {
+          "eventId": "e3",
+          "type": "BREAK_END",
+          "occurredAt": "2026-03-02T09:30:00.000Z",
+          "source": "WEB"
+        },
+        {
+          "eventId": "e4",
+          "type": "CHECK_OUT",
+          "occurredAt": "2026-03-02T14:00:00.000Z",
+          "source": "WEB"
+        }
+      ]
+    },
+    {
+      "name": "night_work",
+      "from": "2026-03-02",
+      "to": "2026-03-02",
+      "timezone": "Asia/Damascus",
+      "asOf": "2026-03-03T04:00:00.000Z",
+      "employeeStatus": "active",
+      "assignments": [
+        {
+          "id": "A1",
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": null,
+          "schedule": {
+            "kind": "FIXED",
+            "workDays": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "segments": [
+              {
+                "start": "22:00",
+                "end": "06:00"
+              }
+            ],
+            "graceMinutes": 10
+          }
+        }
+      ],
+      "events": [
+        {
+          "eventId": "night-in",
+          "type": "CHECK_IN",
+          "occurredAt": "2026-03-02T19:00:00.000Z",
+          "source": "WEB"
+        },
+        {
+          "eventId": "night-out",
+          "type": "CHECK_OUT",
+          "occurredAt": "2026-03-03T03:00:00.000Z",
           "source": "WEB"
         }
       ]
