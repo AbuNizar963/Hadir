@@ -791,8 +791,6 @@ export default function ProfessionalAttendanceReports() {
                             <td className="p-3">{r.permissionMinutes}د</td>
                             <td className="p-3">{r.hourlyLeaveMinutes}د</td>
                             <td className="p-3 font-semibold">{r.approvedExcusedMinutes}د</td>
-                            <td className="p-3">
-                            </td>
                             <td className="p-3">{r.lateMinutes}د</td>
                             <td className="p-3">{r.earlyLeaveMinutes}د</td>
                             <td className="p-3">{r.overtimeMinutes}د</td>
