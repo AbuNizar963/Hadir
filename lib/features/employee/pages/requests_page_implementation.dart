@@ -1,9 +1,36 @@
 import 'package:flutter/material.dart';
+import 'package:timezone/data/latest.dart' as timezone_data;
+import 'package:timezone/timezone.dart' as timezone;
 
 import '../../../core/api.dart';
 import '../../../core/hadir_brand.dart';
 import '../../../core/session.dart';
 import '../../../services/requests_service.dart';
+
+bool _timezoneDatabaseReady = false;
+
+timezone.Location _organizationTimezone(String name) {
+  if (!_timezoneDatabaseReady) {
+    timezone_data.initializeTimeZones();
+    _timezoneDatabaseReady = true;
+  }
+  return timezone.getLocation(name);
+}
+
+String _zonedIso(
+  timezone.Location location,
+  DateTime date,
+  TimeOfDay time,
+) {
+  return timezone.TZDateTime(
+    location,
+    date.year,
+    date.month,
+    date.day,
+    time.hour,
+    time.minute,
+  ).toUtc().toIso8601String();
+}
 
 class RequestsPage extends StatefulWidget {
   const RequestsPage({super.key});
@@ -168,6 +195,8 @@ class _RequestsPageState extends State<RequestsPage> {
                               _filterChip('confirmed', 'مؤكد'),
                               _filterChip('rejected', 'مرفوض'),
                               _filterChip('cancelled', 'ملغى'),
+                              _filterChip('returned-for-edit', 'معاد للتعديل'),
+                              _filterChip('returned-early', 'عاد مبكرًا'),
                               _filterChip('completed', 'انتهت الإجازة'),
                             ],
                           ),
@@ -243,6 +272,20 @@ class _RequestsPageState extends State<RequestsPage> {
                 Text('${row['reason']}', maxLines: 2, overflow: TextOverflow.ellipsis),
               const SizedBox(height: 7),
               Text(date, style: Theme.of(context).textTheme.bodySmall),
+              if (row['type'] == 'hr-leave' &&
+                  state == 'returned' &&
+                  row['actual_return_at'] == null &&
+                  row['completed_at'] == null) ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: OutlinedButton.icon(
+                    onPressed: () => _newRequest(editing: row),
+                    icon: const Icon(Icons.edit_rounded, size: 16),
+                    label: const Text('تعديل وإعادة الإرسال'),
+                  ),
+                ),
+              ],
               if (row['type'] == 'hr-leave' && (state == 'approved' || state == 'extended')) ...[
                 const SizedBox(height: 8),
                 const Text(
@@ -258,14 +301,37 @@ class _RequestsPageState extends State<RequestsPage> {
   }
 
 
-  Future<void> _newRequest() async {
+  Future<void> _newRequest({Map<String, dynamic>? editing}) async {
     final current = service;
     if (current == null) return;
+    timezone.Location location;
+    try {
+      location = _organizationTimezone(await current.systemTimeZone());
+    } catch (error) {
+      _snack(HadirApi.errorMessage(error));
+      return;
+    }
     final type = ValueNotifier<String>('leave');
-    String leaveTypeId = _leaveTypes.isEmpty ? '' : '${_leaveTypes.first['id'] ?? ''}';
-    final reason = TextEditingController();
-    DateTime start = DateTime.now();
-    DateTime end = DateTime.now();
+    String leaveTypeId = editing != null
+        ? '${editing['leave_type_id'] ?? ''}'
+        : (_leaveTypes.isEmpty ? '' : '${_leaveTypes.first['id'] ?? ''}');
+    final reason = TextEditingController(text: editing?['reason']?.toString() ?? '');
+    final parsedStart = editing == null || editing['start_at'] == null
+        ? null
+        : DateTime.tryParse('${editing['start_at']}');
+    final parsedEnd = editing == null || editing['end_at'] == null
+        ? null
+        : DateTime.tryParse('${editing['end_at']}');
+    final initialStart = parsedStart == null
+        ? timezone.TZDateTime.now(location)
+        : timezone.TZDateTime.from(parsedStart, location);
+    final initialEnd = parsedEnd == null
+        ? initialStart.add(const Duration(hours: 8))
+        : timezone.TZDateTime.from(parsedEnd, location);
+    DateTime start = DateTime(initialStart.year, initialStart.month, initialStart.day);
+    DateTime end = DateTime(initialEnd.year, initialEnd.month, initialEnd.day);
+    TimeOfDay startTime = TimeOfDay(hour: initialStart.hour, minute: initialStart.minute);
+    TimeOfDay endTime = TimeOfDay(hour: initialEnd.hour, minute: initialEnd.minute);
     final submitted = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -283,7 +349,7 @@ class _RequestsPageState extends State<RequestsPage> {
                 children: [
                   Center(child: Container(width: 42, height: 4, decoration: BoxDecoration(color: HadirBrand.border, borderRadius: BorderRadius.circular(4)))),
                   const SizedBox(height: 18),
-                  const Text('إنشاء طلب', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+                  Text(editing == null ? 'إنشاء طلب' : 'تعديل طلب الإجازة المعاد', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
                   const SizedBox(height: 6),
                   const Text('أدخل التفاصيل ثم أرسل الطلب للمراجعة.'),
                   const SizedBox(height: 18),
@@ -309,7 +375,12 @@ class _RequestsPageState extends State<RequestsPage> {
                           : StatefulBuilder(builder: (_, setLeaveType) => DropdownButtonFormField<String>(
                               initialValue: leaveTypeId.isEmpty ? null : leaveTypeId,
                               items: _leaveTypes.map((row) => DropdownMenuItem<String>(value: '${row['id']}', child: Text('${row['name'] ?? 'إجازة'}'))).toList(),
-                              onChanged: (v) { if (v != null) setLeaveType(() => leaveTypeId = v); },
+                              onChanged: (v) {
+                                if (v != null) {
+                                  setLeaveType(() => leaveTypeId = v);
+                                  setDialog(() {});
+                                }
+                              },
                               decoration: const InputDecoration(labelText: 'سياسة الإجازة', prefixIcon: Icon(Icons.policy_outlined)),
                             )),
                     ),
@@ -328,12 +399,50 @@ class _RequestsPageState extends State<RequestsPage> {
                       if (d != null) setDialog(() => end = d);
                     })),
                   ]),
+                  ValueListenableBuilder<String>(
+                    valueListenable: type,
+                    builder: (_, requestType, __) {
+                      final selectedLeaveType = _leaveTypes.firstWhere(
+                        (row) => '${row['id']}' == leaveTypeId,
+                        orElse: () => const <String, dynamic>{},
+                      );
+                      if (requestType != 'leave' || selectedLeaveType['unit'] != 'hour') {
+                        return const SizedBox.shrink();
+                      }
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Row(children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                final picked = await showTimePicker(context: dialogContext, initialTime: startTime);
+                                if (dialogContext.mounted && picked != null) setDialog(() => startTime = picked);
+                              },
+                              icon: const Icon(Icons.login_rounded, size: 17),
+                              label: Text('من ${startTime.format(dialogContext)}'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                final picked = await showTimePicker(context: dialogContext, initialTime: endTime);
+                                if (dialogContext.mounted && picked != null) setDialog(() => endTime = picked);
+                              },
+                              icon: const Icon(Icons.logout_rounded, size: 17),
+                              label: Text('إلى ${endTime.format(dialogContext)}'),
+                            ),
+                          ),
+                        ]),
+                      );
+                    },
+                  ),
                   const SizedBox(height: 12),
-                  const Text('سيحتسب الخادم المدة وفق الوردية وأيام العمل والمنطقة الزمنية.', style: TextStyle(fontSize: 12, color: HadirBrand.muted)),
+                  const Text('سيحتسب الخادم المدة وفق الوردية وأيام العمل والمنطقة الزمنية للمؤسسة.', style: TextStyle(fontSize: 12, color: HadirBrand.muted)),
                   const SizedBox(height: 12),
                   TextField(controller: reason, maxLines: 4, decoration: const InputDecoration(labelText: 'السبب', prefixIcon: Icon(Icons.notes_rounded))),
                   const SizedBox(height: 18),
-                  FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('إرسال الطلب', style: TextStyle(fontWeight: FontWeight.w900))),
+                  FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text(editing == null ? 'إرسال الطلب' : 'حفظ التعديل وإعادة الإرسال', style: const TextStyle(fontWeight: FontWeight.w900))),
                   TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('إلغاء')),
                 ],
               ),
@@ -352,12 +461,41 @@ class _RequestsPageState extends State<RequestsPage> {
         try {
           if (type.value == 'leave') {
             if (leaveTypeId.isEmpty) throw StateError('لا توجد سياسة إجازة متاحة لهذا الحساب.');
-            await current.createLeave(
-              leaveTypeId: leaveTypeId,
-              startAt: DateTime.utc(start.year, start.month, start.day).toIso8601String(),
-              endAt: DateTime.utc(end.year, end.month, end.day, 23, 59, 59).toIso8601String(),
-              reason: reason.text.trim(),
+            final selectedLeaveType = _leaveTypes.firstWhere(
+              (row) => '${row['id']}' == leaveTypeId,
+              orElse: () => const <String, dynamic>{},
             );
+            final hourly = selectedLeaveType['unit'] == 'hour';
+            final startAt = _zonedIso(
+              location,
+              start,
+              hourly ? startTime : const TimeOfDay(hour: 0, minute: 0),
+            );
+            final endAt = _zonedIso(
+              location,
+              end,
+              hourly ? endTime : const TimeOfDay(hour: 23, minute: 59),
+            );
+            if (!DateTime.parse(endAt).isAfter(DateTime.parse(startAt))) {
+              throw StateError('وقت نهاية الإجازة يجب أن يكون بعد وقت بدايتها.');
+            }
+            if (editing != null) {
+              await current.updateLeaveLifecycle(
+                id: '${editing['id']}',
+                action: 'edit',
+                leaveTypeId: leaveTypeId,
+                startAt: startAt,
+                endAt: endAt,
+                reason: reason.text.trim(),
+              );
+            } else {
+              await current.createLeave(
+                leaveTypeId: leaveTypeId,
+                startAt: startAt,
+                endAt: endAt,
+                reason: reason.text.trim(),
+              );
+            }
           } else {
             await current.create(type: type.value, reason: reason.text.trim(), startDate: fmt(start), endDate: fmt(end));
           }
