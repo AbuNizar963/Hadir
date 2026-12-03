@@ -141,7 +141,7 @@ void main() {
   });
 
   for (final durationMinutes in [36 * 60, 96 * 60, 7 * 24 * 60]) {
-    test('rotation schedule preserves \${durationMinutes ~/ 60}-hour shift duration', () {
+    test('rotation schedule preserves ' + (durationMinutes ~/ 60).toString() + '-hour shift duration', () {
       final assignment = ScheduleAssignment(
         id: 'rotation-$durationMinutes',
         employeeId: 'employee-long-shift',
