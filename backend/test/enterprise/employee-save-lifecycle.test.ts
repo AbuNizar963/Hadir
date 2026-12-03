@@ -37,9 +37,6 @@ test("employee status updates atomically append suspend and resume lifecycle eve
   );
   const token = "employee-save-lifecycle-test-token";
   const hash = await tokenHash(token);
-  d1.d1.exec(
-    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES('session-1','owner-1','admin','owner',?,'2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z')",
-  );
   await d1.d1.prepare(
     "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
   ).bind("session-1","owner-1","admin","owner",hash,"2026-01-01T00:00:00.000Z","2026-01-01T00:00:00.000Z").run();
