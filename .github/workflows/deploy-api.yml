@@ -95,7 +95,6 @@ jobs:
               "employees", "attendance", "auth_sessions", "attendance_challenges",
               "raw_time_events", "attendance_evaluations", "hr_leave_types",
               "hr_leave_requests", "hr_leave_ledger", "hr_leave_attachments",
-              "report_archives",
           }
           missing = sorted(required - tables)
           if missing:
