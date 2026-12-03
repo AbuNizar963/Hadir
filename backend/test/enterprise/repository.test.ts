@@ -4,6 +4,7 @@ import { createTestDb } from "./d1";
 import {
   appendCorrection,
   appendEmployeeLifecycleEvent,
+  employeeStatusFromLifecycle,
   listEmployeeLifecycleEvents,
   resolveEmployeeStatusAt,
   appendTimeZoneChange,
@@ -287,6 +288,20 @@ test("employee lifecycle is append-only and resolves status by effective date", 
     "HIRE", "START", "SUSPEND", "RESUME", "TRANSFER", "TERMINATE", "REHIRE",
   ]);
   assert.equal(history[0].data.source, "test-suite");
+  for (const [date, fallback] of [
+    ["2025-12-31", "terminated"],
+    ["2026-01-03", "terminated"],
+    ["2026-01-10", "terminated"],
+    ["2026-02-05", "active"],
+    ["2026-02-20", "suspended"],
+    ["2026-03-15", "active"],
+    ["2026-04-02", "terminated"],
+  ] as const) {
+    assert.equal(
+      employeeStatusFromLifecycle(history, date, fallback),
+      await resolveEmployeeStatusAt(d1.DB as any, "emp-1", date, fallback),
+    );
+  }
   assert.throws(
     () => d1.d1.db.exec("UPDATE employee_lifecycle_events SET reason='rewritten'"),
     /EMPLOYEE_LIFECYCLE_IMMUTABLE/,
@@ -379,4 +394,33 @@ test("archived inactive employee rows normalize to terminated engine status", as
   assert.equal((await getEmployee(d1.DB as any, "emp-archived"))?.status, "terminated");
   const employees = await listEmployees(d1.DB as any);
   assert.equal(employees.find((employee) => employee.id === "emp-archived")?.status, "terminated");
+});
+
+test("first lifecycle transition provides a safe historical baseline", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  const add = async (eventType: "RESUME" | "REHIRE" | "SUSPEND") => {
+    const result = await appendEmployeeLifecycleEvent(d1.DB as any, {
+      employeeId: "emp-1",
+      eventType,
+      effectiveDate: "2026-05-01",
+      reason: "اختبار الحالة السابقة",
+      createdBy: "owner-1",
+    });
+    if (!result.ok) throw new Error(result.error);
+  };
+  await add("RESUME");
+  assert.equal(await resolveEmployeeStatusAt(d1.DB as any, "emp-1", "2026-04-30", "active"), "suspended");
+
+  const d2 = createTestDb();
+  seed(d2);
+  const rehire = await appendEmployeeLifecycleEvent(d2.DB as any, {
+    employeeId: "emp-1",
+    eventType: "REHIRE",
+    effectiveDate: "2026-05-01",
+    reason: "إعادة تعيين",
+    createdBy: "owner-1",
+  });
+  if (!rehire.ok) throw new Error(rehire.error);
+  assert.equal(await resolveEmployeeStatusAt(d2.DB as any, "emp-1", "2026-04-30", "active"), "terminated");
 });
