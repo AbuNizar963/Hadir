@@ -539,6 +539,104 @@ export async function handleEnterpriseApi(
     );
   }
 
+  // ---- effective-dated enterprise attendance policies ------------------
+  if (path === "/api/enterprise/policies" && req.method === "GET") {
+    if (!canManage(currentActor) && currentActor.role !== "supervisor")
+      return json({ error: "غير مصرح" }, 403, origin);
+    const effectiveDate = String(url.searchParams.get("date") || "").trim();
+    if (effectiveDate && !isDateKey(effectiveDate))
+      return json({ error: "تاريخ السياسة غير صالح" }, 400, origin);
+    const actorScope = currentActor.role === "owner" ? null : await env.DB.prepare(
+      "SELECT organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
+    ).bind(currentActor.id).first<{ organizationId: string | null; branchId: string | null; departmentId: string | null }>();
+    if (currentActor.role !== "owner" && !actorScope?.organizationId)
+      return json({ error: "لا يوجد نطاق مؤسسي مرتبط بحسابك" }, 403, origin);
+    const requestedOrganization = String(url.searchParams.get("organizationId") || "").trim();
+    if (actorScope?.organizationId && requestedOrganization && requestedOrganization !== actorScope.organizationId)
+      return json({ error: "المؤسسة خارج نطاقك الإداري" }, 403, origin);
+    const conditions = ["active=1"];
+    const bindings: unknown[] = [];
+    if (currentActor.role !== "owner") {
+      conditions.push("organization_id=?");
+      bindings.push(actorScope!.organizationId);
+      conditions.push("(? IS NULL OR branch_id IS NULL OR branch_id=?)");
+      bindings.push(actorScope!.branchId, actorScope!.branchId);
+      conditions.push("(? IS NULL OR department_id IS NULL OR department_id=?)");
+      bindings.push(actorScope!.departmentId, actorScope!.departmentId);
+    } else if (requestedOrganization) {
+      conditions.push("organization_id=?");
+      bindings.push(requestedOrganization);
+    }
+    if (effectiveDate) {
+      conditions.push("effective_from<=? AND (effective_to IS NULL OR effective_to>=?)");
+      bindings.push(effectiveDate, effectiveDate);
+    }
+    const rows = await env.DB.prepare(
+      `SELECT id,organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId,version,policy_json AS policyJson,effective_from AS effectiveFrom,effective_to AS effectiveTo,active,created_by AS createdBy,created_at AS createdAt,updated_at AS updatedAt FROM enterprise_policies WHERE ${conditions.join(" AND ")} ORDER BY organization_id,branch_id,department_id,effective_from DESC,version DESC LIMIT 1000`,
+    ).bind(...bindings).all();
+    const policies = (rows.results || []).map((row: any) => {
+      let policy: unknown = null;
+      try { policy = JSON.parse(String(row.policyJson)); } catch { policy = null; }
+      return { ...row, policy };
+    });
+    return json({ policies, effectiveDate: effectiveDate || null }, 200, origin);
+  }
+
+  if (path === "/api/enterprise/policies" && req.method === "POST") {
+    if (currentActor.role !== "owner")
+      return json({ error: "إدارة سياسات الحضور متاحة للمالك فقط" }, 403, origin);
+    const input = await body(req);
+    const organizationId = String(input.organizationId || "").trim();
+    const branchId = input.branchId == null || input.branchId === "" ? null : String(input.branchId).trim();
+    const departmentId = input.departmentId == null || input.departmentId === "" ? null : String(input.departmentId).trim();
+    const version = String(input.version || "").trim();
+    const effectiveFrom = String(input.effectiveFrom || "").trim();
+    const effectiveTo = input.effectiveTo == null || input.effectiveTo === "" ? null : String(input.effectiveTo).trim();
+    const reason = String(input.reason || "").trim();
+    if (!organizationId || !/^[A-Za-z0-9._-]{3,80}$/.test(version) ||
+        !isDateKey(effectiveFrom) || (effectiveTo && (!isDateKey(effectiveTo) || effectiveTo < effectiveFrom)) ||
+        !reason || reason.length > 1000)
+      return json({ error: "بيانات السياسة أو سبب التغيير غير صالح" }, 400, origin);
+    const policy = validateAttendancePolicy(input.policy, version);
+    if (!policy) return json({ error: "قيم سياسة الحضور غير صالحة" }, 400, origin);
+    const organization = await env.DB.prepare("SELECT id FROM organizations WHERE id=? AND active=1").bind(organizationId).first<{ id: string }>();
+    if (!organization) return json({ error: "المؤسسة غير موجودة أو غير نشطة" }, 404, origin);
+    if (branchId) {
+      const branch = await env.DB.prepare("SELECT id FROM branches WHERE id=? AND organization_id=? AND active=1").bind(branchId, organizationId).first<{ id: string }>();
+      if (!branch) return json({ error: "الفرع لا يتبع المؤسسة المحددة" }, 400, origin);
+    }
+    if (departmentId) {
+      const department = await env.DB.prepare("SELECT id FROM departments WHERE id=? AND organization_id=? AND (? IS NULL OR branch_id=? ) AND active=1").bind(departmentId, organizationId, branchId, branchId).first<{ id: string }>();
+      if (!department) return json({ error: "القسم لا يتبع المؤسسة/الفرع المحدد" }, 400, origin);
+    }
+    const overlappingFuture = await env.DB.prepare(
+      "SELECT id FROM enterprise_policies WHERE organization_id=? AND COALESCE(branch_id,'')=COALESCE(?,'') AND COALESCE(department_id,'')=COALESCE(?,'') AND active=1 AND effective_from<=COALESCE(?,'9999-12-31') AND COALESCE(effective_to,'9999-12-31')>=? AND effective_from>=? LIMIT 1",
+    ).bind(organizationId, branchId, departmentId, effectiveTo, effectiveFrom, effectiveFrom).first<{ id: string }>();
+    if (overlappingFuture)
+      return json({ error: "توجد نسخة سياسة مستقبلية متداخلة؛ اختر تاريخاً لاحقاً أو عالج النسخة المستقبلية أولاً" }, 409, origin);
+    const previousDay = new Date(Date.parse(effectiveFrom + "T00:00:00.000Z") - 86400000).toISOString().slice(0, 10);
+    const id = crypto.randomUUID();
+    const timestamp = new Date().toISOString();
+    const results = await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE enterprise_policies SET effective_to=?,updated_at=? WHERE organization_id=? AND COALESCE(branch_id,'')=COALESCE(?,'') AND COALESCE(department_id,'')=COALESCE(?,'') AND active=1 AND effective_from<? AND (effective_to IS NULL OR effective_to>=?)",
+      ).bind(previousDay, timestamp, organizationId, branchId, departmentId, effectiveFrom, effectiveFrom),
+      env.DB.prepare(
+        "INSERT INTO enterprise_policies(id,organization_id,branch_id,department_id,version,policy_json,effective_from,effective_to,active,created_by,created_at,updated_at) SELECT ?,?,?,?,?,?,?,?,1,?,?,? WHERE NOT EXISTS (SELECT 1 FROM enterprise_policies p WHERE p.organization_id=? AND COALESCE(p.branch_id,'')=COALESCE(?,'') AND COALESCE(p.department_id,'')=COALESCE(?,'') AND p.active=1 AND p.effective_from<=COALESCE(?,'9999-12-31') AND COALESCE(p.effective_to,'9999-12-31')>=?)",
+      ).bind(id, organizationId, branchId, departmentId, version, JSON.stringify(policy), effectiveFrom, effectiveTo, currentActor.id, timestamp, timestamp, organizationId, branchId, departmentId, effectiveTo, effectiveFrom),
+    ]);
+    if (Number((results[1] as any)?.meta?.changes || 0) !== 1)
+      return json({ error: "تعارضت السياسة مع نسخة فعالة أخرى؛ لم يتم حفظها" }, 409, origin);
+    await logEnterpriseAudit(env.DB, {
+      actorId: currentActor.id,
+      actorName: currentActor.name,
+      action: "attendance:policy:create",
+      subject: id,
+      detail: JSON.stringify({ organizationId, branchId, departmentId, version, effectiveFrom, effectiveTo, reason }),
+    });
+    return json({ id, organizationId, branchId, departmentId, version, effectiveFrom, effectiveTo, policy }, 201, origin);
+  }
+
   // ---- evaluation / recomputation ---------------------------------------
   if (path === "/api/enterprise/evaluations" && req.method === "GET") {
     const from = String(url.searchParams.get("from") || "");
