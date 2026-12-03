@@ -73,3 +73,22 @@ test("worker app exposes the authenticated organization timezone to mobile clien
   assert.equal(body.timezone, "Asia/Damascus");
   assert.ok(Number.isFinite(Date.parse(body.serverNow ?? "")));
 });
+
+test("worker app exposes a public compatibility gate for ordered frontend deployment", async () => {
+  const { DB } = createTestDb();
+  const response = await app.fetch(
+    new Request("https://hadir.local/api/deployment/compatibility"),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(response.status, 200);
+  const body = await response.json() as {
+    apiVersion?: string;
+    capabilities?: string[];
+  };
+  assert.equal(body.apiVersion, "hadir-api-0039");
+  assert.ok(body.capabilities?.includes("hr-leave-lifecycle-v2"));
+  assert.ok(body.capabilities?.includes("enterprise-api-v1"));
+  assert.ok(body.capabilities?.includes("attendance-challenge-idempotency-v1"));
+  assert.ok(body.capabilities?.includes("organization-server-clock-v1"));
+});
