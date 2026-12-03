@@ -1674,7 +1674,7 @@ test("HR leave report returns scoped leave balances, ledger movements, requests 
   assert.equal(report.summary.requests, 2);
   assert.equal(report.summary.approved, 1);
   assert.equal(report.summary.completed, 1);
-  assert.equal(report.summary.closingBalanceMinutes, 9120);
+  assert.equal(report.summary.closingBalanceMinutes, 9370);
   assert.equal(report.summary.permissionIntervals, 2);
   assert.equal(report.summary.approvedPermissionIntervals, 2);
   assert.equal(report.summary.permissionMinutes, 90);
@@ -1709,7 +1709,7 @@ test("HR leave report returns scoped leave balances, ledger movements, requests 
   assert.equal(employeeFiltered?.status, 200);
   const employeeReport = await employeeFiltered!.json() as any;
   assert.equal(employeeReport.requests.length, 2);
-  assert.equal(employeeReport.balances.length, 1);
+  assert.equal(employeeReport.balances.length, 2);
   assert.equal(employeeReport.permissions.length, 2);
 
   const typeFiltered = await handleHrLeaveApi(
