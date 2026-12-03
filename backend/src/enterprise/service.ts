@@ -234,8 +234,9 @@ async function leaveDaysFor(
   employeeId: string,
   fromDay: string,
   toDay: string,
+  timezone: string,
 ): Promise<Set<string>> {
-  const rows = await env.DB.prepare(
+  const legacyRows = await env.DB.prepare(
     "SELECT start_date AS startDate,end_date AS endDate,created_at AS createdAt FROM requests WHERE employee_id=? AND status IN ('approved','confirmed') AND type IN ('leave','permission') AND (start_date IS NOT NULL OR created_at IS NOT NULL)",
   )
     .bind(employeeId)
@@ -244,19 +245,35 @@ async function leaveDaysFor(
       endDate: string | null;
       createdAt: string;
     }>();
+  const hrRows = await env.DB.prepare(
+    "SELECT r.start_at AS startAt,COALESCE(r.effective_end_at,r.actual_return_at,r.end_at) AS endAt FROM hr_leave_requests r INNER JOIN hr_leave_types t ON t.id=r.leave_type_id WHERE r.employee_id=? AND t.unit='day' AND (r.status IN ('approved','extended','partially_cancelled') OR r.completed_at IS NOT NULL OR r.actual_return_at IS NOT NULL)",
+  )
+    .bind(employeeId)
+    .all<{ startAt: string; endAt: string }>();
+
   const days = new Set<string>();
-  for (const row of rows.results || []) {
-    let cursor = String(row.startDate || row.createdAt || "").slice(0, 10);
-    const end = String(
-      row.endDate || row.startDate || row.createdAt || "",
-    ).slice(0, 10);
-    if (!isDateKey(cursor) || !isDateKey(end)) continue;
+  const addRange = (startValue: string, endValue: string) => {
+    if (!isDateKey(startValue) || !isDateKey(endValue)) return;
+    let cursor = startValue;
     let guard = 0;
-    while (cursor <= end && guard < 370) {
+    while (cursor <= endValue && guard < 370) {
       if (cursor >= fromDay && cursor <= toDay) days.add(cursor);
       cursor = addDays(cursor, 1);
       guard += 1;
     }
+  };
+
+  for (const row of legacyRows.results || []) {
+    const start = String(row.startDate || row.createdAt || "").slice(0, 10);
+    const end = String(
+      row.endDate || row.startDate || row.createdAt || "",
+    ).slice(0, 10);
+    addRange(start, end);
+  }
+  for (const row of hrRows.results || []) {
+    const start = dayKey(row.startAt, timezone);
+    const end = dayKey(row.endAt, timezone);
+    addRange(start, end);
   }
   return days;
 }
@@ -323,7 +340,7 @@ export async function evaluateEmployee(
   );
   const pairing = pairEvents(occurrences, activeEvents(events), asOf, policy);
   const holidays = await holidayDatesFor(env, fromDay, toDay);
-  const leaves = await leaveDaysFor(env, employeeId, fromDay, toDay);
+  const leaves = await leaveDaysFor(env, employeeId, fromDay, toDay, timezone);
   const occurrenceById = new Map(
     occurrences.map((occurrence) => [occurrence.occurrenceId, occurrence]),
   );
