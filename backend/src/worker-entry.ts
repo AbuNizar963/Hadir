@@ -371,6 +371,18 @@ export default {
     if (typeof (base as any).scheduled === "function")
       await (base as any).scheduled(controller, env, ctx);
 
+    // Expired R2 leave attachments are cleaned in bounded batches on every cron tick.
+    ctx.waitUntil(
+      cleanupExpiredHrLeaveAttachments(env)
+        .then((result) => {
+          if (result.scanned > 0 || result.failed > 0)
+            console.log("[hr-leave-attachments-retention]", JSON.stringify(result));
+        })
+        .catch((error) =>
+          console.error("[hr-leave-attachments-retention] failed", error),
+        ),
+    );
+
     // Leave completion is checked on every configured five-minute cron tick.
     ctx.waitUntil(
       completeExpiredHrLeaves(env)
@@ -385,16 +397,6 @@ export default {
 
     if (!isMonthlyReportArchiveSchedule(controller.cron)) return;
 
-    ctx.waitUntil(
-      cleanupExpiredHrLeaveAttachments(env)
-        .then((result) => {
-          if (result.scanned > 0 || result.failed > 0)
-            console.log("[hr-leave-attachments-retention]", JSON.stringify(result));
-        })
-        .catch((error) =>
-          console.error("[hr-leave-attachments-retention] failed", error),
-        ),
-    );
 
     ctx.waitUntil(
       runScheduledLeaveBalances(env)
