@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   addDays,
   dayKey,
+  isDateKey,
   holidayMinutes,
   localDateTimeToInstant,
   nightMinutes,
@@ -61,4 +62,13 @@ test("rounding policy is deterministic", () => {
   assert.equal(roundMinutes(487, "NEAREST", 15), 480);
   assert.equal(roundMinutes(488, "NEAREST", 15), 495);
   assert.equal(roundMinutes(487, "NONE", 15), 487);
+});
+
+test("date keys reject impossible calendar dates", () => {
+  assert.equal(isDateKey("2026-02-28"), true);
+  assert.equal(isDateKey("2024-02-29"), true);
+  assert.equal(isDateKey("2026-02-29"), false);
+  assert.equal(isDateKey("2026-02-30"), false);
+  assert.equal(isDateKey("2026-13-01"), false);
+  assert.equal(isDateKey("2026-00-10"), false);
 });
