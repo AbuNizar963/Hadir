@@ -169,6 +169,7 @@ export default {
           "hr_leave_ledger",
           "hr_leave_approvals",
           "hr_leave_request_events",
+          "employee_lifecycle_events",
         ].filter((table) => !tables.has(table));
         for (const [table, column] of columnChecks) {
           if (!tables.has(table)) {
@@ -181,6 +182,22 @@ export default {
           if (!(columns.results || []).some((row) => row.name === column)) {
             missingSchema.push(`${table}.${column}`);
           }
+        }
+        const requiredLifecycleTriggers = [
+          "employee_lifecycle_immutable_update",
+          "employee_lifecycle_immutable_delete",
+        ] as const;
+        const triggerRows = await env.DB
+          .prepare(
+            "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (?,?)",
+          )
+          .bind(...requiredLifecycleTriggers)
+          .all<{ name: string }>();
+        const existingLifecycleTriggers = new Set(
+          (triggerRows.results || []).map((row) => row.name),
+        );
+        for (const trigger of requiredLifecycleTriggers) {
+          if (!existingLifecycleTriggers.has(trigger)) missingSchema.push(trigger);
         }
         const ok = missingSchema.length === 0;
         return json(
