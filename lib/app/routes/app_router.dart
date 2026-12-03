@@ -41,7 +41,11 @@ Future<_TokenValidation> _validateToken(
 
     if (valid) {
       try {
-        HadirTime.configure(await api.systemTimeZone());
+        final clock = await api.systemClock();
+        HadirTime.configure(
+          clock['timezone']!,
+          serverNow: clock['serverNow'],
+        );
       } catch (_) {
         // A timezone endpoint outage must not invalidate an otherwise valid session.
       }
