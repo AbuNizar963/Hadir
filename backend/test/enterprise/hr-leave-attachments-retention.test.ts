@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cleanupExpiredHrLeaveAttachments } from "../../src/hr-leaves";
+import { calculateHrLeaveAttachmentExpiry, cleanupExpiredHrLeaveAttachments } from "../../src/hr-leaves";
 import { createTestDb } from "./d1";
+
+test("attachment retention is opt-in and validates configured day counts", () => {
+  assert.equal(calculateHrLeaveAttachmentExpiry("2026-01-01T00:00:00.000Z", "30"), "2026-01-31T00:00:00.000Z");
+  assert.equal(calculateHrLeaveAttachmentExpiry("2026-01-01T00:00:00.000Z", undefined), null);
+  assert.equal(calculateHrLeaveAttachmentExpiry("2026-01-01T00:00:00.000Z", "0"), null);
+  assert.equal(calculateHrLeaveAttachmentExpiry("2026-01-01T00:00:00.000Z", "-1"), null);
+  assert.equal(calculateHrLeaveAttachmentExpiry("invalid", "30"), null);
+  assert.equal(calculateHrLeaveAttachmentExpiry("2026-01-01T00:00:00.000Z", "36501"), null);
+});
 
 test("expired leave attachments are removed from R2 and soft-deleted without losing failed retries", async () => {
   const d1 = createTestDb();
