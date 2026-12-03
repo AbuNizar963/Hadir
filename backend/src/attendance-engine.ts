@@ -651,7 +651,7 @@ export async function handleDailyStatus(
           WHERE ${completionPredicate}
             AND t.unit = 'day'
             AND r.start_at < ?
-            AND COALESCE(r.effective_end_at, r.end_at) >= ?
+            AND COALESCE(r.effective_end_at, r.end_at) > ?
             AND r.employee_id = COALESCE(NULLIF(?, ''), r.employee_id)
         `,
       )
