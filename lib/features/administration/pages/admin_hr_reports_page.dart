@@ -380,6 +380,8 @@ class _AdminHrReportsPageState extends State<AdminHrReportsPage> {
                   ),
                 ),
               ),
+              if (_report['truncated'] == true)
+                const Card(child: Padding(padding: EdgeInsets.all(12), child: Text('تم بلوغ حد الصفوف؛ ضيّق الفترة الزمنية للحصول على نتائج كاملة.'))),
               if (_error != null)
                 Card(color: Theme.of(context).colorScheme.errorContainer, child: Padding(padding: const EdgeInsets.all(12), child: Text(_error!))),
               if (summary.isNotEmpty) ...[
