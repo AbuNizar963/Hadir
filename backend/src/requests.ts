@@ -433,7 +433,7 @@ export async function handleRequests(
       );
     } catch (error) {
       await env.DB.prepare(
-        "UPDATE requests SET status='pending' WHERE id=? AND status=?",
+        "UPDATE requests SET status='pending', reviewed_at=NULL, reviewed_by=NULL WHERE id=? AND status=?",
       )
         .bind(requestMatch[1], status)
         .run()
