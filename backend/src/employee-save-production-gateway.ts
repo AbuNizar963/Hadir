@@ -5,6 +5,7 @@ import {
   DEFAULT_SYSTEM_TIME_ZONE,
   getConfiguredSystemTimeZone,
 } from "./system-timezone";
+import { administratorCanAccessEmployee, resolveOrganizationAssignment } from "./organizational-scope";
 
 type Env = {
   DB: D1Database;
@@ -214,9 +215,66 @@ async function saveEmployee(
     .bind(id)
     .first<any>();
   if (!current) return json({ error: "الموظف غير موجود" }, 404, o);
+  if (!(await administratorCanAccessEmployee(env.DB, a, id)))
+    return json({ error: "الموظف خارج نطاقك الإداري" }, 403, o);
+
+  if (
+    body.organizationId !== undefined ||
+    body.branchId !== undefined ||
+    body.departmentId !== undefined
+  ) {
+    const assignment = await resolveOrganizationAssignment(env.DB, a, {
+      organizationId: body.organizationId === "" ? current.organization_id : body.organizationId ?? current.organization_id,
+      branchId: body.branchId === "" ? null : body.branchId ?? current.branch_id,
+      departmentId: body.departmentId === "" ? null : body.departmentId ?? current.department_id,
+    });
+    if (!assignment)
+      return json({ error: "لا يمكن نقل الموظف خارج النطاق المؤسسي المصرح به" }, 403, o);
+    body.organizationId = assignment.organizationId;
+    body.branchId = assignment.branchId;
+    body.departmentId = assignment.departmentId;
+  }
 
   const sets: string[] = [];
   const values: any[] = [];
+  if (body.status !== undefined && !["active", "suspended", "inactive", "terminated"].includes(String(body.status))) {
+    return json({ error: "حالة الموظف غير صالحة" }, 400, o);
+  }
+  const currentStatus = current.status === "active"
+    ? "active"
+    : current.status === "suspended"
+      ? "suspended"
+      : "terminated";
+  const requestedStatus = body.status === undefined
+    ? currentStatus
+    : body.status === "active"
+      ? "active"
+      : body.status === "suspended"
+        ? "suspended"
+        : "terminated";
+  if (currentStatus === "terminated" && requestedStatus === "suspended") {
+    return json({ error: "يجب إعادة تعيين الموظف قبل إيقافه" }, 400, o);
+  }
+  const lifecycleEventTypes: Array<"RESUME" | "REHIRE" | "SUSPEND" | "TERMINATE" | "TRANSFER"> = [];
+  if (currentStatus !== requestedStatus) {
+    if (requestedStatus === "active") lifecycleEventTypes.push(currentStatus === "terminated" ? "REHIRE" : "RESUME");
+    else if (requestedStatus === "suspended") lifecycleEventTypes.push("SUSPEND");
+    else lifecycleEventTypes.push("TERMINATE");
+  }
+  const transferChanges: Record<string, { from: unknown; to: unknown }> = {};
+  for (const [bodyKey, column] of [
+    ["organizationId", "organization_id"],
+    ["branchId", "branch_id"],
+    ["departmentId", "department_id"],
+    ["locationId", "location_id"],
+  ] as const) {
+    if (body[bodyKey] === undefined) continue;
+    const nextValue = body[bodyKey] === "" ? null : body[bodyKey];
+    if (String(nextValue ?? "") !== String(current[column] ?? "")) {
+      transferChanges[column] = { from: current[column] ?? null, to: nextValue };
+    }
+  }
+  if (Object.keys(transferChanges).length) lifecycleEventTypes.push("TRANSFER");
   const textMap: Record<string, string> = {
     name: "name",
     status: "status",
@@ -367,6 +425,21 @@ async function saveEmployee(
   if (!sets.length && policyMinutes === undefined)
     return json({ ok: true, employee: employeeOut(current) }, 200, o);
 
+  const timezone = await getConfiguredSystemTimeZone(
+    env.DB,
+    env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
+  );
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const dayPart = (type: string) =>
+    parts.find((part) => part.type === type)?.value || "00";
+  const systemDay = `${dayPart("year")}-${dayPart("month")}-${dayPart("day")}`;
+  const timestamp = now();
+
   try {
     const statements: D1PreparedStatement[] = [];
     if (sets.length)
@@ -375,6 +448,59 @@ async function saveEmployee(
           `UPDATE employees SET ${sets.join(",")} WHERE id=?`,
         ).bind(...values, id),
       );
+    if (lifecycleEventTypes.length) {
+      const lifecycleTable = await env.DB.prepare(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='employee_lifecycle_events' LIMIT 1",
+      ).first<{ name: string }>();
+      if (lifecycleTable) {
+        const triggers = await env.DB.prepare(
+          "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN ('employee_lifecycle_immutable_update','employee_lifecycle_immutable_delete')",
+        ).all<{ name: string }>();
+        const triggerNames = new Set((triggers.results || []).map((row) => row.name));
+        if (!triggerNames.has("employee_lifecycle_immutable_update") || !triggerNames.has("employee_lifecycle_immutable_delete")) {
+          return json({ error: "يلزم إكمال ترقية سجل دورة حياة الموظف قبل تغيير حالته" }, 503, o);
+        }
+        for (const eventType of lifecycleEventTypes) {
+          const defaultReason = eventType === "TRANSFER"
+            ? "تحديث الارتباط المؤسسي للموظف"
+            : "تغيير حالة الموظف من لوحة إدارة الموظفين";
+          const lifecycleReason = String(body.lifecycleReason || body.reason || "").trim() || defaultReason;
+          const eventData = {
+            previousStatus: currentStatus,
+            nextStatus: requestedStatus,
+            transferChanges,
+            source: "employee-save",
+          };
+          statements.push(
+            env.DB.prepare(
+              "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
+            ).bind(
+              crypto.randomUUID(),
+              id,
+              eventType,
+              systemDay,
+              JSON.stringify(eventData),
+              lifecycleReason,
+              a.id,
+              timestamp,
+            ),
+          );
+          statements.push(
+            env.DB.prepare(
+              "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) VALUES(?,?,?,?,?,?,?)",
+            ).bind(
+              crypto.randomUUID(),
+              a.id,
+              a.name,
+              `employee:lifecycle:${eventType.toLowerCase()}`,
+              id,
+              JSON.stringify({ effectiveDate: systemDay, reason: lifecycleReason, transferChanges }),
+              timestamp,
+            ),
+          );
+        }
+      }
+    }
     if (policyMinutes !== undefined) {
       statements.push(
         env.DB.prepare(
@@ -405,19 +531,6 @@ async function saveEmployee(
     .bind(id)
     .first<any>();
   const result = employeeOut(updated, Number(policy?.minutes || 0));
-  const timezone = await getConfiguredSystemTimeZone(
-    env.DB,
-    env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
-  );
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-  const dayPart = (type: string) =>
-    parts.find((part) => part.type === type)?.value || "00";
-  const systemDay = `${dayPart("year")}-${dayPart("month")}-${dayPart("day")}`;
   try {
     await refreshProfessionalAttendanceFact(env, systemDay, a, id, timezone);
   } catch (error) {
