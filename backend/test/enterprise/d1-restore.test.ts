@@ -33,12 +33,14 @@ test("D1-compatible SQLite backup restores data, indexes, and immutable lifecycl
     const employee = restored.prepare(
       "SELECT id,status FROM employees WHERE id='restore-emp'",
     ).get() as { id: string; status: string } | undefined;
-    assert.deepEqual(employee, { id: "restore-emp", status: "active" });
+    assert.equal(employee?.id, "restore-emp");
+    assert.equal(employee?.status, "active");
 
     const event = restored.prepare(
       "SELECT event_type,effective_date FROM employee_lifecycle_events WHERE id='restore-event'",
     ).get() as { event_type: string; effective_date: string } | undefined;
-    assert.deepEqual(event, { event_type: "HIRE", effective_date: "2026-01-01" });
+    assert.equal(event?.event_type, "HIRE");
+    assert.equal(event?.effective_date, "2026-01-01");
 
     const triggers = restored.prepare(
       "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN ('employee_lifecycle_immutable_update','employee_lifecycle_immutable_delete') ORDER BY name",
