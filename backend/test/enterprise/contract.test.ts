@@ -63,3 +63,55 @@ test("contract: DST overlap resolves to the earlier instant and flags it", () =>
   assert.equal(result.occurrences[0].start, "2026-11-01T05:30:00.000Z");
   assert.deepEqual(result.occurrences[0].warnings, ["AMBIGUOUS_LOCAL_TIME"]);
 });
+
+const unpaidBreak = contract.scenarios.find((scenario) => scenario.name === "unpaid_break")!;
+
+test("pairing: multiple non-overlapping unpaid breaks are accumulated", () => {
+  const scenario = {
+    ...unpaidBreak,
+    events: [
+      unpaidBreak.events[0],
+      { eventId: "break-1-start", type: "BREAK_START" as const, occurredAt: "2026-03-02T09:00:00.000Z", source: "WEB" as const },
+      { eventId: "break-1-end", type: "BREAK_END" as const, occurredAt: "2026-03-02T09:15:00.000Z", source: "WEB" as const },
+      { eventId: "break-2-start", type: "BREAK_START" as const, occurredAt: "2026-03-02T11:00:00.000Z", source: "WEB" as const },
+      { eventId: "break-2-end", type: "BREAK_END" as const, occurredAt: "2026-03-02T11:30:00.000Z", source: "WEB" as const },
+      unpaidBreak.events[3],
+    ],
+  };
+  const result = runScenario(scenario, contract.policy);
+  assert.equal(result.shifts[0].breakMinutes, 45);
+  assert.equal(result.shifts[0].workedMinutes, 435);
+  assert.ok(!result.shifts[0].exceptions.includes("DUPLICATE_BREAK_START"));
+});
+
+test("pairing: overlapping break starts block approval instead of replacing the first start", () => {
+  const scenario = {
+    ...unpaidBreak,
+    events: [
+      unpaidBreak.events[0],
+      { eventId: "break-start-1", type: "BREAK_START" as const, occurredAt: "2026-03-02T09:00:00.000Z", source: "WEB" as const },
+      { eventId: "break-start-2", type: "BREAK_START" as const, occurredAt: "2026-03-02T09:15:00.000Z", source: "WEB" as const },
+      { eventId: "break-end", type: "BREAK_END" as const, occurredAt: "2026-03-02T09:30:00.000Z", source: "WEB" as const },
+      unpaidBreak.events[3],
+    ],
+  };
+  const result = runScenario(scenario, contract.policy);
+  assert.equal(result.shifts[0].breakMinutes, 30);
+  assert.ok(result.shifts[0].exceptions.includes("DUPLICATE_BREAK_START"));
+  assert.equal(result.evaluations[0].minutes.approved, 0);
+});
+
+test("pairing: checkout with an open break is retained but requires manual review", () => {
+  const scenario = {
+    ...unpaidBreak,
+    events: [
+      unpaidBreak.events[0],
+      { eventId: "break-start", type: "BREAK_START" as const, occurredAt: "2026-03-02T10:00:00.000Z", source: "WEB" as const },
+      unpaidBreak.events[3],
+    ],
+  };
+  const result = runScenario(scenario, contract.policy);
+  assert.equal(result.shifts[0].actualEnd, "2026-03-02T14:00:00.000Z");
+  assert.ok(result.shifts[0].exceptions.includes("OPEN_BREAK_AT_CHECKOUT"));
+  assert.equal(result.evaluations[0].minutes.approved, 0);
+});
