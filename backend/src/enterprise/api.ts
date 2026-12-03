@@ -241,11 +241,17 @@ export async function handleEnterpriseApi(
     if (!allowedSources.includes(requestedSource)) {
       return json({ error: "EVENT_SOURCE_NOT_ALLOWED" }, 403, origin);
     }
-    const timezone = await systemTimeZone(env);
+    const systemTimezone = await systemTimeZone(env);
+    const occurredAt = String(input.occurredAt || "").trim();
+    if (!/(?:Z|[+-]\\d{2}:\\d{2})$/i.test(occurredAt) || !Number.isFinite(new Date(occurredAt).getTime())) {
+      return json({ error: "وقت الحدث يجب أن يكون ISO-8601 مطلقاً مع Z أو فرق زمني" }, 400, origin);
+    }
+    const timezoneResolution = await resolveTimeZoneAt(env.DB, occurredAt, systemTimezone);
+    const eventTimezone = timezoneResolution.timezone;
     const effectiveStatus = await resolveEmployeeStatusAt(
       env.DB,
       employeeId,
-      dayKey(new Date(), timezone),
+      dayKey(new Date(occurredAt), eventTimezone),
       employee.status,
     );
     if (effectiveStatus !== "active" && currentActor.role === "staff") {
@@ -256,12 +262,13 @@ export async function handleEnterpriseApi(
       type: input.type,
       occurredAt: input.occurredAt,
       serverReceivedAt: new Date().toISOString(),
-      timezone: input.timezone || timezone,
+      timezone: eventTimezone,
       source: requestedSource as any,
       provenance: {
         ...(input.provenance || {}),
         actorId: currentActor.id,
         actorRole: currentActor.role,
+        timezoneChangeId: timezoneResolution.changeId,
         requestId: req.headers.get("cf-ray") || undefined,
         ip: req.headers.get("cf-connecting-ip") || undefined,
       },
