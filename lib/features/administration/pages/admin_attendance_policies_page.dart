@@ -483,7 +483,45 @@ class _AdminAttendancePoliciesPageState extends State<AdminAttendancePoliciesPag
                               leading: const Icon(Icons.policy_outlined),
                               title: Text('${policy['version'] ?? '—'}', style: const TextStyle(fontWeight: FontWeight.w800)),
                               subtitle: Text('${policy['organizationId'] ?? ''} · ${policy['branchId'] ?? 'كل الفروع'} · ${policy['departmentId'] ?? 'كل الأقسام'}\n${policy['effectiveFrom'] ?? ''} – ${policy['effectiveTo'] ?? 'مستمر'}'),
-                              trailing: Text('${policy['policy'] is Map ? (policy['policy'] as Map)['graceMinutes'] ?? '—' : '—'} د'),
+                              trailing: Wrap(
+                                spacing: 2,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text('${policy['policy'] is Map ? (policy['policy'] as Map)['graceMinutes'] ?? '—' : '—'} د'),
+                                  IconButton(
+                                    tooltip: 'استعادة هذه النسخة كإصدار جديد',
+                                    icon: const Icon(Icons.restore_outlined),
+                                    onPressed: _saving ? null : () {
+                                      final values = policy['policy'] is Map ? Map<String, dynamic>.from(policy['policy'] as Map) : <String, dynamic>{};
+                                      if (values.isEmpty) return;
+                                      final rounding = values['rounding'] is Map ? Map<String, dynamic>.from(values['rounding'] as Map) : <String, dynamic>{};
+                                      final night = values['nightWindow'] is Map ? Map<String, dynamic>.from(values['nightWindow'] as Map) : <String, dynamic>{};
+                                      setState(() {
+                                        _organizationId = '${policy['organizationId']}';
+                                        _branchId = policy['branchId']?.toString();
+                                        _departmentId = policy['departmentId']?.toString();
+                                        _version.text = 'policy-restore-${_date(HadirTime.now()).replaceAll('-', '')}-v${_policies.length + 1}';
+                                        _effectiveFrom.text = _date(HadirTime.now());
+                                        _effectiveTo.clear();
+                                        _reason.text = 'استعادة إعدادات النسخة ${policy['version']} مع حفظها كنسخة جديدة';
+                                        _grace.text = '${values['graceMinutes'] ?? 10}';
+                                        _earlyGrace.text = '${values['earlyLeaveGraceMinutes'] ?? 0}';
+                                        _overtimeGrace.text = '${values['overtimeGraceMinutes'] ?? 15}';
+                                        _minimumOvertime.text = '${values['minimumOvertimeMinutes'] ?? 0}';
+                                        _maximumOvertime.text = '${values['maximumOvertimeMinutes'] ?? 240}';
+                                        _maxShift.text = '${values['maxShiftMinutes'] ?? 4320}';
+                                        _absenceAfter.text = '${values['absenceAfterMinutes'] ?? 0}';
+                                        _roundingMode = rounding['mode']?.toString() ?? 'NONE';
+                                        _roundingStep.text = '${rounding['stepMinutes'] ?? 1}';
+                                        _nightStart.text = night['start']?.toString() ?? '22:00';
+                                        _nightEnd.text = night['end']?.toString() ?? '06:00';
+                                        _autoApprove = values['autoApprove'] == true;
+                                        _success = 'تم تحميل النسخة كقالب. احفظ لإنشاء نسخة جديدة مؤرخة دون تعديل السجل التاريخي.';
+                                      });
+                                    },
+                                  ),
+                                ],
+                              ),
                             ),
                         ],
                       ),
