@@ -13,6 +13,7 @@ type Env = {
   REPORT_ARCHIVES?: R2Bucket;
   PROFILE_IMAGES?: R2Bucket;
   LEAVE_ATTACHMENTS?: R2Bucket;
+  HR_LEAVE_ATTACHMENT_RETENTION_DAYS?: string;
   JWT_SECRET?: string;
   OWNER_RECOVERY_CODE?: string;
   REALTIME?: DurableObjectNamespace;
