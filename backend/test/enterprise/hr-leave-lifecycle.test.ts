@@ -125,6 +125,22 @@ test("failed R2 attachment deletion preserves the database attachment record", a
     status: "pending",
     endAt: "2026-03-02T14:00:00.000Z",
   });
+  d1.DB.exec(`
+    CREATE TABLE hr_leave_attachments (
+      id TEXT PRIMARY KEY,
+      request_id TEXT NOT NULL REFERENCES hr_leave_requests(id) ON DELETE CASCADE,
+      employee_id TEXT NOT NULL,
+      object_key TEXT NOT NULL UNIQUE,
+      file_name TEXT NOT NULL,
+      content_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL CHECK (size_bytes > 0 AND size_bytes <= 10485760),
+      sha256 TEXT NOT NULL,
+      uploaded_by TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      expires_at TEXT,
+      deleted_at TEXT
+    );
+  `);
   d1.DB.prepare(
     "INSERT INTO hr_leave_attachments(id,request_id,employee_id,object_key,file_name,content_type,size_bytes,sha256,uploaded_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
   ).bind(
