@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createTestDb } from "./d1";
 import { handleEnterpriseApi } from "../../src/enterprise/api";
 import { handleDailyStatus } from "../../src/attendance-engine";
+import { runAutomaticAttendance } from "../../src/attendance-engine-automatic-commands";
 import {
   getRequestNotificationRecipients,
   handleRequests,
@@ -1081,6 +1082,34 @@ test("employee directory reports the lifecycle status effective today", async ()
   assert.equal(returnedData.employees.find((item: any) => item.id === "emp-1")?.status, "active");
 });
 
+
+test("automatic VIP attendance respects retained partially cancelled hourly HR leave", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec(
+    "UPDATE employees SET is_vip=1,auto_check_in=0,auto_check_out=0,work_start_time='09:00',work_end_time='17:00',work_days_json='[0,1,2,3,4,5,6]' WHERE id='emp-1'",
+  );
+  d1.DB.exec(
+    "INSERT INTO hr_leave_types(id,code,name,unit,effective_from,created_by,created_at,updated_at) VALUES('lt-auto','hourly','ساعية','hour','2026-01-01','own-1','2026-01-01','2026-01-01')",
+  );
+  d1.DB.exec(
+    "INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,effective_end_at,requested_minutes,reason,status,idempotency_key,version,created_by,created_at,updated_at) VALUES('leave-auto','emp-1','lt-auto','2026-04-04T06:00:00Z','2026-04-04T14:00:00Z','2026-04-04T08:00:00Z',480,'إجازة مقسمة','partially_cancelled','leave-auto-key',2,'mgr-1','2026-04-01','2026-04-01')",
+  );
+
+  const writes: Array<{ type: string; timestamp: string }> = [];
+  const result = await runAutomaticAttendance(
+    { DB: d1.DB as any } as any,
+    new Date("2026-04-04T06:30:00.000Z"),
+    async (_env, _employee, type, timestamp) => {
+      writes.push({ type, timestamp });
+      return { type, timestamp };
+    },
+  );
+
+  assert.equal(result.processed, 1);
+  assert.deepEqual(writes, []);
+  assert.deepEqual(result.created, []);
+});
 
 test("approved and normally completed full-day HR leave suppress daily absence", async () => {
   const d1 = createTestDb();
