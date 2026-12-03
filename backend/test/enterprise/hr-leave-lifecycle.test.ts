@@ -1,0 +1,114 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createTestDb } from "./d1";
+import { handleHrLeaveApi } from "../../src/hr-leaves";
+import { completeExpiredHrLeaves } from "../../src/hr-leave-completion";
+
+function seedLeave(d1: ReturnType<typeof createTestDb>, options: {
+  id: string;
+  status: string;
+  endAt: string;
+  actualReturnAt?: string | null;
+}) {
+  d1.DB.exec(
+    "INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes) VALUES('emp-1','100','أحمد','active','ADMIN','09:00','17:00','[0,1,2,3,4,5,6]',10)",
+  );
+  d1.DB.exec("INSERT INTO settings(key,value) VALUES('timezone','\\\"Asia/Damascus\\\"')");
+  d1.DB.exec(
+    "INSERT INTO hr_leave_types(id,code,name,unit,paid,default_entitlement_minutes,min_request_minutes,scope_type,effective_from,active,created_by,created_at,updated_at) VALUES('type-1','annual','إجازة سنوية','day',1,480,1,'organization','2026-01-01',1,'system','2026-01-01','2026-01-01')",
+  );
+  d1.DB.prepare(
+    "INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,version,created_by,created_at,updated_at,actual_return_at) VALUES(?,?,?,?,?,480,'اختبار',?,?,1,'emp-1','2026-01-01','2026-01-01',?)",
+  )
+    .bind(
+      options.id,
+      "emp-1",
+      "type-1",
+      "2026-03-02T06:00:00.000Z",
+      options.endAt,
+      options.status,
+      `request-${options.id}`,
+      options.actualReturnAt || null,
+    );
+}
+
+function apiRequest(path: string, body: unknown) {
+  return new Request(`https://hadir.local${path}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+test("normal completion closes expired approved leave exactly once and appends an event", async () => {
+  const d1 = createTestDb();
+  seedLeave(d1, {
+    id: "leave-complete-1",
+    status: "approved",
+    endAt: "2026-03-02T14:00:00.000Z",
+  });
+  const first = await completeExpiredHrLeaves(
+    { DB: d1.DB as any },
+    new Date("2026-03-03T00:00:00.000Z"),
+  );
+  const second = await completeExpiredHrLeaves(
+    { DB: d1.DB as any },
+    new Date("2026-03-03T00:05:00.000Z"),
+  );
+  const request = await d1.DB.prepare(
+    "SELECT status,completed_at FROM hr_leave_requests WHERE id=?",
+  ).bind("leave-complete-1").first<any>();
+  const events = await d1.DB.prepare(
+    "SELECT to_status FROM hr_leave_request_events WHERE request_id=?",
+  ).bind("leave-complete-1").all<any>();
+
+  assert.equal(first.completed, 1);
+  assert.equal(second.completed, 0);
+  assert.equal(request.status, "returned");
+  assert.equal(request.completed_at, "2026-03-03T00:00:00.000Z");
+  assert.deepEqual(events.results.map((event: any) => event.to_status), ["completed"]);
+});
+
+test("normal completion does not close a leave before its scheduled end", async () => {
+  const d1 = createTestDb();
+  seedLeave(d1, {
+    id: "leave-future-1",
+    status: "approved",
+    endAt: "2026-03-04T14:00:00.000Z",
+  });
+  const result = await completeExpiredHrLeaves(
+    { DB: d1.DB as any },
+    new Date("2026-03-03T00:00:00.000Z"),
+  );
+  const request = await d1.DB.prepare(
+    "SELECT status,completed_at FROM hr_leave_requests WHERE id=?",
+  ).bind("leave-future-1").first<any>();
+
+  assert.equal(result.completed, 0);
+  assert.equal(request.status, "approved");
+  assert.equal(request.completed_at, null);
+});
+
+test("a leave returned early cannot be edited as if it were returned for correction", async () => {
+  const d1 = createTestDb();
+  seedLeave(d1, {
+    id: "leave-early-return-1",
+    status: "returned",
+    endAt: "2026-03-02T14:00:00.000Z",
+    actualReturnAt: "2026-03-02T10:00:00.000Z",
+  });
+  const response = await handleHrLeaveApi(
+    apiRequest("/api/hr/leave-requests/leave-early-return-1", {
+      action: "edit",
+      idempotencyKey: "edit-early-return-1",
+      leaveTypeId: "type-1",
+      startAt: "2026-03-03T06:00:00.000Z",
+      endAt: "2026-03-03T14:00:00.000Z",
+      reason: "محاولة تعديل بعد العودة المبكرة",
+    }),
+    { DB: d1.DB as any },
+    { id: "emp-1", role: "staff" },
+    "*",
+  );
+  assert.equal(response?.status, 409);
+});
