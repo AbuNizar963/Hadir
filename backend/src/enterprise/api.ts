@@ -706,6 +706,7 @@ export async function handleEnterpriseApi(
       const eventType = String(input.eventType || "").toUpperCase();
       if (!EMPLOYEE_LIFECYCLE_EVENT_TYPES.includes(eventType as any))
         return json({ error: "LIFECYCLE_EVENT_INVALID" }, 400, origin);
+      const lifecycleTimezone = await systemTimeZone(env);
       const result = await appendEmployeeLifecycleEvent(env.DB, {
         employeeId,
         eventType: eventType as (typeof EMPLOYEE_LIFECYCLE_EVENT_TYPES)[number],
@@ -713,6 +714,8 @@ export async function handleEnterpriseApi(
         data: input.data,
         reason: String(input.reason || ""),
         createdBy: currentActor.id,
+        syncStatusAsOf: dayKey(new Date(), lifecycleTimezone),
+        fallbackStatus: employee.status,
       });
       if ("ok" in result && result.ok === false)
         return json({ error: result.error, code: result.code }, 400, origin);
