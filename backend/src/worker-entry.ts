@@ -19,6 +19,8 @@ export { HadirRealtime };
 type Env = {
   DB: D1Database;
   REPORT_ARCHIVES?: R2Bucket;
+  LEAVE_ATTACHMENTS?: R2Bucket;
+  PROFILE_IMAGES?: R2Bucket;
   APP_TIMEZONE?: string;
   APP_ORIGIN?: string;
 };
