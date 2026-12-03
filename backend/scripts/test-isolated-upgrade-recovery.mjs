@@ -204,7 +204,7 @@ try {
     "permission time intervals table missing",
   );
   assert(
-    ["hr_leave_request_events_immutable_update", "hr_leave_request_events_immutable_delete", "request_time_intervals_immutable_update", "request_time_intervals_immutable_delete"].every((name) => db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name=?").get(name)?.name === name),
+    ["hr_leave_request_events_immutable_update", "hr_leave_request_events_immutable_delete", "request_time_intervals_immutable_update", "request_time_intervals_immutable_delete", "enterprise_audit_log_immutable_update", "enterprise_audit_log_immutable_delete"].every((name) => db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name=?").get(name)?.name === name),
     "HR request or permission interval immutability triggers missing",
   );
 
@@ -260,6 +260,8 @@ try {
     );
     INSERT INTO hr_leave_request_events(id,request_id,to_status,reason,actor_id,idempotency_key,created_at)
       VALUES ('leave-event-1','request-1','pending','fixture','employee-1','leave-event-key-1',datetime('now'));
+    INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp)
+      VALUES ('enterprise-audit-1','employee-1','Fixture','test','request-1','{}',datetime('now'));
     INSERT INTO request_time_intervals(id,request_id,employee_id,start_at,end_at,timezone,created_at)
       VALUES ('permission-interval-1','request-1','employee-1','2026-12-10T08:00:00Z','2026-12-10T09:00:00Z','Asia/Damascus',datetime('now'));
     INSERT INTO hr_leave_attachments(
@@ -293,6 +295,14 @@ try {
   assertThrows(
     () => db.prepare("DELETE FROM request_time_intervals WHERE id='permission-interval-1'").run(),
     "permission interval delete was not blocked",
+  );
+  assertThrows(
+    () => db.prepare("UPDATE enterprise_audit_log SET detail='changed' WHERE id='enterprise-audit-1'").run(),
+    "enterprise audit log update was not blocked",
+  );
+  assertThrows(
+    () => db.prepare("DELETE FROM enterprise_audit_log WHERE id='enterprise-audit-1'").run(),
+    "enterprise audit log delete was not blocked",
   );
 
   // Re-run only migrations that are intentionally idempotent.
@@ -337,6 +347,10 @@ try {
   assert(
     restored.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name='request_time_intervals_immutable_delete'").get()?.name === "request_time_intervals_immutable_delete",
     "permission interval immutability trigger missing after restore",
+  );
+  assert(
+    restored.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name='enterprise_audit_log_immutable_delete'").get()?.name === "enterprise_audit_log_immutable_delete",
+    "enterprise audit log immutability trigger missing after restore",
   );
   assert(
     restored.prepare("SELECT completed_at FROM hr_leave_requests WHERE id='request-1'").get()?.completed_at === null,
