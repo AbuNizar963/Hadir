@@ -1,0 +1,102 @@
+import { DEFAULT_POLICY, type AttendancePolicy } from "./types";
+
+type PolicyRow = {
+  version: string;
+  policy_json: string;
+};
+
+const validClock = (value: unknown): value is string =>
+  typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+
+function validatedPolicy(row: PolicyRow | null): AttendancePolicy {
+  if (!row) return DEFAULT_POLICY;
+  try {
+    const parsed = JSON.parse(row.policy_json) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return DEFAULT_POLICY;
+    const rounding = parsed.rounding && typeof parsed.rounding === "object"
+      ? parsed.rounding as Record<string, unknown>
+      : {};
+    const nightWindow = parsed.nightWindow && typeof parsed.nightWindow === "object"
+      ? parsed.nightWindow as Record<string, unknown>
+      : {};
+    const candidate: AttendancePolicy = {
+      ...DEFAULT_POLICY,
+      ...parsed,
+      version: String(row.version || parsed.version || DEFAULT_POLICY.version),
+      rounding: {
+        ...DEFAULT_POLICY.rounding,
+        ...rounding,
+      } as AttendancePolicy["rounding"],
+      nightWindow: {
+        ...DEFAULT_POLICY.nightWindow,
+        ...nightWindow,
+      } as AttendancePolicy["nightWindow"],
+    };
+    const numericValues = [
+      candidate.graceMinutes,
+      candidate.earlyLeaveGraceMinutes,
+      candidate.overtimeGraceMinutes,
+      candidate.rounding.stepMinutes,
+      candidate.maxShiftMinutes,
+      candidate.absenceAfterMinutes,
+      candidate.minimumOvertimeMinutes,
+      candidate.maximumOvertimeMinutes,
+    ];
+    if (
+      !numericValues.every((value) => Number.isFinite(value) && value >= 0) ||
+      candidate.maxShiftMinutes < 60 ||
+      candidate.rounding.stepMinutes < 1 ||
+      !["NONE", "NEAREST"].includes(candidate.rounding.mode) ||
+      typeof candidate.autoApprove !== "boolean" ||
+      !validClock(candidate.nightWindow.start) ||
+      !validClock(candidate.nightWindow.end) ||
+      candidate.minimumOvertimeMinutes > candidate.maximumOvertimeMinutes
+    ) {
+      return { ...DEFAULT_POLICY, version: String(row.version || DEFAULT_POLICY.version) };
+    }
+    return candidate;
+  } catch {
+    return { ...DEFAULT_POLICY, version: String(row.version || DEFAULT_POLICY.version) };
+  }
+}
+
+/**
+ * Resolve the most specific active policy for an employee and local business day.
+ * Department policies override branch policies, which override organization policy.
+ * Invalid or unavailable policy rows fail safely to the immutable server default.
+ */
+export async function resolveEffectiveAttendancePolicy(
+  db: D1Database,
+  employeeId: string,
+  effectiveDate: string,
+): Promise<AttendancePolicy> {
+  try {
+    const employee = await db.prepare(
+      "SELECT organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId FROM employees WHERE id=? LIMIT 1",
+    ).bind(employeeId).first<{
+      organizationId: string | null;
+      branchId: string | null;
+      departmentId: string | null;
+    }>();
+    if (!employee?.organizationId) return DEFAULT_POLICY;
+    const row = await db.prepare(
+      `SELECT version,policy_json FROM enterprise_policies
+       WHERE organization_id=? AND active=1
+         AND effective_from<=? AND (effective_to IS NULL OR effective_to>=?)
+         AND (branch_id IS NULL OR branch_id=?)
+         AND (department_id IS NULL OR department_id=?)
+       ORDER BY CASE WHEN department_id IS NOT NULL THEN 3 WHEN branch_id IS NOT NULL THEN 2 ELSE 1 END DESC,
+                effective_from DESC, created_at DESC, version DESC
+       LIMIT 1`,
+    ).bind(
+      employee.organizationId,
+      effectiveDate,
+      effectiveDate,
+      employee.branchId,
+      employee.departmentId,
+    ).first<PolicyRow>();
+    return validatedPolicy(row || null);
+  } catch {
+    return DEFAULT_POLICY;
+  }
+}
