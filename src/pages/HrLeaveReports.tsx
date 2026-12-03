@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { downloadCSV } from "@/lib/csv";
 import { XLSX, autoFitColumns, styleExcelTable, setExcelRtl } from "@/lib/excelExport";
 import { generateProfessionalReportPdf } from "@/lib/professionalPdf";
-import { getBackendHrLeaveReport, type HrLeaveReport } from "@/lib/backend";
+import { getBackendEmployees, getBackendHrLeaveReport, getBackendHrLeaveTypes, type HrLeaveReport } from "@/lib/backend";
 import { getSystemTimeZone } from "@/lib/systemTimezone";
 import { AlertTriangle, Download, RefreshCw } from "lucide-react";
 
@@ -47,6 +47,10 @@ export default function HrLeaveReports() {
   const today = todayKey();
   const [from, setFrom] = useState(monthStart(today));
   const [to, setTo] = useState(today);
+  const [employeeId, setEmployeeId] = useState("");
+  const [leaveTypeId, setLeaveTypeId] = useState("");
+  const [employees, setEmployees] = useState<Array<{ id: string; name: string; jobNumber?: string }>>([]);
+  const [leaveTypes, setLeaveTypes] = useState<Array<{ id: string; name: string }>>([]);
   const [tab, setTab] = useState<ReportTab>("requests");
   const [report, setReport] = useState<HrLeaveReport | null>(null);
   const [loading, setLoading] = useState(false);
@@ -60,13 +64,29 @@ export default function HrLeaveReports() {
     setLoading(true);
     setError("");
     try {
-      setReport(await getBackendHrLeaveReport(from, to));
+      setReport(await getBackendHrLeaveReport(from, to, employeeId || undefined, leaveTypeId || undefined));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "تعذر تحميل تقرير الموارد البشرية.");
     } finally {
       setLoading(false);
     }
-  }, [from, to]);
+  }, [from, to, employeeId, leaveTypeId]);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.all([getBackendEmployees(), getBackendHrLeaveTypes()])
+      .then(([employeeRows, leaveTypeRows]) => {
+        if (!active) return;
+        setEmployees(employeeRows.map((row) => ({
+          id: String(row.id),
+          name: String(row.name || row.id),
+          jobNumber: row.jobNumber ? String(row.jobNumber) : undefined,
+        })));
+        setLeaveTypes(leaveTypeRows.map((row) => ({ id: String(row.id), name: String(row.name || row.id) })));
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -165,6 +185,19 @@ export default function HrLeaveReports() {
             <label className="grid gap-1 text-sm font-medium">إلى
               <input type="date" value={to} min={from} onChange={(event) => setTo(event.target.value)} className="h-10 rounded-md border bg-background px-3" />
             </label>
+            <label className="grid gap-1 text-sm font-medium">الموظف
+              <select value={employeeId} onChange={(event) => setEmployeeId(event.target.value)} className="h-10 min-w-48 rounded-md border bg-background px-3">
+                <option value="">جميع الموظفين ضمن نطاقك</option>
+                {employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.name}{employee.jobNumber ? ` · ${employee.jobNumber}` : ""}</option>)}
+              </select>
+            </label>
+            <label className="grid gap-1 text-sm font-medium">نوع الإجازة
+              <select value={leaveTypeId} onChange={(event) => setLeaveTypeId(event.target.value)} className="h-10 min-w-44 rounded-md border bg-background px-3">
+                <option value="">جميع أنواع الإجازات</option>
+                {leaveTypes.map((leaveType) => <option key={leaveType.id} value={leaveType.id}>{leaveType.name}</option>)}
+              </select>
+            </label>
+
             <Button onClick={() => void load()} disabled={loading}>
               <RefreshCw className={`ml-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
               تحديث التقرير
