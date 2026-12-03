@@ -156,6 +156,12 @@ const employeeSaveSource = readFileSync(
   "utf8",
 );
 
+test("employee lifecycle updates enforce source and destination organizational scope", () => {
+  assert.match(employeeSaveSource, /administratorCanAccessEmployee\(env\.DB, a, id\)/);
+  assert.match(employeeSaveSource, /resolveOrganizationAssignment\(env\.DB, a/);
+  assert.match(employeeSaveSource, /لا يمكن نقل الموظف خارج النطاق المؤسسي المصرح به/);
+});
+
 test("employee status changes append effective-dated lifecycle events atomically", () => {
   assert.match(employeeSaveSource, /lifecycleEventType/);
   assert.match(employeeSaveSource, /"RESUME"/);
