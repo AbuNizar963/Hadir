@@ -423,4 +423,16 @@ test("first lifecycle transition provides a safe historical baseline", async () 
   });
   if (!rehire.ok) throw new Error(rehire.error);
   assert.equal(await resolveEmployeeStatusAt(d2.DB as any, "emp-1", "2026-04-30", "active"), "terminated");
+
+  const d3 = createTestDb();
+  seed(d3);
+  const terminate = await appendEmployeeLifecycleEvent(d3.DB as any, {
+    employeeId: "emp-1",
+    eventType: "TERMINATE",
+    effectiveDate: "2026-05-01",
+    reason: "إنهاء خدمة مجدول",
+    createdBy: "owner-1",
+  });
+  if (!terminate.ok) throw new Error(terminate.error);
+  assert.equal(await resolveEmployeeStatusAt(d3.DB as any, "emp-1", "2026-04-30", "suspended"), "suspended");
 });
