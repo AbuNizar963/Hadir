@@ -37,6 +37,7 @@ const mirroredMigrations = [
   "0041_requests_review_audit.sql",
   "0042_permission_time_intervals.sql",
   "0043_attendance_excused_minutes.sql",
+  "0044_hr_request_event_immutability.sql",
 ];
 for (const name of mirroredMigrations) {
   assert(migration(name) === stageMigration(name), `stage migration drift: ${name}`);
@@ -131,6 +132,7 @@ try {
     "0041_requests_review_audit.sql",
     "0042_permission_time_intervals.sql",
     "0043_attendance_excused_minutes.sql",
+    "0044_hr_request_event_immutability.sql",
   ]) {
     db.exec(migration(name));
   }
@@ -201,6 +203,10 @@ try {
     db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='request_time_intervals'").get()?.name === "request_time_intervals",
     "permission time intervals table missing",
   );
+  assert(
+    ["hr_leave_request_events_immutable_update", "hr_leave_request_events_immutable_delete", "request_time_intervals_immutable_update", "request_time_intervals_immutable_delete"].every((name) => db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name=?").get(name)?.name === name),
+    "HR request or permission interval immutability triggers missing",
+  );
 
   // Verify immutable audit and lifecycle records, plus challenge uniqueness.
   db.exec(`
@@ -238,6 +244,22 @@ try {
     "request review audit delete was not blocked",
   );
   assertThrows(
+    () => db.prepare("UPDATE hr_leave_request_events SET reason='changed' WHERE id='leave-event-1'").run(),
+    "HR leave request event update was not blocked",
+  );
+  assertThrows(
+    () => db.prepare("DELETE FROM hr_leave_request_events WHERE id='leave-event-1'").run(),
+    "HR leave request event delete was not blocked",
+  );
+  assertThrows(
+    () => db.prepare("UPDATE request_time_intervals SET end_at='2026-12-10T10:00:00Z' WHERE id='permission-interval-1'").run(),
+    "permission interval update was not blocked",
+  );
+  assertThrows(
+    () => db.prepare("DELETE FROM request_time_intervals WHERE id='permission-interval-1'").run(),
+    "permission interval delete was not blocked",
+  );
+  assertThrows(
     () => db.prepare("INSERT INTO attendance(id,employee_id,type,timestamp,challenge_id) VALUES ('attendance-2','employee-1','check_in',datetime('now'),'challenge-unique-1')").run(),
     "duplicate attendance challenge id was not blocked",
   );
@@ -252,6 +274,10 @@ try {
       '2026-12-10T16:00:00Z', 480, 'test', 'pending', 'request-key-1',
       'employee-1', datetime('now'), datetime('now')
     );
+    INSERT INTO hr_leave_request_events(id,request_id,to_status,reason,actor_id,idempotency_key,created_at)
+      VALUES ('leave-event-1','request-1','pending','fixture','employee-1','leave-event-key-1',datetime('now'));
+    INSERT INTO request_time_intervals(id,request_id,employee_id,start_at,end_at,timezone,created_at)
+      VALUES ('permission-interval-1','request-1','employee-1','2026-12-10T08:00:00Z','2026-12-10T09:00:00Z','Asia/Damascus',datetime('now'));
     INSERT INTO hr_leave_attachments(
       id, request_id, employee_id, object_key, file_name, content_type,
       size_bytes, sha256, uploaded_by, created_at
@@ -282,6 +308,7 @@ try {
     "0040_settings_audit_log.sql",
     "0041_requests_review_audit.sql",
     "0042_permission_time_intervals.sql",
+    "0044_hr_request_event_immutability.sql",
   ]) {
     db.exec(migration(name));
   }
@@ -301,6 +328,14 @@ try {
   assert(
     restored.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name='settings_audit_log_immutable_delete'").get()?.name === "settings_audit_log_immutable_delete",
     "settings audit immutability trigger missing after restore",
+  );
+  assert(
+    restored.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name='hr_leave_request_events_immutable_delete'").get()?.name === "hr_leave_request_events_immutable_delete",
+    "HR leave request event immutability trigger missing after restore",
+  );
+  assert(
+    restored.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name='request_time_intervals_immutable_delete'").get()?.name === "request_time_intervals_immutable_delete",
+    "permission interval immutability trigger missing after restore",
   );
   assert(
     restored.prepare("SELECT completed_at FROM hr_leave_requests WHERE id='request-1'").get()?.completed_at === null,
