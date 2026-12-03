@@ -2403,6 +2403,20 @@ export async function handleHrLeaveApi(
     if (employeeId && !(await adminCanAccessEmployee(env, actor, employeeId))) {
       return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
     }
+    if (leaveTypeId) {
+      const selectedLeaveType = await env.DB.prepare(
+        "SELECT id,scope_type AS scopeType,scope_id AS scopeId,active FROM hr_leave_types WHERE id=? LIMIT 1",
+      ).bind(leaveTypeId).first<any>();
+      if (!selectedLeaveType || Number(selectedLeaveType.active) !== 1)
+        return json({ error: "نوع الإجازة غير موجود أو غير فعال" }, 404, origin);
+      if (actor.role !== "owner") {
+        const adminScope = await env.DB.prepare(
+          "SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
+        ).bind(actor.id).first<any>();
+        if (!leaveTypeInAdminScope(selectedLeaveType, adminScope))
+          return json({ error: "نوع الإجازة خارج نطاقك الإداري" }, 403, origin);
+      }
+    }
     const requiredReportTables = ["request_time_intervals", "request_review_audit"];
     const reportTableRows = await env.DB.prepare(
       `SELECT name FROM sqlite_master WHERE type='table' AND name IN (${requiredReportTables.map(() => "?").join(",")})`,
