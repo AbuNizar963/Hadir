@@ -27,6 +27,7 @@ env:
   CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
   CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
   PAGES_PRODUCTION_URL: https://hadir-9rq.pages.dev
+  API_PRODUCTION_URL: https://hadir-api.abunizar963.workers.dev
   ANDROID_PACKAGE_NAME: com.hadir.attendance
   ANDROID_SHA256: B6:FD:CF:4A:7D:B7:E6:0D:9C:3A:90:AA:6B:98:5E:96:5C:F1:F5:C0:9A:E6:03:D6:75:AB:6C:1E:3C:C2:AF:A4
 
@@ -103,6 +104,31 @@ jobs:
           project="$(cat /tmp/pages-project-name)"
           printf 'project_name=%s\n' "$project" >> "$GITHUB_OUTPUT"
           echo "Resolved existing Pages project: $project"
+
+      - name: Preflight API compatibility before frontend production deployment
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 3 --retry-delay 2 --retry-all-errors \
+            "$API_PRODUCTION_URL/api/deployment/compatibility?frontend_sha=$GITHUB_SHA" \
+            -o /tmp/api-compatibility.json
+          python - /tmp/api-compatibility.json <<'PY'
+          import json,sys
+          with open(sys.argv[1],encoding="utf-8") as f: data=json.load(f)
+          required={
+              "hr-leave-lifecycle-v2",
+              "enterprise-api-v1",
+              "attendance-challenge-idempotency-v1",
+              "organization-server-clock-v1",
+          }
+          missing=required-set(data.get("capabilities") or [])
+          if data.get("apiVersion")!="hadir-api-0039" or missing:
+              raise SystemExit(
+                  "Frontend deployment blocked: the production API Worker is not compatible. "
+                  f"version={data.get('apiVersion')!r}, missing={sorted(missing)}"
+              )
+          print("Production API is compatible; frontend deployment may proceed.")
+          PY
 
       - name: Deploy to existing Cloudflare Pages production project
         env:
