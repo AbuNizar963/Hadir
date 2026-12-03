@@ -330,6 +330,28 @@ jobs:
           assert data.get('ok') is True,data; assert data.get('d1') is True,data
           PY
 
+      - name: Verify deployed API compatibility contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 5 --retry-delay 3 \
+            "https://hadir-api.abunizar963.workers.dev/api/deployment/compatibility?release=$GITHUB_SHA" \
+            -o /tmp/api-compatibility.json
+          python - /tmp/api-compatibility.json <<'PY'
+          import json,sys
+          with open(sys.argv[1],encoding="utf-8") as f: data=json.load(f)
+          required={
+              "hr-leave-lifecycle-v2",
+              "enterprise-api-v1",
+              "attendance-challenge-idempotency-v1",
+              "organization-server-clock-v1",
+          }
+          assert data.get("apiVersion")=="hadir-api-0039",data
+          missing=required-set(data.get("capabilities") or [])
+          assert not missing, f"API compatibility capabilities missing: {sorted(missing)}"
+          print("Production API compatibility contract verified.")
+          PY
+
       - name: Verify production Pages CORS
         shell: bash
         run: |
