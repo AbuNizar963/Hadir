@@ -275,7 +275,7 @@ class HadirApi {
       '/api/attendance',
       data: record,
       options: Options(
-        headers: if (deviceId.isNotEmpty) {'x-device-id': deviceId},
+        headers: deviceId.isNotEmpty ? {'x-device-id': deviceId} : null,
       ),
     )).data);
   }
