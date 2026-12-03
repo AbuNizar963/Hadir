@@ -739,6 +739,8 @@ export async function appendEmployeeLifecycleEvent(
     reason: string;
     createdBy: string;
     createdAt?: string;
+    syncStatusAsOf?: string;
+    fallbackStatus?: EmployeeRecord["status"];
   },
 ): Promise<ValidationResult<EmployeeLifecycleEvent>> {
   if (!String(input.employeeId || "").trim())
@@ -771,18 +773,35 @@ export async function appendEmployeeLifecycleEvent(
     createdBy: input.createdBy,
     createdAt: input.createdAt || new Date().toISOString(),
   };
-  await db.prepare(
-    "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
-  ).bind(
-    event.id,
-    event.employeeId,
-    event.eventType,
-    event.effectiveDate,
-    dataJson,
-    event.reason,
-    event.createdBy,
-    event.createdAt,
-  ).run();
+  const statements: D1PreparedStatement[] = [
+    db.prepare(
+      "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
+    ).bind(
+      event.id,
+      event.employeeId,
+      event.eventType,
+      event.effectiveDate,
+      dataJson,
+      event.reason,
+      event.createdBy,
+      event.createdAt,
+    ),
+  ];
+  if (input.syncStatusAsOf) {
+    const existingEvents = await listEmployeeLifecycleEvents(db, event.employeeId);
+    const status = employeeStatusFromLifecycle(
+      [...existingEvents, event],
+      input.syncStatusAsOf,
+      input.fallbackStatus || "active",
+    );
+    statements.push(
+      db.prepare("UPDATE employees SET status=? WHERE id=?").bind(
+        status === "terminated" ? "inactive" : status,
+        event.employeeId,
+      ),
+    );
+  }
+  await db.batch(statements);
   return { ok: true, value: event };
 }
 
