@@ -10,6 +10,45 @@ import { requestWithBodyLimit } from "./request-body-limit.js";
 
 const uid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
+
+export async function cleanupExpiredHrLeaveAttachments(
+  env: Env,
+  at = new Date(),
+) {
+  if (!env.LEAVE_ATTACHMENTS)
+    return { scanned: 0, deleted: 0, failed: 0, skipped: "R2_NOT_CONFIGURED" };
+  const cutoff = at.toISOString();
+  let rows: { id: string; objectKey: string }[] = [];
+  try {
+    const result = await env.DB.prepare(
+      "SELECT id,object_key AS objectKey FROM hr_leave_attachments WHERE deleted_at IS NULL AND expires_at IS NOT NULL AND expires_at<=? ORDER BY expires_at,id LIMIT 200",
+    ).bind(cutoff).all<{ id: string; objectKey: string }>();
+    rows = result.results || [];
+  } catch (error) {
+    console.error("[hr-leave-attachments] retention scan failed", error);
+    return { scanned: 0, deleted: 0, failed: 0, skipped: "HR_SCHEMA_NOT_READY" };
+  }
+
+  let deleted = 0;
+  let failed = 0;
+  for (const row of rows) {
+    try {
+      await env.LEAVE_ATTACHMENTS.delete(row.objectKey);
+      const result = await env.DB.prepare(
+        "UPDATE hr_leave_attachments SET deleted_at=? WHERE id=? AND deleted_at IS NULL",
+      ).bind(cutoff, row.id).run();
+      if (Number(result.meta?.changes || 0) > 0) deleted += 1;
+    } catch (error) {
+      failed += 1;
+      console.error("[hr-leave-attachments] expired object cleanup failed", {
+        attachmentId: row.id,
+        error,
+      });
+    }
+  }
+  return { scanned: rows.length, deleted, failed, hasMore: rows.length === 200 };
+}
+
 const json = (data: unknown, status = 200, origin = "*") =>
   new Response(JSON.stringify(data), {
     status,
