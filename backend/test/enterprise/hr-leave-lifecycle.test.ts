@@ -233,3 +233,27 @@ test("a leave returned early cannot be edited as if it were returned for correct
   );
   assert.equal(response?.status, 409);
 });
+
+test("overlapping completion runs create only one terminal event", async () => {
+  const { DB } = createTestDb();
+  DB.exec(`
+    INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,created_by,created_at,updated_at)
+      VALUES ('leave-completion-race','emp-1','annual','2026-04-01T06:00:00.000Z','2026-04-02T06:00:00.000Z',1440,'اختبار تزامن الإكمال','approved','completion-race-key','emp-1','2026-03-01T00:00:00.000Z','2026-03-01T00:00:00.000Z');
+  `);
+  const { completeExpiredHrLeaves } = await import("../../src/hr-leave-completion");
+  const clock = new Date("2026-04-03T00:00:00.000Z");
+  const results = await Promise.all([
+    completeExpiredHrLeaves({ DB: DB as any }, clock),
+    completeExpiredHrLeaves({ DB: DB as any }, clock),
+  ]);
+  assert.equal(results.reduce((sum, result) => sum + result.completed, 0), 1);
+  const request = await DB.prepare(
+    "SELECT status,completed_at FROM hr_leave_requests WHERE id='leave-completion-race'",
+  ).first<any>();
+  assert.equal(request?.status, "returned");
+  assert.equal(request?.completed_at, clock.toISOString());
+  const events = await DB.prepare(
+    "SELECT COUNT(*) AS count FROM hr_leave_request_events WHERE request_id='leave-completion-race' AND idempotency_key='leave-completed:leave-completion-race'",
+  ).first<any>();
+  assert.equal(Number(events?.count), 1);
+});
