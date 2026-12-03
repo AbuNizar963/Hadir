@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ChangeEvent } from "react";
 import { Link } from "react-router-dom";
 import {
   Activity,
@@ -862,6 +862,7 @@ export default function EmployeeCenter() {
                   <span className="text-[10px] text-muted-foreground">لإلغاء الإجازة أو تمديدها أو تعديل موعد العودة، يرجى التواصل مع الإدارة.</span>
                 )}
                 </div>
+                </div>
                 {r.leave_type_id && <LeaveAttachments requestId={String(r.id)} />}
               </div>
             ))}
@@ -935,7 +936,7 @@ function LeaveAttachments({ requestId }: { requestId: string }) {
     }
   };
 
-  const upload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+  const upload = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
@@ -966,7 +967,7 @@ function LeaveAttachments({ requestId }: { requestId: string }) {
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "تعذر تنزيل المرفق.");
     } finally {
