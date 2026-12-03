@@ -32,7 +32,7 @@ function rotationAssignment(durationMinutes: number): ScheduleAssignment {
   };
 }
 
-for (const durationMinutes of [36 * 60, 96 * 60, 7 * 24 * 60]) {
+for (const durationMinutes of [24 * 60, 36 * 60, 48 * 60, 72 * 60, 96 * 60, 7 * 24 * 60]) {
   test(`rotation schedule preserves ${durationMinutes / 60}-hour shift duration`, () => {
     const occurrence = expandScheduleOccurrences(
       [rotationAssignment(durationMinutes)],
