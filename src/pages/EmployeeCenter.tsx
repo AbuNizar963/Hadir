@@ -709,19 +709,23 @@ export default function EmployeeCenter() {
                 </div>
                 <div className="flex items-center gap-2">
                 <span className="badge">
-                  {r.status === "approved"
-                    ? "موافق عليه"
-                    : r.status === "extended"
-                      ? "ممددة"
-                      : r.status === "returned"
-                        ? "عاد مبكرًا"
-                        : r.status === "cancelled"
-                          ? "ملغاة"
-                    : r.status === "confirmed"
-                      ? "تم التأكيد"
-                      : r.status === "rejected"
-                        ? "مرفوض"
-                        : "قيد المراجعة"}
+                  {r.completed_at
+                    ? "انتهت الإجازة"
+                    : r.status === "approved"
+                      ? "موافق عليه"
+                      : r.status === "extended"
+                        ? "ممددة"
+                        : r.status === "returned"
+                          ? r.actual_return_at
+                            ? "عاد مبكرًا"
+                            : "معاد للتعديل"
+                          : r.status === "cancelled"
+                            ? "ملغاة"
+                            : r.status === "confirmed"
+                              ? "تم التأكيد"
+                              : r.status === "rejected"
+                                ? "مرفوض"
+                                : "قيد المراجعة"}
                 </span>
                 {r.leave_type_id && ["approved", "extended"].includes(String(r.status)) && (
                   <span className="text-[10px] text-muted-foreground">لإلغاء الإجازة أو تمديدها أو تعديل موعد العودة، يرجى التواصل مع الإدارة.</span>
