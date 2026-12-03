@@ -1192,6 +1192,38 @@ test("combined timed permission and hourly HR leave covering a full shift suppre
   assert.equal(employee?.approvedExcusedMinutes, 480);
 });
 
+test("retained first segment of a split HR hourly leave remains excused", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec(
+    "INSERT INTO hr_leave_types(id,code,name,unit,effective_from,created_by,created_at,updated_at) VALUES('leave-hour-split','medical-hour','إجازة طبية بالساعات','hour','2026-01-01','own-1','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z')",
+  );
+  d1.DB.exec(
+    "INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,effective_end_at,requested_minutes,reason,status,idempotency_key,created_by,created_at,updated_at,approved_at) VALUES('leave-hour-split-parent','emp-1','leave-hour-split','2026-03-02T07:00:00.000Z','2026-03-02T08:00:00.000Z','2026-03-02T08:00:00.000Z',60,'إجازة مقسمة','partially_cancelled','hr-leave-hour-split-001','emp-1','2026-03-01T00:00:00.000Z','2026-03-03T00:00:00.000Z','2026-03-01T00:00:00.000Z')",
+  );
+
+  const response = await handleDailyStatus(
+    request("/api/enterprise/reports/day-status?date=2026-03-02"),
+    { DB: d1.DB as unknown as D1Database },
+    owner,
+    false,
+    "Asia/Damascus",
+    new Date("2026-03-02T12:00:00.000Z"),
+  );
+  const data = await response.json() as {
+    employees: Array<{
+      employeeId: string;
+      status: string;
+      expectedMinutes: number | null;
+      hourlyLeaveMinutes: number;
+    }>;
+  };
+  const employee = data.employees.find((row) => row.employeeId === "emp-1");
+  assert.equal(employee?.status, "ABSENT");
+  assert.equal(employee?.expectedMinutes, 420);
+  assert.equal(employee?.hourlyLeaveMinutes, 60);
+});
+
 test("permission at shift end prevents false early-leave minutes", async () => {
   const d1 = createTestDb();
   seed(d1);
