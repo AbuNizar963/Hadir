@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "node scripts/build.mjs",
+    "verify:routes": "node scripts/verify-spa-routes.mjs",
     "build:dev": "bun install && vite build --mode development",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
     "lint": "eslint .",
