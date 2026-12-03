@@ -324,10 +324,10 @@ class _RequestsPageState extends State<RequestsPage> {
     try {
       final bytes = await current.downloadLeaveAttachment(
         requestId: requestId,
-        attachmentId: '\${attachment['id']}',
+        attachmentId: '${attachment['id']}',
       );
       await FilePicker.platform.saveFile(
-        fileName: '\${attachment['fileName'] ?? 'leave-attachment'}',
+        fileName: '${attachment['fileName'] ?? 'leave-attachment'}',
         bytes: bytes,
       );
       _snack('تم تجهيز الملف للتنزيل.');
@@ -345,7 +345,7 @@ class _RequestsPageState extends State<RequestsPage> {
     try {
       final bytes = await current.downloadLeaveAttachment(
         requestId: requestId,
-        attachmentId: '\${attachment['id']}',
+        attachmentId: '${attachment['id']}',
       );
       if (!mounted) return;
       await showDialog<void>(
@@ -374,7 +374,7 @@ class _RequestsPageState extends State<RequestsPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('حذف المرفق'),
-        content: Text('هل تريد حذف «\${attachment['fileName']}»؟'),
+        content: Text('هل تريد حذف «${attachment['fileName']}»؟'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('حذف')),
@@ -385,7 +385,7 @@ class _RequestsPageState extends State<RequestsPage> {
     try {
       await current.deleteLeaveAttachment(
         requestId: requestId,
-        attachmentId: '\${attachment['id']}',
+        attachmentId: '${attachment['id']}',
       );
       _attachments.remove(requestId);
       await _loadAttachments(requestId);
@@ -469,7 +469,7 @@ class _RequestsPageState extends State<RequestsPage> {
                   tilePadding: EdgeInsets.zero,
                   childrenPadding: const EdgeInsets.only(bottom: 8),
                   title: Text(
-                    'المرفقات (\${_attachments[requestId]?.length ?? 0})',
+                    'المرفقات (${_attachments[requestId]?.length ?? 0})',
                     style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
                   ),
                   onExpansionChanged: (expanded) {
@@ -497,20 +497,21 @@ class _RequestsPageState extends State<RequestsPage> {
                         style: const TextStyle(color: Colors.red, fontSize: 12),
                       ),
                     ...(_attachments[requestId] ?? const <Map<String, dynamic>>[]).map((attachment) {
-                      final contentType = '\${attachment['contentType'] ?? ''}';
+                      final contentType = '${attachment['contentType'] ?? ''}';
                       final isImage = contentType.startsWith('image/');
                       final size = (attachment['sizeBytes'] as num?)?.toInt() ?? 0;
                       final expiresAt = DateTime.tryParse(attachment['expiresAt']?.toString() ?? '');
+                      final expiryLabel = expiresAt == null ? '' : ' · تنتهي ${expiresAt.toLocal().toString().split(' ').first}';
                       return ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
                         leading: Icon(isImage ? Icons.image_outlined : Icons.description_outlined),
                         title: Text(
-                          '\${attachment['fileName'] ?? 'مرفق'}',
+                          '${attachment['fileName'] ?? 'مرفق'}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        subtitle: Text('\${(size / 1024).ceil()} KB'),
+                        subtitle: Text('${(size / 1024).ceil()} KB$expiryLabel'),
                         trailing: Wrap(
                           spacing: 0,
                           children: [
