@@ -919,7 +919,7 @@ export async function handleHrLeaveApi(
         const timestamp = now();
         const updated = await env.DB.batch([
           env.DB.prepare(
-            "UPDATE hr_leave_requests SET leave_type_id=?,start_at=?,end_at=?,requested_minutes=?,reason=?,version=version+1,updated_at=? WHERE id=? AND status IN ('pending','returned') AND actual_return_at IS NULL AND completed_at IS NULL AND version=? AND NOT EXISTS (SELECT 1 FROM hr_leave_requests other WHERE other.employee_id=? AND other.id<>? AND other.status IN ('pending','approved','extended') AND other.start_at < ? AND other.end_at > ?)",
+            "UPDATE hr_leave_requests SET leave_type_id=?,start_at=?,end_at=?,requested_minutes=?,reason=?,status='pending',version=version+1,updated_at=? WHERE id=? AND status IN ('pending','returned') AND actual_return_at IS NULL AND completed_at IS NULL AND version=? AND NOT EXISTS (SELECT 1 FROM hr_leave_requests other WHERE other.employee_id=? AND other.id<>? AND other.status IN ('pending','approved','extended') AND other.start_at < ? AND other.end_at > ?)",
           ).bind(
             leaveTypeId,
             startAt,
