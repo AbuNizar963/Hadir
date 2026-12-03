@@ -308,6 +308,17 @@ export function pairEvents(
           mutable[0].eventIds.push(event.eventId);
           continue;
         }
+        if (current.breakStart) {
+          current.exceptions.push(
+            exception(
+              "OPEN_BREAK_AT_CHECKOUT",
+              "BLOCKING",
+              "تم تسجيل الانصراف قبل إغلاق الاستراحة",
+              [current.breakStart.eventId, event.eventId],
+            ),
+          );
+          current.breakStart = null;
+        }
         current.checkOut = event;
         current.eventIds.push(event.eventId);
         if (
@@ -330,6 +341,18 @@ export function pairEvents(
           mutable[0].exceptions.push(
             exception("UNMATCHED_BREAK_START", "INFO", "بداية استراحة دون مناوبة مفتوحة", [event.eventId]),
           );
+          continue;
+        }
+        if (current.breakStart) {
+          current.exceptions.push(
+            exception(
+              "DUPLICATE_BREAK_START",
+              "BLOCKING",
+              "بداية استراحة جديدة قبل إغلاق الاستراحة السابقة",
+              [current.breakStart.eventId, event.eventId],
+            ),
+          );
+          current.eventIds.push(event.eventId);
           continue;
         }
         current.breakStart = event;
