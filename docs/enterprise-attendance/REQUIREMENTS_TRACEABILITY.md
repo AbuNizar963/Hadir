@@ -41,8 +41,8 @@
 
 | المعرّف | المصدر | المتطلب | المكان/الدليل | طريقة الاختبار | الحالة |
 |---|---|---|---|---|---|
-| PRM-001 | المهمة 2 و3 | إذن بوقت/ساعات/فترة وسبب ونوع | `requests` يحفظ سبباً وتاريخاً فقط | API contract tests | منفذ جزئياً |
-| PRM-002 | المهمة 2 و3 | ربط الإذن بالحضور والتقارير ومنع التداخل | قراءة permission موجودة في daily status؛ لا policy engine | integration tests | منفذ جزئياً |
+| PRM-001 | المهمة 2 و3 | إذن بوقت/ساعات/فترة وسبب ونوع | migration `0042_permission_time_intervals.sql`؛ جدول `request_time_intervals` منفصل عن جدول الطلبات القديم؛ API يقبل instant محدداً بإزاحة زمنية ويثبت المنطقة الزمنية للمؤسسة؛ واجهات Web وFlutter تعرض وقت البداية والنهاية | API tests للتحقق من التحويل الزمني، التواريخ المحلية، رفض الفترة الناقصة/المعكوسة والمنطقة الزمنية القديمة؛ pure interval tests | منفذ جزئياً |
+| PRM-002 | المهمة 2 و3 | ربط الإذن بالحضور والتقارير ومنع التداخل | `attendance-engine.ts` يدمج فترات الإذن المعتمدة: بداية المناوبة ونهايتها، الدقائق المتوقعة والمنفذة، والإعفاء الكامل فقط عند تغطية المناوبة كلها؛ الأذونات القديمة date-range تحافظ على سلوكها؛ VIP auto attendance يحترم الحدود المعدلة؛ لا تزال تقارير الأذونات وسياسات الأجر والتداخل المتقدم غير مكتملة | اختبارات حدود البداية والنهاية، الإذن الداخلي، تغطية المناوبة كاملة، تداخل الفترات والعبور لمنتصف الليل | منفذ جزئياً |
 | APR-001 | المهمة 2 و3 | محرك موافقات متعدد المستويات/متوازٍ | `hr_leave_approvals` يدعم خطوات مرتبة قابلة للتهيئة، والتحقق من الدور والانتقال المرحلي والاعتماد النهائي | اختبار multi-level approval في `api.test.ts` | منفذ جزئياً |
 | APR-002 | المهمة 2 و3 | تفويض وتصعيد وإرجاع للتعديل وسبب رفض | API التفويض والتصعيد للمالك والإرجاع للتعديل، وواجهات الإدارة في Web وFlutter؛ التدرج متعدد المستويات قابل للتوسعة، والإلغاء اليدوي للتفويض غير مكتمل | workflow tests تشمل active/expired delegation وescalation وreturn-for-edit | منفذ جزئياً |
 | APR-003 | المهمة 2 و3 | منع تكرار القرار وتنفيذ الأثر مرتين | leave approval يتحقق من `pending` ويستخدم ledger idempotency؛ محرك الموافقات العام غير مكتمل | اختبار duplicate approval في `api.test.ts`؛ concurrency العام ما زال مطلوباً | منفذ جزئياً |
@@ -56,7 +56,7 @@
 | SET-002 | المهمة 2 و3 | نطاق مؤسسة/فرع/قسم/موظف وeffective dates | `0031`, `0032`, `0035` مع فلترة نطاق الإجازات؛ الإدارة الكاملة للكيانات والسياسات المؤرخة العامة ما زالت مطلوبة | scope authorization tests + schema audit | منفذ جزئياً |
 | SET-003 | المهمة 2 و3 | سجل تغييرات وrollback وصلاحيات وتأثير | migration `0040_settings_audit_log.sql` تضيف سجلاً append-only مع الفاعل والسبب والقيم السابقة/الجديدة؛ القيم الحساسة تُحجب؛ `GET /api/settings/history` للمالك/المدير؛ effective dating وrollback وإدارة الإصدارات ما زالت غير مكتملة | settings audit integration + append-only trigger tests؛ rollback/effective-date tests ما زالت مطلوبة | منفذ جزئياً |
 | SET-004 | المهمة 1 و2 | timezone مركزي تاريخي وDST | `system-timezone`, `timezone_history`, enterprise time | DST and boundary tests | مكتمل ومثبت |
-| SET-005 | المهمة 2 | إعدادات الإجازات والأذونات والموافقات تؤثر فعلياً | لا توجد engines لهذه السياسات | end-to-end tests | غير منفذ |
+| SET-005 | المهمة 2 | إعدادات الإجازات والأذونات والموافقات تؤثر فعلياً | محرك الأذونات الزمنية يطبق حدود الفترة والمنطقة الزمنية على تقييم المناوبة؛ لا تزال سياسات الاستحقاق/الأجر والتدرج العام للموافقات وربط إعداداتها غير مكتملة | end-to-end tests وربط إعدادات السياسة المؤرخة | منفذ جزئياً |
 
 ## 6. الحضور والانصراف
 
@@ -66,7 +66,7 @@
 | ATT-002 | المهمة 1 و2 | فصل calendar/shift/evaluation/payroll/employment periods | enterprise types/schedules/evaluation | 20 golden scenarios | مكتمل ومثبت |
 | ATT-003 | المهمة 1 و2 | overnight و24/36/48/72 ساعة وsplit shifts | schedules/pairing/evaluation | golden scenarios | مكتمل ومثبت |
 | ATT-004 | المهمة 1 و2 | DST والمناطق الزمنية وحدود اليوم المحلي | enterprise time/API events | Damascus boundary + DST tests | مكتمل ومثبت |
-| ATT-005 | المهمة 2 | تغطية كل مسارات الإدخال اليدوي والإداري والتلقائي/VIP/AUTO_DIRECT/ADMIN_DIRECT والأجهزة | `entry.ts`, `workforce.ts`, automatic/admin commands, mirror | route-level parity tests | منفذ جزئياً |
+| ATT-005 | المهمة 2 | تغطية كل مسارات الإدخال اليدوي والإداري والتلقائي/VIP/AUTO_DIRECT/ADMIN_DIRECT والأجهزة | `entry.ts`, `workforce.ts`, automatic/admin commands, mirror؛ VIP automatic check-in/out يراعي فترات الإذن الزمنية | route-level parity tests + permission interval tests | منفذ جزئياً |
 | ATT-006 | المهمة 1 و2 | المصدر والفاعل ووقت الحدث ووقت الاستلام وidempotency | raw event schema/mirror؛ `/api/system/timezone` يعيد `serverNow`؛ Flutter يزامن ساعة monotonic؛ migration `0039` يربط challenge بالحدث | repository/mirror/challenge replay tests | منفذ جزئياً |
 | ATT-007 | المهمة 1 و2 | missing checkout وعدم اختلاق checkout | pairing/evaluation | golden scenario | مكتمل ومثبت |
 | ATT-008 | المهمة 1 و2 | lifecycle للموظف وإعادة الحساب بسبب إلزامي وdiff | enterprise lifecycle/evaluation | repository/API tests | مكتمل ومثبت |
@@ -87,7 +87,7 @@
 |---|---|---|---|---|---|
 | SEC-001 | المهمة 1 و2 | server-side role checks وعزل بيانات الموظفين | Worker authorization وenterprise API | API authorization tests | منفذ جزئياً |
 | SEC-002 | المهمة 2 | عزل المؤسسة/الفروع/الأقسام | أساس كيانات النطاق موجود في migrations `0031/0032/0035` وبعض فلاتر الإجازات؛ التغطية الشاملة لكل API وعمليات CRUD غير مثبتة | cross-scope tests | منفذ جزئياً |
-| SEC-003 | المهمة 2 | audit كامل لكل عملية حساسة | `enterprise_audit_log` وسجل إعدادات `settings_audit_log` append-only موجودان؛ audit عمليات الإجازات والقرارات الحساسة والتفويضات ما زال يحتاج تغطية موحدة | audit integrity + settings history tests؛ تغطية جميع العمليات الحساسة ما زالت مطلوبة | منفذ جزئياً |
+| SEC-003 | المهمة 2 | audit كامل لكل عملية حساسة | `enterprise_audit_log` و`settings_audit_log` و`request_review_audit` append-only؛ قرار المراجعة ومراجعه وتوقيته يُحفظان ذرياً مع انتقال الطلب، وكذلك الطلبات التي ينشئها المدير بحالة موافق عليها؛ audit الإجازات والتفويضات وبقية العمليات الحساسة ما زال يحتاج تغطية موحدة | audit integrity + concurrent reviewer + migration compatibility tests؛ تغطية جميع العمليات الحساسة ما زالت مطلوبة | منفذ جزئياً |
 | SEC-004 | المهمة 2 | مرفقات آمنة بروابط وصلاحيات وretention | مسارات R2 ومقيدة بالطلب والموظف موجودة؛ bucket منفصل وretention آلي واختبارات lifecycle غير مثبتة | R2 security + retention tests | منفذ جزئياً |
 | INF-001 | المهمة 2 | فحص Cloudflare resources وQueues/KV/R2/D1 وخطة backup/restore | تم توثيق حالة D1 وبدأ اختبار SQLite محلي مع استعادة؛ لا يوجد حتى الآن إثبات استعادة فعلية إلى D1 معزولة أو backup/restore production drill | isolated D1 restore test | منفذ جزئياً |
 | INF-002 | المهمتان 1 و2 | migrations قابلة للترقية والتراجع ومسار موحد | تم توحيد تسلسل `0027–0028` على فرع Flutter؛ migrations `0031/0032/0035` مطبقة مسبقاً على D1 ولا يجوز تكرارها؛ اختبار upgrade/restore المحلي يمر، وrollback الفعلي ما زال مطلوباً | migration parity + isolated upgrade/recovery test | منفذ جزئياً |
@@ -247,6 +247,17 @@ A jurisdiction-aware read-only inventory confirmed three EU buckets: `hadir-d1-b
 - أضيفت اختبارات لخدمات دورة الحياة وواجهات API والعزل والصلاحيات وسجل التدقيق، و22 سيناريو عقدياً متطابقاً، واختبارات مناوبات 24/36/48/72/96/168 ساعة على TypeScript وFlutter، مع سيناريوهات الاستراحة المدفوعة/غير المدفوعة والعمل الليلي.
 - تم تشديد isDateKey في TypeScript وDart لرفض التواريخ المستحيلة مثل 2026-02-30 بدلاً من قبول صيغة YYYY-MM-DD فقط.
 - لا تزال هذه التغييرات بانتظار نجاح CI النهائي على أحدث SHA في كلا PR؛ ولا تعني إضافة migration أو فتح API أن Worker الإنتاجي أصبح يدعمها قبل النشر المصرح به.
+
+## Update — 2026-12-03: precise permission intervals and request review audit
+
+- أُعيد تصميم migration `0041_requests_review_audit.sql` لتنشئ جدول تدقيق منفصلاً append-only بدلاً من إضافة أعمدة إلى جدول `requests` القديم؛ بذلك لا يحدث تعارض مع قواعد البيانات التي سبق أن أنشأت أعمدة المراجعة في migration `0004`، ولا تعتمد دورة الطلب على اختلاف المخطط التاريخي.
+- يسجل `transitionPendingRequest` انتقال pending إلى approved/rejected وسجل المراجع والوقت داخل D1 batch واحدة. محاكاة D1 في الاختبارات تصفّ المعاملات المتزامنة مثل D1، واختبار المراجعين يثبت فوز مراجع واحد فقط. فشل الإشعار لا يعيد قرار المراجعة إلى pending بعد تسجيله.
+- أضيفت migration `0042_permission_time_intervals.sql` وجدول `request_time_intervals` منفصل عن جدول `requests`؛ تحفظ الفترة كـ UTC instants مع اسم المنطقة الزمنية، وتبقى الطلبات القديمة ذات start_date/end_date متوافقة دون إعادة تفسيرها.
+- تقبل واجهة الطلبات الجديدة وقت البداية والنهاية مع offset، وتتحقق من المنطقة الزمنية الحالية للمؤسسة قبل الحفظ. يُشتق نطاق التاريخ المحلي من الفترة الفعلية، وتُحفظ بيانات الطلب والفترة في D1 batch واحدة.
+- أضيفت دالة نقية `permission-intervals.ts` لدمج الفترات المتداخلة/المتجاورة واحتساب التغطية الفعلية للمناوبة. لا يتحول الإذن الجزئي إلى حالة PERMISSION لليوم كله؛ إذن بداية المناوبة يعدّل حد الحضور، وإذن نهايتها يعدّل حد الانصراف، والإذن الداخلي يخفض الدقائق المتوقعة ويخصم من الدقائق المنفذة فقط عندما تسجل الحضور إحاطة كاملة بفترة الإذن. تغطية كامل المناوبة فقط تمنح إعفاءً كاملاً.
+- تم ربط المنطق بمحرك الحضور وبأوامر VIP التلقائية، وإضافة واجهات إدخال/عرض الأذونات الزمنية في Web وFlutter. يظل الطلب legacy date-range كما هو لمن لم يحدّث تطبيقه.
+- فحص توافق Worker أصبح يتطلب migrations `0041` و`0042` والجداول والمشغلات الجديدة، كما حُدّثت بوابات نشر API وFrontend؛ هذا تغيير في ملفات النشر فقط، ولم يتم تشغيل نشر أو تطبيق migrations على D1 الإنتاجية.
+- الحالة تبقى «منفذ جزئياً» حتى تكتمل فحوص CI على أحدث SHA في كلا الفرعين، وتُستكمل تغطية المناوبات متعددة الأيام والتقارير وسياسات الأجر والتشغيل بعد النشر المصرح به.
 
 ## Update — 2026-12-03: settings audit and recompute policy hardening
 
