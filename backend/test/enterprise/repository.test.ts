@@ -57,6 +57,7 @@ test("event validation rejects future, invalid and weak inputs", () => {
   };
   assert.equal(validateEventInput(base, now).ok, true);
   assert.equal(validateEventInput({ ...base, occurredAt: "2026-03-02T12:00:00.000Z" }, now).ok, false);
+  assert.equal(validateEventInput({ ...base, occurredAt: "2026-03-02T06:00:00" }, now).ok, false);
   assert.equal(validateEventInput({ ...base, type: "CHECKIN" as any }, now).ok, false);
   assert.equal(validateEventInput({ ...base, idempotencyKey: "short" }, now).ok, false);
   assert.equal(validateEventInput({ ...base, timezone: "Mars/Base" }, now).ok, false);
