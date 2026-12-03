@@ -856,7 +856,8 @@ export function employeeStatusFromLifecycle(
     a.createdAt.localeCompare(b.createdAt) ||
     a.id.localeCompare(b.id),
   )[0];
-  if (first?.eventType === "HIRE" || first?.eventType === "START") return "suspended";
+  if (first?.eventType === "HIRE" || first?.eventType === "START" || first?.eventType === "RESUME" || first?.eventType === "RETURN") return "suspended";
+  if (first?.eventType === "REHIRE") return "terminated";
   if (first?.eventType === "TERMINATE" || first?.eventType === "SUSPEND" || first?.eventType === "LEAVE") return "active";
   return fallback;
 }
@@ -885,7 +886,8 @@ export async function resolveEmployeeStatusAt(
   const first = await db.prepare(
     "SELECT event_type AS eventType FROM employee_lifecycle_events WHERE employee_id=? ORDER BY effective_date ASC,created_at ASC,id ASC LIMIT 1",
   ).bind(employeeId).first<{ eventType: EmployeeLifecycleEventType }>();
-  if (first?.eventType === "HIRE" || first?.eventType === "START") return "suspended";
+  if (first?.eventType === "HIRE" || first?.eventType === "START" || first?.eventType === "RESUME" || first?.eventType === "RETURN") return "suspended";
+  if (first?.eventType === "REHIRE") return "terminated";
   if (first?.eventType === "TERMINATE" || first?.eventType === "SUSPEND" || first?.eventType === "LEAVE") return "active";
   return fallback;
 }
@@ -907,7 +909,7 @@ export async function listEmployees(
     groups.map(async (ids) => {
       const params: unknown[] = [];
       let sql =
-        "SELECT id,name,job_number AS jobNumber,CASE WHEN status='inactive' THEN 'terminated' WHEN status='suspended' THEN 'suspended' WHEN status='terminated' THEN 'terminated' ELSE 'active' END AS status,location_id AS locationId FROM employees";
+        "SELECT id,name,job_number AS jobNumber,CASE WHEN status='active' THEN 'active' WHEN status='suspended' THEN 'suspended' ELSE 'terminated' END AS status,location_id AS locationId FROM employees";
       if (ids) {
         sql += ` WHERE id IN (${ids.map(() => "?").join(",")})`;
         params.push(...ids);
