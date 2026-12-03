@@ -375,3 +375,21 @@ test("employee lifecycle changes attendance eligibility only on effective dates"
   );
   assert.equal(returned?.evaluations[0]?.evaluation.status, "ABSENT");
 });
+
+test("daily activity never labels a schedule assignment as a paired shift id", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  await ingestTimeEvent(d1.DB as any, {
+    employeeId: "emp-1",
+    type: "CHECK_IN",
+    occurredAt: "2026-03-02T06:00:00.000Z",
+    source: "WEB",
+    idempotencyKey: "activity-assignment-001",
+    timezone: "Asia/Damascus",
+    scheduleAssignmentId: "assignment-A1",
+  });
+  const rows = await buildActivityReport({ DB: d1.DB as any }, "2026-03-02");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].shiftId, null);
+  assert.equal(rows[0].scheduleAssignmentId, "assignment-A1");
+});
