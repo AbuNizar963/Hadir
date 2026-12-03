@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
 import 'package:geolocator/geolocator.dart';
 import '../../core/api.dart';
 import '../../core/hadir_time.dart';
@@ -5,6 +8,8 @@ import '../../core/session.dart';
 import '../../features/employee/services/employee_schedule_service.dart';
 
 class AttendanceService {
+  static const _pendingAttendanceKey = 'hadir.attendance.pending.v1';
+
   final HadirApi api;
   final HadirSession session;
   AttendanceService(this.api, this.session);
@@ -106,6 +111,48 @@ class AttendanceService {
 
   static bool _isCheckIn(String type) => type.trim().toLowerCase().replaceAll('_', '-') == 'check-in';
 
+  Future<bool> hasPendingAttendance() async {
+    final value = await session.storage.read(key: _pendingAttendanceKey);
+    return value != null && value.isNotEmpty;
+  }
+
+  /// Reconciles a previously submitted challenge using its server-issued ID.
+  /// The backend returns the original event if the first response was lost.
+  Future<AttendanceResult?> syncPendingAttendance() async {
+    final raw = await session.storage.read(key: _pendingAttendanceKey);
+    if (raw == null || raw.isEmpty) return null;
+
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) {
+      await session.storage.delete(key: _pendingAttendanceKey);
+      throw StateError('تعذر قراءة محاولة الحضور المحفوظة؛ أعد تسجيل الحضور.');
+    }
+    final payload = Map<String, dynamic>.from(decoded);
+    try {
+      final response = await api.createAttendance(payload);
+      final record = response['record'] is Map
+          ? Map<String, dynamic>.from(response['record'] as Map)
+          : <String, dynamic>{};
+      final recordedAt = HadirTime.fromTimestamp(record['timestamp']);
+      if (recordedAt == null) {
+        throw StateError('لم يؤكد الخادم نتيجة محاولة الحضور المحفوظة.');
+      }
+      await session.storage.delete(key: _pendingAttendanceKey);
+      final distance =
+          double.tryParse('${record['distanceMeters'] ?? ''}') ?? 0;
+      return AttendanceResult(recordedAt, distance);
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      if (status != null && status >= 400 && status < 500) {
+        await session.storage.delete(key: _pendingAttendanceKey);
+        throw StateError(
+          'لم يقبل الخادم محاولة الحضور السابقة: ${HadirApi.errorMessage(error)}',
+        );
+      }
+      rethrow;
+    }
+  }
+
   Future<AttendanceChallenge> prepareChallenge({required String type, required String qrCode}) async {
     final code = qrCode.trim();
     if (code.isEmpty) throw Exception('امسح رمز QR أو أدخله يدويًا.');
@@ -154,7 +201,10 @@ class AttendanceService {
   Future<AttendanceResult> completeChallenge({required String type, required String qrCode, required AttendanceChallenge challenge}) async {
     final profile = await api.employeeProfile();
     final employee = Map<String, dynamic>.from(profile['employee'] is Map ? profile['employee'] : profile);
-    final response = await api.createAttendance({
+    if (await hasPendingAttendance()) {
+      throw StateError('هناك محاولة حضور سابقة محفوظة؛ أعد مزامنتها قبل تسجيل محاولة جديدة.');
+    }
+    final payload = <String, dynamic>{
       'employeeId': employee['id'],
       'jobNumber': employee['jobNumber'] ?? employee['job_number'],
       'employeeName': employee['name'],
@@ -166,7 +216,23 @@ class AttendanceService {
       'qrCode': qrCode.trim(),
       'locationId': challenge.locationId,
       'challengeId': challenge.challengeId,
-    });
+    };
+    Map<String, dynamic> response;
+    try {
+      response = await api.createAttendance(payload);
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      if (status == null || status >= 500) {
+        await session.storage.write(
+          key: _pendingAttendanceKey,
+          value: jsonEncode(payload),
+        );
+        throw StateError(
+          'تعذر استلام تأكيد الخادم. حُفظت المحاولة بأمان وستتم مزامنتها عند عودة الاتصال.',
+        );
+      }
+      rethrow;
+    }
     final record = response['record'] is Map
         ? Map<String, dynamic>.from(response['record'] as Map)
         : <String, dynamic>{};
