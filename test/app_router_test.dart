@@ -68,6 +68,97 @@ void main() {
     });
   });
 
+  test('all primary mobile navigation destinations are registered routes', () {
+    final router = buildAppRouter();
+    final paths = router.configuration.routes
+        .whereType<GoRoute>()
+        .map((route) => route.path)
+        .toSet();
+
+    const navigationTargets = [
+      '/manager',
+      '/manager/employees',
+      '/manager/workforce',
+      '/manager/requests',
+      '/manager/audit',
+      '/manager/reports',
+      '/manager/report-archive',
+      '/manager/settings',
+      '/employee',
+      '/employee/center',
+      '/employee/history',
+      '/employee/profile',
+      '/employee/notifications',
+      '/attendance',
+      '/requests',
+      '/notifications',
+      '/weather',
+      '/prayer',
+      '/ai',
+    ];
+
+    for (final target in navigationTargets) {
+      expect(paths, contains(target), reason: 'Missing route: $target');
+    }
+  });
+
+  test('every protected route alias redirects signed-out users to the correct login', () {
+    const adminTargets = [
+      '/admin',
+      '/admin/roles',
+      '/admin/manage',
+      '/admin/operations',
+      '/admin/reports',
+      '/admin/reports/archive',
+      '/admin/audit',
+      '/admin/settings',
+      '/manager',
+      '/manager-home',
+      '/manager/employees',
+      '/manager/workforce',
+      '/manager/requests',
+      '/manager/audit',
+      '/manager/reports',
+      '/manager/report-archive',
+      '/manager/settings',
+      '/manager/employees/transfer',
+    ];
+    const employeeTargets = [
+      '/home',
+      '/employee',
+      '/center',
+      '/employee/center',
+      '/employee/premium',
+      '/attendance',
+      '/history',
+      '/employee/history',
+      '/insights',
+      '/requests',
+      '/notifications',
+      '/employee/notifications',
+      '/profile',
+      '/employee/profile',
+      '/services',
+      '/employee/scan/check-in',
+      '/employee/scan/check-out',
+    ];
+
+    for (final target in adminTargets) {
+      expect(
+        resolveAuthenticatedRedirect(location: target),
+        '/admin-login',
+        reason: 'Unprotected admin route: $target',
+      );
+    }
+    for (final target in employeeTargets) {
+      expect(
+        resolveAuthenticatedRedirect(location: target),
+        '/login',
+        reason: 'Unprotected employee route: $target',
+      );
+    }
+  });
+
   test('routes premium to the employee center', () {
     final router = buildAppRouter();
     final premiumRoute = router.configuration.routes
