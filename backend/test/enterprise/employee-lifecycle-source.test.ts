@@ -162,6 +162,8 @@ test("employee status changes append effective-dated lifecycle events atomically
   assert.match(employeeSaveSource, /"REHIRE"/);
   assert.match(employeeSaveSource, /"SUSPEND"/);
   assert.match(employeeSaveSource, /"TERMINATE"/);
+  assert.match(employeeSaveSource, /"TRANSFER"/);
+  assert.match(employeeSaveSource, /transferChanges/);
   assert.match(employeeSaveSource, /INSERT INTO employee_lifecycle_events/);
   assert.match(employeeSaveSource, /employee_lifecycle_immutable_delete/);
   assert.match(employeeSaveSource, /env\.DB\.batch\(statements\)/);
