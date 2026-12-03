@@ -815,7 +815,14 @@ export async function handleHrLeaveApi(
       const key = lifecycleKey(body.idempotencyKey);
       if (!key) return json({ error: "مفتاح التكرار غير صحيح" }, 400, origin);
       if (action === "edit") {
-        if (!["pending", "returned"].includes(String(request.status)))
+        const editableReturnedRequest =
+          String(request.status) === "returned" &&
+          !request.actual_return_at &&
+          !request.completed_at;
+        if (
+          String(request.status) !== "pending" &&
+          !editableReturnedRequest
+        )
           return json(
             { error: "لا يمكن تعديل الطلب بعد اتخاذ قرار بشأنه" },
             409,
@@ -912,7 +919,7 @@ export async function handleHrLeaveApi(
         const timestamp = now();
         const updated = await env.DB.batch([
           env.DB.prepare(
-            "UPDATE hr_leave_requests SET leave_type_id=?,start_at=?,end_at=?,requested_minutes=?,reason=?,version=version+1,updated_at=? WHERE id=? AND status='pending' AND version=? AND NOT EXISTS (SELECT 1 FROM hr_leave_requests other WHERE other.employee_id=? AND other.id<>? AND other.status IN ('pending','approved','extended') AND other.start_at < ? AND other.end_at > ?)",
+            "UPDATE hr_leave_requests SET leave_type_id=?,start_at=?,end_at=?,requested_minutes=?,reason=?,version=version+1,updated_at=? WHERE id=? AND status IN ('pending','returned') AND actual_return_at IS NULL AND completed_at IS NULL AND version=? AND NOT EXISTS (SELECT 1 FROM hr_leave_requests other WHERE other.employee_id=? AND other.id<>? AND other.status IN ('pending','approved','extended') AND other.start_at < ? AND other.end_at > ?)",
           ).bind(
             leaveTypeId,
             startAt,
