@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:timezone/data/latest.dart' as tz;
@@ -6,6 +8,27 @@ import 'package:hadir/core/api.dart';
 import 'package:hadir/core/hadir_time.dart';
 import 'package:hadir/core/session.dart';
 import 'package:hadir/services/attendance/attendance_service.dart';
+
+class _RecordingAdapter implements HttpClientAdapter {
+  RequestOptions? lastRequest;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    lastRequest = options;
+    return ResponseBody.fromString(
+      '{"ok":true,"challengeId":"challenge-1","expiresAt":"2026-12-03T00:01:00.000Z"}',
+      201,
+      headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
 
 void main() {
   setUpAll(tz.initializeTimeZones);
@@ -125,6 +148,33 @@ void main() {
         isTrue,
       );
     });
+  });
+
+  test('sends the registered device identity header for challenge and attendance', () async {
+    final adapter = _RecordingAdapter();
+    final dio = Dio(BaseOptions(baseUrl: HadirApi.baseUrl))
+      ..httpClientAdapter = adapter;
+    final api = HadirApi(client: dio);
+
+    await api.createChallenge(
+      type: 'check-in',
+      lat: 33.5,
+      lng: 36.2,
+      qrCode: 'qr-test',
+      deviceId: 'device-1',
+    );
+    expect(adapter.lastRequest?.path, '/api/attendance/challenge');
+    expect(adapter.lastRequest?.headers['x-device-id'], 'device-1');
+
+    await api.createAttendance({
+      'type': 'check-in',
+      'deviceId': 'device-1',
+      'challengeId': 'challenge-1',
+    });
+    expect(adapter.lastRequest?.path, '/api/attendance');
+    expect(adapter.lastRequest?.headers['x-device-id'], 'device-1');
+
+    dio.close();
   });
 
   group('HadirApi.errorMessage', () {
