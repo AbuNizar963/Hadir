@@ -763,3 +763,91 @@ test("leave attachments require their dedicated R2 binding and never fall back t
   assert.equal(response?.status, 503);
   assert.equal(profileBucketUsed, 0);
 });
+
+test("employee lifecycle API is scoped, audited, and append-only", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  const forbidden = await handleEnterpriseApi(
+    request("/api/enterprise/employees/emp-1/lifecycle", {
+      method: "POST",
+      body: JSON.stringify({
+        eventType: "SUSPEND",
+        effectiveDate: "2026-03-10",
+        reason: "إيقاف مؤقت",
+      }),
+    }),
+    { DB: d1.DB as any },
+    staff,
+    "*",
+  );
+  assert.equal(forbidden?.status, 403);
+
+  const invalid = await handleEnterpriseApi(
+    request("/api/enterprise/employees/emp-1/lifecycle", {
+      method: "POST",
+      body: JSON.stringify({
+        eventType: "SUSPEND",
+        effectiveDate: "2026-03-10",
+        reason: " ",
+      }),
+    }),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  assert.equal(invalid?.status, 400);
+
+  const created = await handleEnterpriseApi(
+    request("/api/enterprise/employees/emp-1/lifecycle", {
+      method: "POST",
+      body: JSON.stringify({
+        eventType: "SUSPEND",
+        effectiveDate: "2026-03-10",
+        reason: "إيقاف مؤقت بعد مراجعة إدارية",
+        data: { reference: "HR-100" },
+      }),
+    }),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  assert.equal(created?.status, 201);
+  const createdData = await created!.json();
+  assert.equal(createdData.value.eventType, "SUSPEND");
+
+  const listed = await handleEnterpriseApi(
+    request("/api/enterprise/employees/emp-1/lifecycle?from=2026-03-01&to=2026-03-31"),
+    { DB: d1.DB as any },
+    staff,
+    "*",
+  );
+  assert.equal(listed?.status, 200);
+  const history = await listed!.json();
+  assert.equal(history.events.length, 1);
+  assert.equal(history.events[0].data.reference, "HR-100");
+
+  const audit = await d1.DB.prepare(
+    "SELECT COUNT(*) AS count FROM enterprise_audit_log WHERE action='employee:lifecycle:suspend'",
+  ).first<any>();
+  assert.equal(Number(audit?.count), 1);
+});
+
+test("employee lifecycle API rejects employees outside the manager scope", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("UPDATE employees SET organization_id='org-2' WHERE id='emp-2'");
+  const response = await handleEnterpriseApi(
+    request("/api/enterprise/employees/emp-2/lifecycle", {
+      method: "POST",
+      body: JSON.stringify({
+        eventType: "TERMINATE",
+        effectiveDate: "2026-03-10",
+        reason: "إنهاء خدمة",
+      }),
+    }),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  assert.equal(response?.status, 403);
+});
