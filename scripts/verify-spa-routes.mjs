@@ -9,13 +9,26 @@ assert.ok(declaredRoutes.includes("*"), "React Router must declare a not-found r
 assert.ok(declaredRoutes.includes("/"), "React Router must declare the root route.");
 
 const redirectSource = await readFile(join(root, "public/_redirects"), "utf8");
-assert.ok(redirectSource.split(/\r?\n/).some((line) => line.trim() === "/* /index.html 200"),
-  "Cloudflare Pages must rewrite deep links to /index.html.");
+assert.ok(
+  redirectSource.split(/\r?\n/).some((line) => line.trim() === "/* /index.html 200"),
+  "Cloudflare Pages must rewrite deep links to /index.html.",
+);
 
 function routeMatches(route, target) {
   if (route === "*") return true;
-  const pattern = route.split("/").map((part) => part.startsWith(":") ? "[^/]+" : part).join("/");
+  if (route.endsWith("/*")) {
+    const prefix = route.slice(0, -2);
+    return target === prefix || target.startsWith(prefix + "/");
+  }
+  const pattern = route
+    .split("/")
+    .map((part) => part.startsWith(":") ? "[^/]+" : part.replace(/[.*+?^\$\{\}()|[\]\\\\]/g, "\\$&"))
+    .join("/");
   return new RegExp("^" + pattern + "/?$").test(target);
+}
+
+function normaliseTarget(target) {
+  return target.replace(/\$\{[^}]+\}/g, ":dynamic");
 }
 
 async function walk(directory) {
@@ -30,15 +43,28 @@ async function walk(directory) {
 }
 
 const sources = await walk(join(root, "src"));
-const targetPattern = /(?:to|href)\s*=\s*["'](\/[^"'#?]*)["']|(?:navigate|push|replace|go)\s*\(\s*["'](\/[^"'#?]*)["']/g;
+const targetPatterns = [
+  /(?:to|href)\s*=\s*["'](\/[^"'#?]*)["']/g,
+  /(?:to|href)\s*=\s*\{\s*`(\/[^\`#?]*)`/g,
+  /(?:navigate|push|replace|go)\s*\(\s*["'](\/[^"'#?]*)["']/g,
+  /(?:navigate|push|replace|go)\s*\(\s*`(\/[^\`#?]*)`/g,
+  /(?:window\.)?location(?:\.href)?\s*=\s*["'](\/[^"'#?]*)["']/g,
+  /(?:window\.)?location\.(?:assign|replace)\s*\(\s*["'](\/[^"'#?]*)["']/g,
+];
 const failures = [];
 for (const file of sources) {
   const source = await readFile(file, "utf8");
-  for (const match of source.matchAll(targetPattern)) {
-    const target = match[1] || match[2];
-    if (!target || target.startsWith("/api/") || target.startsWith("/assets/")) continue;
-    if (!declaredRoutes.some((route) => routeMatches(route, target))) failures.push({ file: relative(root, file), target });
+  for (const pattern of targetPatterns) {
+    for (const match of source.matchAll(pattern)) {
+      const rawTarget = match.slice(1).find(Boolean);
+      if (!rawTarget) continue;
+      const target = normaliseTarget(rawTarget);
+      if (target.startsWith("/api/") || target.startsWith("/assets/")) continue;
+      if (!declaredRoutes.some((route) => routeMatches(route, target))) {
+        failures.push({ file: relative(root, file), target });
+      }
+    }
   }
 }
 assert.deepEqual(failures, [], "Navigation targets without React Router destinations were found.");
-console.log("SPA fallback and static navigation route checks passed.");
+console.log("SPA fallback and static/dynamic navigation route checks passed.");
