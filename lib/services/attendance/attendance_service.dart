@@ -140,7 +140,7 @@ class AttendanceService {
     return AttendanceChallenge(
       challengeId: challengeId,
       expiresAt: expiresAt.toUtc(),
-      expiresInSeconds: expiresInSeconds.clamp(1, 60),
+      expiresInSeconds: expiresInSeconds.clamp(1, 60).toInt(),
       distance: distance,
       accuracyMeters: position.accuracy,
       locationName: '${place['name'] ?? 'موقع العمل'}',
