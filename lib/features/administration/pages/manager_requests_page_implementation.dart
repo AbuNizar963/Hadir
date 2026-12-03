@@ -481,6 +481,7 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
               subtitle: Text('طلب ${_typeLabel('${request['type']}')} · ${request['reason']}', style: const TextStyle(fontSize: 11)),
               trailing: Text(_statusLabel('${request['status']}'), style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800)),
             ),
+            if (request['type'] == 'hr-leave') _leaveAttachmentsPanel(request['id'].toString()),
             if (request['type'] == 'hr-leave' && (request['status'] == 'approved' || request['status'] == 'extended'))
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8),
