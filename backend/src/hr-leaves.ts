@@ -518,10 +518,10 @@ export async function handleHrLeaveApi(
         env.HR_LEAVE_ATTACHMENT_RETENTION_DAYS,
       );
       try {
-        await env.DB.prepare(
-          "INSERT INTO hr_leave_attachments(id,request_id,employee_id,object_key,file_name,content_type,size_bytes,sha256,uploaded_by,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-        )
-          .bind(
+        await env.DB.batch([
+          env.DB.prepare(
+            "INSERT INTO hr_leave_attachments(id,request_id,employee_id,object_key,file_name,content_type,size_bytes,sha256,uploaded_by,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+          ).bind(
             id,
             requestId,
             request.employeeId,
@@ -533,8 +533,19 @@ export async function handleHrLeaveApi(
             actor.id,
             createdAt,
             expiresAt,
-          )
-          .run();
+          ),
+          env.DB.prepare(
+            "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) SELECT ?,?,?,?,?,?,? WHERE changes()>0",
+          ).bind(
+            uid(),
+            actor.id,
+            String(actor.name || actor.id),
+            "HR_LEAVE_ATTACHMENT_UPLOADED",
+            `leave-request:${requestId}`,
+            JSON.stringify({ attachmentId: id, fileName: String(file.name).slice(0, 255), contentType: file.type, sizeBytes: file.size, sha256 }),
+            createdAt,
+          ),
+        ]);
       } catch (error) {
         await attachmentBucket.delete(key).catch(() => undefined);
         return json(
@@ -592,11 +603,23 @@ export async function handleHrLeaveApi(
             origin,
           );
         }
-        await env.DB.prepare(
-          "UPDATE hr_leave_attachments SET deleted_at=? WHERE id=? AND deleted_at IS NULL",
-        )
-          .bind(now(), attachmentId)
-          .run();
+        const deletedAt = now();
+        await env.DB.batch([
+          env.DB.prepare(
+            "UPDATE hr_leave_attachments SET deleted_at=? WHERE id=? AND deleted_at IS NULL",
+          ).bind(deletedAt, attachmentId),
+          env.DB.prepare(
+            "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) SELECT ?,?,?,?,?,?,? WHERE changes()>0",
+          ).bind(
+            uid(),
+            actor.id,
+            String(actor.name || actor.id),
+            "HR_LEAVE_ATTACHMENT_DELETED",
+            `leave-request:${requestId}`,
+            JSON.stringify({ attachmentId, fileName: String(row.file_name || "") }),
+            deletedAt,
+          ),
+        ]);
         return json({ ok: true }, 200, origin);
       }
     }
