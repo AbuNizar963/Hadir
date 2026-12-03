@@ -85,7 +85,14 @@ class _RequestsPageState extends State<RequestsPage> {
   List<Map<String, dynamic>> _visible(List<Map<String, dynamic>> rows) {
     final q = _query.trim().toLowerCase();
     return rows.where((row) {
-      final state = '${row['status'] ?? 'pending'}';
+      final rawState = '${row['status'] ?? 'pending'}';
+      final state = row['completed_at'] != null
+          ? 'completed'
+          : rawState == 'returned' && row['actual_return_at'] != null
+              ? 'returned-early'
+              : rawState == 'returned'
+                  ? 'returned-for-edit'
+                  : rawState;
       if (_filter != 'all' && state != _filter) return false;
       if (q.isEmpty) return true;
       final haystack = [
