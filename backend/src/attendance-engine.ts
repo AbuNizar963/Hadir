@@ -992,6 +992,8 @@ export async function handleDailyStatus(
       );
       const fullShiftPermission = permissionAdjustment.fullyCovered;
       const fullShiftHourlyLeave = hourlyLeaveAdjustment.fullyCovered;
+      const fullShiftExcused = totalExcusedAdjustment.fullyCovered;
+      const hasHourlyLeaveCoverage = hourlyLeaveAdjustment.coveredMinutes > 0;
       const effectiveAttendanceStart =
         totalExcusedAdjustment.effectiveStart || permissionWindowStart;
       const effectiveAttendanceEnd =
@@ -1036,8 +1038,7 @@ export async function handleDailyStatus(
         schedule.work &&
         !leaveIds.has(id) &&
         !permissionIds.has(id) &&
-        !fullShiftPermission &&
-        !fullShiftHourlyLeave;
+        !fullShiftExcused;
       // Official holidays apply only to administrative schedules. Rotation employees
       // keep their planned on/off cycle even when a date is a public holiday.
       const isAdminHoliday =
@@ -1055,8 +1056,14 @@ export async function handleDailyStatus(
       else if (schedule.status === "REST") status = "REST";
       else if (schedule.status === "NOT_STARTED") status = "NOT_STARTED";
       else if (schedule.status === "INVALID") status = "INVALID";
-      else if (leaveIds.has(id) || fullShiftHourlyLeave) status = "LEAVE";
-      else if (permissionIds.has(id) || fullShiftPermission) status = "PERMISSION";
+      else if (
+        leaveIds.has(id) ||
+        fullShiftHourlyLeave ||
+        (fullShiftExcused && hasHourlyLeaveCoverage)
+      )
+        status = "LEAVE";
+      else if (permissionIds.has(id) || fullShiftPermission || fullShiftExcused)
+        status = "PERMISSION";
       else if (
         checkIn ||
         (isRotation && !dailyRotationAttendance && periodCheckIn)
