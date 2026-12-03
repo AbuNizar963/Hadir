@@ -715,7 +715,7 @@ export default function ProfessionalAttendanceReports() {
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="overflow-x-auto">
-                    <table className="w-full min-w-[1120px] text-sm">
+                    <table className="w-full min-w-[1400px] text-sm">
                       <thead>
                         <tr className="border-b text-right">
                           <th className="p-3">التاريخ</th>
@@ -725,9 +725,9 @@ export default function ProfessionalAttendanceReports() {
                           <th className="p-3">الحضور</th>
                           <th className="p-3">الانصراف</th>
                           <th className="p-3">العمل</th>
-                            <th className="p-3">الإذن</th>
-                            <th className="p-3">الإجازة الساعية</th>
-                            <th className="p-3">الإعفاء</th>
+                          <th className="p-3">الإذن</th>
+                          <th className="p-3">الإجازة الساعية</th>
+                          <th className="p-3">الإعفاء</th>
                           <th className="p-3">تأخر</th>
                           <th className="p-3">مبكر</th>
                           <th className="p-3">إضافي</th>
@@ -815,7 +815,7 @@ export default function ProfessionalAttendanceReports() {
                     <CardTitle className="text-lg">تحليل الموظفين</CardTitle>
                   </CardHeader>
                   <CardContent className="overflow-x-auto">
-                    <table className="w-full min-w-[900px] text-sm">
+                    <table className="w-full min-w-[1200px] text-sm">
                       <thead>
                         <tr className="border-b text-right">
                           <th className="p-3">الموظف</th>
@@ -849,8 +849,6 @@ export default function ProfessionalAttendanceReports() {
                             <td className="p-3">{fmtMinutes(r.permissionMinutes)}</td>
                             <td className="p-3">{fmtMinutes(r.hourlyLeaveMinutes)}</td>
                             <td className="p-3 font-semibold">{fmtMinutes(r.approvedExcusedMinutes)}</td>
-                            <td className="p-3">
-                            </td>
                             <td className="p-3">{r.lateMinutes}د</td>
                             <td className="p-3">{r.overtimeMinutes}د</td>
                           </tr>
