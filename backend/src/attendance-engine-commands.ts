@@ -616,6 +616,9 @@ export async function handleEmployeeAttendance(
         return json({ error: "لم ينتهِ وقت دوامك بعد" }, 403, origin);
     }
   }
+  const challengeId = internal ? null : String(b.challengeId || "").trim();
+  if (!internal && !challengeId)
+    return json({ error: "تحقق الحضور مطلوب. أعد المحاولة." }, 403, origin);
   const ip = req.headers.get("CF-Connecting-IP") || "unknown";
   const id = crypto.randomUUID();
   const timestamp = eventDate.toISOString();
@@ -631,7 +634,7 @@ export async function handleEmployeeAttendance(
       : earlyWindowStart.getTime();
     const guardEnd = dailyMode ? attendanceDayEnd : shift.end.getTime() + 60000;
     insertResult = await env.DB.prepare(
-      "INSERT INTO attendance(id,employee_id,job_number,employee_name,type,timestamp,lat,lng,distance_meters,device_id,ip,qr_code,location_id) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM attendance WHERE employee_id=? AND type='check-in' AND timestamp>=? AND timestamp<=?)",
+      "INSERT INTO attendance(id,employee_id,job_number,employee_name,type,timestamp,lat,lng,distance_meters,device_id,ip,qr_code,location_id,challenge_id) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM attendance WHERE employee_id=? AND type='check-in' AND timestamp>=? AND timestamp<=?)",
     )
       .bind(
         id,
@@ -647,6 +650,7 @@ export async function handleEmployeeAttendance(
         ip,
         qrCode,
         fresh.location.id,
+        challengeId,
         fresh.employee.id,
         new Date(guardStart).toISOString(),
         new Date(guardEnd).toISOString(),
@@ -654,7 +658,7 @@ export async function handleEmployeeAttendance(
       .run();
   } else {
     insertResult = await env.DB.prepare(
-      "INSERT INTO attendance(id,employee_id,job_number,employee_name,type,timestamp,lat,lng,distance_meters,device_id,ip,qr_code,location_id) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM attendance WHERE employee_id=? AND type='check-out' AND timestamp>=? AND timestamp<=?)",
+      "INSERT INTO attendance(id,employee_id,job_number,employee_name,type,timestamp,lat,lng,distance_meters,device_id,ip,qr_code,location_id,challenge_id) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM attendance WHERE employee_id=? AND type='check-out' AND timestamp>=? AND timestamp<=?)",
     )
       .bind(
         id,
@@ -670,6 +674,7 @@ export async function handleEmployeeAttendance(
         ip,
         qrCode,
         fresh.location.id,
+        challengeId,
         fresh.employee.id,
         shift.start.toISOString(),
         new Date(now.getTime() + 30000).toISOString(),
