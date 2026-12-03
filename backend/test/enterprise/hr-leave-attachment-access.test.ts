@@ -28,7 +28,7 @@ test("an employee cannot list another employee's leave attachments", async () =>
   const { DB } = seedAttachmentDb();
   const response = await handleHrLeaveApi(
     request("/api/hr/leave-requests/leave-1/attachments"),
-    { DB: DB as any },
+    { DB: DB as any, LEAVE_ATTACHMENTS: { get: async () => null } as any },
     { id: "emp-2", name: "سارة", role: "staff" },
     "*",
   );
