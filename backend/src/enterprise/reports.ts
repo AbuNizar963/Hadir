@@ -51,7 +51,10 @@ export function buildDailyActivity(
         timezone,
         source: event.source,
         deviceId: event.provenance.deviceId || null,
-        shiftId: event.scheduleAssignmentId || null,
+        // An assignment id is not a paired shift id. Keep the latter null
+        // until an actual pairing result is supplied to this projection.
+        shiftId: null,
+        scheduleAssignmentId: event.scheduleAssignmentId || null,
         voided: event.voided,
         amended: event.amended,
       };
