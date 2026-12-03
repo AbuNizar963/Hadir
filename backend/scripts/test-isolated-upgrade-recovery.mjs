@@ -6,6 +6,20 @@ import { tmpdir } from "node:os";
 
 const root = resolve(import.meta.dirname, "..");
 const migration = (name) => readFileSync(join(root, "migrations", name), "utf8");
+const stageMigration = (name) => readFileSync(join(root, "migrations-stage", name), "utf8");
+const mirroredMigrations = [
+  "0036_hr_leave_completion.sql",
+  "0037_employee_lifecycle_immutable.sql",
+  "0038_hr_leave_attachment_retention.sql",
+  "0039_attendance_challenge_idempotency.sql",
+  "0040_settings_audit_log.sql",
+  "0041_requests_review_audit.sql",
+  "0042_permission_time_intervals.sql",
+  "0043_attendance_excused_minutes.sql",
+];
+for (const name of mirroredMigrations) {
+  assert(migration(name) === stageMigration(name), `stage migration drift: ${name}`);
+}
 const dir = mkdtempSync(join(tmpdir(), "hadir-org-recovery-"));
 const path = join(dir, "db.sqlite");
 const backupPath = join(dir, "backup.sqlite");
