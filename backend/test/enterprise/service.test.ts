@@ -10,7 +10,7 @@ import {
   evaluateEmployee,
   systemTimeZone,
 } from "../../src/enterprise/service";
-import { createScheduleAssignment, saveEvaluation } from "../../src/enterprise/repository";
+import { appendEmployeeLifecycleEvent, createScheduleAssignment, saveEvaluation } from "../../src/enterprise/repository";
 
 function seedEmployee(d1: ReturnType<typeof createTestDb>) {
   d1.DB.exec(
@@ -326,4 +326,52 @@ test("hours report aggregates persisted evaluation versions", async () => {
   assert.equal(hours[0].minutes.actual, 480);
   assert.equal(hours[0].shifts, 1);
   void saveEvaluation;
+});
+
+test("employee lifecycle changes attendance eligibility only on effective dates", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  await appendEmployeeLifecycleEvent(d1.DB as any, {
+    employeeId: "emp-1",
+    eventType: "SUSPEND",
+    effectiveDate: "2026-03-03",
+    reason: "إيقاف مؤقت",
+    createdBy: "owner",
+  });
+  await appendEmployeeLifecycleEvent(d1.DB as any, {
+    employeeId: "emp-1",
+    eventType: "RETURN",
+    effectiveDate: "2026-03-04",
+    reason: "عودة إلى العمل",
+    createdBy: "owner",
+  });
+
+  const before = await evaluateEmployee(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-02",
+    "2026-03-02",
+    { asOf: new Date("2026-03-02T20:00:00.000Z") },
+  );
+  assert.equal(before?.evaluations[0]?.evaluation.status, "ABSENT");
+
+  const suspended = await evaluateEmployee(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-03",
+    "2026-03-03",
+    { asOf: new Date("2026-03-03T20:00:00.000Z") },
+  );
+  assert.equal(suspended?.evaluations[0]?.evaluation.status, "INVALID");
+  assert.ok(suspended?.evaluations[0]?.evaluation.exceptions.some((item) => item.code === "EMPLOYEE_NOT_ACTIVE"));
+  assert.equal(suspended?.evaluations[0]?.evaluation.exceptions.some((item) => item.code === "ABSENT_NO_APPROVED_REASON"), false);
+
+  const returned = await evaluateEmployee(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-04",
+    "2026-03-04",
+    { asOf: new Date("2026-03-04T20:00:00.000Z") },
+  );
+  assert.equal(returned?.evaluations[0]?.evaluation.status, "ABSENT");
 });
