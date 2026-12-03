@@ -1150,6 +1150,48 @@ test("approved and normally completed hourly HR leave adjusts only its covered s
   assert.equal(employee?.approvedExcusedMinutes, 60);
 });
 
+test("combined timed permission and hourly HR leave covering a full shift suppress absence", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec(
+    "INSERT INTO requests(id,employee_id,employee_name,job_number,type,reason,status,created_at,start_date,end_date) VALUES('permission-combined','emp-1','أحمد','100','permission','موعد','approved','2026-03-01T00:00:00.000Z','2026-03-02','2026-03-02')",
+  );
+  d1.DB.exec(
+    "INSERT INTO request_time_intervals(id,request_id,employee_id,start_at,end_at,timezone,created_at) VALUES('permission-combined-interval','permission-combined','emp-1','2026-03-02T06:00:00.000Z','2026-03-02T10:00:00.000Z','Asia/Damascus','2026-03-01T00:00:00.000Z')",
+  );
+  d1.DB.exec(
+    "INSERT INTO hr_leave_types(id,code,name,unit,effective_from,created_by,created_at,updated_at) VALUES('leave-hour-combined','medical-hour','إجازة طبية بالساعات','hour','2026-01-01','own-1','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z')",
+  );
+  d1.DB.exec(
+    "INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,created_by,created_at,updated_at,approved_at) VALUES('leave-hour-combined','emp-1','leave-hour-combined','2026-03-02T10:00:00.000Z','2026-03-02T14:00:00.000Z',240,'إجازة طبية','approved','hr-leave-hour-combined-001','emp-1','2026-03-01T00:00:00.000Z','2026-03-01T00:00:00.000Z','2026-03-01T00:00:00.000Z')",
+  );
+
+  const response = await handleDailyStatus(
+    request("/api/enterprise/reports/day-status?date=2026-03-02"),
+    { DB: d1.DB as unknown as D1Database },
+    owner,
+    false,
+    "Asia/Damascus",
+    new Date("2026-03-02T15:00:00.000Z"),
+  );
+  const data = await response.json() as {
+    employees: Array<{
+      employeeId: string;
+      status: string;
+      expectedMinutes: number | null;
+      permissionMinutes: number;
+      hourlyLeaveMinutes: number;
+      approvedExcusedMinutes: number;
+    }>;
+  };
+  const employee = data.employees.find((row) => row.employeeId === "emp-1");
+  assert.equal(employee?.status, "LEAVE");
+  assert.equal(employee?.expectedMinutes, 0);
+  assert.equal(employee?.permissionMinutes, 240);
+  assert.equal(employee?.hourlyLeaveMinutes, 240);
+  assert.equal(employee?.approvedExcusedMinutes, 480);
+});
+
 test("permission at shift end prevents false early-leave minutes", async () => {
   const d1 = createTestDb();
   seed(d1);
