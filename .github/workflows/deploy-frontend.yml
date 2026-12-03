@@ -1,24 +1,8 @@
 name: Deploy Hadir Frontend
 
-# Production deployment trigger: keep frontend deploy verification active for every main release.
+# Production frontend deployment is manual; merging to main must not publish Pages.
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - "src/**"
-      - "public/**"
-      - "functions/**"
-      - ".env.production"
-      - "index.html"
-      - "package.json"
-      - "package-lock.json"
-      - "bun.lock"
-      - "tsconfig*.json"
-      - "vite.config.*"
-      - "scripts/build.mjs"
-      - "scripts/verify-production-build.mjs"
-      - ".github/workflows/deploy-frontend.yml"
 
 permissions:
   contents: read
