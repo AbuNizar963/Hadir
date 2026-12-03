@@ -727,6 +727,9 @@ export type HrLeaveReport = {
     consumedMinutes: number;
     restoredMinutes: number;
     permissionIntervals: number;
+    approvedPermissionIntervals: number;
+    pendingPermissionIntervals: number;
+    rejectedPermissionIntervals: number;
     permissionMinutes: number;
   };
   requests: Array<Record<string, any>>;
