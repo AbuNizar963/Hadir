@@ -127,6 +127,8 @@ ShiftRecord _finalise(_MutableShift shift, DateTime asOf, AttendancePolicy polic
     actualEnd: end,
     status: status,
     breakMinutes: shift.breakMinutes,
+    paidBreakMinutes: paidBreakMinutes,
+    unpaidBreakMinutes: unpaidBreakMinutes,
     workedMinutes: workedMinutes,
     eventIds: shift.eventIds.toSet().toList(),
     exceptions: exceptions,
