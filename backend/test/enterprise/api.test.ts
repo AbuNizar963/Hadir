@@ -1725,3 +1725,67 @@ test("effective attendance policies resolve by business date and organizational 
   assert.equal(organizationJune.version, "org-policy-v1");
   assert.equal(organizationJune.graceMinutes, 20);
 });
+
+test("enterprise policy API versions validated policies by organization and effective date", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec(`
+    CREATE TABLE organizations(id TEXT PRIMARY KEY,code TEXT,name TEXT,timezone TEXT,active INTEGER,created_at TEXT,updated_at TEXT);
+    CREATE TABLE branches(id TEXT PRIMARY KEY,organization_id TEXT,code TEXT,name TEXT,active INTEGER,created_at TEXT,updated_at TEXT);
+    CREATE TABLE departments(id TEXT PRIMARY KEY,organization_id TEXT,branch_id TEXT,code TEXT,name TEXT,active INTEGER,created_at TEXT,updated_at TEXT);
+    CREATE TABLE enterprise_policies(id TEXT PRIMARY KEY,organization_id TEXT,branch_id TEXT,department_id TEXT,version TEXT,policy_json TEXT,effective_from TEXT,effective_to TEXT,active INTEGER,created_by TEXT,created_at TEXT,updated_at TEXT,UNIQUE(organization_id,branch_id,department_id,version));
+    INSERT INTO organizations(id,code,name,timezone,active,created_at,updated_at) VALUES('org-1','org-1','المؤسسة','Asia/Damascus',1,'2026-01-01','2026-01-01');
+  `);
+  const create = (version: string, effectiveFrom: string, graceMinutes: number) => handleEnterpriseApi(
+    request("/api/enterprise/policies", {
+      method: "POST",
+      body: JSON.stringify({
+        organizationId: "org-1",
+        version,
+        effectiveFrom,
+        reason: "اعتماد سياسة الحضور",
+        policy: { graceMinutes, maximumOvertimeMinutes: 240 },
+      }),
+    }),
+    { DB: d1.DB as any },
+    owner,
+    "*",
+  );
+  const first = await create("policy-2027-1", "2027-01-01", 20);
+  assert.equal(first?.status, 201);
+  const second = await create("policy-2027-2", "2027-06-01", 35);
+  assert.equal(second?.status, 201);
+  const rows = await d1.DB.prepare(
+    "SELECT version,effective_from AS effectiveFrom,effective_to AS effectiveTo FROM enterprise_policies ORDER BY effective_from",
+  ).all<any>();
+  assert.deepEqual(rows.results, [
+    { version: "policy-2027-1", effectiveFrom: "2027-01-01", effectiveTo: "2027-05-31" },
+    { version: "policy-2027-2", effectiveFrom: "2027-06-01", effectiveTo: null },
+  ]);
+
+  const managerRead = await handleEnterpriseApi(
+    request("/api/enterprise/policies?date=2027-06-01"),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  assert.equal(managerRead?.status, 200);
+  const data = await managerRead!.json() as any;
+  assert.equal(data.policies.length, 1);
+  assert.equal(data.policies[0].version, "policy-2027-2");
+  assert.equal(data.policies[0].policy.graceMinutes, 35);
+
+  const managerWrite = await handleEnterpriseApi(
+    request("/api/enterprise/policies", {
+      method: "POST",
+      body: JSON.stringify({ organizationId: "org-1", version: "manager-policy", effectiveFrom: "2028-01-01", reason: "محاولة", policy: {} }),
+    }),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  assert.equal(managerWrite?.status, 403);
+
+  const invalid = await create("policy-invalid", "2028-01-01", -1);
+  assert.equal(invalid?.status, 400);
+});
