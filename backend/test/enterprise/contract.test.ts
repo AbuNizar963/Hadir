@@ -65,6 +65,16 @@ test("contract: DST overlap resolves to the earlier instant and flags it", () =>
 });
 
 
+const sameDay = contract.scenarios.find((scenario) => scenario.name === "same_day")!;
+
+test("pairing is deterministic when events arrive out of chronological order", () => {
+  const reordered = { ...sameDay, events: [...sameDay.events].reverse() };
+  assert.deepEqual(
+    runScenario(reordered, contract.policy),
+    runScenario(sameDay, contract.policy),
+  );
+});
+
 const unpaidBreak = contract.scenarios.find((scenario) => scenario.name === "unpaid_break")!;
 
 test("pairing: multiple non-overlapping unpaid breaks are accumulated", () => {
