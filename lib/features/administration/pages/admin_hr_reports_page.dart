@@ -1,6 +1,9 @@
 import 'dart:typed_data';
 
 import 'package:excel/excel.dart' hide Border;
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -212,6 +215,77 @@ class _AdminHrReportsPageState extends State<AdminHrReportsPage> {
     }
   }
 
+  Future<void> _exportPdf() async {
+    if (_currentRows.isEmpty) return;
+    setState(() => _exporting = true);
+    try {
+      final regular = await PdfGoogleFonts.cairoRegular();
+      final bold = await PdfGoogleFonts.cairoBold();
+      final headers = <String>[];
+      final rows = <List<String>>[];
+      switch (_tab) {
+        case 'balances':
+          headers.addAll(['الموظف', 'الرقم الوظيفي', 'نوع الإجازة', 'الفترة', 'الافتتاحي', 'المستحق', 'المستهلك', 'المعاد', 'الختامي']);
+          for (final row in _currentRows) {
+            rows.add(['${row['employeeName'] ?? ''}', '${row['jobNumber'] ?? ''}', '${row['leaveTypeName'] ?? ''}', '${row['periodStart'] ?? ''} – ${row['periodEnd'] ?? ''}', _minutes(row['openingMinutes']), _minutes(row['accruedMinutes']), _minutes(row['consumedMinutes']), _minutes(row['restoredMinutes']), _minutes(row['closingMinutes'])]);
+          }
+          break;
+        case 'movements':
+          headers.addAll(['الموظف', 'نوع الإجازة', 'الحركة', 'المقدار', 'الرصيد بعدها', 'التاريخ', 'السبب']);
+          for (final row in _currentRows) {
+            rows.add(['${row['employeeName'] ?? ''}', '${row['leaveTypeName'] ?? ''}', _label(row['eventType']), _minutes(row['amountMinutes']), _minutes(row['balanceAfterMinutes']), '${row['occurredAt'] ?? ''}', '${row['reason'] ?? ''}']);
+          }
+          break;
+        case 'permissions':
+          headers.addAll(['الموظف', 'الفترة', 'المنطقة الزمنية', 'القرار', 'المراجع', 'تاريخ المراجعة']);
+          for (final row in _currentRows) {
+            rows.add(['${row['employeeName'] ?? ''}', '${row['startAt'] ?? ''} – ${row['endAt'] ?? ''}', '${row['timezone'] ?? ''}', _label(row['decision'] ?? 'pending'), '${row['reviewerId'] ?? ''}', '${row['reviewedAt'] ?? ''}']);
+          }
+          break;
+        default:
+          headers.addAll(['الموظف', 'الرقم الوظيفي', 'نوع الإجازة', 'البداية', 'النهاية', 'المدة', 'الحالة', 'السبب']);
+          for (final row in _currentRows) {
+            rows.add(['${row['employeeName'] ?? ''}', '${row['jobNumber'] ?? ''}', '${row['leaveTypeName'] ?? ''}', '${row['start_at'] ?? ''}', '${row['effective_end_at'] ?? row['end_at'] ?? ''}', _minutes(row['requested_minutes']), _label(row['status']), '${row['reason'] ?? ''}']);
+          }
+      }
+      final pdf = pw.Document();
+      pdf.addPage(pw.MultiPage(
+        pageFormat: PdfPageFormat.a4.landscape,
+        margin: const pw.EdgeInsets.all(18),
+        theme: pw.ThemeData.withFont(base: regular, bold: bold),
+        textDirection: pw.TextDirection.rtl,
+        build: (context) => [
+          pw.Text('حاضر — تقرير الموارد البشرية', style: pw.TextStyle(font: bold, fontSize: 20)),
+          pw.SizedBox(height: 5),
+          pw.Text('القسم: ${_tab == 'requests' ? 'طلبات الإجازات' : _tab == 'balances' ? 'الأرصدة' : _tab == 'movements' ? 'حركات الرصيد' : 'الأذونات الزمنية'}'),
+          pw.Text('الفترة: ${_date(_from)} – ${_date(_to)}'),
+          pw.SizedBox(height: 12),
+          pw.Table.fromTextArray(
+            headers: headers,
+            data: rows,
+            headerStyle: pw.TextStyle(font: bold, fontSize: 8, color: PdfColors.white),
+            cellStyle: pw.TextStyle(font: regular, fontSize: 7),
+            headerDecoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xff173f5f)),
+            cellAlignment: pw.Alignment.centerRight,
+            headerAlignment: pw.Alignment.centerRight,
+            border: pw.TableBorder.all(color: PdfColors.blueGrey200, width: .35),
+            cellPadding: const pw.EdgeInsets.all(4),
+          ),
+        ],
+      ));
+      await Printing.layoutPdf(
+        name: 'HADIR-HR-$_tab-${_date(_from)}-${_date(_to)}.pdf',
+        onLayout: (_) => pdf.save(),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(HadirApi.errorMessage(error))));
+      }
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
   Widget _metric(String title, dynamic value) => Card(
         child: Padding(
           padding: const EdgeInsets.all(12),
@@ -274,6 +348,7 @@ class _AdminHrReportsPageState extends State<AdminHrReportsPage> {
         actions: [
           IconButton(onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh), tooltip: 'تحديث'),
           IconButton(onPressed: _exporting || _currentRows.isEmpty ? null : _exportExcel, icon: const Icon(Icons.file_download_outlined), tooltip: 'تصدير Excel'),
+          IconButton(onPressed: _exporting || _currentRows.isEmpty ? null : _exportPdf, icon: const Icon(Icons.picture_as_pdf_outlined), tooltip: 'تصدير PDF'),
         ],
       ),
       body: Directionality(
