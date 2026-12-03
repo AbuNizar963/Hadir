@@ -540,6 +540,39 @@ export async function handleEnterpriseApi(
     );
   }
 
+  if (path === "/api/organizational-reference" && req.method === "GET") {
+    if (!canManage(currentActor) && currentActor.role !== "supervisor")
+      return json({ error: "غير مصرح" }, 403, origin);
+    const required = ["organizations", "branches", "departments", "enterprise_policies"];
+    const found = await env.DB.prepare(
+      `SELECT name FROM sqlite_master WHERE type='table' AND name IN (${required.map(() => "?").join(",")})`,
+    ).bind(...required).all<{ name: string }>();
+    const existing = new Set((found.results || []).map((row) => row.name));
+    const missing = required.filter((name) => !existing.has(name));
+    if (missing.length) return json({ error: "ORGANIZATIONAL_SCHEMA_NOT_READY", missingTables: missing }, 503, origin);
+    if (currentActor.role === "owner") {
+      const [organizations, branches, departments, policies] = await Promise.all([
+        env.DB.prepare("SELECT id,code,name,timezone,active FROM organizations WHERE active=1 ORDER BY name").all(),
+        env.DB.prepare("SELECT id,organization_id AS organizationId,code,name,active FROM branches WHERE active=1 ORDER BY name").all(),
+        env.DB.prepare("SELECT id,organization_id AS organizationId,branch_id AS branchId,code,name,active FROM departments WHERE active=1 ORDER BY name").all(),
+        env.DB.prepare("SELECT id,organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId,version,effective_from AS effectiveFrom,effective_to AS effectiveTo,active FROM enterprise_policies WHERE active=1 ORDER BY effective_from DESC").all(),
+      ]);
+      return json({ organizations: organizations.results || [], branches: branches.results || [], departments: departments.results || [], policies: policies.results || [] }, 200, origin);
+    }
+    const scope = await env.DB.prepare(
+      "SELECT organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
+    ).bind(currentActor.id).first<{ organizationId: string | null; branchId: string | null; departmentId: string | null }>();
+    if (!scope?.organizationId)
+      return json({ error: "الحساب الإداري غير مرتبط بنطاق مؤسسي" }, 403, origin);
+    const [organizations, branches, departments, policies] = await Promise.all([
+      env.DB.prepare("SELECT id,code,name,timezone,active FROM organizations WHERE id=? AND active=1").bind(scope.organizationId).all(),
+      env.DB.prepare("SELECT id,organization_id AS organizationId,code,name,active FROM branches WHERE organization_id=? AND (? IS NULL OR id=?) AND active=1 ORDER BY name").bind(scope.organizationId, scope.branchId, scope.branchId).all(),
+      env.DB.prepare("SELECT id,organization_id AS organizationId,branch_id AS branchId,code,name,active FROM departments WHERE organization_id=? AND (? IS NULL OR branch_id=?) AND (? IS NULL OR id=?) AND active=1 ORDER BY name").bind(scope.organizationId, scope.branchId, scope.branchId, scope.departmentId, scope.departmentId).all(),
+      env.DB.prepare("SELECT id,organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId,version,effective_from AS effectiveFrom,effective_to AS effectiveTo,active FROM enterprise_policies WHERE organization_id=? AND (? IS NULL OR branch_id IS NULL OR branch_id=?) AND (? IS NULL OR department_id IS NULL OR department_id=?) AND active=1 ORDER BY effective_from DESC").bind(scope.organizationId, scope.branchId, scope.branchId, scope.departmentId, scope.departmentId).all(),
+    ]);
+    return json({ organizations: organizations.results || [], branches: branches.results || [], departments: departments.results || [], policies: policies.results || [] }, 200, origin);
+  }
+
   // ---- effective-dated enterprise attendance policies ------------------
   if (path === "/api/enterprise/policies" && req.method === "GET") {
     if (!canManage(currentActor) && currentActor.role !== "supervisor")
