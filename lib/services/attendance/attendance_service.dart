@@ -238,7 +238,13 @@ class AttendanceService {
         : <String, dynamic>{};
     final recordedAt = HadirTime.fromTimestamp(record['timestamp']);
     if (recordedAt == null) {
-      throw StateError('لم يؤكد الخادم وقت تسجيل الحضور.');
+      await session.storage.write(
+        key: _pendingAttendanceKey,
+        value: jsonEncode(payload),
+      );
+      throw StateError(
+        'لم يصل تأكيد مكتمل من الخادم. حُفظت المحاولة بأمان لمراجعتها عند عودة الاتصال.',
+      );
     }
     return AttendanceResult(
       recordedAt,
