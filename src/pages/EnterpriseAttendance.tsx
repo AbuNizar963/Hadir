@@ -378,7 +378,7 @@ export default function EnterpriseAttendance() {
               {!scopedEmployee ? (
                 <p className="text-sm text-muted-foreground">اختر موظفًا من القائمة أعلاه.</p>
               ) : (
-                <table className="w-full min-w-[820px] text-sm">
+                <table className="w-full min-w-[980px] text-sm">
                   <thead>
                     <tr className="border-b text-right text-muted-foreground">
                       <th className="p-2">البداية المجدولة</th>
@@ -387,7 +387,9 @@ export default function EnterpriseAttendance() {
                       <th className="p-2">الخروج</th>
                       <th className="p-2">الحالة</th>
                       <th className="p-2">أيام المناوبة</th>
-                      <th className="p-2">الدقائق</th>
+                      <th className="p-2">استراحة مدفوعة</th>
+                      <th className="p-2">استراحة غير مدفوعة</th>
+                      <th className="p-2">الدقائق الفعلية</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -407,12 +409,14 @@ export default function EnterpriseAttendance() {
                           </Badge>
                         </td>
                         <td className="p-2 text-xs">{shift.calendarDays.join("، ")}</td>
+                        <td className="p-2">{shift.paidBreakMinutes}</td>
+                        <td className="p-2">{shift.unpaidBreakMinutes}</td>
                         <td className="p-2">{shift.workedMinutes}</td>
                       </tr>
                     ))}
                     {!shifts.length ? (
                       <tr>
-                        <td colSpan={7} className="p-6 text-center text-muted-foreground">
+                        <td colSpan={9} className="p-6 text-center text-muted-foreground">
                           لا توجد مناوبات لهذا الموظف في التاريخ المحدد.
                         </td>
                       </tr>
