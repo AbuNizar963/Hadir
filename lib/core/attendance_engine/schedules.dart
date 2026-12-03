@@ -49,7 +49,7 @@ ShiftOccurrence _occurrence(ShiftOccurrence Function(DateTime start, DateTime en
   final durationMinutes = end.difference(start).inMinutes;
   final paidBreak = segment.paidBreak ? segment.breakMinutes : 0;
   final unpaidBreak = segment.paidBreak ? 0 : segment.breakMinutes;
-  return build(start, end, warnings.toSet().toList()..sort(), durationMinutes, unpaidBreak);
+  return build(start, end, warnings.toSet().toList()..sort(), durationMinutes, paidBreak, unpaidBreak);
 }
 
 List<ShiftOccurrence> expandScheduleOccurrences(List<ScheduleAssignment> assignments, String fromDate, String toDate, tz.Location defaultLocation, {int lookbackDays = 8}) {
@@ -96,7 +96,7 @@ List<ShiftOccurrence> expandScheduleOccurrences(List<ScheduleAssignment> assignm
         for (var index = 0; index < schedule.segments.length; index += 1) {
           final segment = schedule.segments[index];
           occurrences.add(_occurrence(
-            (start, end, warnings, durationMinutes, unpaidBreak) => ShiftOccurrence(
+            (start, end, warnings, durationMinutes, paidBreak, unpaidBreak) => ShiftOccurrence(
               occurrenceId: '${assignment.employeeId}:${assignment.id}:$cursor:$index',
               employeeId: assignment.employeeId,
               scheduleAssignmentId: assignment.id,
@@ -105,6 +105,7 @@ List<ShiftOccurrence> expandScheduleOccurrences(List<ScheduleAssignment> assignm
               start: start,
               end: end,
               scheduledMinutes: durationMinutes - unpaidBreak < 0 ? 0 : durationMinutes - unpaidBreak,
+              paidBreakMinutes: paidBreak,
               unpaidBreakMinutes: unpaidBreak,
               timezone: location.name,
               schedule: schedule,
