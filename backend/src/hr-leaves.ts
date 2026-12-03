@@ -2405,6 +2405,7 @@ export async function handleHrLeaveApi(
     const total = (key: string, rows: any[]) => rows.reduce((sum, row) => sum + Number(row[key] || 0), 0);
     const permissionIntervalsByEmployee = new Map<string, Array<{ start: number; end: number }>>();
     for (const row of permissions as any[]) {
+      if (row.decision !== "approved") continue;
       const start = Date.parse(String(row.startAt || ""));
       const end = Date.parse(String(row.endAt || ""));
       if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
@@ -2459,6 +2460,9 @@ export async function handleHrLeaveApi(
         consumedMinutes: total("consumedMinutes", balances),
         restoredMinutes: total("restoredMinutes", balances),
         permissionIntervals: permissions.length,
+        approvedPermissionIntervals: permissions.filter((row: any) => row.decision === "approved").length,
+        pendingPermissionIntervals: permissions.filter((row: any) => !row.decision).length,
+        rejectedPermissionIntervals: permissions.filter((row: any) => row.decision === "rejected").length,
         permissionMinutes,
       },
       requests,
