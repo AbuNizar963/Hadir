@@ -152,6 +152,37 @@ export default {
     const url = new URL(req.url);
     const path = url.pathname.replace(/\/$/, "") || "/";
     const actor = await actorFromOriginal(req, env);
+    const publicEmployeeVerification = path.match(
+      /^\/api\/public\/employees\/([^/]+)\/verification$/,
+    );
+    if (publicEmployeeVerification && req.method === "GET") {
+      const employeeId = decodeURIComponent(publicEmployeeVerification[1]);
+      const employee = await env.DB.prepare(
+        "SELECT name,job_number AS jobNumber,status,department FROM employees WHERE id=? LIMIT 1",
+      )
+        .bind(employeeId)
+        .first<any>();
+      if (!employee)
+        return json(
+          { verified: false, error: "EMPLOYEE_NOT_FOUND" },
+          404,
+          origin,
+        );
+      return json(
+        {
+          verified: true,
+          employee: {
+            name: String(employee.name || ""),
+            jobNumber: String(employee.jobNumber || ""),
+            status: String(employee.status || "") === "active" ? "active" : "inactive",
+            department: employee.department ? String(employee.department) : null,
+          },
+        },
+        200,
+        origin,
+      );
+    }
+
     if (path === "/api/auth/login" && req.method === "POST") {
       const response = await original.fetch(req, env, ctx);
       const clone = response.clone();
