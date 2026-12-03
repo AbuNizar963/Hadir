@@ -196,6 +196,30 @@ export async function handleEnterpriseApi(
       origin,
     );
 
+  const lifecycleTriggers = [
+    "employee_lifecycle_immutable_update",
+    "employee_lifecycle_immutable_delete",
+  ];
+  const triggerRows = await env.DB.prepare(
+    `SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (${lifecycleTriggers.map(() => "?").join(",")})`,
+  ).bind(...lifecycleTriggers).all<{ name: string }>();
+  const existingLifecycleTriggers = new Set(
+    (triggerRows.results || []).map((row) => String(row.name)),
+  );
+  const missingLifecycleTriggers = lifecycleTriggers.filter(
+    (name) => !existingLifecycleTriggers.has(name),
+  );
+  if (missingLifecycleTriggers.length)
+    return json(
+      {
+        error: "EMPLOYEE_LIFECYCLE_SCHEMA_NOT_READY",
+        message: "سجل دورة الموظف غير محمي بعد من التعديل أو الحذف.",
+        missingTriggers: missingLifecycleTriggers,
+      },
+      503,
+      origin,
+    );
+
   // ---- raw events -------------------------------------------------------
   if (path === "/api/enterprise/events" && req.method === "POST") {
     const input = await body(req);
