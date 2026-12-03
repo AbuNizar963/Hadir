@@ -97,13 +97,13 @@
 
 | المعرّف | الدليل | النتيجة |
 |---|---|---|
-| TST-001 | Web Frontend CI [46985292373](https://github.com/AbuNizar963/Hadir/actions/runs/46985292373) | مكتمل ومثبت |
-| TST-002 | Web/Flutter Backend CI [46985292396](https://github.com/AbuNizar963/Hadir/actions/runs/46985292396), [46985306056](https://github.com/AbuNizar963/Hadir/actions/runs/46985306056) | مكتمل ومثبت — 81/81 tests لكل فرع |
-| TST-003 | Flutter run [46985306181](https://github.com/AbuNizar963/Hadir/actions/runs/46985306181) | قيد التنفيذ؛ لم يثبت نجاح Android/iOS على أحدث SHA |
+| TST-001 | Web Frontend CI [47055671844](https://github.com/AbuNizar963/Hadir/actions/runs/47055671844) | مكتمل ومثبت على SHA `bb07a48d60a9f2d5e6e67116a51b8715ca50766a` |
+| TST-002 | Web/Flutter Backend CI [47055671807](https://github.com/AbuNizar963/Hadir/actions/runs/47055671807), [47055680171](https://github.com/AbuNizar963/Hadir/actions/runs/47055680171) | مكتمل ومثبت — 187/187 tests لكل فرع، صفر فشل |
+| TST-003 | Flutter run [47055680197](https://github.com/AbuNizar963/Hadir/actions/runs/47055680197) | Android build فشل مؤقتاً بسبب HTTP 429 من Maven Central؛ iOS unsigned build قيد التنفيذ وقت آخر فحص |
 | TST-004 | Flutter iOS job في run 46952777031 أُلغي دون سجل قابل للقراءة | متعذر مؤقتاً |
 | TST-005 | Local Flutter SDK على ARM64 | متعذر مؤقتاً؛ المرجع الرسمي هو CI |
 | TST-006 | Firebase Emulator/Security Rules | لا ينطبق؛ المشروع Cloudflare Workers + D1 + R2 وليس Firebase |
-| TST-007 | Backend CI على أحدث SHA: Web وFlutter 81/81 tests؛ Web frontend build وworkflow validation ناجحان؛ Flutter analyze/APK/iOS ما زالت قيد التحقق بعد إصلاح أخطاء التحليل | منفذ جزئياً |
+| TST-007 | على أحدث رؤوس PR: Backend Web/Flutter 187/187 لكل فرع؛ Web typecheck/lint/production build وWorkflow validation ناجحة؛ Flutter analyze/tests وWorkflow validation ناجحة؛ Android APK متعثر بسبب Maven Central HTTP 429، وiOS ما زال قيد البناء | منفذ جزئياً |
 
 ## الأولويات التنفيذية التالية
 
@@ -274,3 +274,13 @@ A jurisdiction-aware read-only inventory confirmed three EU buckets: `hadir-d1-b
 - أزيل قبول سياسة احتساب يرسلها العميل من `/api/enterprise/evaluations/recompute`؛ يعاد الحساب بالسياسة الافتراضية الخادمية إلى أن يكتمل نموذج السياسات المؤرخ والمعتمد. أضيف اختبار يحاول تمرير سياسة مزورة ويتحقق من تجاهلها.
 - التحقق: Web Backend CI نجح بـ `163/163`، وفحوص Web Frontend وWorkflow validation نجحت على SHA البرمجي السابق؛ Backend CI وWorkflow validation على Flutter نجحا بعد إصلاح اختبار جلسة الاختبار، بينما Android/iOS كانا قيد التنفيذ على SHA البرمجي السابق. تحديثات التوثيق اللاحقة لا تغيّر الشيفرة، لكنها تتطلب اكتمال إعادة CI على رؤوس الفروع الحالية.
 - لم تُطبق migration `0040` على D1 الإنتاجية، ولم يُنشر Worker أو Pages، ولم يتغير أي إعداد أو بيانات إنتاجية. تبقى موافقة المالك وخطة النسخ الاحتياطي/الاستعادة مطلوبة قبل أي نشر.
+
+
+## Update — 2026-12-03: early-return and split-leave attendance retention
+
+- تم توحيد شرط صلاحية طلبات HR التي انتهت حالتها إلى `returned`: تُقرأ فقط عندما يكون `completed_at` أو `actual_return_at` موجوداً، مع فحص أعمدة المخطط قبل بناء الشرط حتى تبقى قواعد البيانات الأقدم متوافقة.
+- يعتمد محرك الحضور والأوامر التلقائية الآن الشرط المشترك نفسه، ويستخدمان `COALESCE(effective_end_at, end_at)` حتى لا تُحتسب الفترة بعد العودة المبكرة أو بعد تقسيم الإجازة.
+- أضيفت حالة `partially_cancelled` إلى استعلامات الإجازات الساعية واليومية حتى لا تضيع الفترة الأصلية المحتفظ بها بعد تقسيم الطلب.
+- أضيفت تغطية تكاملية للعودة المبكرة تثبت أن الجزء قبل `actual_return_at` يبقى معفى، بينما تعود الدقائق بعده إلى المتوقع؛ كما توجد اختبارات منفصلة للاحتفاظ بالجزء الأول من الإجازة المقسمة ولتغطية المناوبة كاملة بإذن وإجازة ساعية معاً.
+- تحقق CI على رؤوس PR الحالية: Web Backend 187/187، Flutter Backend 187/187، Web Frontend CI ناجح، وفحص Workflows ناجح على الفرعين. فحوص Flutter analyze والاختبارات نجحت؛ بناء Android تعثر عند تنزيل اعتماد Kotlin بسبب HTTP 429 من Maven Central، وبناء iOS غير الموقع ما زال جارياً في run `47055680197`.
+- لا تزال حالات الإجازة والتقارير ضمن «منفذ جزئياً» حتى تكتمل تغطية التداخل والمناوبات الممتدة، وسياسات الأجر، والتقارير الموحدة، والتحقق التشغيلي بعد نشر مصرح به. لم يتم دمج PRs أو نشر Worker أو تطبيق migrations على D1 الإنتاجية.
