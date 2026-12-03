@@ -384,16 +384,19 @@ class _RequestsPageState extends State<RequestsPage> {
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (!mounted || confirmed != true) return;
     try {
       await current.deleteLeaveAttachment(
         requestId: requestId,
         attachmentId: '${attachment['id']}',
       );
+      if (!mounted) return;
       _attachments.remove(requestId);
       await _loadAttachments(requestId);
+      if (!mounted) return;
       _snack('تم حذف المرفق.');
     } catch (error) {
+      if (!mounted) return;
       _snack(HadirApi.errorMessage(error));
     }
   }
