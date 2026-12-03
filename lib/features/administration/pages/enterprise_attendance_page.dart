@@ -32,9 +32,7 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
   Map<String, dynamic> _counts = {};
 
   String _dateKey(DateTime value) =>
-      value.year.toString().padLeft(4, '0') +
-      '-' + value.month.toString().padLeft(2, '0') +
-      '-' + value.day.toString().padLeft(2, '0');
+      "${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}";
 
   Map<String, dynamic> _map(dynamic value) =>
       value is Map ? Map<String, dynamic>.from(value) : <String, dynamic>{};
@@ -48,7 +46,7 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
 
   String _minutes(dynamic value) {
     final minutes = _int(value);
-    return (minutes ~/ 60).toString() + 'س ' + (minutes % 60).toString() + 'د';
+    return "${minutes ~/ 60}س ${minutes % 60}د";
   }
 
   String _time(dynamic value) {
@@ -56,8 +54,7 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
     final location = _location;
     if (parsed == null || location == null) return '—';
     final local = tz.TZDateTime.from(parsed, location);
-    return local.hour.toString().padLeft(2, '0') +
-        ':' + local.minute.toString().padLeft(2, '0');
+    return "${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}";
   }
 
   String _dateTime(dynamic value) {
@@ -65,10 +62,7 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
     final location = _location;
     if (parsed == null || location == null) return '—';
     final local = tz.TZDateTime.from(parsed, location);
-    return local.year.toString().padLeft(4, '0') +
-        '-' + local.month.toString().padLeft(2, '0') +
-        '-' + local.day.toString().padLeft(2, '0') +
-        ' ' + _time(value);
+    return "${local.year.toString().padLeft(4, '0')}-${local.month.toString().padLeft(2, '0')}-${local.day.toString().padLeft(2, '0')} ${_time(value)}";
   }
 
   String _employeeName(String id) {
@@ -254,9 +248,7 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
                     ? Icons.logout
                     : Icons.more_time),
             title: Text(_employeeName(event['employeeId']?.toString() ?? '')),
-            subtitle: Text(label + ' · ' +
-                (event['source']?.toString() ?? '—') + ' · ' +
-                (event['deviceId']?.toString() ?? '—')),
+            subtitle: Text("$label · ${event['source']?.toString() ?? '—'} · ${event['deviceId']?.toString() ?? '—'}"),
             trailing: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -306,29 +298,26 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
                     Chip(label: Text(label), visualDensity: VisualDensity.compact),
                   ],
                 ),
-                Text('المجدول: ' + _time(row['scheduledStart']) +
-                    ' – ' + _time(row['scheduledEnd'])),
-                Text('الفعلي: ' + _time(row['actualStart']) +
-                    ' – ' + _time(row['actualEnd'])),
+                Text('المجدول: ${_time(row['scheduledStart'])} – ${_time(row['scheduledEnd'])}'),
+                Text('الفعلي: ${_time(row['actualStart'])} – ${_time(row['actualEnd'])}'),
                 const SizedBox(height: 4),
                 Wrap(
                   spacing: 10,
                   runSpacing: 5,
                   children: [
-                    Text('مجدول ' + _minutes(minutes['scheduled'])),
-                    Text('فعلي ' + _minutes(minutes['actual'])),
-                    Text('متوقع ' + _minutes(minutes['expected'])),
-                    Text('مقدّر ' + _minutes(minutes['estimated'])),
-                    Text('معتمد ' + _minutes(minutes['approved'])),
-                    Text('قابل للدفع ' + _minutes(minutes['payable'])),
-                    Text('تأخير ' + _int(minutes['late']).toString() + ' د'),
-                    Text('مبكر ' + _int(minutes['earlyLeave']).toString() + ' د'),
-                    Text('إضافي ' + _int(minutes['overtime']).toString() + ' د'),
+                    Text('مجدول ${_minutes(minutes['scheduled']}')),
+                    Text('فعلي ${_minutes(minutes['actual']}')),
+                    Text('متوقع ${_minutes(minutes['expected']}')),
+                    Text('مقدّر ${_minutes(minutes['estimated']}')),
+                    Text('معتمد ${_minutes(minutes['approved']}')),
+                    Text('قابل للدفع ${_minutes(minutes['payable']}')),
+                    Text('تأخير ${_int(minutes['late'])} د'),
+                    Text('مبكر ${_int(minutes['earlyLeave'])} د'),
+                    Text('إضافي ${_int(minutes['overtime'])} د'),
                   ],
                 ),
                 if (exceptions.isNotEmpty)
-                  Text('الاستثناءات: ' +
-                      exceptions.map((item) => item.toString()).join('، '),
+                  Text('الاستثناءات: ${exceptions.map((item) => item.toString()).join('، ') }',
                       style: TextStyle(
                         color: Theme.of(context).colorScheme.error,
                         fontSize: 11,
@@ -357,16 +346,13 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
             children: [
               Text(row['status']?.toString() ?? '',
                   style: const TextStyle(fontWeight: FontWeight.w900)),
-              Text('البداية المجدولة: ' + _dateTime(row['scheduledStart'])),
-              Text('النهاية المجدولة: ' + _dateTime(row['scheduledEnd'])),
-              Text('الدخول: ' + _dateTime(row['actualStart'])),
-              Text('الخروج: ' + _dateTime(row['actualEnd'])),
-              Text('أيام المناوبة: ' +
-                  _list(row['calendarDays']).map((item) => item.toString()).join('، ')),
-              Text('الاستراحة: ' + _int(row['breakMinutes']).toString() +
-                  ' د (مدفوعة ' + _int(row['paidBreakMinutes']).toString() +
-                  '، غير مدفوعة ' + _int(row['unpaidBreakMinutes']).toString() + ')'),
-              Text('العمل الفعلي: ' + _minutes(row['workedMinutes'])),
+              Text('البداية المجدولة: ${_dateTime(row['scheduledStart'])}'),
+              Text('النهاية المجدولة: ${_dateTime(row['scheduledEnd'])}'),
+              Text('الدخول: ${_dateTime(row['actualStart'])}'),
+              Text('الخروج: ${_dateTime(row['actualEnd'])}'),
+              Text('أيام المناوبة: ${_list(row['calendarDays']).map((item) => item.toString()).join('، ')}'),
+              Text('الاستراحة: ${_int(row['breakMinutes'])} د (مدفوعة ${_int(row['paidBreakMinutes'])}، غير مدفوعة ${_int(row['unpaidBreakMinutes'])})'),
+              Text('العمل الفعلي: ${_minutes(row['workedMinutes']}'),
             ],
           ),
         ),
@@ -387,23 +373,21 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
               children: [
                 Text(_employeeName(row['employeeId']?.toString() ?? ''),
                     style: const TextStyle(fontWeight: FontWeight.w900)),
-                Text('التاريخ: ' +
-                    (row['attendanceDay']?.toString() ?? '—') +
-                    ' · المناوبات: ' + _int(row['shifts']).toString()),
+                Text("التاريخ: ${row['attendanceDay']?.toString() ?? '—'} · المناوبات: ${_int(row['shifts'])}"),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 10,
                   runSpacing: 6,
                   children: [
-                    Text('مجدول ' + _minutes(minutes['scheduled'])),
-                    Text('فعلي ' + _minutes(minutes['actual'])),
-                    Text('متوقع ' + _minutes(minutes['expected'])),
-                    Text('مقدّر ' + _minutes(minutes['estimated'])),
-                    Text('معتمد ' + _minutes(minutes['approved'])),
-                    Text('قابل للدفع ' + _minutes(minutes['payable'])),
-                    Text('إضافي ' + _minutes(minutes['overtime'])),
-                    Text('ليلي ' + _minutes(minutes['night'])),
-                    Text('عطلة ' + _minutes(minutes['holiday'])),
+                    Text('مجدول ${_minutes(minutes['scheduled']}')),
+                    Text('فعلي ${_minutes(minutes['actual']}')),
+                    Text('متوقع ${_minutes(minutes['expected']}')),
+                    Text('مقدّر ${_minutes(minutes['estimated']}')),
+                    Text('معتمد ${_minutes(minutes['approved']}')),
+                    Text('قابل للدفع ${_minutes(minutes['payable']}')),
+                    Text('إضافي ${_minutes(minutes['overtime']}')),
+                    Text('ليلي ${_minutes(minutes['night']}')),
+                    Text('عطلة ${_minutes(minutes['holiday']}')),
                   ],
                 ),
               ],
@@ -486,7 +470,7 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
                         },
                       ),
                       const SizedBox(height: 8),
-                      Text('المنطقة الزمنية المعتمدة: ' + _timezone,
+                      Text('المنطقة الزمنية المعتمدة: $_timezone',
                           style: Theme.of(context).textTheme.bodySmall),
                     ],
                   ),
