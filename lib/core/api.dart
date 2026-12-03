@@ -315,6 +315,25 @@ class HadirApi {
     )).data);
   }
 
+  Future<Map<String, dynamic>> updateOrganizationalReference({
+    required String entity,
+    required String id,
+    String? name,
+    bool? active,
+    String? code,
+    String? timezone,
+  }) async {
+    return _asMap((await dio.patch(
+      '/api/organizational-reference/$entity/${Uri.encodeComponent(id)}',
+      data: {
+        if (name != null) 'name': name,
+        if (active != null) 'active': active,
+        if (code != null) 'code': code,
+        if (timezone != null) 'timezone': timezone,
+      },
+    )).data);
+  }
+
   Future<Map<String, dynamic>> createOrganizationalReference({
     required String entity,
     required String code,
