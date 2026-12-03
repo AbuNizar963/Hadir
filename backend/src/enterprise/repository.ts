@@ -907,7 +907,7 @@ export async function listEmployees(
     groups.map(async (ids) => {
       const params: unknown[] = [];
       let sql =
-        "SELECT id,name,job_number AS jobNumber,status,location_id AS locationId FROM employees";
+        "SELECT id,name,job_number AS jobNumber,CASE WHEN status='inactive' THEN 'terminated' WHEN status='suspended' THEN 'suspended' WHEN status='terminated' THEN 'terminated' ELSE 'active' END AS status,location_id AS locationId FROM employees";
       if (ids) {
         sql += ` WHERE id IN (${ids.map(() => "?").join(",")})`;
         params.push(...ids);
@@ -929,7 +929,7 @@ export async function getEmployee(
 ): Promise<EmployeeRecord | null> {
   const row = await db
     .prepare(
-      "SELECT id,name,job_number AS jobNumber,status,location_id AS locationId FROM employees WHERE id=? LIMIT 1",
+      "SELECT id,name,job_number AS jobNumber,CASE WHEN status='inactive' THEN 'terminated' WHEN status='suspended' THEN 'suspended' WHEN status='terminated' THEN 'terminated' ELSE 'active' END AS status,location_id AS locationId FROM employees WHERE id=? LIMIT 1",
     )
     .bind(employeeId)
     .first<EmployeeRecord>();
