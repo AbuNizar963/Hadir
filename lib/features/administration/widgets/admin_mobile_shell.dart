@@ -16,32 +16,32 @@ const adminMobileNavigationPaths = <String>[
   '/manager/settings',
 ];
 
+int adminMobileNavigationIndexForLocation(String path) {
+  if (path == '/admin' || path == '/manager') return 0;
+  if (path == '/manager/employees' ||
+      path == '/admin/manage' ||
+      path == '/manager/employees/transfer') {
+    return 1;
+  }
+  if (path == '/manager/workforce') return 2;
+  if (path == '/manager/requests') return 3;
+  if (path == '/admin/audit' || path == '/manager/audit') return 4;
+  if (path == '/admin/reports' || path == '/manager/reports') return 5;
+  if (path == '/manager/attendance-ledger') return 6;
+  if (path == '/admin/reports/archive' || path == '/manager/report-archive') {
+    return 7;
+  }
+  if (path == '/admin/settings' || path == '/manager/settings') return 8;
+  return -1;
+}
+
 class AdminMobileShell extends StatelessWidget {
   const AdminMobileShell({super.key, required this.child});
 
   final Widget child;
 
-  int _selectedIndex(BuildContext context) {
-    final path = GoRouterState.of(context).uri.path;
-
-    if (path == '/admin' || path == '/manager') return 0;
-    if (path == '/manager/employees' ||
-        path == '/admin/manage' ||
-        path == '/manager/employees/transfer') {
-      return 1;
-    }
-    if (path == '/manager/workforce') return 2;
-    if (path == '/manager/requests') return 3;
-    if (path == '/admin/audit' || path == '/manager/audit') return 4;
-    if (path == '/admin/reports' || path == '/manager/reports') return 5;
-    if (path == '/manager/attendance-ledger') return 6;
-    if (path == '/admin/reports/archive' || path == '/manager/report-archive') {
-      return 7;
-    }
-    if (path == '/admin/settings' || path == '/manager/settings') return 8;
-
-    return -1;
-  }
+  int _selectedIndex(BuildContext context) =>
+      adminMobileNavigationIndexForLocation(GoRouterState.of(context).uri.path);
 
   void _go(BuildContext context, int index) {
     if (index >= 0 && index < adminMobileNavigationPaths.length) {
