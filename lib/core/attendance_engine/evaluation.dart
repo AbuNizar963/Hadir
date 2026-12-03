@@ -6,6 +6,7 @@ import 'package:timezone/timezone.dart' as tz;
 import 'models.dart';
 import 'time.dart';
 
+/// Approved leave is represented as absolute UTC instants and clipped to each shift.
 class ApprovedLeaveInterval {
   const ApprovedLeaveInterval({required this.startAt, required this.endAt});
 
