@@ -1,0 +1,32 @@
+/sw.js
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/build-version.json
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/manifest.webmanifest
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/index.html
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/favicon.svg
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/favicon-32.png
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/apple-touch-icon.png
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/pwa-icon-180.png
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/pwa-icon-192.png
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/pwa-icon-512.png
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/
+  Cache-Control: no-cache, no-store, must-revalidate

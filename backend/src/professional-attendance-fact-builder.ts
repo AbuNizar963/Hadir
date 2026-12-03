@@ -1,0 +1,545 @@
+import { handleDailyStatus } from "./daily-status-api";
+import { localDateTime } from "./attendance-period";
+import {
+  DEFAULT_SYSTEM_TIME_ZONE,
+  getConfiguredSystemTimeZone,
+} from "./system-timezone";
+
+/**
+ * Materializes the authoritative attendance facts used by reporting.
+ * Raw attendance events are never modified by this module.
+ */
+
+type Env = { DB: D1Database; APP_TIMEZONE?: string };
+const TZ = "Asia/Damascus";
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+export const PROFESSIONAL_FACT_CALCULATION_VERSION =
+  "central-engine-timezone-v9-split-leave-retention";
+const dayNumber = (day: string) =>
+  Date.UTC(
+    Number(day.slice(0, 4)),
+    Number(day.slice(5, 7)) - 1,
+    Number(day.slice(8, 10)),
+  ) / 86_400_000;
+const addDays = (day: string, n: number) =>
+  new Date((dayNumber(day) + n) * 86_400_000).toISOString().slice(0, 10);
+const daysBetween = (from: string, to: string) =>
+  Math.round(dayNumber(to) - dayNumber(from)) + 1;
+const json = (value: unknown) => JSON.stringify(value ?? []);
+function tzParts(date: Date, timeZone = TZ) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+  const get = (type: string) =>
+    parts.find((part) => part.type === type)?.value || "";
+  return {
+    year: Number(get("year")),
+    month: Number(get("month")),
+    day: Number(get("day")),
+    hour: Number(get("hour")),
+    minute: Number(get("minute")),
+  };
+}
+function localMidnightUtc(day: string, timeZone = TZ) {
+  return localDateTime(day, "00:00", timeZone);
+}
+function localDayNow(timeZone = TZ) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const get = (type: string) => parts.find((p) => p.type === type)?.value || "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+function employeeCreatedDay(value: unknown, timeZone = TZ) {
+  const timestamp = Date.parse(String(value || ""));
+  if (!Number.isFinite(timestamp)) return null;
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(timestamp));
+}
+export async function materializeDay(
+  env: Env,
+  day: string,
+  actor: any,
+  employeeId?: string,
+  configuredTimeZone?: string,
+  evaluationTime: Date = new Date(),
+) {
+  const timezone =
+    configuredTimeZone ||
+    (await getConfiguredSystemTimeZone(
+      env.DB,
+      env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
+    ));
+  const employeeQuery = employeeId
+    ? `&employeeId=${encodeURIComponent(employeeId)}`
+    : "";
+  const request = new Request(
+    `https://internal/api/manager/daily-status?date=${encodeURIComponent(day)}${employeeQuery}`,
+    { method: "GET" },
+  );
+  const response = await handleDailyStatus(
+    request,
+    env,
+    actor,
+    false,
+    timezone,
+    evaluationTime,
+  );
+  if (!response.ok) throw new Error(`تعذر حساب حالة الدوام لليوم ${day}`);
+  const payload = (await response.json()) as any;
+  const employees = Array.isArray(payload.employees) ? payload.employees : [];
+  const filtered = employees.filter(
+    (e: any) => !employeeId || String(e.employeeId) === employeeId,
+  );
+  if (!filtered.length) return 0;
+  const ids = filtered
+    .map((e: any) => String(e.employeeId || ""))
+    .filter(Boolean);
+  const createdByEmployee = new Map<string, string | null>();
+  const chunkSize = 80;
+
+  // D1/SQLite has a finite bound-variable limit. Materialization can cover
+  // the entire workforce, so resolve employee creation dates in bounded chunks.
+  for (let offset = 0; offset < ids.length; offset += chunkSize) {
+    const chunk = ids.slice(offset, offset + chunkSize);
+    const placeholders = chunk.map(() => "?").join(",");
+    const createdResult = await env.DB.prepare(
+      `SELECT id,created_at AS createdAt FROM employees WHERE id IN (${placeholders})`,
+    )
+      .bind(...chunk)
+      .all<any>();
+
+    for (const row of createdResult.results || []) {
+      createdByEmployee.set(
+        String(row.id),
+        employeeCreatedDay(row.createdAt, timezone),
+      );
+    }
+  }
+  const eligible = filtered.filter((e: any) => {
+    const createdDay = createdByEmployee.get(String(e.employeeId));
+    return !createdDay || day >= createdDay;
+  });
+  if (!eligible.length) return 0;
+  const start = localMidnightUtc(addDays(day, -7), timezone).toISOString();
+  const end = localMidnightUtc(addDays(day, 8), timezone).toISOString();
+  const eventsResult = employeeId
+    ? await env.DB.prepare(
+        "SELECT id,employee_id AS employeeId,type,timestamp FROM attendance WHERE timestamp>=? AND timestamp<? AND employee_id=? ORDER BY timestamp ASC",
+      )
+        .bind(start, end, employeeId)
+        .all<any>()
+    : await env.DB.prepare(
+        "SELECT id,employee_id AS employeeId,type,timestamp FROM attendance WHERE timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
+      )
+        .bind(start, end)
+        .all<any>();
+  const eventsByEmployee = new Map<string, any[]>();
+  for (const event of eventsResult.results || []) {
+    const id = String(event.employeeId || "");
+    if (!id) continue;
+    const list = eventsByEmployee.get(id) || [];
+    list.push(event);
+    eventsByEmployee.set(id, list);
+  }
+  const requestResult = employeeId
+    ? await env.DB.prepare(
+        "SELECT id,employee_id AS employeeId,type,status,start_date AS startDate,end_date AS endDate,created_at AS createdAt FROM requests WHERE employee_id=? AND status IN ('approved','confirmed')",
+      )
+        .bind(employeeId)
+        .all<any>()
+    : await env.DB.prepare(
+        "SELECT id,employee_id AS employeeId,type,status,start_date AS startDate,end_date AS endDate,created_at AS createdAt FROM requests WHERE status IN ('approved','confirmed')",
+      ).all<any>();
+  const requestsByEmployee = new Map<string, any[]>();
+  for (const requestRow of requestResult.results || []) {
+    const id = String(requestRow.employeeId || "");
+    if (!id) continue;
+    const requestStart = String(
+      requestRow.startDate || requestRow.createdAt || "",
+    ).slice(0, 10);
+    const requestEnd = String(
+      requestRow.endDate || requestRow.startDate || requestRow.createdAt || "",
+    ).slice(0, 10);
+    if (!requestStart || !requestEnd || requestStart > day || day > requestEnd)
+      continue;
+    const list = requestsByEmployee.get(id) || [];
+    list.push(requestRow);
+    requestsByEmployee.set(id, list);
+  }
+  const auditStart = localMidnightUtc(addDays(day, -7), timezone).toISOString(),
+    auditEnd = localMidnightUtc(addDays(day, 8), timezone).toISOString();
+  const auditResult = employeeId
+    ? await env.DB.prepare(
+        "SELECT id,employee_id AS employeeId,timestamp FROM audit WHERE employee_id=? AND timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
+      )
+        .bind(employeeId, auditStart, auditEnd)
+        .all<any>()
+    : await env.DB.prepare(
+        "SELECT id,employee_id AS employeeId,timestamp FROM audit WHERE timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
+      )
+        .bind(auditStart, auditEnd)
+        .all<any>();
+  const auditsByEmployee = new Map<string, any[]>();
+  for (const auditRow of auditResult.results || []) {
+    const id = String(auditRow.employeeId || "");
+    if (!id) continue;
+    const list = auditsByEmployee.get(id) || [];
+    list.push(auditRow);
+    auditsByEmployee.set(id, list);
+  }
+  const statements: D1PreparedStatement[] = [];
+  const today = localDayNow(timezone);
+  const quality = day === today ? "exact" : "reconstructed";
+  const qualityReason =
+    day === today
+      ? "محسوب من بيانات اليوم الحالية"
+      : "أعيد بناؤه من السجلات التاريخية المتاحة؛ لا توجد لقطة جدول تاريخية كاملة";
+  const dayStartMs = localMidnightUtc(day, timezone).getTime(),
+    dayEndMs = localMidnightUtc(addDays(day, 1), timezone).getTime();
+  for (const e of eligible) {
+    const id = String(e.employeeId || "");
+    if (!id) continue;
+    const isRotation =
+      String(e.scheduleType || "").toUpperCase() === "ROTATION";
+    const dailyRotationAttendance =
+      isRotation && Boolean(e.rotationDailyAttendanceEnabled);
+    const events = (eventsByEmployee.get(id) || []).filter((x) => {
+      const ts = Date.parse(String(x.timestamp));
+      if (!Number.isFinite(ts)) return false;
+      if (
+        isRotation &&
+        !dailyRotationAttendance &&
+        e.scheduledStart &&
+        e.scheduledEnd
+      ) {
+        const shiftStartMs = Date.parse(String(e.scheduledStart));
+        const shiftEndMs = Date.parse(String(e.scheduledEnd));
+        if (!Number.isFinite(shiftStartMs) || !Number.isFinite(shiftEndMs)) {
+          return false;
+        }
+        const shiftEndDay = new Intl.DateTimeFormat("en-CA", {
+          timeZone: timezone,
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(new Date(shiftEndMs));
+        const checkoutCutoffMs = localMidnightUtc(
+          addDays(shiftEndDay, 1),
+          timezone,
+        ).getTime();
+        return ts >= shiftStartMs && ts < checkoutCutoffMs;
+      }
+      const scheduledStartMs = Date.parse(String(e.scheduledStart || ""));
+      const scheduledEndMs = Date.parse(String(e.scheduledEnd || ""));
+      if (
+        Number.isFinite(scheduledStartMs) &&
+        Number.isFinite(scheduledEndMs)
+      ) {
+        // Keep source events attached to the actual shift interval. This is
+        // essential for overnight ADMIN shifts whose check-in belongs to the
+        // previous calendar day while the reporting day is the shift's active
+        // continuation after midnight.
+        const endLocalDay = new Intl.DateTimeFormat("en-CA", {
+          timeZone: timezone,
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(new Date(scheduledEndMs));
+        const checkoutCutoffMs = localMidnightUtc(
+          addDays(endLocalDay, 1),
+          timezone,
+        ).getTime();
+        return ts >= scheduledStartMs && ts < checkoutCutoffMs;
+      }
+      return ts >= dayStartMs && ts < dayEndMs;
+    });
+    const ins = events.filter((x) => String(x.type) === "check-in");
+    const outs = events.filter((x) => String(x.type) === "check-out");
+    const checkInAt = String(e.checkInAt || ins[0]?.timestamp || "") || null;
+    const checkOutAt =
+      String(e.checkOutAt || outs[outs.length - 1]?.timestamp || "") || null;
+    const workedMinutes = e.workedMinutes ?? null;
+    const expectedMinutes = e.expectedMinutes ?? null;
+    const lateMinutes = Number(e.lateMinutes || 0);
+    const earlyLeaveMinutes = Number(e.earlyLeaveMinutes || 0);
+    const overtimeMinutes = Number(e.overtimeMinutes || 0);
+    const permissionMinutes = Number(e.permissionMinutes || 0);
+    const hourlyLeaveMinutes = Number(e.hourlyLeaveMinutes || 0);
+    const approvedExcusedMinutes = Number(e.approvedExcusedMinutes || 0);
+    const exceptionCode = e.exceptionCode || null;
+    // Legacy open metric is derived from the exception layer.
+    // The canonical attendance status is never changed for a missing checkout.
+    const open = exceptionCode === "MISSING_CHECKOUT" ? 1 : 0;
+    const requests = requestsByEmployee.get(id) || [];
+    const audits = (auditsByEmployee.get(id) || []).filter((x) => {
+      const ts = Date.parse(String(x.timestamp));
+      if (!Number.isFinite(ts)) return false;
+      if (
+        isRotation &&
+        !dailyRotationAttendance &&
+        e.scheduledStart &&
+        e.scheduledEnd
+      ) {
+        const shiftStartMs = Date.parse(String(e.scheduledStart));
+        const shiftEndMs = Date.parse(String(e.scheduledEnd));
+        if (!Number.isFinite(shiftStartMs) || !Number.isFinite(shiftEndMs)) {
+          return false;
+        }
+        const shiftEndDay = new Intl.DateTimeFormat("en-CA", {
+          timeZone: timezone,
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(new Date(shiftEndMs));
+        const checkoutCutoffMs = localMidnightUtc(
+          addDays(shiftEndDay, 1),
+          timezone,
+        ).getTime();
+        return ts >= shiftStartMs && ts < checkoutCutoffMs;
+      }
+      const scheduledStartMs = Date.parse(String(e.scheduledStart || ""));
+      const scheduledEndMs = Date.parse(String(e.scheduledEnd || ""));
+      if (
+        Number.isFinite(scheduledStartMs) &&
+        Number.isFinite(scheduledEndMs)
+      ) {
+        // Keep source events attached to the actual shift interval. This is
+        // essential for overnight ADMIN shifts whose check-in belongs to the
+        // previous calendar day while the reporting day is the shift's active
+        // continuation after midnight.
+        const checkoutCutoffMs = scheduledEndMs + 86_400_000;
+        return ts >= scheduledStartMs && ts < checkoutCutoffMs;
+      }
+      return ts >= dayStartMs && ts < dayEndMs;
+    });
+    const scheduleSnapshot = {
+      scheduleType: e.scheduleType || null,
+      scheduledStart: e.scheduledStart || null,
+      scheduledEnd: e.scheduledEnd || null,
+      expectedMinutes,
+      permissionMinutes,
+      hourlyLeaveMinutes,
+      approvedExcusedMinutes,
+      timezone,
+      capturedAt: new Date().toISOString(),
+    };
+    statements.push(
+      env.DB.prepare(
+        `INSERT INTO attendance_reporting_facts (
+          attendance_day,
+          employee_id,
+          job_number,
+          employee_name,
+          location_id,
+          status,
+          schedule_type,
+          scheduled_start,
+          scheduled_end,
+          expected_minutes,
+          check_in_at,
+          check_out_at,
+          worked_minutes,
+          late_minutes,
+          early_leave_minutes,
+          overtime_minutes,
+          permission_minutes,
+          hourly_leave_minutes,
+          approved_excused_minutes,
+          open,
+          exception_code,
+          attendance_event_ids_json,
+          request_ids_json,
+          audit_ids_json,
+          calculation_source,
+          calculation_version,
+          historical_data_quality,
+          timezone,
+          computed_at,
+          schedule_snapshot_json,
+          data_quality_reason
+        ) VALUES (
+          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        )
+        ON CONFLICT(attendance_day, employee_id) DO UPDATE SET
+          job_number = excluded.job_number,
+          employee_name = excluded.employee_name,
+          location_id = excluded.location_id,
+          status = excluded.status,
+          schedule_type = excluded.schedule_type,
+          scheduled_start = excluded.scheduled_start,
+          scheduled_end = excluded.scheduled_end,
+          expected_minutes = excluded.expected_minutes,
+          check_in_at = excluded.check_in_at,
+          check_out_at = excluded.check_out_at,
+          worked_minutes = excluded.worked_minutes,
+          late_minutes = excluded.late_minutes,
+          early_leave_minutes = excluded.early_leave_minutes,
+          overtime_minutes = excluded.overtime_minutes,
+          permission_minutes = excluded.permission_minutes,
+          hourly_leave_minutes = excluded.hourly_leave_minutes,
+          approved_excused_minutes = excluded.approved_excused_minutes,
+          open = excluded.open,
+          exception_code = excluded.exception_code,
+          attendance_event_ids_json = excluded.attendance_event_ids_json,
+          request_ids_json = excluded.request_ids_json,
+          audit_ids_json = excluded.audit_ids_json,
+          calculation_source = excluded.calculation_source,
+          calculation_version = excluded.calculation_version,
+          computed_at = excluded.computed_at,
+          schedule_snapshot_json = CASE
+            WHEN attendance_reporting_facts.historical_data_quality = 'exact'
+              AND excluded.historical_data_quality = 'reconstructed'
+            THEN attendance_reporting_facts.schedule_snapshot_json
+            ELSE excluded.schedule_snapshot_json
+          END,
+          data_quality_reason = excluded.data_quality_reason`,
+      ).bind(
+        day,
+        id,
+        String(e.jobNumber || ""),
+        String(e.employeeName || ""),
+        e.locationId || null,
+        String(e.status || "INVALID") === "OPEN"
+          ? "PRESENT"
+          : String(e.status || "INVALID"),
+        String(e.scheduleType || "ADMIN"),
+        e.scheduledStart || null,
+        e.scheduledEnd || null,
+        expectedMinutes,
+        checkInAt,
+        checkOutAt,
+        workedMinutes,
+        lateMinutes,
+        earlyLeaveMinutes,
+        overtimeMinutes,
+        permissionMinutes,
+        hourlyLeaveMinutes,
+        approvedExcusedMinutes,
+        open,
+        exceptionCode,
+        json(events.map((x) => String(x.id))),
+        json(requests.map((x) => String(x.id))),
+        json(audits.map((x) => String(x.id))),
+        "attendance-engine+requests+schedule+daily_attendance_status",
+        PROFESSIONAL_FACT_CALCULATION_VERSION,
+        quality,
+        timezone,
+        new Date().toISOString(),
+        json(scheduleSnapshot),
+        qualityReason,
+      ),
+    );
+  }
+  if (statements.length) {
+    const batchSize = 25;
+    for (let offset = 0; offset < statements.length; offset += batchSize) {
+      await env.DB.batch(statements.slice(offset, offset + batchSize));
+    }
+  }
+  return statements.length;
+}
+
+export async function refreshProfessionalAttendanceFact(
+  env: Env,
+  day: string,
+  actor: any,
+  employeeId: string,
+  configuredTimeZone?: string,
+) {
+  if (!DAY_RE.test(day) || !String(employeeId || "").trim()) return 0;
+  try {
+    return await materializeDay(
+      env,
+      day,
+      actor,
+      employeeId,
+      configuredTimeZone,
+    );
+  } catch (error) {
+    console.error("professional attendance fact refresh failed", {
+      day,
+      employeeId,
+      error,
+    });
+    return 0;
+  }
+}
+
+export async function refreshProfessionalAttendanceFacts(
+  env: Env,
+  from: string,
+  to: string,
+  actor: any,
+  employeeId: string,
+) {
+  if (
+    !DAY_RE.test(from) ||
+    !DAY_RE.test(to) ||
+    from > to ||
+    !String(employeeId || "").trim()
+  )
+    return 0;
+  const days = daysBetween(from, to);
+  if (days < 1 || days > 366) return 0;
+  const timezone = await getConfiguredSystemTimeZone(
+    env.DB,
+    env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
+  );
+  let written = 0;
+  for (let i = 0; i < days; i += 1)
+    written += await refreshProfessionalAttendanceFact(
+      env,
+      addDays(from, i),
+      actor,
+      employeeId,
+      timezone,
+    );
+  return written;
+}
+
+export async function ensureProfessionalAttendanceFacts(
+  env: Env,
+  from: string,
+  to: string,
+  actor: any,
+  employeeId?: string,
+  configuredTimeZone?: string,
+  evaluationTime: Date = new Date(),
+) {
+  if (!DAY_RE.test(from) || !DAY_RE.test(to))
+    throw new Error("الفترة الزمنية غير صالحة");
+  const days = daysBetween(from, to);
+  if (days < 1 || days > 366)
+    throw new Error("الفترة الزمنية تتجاوز الحد المسموح (366 يومًا)");
+  const timezone =
+    configuredTimeZone ||
+    (await getConfiguredSystemTimeZone(
+      env.DB,
+      env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
+    ));
+  let written = 0;
+  for (let i = 0; i < days; i += 1)
+    written += await materializeDay(
+      env,
+      addDays(from, i),
+      actor,
+      employeeId,
+      timezone,
+      evaluationTime,
+    );
+  return written;
+}

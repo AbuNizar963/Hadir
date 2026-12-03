@@ -1,0 +1,397 @@
+/* Hadir · print-first A4 report layout
+ * The PDF action intentionally uses the browser print engine. Keeping the
+ * report as real HTML/table content gives Chromium/Safari proper Arabic RTL
+ * shaping, selectable text, table headers and natural page pagination.
+ */
+
+@page {
+  size: A4 portrait;
+  margin: 6mm;
+}
+
+@media print {
+  html,
+  body,
+  #root {
+    height: auto !important;
+    min-height: 0 !important;
+    width: auto !important;
+    max-width: none !important;
+    overflow: visible !important;
+  }
+
+  html,
+  body {
+    direction: rtl !important;
+  }
+
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+    font-family: Cairo, Arial, sans-serif !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .daily-print-report {
+    display: none !important;
+    direction: rtl !important;
+    width: 100% !important;
+    font-family: Cairo, Arial, sans-serif !important;
+    color: #111827 !important;
+    background: #fff !important;
+  }
+
+  .daily-print-header {
+    display: block !important;
+    text-align: center !important;
+    margin: 0 0 7mm !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .daily-print-logo {
+    display: block !important;
+    width: 31mm !important;
+    height: 31mm !important;
+    object-fit: contain !important;
+    margin: 0 auto 2mm !important;
+  }
+
+  .daily-print-company {
+    font-size: 20px !important;
+    line-height: 1.35 !important;
+    font-weight: 900 !important;
+    margin-bottom: 1.5mm !important;
+  }
+
+  .daily-print-title {
+    font-size: 15px !important;
+    line-height: 1.4 !important;
+    font-weight: 800 !important;
+  }
+
+  .daily-print-table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    table-layout: fixed !important;
+    direction: rtl !important;
+    font-size: 10.5pt !important;
+    border: 0.45mm solid #111827 !important;
+  }
+
+  .daily-print-table th,
+  .daily-print-table td {
+    border: 0.25mm solid #475569 !important;
+    padding: 1.6mm 1.4mm !important;
+    line-height: 1.3 !important;
+    text-align: center !important;
+    vertical-align: middle !important;
+    overflow-wrap: anywhere !important;
+    word-break: normal !important;
+  }
+
+  .daily-print-table th {
+    font-weight: 900 !important;
+    background: #e2e8f0 !important;
+    color: #0f172a !important;
+  }
+
+  .daily-print-table tr {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .daily-print-no {
+    width: 9mm !important;
+  }
+
+  .daily-print-specialty {
+    width: 29mm !important;
+  }
+
+  .daily-print-name {
+    width: 42mm !important;
+  }
+
+  .daily-print-status {
+    width: 24mm !important;
+  }
+
+  .daily-print-time {
+    width: 24mm !important;
+  }
+
+  .daily-print-note {
+    width: auto !important;
+  }
+
+  .daily-print-name-cell {
+    font-weight: 800 !important;
+  }
+
+  .daily-print-center {
+    text-align: center !important;
+    white-space: nowrap !important;
+  }
+
+  .daily-print-status {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    min-width: 22mm !important;
+    padding: 1mm 2.2mm !important;
+    border-radius: 999px !important;
+    font-weight: 900 !important;
+    line-height: 1.2 !important;
+    white-space: nowrap !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .daily-print-status.present {
+    background: #d1fae5 !important;
+    color: #047857 !important;
+  }
+
+  .daily-print-status.late {
+    background: #fef3c7 !important;
+    color: #b45309 !important;
+  }
+
+  .daily-print-status.absent {
+    background: #fee2e2 !important;
+    color: #b91c1c !important;
+  }
+
+  .daily-print-status.early {
+    background: #ffedd5 !important;
+    color: #c2410c !important;
+  }
+
+  .daily-print-status.permission {
+    background: #e0f2fe !important;
+    color: #0369a1 !important;
+  }
+
+  .daily-print-status.leave {
+    background: #ede9fe !important;
+    color: #6d28d9 !important;
+  }
+
+  .daily-print-status.off,
+  .daily-print-status.not_started {
+    background: #e2e8f0 !important;
+    color: #475569 !important;
+  }
+
+  .daily-print-status.open {
+    background: #fef3c7 !important;
+    color: #a16207 !important;
+  }
+
+  .service-report > .daily-print-report {
+    display: block !important;
+  }
+
+  .service-report {
+    display: block !important;
+    position: static !important;
+    direction: rtl !important;
+    width: 100% !important;
+    max-width: none !important;
+    min-height: 0 !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    transform: none !important;
+    contain: none !important;
+    box-shadow: none !important;
+    font-family: Cairo, Arial, sans-serif !important;
+    background: #fff !important;
+    color: #111827 !important;
+  }
+
+  .service-report > div:nth-child(2),
+  .service-report > div:nth-child(2) > .grid,
+  .service-report > div:nth-child(2) > .grid > div {
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    float: none !important;
+    position: static !important;
+    transform: none !important;
+    contain: none !important;
+  }
+
+  .service-report > div:nth-child(2) {
+    padding: 0 !important;
+  }
+
+  .service-report > div:nth-child(2) > .grid {
+    margin: 0 !important;
+    padding: 0 !important;
+    gap: 0 !important;
+    break-inside: auto !important;
+    page-break-inside: auto !important;
+  }
+
+  .service-report > div:nth-child(2) > .grid > div {
+    margin: 0 0 2.5mm !important;
+    padding: 0 !important;
+    break-before: auto !important;
+    break-after: auto !important;
+    break-inside: auto !important;
+    page-break-before: auto !important;
+    page-break-after: auto !important;
+    page-break-inside: auto !important;
+  }
+
+  .service-report * {
+    overflow: visible !important;
+    box-sizing: border-box !important;
+    font-family: Cairo, Arial, sans-serif !important;
+  }
+
+  /* The live screen uses Tailwind's black border utility for contrast. For a
+     printed/exported business report use a neutral rule instead of a heavy
+     black frame. */
+  .service-report [class*="border-black"] {
+    border-color: #cbd5e1 !important;
+  }
+
+  .service-report table {
+    display: table !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    margin: 0 !important;
+    border-collapse: collapse !important;
+    border-spacing: 0 !important;
+    overflow: visible !important;
+    /* Let Chromium size columns from their content rather than distributing
+       a large fixed width to a one-character serial/status cell. */
+    table-layout: auto !important;
+    direction: rtl !important;
+    break-before: auto !important;
+    break-after: auto !important;
+    break-inside: auto !important;
+    page-break-before: auto !important;
+    page-break-after: auto !important;
+    page-break-inside: auto !important;
+  }
+
+  .service-report col:first-child {
+    width: auto !important;
+  }
+
+  .service-report thead {
+    display: table-header-group;
+  }
+
+  .service-report tbody {
+    display: table-row-group;
+  }
+
+  .service-report tr {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    break-before: auto !important;
+    break-after: auto !important;
+  }
+
+  .service-report th,
+  .service-report td {
+    padding: 1.15mm 1.2mm !important;
+    line-height: 1.25 !important;
+    vertical-align: middle !important;
+    text-align: center !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere !important;
+    word-break: normal !important;
+    font-size: 14px !important;
+  }
+
+  .service-report th {
+    font-size: 16px !important;
+    font-weight: 800 !important;
+    white-space: nowrap !important;
+    color: #334155 !important;
+  }
+
+  /* Serial numbers should occupy only the space they need. The remaining
+     width goes to names, specialties and notes where it improves legibility. */
+  .service-report th:first-child,
+  .service-report td:first-child {
+    width: 8mm !important;
+    min-width: 8mm !important;
+    max-width: 8mm !important;
+    white-space: nowrap !important;
+  }
+
+  /* Time/status fragments are compact, while the notes cell remains flexible
+     so its text can use the available A4 width. */
+  .service-report td:nth-child(4),
+  .service-report th:nth-child(4) {
+    white-space: normal !important;
+  }
+
+  .service-report > div:first-child {
+    padding: 2mm 0 3mm !important;
+    margin: 0 0 2mm !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    text-align: center !important;
+    border-bottom: 1px solid #cbd5e1 !important;
+  }
+
+  .service-report > div:first-child h1 {
+    font-size: 20px !important;
+    line-height: 1.3 !important;
+    text-align: center !important;
+    color: #111827 !important;
+  }
+
+  .service-report > div:first-child img {
+    width: 31mm !important;
+    height: 31mm !important;
+    max-height: 31mm !important;
+    max-width: 31mm !important;
+    object-fit: contain !important;
+  }
+
+  .service-report img {
+    max-height: 31mm !important;
+    max-width: 31mm !important;
+    width: auto !important;
+    height: auto !important;
+    object-fit: contain !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .service-report .bg-slate-100 {
+    background: #f1f5f9 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .service-report > div:nth-child(2) > .mt-4 {
+    margin-top: 1.5mm !important;
+    padding-top: 1.5mm !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  /* Keep each status colour in the PDF. The generic rounded pill must not
+     turn every status into the same colour. */
+  .service-report .rounded-full {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}

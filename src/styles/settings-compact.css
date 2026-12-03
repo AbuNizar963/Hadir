@@ -1,0 +1,123 @@
+/* HADIR · calm, consistent controls inside settings subpages. */
+.settings-page .settings-tab-panel [class*="grid-cols-"] { grid-template-columns: minmax(0, 1fr) !important; }
+.settings-page .settings-tab-panel > div[class*="space-y-"] { gap: 10px; }
+.settings-page .settings-tab-panel .rounded-3xl.border,
+.settings-page .settings-tab-panel .rounded-2xl.border,
+.settings-page .settings-tab-panel .rounded-xl.border { border-color: hsl(var(--border) / .8) !important; border-radius: 14px !important; box-shadow: none !important; }
+.settings-page .settings-tab-panel .rounded-3xl.border:not(#hadir-qr-print-sheet),
+.settings-page .settings-tab-panel .rounded-2xl.border:not(#hadir-qr-print-sheet),
+.settings-page .settings-tab-panel .rounded-xl.border:not(#hadir-qr-print-sheet) { background-color: hsl(var(--card)); }
+.settings-page #hadir-qr-print-sheet { border-color: #15803d !important; border-radius: 16px !important; background: #fff !important; color: #111 !important; }
+.settings-page #hadir-qr-print-sheet * { color: inherit; }
+.settings-page .settings-tab-panel details.hud-card.group { overflow: hidden !important; border: 1px solid hsl(var(--border) / .75) !important; border-radius: 16px !important; background: hsl(var(--card)) !important; }
+.settings-page .settings-tab-panel details.hud-card.group > summary { display: flex; min-height: 66px; align-items: center; gap: 12px; padding: 12px 15px !important; border: 0; background: transparent; }
+.settings-page .settings-tab-panel details.hud-card.group[open] > summary { border-bottom: 1px solid hsl(var(--border) / .75); }
+.settings-page .settings-tab-panel details.hud-card.group > summary > div:first-child { min-width: 0; }
+.settings-page .settings-tab-panel details.hud-card.group > summary > div:first-child > span:first-child { width: 38px !important; height: 38px !important; border-radius: 11px !important; background: #15803d !important; color: #fff !important; }
+.settings-page .settings-tab-panel details.hud-card.group > summary .text-base { font-size: 14px !important; line-height: 1.4 !important; }
+.settings-page .settings-tab-panel details.hud-card.group > summary .text-muted-foreground { display: none !important; }
+.settings-page .settings-tab-panel details.hud-card.group > summary > svg:last-child { width: 18px; height: 18px; color: hsl(var(--muted-foreground)); }
+.settings-page .settings-tab-panel details.hud-card.group > div:last-child { padding: 14px !important; border-top: 0; background: hsl(var(--card)); }
+.settings-page .settings-tab-panel .company-specialties-host { padding: 8px !important; }
+.settings-page .settings-tab-panel .company-specialties-host > details > div:last-child { padding: 8px !important; }
+.settings-page .settings-tab-panel .company-specialties-host > details > div:last-child > div { min-width: 0; }
+.settings-page .settings-tab-panel .company-specialties-host .rounded-2xl.border { background-color: hsl(var(--background)); }
+.settings-page .settings-tab-panel label.block.text-xs.text-muted-foreground { display: flex; flex-direction: column; gap: 4px; color: hsl(var(--foreground)); font-weight: 600; }
+.settings-page .settings-tab-panel label > input,
+.settings-page .settings-tab-panel label > select,
+.settings-page .settings-tab-panel label > textarea { margin-top: 5px; }
+.settings-page .settings-tab-panel .text-destructive { font-weight: 650; }
+.settings-page .settings-tab-panel .btn-primary,
+.settings-page .settings-tab-panel .btn-secondary,
+.settings-page .settings-tab-panel .btn-danger { transition: filter .15s ease, background-color .15s ease; }
+.settings-page .settings-tab-panel .btn-primary:hover,
+.settings-page .settings-tab-panel .btn-secondary:hover,
+.settings-page .settings-tab-panel .btn-danger:hover { filter: brightness(1.06); }
+.settings-page .settings-tab-panel [class*="text-[10px]"][class*="font-black"][class*="mono"] { letter-spacing: 0; }
+.settings-page .settings-tab-panel [data-hadir-qr-settings] #hadir-qr-print-sheet { box-shadow: none !important; }
+.settings-save-bar button { min-height: 40px !important; border-radius: 10px !important; }
+@media (max-width: 640px) {
+  .settings-page .settings-tab-panel details.hud-card.group > summary { min-height: 58px; padding: 10px 11px !important; gap: 9px; }
+  .settings-page .settings-tab-panel details.hud-card.group > summary > div:first-child > span:first-child { width: 34px !important; height: 34px !important; }
+  .settings-page .settings-tab-panel details.hud-card.group > div:last-child { padding: 11px !important; }
+}
+
+
+/* Keep the settings workspace aligned with the selected app theme. */
+.manager-shell:has(.settings-page) {
+  --primary: 158 65% 38%;
+  --primary-foreground: 0 0% 100%;
+  --ring: 158 65% 38%;
+  background: hsl(var(--background)) !important;
+  color: hsl(var(--foreground));
+}
+html.dark .manager-shell:has(.settings-page) {
+  --background: 211 38% 12%;
+  --foreground: 210 24% 96%;
+  --card: 211 31% 16%;
+  --card-foreground: 210 24% 96%;
+  --popover: 211 31% 16%;
+  --popover-foreground: 210 24% 96%;
+  --primary: 158 65% 48%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 211 25% 21%;
+  --secondary-foreground: 210 24% 96%;
+  --muted: 211 23% 22%;
+  --muted-foreground: 211 13% 66%;
+  --accent: 211 22% 24%;
+  --accent-foreground: 210 24% 96%;
+  --destructive: 350 76% 60%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 211 20% 25%;
+  --input: 211 20% 25%;
+  --ring: 158 65% 48%;
+}
+html.dark .manager-shell:has(.settings-page) .settings-page { color-scheme: dark; }
+.manager-shell:has(.settings-page) > .manager-topbar {
+  border-color: hsl(var(--border)) !important;
+  background: hsl(var(--background) / .97) !important;
+  color: hsl(var(--foreground)) !important;
+  box-shadow: 0 8px 24px hsl(0 0% 0% / .22) !important;
+}
+.manager-shell:has(.settings-page) .manager-topbar .manager-tool {
+  border-color: hsl(var(--border)) !important;
+  background: hsl(var(--card)) !important;
+  color: hsl(var(--foreground)) !important;
+  box-shadow: none !important;
+}
+.manager-shell:has(.settings-page) .manager-topbar .manager-nav a {
+  color: hsl(var(--foreground) / .82) !important;
+}
+.manager-shell:has(.settings-page) .manager-topbar .manager-nav a[aria-current="page"] {
+  border-color: hsl(var(--primary) / .36) !important;
+  background: hsl(var(--primary) / .16) !important;
+  color: hsl(var(--primary)) !important;
+  box-shadow: none !important;
+}
+.manager-shell:has(.settings-page) .manager-page-header {
+  border-bottom-color: hsl(var(--border)) !important;
+  color: hsl(var(--foreground));
+}
+.manager-shell:has(.settings-page) .manager-page-header .text-muted-foreground {
+  color: hsl(var(--muted-foreground)) !important;
+}
+
+
+/* Preserve the document title for assistive technology; remove only visual duplication. */
+.manager-shell:has(.settings-page) .manager-page-header {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+.settings-page .settings-navigation,
+.settings-page .settings-content-header { scroll-margin-top: calc(var(--hadir-manager-topbar-h, 138px) + 12px); }
+
+.settings-page .settings-tab-panel [class*="text-[10px]"][class*="font-black"][class*="text-primary"][class*="mono"] { display: none !important; }
+
+.settings-page .settings-tab-panel [class*="text-[10px]"][class*="text-destructive"][class*="mono"] { display: none !important; }

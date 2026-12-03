@@ -1,0 +1,1033 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import Brand from "@/components/Brand";
+import { currentSession } from "@/lib/auth";
+import { getSettings, type RequestType } from "@/lib/storage";
+import {
+  backendEnabled,
+  getBackendAttendance,
+  getBackendEmployeeProfile,
+  getBackendLocations,
+  getBackendRequests,
+  createBackendRequest,
+} from "@/lib/backend";
+import {
+  getEmployeeScheduleStatus,
+  getActiveWorkPeriod,
+  getScheduleCountdown,
+} from "@/lib/schedule";
+import {
+  formatDurationMinutes,
+  formatTime,
+  minutesBetween,
+  normalizeDigits,
+} from "@/lib/utils";
+import type {
+  AttendanceRecord,
+  Employee,
+  EmployeeRequest,
+  EscapeEvent,
+  Location,
+} from "@/types";
+import {
+  getSystemTimeZone,
+  zonedDateTimeToIso,
+} from "@/lib/systemTimezone";
+const PROFILE_TIMEOUT_MS = 12000;
+const API_URL = String(
+  import.meta.env.VITE_API_URL || "https://hadir-api.abunizar963.workers.dev",
+).replace(/\/$/, "");
+
+function periodRecords(
+  rows: AttendanceRecord[],
+  employeeId: string,
+  start: Date | null,
+  end: Date | null,
+) {
+  return rows
+    .filter((record) => {
+      if (record.employeeId !== employeeId) return false;
+
+      const timestamp = new Date(record.timestamp).getTime();
+
+      return (
+        !start ||
+        (timestamp >= start.getTime() &&
+          (!end || timestamp <= end.getTime() + 60000))
+      );
+    })
+    .sort(
+      (a, b) =>
+        new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
+    );
+}
+
+function countdownText(target: Date | null, now: Date) {
+  if (!target) return "";
+
+  const milliseconds = target.getTime() - now.getTime();
+  if (milliseconds <= 0) return "";
+
+  const totalSeconds = Math.floor(milliseconds / 1000);
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  const text =
+    days > 0
+      ? `${days} يوم ${String(hours).padStart(
+          2,
+          "0",
+        )}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(
+          2,
+          "0",
+        )}`
+      : `${String(hours).padStart(2, "0")}:${String(minutes).padStart(
+          2,
+          "0",
+        )}:${String(seconds).padStart(2, "0")}`;
+
+  return normalizeDigits(text);
+}
+
+function clockText(value: string | undefined, fallback = "09:00") {
+  return /^\d{1,2}:\d{2}$/.test(String(value || "")) ? String(value) : fallback;
+}
+
+function damascusToday() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: getSystemTimeZone(),
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+async function loadAvatar(value: string | null, id: string) {
+  if (!value) return null;
+  if (value.startsWith("data:")) return value;
+
+  const token = localStorage.getItem("hadir.api.token.employee") || "";
+
+  try {
+    const response = await fetch(
+      `${API_URL}/api/employees/${encodeURIComponent(id)}/avatar`,
+      {
+        headers: {
+          authorization: `Bearer ${token}`,
+        },
+        cache: "no-store",
+      },
+    );
+
+    if (!response.ok) return null;
+
+    const blob = await response.blob();
+    return URL.createObjectURL(blob);
+  } catch {
+    return null;
+  }
+}
+
+async function loadEmployeeEscapeEvents(
+  employeeId: string,
+): Promise<EscapeEvent[]> {
+  const token = localStorage.getItem("hadir.api.token.employee") || "";
+
+  try {
+    const response = await fetch(
+      `${API_URL}/api/escape-events?employeeId=${encodeURIComponent(
+        employeeId,
+      )}&limit=20`,
+      {
+        headers: {
+          authorization: `Bearer ${token}`,
+        },
+        credentials: "include",
+        cache: "no-store",
+      },
+    );
+
+    if (!response.ok) return [];
+
+    const data = await response.json().catch(() => []);
+
+    return Array.isArray(data) ? (data as EscapeEvent[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export default function EmployeeHome() {
+  const nav = useNavigate();
+  const session = currentSession();
+  const sessionKey = session
+    ? `${session.employeeId}|${session.jobNumber}|${session.loginAt}|${session.role ?? ""}`
+    : null;
+  const [now, setNow] = useState(new Date());
+  const [emp, setEmp] = useState<Employee | null>(null);
+  const [avatarSrc, setAvatarSrc] = useState<string | null>(null);
+  const [locations, setLocations] = useState<Location[]>([]);
+  const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
+  const [requests, setRequests] = useState<EmployeeRequest[]>([]);
+  const [escapeEvents, setEscapeEvents] = useState<EscapeEvent[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [showRequest, setShowRequest] = useState(false);
+  const [requestType, setRequestType] = useState<RequestType>("permission");
+  const [reason, setReason] = useState("");
+  const [requestSent, setRequestSent] = useState(false);
+  const [requestStartDate, setRequestStartDate] = useState("");
+  const [requestEndDate, setRequestEndDate] = useState("");
+  const [requestStartTime, setRequestStartTime] = useState("09:00");
+  const [requestEndTime, setRequestEndTime] = useState("10:00");
+  const [showProfile, setShowProfile] = useState(false);
+  const loadingRef = useRef(false);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!sessionKey) {
+      nav("/login", { replace: true });
+      return;
+    }
+
+    let cancelled = false;
+
+    const load = async (initial = false) => {
+      if (loadingRef.current) return;
+      loadingRef.current = true;
+
+      if (initial) {
+        setLoading(true);
+        setError(null);
+      }
+
+      try {
+        if (!backendEnabled) {
+          throw new Error("الخادم غير مفعّل. يرجى المحاولة لاحقاً.");
+        }
+
+        const timeout = new Promise<never>((_, reject) =>
+          window.setTimeout(
+            () => reject(new Error("انتهت مهلة الاتصال بالخادم.")),
+            PROFILE_TIMEOUT_MS,
+          ),
+        );
+        const profile = await Promise.race([
+          getBackendEmployeeProfile(),
+          timeout,
+        ]);
+
+        if (cancelled) return;
+        if (!profile?.id) {
+          throw new Error("لم يتم العثور على ملف الموظف المرتبط بحسابك.");
+        }
+
+        setEmp(profile);
+
+        if (profile.avatar) {
+          const src = await loadAvatar(profile.avatar, profile.id);
+          if (!cancelled) setAvatarSrc(src);
+        } else {
+          setAvatarSrc(null);
+        }
+
+        const [a, l, r, e] = await Promise.allSettled([
+          getBackendAttendance(500),
+          getBackendLocations(),
+          getBackendRequests("employee"),
+          loadEmployeeEscapeEvents(profile.id),
+        ]);
+
+        if (cancelled) return;
+
+        if (a.status === "fulfilled" && Array.isArray(a.value)) {
+          setAttendance(a.value);
+        }
+        if (l.status === "fulfilled" && Array.isArray(l.value)) {
+          setLocations(l.value);
+        }
+        if (r.status === "fulfilled" && Array.isArray(r.value)) {
+          setRequests(r.value);
+        }
+        if (e.status === "fulfilled" && Array.isArray(e.value)) {
+          setEscapeEvents(e.value);
+        }
+      } catch (loadError) {
+        if (!cancelled) {
+          setError(
+            loadError instanceof Error
+              ? loadError.message
+              : "تعذر تحميل بيانات الموظف.",
+          );
+        }
+      } finally {
+        if (!cancelled && initial) setLoading(false);
+        loadingRef.current = false;
+      }
+    };
+
+    void load(true);
+
+    const refresh = () => void load(false);
+    const refreshTimer = window.setInterval(refresh, 60000);
+
+    window.addEventListener("hadir:cloud-data-changed", refresh);
+    window.addEventListener("hadir:d1-view-changed", refresh);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(refreshTimer);
+      window.removeEventListener("hadir:cloud-data-changed", refresh);
+      window.removeEventListener("hadir:d1-view-changed", refresh);
+    };
+  }, [sessionKey, nav]);
+
+  useEffect(() => {
+    return () => {
+      if (avatarSrc?.startsWith("blob:")) {
+        URL.revokeObjectURL(avatarSrc);
+      }
+    };
+  }, [avatarSrc]);
+
+  const settings = getSettings();
+  const schedule = useMemo(
+    () => getEmployeeScheduleStatus(emp, now),
+    [emp, now],
+  );
+  const period = useMemo(() => getActiveWorkPeriod(emp, now), [emp, now]);
+  const countdown = useMemo(() => getScheduleCountdown(emp, now), [emp, now]);
+  const remaining = useMemo(
+    () => countdownText(countdown.target, now),
+    [countdown.target, now],
+  );
+  const currentRecords = useMemo(
+    () => periodRecords(attendance, emp?.id || "", period.start, period.end),
+    [attendance, emp?.id, period.start, period.end],
+  );
+  const latest = useMemo(
+    () =>
+      currentRecords
+        .slice()
+        .sort(
+          (a, b) =>
+            new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
+        )[0],
+    [currentRecords],
+  );
+  const openSession = latest?.type === "check-in" ? latest : undefined;
+  const pair = useMemo(() => {
+    if (openSession) {
+      return { checkIn: openSession, checkOut: undefined };
+    }
+
+    const checkInRecord = currentRecords.find(
+      (record) => record.type === "check-in",
+    );
+    const checkOutRecord = checkInRecord
+      ? currentRecords.find(
+          (record) =>
+            record.type === "check-out" &&
+            new Date(record.timestamp).getTime() >=
+              new Date(checkInRecord.timestamp).getTime(),
+        )
+      : undefined;
+
+    return { checkIn: checkInRecord, checkOut: checkOutRecord };
+  }, [openSession, currentRecords]);
+  const checkIn = pair.checkIn;
+  const checkOut = pair.checkOut;
+  const workedMinutes = checkIn
+    ? minutesBetween(
+        checkIn.timestamp,
+        checkOut?.timestamp ?? now.toISOString(),
+      )
+    : 0;
+  const canCheckIn = Boolean(
+    emp &&
+      schedule.isWorkDay &&
+      !openSession &&
+      !currentRecords.some((record) => record.type === "check-in"),
+  );
+  const canCheckOut = Boolean(emp && openSession);
+  let late = 0;
+  if (checkIn && period.start) {
+    late = Math.max(
+      0,
+      Math.round(
+        (new Date(checkIn.timestamp).getTime() - period.start.getTime()) /
+          60000,
+      ) - (emp?.gracePeriodMinutes ?? settings.lateGraceMinutes ?? 10),
+    );
+  }
+  const locationName = emp?.locationId
+    ? locations.find((location) => location.id === emp.locationId)?.name ||
+      "الموقع المخصص"
+    : "المقر الرئيسي";
+  const isRotation = emp?.scheduleType === "ROTATION";
+  const rotationOn = Math.max(1, Math.floor(emp?.rotationDaysOn ?? 4));
+  const rotationOff = Math.max(0, Math.floor(emp?.rotationDaysOff ?? 4));
+  const rotationStartClock = clockText(
+    emp?.rotationStartTime || emp?.workStartTime,
+    "09:00",
+  );
+  const rotationEndClock = clockText(
+    emp?.rotationEndTime || emp?.workEndTime,
+    "16:00",
+  );
+  const shiftDurationLabel = isRotation
+    ? `${rotationOn} أيام عمل + ${rotationOff} أيام راحة`
+    : period.start && period.end
+      ? `${formatTime(period.start.toISOString())} → ${formatTime(period.end.toISOString())}`
+      : "حسب الجدول الإداري";
+  const shiftHoursLabel =
+    period.start && period.end
+      ? `${formatTime(period.start.toISOString())} → ${formatTime(period.end.toISOString())}`
+      : `${rotationStartClock} → ${rotationEndClock}`;
+  const todayIso = damascusToday();
+  const todayRequests = useMemo(
+    () =>
+      requests.filter((request) => {
+        const start = String(
+          request.startDate || request.createdAt || "",
+        ).slice(0, 10);
+        const end = String(
+          request.endDate || request.startDate || request.createdAt || "",
+        ).slice(0, 10);
+        return (
+          ["approved", "confirmed"].includes(String(request.status)) &&
+          start <= todayIso &&
+          todayIso <= end
+        );
+      }),
+    [requests, todayIso],
+  );
+  const latestEscape = useMemo(
+    () =>
+      escapeEvents
+        .slice()
+        .sort(
+          (a, b) =>
+            new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
+        )[0],
+    [escapeEvents],
+  );
+  const isEscaped = latestEscape?.status === "escaped";
+  const activeLeave = todayRequests.some(
+    (request) => String(request.type).toLowerCase() === "leave",
+  );
+  const activePermission = todayRequests.some(
+    (request) => String(request.type).toLowerCase() === "permission",
+  );
+
+  let attendanceStatus = "REST" as
+    | "PRESENT"
+    | "LATE"
+    | "ABSENT"
+    | "REST"
+    | "LEAVE"
+    | "PERMISSION"
+    | "ESCAPED"
+    | "NOT_STARTED"
+    | "COMPLETED"
+    | "INVALID";
+
+  if (isEscaped) {
+    attendanceStatus = "ESCAPED";
+  } else if (activeLeave) {
+    attendanceStatus = "LEAVE";
+  } else if (activePermission) {
+    attendanceStatus = "PERMISSION";
+  } else if (checkOut) {
+    attendanceStatus = "COMPLETED";
+  } else if (period.kind === "NOT_STARTED") {
+    // Time-dependent state: this must be derived from `now`, not a stale API snapshot.
+    attendanceStatus = "NOT_STARTED";
+  } else if (schedule.isWorkDay) {
+    attendanceStatus =
+      openSession || checkIn ? (late > 0 ? "LATE" : "PRESENT") : "ABSENT";
+  } else if (period.kind === "INVALID") {
+    attendanceStatus = "INVALID";
+  }
+
+  const statusMeta = {
+    ESCAPED: {
+      label: "هارب",
+      detail: "مسجل كحالة هروب حتى تسجيل العودة.",
+      tone: "danger",
+    },
+    ABSENT: {
+      label: "غائب",
+      detail: "بدأت فترة الدوام ولم يُسجل حضور.",
+      tone: "danger",
+    },
+    LEAVE: {
+      label: "إجازة",
+      detail: "لديك إجازة معتمدة لهذا اليوم.",
+      tone: "accent",
+    },
+    PERMISSION: {
+      label: "إذن",
+      detail: "لديك إذن معتمد لهذا اليوم.",
+      tone: "accent",
+    },
+    PRESENT: {
+      label: "حاضر",
+      detail: "أنت مسجل حضور الآن.",
+      tone: "primary",
+    },
+    LATE: {
+      label: "متأخر",
+      detail: "تم تسجيل حضورك بعد بداية الفترة.",
+      tone: "warning",
+    },
+    REST: {
+      label: "راحة",
+      detail: "اليوم ليس ضمن أيام العمل.",
+      tone: "accent",
+    },
+    NOT_STARTED: {
+      label: "لم يبدأ العمل بعد",
+      detail: "لم يحن وقت بداية العمل بعد.",
+      tone: "secondary",
+    },
+    COMPLETED: {
+      label: "انتهى الدوام",
+      detail: "تم تسجيل انصرافك بنجاح، انتهى دوامك لهذا اليوم.",
+      tone: "accent",
+    },
+    INVALID: {
+      label: "جدول غير صالح",
+      detail: "تعذر تحديد جدول الدوام المعتمد.",
+      tone: "danger",
+    },
+  } as const;
+  const activeStatus = statusMeta[attendanceStatus];
+  const isRangedRequest =
+    requestType === "permission" || requestType === "leave";
+  const sendRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!emp) return;
+    if (isRangedRequest && (!requestStartDate || !requestEndDate)) {
+      setError("يرجى تحديد تاريخ البداية وتاريخ النهاية.");
+      return;
+    }
+    if (isRangedRequest && requestEndDate < requestStartDate) {
+      setError("تاريخ النهاية يجب أن يكون في نفس يوم البداية أو بعده.");
+      return;
+    }
+    try {
+      setError(null);
+      const timezone = getSystemTimeZone();
+      let permissionInterval: {
+        startAt?: string;
+        endAt?: string;
+        timezone?: string;
+      } = {};
+      if (requestType === "permission") {
+        const startAt = zonedDateTimeToIso(
+          requestStartDate,
+          requestStartTime,
+          timezone,
+        );
+        const endAt = zonedDateTimeToIso(
+          requestEndDate,
+          requestEndTime,
+          timezone,
+        );
+        if (Date.parse(endAt) <= Date.parse(startAt)) {
+          throw new Error("وقت نهاية الإذن يجب أن يكون بعد وقت بدايته.");
+        }
+        permissionInterval = { startAt, endAt, timezone };
+      }
+      await createBackendRequest({
+        employeeId: emp.id,
+        employeeName: emp.name,
+        jobNumber: emp.jobNumber,
+        type: requestType,
+        reason,
+        startDate: isRangedRequest ? requestStartDate : undefined,
+        endDate: isRangedRequest ? requestEndDate : undefined,
+        ...permissionInterval,
+      });
+      setRequestSent(true);
+      window.setTimeout(() => {
+        setRequestSent(false);
+        setShowRequest(false);
+        setReason("");
+        setRequestStartDate("");
+        setRequestEndDate("");
+        setRequestStartTime("09:00");
+        setRequestEndTime("10:00");
+      }, 1800);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "تعذر إرسال الطلب إلى الخادم.",
+      );
+    }
+  };
+  const openRequest = () => {
+    setRequestType("permission");
+    setReason("");
+    setRequestStartDate(todayIso);
+    setRequestEndDate(todayIso);
+    setRequestStartTime("09:00");
+    setRequestEndTime("10:00");
+    setError(null);
+    setRequestSent(false);
+    setShowRequest(true);
+  };
+  if (!sessionKey) return null;
+  if (loading)
+    return (
+      <Centered>
+        <Brand />
+        <div className="mt-5 font-bold">جارٍ تحميل بياناتك</div>
+        <div className="text-xs text-muted-foreground mt-2">
+          تتم مزامنة الجدول والحضور من الخادم.
+        </div>
+      </Centered>
+    );
+  if (error || !emp)
+    return (
+      <Centered>
+        <Brand />
+        <div className="mt-5 font-bold">تعذر تحميل بيانات الموظف</div>
+        <div className="text-sm text-muted-foreground mt-2">
+          {error || "لم يتم العثور على ملف الموظف."}
+        </div>
+        <button
+          className="btn-primary mt-5 w-full"
+          onClick={() => window.location.reload()}
+        >
+          إعادة المحاولة
+        </button>
+      </Centered>
+    );
+  const showCountdown =
+    countdown.kind !== "NONE" &&
+    Boolean(countdown.target) &&
+    Boolean(remaining);
+  return (
+    <div className="min-h-screen bg-background">
+      <main className="employee-home-page max-w-xl mx-auto px-4 sm:px-5 pb-16 space-y-4">
+        <section className="hud-card overflow-hidden p-5 sm:p-6">
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="h-14 w-14 rounded-2xl bg-primary/12 grid place-items-center border border-primary/25 shrink-0 overflow-hidden">
+                {avatarSrc ? (
+                  <img
+                    src={avatarSrc}
+                    alt={emp.name}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <span className="text-primary font-black text-xl">
+                    {emp.name.charAt(0) || "م"}
+                  </span>
+                )}
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs text-muted-foreground">مرحبًا بك</div>
+                <div className="font-black text-base sm:text-lg leading-snug whitespace-normal break-words">
+                  {emp.name}
+                </div>
+                <div className="text-xs text-muted-foreground mt-0.5">
+                  {emp.jobNumber} · {locationName}
+                </div>
+              </div>
+            </div>
+            <div className="text-left shrink-0">
+              <div className="mono text-xl font-black tabular-nums">
+                {normalizeDigits(
+                  now.toLocaleTimeString("ar-EG", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                    hour12: false,
+                  }),
+                )}
+              </div>
+              <div className="text-[10px] text-muted-foreground mt-1">
+                {normalizeDigits(
+                  now.toLocaleDateString("ar-EG", {
+                    weekday: "short",
+                    day: "2-digit",
+                    month: "short",
+                  }),
+                )}
+              </div>
+            </div>
+          </div>
+          <div
+            className={`mt-5 rounded-2xl border p-4 ${activeStatus.tone === "danger" ? "border-destructive/40 bg-destructive/8" : activeStatus.tone === "warning" ? "border-[hsl(var(--warning))]/40 bg-[hsl(var(--warning))]/10" : activeStatus.tone === "primary" ? "border-primary/30 bg-primary/8" : "border-accent/30 bg-accent/8"}`}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="text-xs text-muted-foreground">حالة اليوم</div>
+                <div className="font-black text-lg mt-0.5">
+                  {activeStatus.label}
+                </div>
+              </div>
+              <span
+                className={`badge ${activeStatus.tone === "danger" ? "bg-destructive/15 text-destructive" : activeStatus.tone === "warning" ? "bg-[hsl(var(--warning))]/15 text-[hsl(var(--warning))]" : activeStatus.tone === "primary" ? "bg-primary/15 text-primary" : "bg-accent/15 text-accent"}`}
+              >
+                {activeStatus.label}
+              </span>
+            </div>
+            <div className="text-xs text-muted-foreground mt-1">
+              {activeStatus.detail}
+            </div>
+            <div className="text-[11px] text-muted-foreground mt-1">
+              {isRotation
+                ? schedule.detail ||
+                  `اليوم ${schedule.cycleDay ?? 1} من أيام العمل`
+                : schedule.label}
+            </div>
+            {showCountdown && (
+              <div className="mt-4 rounded-xl bg-background/55 border border-border/40 p-3">
+                <div className="text-[10px] text-muted-foreground">
+                  {schedule.isWorkDay
+                    ? "ينتهي العمل خلال"
+                    : "يبدأ العمل القادم خلال"}
+                </div>
+                <div className="mono text-2xl font-black tabular-nums tracking-wide mt-1">
+                  {remaining}
+                </div>
+              </div>
+            )}
+          </div>
+          {late > 0 && (
+            <div className="mt-3 rounded-xl border border-[hsl(var(--warning))]/40 bg-[hsl(var(--warning))]/10 p-3 text-xs text-[hsl(var(--warning))]">
+              تم رصد تأخر {normalizeDigits(String(late))} دقيقة عن بداية الفترة.
+            </div>
+          )}
+        </section>
+        <section className="grid grid-cols-2 gap-3">
+          <Link
+            to="/employee/scan/check-in"
+            aria-disabled={!canCheckIn}
+            className={`hud-card p-4 sm:p-5 transition-transform ${!canCheckIn ? "opacity-45 pointer-events-none" : "hover:-translate-y-0.5"}`}
+          >
+            <div
+              className="h-14 w-14 sm:h-16 sm:w-16 rounded-2xl bg-primary/12 flex items-center justify-center text-primary mb-3 text-4xl sm:text-5xl font-black leading-none"
+              aria-hidden="true"
+            >
+              ↓
+            </div>
+            <div className="font-black">تسجيل حضور</div>
+            <div className="text-xs text-muted-foreground mt-1 leading-5">
+              {!schedule.isWorkDay
+                ? "أنت في الراحة"
+                : openSession
+                  ? "الدوام جارٍ"
+                  : "مسح رمز QR"}
+            </div>
+          </Link>
+          <Link
+            to="/employee/scan/check-out"
+            aria-disabled={!canCheckOut}
+            className={`hud-card p-4 sm:p-5 transition-transform ${!canCheckOut ? "opacity-45 pointer-events-none" : "hover:-translate-y-0.5"}`}
+          >
+            <div
+              className="h-14 w-14 sm:h-16 sm:w-16 rounded-2xl bg-accent/12 flex items-center justify-center text-accent mb-3 text-4xl sm:text-5xl font-black leading-none"
+              aria-hidden="true"
+            >
+              ↑
+            </div>
+            <div className="font-black">تسجيل انصراف</div>
+            <div className="text-xs text-muted-foreground mt-1 leading-5">
+              {openSession
+                ? "إنهاء الدوام الآن"
+                : checkOut
+                  ? "تم تسجيل الانصراف"
+                  : "بعد تسجيل الحضور"}
+            </div>
+          </Link>
+        </section>
+        <section className="hud-card p-5">
+          <div className="flex items-center justify-between mb-3">
+            <div>
+              <div className="text-xs text-muted-foreground">ملخص اليوم</div>
+              <div className="font-black mt-0.5">سجل الدوام</div>
+            </div>
+            <span className="badge bg-secondary/70">اليوم</span>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <Stat
+              label="الحضور"
+              value={checkIn ? formatTime(checkIn.timestamp) : "—"}
+            />
+            <Stat
+              label="الانصراف"
+              value={checkOut ? formatTime(checkOut.timestamp) : "—"}
+            />
+            <Stat
+              label="مدة العمل"
+              value={formatDurationMinutes(workedMinutes)}
+            />
+          </div>
+        </section>
+        <section className="hud-card p-5">
+          <div className="flex items-center justify-between mb-3">
+            <div>
+              <div className="text-xs text-muted-foreground">
+                معلومات الدوام
+              </div>
+              <div className="font-black mt-0.5">حالتك الحالية</div>
+            </div>
+            <span
+              className={`badge ${schedule.isWorkDay ? "bg-primary/15 text-primary" : "bg-accent/15 text-accent"}`}
+            >
+              {schedule.isWorkDay ? "يوم عمل" : "راحة"}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <Row label="نوع الدوام" value={isRotation ? "تناوبي" : "إداري"} />
+            <Row label="الفترة" value={shiftDurationLabel} />
+            <Row
+              label={isRotation ? "وقت العمل" : "الفترة"}
+              value={shiftHoursLabel}
+            />
+            <Row label="الحالة" value={activeStatus.label} />
+            <Row label="الموقع" value={locationName} />
+            <Row label="الجهاز" value={emp.deviceLabel || "غير مرتبط"} />
+          </div>
+        </section>
+        <button
+          onClick={openRequest}
+          className="hud-card w-full p-4 text-right border-dashed hover:brightness-105"
+        >
+          <div className="flex items-center justify-between">
+            <div>
+              <div className="font-black text-accent">طلب استئذان أو إجازة</div>
+              <div className="text-xs text-muted-foreground mt-1">
+                إرسال طلب للإدارة
+              </div>
+            </div>
+            <span
+              className="inline-flex h-14 w-14 sm:h-16 sm:w-16 shrink-0 rounded-2xl bg-accent/12 items-center justify-center text-accent text-4xl sm:text-5xl font-black leading-none"
+              aria-hidden="true"
+            >
+              ←
+            </span>
+          </div>
+        </button>
+      </main>
+      {showProfile && (
+        <div
+          className="fixed inset-0 z-[10000] bg-black/60 backdrop-blur-sm grid place-items-center p-4"
+          onMouseDown={(e) => {
+            if (e.currentTarget === e.target) setShowProfile(false);
+          }}
+        >
+          <section
+            className="hud-card w-full max-w-md p-5"
+            role="dialog"
+            aria-modal="true"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="font-black text-xl">الملف الشخصي</h2>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => setShowProfile(false)}
+                aria-label="إغلاق"
+              >
+                <span aria-hidden="true">×</span>
+              </button>
+            </div>
+            <div className="mt-5 flex items-center gap-4">
+              <div className="h-20 w-20 rounded-2xl border border-primary/30 bg-primary/10 overflow-hidden grid place-items-center shrink-0">
+                {avatarSrc ? (
+                  <img
+                    src={avatarSrc}
+                    alt={emp.name}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <span className="text-primary font-black text-2xl">
+                    {emp.name.charAt(0) || "م"}
+                  </span>
+                )}
+              </div>
+              <div>
+                <div className="font-black text-lg">{emp.name}</div>
+                <div className="text-sm text-muted-foreground mt-1">
+                  الرقم الوظيفي: {emp.jobNumber}
+                </div>
+              </div>
+            </div>
+            <Link
+              to="/employee/profile"
+              onClick={() => setShowProfile(false)}
+              className="btn-primary w-full mt-5 text-center"
+            >
+              إدارة الملف الشخصي
+            </Link>
+            <Link
+              to="/employee/history"
+              onClick={() => setShowProfile(false)}
+              className="btn-secondary w-full mt-2 text-center"
+            >
+              سجل عملي وطلباتي
+            </Link>
+          </section>
+        </div>
+      )}
+      {showRequest && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm grid place-items-center p-4">
+          <form
+            onSubmit={sendRequest}
+            className="hud-card w-full max-w-md p-5 max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-xs text-muted-foreground">الإدارة</div>
+                <h2 className="font-black text-lg">طلب جديد</h2>
+              </div>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => setShowRequest(false)}
+              >
+                إغلاق
+              </button>
+            </div>
+            <label className="block mt-4">
+              <span className="text-xs font-semibold">نوع الطلب</span>
+              <select
+                className="input w-full mt-1"
+                value={requestType}
+                onChange={(e) => {
+                  const value = e.target.value as RequestType;
+                  setRequestType(value);
+                  if (value === "permission" || value === "leave") {
+                    if (!requestStartDate) setRequestStartDate(todayIso);
+                    if (!requestEndDate)
+                      setRequestEndDate(requestStartDate || todayIso);
+                  }
+                }}
+              >
+                <option value="permission">استئذان</option>
+                <option value="leave">إجازة</option>
+                <option value="checkout">انصراف مبكر</option>
+              </select>
+            </label>
+            {isRangedRequest && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
+                <label className="block">
+                  <span className="text-xs font-semibold">
+                    تاريخ بداية {requestType === "leave" ? "الإجازة" : "الإذن"}
+                  </span>
+                  <input
+                    type="date"
+                    className="input w-full mt-1"
+                    value={requestStartDate}
+                    min={todayIso}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setRequestStartDate(value);
+                      if (!requestEndDate || requestEndDate < value)
+                        setRequestEndDate(value);
+                    }}
+                    required
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-xs font-semibold">
+                    تاريخ نهاية {requestType === "leave" ? "الإجازة" : "الإذن"}
+                  </span>
+                  <input
+                    type="date"
+                    className="input w-full mt-1"
+                    value={requestEndDate}
+                    min={requestStartDate || todayIso}
+                    onChange={(e) => setRequestEndDate(e.target.value)}
+                    required
+                  />
+                </label>
+              </div>
+            )}
+            {requestType === "permission" && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
+                <label className="block">
+                  <span className="text-xs font-semibold">وقت بداية الإذن</span>
+                  <input
+                    type="time"
+                    className="input w-full mt-1"
+                    value={requestStartTime}
+                    onChange={(e) => setRequestStartTime(e.target.value)}
+                    required
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-xs font-semibold">وقت نهاية الإذن</span>
+                  <input
+                    type="time"
+                    className="input w-full mt-1"
+                    value={requestEndTime}
+                    onChange={(e) => setRequestEndTime(e.target.value)}
+                    required
+                  />
+                </label>
+                <p className="sm:col-span-2 text-[11px] text-muted-foreground">
+                  تُفسَّر الأوقات وفق المنطقة الزمنية المعتمدة للمؤسسة، ولا يُعفى الموظف إلا من الجزء الذي يغطيه الإذن.
+                </p>
+              </div>
+            )}
+            {requestType === "checkout" && (
+              <div className="mt-4 rounded-xl border border-border/50 bg-secondary/30 p-3 text-xs text-muted-foreground">
+                الانصراف المبكر مرتبط بيوم الدوام الحالي ولا يحتاج إلى فترة
+                متعددة الأيام.
+              </div>
+            )}
+            <label className="block mt-4">
+              <span className="text-xs font-semibold">السبب</span>
+              <textarea
+                className="input w-full mt-1 min-h-28"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                required
+              />
+            </label>
+            <button className="btn-primary w-full mt-4" type="submit">
+              {requestSent ? "تم إرسال الطلب" : "إرسال الطلب"}
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Centered({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="min-h-screen grid place-items-center px-5">
+      <div className="hud-card w-full max-w-md p-7 text-center">{children}</div>
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="text-center rounded-2xl bg-secondary/40 border border-border/40 p-3">
+      <div className="text-[10px] text-muted-foreground">{label}</div>
+      <div className="mono font-black mt-1 text-sm">{value}</div>
+    </div>
+  );
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-2xl bg-secondary/30 border border-border/30 p-3">
+      <div className="text-[10px] text-muted-foreground">{label}</div>
+      <div className="font-semibold mt-0.5 truncate">{value}</div>
+    </div>
+  );
+}

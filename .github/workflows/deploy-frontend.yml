@@ -1,0 +1,273 @@
+name: Deploy Hadir Frontend
+
+# Production frontend deployment is manual; merging to main must not publish Pages.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  PAGES_PRODUCTION_URL: https://hadir-9rq.pages.dev
+  API_PRODUCTION_URL: https://hadir-api.abunizar963.workers.dev
+  ANDROID_PACKAGE_NAME: com.hadir.attendance
+  ANDROID_SHA256: B6:FD:CF:4A:7D:B7:E6:0D:9C:3A:90:AA:6B:98:5E:96:5C:F1:F5:C0:9A:E6:03:D6:75:AB:6C:1E:3C:C2:AF:A4
+
+concurrency:
+  group: hadir-frontend-production
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.2.15
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Lint
+        run: bun run lint
+
+      - name: Build Cloudflare Pages production bundle
+        env:
+          VITE_BASE_PATH: /
+        run: bun run build
+
+      - name: Validate frontend deployment credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test "${#CLOUDFLARE_API_TOKEN}" -ge 20
+
+      - name: Resolve existing Cloudflare Pages project
+        id: pages-project
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 5 --retry-delay 2 --retry-all-errors \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            -H "Content-Type: application/json" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects" \
+            -o /tmp/pages-projects.json
+
+          python - <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          data = json.loads(Path("/tmp/pages-projects.json").read_text(encoding="utf-8"))
+          if not data.get("success"):
+              raise SystemExit(f"Cloudflare Pages project lookup failed: {data.get('errors') or []}")
+
+          projects = data.get("result") or []
+          names = [p.get("name") for p in projects if p.get("name")]
+          preferred = ["hadir-9rq", "hadir"]
+          project = next((name for name in preferred if name in names), None)
+
+          if not project:
+              print("Existing Pages projects:", ", ".join(names) or "<none>", file=sys.stderr)
+              raise SystemExit("No existing Hadir Cloudflare Pages project was found; refusing to create a new project")
+
+          Path("/tmp/pages-project-name").write_text(project, encoding="utf-8")
+          PY
+
+          project="$(cat /tmp/pages-project-name)"
+          printf 'project_name=%s\n' "$project" >> "$GITHUB_OUTPUT"
+          echo "Resolved existing Pages project: $project"
+
+      - name: Preflight API compatibility before frontend production deployment
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 3 --retry-delay 2 --retry-all-errors \
+            "$API_PRODUCTION_URL/api/deployment/compatibility?frontend_sha=$GITHUB_SHA" \
+            -o /tmp/api-compatibility.json
+          python - /tmp/api-compatibility.json <<'PY'
+          import json,sys
+          with open(sys.argv[1],encoding="utf-8") as f: data=json.load(f)
+          required={
+              "hr-leave-lifecycle-v2",
+              "enterprise-api-v1",
+              "attendance-challenge-idempotency-v1",
+              "organization-server-clock-v1",
+              "request-review-audit-v1",
+              "permission-time-intervals-v1",
+          }
+          missing=required-set(data.get("capabilities") or [])
+          if data.get("ok") is not True or data.get("apiVersion")!="hadir-api-0042" or missing:
+              raise SystemExit(
+                  "Frontend deployment blocked: the production API Worker is not compatible. "
+                  f"version={data.get('apiVersion')!r}, missing={sorted(missing)}"
+              )
+          print("Production API is compatible; frontend deployment may proceed.")
+          PY
+
+      - name: Deploy to existing Cloudflare Pages production project
+        env:
+          PROJECT_NAME: ${{ steps.pages-project.outputs.project_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx wrangler@4 pages deploy dist \
+            --project-name "$PROJECT_NAME" \
+            --commit-hash "$GITHUB_SHA" \
+            --commit-message "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}" \
+            --commit-dirty=true
+
+      - name: Verify exact production build
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 36); do
+            if curl -fsS --retry 3 --retry-delay 2 --retry-all-errors \
+              -H 'Cache-Control: no-cache, no-store' \
+              "$PAGES_PRODUCTION_URL/build-version.json?hadir_ci=$GITHUB_SHA&attempt=$attempt" \
+              -o /tmp/build-version.json; then
+              if python - <<'PY'
+          import json, os
+          from pathlib import Path
+          data = json.loads(Path("/tmp/build-version.json").read_text(encoding="utf-8"))
+          expected = os.environ["GITHUB_SHA"]
+          actual = data.get("commitSha")
+          if actual == expected:
+              print(f"Cloudflare Pages production serves commit {expected}.")
+              raise SystemExit(0)
+          print(f"Pages currently serves {actual!r}; waiting for {expected!r}.")
+          raise SystemExit(1)
+          PY
+              then exit 0; fi
+            fi
+            if [ "$attempt" -eq 36 ]; then
+              echo "Cloudflare Pages production did not expose the deployed commit within 3 minutes."
+              exit 1
+            fi
+            echo "Waiting for Cloudflare Pages production propagation (attempt $attempt/36)..."
+            sleep 5
+          done
+
+      - name: Verify deployed PWA metadata and Digital Asset Links
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          curl -fsS --retry 8 --retry-delay 2 --retry-all-errors \
+            -H 'Cache-Control: no-cache, no-store' \
+            "$PAGES_PRODUCTION_URL/manifest.webmanifest?hadir_ci=$GITHUB_SHA" \
+            -o /tmp/manifest.json
+
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          manifest = json.loads(Path("/tmp/manifest.json").read_text(encoding="utf-8"))
+          assert manifest.get("id") == "/", manifest
+          assert manifest.get("start_url") == "/", manifest
+          assert manifest.get("scope") == "/", manifest
+          assert manifest.get("display") == "standalone", manifest
+          assert manifest.get("prefer_related_applications") is False, manifest
+          icons = manifest.get("icons")
+          assert isinstance(icons, list) and len(icons) >= 3, manifest
+          icon_sources = [str(icon.get("src", "")) for icon in icons]
+          assert any("pwa-icon-192.png" in src for src in icon_sources), manifest
+          assert any("pwa-icon-512.png" in src for src in icon_sources), manifest
+          assert any("pwa-icon.svg" in src for src in icon_sources), manifest
+          purposes = [str(icon.get("purpose", "")) for icon in icons]
+          assert any("any" in purpose.split() for purpose in purposes), manifest
+          assert any("maskable" in purpose.split() for purpose in purposes), manifest
+          print("Production PWA manifest verified with iOS/Android PNG icons and SVG fallback.")
+          PY
+
+          for icon in apple-touch-icon.png pwa-icon-180.png pwa-icon-192.png pwa-icon-512.png; do
+            curl -fsS --retry 8 --retry-delay 2 --retry-all-errors \
+              -H 'Cache-Control: no-cache, no-store' \
+              "$PAGES_PRODUCTION_URL/$icon?hadir_ci=$GITHUB_SHA" \
+              -o "/tmp/$icon"
+            test -s "/tmp/$icon"
+          done
+
+          curl -fsS --retry 8 --retry-delay 2 --retry-all-errors \
+            -H 'Cache-Control: no-cache, no-store' \
+            "$PAGES_PRODUCTION_URL/pwa-icon.svg?hadir_ci=$GITHUB_SHA" \
+            -o /tmp/pwa-icon.svg
+          test -s /tmp/pwa-icon.svg
+
+          curl -fsS --retry 8 --retry-delay 2 --retry-all-errors \
+            -H 'Cache-Control: no-cache, no-store' \
+            "$PAGES_PRODUCTION_URL/.well-known/assetlinks.json?hadir_ci=$GITHUB_SHA" \
+            -o /tmp/assetlinks.json
+
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          data = json.loads(Path("/tmp/assetlinks.json").read_text(encoding="utf-8"))
+          package_name = os.environ["ANDROID_PACKAGE_NAME"]
+          fingerprint = os.environ["ANDROID_SHA256"].upper()
+          assert isinstance(data, list) and data, data
+          match = False
+          for statement in data:
+              target = statement.get("target") or {}
+              fingerprints = [str(v).upper() for v in (target.get("sha256_cert_fingerprints") or [])]
+              relations = statement.get("relation") or []
+              if target.get("namespace") == "android_app" and target.get("package_name") == package_name and fingerprint in fingerprints and "delegate_permission/common.handle_all_urls" in relations:
+                  match = True
+                  break
+          assert match, data
+          print("Production Digital Asset Links verified for the signed Hadir Android package.")
+          PY
+
+          for attempt in $(seq 1 36); do
+            if curl -fsS --retry 3 --retry-delay 2 --retry-all-errors \
+              -H 'Cache-Control: no-cache, no-store' \
+              "$PAGES_PRODUCTION_URL/sw.js?hadir_ci=$GITHUB_SHA&attempt=$attempt" \
+              -o /tmp/sw.js; then
+              if python - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          sw = Path("/tmp/sw.js").read_text(encoding="utf-8")
+          version_match = re.search(r'const\s+BUILD_VERSION\s*=\s*"([0-9a-f]{40})"\s*;', sw)
+          assert version_match, "production service-worker build version declaration is missing"
+          assert re.search(r'const\s+CACHE\s*=\s*`hadir-shell-\$\{BUILD_VERSION\}`\s*;', sw), "production service-worker shell cache declaration is missing"
+          assert "SKIP_WAITING" in sw, "service-worker update activation handler is missing"
+          assert "notificationclick" in sw, "service-worker notification click handler is missing"
+          expected = os.environ["GITHUB_SHA"]
+          actual = version_match.group(1)
+          if actual == expected:
+              print(f"Production PWA verified: {actual}")
+              raise SystemExit(0)
+          print(f"Production Service Worker currently serves {actual!r}; waiting for {expected!r}.")
+          raise SystemExit(1)
+          PY
+              then exit 0; fi
+            fi
+            if [ "$attempt" -eq 36 ]; then
+              echo "Cloudflare Pages production did not expose the matching Service Worker within 3 minutes."
+              exit 1
+            fi
+            echo "Waiting for Cloudflare Pages Service Worker propagation (attempt $attempt/36)..."
+            sleep 5
+          done
+
+      - name: Deployment complete
+        run: |
+          echo "Hadir frontend deployed successfully to Cloudflare Pages."
+          echo "Production URL: $PAGES_PRODUCTION_URL"
+          echo "Source commit: $GITHUB_SHA"
+          echo "Cloudflare Pages project: ${{ steps.pages-project.outputs.project_name }}"

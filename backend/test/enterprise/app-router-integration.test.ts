@@ -1,0 +1,298 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import app from "../../src/app";
+import { createTestDb } from "./d1";
+
+async function tokenHash(token: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  let binary = "";
+  for (const byte of new Uint8Array(digest)) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+async function authenticatedAppRequest(path: string) {
+  const { DB, d1 } = createTestDb();
+  d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_type TEXT NOT NULL,
+      role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+  `);
+  d1.exec(
+    "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at) VALUES('route-owner','owner','hash','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z')",
+  );
+  const token = "app-router-integration-test-token";
+  const hash = await tokenHash(token);
+  await d1.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind(
+    "route-session",
+    "route-owner",
+    "admin",
+    "owner",
+    hash,
+    "2026-01-01T00:00:00.000Z",
+    new Date().toISOString(),
+  ).run();
+
+  const response = await app.fetch(
+    new Request(`https://hadir.local${path}`, {
+      method: "GET",
+      headers: { authorization: `Bearer ${token}` },
+    }),
+    { DB: DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
+    {} as ExecutionContext,
+  );
+  return response;
+}
+
+test("worker app dispatches authenticated enterprise routes with the resolved actor", async () => {
+  const response = await authenticatedAppRequest("/api/enterprise/contract");
+  assert.equal(response.status, 200);
+  const body = await response.json() as { contractVersion?: string; engineVersion?: string };
+  assert.ok(body.contractVersion);
+  assert.ok(body.engineVersion);
+});
+
+test("worker app dispatches authenticated HR leave routes instead of returning the legacy 404", async () => {
+  const response = await authenticatedAppRequest("/api/hr/leave-types");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.ok(Array.isArray(body));
+});
+
+test("settings writes append immutable audit history and redact secret values", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_type TEXT NOT NULL,
+      role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+  `);
+  d1.exec(
+    "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at) VALUES('settings-owner','settings-owner','hash','مالك الإعدادات','owner',1,'2026-01-01T00:00:00.000Z')",
+  );
+  const token = "settings-audit-integration-token";
+  const hash = await tokenHash(token);
+  const now = new Date().toISOString();
+  await d1.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind("settings-session", "settings-owner", "admin", "owner", hash, now, now).run();
+
+  const put = await app.fetch(
+    new Request("https://hadir.local/api/settings", {
+      method: "PUT",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        timezone: "Europe/Paris",
+        weatherApiKey: "must-not-be-recorded",
+        reason: "تحديث إعدادات الاختبار",
+      }),
+    }),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(put.status, 200);
+  const auditRows = await DB.prepare(
+    "SELECT setting_key,previous_value,new_value,redacted,actor_id,reason FROM settings_audit_log ORDER BY setting_key",
+  ).all<any>();
+  assert.equal(auditRows.results.length, 2);
+  const secret = auditRows.results.find((row: any) => row.setting_key === "weatherApiKey");
+  assert.equal(secret.redacted, 1);
+  assert.equal(secret.previous_value, null);
+  assert.equal(secret.new_value, null);
+  const timezone = auditRows.results.find((row: any) => row.setting_key === "timezone");
+  assert.equal(timezone.new_value, JSON.stringify("Europe/Paris"));
+  assert.equal(timezone.actor_id, "settings-owner");
+  assert.equal(timezone.reason, "تحديث إعدادات الاختبار");
+
+  const history = await app.fetch(
+    new Request("https://hadir.local/api/settings/history?key=weatherApiKey", {
+      headers: { authorization: `Bearer ${token}` },
+    }),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(history.status, 200);
+  const historyRows = await history.json() as Array<{ redacted: number; newValue: string | null }>;
+  assert.equal(historyRows.length, 1);
+  assert.equal(historyRows[0].redacted, 1);
+  assert.equal(historyRows[0].newValue, null);
+
+  assert.throws(
+    () => d1.exec("UPDATE settings_audit_log SET reason='tampered'"),
+    /append-only/,
+  );
+  assert.throws(
+    () => d1.exec("DELETE FROM settings_audit_log"),
+    /append-only/,
+  );
+});
+
+test("worker app exposes the authenticated organization timezone to mobile clients", async () => {
+  const response = await authenticatedAppRequest("/api/system/timezone");
+  assert.equal(response.status, 200);
+  const body = await response.json() as { timezone?: string; serverNow?: string };
+  assert.equal(body.timezone, "Asia/Damascus");
+  assert.ok(Number.isFinite(Date.parse(body.serverNow ?? "")));
+});
+
+test("worker app exposes a public compatibility gate for ordered frontend deployment", async () => {
+  const { DB } = createTestDb();
+  const response = await app.fetch(
+    new Request("https://hadir.local/api/deployment/compatibility"),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(response.status, 200);
+  const body = await response.json() as {
+    ok?: boolean;
+    apiVersion?: string;
+    capabilities?: string[];
+    missingSchema?: string[];
+  };
+  assert.equal(body.ok, true);
+  assert.deepEqual(body.missingSchema, []);
+  assert.equal(body.apiVersion, "hadir-api-0042");
+  assert.ok(body.capabilities?.includes("hr-leave-lifecycle-v2"));
+  assert.ok(body.capabilities?.includes("enterprise-api-v1"));
+  assert.ok(body.capabilities?.includes("attendance-challenge-idempotency-v1"));
+  assert.ok(body.capabilities?.includes("organization-server-clock-v1"));
+  assert.ok(body.capabilities?.includes("versioned-settings-audit-v1"));
+  assert.ok(body.capabilities?.includes("request-review-audit-v1"));
+  assert.ok(body.capabilities?.includes("permission-time-intervals-v1"));
+});
+
+test("worker compatibility gate blocks release when employee lifecycle immutability triggers are missing", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec("DROP TRIGGER employee_lifecycle_immutable_update;");
+  const response = await app.fetch(
+    new Request("https://hadir.local/api/deployment/compatibility"),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(response.status, 503);
+  const body = await response.json() as { ok?: boolean; missingSchema?: string[] };
+  assert.equal(body.ok, false);
+  assert.ok(body.missingSchema?.includes("employee_lifecycle_immutable_update"));
+});
+
+test("worker compatibility gate blocks release when permission interval schema is missing", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec("DROP TABLE request_time_intervals");
+  const response = await app.fetch(
+    new Request("https://hadir.local/api/deployment/compatibility"),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(response.status, 503);
+  const body = await response.json() as { ok?: boolean; missingSchema?: string[] };
+  assert.equal(body.ok, false);
+  assert.ok(body.missingSchema?.includes("request_time_intervals"));
+});
+
+test("worker compatibility gate blocks release when a required D1 migration is missing", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec("DROP TABLE attendance_challenges;");
+  const response = await app.fetch(
+    new Request("https://hadir.local/api/deployment/compatibility"),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(response.status, 503);
+  const body = await response.json() as { ok?: boolean; missingSchema?: string[] };
+  assert.equal(body.ok, false);
+  assert.ok(body.missingSchema?.includes("attendance_challenges"));
+});
+
+test("worker audit route limits managers and supervisors to their stored organizational scope", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec(`
+    CREATE TABLE auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_type TEXT NOT NULL,
+      role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+    CREATE TABLE audit (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT,
+      job_number TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      action TEXT NOT NULL,
+      result TEXT NOT NULL,
+      reason TEXT,
+      timestamp TEXT NOT NULL,
+      device_id TEXT NOT NULL,
+      ip TEXT NOT NULL,
+      lat REAL,
+      lng REAL,
+      distance_meters REAL
+    );
+    INSERT INTO admin_accounts(
+      id,username,password_hash,name,role,active,organization_id,branch_id,department_id,created_at
+    ) VALUES
+      ('scoped-manager','scoped-manager','hash','مدير النطاق','manager',1,'org-a','branch-a','dept-a','2026-01-01'),
+      ('scoped-supervisor','scoped-supervisor','hash','مشرف النطاق','supervisor',1,'org-a','branch-a','dept-a','2026-01-01'),
+      ('audit-owner','audit-owner','hash','مالك الاختبار','owner',1,NULL,NULL,NULL,'2026-01-01');
+    INSERT INTO employees(id,job_number,name,status,organization_id,branch_id,department_id)
+    VALUES
+      ('employee-in-scope','2001','ضمن النطاق','active','org-a','branch-a','dept-a'),
+      ('employee-other-dept','2002','قسم آخر','active','org-a','branch-a','dept-b'),
+      ('employee-other-branch','2003','فرع آخر','active','org-a','branch-b','dept-a'),
+      ('employee-other-org','2004','مؤسسة أخرى','active','org-b','branch-a','dept-a');
+    INSERT INTO audit(id,employee_id,job_number,actor_name,action,result,reason,timestamp,device_id,ip)
+    VALUES
+      ('audit-in','employee-in-scope','2001','موظف النطاق','check-in','success','داخل النطاق','2026-01-01T00:00:00Z','device-in','192.0.2.1'),
+      ('audit-dept','employee-other-dept','2002','قسم آخر','check-in','success','سري قسم آخر','2026-01-02T00:00:00Z','device-dept','192.0.2.2'),
+      ('audit-branch','employee-other-branch','2003','فرع آخر','check-in','success','سري فرع آخر','2026-01-03T00:00:00Z','device-branch','192.0.2.3'),
+      ('audit-org','employee-other-org','2004','مؤسسة أخرى','check-in','success','سري مؤسسة أخرى','2026-01-04T00:00:00Z','device-org','192.0.2.4');
+  `);
+
+  const requestFor = async (userId: string, role: string, token: string) => {
+    const now = new Date().toISOString();
+    await d1.prepare(
+      "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+    ).bind(`${userId}-session`, userId, "admin", role, await tokenHash(token), now, now).run();
+    return app.fetch(
+      new Request("https://hadir.local/api/audit", {
+        headers: { authorization: `Bearer ${token}` },
+      }),
+      { DB: DB as any } as any,
+      {} as ExecutionContext,
+    );
+  };
+
+  for (const [userId, role] of [
+    ["scoped-manager", "manager"],
+    ["scoped-supervisor", "supervisor"],
+  ]) {
+    const response = await requestFor(userId, role, `${userId}-token`);
+    assert.equal(response.status, 200);
+    const rows = await response.json() as Array<{ id: string; reason: string; ip: string }>;
+    assert.deepEqual(rows.map((row) => row.id), ["audit-in"]);
+    assert.equal(rows[0].reason, "داخل النطاق");
+    assert.equal(rows[0].ip, "192.0.2.1");
+  }
+
+  const ownerResponse = await requestFor("audit-owner", "owner", "audit-owner-token");
+  assert.equal(ownerResponse.status, 200);
+  const ownerRows = await ownerResponse.json() as Array<{ id: string }>;
+  assert.equal(ownerRows.length, 4);
+});
