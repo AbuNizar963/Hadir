@@ -119,6 +119,23 @@ class RequestsService {
     );
   }
 
-  Future<Map<String, dynamic>> create({required String type, required String reason, String? startDate, String? endDate}) => api.createRequest(type: type, reason: reason, startDate: startDate, endDate: endDate);
+  Future<Map<String, dynamic>> create({
+    required String type,
+    required String reason,
+    String? startDate,
+    String? endDate,
+    String? startAt,
+    String? endAt,
+    String? timezone,
+  }) =>
+      api.createRequest(
+        type: type,
+        reason: reason,
+        startDate: startDate,
+        endDate: endDate,
+        startAt: startAt,
+        endAt: endAt,
+        timezone: timezone,
+      );
   Future<Map<String, dynamic>> confirm(String id) => api.confirmRequest(id);
 }
