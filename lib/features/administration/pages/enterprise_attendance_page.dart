@@ -136,14 +136,33 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
       final hours = await reports.hours(day, day, employeeId: employeeId);
       final shifts = employeeId == null
           ? <String, dynamic>{}
-          : await reports.shifts(employeeId, day, day);
+          : await reports.shifts(
+              employeeId,
+              _dateKey(_date.subtract(const Duration(days: 1))),
+              _dateKey(_date.add(const Duration(days: 1))),
+            );
+      final dayStart = tz.TZDateTime(
+        _location!,
+        _date.year,
+        _date.month,
+        _date.day,
+      );
+      final nextDay = dayStart.add(const Duration(days: 1));
+      final overlappingShifts = _list(shifts['shifts']).where((row) {
+        final start = DateTime.tryParse(row['scheduledStart']?.toString() ?? '');
+        final end = DateTime.tryParse(row['scheduledEnd']?.toString() ?? '');
+        if (start == null || end == null) return false;
+        final localStart = tz.TZDateTime.from(start, _location!);
+        final localEnd = tz.TZDateTime.from(end, _location!);
+        return localStart.isBefore(nextDay) && localEnd.isAfter(dayStart);
+      }).toList();
       if (!mounted) return;
       setState(() {
         _counts = _map(status['counts']);
         _statusRows = _list(status['employees']);
         _events = _list(activity['events']);
         _hourRows = _list(hours['rows']);
-        _shiftRows = _list(shifts['shifts']);
+        _shiftRows = overlappingShifts;
         _loading = false;
       });
     } catch (error) {
