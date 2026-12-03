@@ -919,3 +919,28 @@ test("live staff attendance respects effective-dated suspension and return", asy
   );
   assert.equal(allowed?.status, 201);
 });
+
+test("attendance event timezone comes from server history, not the client device", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  const response = await handleEnterpriseApi(
+    request("/api/enterprise/events", {
+      method: "POST",
+      body: JSON.stringify({
+        employeeId: "emp-1",
+        type: "CHECK_IN",
+        occurredAt: "2026-03-02T06:00:00.000Z",
+        timezone: "Europe/Berlin",
+        source: "MOBILE",
+        idempotencyKey: "server-zone-authority-001",
+      }),
+    }),
+    { DB: d1.DB as any },
+    staff,
+    "*",
+  );
+  assert.equal(response?.status, 201);
+  const data = await response!.json();
+  assert.equal(data.event.timezone, "Asia/Damascus");
+  assert.equal(data.event.provenance.timezoneChangeId, undefined);
+});
