@@ -181,6 +181,20 @@ String? resolveAuthenticatedRedirect({
   return null;
 }
 
+String? resolveAdminRoleRedirect({
+  required String location,
+  required String? role,
+}) {
+  final requiredRoles = _requiredAdminRoles(location);
+  if (requiredRoles != null &&
+      (role == null || !requiredRoles.contains(role))) {
+    // Role-sensitive routes fail closed when the server could not verify the
+    // stored token (for example, during an offline startup).
+    return '/manager';
+  }
+  return null;
+}
+
 GoRouter buildAppRouter() => GoRouter(
       initialLocation: '/',
       redirect: (_, state) async {
@@ -243,12 +257,11 @@ GoRouter buildAppRouter() => GoRouter(
           _validatedAdminRole = validation.role;
         }
 
-        final requiredRoles = _requiredAdminRoles(location);
-        if (requiredRoles != null &&
-            _validatedAdminRole != null &&
-            !requiredRoles.contains(_validatedAdminRole)) {
-          return '/manager';
-        }
+        final roleRedirect = resolveAdminRoleRedirect(
+          location: location,
+          role: _validatedAdminRole,
+        );
+        if (roleRedirect != null) return roleRedirect;
 
         return resolveAuthenticatedRedirect(
           location: location,
