@@ -49,7 +49,7 @@ class TestStatement {
 export class TestD1 {
   readonly db: DatabaseSync;
 
-  constructor() {
+  constructor(options: { includeLegacyReviewColumns?: boolean } = {}) {
     this.db = new DatabaseSync(":memory:");
     this.db.exec("PRAGMA foreign_keys = ON;");
     this.exec(`
@@ -122,6 +122,7 @@ export class TestD1 {
         created_at TEXT NOT NULL,
         start_date TEXT,
         end_date TEXT
+        ${options.includeLegacyReviewColumns ? ", reviewed_at TEXT, reviewed_by TEXT" : ""}
       );
       CREATE TABLE IF NOT EXISTS official_holidays (
         country_code TEXT NOT NULL,
@@ -167,7 +168,9 @@ export class TestD1 {
   }
 }
 
-export function createTestDb(): { DB: TestD1; d1: TestD1 } {
-  const d1 = new TestD1();
+export function createTestDb(
+  options: { includeLegacyReviewColumns?: boolean } = {},
+): { DB: TestD1; d1: TestD1 } {
+  const d1 = new TestD1(options);
   return { DB: d1, d1 };
 }
