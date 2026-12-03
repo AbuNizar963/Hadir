@@ -20,8 +20,8 @@ import {
   type TimeZoneChange,
   type EventCorrection,
 } from "./types";
-import { isDateKey, isValidTimeZone } from "./time";
-import { validateSchedule, validateScheduleAssignment } from "./schedules";
+import { dayKey, isDateKey, isValidTimeZone } from "./time";
+import { resolveScheduleAssignment, validateSchedule, validateScheduleAssignment } from "./schedules";
 
 export type ValidationFailure = { ok: false; code: string; error: string };
 export type ValidationSuccess<T> = { ok: true; value: T };
@@ -138,6 +138,12 @@ export async function ingestTimeEvent(
   const validated = validateEventInput(input);
   if (!validated.ok) return validated;
   const event = validated.value;
+  if (!event.scheduleAssignmentId) {
+    const eventDay = dayKey(event.occurredAt, event.timezone);
+    const assignments = await listScheduleAssignments(db, event.employeeId);
+    event.scheduleAssignmentId =
+      resolveScheduleAssignment(assignments, eventDay).assignment?.id || null;
+  }
   const result = await db
     .prepare(
       "INSERT OR IGNORE INTO raw_time_events(event_id,employee_id,event_type,occurred_at,server_received_at,timezone,source,provenance_json,idempotency_key,schedule_assignment_id,policy_version,engine_version,sequence,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
