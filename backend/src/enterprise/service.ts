@@ -584,10 +584,20 @@ export async function buildShiftReport(
   toDay: string,
   asOf?: Date,
 ) {
-  const result = await evaluateEmployee(env, employeeId, fromDay, toDay, {
+  // Include prior starts so a multi-day shift overlapping the requested
+  // calendar range is not hidden merely because it began before fromDay.
+  const result = await evaluateEmployee(env, employeeId, addDays(fromDay, -7), toDay, {
     asOf,
   });
-  return result ? buildShiftReport(result.shifts) : [];
+  if (!result) return [];
+  const rangeStart = startOfLocalDay(fromDay, result.timezone).getTime();
+  const rangeEnd = endOfLocalDay(toDay, result.timezone).getTime();
+  const overlapping = result.shifts.filter((shift) => {
+    const start = new Date(shift.scheduledStart).getTime();
+    const end = new Date(shift.scheduledEnd).getTime();
+    return start < rangeEnd && end > rangeStart;
+  });
+  return buildShiftReport(overlapping);
 }
 
 export async function buildHoursReportForRange(
