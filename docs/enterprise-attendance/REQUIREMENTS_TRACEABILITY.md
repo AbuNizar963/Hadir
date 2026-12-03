@@ -247,3 +247,12 @@ A jurisdiction-aware read-only inventory confirmed three EU buckets: `hadir-d1-b
 - أضيفت اختبارات لخدمات دورة الحياة وواجهات API والعزل والصلاحيات وسجل التدقيق، و22 سيناريو عقدياً متطابقاً، واختبارات مناوبات 24/36/48/72/96/168 ساعة على TypeScript وFlutter، مع سيناريوهات الاستراحة المدفوعة/غير المدفوعة والعمل الليلي.
 - تم تشديد isDateKey في TypeScript وDart لرفض التواريخ المستحيلة مثل 2026-02-30 بدلاً من قبول صيغة YYYY-MM-DD فقط.
 - لا تزال هذه التغييرات بانتظار نجاح CI النهائي على أحدث SHA في كلا PR؛ ولا تعني إضافة migration أو فتح API أن Worker الإنتاجي أصبح يدعمها قبل النشر المصرح به.
+
+## Update — 2026-12-03: settings audit and recompute policy hardening
+
+- أضيفت migration `0040_settings_audit_log.sql` في `backend/migrations` و`backend/migrations-stage` على فرعي Web وFlutter، مع تطابق byte-for-byte.
+- أصبحت كتابة `/api/settings` تسجل التغييرات الفعلية في `settings_audit_log` داخل D1 batch واحدة مع التحديث، وتمنع مشغلات append-only التعديل والحذف. القيم الحساسة لا تُحفظ في سجل التدقيق.
+- أضيف `GET /api/settings/history` للمالك/المدير، وفحص توافق `hadir-api-0040` الذي يتحقق من الجدول ومشغلات الحماية؛ كما حُدّث فحص النشر اليدوي ليطلب capability `versioned-settings-audit-v1`.
+- أزيل قبول سياسة احتساب يرسلها العميل من `/api/enterprise/evaluations/recompute`؛ يعاد الحساب بالسياسة الافتراضية الخادمية إلى أن يكتمل نموذج السياسات المؤرخ والمعتمد. أضيف اختبار يحاول تمرير سياسة مزورة ويتحقق من تجاهلها.
+- التحقق: Web Backend CI نجح بـ `163/163`، وفحوص Web Frontend وWorkflow validation نجحت على SHA السابق قبل تحديث التوثيق؛ Backend CI وWorkflow validation على Flutter نجحا بعد إصلاح اختبار جلسة الاختبار، بينما Android/iOS ما زالا قيد التنفيذ على أحدث SHA.
+- لم تُطبق migration `0040` على D1 الإنتاجية، ولم يُنشر Worker أو Pages، ولم يتغير أي إعداد أو بيانات إنتاجية. تبقى موافقة المالك وخطة النسخ الاحتياطي/الاستعادة مطلوبة قبل أي نشر.
