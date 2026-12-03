@@ -6,6 +6,8 @@ import 'package:test/test.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
+import 'package:hadir/core/attendance_engine/evaluation.dart';
+
 // The verifier lives under tool/ but exercises the application package.
 // ignore: depend_on_referenced_packages
 import 'package:hadir/core/attendance_engine/engine.dart';
@@ -37,6 +39,48 @@ void main() {
       );
     });
   }
+
+  test('approved partial leave reduces expected minutes and adjusts late boundary', () {
+    final scenario = (scenarios['scenarios'] as List)
+        .cast<Map<String, dynamic>>()
+        .firstWhere((item) => item['name'] == 'same_day');
+    final run = runScenario(scenario, policy);
+    final evaluation = evaluateShift(
+      run.shifts.first,
+      run.occurrences.first,
+      EvaluationContext(
+        policy: policy,
+        asOf: DateTime.parse(scenario['asOf'] as String),
+        location: tz.getLocation(scenario['timezone'] as String),
+        approvedLeaveIntervals: [
+          ApprovedLeaveInterval(
+            startAt: DateTime.utc(2026, 3, 2, 6),
+            endAt: DateTime.utc(2026, 3, 2, 7),
+          ),
+        ],
+      ),
+    );
+    expect(evaluation.minutes.expected, 420);
+    expect(evaluation.minutes.late, 0);
+  });
+
+  test('approved early checkout minutes reduce the unapproved early-leave amount', () {
+    final scenario = (scenarios['scenarios'] as List)
+        .cast<Map<String, dynamic>>()
+        .firstWhere((item) => item['name'] == 'early_leave');
+    final run = runScenario(scenario, policy);
+    final evaluation = evaluateShift(
+      run.shifts.first,
+      run.occurrences.first,
+      EvaluationContext(
+        policy: policy,
+        asOf: DateTime.parse(scenario['asOf'] as String),
+        location: tz.getLocation(scenario['timezone'] as String),
+        approvedEarlyCheckoutMinutes: 5,
+      ),
+    );
+    expect(evaluation.minutes.earlyLeave, 25);
+  });
 
   test('DST gap resolves forward', () {
     final resolved = localDateTimeToInstant('2026-03-08', '02:30', tz.getLocation('America/New_York'));
