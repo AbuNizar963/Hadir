@@ -19,9 +19,9 @@
 |---|---|---|---|---|---|
 | HR-001 | المهمة 2 | إنشاء وتعديل وأرشفة الموظف | إنشاء HIRE/START؛ status transitions؛ transfer؛ archive/TERMINATE ضمن معاملات D1 | employee lifecycle gateway integration + scope source tests | منفذ جزئياً |
 | HR-002 | المهمة 2 | ملف وظيفي وبيانات تعيين وحالة موظف | `employees` schema ومسارات workforce | اختبارات lifecycle | منفذ جزئياً |
-| HR-003 | المهمة 2 | أقسام وفروع ومسميات وتسلسل إداري | migrations `0031`, `0032`, `0035` تنشئ أساس المؤسسة والفروع والأقسام؛ واجهات الإدارة والتحقق الكامل من التسلسل والسياسات ما زالت ناقصة | schema + cross-scope tests | منفذ جزئياً |
+| HR-003 | المهمة 2 | أقسام وفروع ومسميات وتسلسل إداري | migrations `0031`, `0032`, `0035`؛ أضيف GET/POST `/api/organizational-reference` بصلاحيات owner/manager ونطاق المؤسسة، وواجهة مالك في Web وFlutter لإنشاء مؤسسة/فرع/قسم؛ إدارة التعديل/الأرشفة ما زالت غير مكتملة | API scope/creation tests + schema readiness checks؛ CRUD lifecycle tests ما زالت مطلوبة | منفذ جزئياً |
 | HR-004 | المهمتان 1 و2 | سجل تغييرات الموظف والتعيينات المؤرخة | `employee_lifecycle_events`, migration `0037`, effective status in both employee directories; timeline events update status snapshot atomically | repository/API/gateway tests + Web/Flutter parity | منفذ جزئياً |
-| HR-005 | المهمة 2 | المستندات والمرفقات وصلاحياتها | R2 avatar موجود؛ مرفقات HR غير مكتملة | security/integration tests | منفذ جزئياً |
+| HR-005 | المهمة 2 | المستندات والمرفقات وصلاحياتها | R2 مرفقات HR مع صلاحيات الطلب والموظف، retention cleanup؛ Web يعاين PDF عبر المتصفح، وFlutter يعاين PDF داخل التطبيق للموظف والمدير، ويدعم معاينة الصور والتنزيل؛ ملفات Office ما زالت تنزيل فقط | attachment API + retention tests + Flutter PDF preview CI | منفذ جزئياً |
 
 ## 3. الإجازات والأرصدة
 
@@ -29,12 +29,12 @@
 |---|---|---|---|---|---|
 | LV-001 | المهمة 2 و3 | أنواع إجازات قابلة للإعداد | `backend/src/hr-leaves.ts`, `hr_leave_types`, `0030_hr_leave_foundation.sql` | API/schema test في `backend/test/enterprise/api.test.ts` | مكتمل ومثبت |
 | LV-002 | المهمة 2 و3 | قواعد الاستحقاق والحدود والترحيل والتسوية | مسارا `accrue` و`rollover` خادميان مع سقف الترحيل، expiry/accrual ledger وidempotency؛ `leave-balance-scheduler.ts` مربوط بنافذة Cloudflare الشهرية ويستخدم timezone ومفاتيح ثابتة | اختبار الجدولة وإعادة التشغيل والنطاق `69/69`؛ تفعيل cron البعيد والنشر غير منفذين دون موافقة | منفذ جزئياً |
-| LV-003 | المهمة 2 و3 | رصيد append-only وحركات مع السبب | `hr_leave_ledger` مع UNIQUE idempotency وtriggers append-only، واستهلاك/تسوية موثقين | transaction tests؛ اختبارات update/delete المباشرة ما زالت مطلوبة | منفذ جزئياً |
-| LV-004 | المهمة 2 و3 و5 | طلب إجازة بدورة حياة كاملة | `backend/src/hr-leaves.ts`: إنشاء/قراءة/موافقة/رفض/إلغاء/تمديد/عودة مبكرة مع events وledger | `leave lifecycle supports cancellation extension and early return idempotently`؛ التعديل قبل الموافقة ومحرك الموافقات العام ما زالا مطلوبين | منفذ جزئياً |
-| LV-005 | المهمة 2 و3 | مستندات الإجازة وحمايتها | Web/Flutter upload/download/delete؛ معاينة الصور؛ Web يعاين PDF عبر المتصفح، وFlutter ينزّله؛ مدير HR يعرض وينزّل؛ R2 expiry cleanup في كل cron مع retry آمن وmigration `0038`؛ مدة الاحتفاظ اختيارية عبر `HR_LEAVE_ATTACHMENT_RETENTION_DAYS` ولا تُفرض افتراضياً | attachment API + retention tests + UI CI؛ معاينة PDF داخل التطبيق ما زالت غير متاحة | منفذ جزئياً |
+| LV-003 | المهمة 2 و3 | رصيد append-only وحركات مع السبب | `hr_leave_ledger` مع UNIQUE idempotency وtriggers append-only؛ اختبار update/delete المباشر موجود، وأضيفت حماية append-only لأحداث الإجازة وفترات الإذن في migration `0044_hr_request_event_immutability.sql` | API transaction tests + migration recovery checks؛ اختبار D1 production restore ما زال مطلوباً | منفذ جزئياً |
+| LV-004 | المهمة 2 و3 و5 | طلب إجازة بدورة حياة كاملة | إنشاء/قراءة/موافقة/رفض/إلغاء/تمديد/عودة مبكرة وإكمال طبيعي وتعديل الطلب المعاد للموظف مع events وledger؛ واجهات Web/Flutter تميز completed/early-return/returned-for-edit | `api.test.ts` lifecycle and idempotency tests؛ محرك الموافقات العام والتشغيل بعد النشر ما زالا مطلوبين | منفذ جزئياً |
+| LV-005 | المهمة 2 و3 | مستندات الإجازة وحمايتها | Web/Flutter upload/download/delete؛ معاينة الصور؛ Web يعاين PDF عبر المتصفح، وFlutter يعاين PDF داخل التطبيق للموظف والمدير؛ R2 expiry cleanup في cron مع retry آمن وmigration `0038`؛ مدة الاحتفاظ اختيارية عبر `HR_LEAVE_ATTACHMENT_RETENTION_DAYS` | attachment API + retention tests + Flutter PDF preview implementation؛ معاينة صيغ Office ما زالت غير متاحة | منفذ جزئياً |
 | LV-006 | المهمة 2 و3 و5 | الإلغاء والتعديل والتمديد والتقسيم | تعديل الطلب المعلّق؛ أزرار إدارة الإلغاء/التمديد/العودة المبكرة/التقسيم أضيفت في Web وFlutter، وأزيلت من واجهة الموظف لمنع تنفيذ صلاحيات محظورة | اختبارات دورة الحياة والتقسيم + CI | منفذ جزئياً |
 | LV-007 | المهمة 2 و3 و5 | القطع والعودة المبكرة وإرجاع الرصيد مرة واحدة | `actual_return_at` و`effective_end_at` واستعادة ledger idempotent | اختبار دورة الحياة في `api.test.ts` على Web وFlutter | منفذ جزئياً |
-| LV-008 | المهمة 2 و3 | منع التداخل والخصم المزدوج والطلبات المتزامنة | overlap check، idempotency للطلب، وledger consumption key | D1 tests تثبت retry وduplicate approval؛ اختبار concurrency الحقيقي ما زال مطلوباً | منفذ جزئياً |
+| LV-008 | المهمة 2 و3 | منع التداخل والخصم المزدوج والطلبات المتزامنة | overlap check وidempotency للطلب وledger consumption key؛ اختبار التداخل المتزامن موجود في Backend tests، ومحرك تقارير الأذونات يدمج الفترات المعتمدة المتداخلة دون تكرار | D1 adapter serializes batches; concurrency under real Cloudflare D1 load remains outstanding | منفذ جزئياً |
 | LV-009 | المهمة 2 | ربط الإجازة بالحضور دون اعتبارها غياباً | `attendance-engine.ts` يقرأ `requests` المعتمدة | API/attendance tests | منفذ جزئياً |
 
 ## 4. الأذونات والموافقات
@@ -53,10 +53,10 @@
 | المعرّف | المصدر | المتطلب | المكان/الدليل | طريقة الاختبار | الحالة |
 |---|---|---|---|---|---|
 | SET-001 | المهمة 2 و3 | مركز إعدادات مصنف قابل للتحقق | `settings` key/value و`/api/settings` | settings API tests | منفذ جزئياً |
-| SET-002 | المهمة 2 و3 | نطاق مؤسسة/فرع/قسم/موظف وeffective dates | `0031`, `0032`, `0035` مع فلترة نطاق الإجازات؛ الإدارة الكاملة للكيانات والسياسات المؤرخة العامة ما زالت مطلوبة | scope authorization tests + schema audit | منفذ جزئياً |
-| SET-003 | المهمة 2 و3 | سجل تغييرات وrollback وصلاحيات وتأثير | migration `0040_settings_audit_log.sql` تضيف سجلاً append-only مع الفاعل والسبب والقيم السابقة/الجديدة؛ القيم الحساسة تُحجب؛ `GET /api/settings/history` للمالك/المدير؛ effective dating وrollback وإدارة الإصدارات ما زالت غير مكتملة | settings audit integration + append-only trigger tests؛ rollback/effective-date tests ما زالت مطلوبة | منفذ جزئياً |
+| SET-002 | المهمة 2 و3 | نطاق مؤسسة/فرع/قسم/موظف وeffective dates | `0031`, `0032`, `0035`؛ أضيفت واجهات GET/POST للمراجع التنظيمية مع owner-only creation وscope-aware read، وإدارة إنشاء الهيكل وسياسات الحضور في Web/Flutter؛ rename/deactivate وCRUD الشامل ما زال مطلوباً | organizational reference API tests + cross-scope reads; full edit/archive scope tests remain outstanding | منفذ جزئياً |
+| SET-003 | المهمة 2 و3 | سجل تغييرات وrollback وصلاحيات وتأثير | `0040_settings_audit_log.sql` وسجل settings append-only؛ أضيفت سياسات حضور versioned effective-dated مع سبب وتدقيق، وإغلاق النسخة السابقة عند إصدار نسخة لاحقة؛ rollback العام وإدارة استعادة الإصدارات ما زالا غير مكتملين | settings audit + effective policy versioning tests; rollback tests remain outstanding | منفذ جزئياً |
 | SET-004 | المهمة 1 و2 | timezone مركزي تاريخي وDST | `system-timezone`, `timezone_history`, enterprise time | DST and boundary tests | مكتمل ومثبت |
-| SET-005 | المهمة 2 | إعدادات الإجازات والأذونات والموافقات تؤثر فعلياً | محرك الأذونات الزمنية يطبق حدود الفترة والمنطقة الزمنية على تقييم المناوبة؛ لا تزال سياسات الاستحقاق/الأجر والتدرج العام للموافقات وربط إعداداتها غير مكتملة | end-to-end tests وربط إعدادات السياسة المؤرخة | منفذ جزئياً |
+| SET-005 | المهمة 2 | إعدادات الإجازات والأذونات والموافقات تؤثر فعلياً | أضيف resolver خادمي للسياسة الأكثر تخصيصاً (قسم/فرع/مؤسسة) حسب تاريخ المناوبة المحلي؛ recompute/preview يطبقان policy version من D1، مع API وواجهات إدارة مؤرخة في Web/Flutter؛ payroll rates and full approval policy linkage remain outstanding | effective policy date/scope/API/engine tests pass in backend CI; production D1 rollout not performed | منفذ جزئياً |
 
 ## 6. الحضور والانصراف
 
@@ -77,8 +77,8 @@
 | المعرّف | المصدر | المتطلب | المكان/الدليل | طريقة الاختبار | الحالة |
 |---|---|---|---|---|---|
 | RPT-001 | المهمة 1 و2 | التقرير اليومي بلا تغيير بصري | baseline images/PDF | pixel comparison | مكتمل ومثبت |
-| RPT-002 | المهمة 2 | تقارير الإجازات والأذونات والأرصدة والقطع والتمديد | لا تزال تقارير HR الموحدة للأرصدة والحركات والأذونات والقطع والتمديد والتصدير غير مكتملة | report integration tests | غير منفذ |
-| RPT-003 | المهمة 2 | PDF/Excel والطباعة والتحقق من الصلاحيات | أجزاء موجودة، نطاق HR غير مكتمل | export tests | منفذ جزئياً |
+| RPT-002 | المهمة 2 | تقارير الإجازات والأذونات والأرصدة والقطع والتمديد | أضيف `/api/hr/reports/leave` بتصفية نطاق المدير وأيام المؤسسة المحلية؛ يعرض الطلبات وحالات الإكمال/العودة، الأرصدة، ledger movements، وفترات الأذونات المعتمدة مع دمج التداخل؛ صفحات Web وFlutter متاحة | HR report API tests (193 backend tests pass on latest verified heads); production Worker and D1 schema rollout remain pending | منفذ جزئياً |
+| RPT-003 | المهمة 2 | PDF/Excel والطباعة والتحقق من الصلاحيات | تقارير HR الجديدة تدعم CSV/Excel/PDF في Web وExcel/PDF في Flutter؛ PDF يستخدم Arabic fonts في Flutter وPDF worker في Web؛ التقرير اليومي الأصلي لم يتغير | export code is covered by Web/Flutter CI; production PDF worker compatibility and visual print verification remain outstanding | منفذ جزئياً |
 | UX-001 | المهمة 2 | دورة الموظف كاملة على Web وFlutter | إنشاء الطلب وعرض الأرصدة موجودان؛ عمليات ما بعد الاعتماد أصبحت في واجهات الإدارة، لكن سجل الحركات والمرفقات والتقارير وواجهات الأذونات ما زالت ناقصة | end-to-end cross-platform test | منفذ جزئياً |
 
 ## 8. الأمان والبيانات والبنية التحتية
@@ -87,23 +87,23 @@
 |---|---|---|---|---|---|
 | SEC-001 | المهمة 1 و2 | server-side role checks وعزل بيانات الموظفين | Worker authorization وenterprise API | API authorization tests | منفذ جزئياً |
 | SEC-002 | المهمة 2 | عزل المؤسسة/الفروع/الأقسام | أساس كيانات النطاق موجود في migrations `0031/0032/0035` وبعض فلاتر الإجازات؛ التغطية الشاملة لكل API وعمليات CRUD غير مثبتة | cross-scope tests | منفذ جزئياً |
-| SEC-003 | المهمة 2 | audit كامل لكل عملية حساسة | `enterprise_audit_log` و`settings_audit_log` و`request_review_audit` append-only؛ قرار المراجعة ومراجعه وتوقيته يُحفظان ذرياً مع انتقال الطلب، وكذلك الطلبات التي ينشئها المدير بحالة موافق عليها؛ audit الإجازات والتفويضات وبقية العمليات الحساسة ما زال يحتاج تغطية موحدة | audit integrity + concurrent reviewer + migration compatibility tests؛ تغطية جميع العمليات الحساسة ما زالت مطلوبة | منفذ جزئياً |
+| SEC-003 | المهمة 2 | audit كامل لكل عملية حساسة | `enterprise_audit_log`, `settings_audit_log`, `request_review_audit` append-only؛ أضيف تدقيق إنشاء المؤسسات/الفروع/الأقسام والسياسات، وmigration `0044` تحمي أحداث الإجازات وفترات الأذونات من التعديل/الحذف | audit integrity + policy/org API tests + migration recovery; unified audit coverage for all mutations/attachments/delegations remains outstanding | منفذ جزئياً |
 | SEC-004 | المهمة 2 | مرفقات آمنة بروابط وصلاحيات وretention | مسارات R2 ومقيدة بالطلب والموظف موجودة؛ bucket منفصل وretention آلي واختبارات lifecycle غير مثبتة | R2 security + retention tests | منفذ جزئياً |
 | INF-001 | المهمة 2 | فحص Cloudflare resources وQueues/KV/R2/D1 وخطة backup/restore | تم توثيق حالة D1 وبدأ اختبار SQLite محلي مع استعادة؛ لا يوجد حتى الآن إثبات استعادة فعلية إلى D1 معزولة أو backup/restore production drill | isolated D1 restore test | منفذ جزئياً |
-| INF-002 | المهمتان 1 و2 | migrations قابلة للترقية والتراجع ومسار موحد | تم توحيد تسلسل `0027–0028` على فرع Flutter؛ migrations `0031/0032/0035` مطبقة مسبقاً على D1 ولا يجوز تكرارها؛ اختبار upgrade/restore المحلي يمر، وrollback الفعلي ما زال مطلوباً | migration parity + isolated upgrade/recovery test | منفذ جزئياً |
+| INF-002 | المهمتان 1 و2 | migrations قابلة للترقية والتراجع ومسار موحد | تم توحيد تسلسل migrations `0036–0044` في `migrations/` و`migrations-stage/`؛ `0044_hr_request_event_immutability.sql` تضيف حماية append-only لأحداث الإجازة وفترات الإذن؛ اختبار upgrade/restore المحلي وفحص parity يمران؛ rollback الفعلي ما زال مطلوباً | migration parity + isolated upgrade/recovery check OK; no Stage/Production migrations applied | منفذ جزئياً |
 | INF-003 | المهمة 2 | نشر آمن وفحص post-deploy وخطة rollback | لم يتم النشر بناءً على شرط الموافقة | deployment checklist | متعذر مؤقتاً |
 
 ## 9. الاختبارات الرسمية الحالية
 
 | المعرّف | الدليل | النتيجة |
 |---|---|---|
-| TST-001 | Web Frontend CI [47055671844](https://github.com/AbuNizar963/Hadir/actions/runs/47055671844) | مكتمل ومثبت على SHA `bb07a48d60a9f2d5e6e67116a51b8715ca50766a` |
-| TST-002 | Web/Flutter Backend CI [47055671807](https://github.com/AbuNizar963/Hadir/actions/runs/47055671807), [47055680171](https://github.com/AbuNizar963/Hadir/actions/runs/47055680171) | مكتمل ومثبت — 187/187 tests لكل فرع، صفر فشل |
-| TST-003 | Flutter run [47055680197](https://github.com/AbuNizar963/Hadir/actions/runs/47055680197) | Android build فشل مؤقتاً بسبب HTTP 429 من Maven Central؛ iOS unsigned build قيد التنفيذ وقت آخر فحص |
+| TST-001 | Web Frontend CI [47167032457](https://github.com/AbuNizar963/Hadir/actions/runs/47167032457) | Success on verified Web head `b4b77a06ff9ad9ebff42aa381d1b03c867228b6a`; typecheck, lint, production build and route verification passed |
+| TST-002 | Web/Flutter Backend CI [47167032518](https://github.com/AbuNizar963/Hadir/actions/runs/47167032518), [47167049366](https://github.com/AbuNizar963/Hadir/actions/runs/47167049366) | Success — 193/193 tests per branch, zero failures/skips; isolated migration/recovery check OK |
+| TST-003 | Flutter App run [47167049482](https://github.com/AbuNizar963/Hadir/actions/runs/47167049482) | Android build in progress; iOS unsigned build queued at the time of this update |
 | TST-004 | Flutter iOS job في run 46952777031 أُلغي دون سجل قابل للقراءة | متعذر مؤقتاً |
 | TST-005 | Local Flutter SDK على ARM64 | متعذر مؤقتاً؛ المرجع الرسمي هو CI |
 | TST-006 | Firebase Emulator/Security Rules | لا ينطبق؛ المشروع Cloudflare Workers + D1 + R2 وليس Firebase |
-| TST-007 | على أحدث رؤوس PR: Backend Web/Flutter 187/187 لكل فرع؛ Web typecheck/lint/production build وWorkflow validation ناجحة؛ Flutter analyze/tests وWorkflow validation ناجحة؛ Android APK متعثر بسبب Maven Central HTTP 429، وiOS ما زال قيد البناء | منفذ جزئياً |
+| TST-007 | Latest verified heads: Web/Flutter Backend 193/193; Web Frontend CI passed; Flutter analyze/build still pending on latest Flutter run | منفذ جزئياً |
 
 ## الأولويات التنفيذية التالية
 
@@ -296,4 +296,14 @@ This appendix supersedes the older CI status entries above where they report 187
 - Migration files `0036–0043` are now present in both `backend/migrations/` and `backend/migrations-stage/` on both branches, with the recovery test checking their parity and selected schema postconditions. The Cloudflare Stage D1 ledger was separately inspected read-only: it still ends at `0035_organizational_reference_model.sql`; the schema is missing several capabilities introduced by `0036–0043`. No Stage or Production D1 migrations were applied.
 - Both PRs remain open, Draft, and unmerged. No Worker or Pages deployment was performed. In particular, do not infer that production APIs are available from source CI success. The real D1 backup/restore prerequisite and explicit deployment approval remain outstanding.
 - Review metadata check found no submitted PR reviews, inline review threads, or discussion comments on either PR at the time of this check.
+
+## Update — 2026-12-03: HR reports, effective policies, organizational references and audit immutability
+
+- Added `GET /api/hr/reports/leave` on both branches. It enforces owner/manager employee scope, uses the organization timezone for local-day boundaries, returns leave requests with completion/early-return/returned-for-edit distinctions, balance snapshots, ledger movements, and permission intervals. Permission-minute totals include approved intervals only, merge overlaps per employee, and clip to the requested reporting period. Internal idempotency keys and creator IDs are not exposed in report rows.
+- Added Web and Flutter HR reporting screens. Web supports CSV, formatted XLSX and server-generated PDF; Flutter supports XLSX sharing and Arabic PDF generation/printing. Both surfaces expose request, balance, movement and permission sections.
+- Added `GET/POST /api/enterprise/policies` with owner-only policy creation, validated values, scope hierarchy, effective dates, version conflict checks and audit events. The attendance engine resolves the most specific active policy (department, branch, organization) for each local shift date; historical evaluation rows are not silently rewritten.
+- Added `GET/POST /api/organizational-reference` through the current Worker router. Reads are scope-aware; owner-only creation supports organizations, branches and departments. Web/Flutter policy management screens can create those references and versioned attendance policies. Rename/deactivation workflows remain outstanding.
+- Added migration `0044_hr_request_event_immutability.sql` to make `hr_leave_request_events` and `request_time_intervals` append-only. The isolated recovery script applies it, checks production/stage file parity, tests blocked update/delete operations and verifies trigger survival after restore.
+- Latest verified Backend Check heads before this documentation refresh: Web `b4b77a06ff9ad9ebff42aa381d1b03c867228b6a` and Flutter `bb0ca5ddb13c0075f7d27816898c421140f66fdc`; both reported 193/193 tests passing and `isolated partial-production migration and recovery check: OK`. Flutter Android/iOS builds were still running at the time of this note.
+- These are branch-level source changes only. No Cloudflare Stage/Production migrations, Worker/Pages deployments, merges, or production data changes were performed. Stage D1 still requires a separately approved migration plan; production backup/restore proof and deployment approval remain prerequisites.
 
