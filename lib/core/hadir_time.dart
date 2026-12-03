@@ -18,7 +18,7 @@ class HadirTime {
       tz.getLocation(candidate);
       zoneName = candidate;
       return true;
-    } on tz.LocationNotFoundException {
+    } catch (_) {
       return false;
     }
   }
