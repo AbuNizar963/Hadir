@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import {
   createBackendEnterprisePolicy,
   createBackendOrganizationalReference,
+  updateBackendOrganizationalReference,
   getBackendEnterprisePolicies,
   getBackendOrganizationalReference,
   type BackendEnterprisePolicy,
@@ -15,6 +16,55 @@ import {
 } from "@/lib/backend";
 
 const today = () => new Date().toISOString().slice(0, 10);
+
+type ReferenceEntity = "organization" | "branch" | "department";
+type ReferenceItem = { id: string; name: string; code: string };
+
+function ReferenceEditor({ entity, item, onUpdated }: {
+  entity: ReferenceEntity;
+  item: ReferenceItem;
+  onUpdated: () => Promise<void>;
+}) {
+  const [name, setName] = useState(item.name);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const save = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await updateBackendOrganizationalReference(entity, item.id, { name: name.trim() });
+      await onUpdated();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر تعديل الاسم.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const archive = async () => {
+    if (!window.confirm("سيتم إيقاف العنصر دون حذف سجلاته. هل تريد المتابعة؟")) return;
+    setBusy(true);
+    setError("");
+    try {
+      await updateBackendOrganizationalReference(entity, item.id, { active: false });
+      await onUpdated();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذرت أرشفة العنصر.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-lg border p-2">
+      <div className="min-w-[150px] flex-1">
+        <Input value={name} onChange={(event) => setName(event.target.value)} aria-label={`اسم ${item.name}`} />
+        <p className="mt-1 text-xs text-muted-foreground">{item.code} · {item.id}</p>
+        {error && <p className="text-xs text-destructive">{error}</p>}
+      </div>
+      <Button size="sm" variant="outline" onClick={() => void save()} disabled={busy || !name.trim() || name.trim() === item.name}>حفظ الاسم</Button>
+      <Button size="sm" variant="outline" color="danger" onClick={() => void archive()} disabled={busy}>أرشفة</Button>
+    </div>
+  );
+}
 
 export default function ManagerAttendancePolicies() {
   const [refs, setRefs] = useState<BackendOrganizationalReference | null>(null);
@@ -199,6 +249,15 @@ export default function ManagerAttendancePolicies() {
               {newEntityType === "organization" && <div className="min-w-[180px] flex-1 space-y-1"><Label>المنطقة الزمنية</Label><Input required value={newTimezone} onChange={(event) => setNewTimezone(event.target.value)} placeholder="Europe/Paris" /></div>}
               <Button type="submit" disabled={saving}><Save className="ml-2 h-4 w-4" /> إضافة</Button>
             </form>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle>تعديل وأرشفة الهيكل التنظيمي</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            <section className="space-y-2"><h3 className="text-sm font-semibold">المؤسسات</h3>{(refs?.organizations || []).map((item) => <ReferenceEditor key={item.id} entity="organization" item={item} onUpdated={load} />)}</section>
+            <section className="space-y-2"><h3 className="text-sm font-semibold">الفروع</h3>{(refs?.branches || []).map((item) => <ReferenceEditor key={item.id} entity="branch" item={item} onUpdated={load} />)}</section>
+            <section className="space-y-2"><h3 className="text-sm font-semibold">الأقسام</h3>{(refs?.departments || []).map((item) => <ReferenceEditor key={item.id} entity="department" item={item} onUpdated={load} />)}</section>
           </CardContent>
         </Card>
 
