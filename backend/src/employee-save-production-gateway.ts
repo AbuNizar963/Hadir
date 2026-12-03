@@ -426,7 +426,7 @@ async function saveEmployee(
         if (!triggerNames.has("employee_lifecycle_immutable_update") || !triggerNames.has("employee_lifecycle_immutable_delete")) {
           return json({ error: "يلزم إكمال ترقية سجل دورة حياة الموظف قبل تغيير حالته" }, 503, o);
         }
-        const lifecycleReason = String(body.lifecycleReason || body.reason || "تغيير حالة الموظف من لوحة إدارة الموظفين").trim();
+        const lifecycleReason = String(body.lifecycleReason || body.reason || "").trim() || "تغيير حالة الموظف من لوحة إدارة الموظفين";
         statements.push(
           env.DB.prepare(
             "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
