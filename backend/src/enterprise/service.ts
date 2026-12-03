@@ -29,6 +29,7 @@ import {
   resolveScheduleAssignment,
 } from "./schedules";
 import { pairEvents, type PairingResult } from "./pairing";
+import { resolveEffectiveAttendancePolicy } from "./policies";
 import { applyCorrections, activeEvents } from "./corrections";
 import {
   combineEvaluations,
@@ -350,7 +351,7 @@ export async function evaluateEmployee(
 ): Promise<EmployeeEvaluation | null> {
   const employee = await employeeRow(env, employeeId);
   if (!employee) return null;
-  const policy = options.policy || DEFAULT_POLICY;
+  const fallbackPolicy = options.policy || await resolveEffectiveAttendancePolicy(env.DB, employeeId, fromDay);
   const asOf = options.asOf || new Date();
   const timezone = await systemTimeZone(env);
   const resolver = await timeZoneResolver(env, timezone);
@@ -385,7 +386,20 @@ export async function evaluateEmployee(
     toDay,
     timezone,
   );
-  const pairing = pairEvents(occurrences, activeEvents(events), asOf, policy);
+  const policyDates = [...new Set([fromDay, ...occurrences.map((occurrence) => occurrence.date)])];
+  const resolvedPolicies = await Promise.all(policyDates.map(async (date) => [
+    date,
+    options.policy || await resolveEffectiveAttendancePolicy(env.DB, employeeId, date),
+  ] as const));
+  const policyByDate = new Map<string, AttendancePolicy>(resolvedPolicies);
+  const policiesForPairing = [...policyByDate.values()];
+  const pairingPolicy: AttendancePolicy = {
+    ...fallbackPolicy,
+    maxShiftMinutes: Math.max(...policiesForPairing.map((policy) => policy.maxShiftMinutes)),
+    overtimeGraceMinutes: Math.max(...policiesForPairing.map((policy) => policy.overtimeGraceMinutes)),
+    absenceAfterMinutes: Math.min(...policiesForPairing.map((policy) => policy.absenceAfterMinutes)),
+  };
+  const pairing = pairEvents(occurrences, activeEvents(events), asOf, pairingPolicy);
   const holidays = await holidayDatesFor(env, fromDay, toDay);
   const [leaves, approvedLeaveIntervals] = await Promise.all([
     leaveDaysFor(env, employeeId, fromDay, toDay, timezone),
@@ -406,7 +420,7 @@ export async function evaluateEmployee(
     const occurrence = occurrenceById.get(baseId);
     if (!occurrence) continue;
     const context: EvaluationContext = {
-      policy,
+      policy: policyByDate.get(occurrence.date) || fallbackPolicy,
       asOf,
       timezone: occurrence.timezone,
       holidayDates: holidays,
