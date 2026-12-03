@@ -154,11 +154,13 @@ function finaliseShift(
 
   const start = shift.checkIn ? new Date(shift.checkIn.effectiveOccurredAt) : null;
   const end = shift.checkOut ? new Date(shift.checkOut.effectiveOccurredAt) : null;
+  const paidBreakMinutes = Math.min(shift.breakMinutes, occurrence.paidBreakMinutes);
+  const unpaidBreakMinutes = Math.max(0, shift.breakMinutes - paidBreakMinutes);
   let workedMinutes = 0;
   if (start && end && end.getTime() >= start.getTime()) {
     workedMinutes = Math.max(
       0,
-      Math.round((end.getTime() - start.getTime()) / 60_000) - shift.breakMinutes,
+      Math.round((end.getTime() - start.getTime()) / 60_000) - unpaidBreakMinutes,
     );
   }
 
