@@ -639,6 +639,9 @@ export type HrLeaveReport = {
     requests: number;
     pending: number;
     approved: number;
+    completed: number;
+    earlyReturned: number;
+    returnedForEdit: number;
     rejected: number;
     cancelled: number;
     requestedMinutes: number;
