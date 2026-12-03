@@ -159,9 +159,6 @@ class AttendanceService {
   }
 
   Future<AttendanceResult> completeChallenge({required String type, required String qrCode, required AttendanceChallenge challenge}) async {
-    if (DateTime.now().toUtc().isAfter(challenge.expiresAt)) {
-      throw Exception('انتهت مهلة التحقق. أعد مسح رمز QR ثم أكّد العملية مرة أخرى.');
-    }
     final profile = await api.employeeProfile();
     final employee = Map<String, dynamic>.from(profile['employee'] is Map ? profile['employee'] : profile);
     // Revalidate immediately before the mutation so a challenge prepared near
