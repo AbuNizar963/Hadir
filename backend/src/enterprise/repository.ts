@@ -821,6 +821,37 @@ export async function listEmployeeLifecycleEvents(
  * HIRE marks a not-yet-started employee; START/RESUME/RETURN/REHIRE make
  * the employee active; SUSPEND/LEAVE and TERMINATE stop attendance eligibility.
  */
+export function employeeStatusFromLifecycle(
+  events: EmployeeLifecycleEvent[],
+  effectiveDate: string,
+  fallback: EmployeeRecord["status"],
+): EmployeeRecord["status"] {
+  const ordered = [...events].sort((a, b) =>
+    b.effectiveDate.localeCompare(a.effectiveDate) ||
+    b.createdAt.localeCompare(a.createdAt) ||
+    b.id.localeCompare(a.id),
+  );
+  const statusFor = (type: EmployeeLifecycleEventType): EmployeeRecord["status"] | null => {
+    if (type === "START" || type === "RESUME" || type === "RETURN" || type === "REHIRE") return "active";
+    if (type === "HIRE" || type === "SUSPEND" || type === "LEAVE") return "suspended";
+    if (type === "TERMINATE") return "terminated";
+    return null;
+  };
+  for (const event of ordered) {
+    if (event.effectiveDate > effectiveDate) continue;
+    const status = statusFor(event.eventType);
+    if (status) return status;
+  }
+  const first = [...events].sort((a, b) =>
+    a.effectiveDate.localeCompare(b.effectiveDate) ||
+    a.createdAt.localeCompare(b.createdAt) ||
+    a.id.localeCompare(b.id),
+  )[0];
+  if (first?.eventType === "HIRE" || first?.eventType === "START") return "suspended";
+  if (first?.eventType === "TERMINATE" || first?.eventType === "SUSPEND" || first?.eventType === "LEAVE") return "active";
+  return fallback;
+}
+
 export async function resolveEmployeeStatusAt(
   db: D1Database,
   employeeId: string,
