@@ -1132,6 +1132,31 @@ test("approved and normally completed full-day HR leave suppress daily absence",
 });
 
 
+test("full-day HR leave ending exactly at local midnight does not excuse the next day", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec(
+    "INSERT INTO hr_leave_types(id,code,name,unit,effective_from,created_by,created_at,updated_at) VALUES('leave-midnight','annual','سنوية','day','2026-01-01','own-1','2026-01-01','2026-01-01')",
+  );
+  d1.DB.exec(
+    "INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,created_by,created_at,updated_at,approved_at) VALUES('leave-midnight-end','emp-1','leave-midnight','2026-03-02T06:00:00.000Z','2026-03-02T21:00:00.000Z',480,'ينتهي عند منتصف الليل','approved','leave-midnight-end-key','emp-1','2026-03-01','2026-03-01','2026-03-01')",
+  );
+
+  const response = await handleDailyStatus(
+    request("/api/enterprise/reports/day-status?date=2026-03-03"),
+    { DB: d1.DB as any },
+    owner,
+    false,
+    "Asia/Damascus",
+    new Date("2026-03-03T12:00:00.000Z"),
+  );
+  assert.equal(response.status, 200);
+  const data = await response.json() as {
+    employees: Array<{ employeeId: string; status: string }>;
+  };
+  assert.equal(data.employees.find((row) => row.employeeId === "emp-1")?.status, "ABSENT");
+});
+
 test("partial internal permission does not suppress absence or erase its remaining shift", async () => {
   const d1 = createTestDb();
   seed(d1);
