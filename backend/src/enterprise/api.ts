@@ -19,6 +19,9 @@ import {
 } from "./time";
 import {
   appendCorrection,
+  appendEmployeeLifecycleEvent,
+  EMPLOYEE_LIFECYCLE_EVENT_TYPES,
+  listEmployeeLifecycleEvents,
   appendTimeZoneChange,
   createScheduleAssignment,
   getEmployee,
@@ -633,6 +636,60 @@ export async function handleEnterpriseApi(
       200,
       origin,
     );
+  }
+
+  // ---- effective-dated employee lifecycle -------------------------------
+  const lifecycleMatch = path.match(
+    /^\/api\/enterprise\/employees\/([^/]+)\/lifecycle$/,
+  );
+  if (lifecycleMatch) {
+    const employeeId = decodeURIComponent(lifecycleMatch[1]);
+    const employee = await requireEmployee(env, employeeId);
+    if (!employee) return json({ error: "EMPLOYEE_NOT_FOUND" }, 404, origin);
+    if (!(await canAccessEmployee(env, currentActor, employeeId)))
+      return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
+
+    if (req.method === "GET") {
+      const from = url.searchParams.get("from") || undefined;
+      const to = url.searchParams.get("to") || undefined;
+      if ((from && !isDateKey(from)) || (to && !isDateKey(to)) || (from && to && from > to))
+        return json({ error: "نطاق تاريخ غير صالح" }, 400, origin);
+      const events = await listEmployeeLifecycleEvents(env.DB, employeeId, from, to);
+      return json({ employeeId, events }, 200, origin);
+    }
+
+    if (req.method === "POST") {
+      if (!canManage(currentActor))
+        return json({ error: "غير مصرح" }, 403, origin);
+      const input = await body(req);
+      const eventType = String(input.eventType || "").toUpperCase();
+      if (!EMPLOYEE_LIFECYCLE_EVENT_TYPES.includes(eventType as any))
+        return json({ error: "LIFECYCLE_EVENT_INVALID" }, 400, origin);
+      const result = await appendEmployeeLifecycleEvent(env.DB, {
+        employeeId,
+        eventType: eventType as (typeof EMPLOYEE_LIFECYCLE_EVENT_TYPES)[number],
+        effectiveDate: String(input.effectiveDate || ""),
+        data: input.data,
+        reason: String(input.reason || ""),
+        createdBy: currentActor.id,
+      });
+      if ("ok" in result && result.ok === false)
+        return json({ error: result.error, code: result.code }, 400, origin);
+      await logEnterpriseAudit(env.DB, {
+        actorId: currentActor.id,
+        actorName: currentActor.name,
+        action: `employee:lifecycle:${eventType.toLowerCase()}`,
+        subject: employeeId,
+        detail: JSON.stringify({
+          effectiveDate: input.effectiveDate,
+          reason: input.reason,
+          data: input.data || {},
+        }),
+      });
+      return json(result, 201, origin);
+    }
+
+    return json({ error: "METHOD_NOT_ALLOWED" }, 405, origin);
   }
 
   // ---- employees & time zone resolution helper --------------------------
