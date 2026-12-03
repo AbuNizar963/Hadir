@@ -851,3 +851,71 @@ test("employee lifecycle API rejects employees outside the manager scope", async
   );
   assert.equal(response?.status, 403);
 });
+
+test("live staff attendance respects effective-dated suspension and return", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  const suspend = await handleEnterpriseApi(
+    request("/api/enterprise/employees/emp-1/lifecycle", {
+      method: "POST",
+      body: JSON.stringify({
+        eventType: "SUSPEND",
+        effectiveDate: "2026-03-02",
+        reason: "إيقاف مؤقت",
+      }),
+    }),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  assert.equal(suspend?.status, 201);
+
+  const blocked = await handleEnterpriseApi(
+    request("/api/enterprise/events", {
+      method: "POST",
+      body: JSON.stringify({
+        employeeId: "emp-1",
+        type: "CHECK_IN",
+        occurredAt: "2026-03-03T06:00:00.000Z",
+        source: "MOBILE",
+        idempotencyKey: "suspended-checkin-001",
+      }),
+    }),
+    { DB: d1.DB as any },
+    staff,
+    "*",
+  );
+  assert.equal(blocked?.status, 403);
+
+  const returned = await handleEnterpriseApi(
+    request("/api/enterprise/employees/emp-1/lifecycle", {
+      method: "POST",
+      body: JSON.stringify({
+        eventType: "RETURN",
+        effectiveDate: "2026-03-04",
+        reason: "عودة إلى العمل",
+      }),
+    }),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  assert.equal(returned?.status, 201);
+
+  const allowed = await handleEnterpriseApi(
+    request("/api/enterprise/events", {
+      method: "POST",
+      body: JSON.stringify({
+        employeeId: "emp-1",
+        type: "CHECK_IN",
+        occurredAt: "2026-03-04T06:00:00.000Z",
+        source: "MOBILE",
+        idempotencyKey: "returned-checkin-001",
+      }),
+    }),
+    { DB: d1.DB as any },
+    staff,
+    "*",
+  );
+  assert.equal(allowed?.status, 201);
+});
