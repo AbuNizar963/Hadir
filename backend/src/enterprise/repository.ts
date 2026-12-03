@@ -42,7 +42,7 @@ export function validateEventInput(
   if (!EVENT_SOURCES.includes(input.source))
     return fail("EVENT_SOURCE_INVALID", "مصدر الحدث غير صالح");
   const occurredText = String(input.occurredAt || "").trim();
-  if (!/(?:Z|[+-]\\d{2}:\\d{2})$/i.test(occurredText))
+  if (!/(?:Z|[+-]\d{2}:\d{2})$/i.test(occurredText))
     return fail("OCCURRED_AT_OFFSET_REQUIRED", "يجب إرسال وقت الحدث كتوقيت مطلق مع Z أو فرق زمني صريح");
   const occurred = new Date(occurredText);
   if (!Number.isFinite(occurred.getTime()))
