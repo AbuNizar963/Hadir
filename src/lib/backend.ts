@@ -762,8 +762,10 @@ export async function getBackendHrLeaveReport(
   return request<HrLeaveReport>(`/api/hr/reports/leave?${query.toString()}`, {}, "admin");
 }
 
-export async function getBackendHrLeaveTypes() {
-  return request<HrLeaveType[]>("/api/hr/leave-types", {}, "employee");
+export async function getBackendHrLeaveTypes(
+  roleHint: RoleHint = activeRole() || "employee",
+) {
+  return request<HrLeaveType[]>("/api/hr/leave-types", {}, roleHint);
 }
 export async function getBackendHrLeaveBalances(employeeId?: string) {
   const query = employeeId ? `?employeeId=${encodeURIComponent(employeeId)}` : "";
