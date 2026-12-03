@@ -116,7 +116,7 @@ export async function handleEnterpriseApi(
 ): Promise<Response | null> {
   const url = new URL(req.url);
   const path = url.pathname.replace(/\/$/, "");
-  if (!path.startsWith("/api/enterprise") && path !== "/api/organizational-reference") return null;
+  if (!path.startsWith("/api/enterprise") && path !== "/api/organizational-reference" && !path.startsWith("/api/organizational-reference/")) return null;
   if (req.method === "OPTIONS")
     return new Response(null, {
       status: 204,
@@ -175,7 +175,7 @@ export async function handleEnterpriseApi(
   const missingTables = requiredTables.filter(
     (name) => !existingTables.has(name),
   );
-  if (missingTables.length && path !== "/api/organizational-reference")
+  if (missingTables.length && !path.startsWith("/api/organizational-reference"))
     return json(
       {
         error: "ENTERPRISE_SCHEMA_NOT_READY",
@@ -199,7 +199,7 @@ export async function handleEnterpriseApi(
   const missingLifecycleTriggers = lifecycleTriggers.filter(
     (name) => !existingLifecycleTriggers.has(name),
   );
-  if (missingLifecycleTriggers.length && path !== "/api/organizational-reference")
+  if (missingLifecycleTriggers.length && !path.startsWith("/api/organizational-reference"))
     return json(
       {
         error: "EMPLOYEE_LIFECYCLE_SCHEMA_NOT_READY",
@@ -639,6 +639,69 @@ export async function handleEnterpriseApi(
         return json({ error: "يوجد عنصر آخر بالرمز نفسه ضمن هذا النطاق" }, 409, origin);
       throw error;
     }
+  }
+
+  if (path.startsWith("/api/organizational-reference/") && req.method === "PATCH") {
+    if (currentActor.role !== "owner")
+      return json({ error: "تعديل الهيكل التنظيمي متاح للمالك فقط" }, 403, origin);
+    const [, , , entity, encodedId] = path.split("/");
+    const id = decodeURIComponent(encodedId || "");
+    if (!id || !["organization", "branch", "department"].includes(entity))
+      return json({ error: "مسار العنصر غير صالح" }, 400, origin);
+    const input = await body(req);
+    const name = input.name == null ? null : String(input.name).trim();
+    const code = input.code == null ? null : String(input.code).trim();
+    const active = input.active == null ? null : input.active === true ? 1 : input.active === false ? 0 : -1;
+    const timezone = input.timezone == null ? null : String(input.timezone).trim();
+    if (name !== null && (!name || name.length > 120))
+      return json({ error: "اسم العنصر غير صالح" }, 400, origin);
+    if (code !== null && !/^[A-Za-z0-9._-]{2,40}$/.test(code))
+      return json({ error: "رمز العنصر غير صالح" }, 400, origin);
+    if (active === -1) return json({ error: "قيمة الأرشفة غير صالحة" }, 400, origin);
+    if (entity !== "organization" && timezone !== null)
+      return json({ error: "المنطقة الزمنية تخص المؤسسة فقط" }, 400, origin);
+    if (timezone !== null && !isValidTimeZone(timezone))
+      return json({ error: "المنطقة الزمنية غير صالحة" }, 400, origin);
+    const table = entity === "organization" ? "organizations" : entity === "branch" ? "branches" : "departments";
+    const current = await env.DB.prepare(
+      `SELECT id,active FROM ${table} WHERE id=? LIMIT 1`,
+    ).bind(id).first<{ id: string; active: number }>();
+    if (!current) return json({ error: "العنصر غير موجود" }, 404, origin);
+    if (active === 0 && current.active !== 0) {
+      const references = entity === "organization"
+        ? await env.DB.prepare("SELECT (SELECT COUNT(*) FROM employees WHERE organization_id=?) + (SELECT COUNT(*) FROM branches WHERE organization_id=? AND active=1) AS count").bind(id, id).first<{ count: number }>()
+        : entity === "branch"
+          ? await env.DB.prepare("SELECT (SELECT COUNT(*) FROM employees WHERE branch_id=?) + (SELECT COUNT(*) FROM departments WHERE branch_id=? AND active=1) AS count").bind(id, id).first<{ count: number }>()
+          : await env.DB.prepare("SELECT COUNT(*) AS count FROM employees WHERE department_id=?").bind(id).first<{ count: number }>();
+      if (Number(references?.count || 0) > 0)
+        return json({ error: "لا يمكن أرشفة العنصر قبل نقل الموظفين أو أرشفة العناصر التابعة" }, 409, origin);
+    }
+    const assignments: string[] = [];
+    const bindings: unknown[] = [];
+    if (name !== null) { assignments.push("name=?"); bindings.push(name); }
+    if (code !== null) { assignments.push("code=?"); bindings.push(code); }
+    if (timezone !== null && entity === "organization") { assignments.push("timezone=?"); bindings.push(timezone); }
+    if (active !== null) { assignments.push("active=?"); bindings.push(active); }
+    if (!assignments.length)
+      return json({ error: "لا توجد تغييرات لحفظها" }, 400, origin);
+    assignments.push("updated_at=?");
+    bindings.push(new Date().toISOString(), id);
+    try {
+      await env.DB.prepare(`UPDATE ${table} SET ${assignments.join(",")} WHERE id=?`).bind(...bindings).run();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (/UNIQUE constraint failed/i.test(message))
+        return json({ error: "الرمز مستخدم بالفعل ضمن هذا النطاق" }, 409, origin);
+      throw error;
+    }
+    await logEnterpriseAudit(env.DB, {
+      actorId: currentActor.id,
+      actorName: currentActor.name,
+      action: active === 0 ? `${entity}:archive` : `${entity}:update`,
+      subject: id,
+      detail: JSON.stringify({ name, code, timezone, active }),
+    });
+    return json({ entity, id, updated: true, active: active ?? current.active }, 200, origin);
   }
 
   // ---- effective-dated enterprise attendance policies ------------------
