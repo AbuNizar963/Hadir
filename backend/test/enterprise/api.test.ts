@@ -1694,3 +1694,35 @@ test("HR leave report returns scoped leave balances, ledger movements, requests 
   );
   assert.equal(invalidRange?.status, 400);
 });
+
+test("concurrent overlapping HR leave submissions persist only one request", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,paid,effective_from,created_by,created_at,updated_at) VALUES('leave-concurrent','concurrent','سنوية',1,'2026-01-01','own-1','2026-01-01','2026-01-01')");
+  const makeRequest = (key: string) => handleHrLeaveApi(
+    request("/api/hr/leave-requests", {
+      method: "POST",
+      body: JSON.stringify({
+        leaveTypeId: "leave-concurrent",
+        startAt: "2026-06-10T06:00:00.000Z",
+        endAt: "2026-06-10T14:00:00.000Z",
+        reason: "اختبار تعارض متزامن",
+        idempotencyKey: key,
+      }),
+    }),
+    { DB: d1.DB as any },
+    staff,
+    "*",
+  );
+  const outcomes = await Promise.all([
+    makeRequest("concurrent-leave-key-01"),
+    makeRequest("concurrent-leave-key-02"),
+  ]);
+  const statuses = outcomes.map((response) => response?.status).sort();
+  assert.deepEqual(statuses, [201, 409]);
+  const rows = await d1.DB.prepare(
+    "SELECT id,status FROM hr_leave_requests WHERE employee_id='emp-1' AND start_at='2026-06-10T06:00:00.000Z'",
+  ).all<{ id: string; status: string }>();
+  assert.equal(rows.results.length, 1);
+  assert.equal(rows.results[0].status, "pending");
+});
