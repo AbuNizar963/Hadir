@@ -504,31 +504,74 @@ export async function handleDailyStatus(
       .bind(day, day, requestedEmployeeId, day, requestedEmployeeId)
       .all<any>();
     // HR leave requests are stored separately from legacy employee requests.
-    // Include approved full-day HR leave in daily attendance, including normally
-    // completed requests whose status uses the legacy terminal "returned" value.
-    const hrLeaveSchema = await env.DB.prepare(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('hr_leave_requests','hr_leave_types')",
+    // Read only full-day leave here; hourly leave requires interval-aware shift
+    // evaluation and must not suppress the employee's entire attendance day.
+    const hrLeaveTablesResult = await env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('hr_leave_requests', 'hr_leave_types')",
     ).all<{ name: string }>();
-    const hrLeaveTables = new Set((hrLeaveSchema.results || []).map((row) => row.name));
-    let hrLeaveRequests: any[] = [];
-    if (hrLeaveTables.has("hr_leave_requests") && hrLeaveTables.has("hr_leave_types")) {
+    const hrLeaveTables = new Set(
+      (hrLeaveTablesResult.results || []).map((row) => row.name),
+    );
+    let hrLeaveRequests: Array<{
+      employeeId: string;
+      type: "leave";
+      status: string;
+      startDate: string;
+      endDate: string;
+      createdAt: string;
+    }> = [];
+
+    if (
+      hrLeaveTables.has("hr_leave_requests") &&
+      hrLeaveTables.has("hr_leave_types")
+    ) {
+      const leaveColumnsResult = await env.DB.prepare(
+        "PRAGMA table_info(hr_leave_requests)",
+      ).all<{ name: string }>();
+      const leaveColumns = new Set(
+        (leaveColumnsResult.results || []).map((column) => column.name),
+      );
+      const supportsNormalCompletion = leaveColumns.has("completed_at");
+      const completionPredicate = supportsNormalCompletion
+        ? "(r.status IN ('approved', 'extended') OR (r.status = 'returned' AND r.completed_at IS NOT NULL))"
+        : "r.status IN ('approved', 'extended')";
       const hrRows = await env.DB.prepare(
-        "SELECT r.employee_id AS employeeId,r.status,r.start_at AS startAt,COALESCE(r.effective_end_at,r.end_at) AS endAt,r.created_at AS createdAt,t.unit AS leaveUnit FROM hr_leave_requests r INNER JOIN hr_leave_types t ON t.id=r.leave_type_id WHERE (r.status IN ('approved','extended') OR (r.status='returned' AND r.completed_at IS NOT NULL)) AND t.unit='day' AND r.start_at < ? AND COALESCE(r.effective_end_at,r.end_at) >= ? AND r.employee_id=COALESCE(NULLIF(?, ''), r.employee_id)",
+        `
+          SELECT
+            r.employee_id AS employeeId,
+            r.status,
+            r.start_at AS startAt,
+            COALESCE(r.effective_end_at, r.end_at) AS endAt,
+            r.created_at AS createdAt
+          FROM hr_leave_requests AS r
+          INNER JOIN hr_leave_types AS t ON t.id = r.leave_type_id
+          WHERE ${completionPredicate}
+            AND t.unit = 'day'
+            AND r.start_at < ?
+            AND COALESCE(r.effective_end_at, r.end_at) >= ?
+            AND r.employee_id = COALESCE(NULLIF(?, ''), r.employee_id)
+        `,
       )
         .bind(
           localDateTimeUtc(nextDay, "00:00", timezone).toISOString(),
           localDateTimeUtc(day, "00:00", timezone).toISOString(),
           requestedEmployeeId,
         )
-        .all<any>();
-      hrLeaveRequests = (hrRows.results || []).map((row: any) => ({
+        .all<{
+          employeeId: string;
+          status: string;
+          startAt: string;
+          endAt: string;
+          createdAt: string;
+        }>();
+
+      hrLeaveRequests = (hrRows.results || []).map((row) => ({
         employeeId: String(row.employeeId),
         type: "leave",
-        status: row.status,
-        startDate: dayKey(new Date(String(row.startAt)), timezone),
-        endDate: dayKey(new Date(String(row.endAt)), timezone),
-        createdAt: row.createdAt,
-        leaveUnit: row.leaveUnit,
+        status: String(row.status),
+        startDate: dayKey(new Date(row.startAt), timezone),
+        endDate: dayKey(new Date(row.endAt), timezone),
+        createdAt: String(row.createdAt),
       }));
     }
     const now = evaluationTime,
