@@ -1658,6 +1658,7 @@ test("HR leave report returns scoped leave balances, ledger movements, requests 
   d1.DB.exec("INSERT INTO request_time_intervals(id,request_id,employee_id,start_at,end_at,timezone,created_at) VALUES('permission-interval-2','permission-request-2','emp-1','2026-06-11T07:30:00.000Z','2026-06-11T08:30:00.000Z','Asia/Damascus','2026-06-01')");
 
   d1.DB.exec("INSERT INTO request_review_audit(id,request_id,decision,reviewer_id,reviewed_at) VALUES('permission-review-1','permission-request-1','approved','mgr-1','2026-06-01T09:00:00.000Z')");
+  d1.DB.exec("INSERT INTO request_review_audit(id,request_id,decision,reviewer_id,reviewed_at) VALUES('permission-review-2','permission-request-2','approved','mgr-1','2026-06-01T09:30:00.000Z')");
   d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,paid,effective_from,created_by,created_at,updated_at) VALUES('leave-other','other','أخرى',1,'2026-01-01','own-1','2026-01-01','2026-01-01')");
   d1.DB.exec("INSERT INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES('emp-3','leave-other','2026-01-01','2026-12-31',0,500,'2026-06-01')");
 
@@ -1674,6 +1675,7 @@ test("HR leave report returns scoped leave balances, ledger movements, requests 
   assert.equal(report.summary.completed, 1);
   assert.equal(report.summary.closingBalanceMinutes, 9120);
   assert.equal(report.summary.permissionIntervals, 2);
+  assert.equal(report.summary.approvedPermissionIntervals, 2);
   assert.equal(report.summary.permissionMinutes, 90);
   assert.deepEqual(report.requests.map((row: any) => row.id), ["leave-request-completed", "leave-request-1"]);
   assert.equal("idempotency_key" in report.requests[0], false);
