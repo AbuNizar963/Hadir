@@ -314,3 +314,18 @@ This appendix supersedes the older CI status entries above where they report 187
 - Added a policy-version restore-template action in Web and Flutter. It copies a historical policy into the form so the owner can save it as a new effective-dated version; existing history is retained rather than overwritten.
 - Latest verified Backend Check heads: Web `751ec4be11adb9d671c464da21d8979d75de6db8` and Flutter `d38d02f4e8bbdc05d7c03b30973f1732587143dc`; both passed 193/193 tests, zero failures/skips, and isolated upgrade/recovery. Web Frontend CI passed on the Web head. Flutter analyze/tests and cross-platform contract passed; Android APK packaging was still running and iOS unsigned packaging queued when this note was written.
 - This appendix is documentation-only; no D1 migration was applied, no Worker/Pages deployment was made, and neither PR was merged.
+
+
+## تدقيق النواقص وإصلاحات التحقق — 2026-12-04
+
+يرتبط هذا الملحق بصفوف المتطلبات أعلاه ويصحح حالة التنفيذ بعد إصلاحات هذه الجولة؛ لا يغيّر حدود منع النشر أو الترحيل الإنتاجي.
+
+- **LV-002 — الاستحقاق والترحيل:** المجدول يحدّ كل حركة استحقاق وترحيل بـ `max_balance_minutes` على الرصيد الحالي، ويحافظ على حد الترحيل `carryover_limit_minutes` ومفاتيح idempotency. اختبارات SQLite محلية تغطي الرصيد القريب من الحد، الترحيل الجزئي عند ضيق السعة، وإعادة التشغيل، مع الحفاظ على عدم تكرار ledger. النتيجة: Backend `207/207` في كلا المستودعين.
+- **LV-008 — التداخل:** تمديد الإجازة يفحص الفترات المتداخلة قبل التنفيذ ويعيد فحصها داخل INSERT الخاص بـ ledger ضمن batch؛ اختبار lifecycle يثبت رفض التمديد المتداخل دون تغيير الطلب أو خصم الرصيد أو إنشاء حركة.
+- **SEC-002 — العزل:** `/api/audit` يقيد المدير/المشرف بحسب المؤسسة والفرع والقسم المحفوظة في حساب الإدارة، ويفشل مغلقاً عند غياب نطاق المؤسسة؛ اختبار Worker يثبت عدم إرجاع السجلات خارج النطاق وبقاء وصول المالك شاملاً.
+- **SEC-003 — تدقيق دورة الموظف:** حدث lifecycle وتحديث لقطة الموظف وسجل `enterprise_audit_log` تُرسل ضمن D1 batch واحدة؛ اختبار يسبب عمداً فشل إدخال التدقيق ويثبت التراجع عن الحدث وتغيير الحالة.
+- **INF-001/INF-002 — الاستعادة المعزولة:** اختبار SQLite الاصطناعي يلتقط نسخة محلية، يعيد فتحها، يعيد فقط migrations الإضافية المعروفة بأنها idempotent (ويستثني ALTER/rebuild)، ثم يتحقق من البيانات والمشغلات و`foreign_key_check` و`integrity_check`. فحص migration parity `0036–0045` مستمر. هذا لا يثبت استعادة D1 حقيقية، ولا يقرأ/يغير Cloudflare أو بيانات الإنتاج.
+- **ATT-009 — إعادة إرسال Web:** عند انقطاع الاتصال بعد إصدار challenge يعيد Web إرسال payload نفسه باستخدام `challengeId` ذاته مرة واحدة ضمن مدة صلاحية challenge، ما يتيح replay آمن إذا حُفظ الحدث على الخادم وفُقد الرد. لا تحفظ Web إحداثيات GPS أو QR في التخزين المحلي. الاستعادة الدائمة بعد إغلاق/إعادة تحميل الصفحة ما زالت غير مكتملة؛ إغلاقها بأمان يحتاج مسار تحقق خادمي أو مخزناً متصفحياً محمياً دون حفظ الموقع الحساس، لذلك تبقى الحالة جزئية.
+- **الحفاظ على التقارير:** لم تُعدّل واجهة التقرير اليومي أو PDF/Excel أو الطباعة في هذه الجولة؛ فحوص route/typecheck/lint/build نجحت، لكن لا تمثل مقارنة بصرية جديدة.
+- **النتائج المحلية الحالية:** `npm test` في `backend/` على فرعي Web وFlutter: `207/207` في كل منهما؛ سيناريو SQLite بعد الاستعادة نجح في كليهما. Web: `verify:routes`, `typecheck`, `lint`, و`build` نجحت. يوجد تحذير build قائم عن chunks أكبر من 500 KB، لا يمنع build ولا يعود لهذا التغيير.
+- **حدود التحقق الحالي:** هذه نتائج محلية على الشيفرة قبل الالتزام؛ يلزم فحص Actions على SHA الجديدة بعد الدفع قبل إعلان نجاح CI. لا يُستنتج منها تشغيل Android/iOS على التغييرات الجديدة، أو صلاحية نشر Worker، أو تطبيق migrations، أو استعادة D1 فعلية. PR #156 و#157 يجب أن يبقيا مفتوحين دون دمج أو نشر.

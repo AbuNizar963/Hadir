@@ -132,6 +132,7 @@ function isTransientNetworkError(error: unknown): boolean {
     error.message === "Failed to fetch" ||
     error.message === "Load failed" ||
     error.message === "NetworkError when attempting to fetch resource." ||
+    error.message.startsWith("انتهت مهلة الاتصال بخادم حاضر") ||
     error.message.startsWith("تعذر الاتصال بخادم حاضر (")
   );
 }
@@ -547,16 +548,39 @@ export async function createBackendAttendance(
         reason,
       );
     if (!requiresChallenge) throw error;
-    const challenge = await createAttendanceChallenge({
+  const challenge = await createAttendanceChallenge({
       type: record.type,
       lat: record.lat,
       lng: record.lng,
       qrCode: record.qrCode,
       deviceId: record.deviceId,
-    });
-    if (!challenge?.ok || !challenge.challengeId)
-      throw new Error("تعذر إنشاء تحقق الحضور. أعد المحاولة.");
-    return await submit({ ...payload, challengeId: challenge.challengeId });
+  });
+  if (!challenge?.ok || !challenge.challengeId)
+    throw new Error("تعذر إنشاء تحقق الحضور. أعد المحاولة.");
+    const challengedPayload = {
+      ...payload,
+      challengeId: challenge.challengeId,
+    };
+    const expiresAt = Date.parse(String(challenge.expiresAt || ""));
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        return await submit(challengedPayload);
+      } catch (submitError) {
+        lastError = submitError;
+        if (
+          !isTransientNetworkError(submitError) ||
+          attempt > 0 ||
+          !Number.isFinite(expiresAt) ||
+          Date.now() + 1000 >= expiresAt
+        )
+          throw submitError;
+        await new Promise((resolve) => window.setTimeout(resolve, 500));
+      }
+    }
+    throw lastError instanceof Error
+      ? lastError
+      : new Error("تعذر تأكيد تسجيل الحضور.");
   }
 }
 export async function getBackendRequests(role?: RoleHint) {

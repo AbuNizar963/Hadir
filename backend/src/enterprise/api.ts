@@ -965,6 +965,7 @@ export async function handleEnterpriseApi(
       if (!EMPLOYEE_LIFECYCLE_EVENT_TYPES.includes(eventType as any))
         return json({ error: "LIFECYCLE_EVENT_INVALID" }, 400, origin);
       const lifecycleTimezone = await systemTimeZone(env);
+      const lifecycleCreatedAt = new Date().toISOString();
       const result = await appendEmployeeLifecycleEvent(env.DB, {
         employeeId,
         eventType: eventType as (typeof EMPLOYEE_LIFECYCLE_EVENT_TYPES)[number],
@@ -972,22 +973,24 @@ export async function handleEnterpriseApi(
         data: input.data,
         reason: String(input.reason || ""),
         createdBy: currentActor.id,
+        createdAt: lifecycleCreatedAt,
         syncStatusAsOf: dayKey(new Date(), lifecycleTimezone),
         fallbackStatus: employee.status,
+        audit: {
+          actorId: currentActor.id,
+          actorName: currentActor.name,
+          action: `employee:lifecycle:${eventType.toLowerCase()}`,
+          subject: employeeId,
+          detail: JSON.stringify({
+            effectiveDate: input.effectiveDate,
+            reason: input.reason,
+            data: input.data || {},
+          }),
+          timestamp: lifecycleCreatedAt,
+        },
       });
       if ("ok" in result && result.ok === false)
         return json({ error: result.error, code: result.code }, 400, origin);
-      await logEnterpriseAudit(env.DB, {
-        actorId: currentActor.id,
-        actorName: currentActor.name,
-        action: `employee:lifecycle:${eventType.toLowerCase()}`,
-        subject: employeeId,
-        detail: JSON.stringify({
-          effectiveDate: input.effectiveDate,
-          reason: input.reason,
-          data: input.data || {},
-        }),
-      });
       return json(result, 201, origin);
     }
 

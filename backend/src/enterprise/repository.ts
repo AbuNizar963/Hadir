@@ -688,7 +688,21 @@ export async function logEnterpriseAudit(
     timestamp?: string;
   },
 ): Promise<void> {
-  await db
+  await enterpriseAuditStatement(db, input).run();
+}
+
+function enterpriseAuditStatement(
+  db: D1Database,
+  input: {
+    actorId: string;
+    actorName: string;
+    action: string;
+    subject: string;
+    detail: string;
+    timestamp?: string;
+  },
+): D1PreparedStatement {
+  return db
     .prepare(
       "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) VALUES(?,?,?,?,?,?,?)",
     )
@@ -700,8 +714,7 @@ export async function logEnterpriseAudit(
       input.subject,
       input.detail,
       input.timestamp || new Date().toISOString(),
-    )
-    .run();
+    );
 }
 
 export const EMPLOYEE_LIFECYCLE_EVENT_TYPES = [
@@ -741,6 +754,14 @@ export async function appendEmployeeLifecycleEvent(
     createdAt?: string;
     syncStatusAsOf?: string;
     fallbackStatus?: EmployeeRecord["status"];
+    audit?: {
+      actorId: string;
+      actorName: string;
+      action: string;
+      subject: string;
+      detail: string;
+      timestamp?: string;
+    };
   },
 ): Promise<ValidationResult<EmployeeLifecycleEvent>> {
   if (!String(input.employeeId || "").trim())
@@ -801,6 +822,7 @@ export async function appendEmployeeLifecycleEvent(
       ),
     );
   }
+  if (input.audit) statements.push(enterpriseAuditStatement(db, input.audit));
   await db.batch(statements);
   return { ok: true, value: event };
 }

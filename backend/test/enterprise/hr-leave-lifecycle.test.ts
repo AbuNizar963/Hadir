@@ -150,6 +150,55 @@ test("a leave returned for correction can be edited and resubmitted", async () =
   assert.equal(request.version, 2);
 });
 
+test("leave extension rejects an overlapping request without consuming balance", async () => {
+  const d1 = createTestDb();
+  seedLeave(d1, {
+    id: "leave-extension-target",
+    status: "approved",
+    endAt: "2026-03-02T14:00:00.000Z",
+  });
+  d1.DB.exec(`
+    INSERT INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,closing_minutes,updated_at)
+      VALUES ('emp-1','type-1','2026-01-01','2026-12-31',1440,'2026-01-01');
+    INSERT INTO hr_leave_requests(
+      id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,
+      idempotency_key,created_by,created_at,updated_at
+    ) VALUES (
+      'leave-extension-conflict','emp-1','type-1','2026-03-03T06:00:00.000Z',
+      '2026-03-03T14:00:00.000Z',480,'طلب متداخل','pending',
+      'request-extension-conflict','emp-1','2026-01-01','2026-01-01'
+    );
+  `);
+
+  const response = await handleHrLeaveApi(
+    apiRequest("/api/hr/leave-requests/leave-extension-target", {
+      action: "extend",
+      idempotencyKey: "extend-conflict-123",
+      newEndAt: "2026-03-03T14:00:00.000Z",
+    }),
+    { DB: d1.DB as any },
+    { id: "owner-1", role: "owner" },
+    "*",
+  );
+  const request = await d1.DB.prepare(
+    "SELECT status,end_at,requested_minutes FROM hr_leave_requests WHERE id='leave-extension-target'",
+  ).first<any>();
+  const balance = await d1.DB.prepare(
+    "SELECT consumed_minutes,closing_minutes FROM hr_leave_balances WHERE employee_id='emp-1' AND leave_type_id='type-1'",
+  ).first<any>();
+  const ledger = await d1.DB.prepare(
+    "SELECT COUNT(*) AS count FROM hr_leave_ledger WHERE source_id='leave-extension-target'",
+  ).first<any>();
+
+  assert.equal(response?.status, 409);
+  assert.equal(request.status, "approved");
+  assert.equal(request.end_at, "2026-03-02T14:00:00.000Z");
+  assert.equal(Number(request.requested_minutes), 480);
+  assert.equal(Number(balance?.consumed_minutes), 0);
+  assert.equal(Number(balance?.closing_minutes), 1440);
+  assert.equal(Number(ledger?.count), 0);
+});
+
 test("failed R2 attachment deletion preserves the database attachment record", async () => {
   const d1 = createTestDb();
   seedLeave(d1, {

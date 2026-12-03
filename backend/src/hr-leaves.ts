@@ -1361,6 +1361,13 @@ export async function handleHrLeaveApi(
             400,
             origin,
           );
+        const overlap = await env.DB.prepare(
+          "SELECT id FROM hr_leave_requests WHERE employee_id=? AND id<>? AND status IN ('pending','approved','extended') AND start_at < ? AND end_at > ? LIMIT 1",
+        )
+          .bind(request.employee_id, request.id, newEndAt, request.end_at)
+          .first();
+        if (overlap)
+          return json({ error: "يتداخل التمديد مع إجازة أخرى" }, 409, origin);
         const additionalMinutes = await scheduledLeaveMinutes(
           env,
           request.employee_id,
@@ -1371,7 +1378,7 @@ export async function handleHrLeaveApi(
           return json({ error: "مدة التمديد غير صحيحة" }, 400, origin);
         const results = await env.DB.batch([
           env.DB.prepare(
-            "INSERT INTO hr_leave_ledger(id,employee_id,leave_type_id,amount_minutes,balance_after_minutes,event_type,source_id,idempotency_key,reason,actor_id,occurred_at,created_at) SELECT ?,b.employee_id,b.leave_type_id,?,b.closing_minutes-?,'consumption',?,?,?, ?,?,? FROM hr_leave_balances b WHERE b.employee_id=? AND b.leave_type_id=? AND b.closing_minutes >= ? AND EXISTS (SELECT 1 FROM hr_leave_requests r WHERE r.id=? AND r.status IN ('approved','extended'))",
+            "INSERT INTO hr_leave_ledger(id,employee_id,leave_type_id,amount_minutes,balance_after_minutes,event_type,source_id,idempotency_key,reason,actor_id,occurred_at,created_at) SELECT ?,b.employee_id,b.leave_type_id,?,b.closing_minutes-?,'consumption',?,?,?, ?,?,? FROM hr_leave_balances b WHERE b.employee_id=? AND b.leave_type_id=? AND b.closing_minutes >= ? AND EXISTS (SELECT 1 FROM hr_leave_requests r WHERE r.id=? AND r.status IN ('approved','extended')) AND NOT EXISTS (SELECT 1 FROM hr_leave_requests overlapping WHERE overlapping.employee_id=? AND overlapping.id<>? AND overlapping.status IN ('pending','approved','extended') AND overlapping.start_at < ? AND overlapping.end_at > ?)",
           ).bind(
             uid(),
             -additionalMinutes,
@@ -1386,6 +1393,10 @@ export async function handleHrLeaveApi(
             request.leave_type_id,
             additionalMinutes,
             request.id,
+            request.employee_id,
+            request.id,
+            newEndAt,
+            request.end_at,
           ),
           env.DB.prepare(
             "UPDATE hr_leave_balances SET consumed_minutes=consumed_minutes+?,closing_minutes=closing_minutes-?,version=version+1,updated_at=? WHERE employee_id=? AND leave_type_id=? AND EXISTS (SELECT 1 FROM hr_leave_ledger l WHERE l.idempotency_key=? AND l.source_id=? )",
