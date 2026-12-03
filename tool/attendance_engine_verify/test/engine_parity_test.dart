@@ -47,6 +47,20 @@ void main() {
     });
   }
 
+  test('pairing is deterministic when events arrive out of chronological order', () {
+    final sameDay = (scenarios['scenarios'] as List)
+        .cast<Map<String, dynamic>>()
+        .firstWhere((item) => item['name'] == 'same_day');
+    final reordered = Map<String, dynamic>.from(sameDay)
+      ..['events'] = (sameDay['events'] as List).reversed.toList();
+    final expectedRun = runScenario(sameDay, policy).toJson();
+    final reorderedRun = runScenario(reordered, policy).toJson();
+    expect(
+      const DeepCollectionEquality().equals(reorderedRun, expectedRun),
+      isTrue,
+    );
+  });
+
   test('rotation schedules and pairing preserve 24 to 168 hour shifts', () {
     for (final durationHours in [24, 36, 48, 72, 96, 168]) {
       final durationMinutes = durationHours * 60;
