@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { createTestDb } from "./d1";
 import { handleEnterpriseApi } from "../../src/enterprise/api";
 import { handleDailyStatus } from "../../src/attendance-engine";
-import { transitionPendingRequest } from "../../src/requests";
+import {
+  getRequestNotificationRecipients,
+  transitionPendingRequest,
+} from "../../src/requests";
 
 function seed(d1: ReturnType<typeof createTestDb>) {
   d1.DB.exec(
@@ -1125,4 +1128,26 @@ test("concurrent request reviewers cannot both transition the same pending reque
   assert.ok(["approved", "rejected"].includes(requestRow.status));
   assert.ok(["manager-1", "manager-2"].includes(requestRow.reviewed_by));
   assert.equal(requestRow.reviewed_at, reviewedAt);
+});
+
+
+test("request notifications are limited to managers in the employee scope and global owners", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec(
+    "INSERT INTO employees(id,job_number,name,status,organization_id,schedule_type,work_days_json) VALUES('emp-3','102','خالد','active','org-2','ADMIN','[0,1,2,3,4,5,6]')",
+  );
+  d1.DB.exec(
+    "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,created_at) VALUES('mgr-2','mgr2','hash','مدير آخر','manager',1,'org-2','2026-01-01')",
+  );
+  d1.DB.exec(
+    "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at) VALUES('own-1','owner','hash','مالك','owner',1,'2026-01-01')",
+  );
+
+  const recipients = await getRequestNotificationRecipients(
+    d1.DB as any,
+    "emp-1",
+  );
+
+  assert.deepEqual(recipients, ["own-1", "mgr-1"]);
 });
