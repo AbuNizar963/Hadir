@@ -20,7 +20,7 @@ class _RecordingAdapter implements HttpClientAdapter {
   ) async {
     lastRequest = options;
     return ResponseBody.fromString(
-      '{"ok":true,"challengeId":"challenge-1","expiresAt":"2026-12-03T00:01:00.000Z"}',
+      '{"ok":true,"challengeId":"challenge-1","expiresAt":"2026-12-03T00:01:00.000Z","timezone":"Asia/Damascus","serverNow":"2026-12-03T00:00:00.000Z"}',
       201,
       headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
     );
@@ -195,6 +195,11 @@ void main() {
     });
     expect(adapter.lastRequest?.path, '/api/attendance');
     expect(adapter.lastRequest?.headers['x-device-id'], 'device-1');
+
+    final clock = await api.systemClock();
+    expect(adapter.lastRequest?.path, '/api/system/timezone');
+    expect(clock['timezone'], 'Asia/Damascus');
+    expect(clock['serverNow'], '2026-12-03T00:00:00.000Z');
 
     dio.close();
   });
