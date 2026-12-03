@@ -642,6 +642,21 @@ export async function getBackendOrganizationalReference() {
   return request<BackendOrganizationalReference>("/api/organizational-reference", {}, "admin");
 }
 
+export async function createBackendOrganizationalReference(input: {
+  entity: "organization" | "branch" | "department";
+  code: string;
+  name: string;
+  organizationId?: string;
+  branchId?: string | null;
+  timezone?: string;
+}) {
+  return request<{ entity: string; id: string; code: string; name: string }>(
+    "/api/organizational-reference",
+    { method: "POST", body: JSON.stringify(input) },
+    "admin",
+  );
+}
+
 export type BackendAttendancePolicy = {
   version: string;
   graceMinutes: number;
