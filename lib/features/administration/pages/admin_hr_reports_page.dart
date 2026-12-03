@@ -260,16 +260,24 @@ class _AdminHrReportsPageState extends State<AdminHrReportsPage> {
           pw.Text('القسم: ${_tab == 'requests' ? 'طلبات الإجازات' : _tab == 'balances' ? 'الأرصدة' : _tab == 'movements' ? 'حركات الرصيد' : 'الأذونات الزمنية'}'),
           pw.Text('الفترة: ${_date(_from)} – ${_date(_to)}'),
           pw.SizedBox(height: 12),
-          pw.Table.fromTextArray(
-            headers: headers,
-            data: rows,
-            headerStyle: pw.TextStyle(font: bold, fontSize: 8, color: PdfColors.white),
-            cellStyle: pw.TextStyle(font: regular, fontSize: 7),
-            headerDecoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xff173f5f)),
-            cellAlignment: pw.Alignment.centerRight,
-            headerAlignment: pw.Alignment.centerRight,
+          pw.Table(
             border: pw.TableBorder.all(color: PdfColors.blueGrey200, width: .35),
-            cellPadding: const pw.EdgeInsets.all(4),
+            defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+            children: [
+              pw.TableRow(
+                decoration: pw.BoxDecoration(color: PdfColor.fromInt(0xff173f5f)),
+                children: headers.map((header) => pw.Padding(
+                  padding: const pw.EdgeInsets.all(4),
+                  child: pw.Text(header, textAlign: pw.TextAlign.right, style: pw.TextStyle(font: bold, fontSize: 8, color: PdfColors.white)),
+                )).toList(),
+              ),
+              ...rows.map((row) => pw.TableRow(
+                children: row.map((cell) => pw.Padding(
+                  padding: const pw.EdgeInsets.all(4),
+                  child: pw.Text(cell, textAlign: pw.TextAlign.right, style: pw.TextStyle(font: regular, fontSize: 7)),
+                )).toList(),
+              )),
+            ],
           ),
         ],
       ));
