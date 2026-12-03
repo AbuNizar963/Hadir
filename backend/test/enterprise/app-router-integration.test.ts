@@ -83,9 +83,13 @@ test("worker app exposes a public compatibility gate for ordered frontend deploy
   );
   assert.equal(response.status, 200);
   const body = await response.json() as {
+    ok?: boolean;
     apiVersion?: string;
     capabilities?: string[];
+    missingSchema?: string[];
   };
+  assert.equal(body.ok, true);
+  assert.deepEqual(body.missingSchema, []);
   assert.equal(body.apiVersion, "hadir-api-0039");
   assert.ok(body.capabilities?.includes("hr-leave-lifecycle-v2"));
   assert.ok(body.capabilities?.includes("enterprise-api-v1"));
