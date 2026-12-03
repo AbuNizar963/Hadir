@@ -47,7 +47,7 @@ jobs:
         run: |
           set -euo pipefail
           set +e
-          output="$(npx wrangler d1 execute Hadir --remote --command "SELECT 1 AS ok;" 2>&1)"
+          output="$(npx wrangler d1 execute hadir --remote --command "SELECT 1 AS ok;" 2>&1)"
           status=$?
           set -e
           printf '%s\n' "$output"
@@ -61,6 +61,28 @@ jobs:
             exit "$status"
           fi
 
+      - name: Export and verify private production D1 backup
+        working-directory: backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
+          backup_file="/tmp/hadir-d1-production-$timestamp.sql"
+          object_key="production/hadir-d1-$timestamp-$GITHUB_RUN_ID-$GITHUB_SHA.sql"
+          npx wrangler d1 export hadir --remote --output "$backup_file"
+          test -s "$backup_file"
+          backup_bytes="$(wc -c < "$backup_file" | tr -d ' ')"
+          backup_sha="$(sha256sum "$backup_file" | awk '{print $1}')"
+          npx wrangler r2 object put "hadir-d1-backups/$object_key" --file "$backup_file" --content-type application/sql --remote --jurisdiction eu --config wrangler.jsonc
+          npx wrangler r2 object get "hadir-d1-backups/$object_key" --file /tmp/hadir-d1-backup-verify.sql --remote --jurisdiction eu --config wrangler.jsonc
+          cmp "$backup_file" /tmp/hadir-d1-backup-verify.sql
+          {
+            echo "### Production D1 backup verified"
+            echo "- R2 object: hadir-d1-backups/$object_key"
+            echo "- Size: $backup_bytes bytes"
+            echo "- SHA-256: $backup_sha"
+          } >> "$GITHUB_STEP_SUMMARY"
+          rm -f "$backup_file" /tmp/hadir-d1-backup-verify.sql
       - name: Apply pending remote D1 migrations
         working-directory: backend
         shell: bash
@@ -69,7 +91,7 @@ jobs:
           # The migration ledger makes this command idempotent. Applying it on
           # every backend deployment avoids shallow-history false negatives and
           # guarantees the Worker never reaches new code before its schema.
-          timeout 120s npx wrangler d1 migrations apply Hadir --remote
+          timeout 120s npx wrangler d1 migrations apply hadir --remote
 
       - name: Verify employee foreign-key lifecycle
         working-directory: backend
@@ -94,7 +116,7 @@ jobs:
                   "wrangler",
                   "d1",
                   "execute",
-                  "Hadir",
+                  "hadir",
                   "--remote",
                   "--json",
                   "--command",
@@ -155,7 +177,7 @@ jobs:
           python - <<'PY'
           import json, subprocess
           def query(sql):
-              raw = subprocess.check_output(["npx","wrangler","d1","execute","Hadir","--remote","--json","--command",sql], text=True)
+              raw = subprocess.check_output(["npx","wrangler","d1","execute","hadir","--remote","--json","--command",sql], text=True)
               data=json.loads(raw); rows=[]
               for result in data if isinstance(data,list) else []: rows.extend(result.get("results") or [])
               return rows
@@ -185,7 +207,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          schema="$(npx wrangler d1 execute Hadir --remote --json --command 'PRAGMA table_info("auth_sessions")')"
+          schema="$(npx wrangler d1 execute hadir --remote --json --command 'PRAGMA table_info("auth_sessions")')"
           printf '%s\n' "$schema"
           python - "$schema" <<'PY'
           import json, sys
@@ -287,7 +309,7 @@ jobs:
           period_from=f"{year:04d}-{month:02d}-01"; next_month=datetime(year+(month==12),1 if month==12 else month+1,1); period_to=(next_month-timedelta(days=1)).strftime("%Y-%m-%d")
           expected_id=f"attendance_period_{period_from}"
           sql=f"SELECT report_id,period_from,period_to,status,file_key,file_size,file_sha256,locked_at FROM report_archives WHERE report_id='{expected_id}';"
-          raw=subprocess.check_output(["npx","wrangler","d1","execute","Hadir","--remote","--json","--command",sql],text=True)
+          raw=subprocess.check_output(["npx","wrangler","d1","execute","hadir","--remote","--json","--command",sql],text=True)
           data=json.loads(raw); rows=[]
           for result in data if isinstance(data,list) else []: rows.extend(result.get("results") or [])
           if not rows:

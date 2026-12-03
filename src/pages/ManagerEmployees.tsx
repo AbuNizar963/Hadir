@@ -50,6 +50,9 @@ type FormState = {
   rotationDailyAttendanceTime: string;
   rotationDailyAttendanceGraceMinutes: string;
   locationId: string;
+  organizationId: string;
+  branchId: string;
+  departmentId: string;
   specialties: string;
 };
 const emptyForm: FormState = {
@@ -70,6 +73,9 @@ const emptyForm: FormState = {
   rotationDailyAttendanceTime: "12:00",
   rotationDailyAttendanceGraceMinutes: "",
   locationId: "",
+  organizationId: "",
+  branchId: "",
+  departmentId: "",
   specialties: "general",
 };
 const days = [
@@ -117,6 +123,9 @@ function formFrom(e: Employee): FormState {
         ? ""
         : String(e.rotationDailyAttendanceGraceMinutes),
     locationId: e.locationId || "",
+    organizationId: e.organizationId || "",
+    branchId: e.branchId || "",
+    departmentId: e.departmentId || "",
     specialties: (e.specialties || []).join(", "),
   };
 }
@@ -502,6 +511,7 @@ export default function ManagerEmployees() {
   const [locations, setLocations] = useState<Location[]>(
     () => getSettings().locations || [],
   );
+  const [orgRefs, setOrgRefs] = useState<{ organizations: Array<{id:string;name:string}>; branches: Array<{id:string;organizationId:string;name:string}>; departments: Array<{id:string;organizationId:string;branchId?:string|null;name:string}> }>({ organizations: [], branches: [], departments: [] });
   const [escapeEvents, setEscapeEvents] = useState<EscapeEvent[]>([]);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -529,6 +539,14 @@ export default function ManagerEmployees() {
   const load = useCallback(async (showSpinner = true) => {
     if (showSpinner) setLoading(true);
     try {
+      if (backendEnabled) {
+        try {
+          const token = localStorage.getItem("hadir.api.token.admin") || "";
+          const api = String(import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+          const ref = await fetch(`${api}/api/organizational-reference`, { headers: { Authorization: `Bearer ${token}` } });
+          if (ref.ok) setOrgRefs(await ref.json());
+        } catch { /* older deployments may not expose references yet */ }
+      }
       const rows = backendEnabled
         ? await getBackendEmployees()
         : getEmployees();
@@ -861,6 +879,9 @@ export default function ManagerEmployees() {
             : 0,
         earlyCheckoutGraceMinutes: earlyCheckoutGrace,
         locationId: form.locationId || null,
+        organizationId: form.organizationId || null,
+        branchId: form.branchId || null,
+        departmentId: form.departmentId || null,
         specialties,
       };
       if (pin) payload.pin = pin;
@@ -923,6 +944,9 @@ export default function ManagerEmployees() {
           rotationDailyAttendanceGraceMinutes:
             Number(form.rotationDailyAttendanceGraceMinutes) || 0,
           locationId: form.locationId || null,
+          organizationId: form.organizationId || null,
+          branchId: form.branchId || null,
+          departmentId: form.departmentId || null,
           specialties,
           avatar: null,
         };
@@ -1352,6 +1376,26 @@ export default function ManagerEmployees() {
                         {l.name}
                       </option>
                     ))}
+                </select>
+              </Field>
+            </div>
+            <div className="mt-4 grid gap-4 md:grid-cols-3">
+              <Field label="المؤسسة">
+                <select className="input w-full" value={form.organizationId} onChange={(e) => setForm((p) => ({ ...p, organizationId: e.target.value, branchId: "", departmentId: "" }))}>
+                  <option value="">اختر المؤسسة</option>
+                  {orgRefs.organizations.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </select>
+              </Field>
+              <Field label="الفرع">
+                <select className="input w-full" value={form.branchId} onChange={(e) => setForm((p) => ({ ...p, branchId: e.target.value, departmentId: "" }))}>
+                  <option value="">كل الفروع / غير محدد</option>
+                  {orgRefs.branches.filter((x) => !form.organizationId || x.organizationId === form.organizationId).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </select>
+              </Field>
+              <Field label="القسم">
+                <select className="input w-full" value={form.departmentId} onChange={(e) => setField("departmentId", e.target.value)}>
+                  <option value="">كل الأقسام / غير محدد</option>
+                  {orgRefs.departments.filter((x) => (!form.organizationId || x.organizationId === form.organizationId) && (!form.branchId || x.branchId === form.branchId)).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
                 </select>
               </Field>
             </div>

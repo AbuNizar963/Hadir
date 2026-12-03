@@ -1,3 +1,7 @@
+import {
+  administratorCanAccessEmployee,
+  resolveOrganizationAssignment,
+} from "./organizational-scope";
 type Role = "owner" | "manager" | "supervisor" | "staff";
 type Actor = { id: string; username: string; name: string; role: Role };
 type Env = { DB: D1Database; JWT_SECRET?: string; APP_ORIGIN?: string };
@@ -438,6 +442,9 @@ function employeeOut(r: any) {
     gracePeriodMinutes: r.grace_period_minutes,
     role: r.role,
     locationId: r.location_id,
+    organizationId: r.organization_id || null,
+    branchId: r.branch_id || null,
+    departmentId: r.department_id || null,
     rotationDaysOn: r.rotation_days_on,
     rotationDaysOff: r.rotation_days_off,
     workDays: arr(r.work_days_json),
@@ -829,9 +836,34 @@ export default {
       if (path === "/api/admins" && req.method === "GET") {
         if (!isAdmin(actor.role))
           return json({ error: "غير مصرح" }, 403, origin);
+        if (actor.role === "owner") {
+          const rows = await env.DB.prepare(
+            "SELECT id,username,name,role,active,organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId,created_at AS createdAt FROM admin_accounts ORDER BY name",
+          ).all<any>();
+          return json(rows.results, 200, origin);
+        }
+        const adminScope = await env.DB.prepare(
+          "SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
+        )
+          .bind(actor.id)
+          .first<any>();
+        if (!adminScope?.organization_id)
+          return json(
+            { error: "الحساب الإداري غير مرتبط بنطاق مؤسسي" },
+            403,
+            origin,
+          );
         const rows = await env.DB.prepare(
-          "SELECT id,username,name,role,active,created_at AS createdAt FROM admin_accounts ORDER BY name",
-        ).all<any>();
+          "SELECT id,username,name,role,active,organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId,created_at AS createdAt FROM admin_accounts WHERE organization_id=? AND (? IS NULL OR branch_id=?) AND (? IS NULL OR department_id=?) ORDER BY name",
+        )
+          .bind(
+            adminScope.organization_id,
+            adminScope.branch_id || null,
+            adminScope.branch_id || null,
+            adminScope.department_id || null,
+            adminScope.department_id || null,
+          )
+          .all<any>();
         return json(rows.results, 200, origin);
       }
       if (path === "/api/admins" && req.method === "POST") {
@@ -849,9 +881,20 @@ export default {
           !["manager", "supervisor"].includes(role)
         )
           return json({ error: "بيانات الحساب غير مكتملة" }, 400, origin);
+        const assignment = await resolveOrganizationAssignment(env.DB, actor, {
+          organizationId: b.organizationId || "org-default",
+          branchId: b.branchId,
+          departmentId: b.departmentId,
+        });
+        if (!assignment)
+          return json(
+            { error: "نطاق المؤسسة أو الفرع أو القسم غير صالح" },
+            400,
+            origin,
+          );
         try {
           await env.DB.prepare(
-            "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at) VALUES(?,?,?,?,?,?,?)",
+            "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,branch_id,department_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
           )
             .bind(
               uid(),
@@ -860,6 +903,9 @@ export default {
               name,
               role,
               1,
+              assignment.organizationId,
+              assignment.branchId,
+              assignment.departmentId,
               now(),
             )
             .run();
@@ -896,17 +942,37 @@ export default {
               id,
             )
             .run();
+        if (b.active === false)
+          await env.DB.prepare(
+            "UPDATE auth_sessions SET revoked_at=? WHERE user_id=? AND user_type='admin' AND revoked_at IS NULL",
+          )
+            .bind(now(), id)
+            .run();
         return json({ ok: true }, 200, origin);
       }
       if (path.startsWith("/api/admins/") && req.method === "DELETE") {
         if (!isOwner(actor.role))
           return json({ error: "المالك فقط" }, 403, origin);
-        await env.DB.prepare(
-          "DELETE FROM admin_accounts WHERE id=? AND role!='owner'",
-        )
-          .bind(decodeURIComponent(path.split("/").pop() || ""))
-          .run();
-        return json({ ok: true }, 200, origin);
+        const id = decodeURIComponent(path.split("/").pop() || "");
+        if (!id) return json({ error: "معرّف الحساب غير صالح" }, 400, origin);
+        await env.DB.batch([
+          env.DB.prepare(
+            "UPDATE admin_accounts SET active=0 WHERE id=? AND role!='owner'",
+          ).bind(id),
+          env.DB.prepare(
+            "UPDATE auth_sessions SET revoked_at=? WHERE user_id=? AND user_type='admin' AND revoked_at IS NULL",
+          ).bind(now(), id),
+        ]);
+        await audit(
+          env,
+          req,
+          actor.name,
+          "admin-archived",
+          "success",
+          null,
+          id,
+        );
+        return json({ ok: true, archived: true }, 200, origin);
       }
       if (
         path.startsWith("/api/employees/") &&
@@ -926,6 +992,51 @@ export default {
           .bind(id)
           .first<any>();
         if (!current) return json({ error: "الموظف غير موجود" }, 404, origin);
+        if (!(await administratorCanAccessEmployee(env.DB, actor, id)))
+          return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
+        const scopeWasRequested =
+          b.organizationId !== undefined ||
+          b.branchId !== undefined ||
+          b.departmentId !== undefined;
+        if (actor.role !== "owner" && scopeWasRequested)
+          return json(
+            { error: "لا تملك صلاحية تغيير النطاق المؤسسي للموظف" },
+            403,
+            origin,
+          );
+        if (actor.role === "owner" && scopeWasRequested) {
+          const organizationChanged =
+            b.organizationId !== undefined &&
+            String(b.organizationId) !== String(current.organization_id || "");
+          const assignment = await resolveOrganizationAssignment(
+            env.DB,
+            actor,
+            {
+              organizationId: b.organizationId ?? current.organization_id,
+              branchId:
+                b.branchId !== undefined
+                  ? b.branchId
+                  : organizationChanged
+                    ? null
+                    : current.branch_id,
+              departmentId:
+                b.departmentId !== undefined
+                  ? b.departmentId
+                  : organizationChanged
+                    ? null
+                    : current.department_id,
+            },
+          );
+          if (!assignment)
+            return json(
+              { error: "نطاق المؤسسة أو الفرع أو القسم غير صالح" },
+              400,
+              origin,
+            );
+          b.organizationId = assignment.organizationId;
+          b.branchId = assignment.branchId;
+          b.departmentId = assignment.departmentId;
+        }
         let jobNumberChanged = false;
         let previousJobNumber = String(current.job_number || "");
         if (b.jobNumber !== undefined) {
@@ -975,6 +1086,9 @@ export default {
           gracePeriodMinutes: "grace_period_minutes",
           role: "role",
           locationId: "location_id",
+          organizationId: "organization_id",
+          branchId: "branch_id",
+          departmentId: "department_id",
           rotationDaysOn: "rotation_days_on",
           rotationDaysOff: "rotation_days_off",
           avatar: "avatar",
@@ -1052,12 +1166,128 @@ export default {
           origin,
         );
       }
+      if (path === "/api/organizational-reference" && req.method === "GET") {
+        if (!isAdmin(actor.role))
+          return json({ error: "غير مصرح" }, 403, origin);
+        if (actor.role === "owner") {
+          const [organizations, branches, departments, policies] =
+            await Promise.all([
+              env.DB.prepare(
+                "SELECT id,code,name,timezone,active FROM organizations WHERE active=1 ORDER BY name",
+              ).all<any>(),
+              env.DB.prepare(
+                "SELECT id,organization_id AS organizationId,code,name,active FROM branches WHERE active=1 ORDER BY name",
+              ).all<any>(),
+              env.DB.prepare(
+                "SELECT id,organization_id AS organizationId,branch_id AS branchId,code,name,active FROM departments WHERE active=1 ORDER BY name",
+              ).all<any>(),
+              env.DB.prepare(
+                "SELECT id,organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId,version,effective_from AS effectiveFrom,active FROM enterprise_policies WHERE active=1 ORDER BY effective_from DESC",
+              ).all<any>(),
+            ]);
+          return json(
+            {
+              organizations: organizations.results || [],
+              branches: branches.results || [],
+              departments: departments.results || [],
+              policies: policies.results || [],
+            },
+            200,
+            origin,
+          );
+        }
+        const scope = await env.DB.prepare(
+          "SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
+        )
+          .bind(actor.id)
+          .first<any>();
+        if (!scope?.organization_id)
+          return json(
+            { error: "الحساب الإداري غير مرتبط بنطاق مؤسسي" },
+            403,
+            origin,
+          );
+        const [organization, branches, departments, policies] =
+          await Promise.all([
+            env.DB.prepare(
+              "SELECT id,code,name,timezone,active FROM organizations WHERE id=? AND active=1",
+            )
+              .bind(scope.organization_id)
+              .all<any>(),
+            env.DB.prepare(
+              "SELECT id,organization_id AS organizationId,code,name,active FROM branches WHERE organization_id=? AND (? IS NULL OR id=?) AND active=1 ORDER BY name",
+            )
+              .bind(
+                scope.organization_id,
+                scope.branch_id || null,
+                scope.branch_id || null,
+              )
+              .all<any>(),
+            env.DB.prepare(
+              "SELECT id,organization_id AS organizationId,branch_id AS branchId,code,name,active FROM departments WHERE organization_id=? AND (? IS NULL OR branch_id=?) AND (? IS NULL OR id IN (SELECT department_id FROM admin_accounts WHERE id=?)) AND active=1 ORDER BY name",
+            )
+              .bind(
+                scope.organization_id,
+                scope.branch_id || null,
+                scope.branch_id || null,
+                scope.department_id || null,
+                actor.id,
+              )
+              .all<any>(),
+            env.DB.prepare(
+              "SELECT id,organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId,version,effective_from AS effectiveFrom,active FROM enterprise_policies WHERE organization_id=? AND (? IS NULL OR branch_id=?) AND (? IS NULL OR department_id=?) AND active=1 ORDER BY effective_from DESC",
+            )
+              .bind(
+                scope.organization_id,
+                scope.branch_id || null,
+                scope.branch_id || null,
+                scope.department_id || null,
+                scope.department_id || null,
+              )
+              .all<any>(),
+          ]);
+        return json(
+          {
+            organizations: organization.results || [],
+            branches: branches.results || [],
+            departments: departments.results || [],
+            policies: policies.results || [],
+          },
+          200,
+          origin,
+        );
+      }
       if (path === "/api/employees" && req.method === "GET") {
         if (!isAdmin(actor.role))
           return json({ error: "غير مصرح" }, 403, origin);
+        if (actor.role === "owner") {
+          const rows = await env.DB.prepare(
+            "SELECT * FROM employees ORDER BY name",
+          ).all<any>();
+          return json(rows.results.map(employeeOut), 200, origin);
+        }
+        const adminScope = await env.DB.prepare(
+          "SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
+        )
+          .bind(actor.id)
+          .first<any>();
+        if (!adminScope?.organization_id)
+          return json(
+            { error: "الحساب الإداري غير مرتبط بنطاق مؤسسي" },
+            403,
+            origin,
+          );
         const rows = await env.DB.prepare(
-          "SELECT * FROM employees ORDER BY name",
-        ).all<any>();
+          "SELECT * FROM employees WHERE organization_id=? AND (? IS NULL OR branch_id=?) AND (? IS NULL OR department_id=?) ORDER BY name",
+        )
+          .bind(
+            adminScope.organization_id,
+            adminScope.branch_id || null,
+            adminScope.branch_id || null,
+            adminScope.department_id || null,
+            adminScope.department_id || null,
+          )
+          .all<any>();
         return json(rows.results.map(employeeOut), 200, origin);
       }
       if (path === "/api/employees" && req.method === "POST") {
@@ -1073,17 +1303,31 @@ export default {
             400,
             origin,
           );
+        const assignment = await resolveOrganizationAssignment(env.DB, actor, {
+          organizationId:
+            actor.role === "owner"
+              ? b.organizationId || "org-default"
+              : b.organizationId,
+          branchId: b.branchId,
+          departmentId: b.departmentId,
+        });
+        if (!assignment)
+          return json(
+            { error: "لا يمكن إنشاء الموظف خارج النطاق المؤسسي المصرح به" },
+            403,
+            origin,
+          );
         try {
           const employeeId = String(b.id || uid());
           await env.DB.prepare(
-            "INSERT INTO employees(id,job_number,name,pin_hash,status,device_id,device_label,created_at,schedule_type,rotation_start_date,work_start_time,work_end_time,grace_period_minutes,role,location_id,rotation_days_on,rotation_days_off,rotation_daily_attendance_enabled,rotation_daily_attendance_time,rotation_daily_attendance_grace_minutes,early_checkout_grace_minutes,specialties_json,work_days_json,avatar) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO employees(id,job_number,name,pin_hash,status,device_id,device_label,created_at,schedule_type,rotation_start_date,work_start_time,work_end_time,grace_period_minutes,role,location_id,organization_id,branch_id,department_id,rotation_days_on,rotation_days_off,rotation_daily_attendance_enabled,rotation_daily_attendance_time,rotation_daily_attendance_grace_minutes,early_checkout_grace_minutes,specialties_json,work_days_json,avatar) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
           )
             .bind(
               employeeId,
               jobNumber,
               name,
               await hashPassword(pin),
-              b.status || "active",
+              "active",
               null,
               null,
               now(),
@@ -1094,6 +1338,9 @@ export default {
               Number(b.gracePeriodMinutes ?? 10),
               "staff",
               b.locationId || null,
+              assignment.organizationId,
+              assignment.branchId,
+              assignment.departmentId,
               b.rotationDaysOn ?? null,
               b.rotationDaysOff ?? null,
               b.rotationDailyAttendanceEnabled ? 1 : 0,
@@ -1147,84 +1394,38 @@ export default {
           .first<any>();
 
         if (!employee) return json({ error: "الموظف غير موجود" }, 404, origin);
+        if (!(await administratorCanAccessEmployee(env.DB, actor, employeeId)))
+          return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
 
         try {
-          /*
-           * Employee-owned operational records must not prevent lifecycle
-           * deletion. Historical attendance, audit, escape, reporting and
-           * archive records intentionally remain untouched because they carry
-           * their own employee name/job-number snapshots.
-           *
-           * The allowlist is checked against sqlite_master first so legacy D1
-           * installations can safely omit newer workforce/security tables.
-           */
-          const cleanupTables = [
-            ["daily_attendance_status", "employee_id"],
-            ["employee_passkeys", "employee_id"],
-            ["webauthn_challenges", "employee_id"],
-            ["employee_webauthn_credentials", "employee_id"],
-            ["employee_webauthn_challenges", "employee_id"],
-            ["employee_device_events", "employee_id"],
-            ["employee_requests", "employee_id"],
-            ["requests", "employee_id"],
-            ["violations", "employee_id"],
-            ["leave_requests", "employee_id"],
-            ["performance_reviews", "employee_id"],
-            ["payroll_entries", "employee_id"],
-            ["anomaly_events", "employee_id"],
-            ["auth_sessions", "user_id"],
-            ["notifications", "recipient_id"],
-            ["push_subscriptions", "user_id"],
-          ] as const;
-
-          const tableNames = cleanupTables.map(([table]) => table);
-          const placeholders = tableNames.map(() => "?").join(",");
-          const existingRows = await env.DB.prepare(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name IN (" +
-              placeholders +
-              ")",
-          )
-            .bind(...tableNames)
-            .all<{ name: string }>();
-          const existingTables = new Set(
-            existingRows.results.map((row) => String(row.name)),
+          // Archive instead of deleting: attendance, leave, payroll, review,
+          // audit and compliance history must remain available for retention.
+          await env.DB.batch([
+            env.DB.prepare(
+              "UPDATE employees SET status='inactive',device_id=NULL,device_label=NULL WHERE id=?",
+            ).bind(employeeId),
+            env.DB.prepare(
+              "UPDATE auth_sessions SET revoked_at=? WHERE user_id=? AND user_type='employee' AND revoked_at IS NULL",
+            ).bind(now(), employeeId),
+          ]);
+          await audit(
+            env,
+            req,
+            actor.name,
+            "employee-archived",
+            "success",
+            employeeId,
+            String(employee.jobNumber || ""),
+            "Employee archived; historical records retained",
           );
-
-          const cleanupStatements = cleanupTables
-            .filter(([table]) => existingTables.has(table))
-            .map(([table, column]) => {
-              if (table === "auth_sessions") {
-                return env.DB.prepare(
-                  "DELETE FROM auth_sessions WHERE user_id=? AND user_type='employee'",
-                ).bind(employeeId);
-              }
-
-              return env.DB.prepare(
-                "DELETE FROM " + table + " WHERE " + column + "=?",
-              ).bind(employeeId);
-            });
-
-          if (existingTables.has("tasks")) {
-            cleanupStatements.push(
-              env.DB.prepare(
-                "UPDATE tasks SET assignee_id=NULL WHERE assignee_id=?",
-              ).bind(employeeId),
-            );
-          }
-
-          cleanupStatements.push(
-            env.DB.prepare("DELETE FROM employees WHERE id=?").bind(employeeId),
-          );
-
-          await env.DB.batch(cleanupStatements);
         } catch (error) {
           const message =
             error instanceof Error ? error.message : String(error || "");
-          console.error("employee-delete-failed", { employeeId, message });
+          console.error("employee-archive-failed", { employeeId, message });
           return json(
             {
-              error: "تعذر حذف الموظف بسبب قيد في قاعدة البيانات.",
-              code: "EMPLOYEE_DELETE_CONSTRAINT",
+              error: "تعذرت أرشفة الموظف بسبب قيد في قاعدة البيانات.",
+              code: "EMPLOYEE_ARCHIVE_FAILED",
             },
             409,
             origin,
@@ -1234,6 +1435,12 @@ export default {
         return json(
           {
             ok: true,
+            archived: {
+              id: employee.id,
+              jobNumber: employee.jobNumber,
+              name: employee.name,
+            },
+            // Kept for clients that still read the legacy response property.
             deleted: {
               id: employee.id,
               jobNumber: employee.jobNumber,
@@ -1252,6 +1459,8 @@ export default {
         if (!canWrite(actor.role))
           return json({ error: "لا تملك صلاحية الكتابة" }, 403, origin);
         const id = decodeURIComponent(path.split("/").slice(-2, -1)[0] || "");
+        if (!id || !(await administratorCanAccessEmployee(env.DB, actor, id)))
+          return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
         await env.DB.prepare(
           "UPDATE employees SET device_id=NULL,device_label=NULL WHERE id=?",
         )
@@ -1276,12 +1485,53 @@ export default {
           ),
           2000,
         );
-        const query = employeeId
-          ? "SELECT id,employee_id AS employeeId,job_number AS jobNumber,employee_name AS employeeName,status,timestamp,reason,actor_id AS actorId,actor_name AS actorName,lat,lng,created_at AS createdAt FROM escape_events WHERE employee_id=? ORDER BY timestamp DESC LIMIT ?"
-          : "SELECT id,employee_id AS employeeId,job_number AS jobNumber,employee_name AS employeeName,status,timestamp,reason,actor_id AS actorId,actor_name AS actorName,lat,lng,created_at AS createdAt FROM escape_events ORDER BY timestamp DESC LIMIT ?";
-        const rows = employeeId
-          ? await env.DB.prepare(query).bind(employeeId, limit).all<any>()
-          : await env.DB.prepare(query).bind(limit).all<any>();
+        const select =
+          "SELECT event.id,event.employee_id AS employeeId,event.job_number AS jobNumber,event.employee_name AS employeeName,event.status,event.timestamp,event.reason,event.actor_id AS actorId,event.actor_name AS actorName,event.lat,event.lng,event.created_at AS createdAt FROM escape_events event";
+        if (actor.role === "owner" || actor.role === "staff") {
+          const query = employeeId
+            ? select +
+              " WHERE event.employee_id=? ORDER BY event.timestamp DESC LIMIT ?"
+            : select + " ORDER BY event.timestamp DESC LIMIT ?";
+          const rows = employeeId
+            ? await env.DB.prepare(query).bind(employeeId, limit).all<any>()
+            : await env.DB.prepare(query).bind(limit).all<any>();
+          return json(rows.results || [], 200, origin);
+        }
+        if (
+          employeeId &&
+          !(await administratorCanAccessEmployee(env.DB, actor, employeeId))
+        )
+          return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
+        const scope = await env.DB.prepare(
+          "SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
+        )
+          .bind(actor.id)
+          .first<any>();
+        if (!scope?.organization_id)
+          return json(
+            { error: "الحساب الإداري غير مرتبط بنطاق مؤسسي" },
+            403,
+            origin,
+          );
+        const scopedFilter =
+          " WHERE EXISTS (SELECT 1 FROM employees employee WHERE employee.id=event.employee_id AND employee.organization_id=? AND (? IS NULL OR employee.branch_id=?) AND (? IS NULL OR employee.department_id=?))";
+        const query =
+          select +
+          scopedFilter +
+          (employeeId ? " AND event.employee_id=?" : "") +
+          " ORDER BY event.timestamp DESC LIMIT ?";
+        const params: unknown[] = [
+          scope.organization_id,
+          scope.branch_id || null,
+          scope.branch_id || null,
+          scope.department_id || null,
+          scope.department_id || null,
+        ];
+        if (employeeId) params.push(employeeId);
+        params.push(limit);
+        const rows = await env.DB.prepare(query)
+          .bind(...params)
+          .all<any>();
         return json(rows.results || [], 200, origin);
       }
       if (path === "/api/escape-events" && req.method === "POST") {
@@ -1305,6 +1555,8 @@ export default {
           .bind(employeeId)
           .first<any>();
         if (!employee) return json({ error: "الموظف غير موجود" }, 404, origin);
+        if (!(await administratorCanAccessEmployee(env.DB, actor, employeeId)))
+          return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
         const last = await env.DB.prepare(
           "SELECT status,timestamp FROM escape_events WHERE employee_id=? ORDER BY timestamp DESC LIMIT 1",
         )

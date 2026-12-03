@@ -32,6 +32,7 @@ export async function enableWebPush(
   if (
     !userId ||
     typeof window === "undefined" ||
+    !window.isSecureContext ||
     !("Notification" in window) ||
     !("serviceWorker" in navigator) ||
     !("PushManager" in window)

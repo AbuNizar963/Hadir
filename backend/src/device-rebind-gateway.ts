@@ -19,6 +19,8 @@ type Env = {
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;
   PROFILE_IMAGES?: R2Bucket;
+  LEAVE_ATTACHMENTS?: R2Bucket;
+  REPORT_ARCHIVES?: R2Bucket;
 };
 
 function configuredOrigins(env: Env) {

@@ -1,4 +1,6 @@
 import { handleEmployeeAttendance } from "./employee-attendance-gateway";
+import { handleEnterpriseApi } from "./enterprise/api";
+import { handleHrLeaveApi } from "./hr-leaves";
 import {
   DEFAULT_SYSTEM_TIME_ZONE,
   getConfiguredSystemTimeZone,
@@ -16,6 +18,8 @@ type Env = {
   APP_TIMEZONE?: string;
   OWNER_RECOVERY_CODE?: string;
   PROFILE_IMAGES?: R2Bucket;
+  LEAVE_ATTACHMENTS?: R2Bucket;
+  REPORT_ARCHIVES?: R2Bucket;
 };
 const original = (await import("./recovery")).default;
 const uid = () => crypto.randomUUID();
@@ -558,6 +562,8 @@ export default {
           .run();
       return json({ ok: true }, 200, origin);
     }
+    const hrLeaveResponse = await handleHrLeaveApi(req, env, actor, origin);
+    if (hrLeaveResponse) return hrLeaveResponse;
     const requestMatch = path.match(/^\/api\/requests\/([^/]+)$/);
     const confirmMatch = path.match(/^\/api\/requests\/([^/]+)\/confirm$/);
     if (path === "/api/requests" && req.method === "GET") {
@@ -700,6 +706,13 @@ export default {
         );
       return json({ ok: true, status: "confirmed" }, 200, origin);
     }
+    const enterpriseResponse = await handleEnterpriseApi(
+      req,
+      env,
+      actor,
+      origin,
+    );
+    if (enterpriseResponse) return enterpriseResponse;
     const response = await original.fetch(req, env, ctx);
     return response;
   },

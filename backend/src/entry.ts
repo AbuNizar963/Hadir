@@ -1,3 +1,4 @@
+import { administratorCanAccessEmployee } from "./organizational-scope";
 import { requestWithBodyLimit } from "./request-body-limit.js";
 import app from "./app";
 import { HadirRealtime } from "./realtime";
@@ -19,6 +20,8 @@ type Env = {
   APP_ORIGIN?: string;
   OWNER_RECOVERY_CODE?: string;
   PROFILE_IMAGES?: R2Bucket;
+  LEAVE_ATTACHMENTS?: R2Bucket;
+  REPORT_ARCHIVES?: R2Bucket;
   WEBAUTHN_RP_ID?: string;
   WEBAUTHN_ORIGIN?: string;
 };
@@ -457,10 +460,15 @@ export default {
           });
         const boundedRequest = await requestWithBodyLimit(request, 64 * 1024);
         if (!boundedRequest)
-          return new Response(JSON.stringify({ error: "حجم بيانات مفتاح الجهاز يتجاوز الحد المسموح" }), {
-            status: 413,
-            headers: { ...cors(origin), "content-type": "application/json" },
-          });
+          return new Response(
+            JSON.stringify({
+              error: "حجم بيانات مفتاح الجهاز يتجاوز الحد المسموح",
+            }),
+            {
+              status: 413,
+              headers: { ...cors(origin), "content-type": "application/json" },
+            },
+          );
         const body = await boundedRequest.json().catch(() => null);
         if (!body)
           return new Response(
@@ -536,6 +544,14 @@ export default {
             status: 404,
             headers: { ...cors(origin), "content-type": "application/json" },
           });
+        if (!(await administratorCanAccessEmployee(env.DB, admin, employeeId)))
+          return new Response(
+            JSON.stringify({ error: "الموظف خارج نطاقك الإداري" }),
+            {
+              status: 403,
+              headers: { ...cors(origin), "content-type": "application/json" },
+            },
+          );
         await clearEmployeeDevice(env, employeeId);
         await env.DB.prepare(
           "INSERT INTO audit(id,employee_id,job_number,actor_name,action,result,reason,timestamp,device_id,ip) VALUES(?,?,?,?,?,?,?,?,?,?)",

@@ -16,6 +16,8 @@ type Env = {
   JWT_SECRET?: string;
   OWNER_RECOVERY_CODE?: string;
   PROFILE_IMAGES?: R2Bucket;
+  LEAVE_ATTACHMENTS?: R2Bucket;
+  REPORT_ARCHIVES?: R2Bucket;
   AI?: { run(model: string, input: Record<string, unknown>): Promise<any> };
 };
 type ProfileActor = {

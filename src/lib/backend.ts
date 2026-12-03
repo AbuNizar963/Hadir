@@ -255,6 +255,14 @@ async function requestWithRetry<T>(
     ? lastError
     : new Error("تعذر الاتصال بخادم حاضر.");
 }
+/** Authenticated GET used by additive feature clients (enterprise reports). */
+export async function backendGet<T>(
+  path: string,
+  roleHint?: RoleHint,
+): Promise<T> {
+  return requestWithRetry<T>(path, { method: "GET" }, 3, roleHint);
+}
+
 async function uploadEmployeeAvatar(
   employeeId: string,
   dataUrl: string,
@@ -394,16 +402,24 @@ export async function backendMe() {
   );
 }
 export async function getBackendAdmins() {
-  return request<
+  const admins = await request<
     Array<{
       id: string;
       username: string;
       name: string;
       role: "owner" | "manager" | "supervisor";
-      active: boolean;
+      active: boolean | number | string;
       createdAt: string;
     }>
   >("/api/admins", {}, "admin");
+
+  return admins.map((admin) => ({
+    ...admin,
+    active:
+      admin.active === true ||
+      admin.active === 1 ||
+      admin.active === "1",
+  }));
 }
 export async function createBackendAdmin(input: {
   name: string;
@@ -553,6 +569,145 @@ export async function updateBackendRequest(
     { method: "PATCH", body: JSON.stringify({ status }) },
     3,
     "admin",
+  );
+}
+export type HrLeaveType = {
+  id: string;
+  code: string;
+  name: string;
+  unit: "day" | "hour";
+  paid: number;
+  defaultEntitlementMinutes: number;
+  minRequestMinutes: number;
+  maxRequestMinutes: number | null;
+  requiresAttachment: number;
+  active: number;
+};
+export type HrLeaveBalance = {
+  employee_id: string;
+  leave_type_id: string;
+  period_start: string;
+  period_end: string;
+  opening_minutes: number;
+  accrued_minutes: number;
+  consumed_minutes: number;
+  restored_minutes: number;
+  closing_minutes: number;
+  version: number;
+};
+export type HrLeaveRequest = {
+  id: string;
+  employee_id: string;
+  leave_type_id: string;
+  start_at: string;
+  end_at: string;
+  requested_minutes: number;
+  reason: string;
+  status: string;
+  created_at: string;
+  approved_at?: string | null;
+};
+export async function getBackendHrLeaveTypes() {
+  return request<HrLeaveType[]>("/api/hr/leave-types", {}, "employee");
+}
+export async function getBackendHrLeaveBalances(employeeId?: string) {
+  const query = employeeId ? `?employeeId=${encodeURIComponent(employeeId)}` : "";
+  return request<HrLeaveBalance[]>(`/api/hr/leave-balances${query}`, {}, "employee");
+}
+export async function getBackendHrLeaveRequests(employeeId?: string, roleHint: RoleHint = activeRole() || "employee") {
+  const query = employeeId ? `?employeeId=${encodeURIComponent(employeeId)}` : "";
+  return request<HrLeaveRequest[]>(`/api/hr/leave-requests${query}`, {}, roleHint);
+}
+export async function createBackendHrLeaveRequest(input: {
+  leaveTypeId: string;
+  startAt: string;
+  endAt: string;
+  requestedMinutes: number;
+  reason: string;
+}) {
+  return requestWithRetry<{ ok: boolean; id: string; status: string }>(
+    "/api/hr/leave-requests",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        ...input,
+        idempotencyKey: `web-leave-${crypto.randomUUID()}`,
+      }),
+    },
+    1,
+    "employee",
+  );
+}
+export async function reviewBackendHrLeaveRequest(id: string, status: "approved" | "rejected", reason?: string) {
+  return requestWithRetry<{ ok: boolean; status: string }>(
+    `/api/hr/leave-requests/${encodeURIComponent(id)}`,
+    { method: "PATCH", body: JSON.stringify({ status, reason: reason?.trim() || undefined }) },
+    1,
+    "admin",
+  );
+}
+export async function manageBackendHrLeaveApproval(
+  id: string,
+  input: {
+    action: "delegate" | "escalate" | "return_for_edit";
+    reason: string;
+    toApproverId?: string;
+    startsAt?: string;
+    endsAt?: string;
+    toRole?: "owner";
+  },
+) {
+  return requestWithRetry<{ ok: boolean; status: string }>(
+    `/api/hr/leave-requests/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({
+        action: input.action,
+        reason: input.reason.trim(),
+        toApproverId: input.toApproverId,
+        startsAt: input.startsAt,
+        endsAt: input.endsAt,
+        toRole: input.toRole,
+      }),
+    },
+    1,
+    "admin",
+  );
+}
+
+export type HrLeaveLifecycleAction = "edit" | "split" | "cancel" | "extend" | "early_return";
+export async function updateBackendHrLeaveLifecycle(input: {
+  id: string;
+  action: HrLeaveLifecycleAction;
+  idempotencyKey: string;
+  newEndAt?: string;
+  actualReturnAt?: string;
+  leaveTypeId?: string;
+  startAt?: string;
+  endAt?: string;
+  splitAt?: string;
+  additionalMinutes?: number;
+  reason?: string;
+}) {
+  return requestWithRetry<{ ok: boolean; id: string; status: string; restoredMinutes?: number; additionalMinutes?: number }>(
+    `/api/hr/leave-requests/${encodeURIComponent(input.id)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({
+        action: input.action,
+        idempotencyKey: input.idempotencyKey,
+        newEndAt: input.newEndAt,
+        actualReturnAt: input.actualReturnAt,
+        leaveTypeId: input.leaveTypeId,
+        startAt: input.startAt,
+        endAt: input.endAt,
+        splitAt: input.splitAt,
+        additionalMinutes: input.additionalMinutes,
+        reason: input.reason?.trim() || undefined,
+      }),
+    },
+    1,
+    "employee",
   );
 }
 export async function getBackendAudit(limit = 500) {

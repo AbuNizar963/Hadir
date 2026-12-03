@@ -1,0 +1,127 @@
+# عقد البيانات والعقود الذهبية
+
+## الإصدارات
+
+| الثابت | القيمة |
+|---|---|
+| `CONTRACT_VERSION` | `hadir.attendance.v1` |
+| `ENGINE_VERSION` | `enterprise-attendance-1.0.0` |
+| `DEFAULT_POLICY_VERSION` | `policy-default-1.0.0` |
+
+أي تغيير في معنى الحقول أو الاحتساب يتطلب رفع إصدار المحرك ورفع العقد وتحديث `expected.json`.
+
+## نموذج البيانات (D1 — الترحيل 0029)
+
+### `raw_time_events`
+
+| الحقل | النوع | ملاحظات |
+|---|---|---|
+| `event_id` | TEXT PK | معرّف الحدث |
+| `employee_id` | TEXT | مرجع منطقي للموظف |
+| `event_type` | TEXT | CHECK_IN / CHECK_OUT / BREAK_START / BREAK_END / ADJUSTMENT |
+| `occurred_at` | TEXT | UTC ISO مطلق |
+| `server_received_at` | TEXT | وقت الاستلام في Worker |
+| `timezone` | TEXT | IANA وقت الحدث |
+| `source` | TEXT | WEB/MOBILE/DEVICE/ADMIN/VIP/AUTO/IMPORT/CORRECTION |
+| `provenance_json` | TEXT | منفّذ/دور/قناة |
+| `idempotency_key` | TEXT | فريد لكل موظف |
+| `schedule_assignment_id` | TEXT | الإسناد المطبق إن وُجد |
+| `policy_version`, `engine_version` | TEXT | إصدارات الاحتساب |
+| `sequence` | INTEGER | ترتيب الحدث |
+| `created_at` | TEXT | طابع زمني |
+
+قيود: `UNIQUE (employee_id, idempotency_key)`. Triggers `raw_time_events_immutable_update`
+و`raw_time_events_immutable_delete` تمنعان أي تعديل أو حذف في المكان.
+
+### `event_corrections`
+
+`correction_id`, `event_id`, `action` (`VOID` أو `AMEND`), `reason` (إلزامي), `actor_id`,
+`actor_name`, `created_at`, `replacement_json` (للـ AMEND). الحدث الأصلي يبقى، والتصحيح يُطبق
+عند القراءة بترتيب `created_at`.
+
+### `schedule_assignments`
+
+`id`, `employee_id`, `effective_from`, `effective_to` (مفتوح)، `schedule_json`, `policy_version`,
+`created_at`, `created_by`, `reason`, `supersedes_id`. Triggers
+`schedule_assignments_no_overlap_insert/update` تمنع تداخل الفترات لنفس الموظف.
+
+`schedule_json` يدعم:
+- `FIXED`: أيام عمل + مقاطع (segments) لكل يوم.
+- `ROTATION`: `daysOn`/`daysOff`/`startDate`/مقاطع، مع مناوبات 24/36/48/72 ساعة.
+- مقاطع متعددة (split shift) واستراحات غير مدفوعة.
+
+### `timezone_history`
+
+`id`, `timezone`, `effective_from`, `effective_to`, `reason`, `changed_by`, `created_at`.
+تاريخ زمني للنظام؛ الأحداث تُحل وفق تاريخ وقوعها، ولا تُعاد كتابة اللحظات القديمة.
+
+### `attendance_evaluations`
+
+نسخ مُصدّرة: `id`, `employee_id`, `shift_id`, `attendance_day`, `version`, `supersedes_id`,
+`reason`, `result_json`, `computed_at`, `as_of`, `engine_version`, `policy_version`, `timezone`,
+`inputs_hash`, `diff_json`, بقيود `UNIQUE (shift_id, version)`. Triggers تمنع UPDATE/DELETE؛
+إعادة الحساب تُدرج نسخة جديدة وتربطها بـ `supersedes_id`.
+
+### `employee_lifecycle_events`
+
+`id`, `employee_id`, `event_type` (HIRE/START/SUSPEND/RESUME/LEAVE/RETURN/TRANSFER/TERMINATE/REHIRE),
+`effective_date`, `data_json`, `reason`, `created_by`, `created_at`. إلحاق فقط، مؤرخة السريان.
+
+### `enterprise_audit_log`
+
+`id`, `actor_id`, `actor_name`, `action`, `subject`, `detail`, `timestamp`.
+
+## عقد السيناريو الذهبي
+
+`contracts/attendance/v1/scenarios.json` يحتوي 20 سيناريو، كل سيناريو:
+
+```json
+{
+  "name": "overnight",
+  "description": "مناوبة ليلية تمتد إلى اليوم التالي",
+  "from": "2026-03-02", "to": "2026-03-03",
+  "asOf": "2026-03-03T12:00:00.000Z",
+  "timezone": "Asia/Damascus",
+  "employeeStatus": "active",
+  "assignments": [{ "id": "A1", "effectiveFrom": "...", "effectiveTo": null, "schedule": { "...": "..." } }],
+  "events": [{ "type": "CHECK_IN", "occurredAt": "..." }],
+  "requests": [],
+  "holidays": []
+}
+```
+
+`expected.json` يُولَّد من محرك TypeScript عبر `backend/scripts/generate-enterprise-fixtures.ts`
+ويُستهلك حرفياً في اختبارات TS وDart. أي تعديل يدوي على `expected.json` ممنوع؛ التوليد هو المصدر.
+
+## حقول التقييم الأساسية
+
+| الحقل | المعنى |
+|---|---|
+| `scheduledMinutes` | المدة المجدولة للمناوبة |
+| `actualMinutes` | من أول دخول معتمد إلى آخر خروج معتمد داخل المناوبة |
+| `expectedMinutes` | المتوقع بعد الإجازات/العطلات/الجدول |
+| `estimatedMinutes` | تقدير للمناوبة المفتوحة (لا يُعتمد) |
+| `approvedMinutes` | المعتمد بعد المراجعة/السياسة |
+| `payableMinutes` | القابل للدفع بعد القص/السقف |
+| `lateMinutes`, `earlyLeaveMinutes`, `overtimeMinutes` | فروق محسوبة وفق السماحيات |
+| `nightMinutes`, `holidayMinutes` | ضمن نافذة الليل/العطلة الرسمية |
+| `exceptions[]` | `{ code, severity, message, eventIds, minutes }` |
+
+## تقارير API
+
+| التقرير | الشكل |
+|---|---|
+| `activity` | `{ events: [{ eventId, employeeId, type, occurredAt, localTime, timezone, source, deviceId, shiftId, voided, amended }] }` |
+| `day-status` | `{ counts, employees: [{ employeeId, employeeName, jobNumber, attendanceDay, status, scheduled, actualStart, actualEnd, scheduledStart, scheduledEnd, minutes, exceptions, shiftIds }] }` |
+| `shifts` | `{ shifts: [{ shiftId, employeeId, scheduledStart, scheduledEnd, actualStart, actualEnd, status, breakMinutes, workedMinutes, calendarDays, spansDays, exceptions }] }` |
+| `hours` | `{ rows: [{ employeeId, attendanceDay, shifts, minutes }] }` |
+| `employees` | `{ employees: [{ id, name, jobNumber, status }] }` |
+
+`minutes` في التقارير يحوي: `scheduled, actual, expected, estimated, approved, payable, late,
+earlyLeave, overtime, night, holiday`.
+
+## التكافؤ بين TS وDart
+
+- `lib/core/attendance_engine/*.dart` يعيد تنفيذ نفس الخوارزميات بلا اعتماد على Flutter.
+- `tool/attendance_engine_verify` يقرأ نفس ملفات `contracts/attendance/v1` ويقارن الناتج حقلاً بحقل.
+- 20/20 سيناريو متطابقة، إضافة إلى اختبارات DST مستقلة.

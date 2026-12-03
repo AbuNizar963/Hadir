@@ -43,6 +43,10 @@ function isAndroid() {
   );
 }
 
+function isFirefox() {
+  return typeof navigator !== "undefined" && /firefox/i.test(navigator.userAgent);
+}
+
 function isMobile() {
   if (typeof navigator === "undefined") return false;
   return /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent);
@@ -630,7 +634,7 @@ export default function PWAExperience() {
     );
   }
 
-  if (manualInstallVisible && isAndroid() && !installEvent) {
+  if (manualInstallVisible && isAndroid() && !isFirefox() && !installEvent) {
     return (
       <div
         dir="rtl"
@@ -646,6 +650,44 @@ export default function PWAExperience() {
               إذا لم يظهر زر التثبيت التلقائي، افتح قائمة Chrome ⋮ ثم اختر
               «تثبيت التطبيق» أو «Install app». لا تستخدم «إضافة إلى الشاشة
               الرئيسية» لأنها قد تنشئ اختصارًا فقط.
+            </p>
+            <button
+              type="button"
+              onClick={dismissInstall}
+              className="mt-3 rounded-xl border border-border px-4 py-2 text-sm font-medium"
+            >
+              فهمت
+            </button>
+          </div>
+          <button
+            type="button"
+            aria-label="إغلاق"
+            onClick={dismissInstall}
+            className="rounded-lg p-1 text-muted-foreground hover:bg-muted"
+          >
+            ✕
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (manualInstallVisible && isAndroid() && isFirefox() && !installEvent) {
+    return (
+      <div
+        dir="rtl"
+        className="fixed bottom-4 left-4 right-4 z-[100] mx-auto max-w-xl rounded-2xl border border-primary/25 bg-background/95 p-4 shadow-2xl backdrop-blur-xl"
+      >
+        <div className="flex items-start gap-3">
+          <div className="grid size-12 shrink-0 place-items-center rounded-2xl bg-primary/10 text-2xl">
+            📲
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="font-bold">أضف حاضر إلى الشاشة الرئيسية</p>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">
+              في Firefox على Android افتح قائمة المتصفح ثم اختر «إضافة إلى
+              الشاشة الرئيسية». سيبقى النظام يعمل من Firefox مع حفظ الحساب
+              والبيانات وفق صلاحيات المتصفح.
             </p>
             <button
               type="button"

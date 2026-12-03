@@ -1,0 +1,765 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createTestDb } from "./d1";
+import { handleEnterpriseApi } from "../../src/enterprise/api";
+
+function seed(d1: ReturnType<typeof createTestDb>) {
+  d1.DB.exec(
+    "INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes) VALUES('emp-1','100','أحمد','active','ADMIN','09:00','17:00','[0,1,2,3,4,5,6]',10)",
+  );
+  d1.DB.exec(
+    "INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes) VALUES('emp-2','101','سارة','active','ADMIN','09:00','17:00','[0,1,2,3,4,5,6]',10)",
+  );
+  d1.DB.exec("UPDATE employees SET organization_id='org-1' WHERE id IN ('emp-1','emp-2')");
+  d1.DB.exec("INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,created_at) VALUES('mgr-1','mgr','hash','مدير','manager',1,'org-1','2026-01-01')");
+  d1.DB.exec("INSERT INTO settings(key,value) VALUES('timezone','\"Asia/Damascus\"')");
+}
+
+const staff = { id: "emp-1", name: "أحمد", role: "staff" as const };
+const manager = { id: "mgr-1", name: "مدير", role: "manager" as const };
+const owner = { id: "own-1", name: "مالك", role: "owner" as const };
+
+function request(path: string, init: RequestInit = {}) {
+  return new Request(`https://hadir.local${path}`, {
+    headers: { "content-type": "application/json" },
+    ...init,
+  });
+}
+
+test("enterprise API rejects anonymous access", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  const response = await handleEnterpriseApi(request("/api/enterprise/reports/day-status?date=2026-03-02"), { DB: d1.DB as any }, null, "*");
+  assert.equal(response?.status, 401);
+});
+
+test("staff cannot write an event for another employee", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  const response = await handleEnterpriseApi(
+    request("/api/enterprise/events", {
+      method: "POST",
+      body: JSON.stringify({
+        employeeId: "emp-2",
+        type: "CHECK_IN",
+        occurredAt: "2026-03-02T06:00:00.000Z",
+        source: "WEB",
+        idempotencyKey: "staff-other-0001",
+      }),
+    }),
+    { DB: d1.DB as any },
+    staff,
+    "*",
+  );
+  assert.equal(response?.status, 403);
+});
+
+test("event ingestion returns 201 then 200 for a retried idempotency key", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  const payload = {
+    employeeId: "emp-1",
+    type: "CHECK_IN",
+    occurredAt: "2026-03-02T06:00:00.000Z",
+    source: "MOBILE",
+    idempotencyKey: "mobile-retry-0001",
+  };
+  const first = await handleEnterpriseApi(
+    request("/api/enterprise/events", { method: "POST", body: JSON.stringify(payload) }),
+    { DB: d1.DB as any },
+    staff,
+    "*",
+  );
+  const second = await handleEnterpriseApi(
+    request("/api/enterprise/events", { method: "POST", body: JSON.stringify(payload) }),
+    { DB: d1.DB as any },
+    staff,
+    "*",
+  );
+  assert.equal(first?.status, 201);
+  assert.equal(second?.status, 200);
+  const data = await second!.json();
+  assert.equal(data.inserted, false);
+});
+
+test("event listing uses the configured local-day boundaries", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  for (const [idempotencyKey, occurredAt] of [
+    ["local-day-before", "2026-03-01T20:59:59.000Z"],
+    ["local-day-inside", "2026-03-01T21:00:00.000Z"],
+    ["local-day-after", "2026-03-02T20:59:59.000Z"],
+  ] as const) {
+    const response = await handleEnterpriseApi(
+      request("/api/enterprise/events", {
+        method: "POST",
+        body: JSON.stringify({
+          employeeId: "emp-1",
+          type: "CHECK_IN",
+          occurredAt,
+          source: "WEB",
+          idempotencyKey,
+        }),
+      }),
+      { DB: d1.DB as any },
+      manager,
+      "*",
+    );
+    assert.equal(response?.status, 201);
+  }
+  const response = await handleEnterpriseApi(
+    request("/api/enterprise/events?employeeId=emp-1&from=2026-03-02&to=2026-03-02"),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  const data = await response!.json();
+  assert.equal(response?.status, 200);
+  assert.equal(data.timezone, "Asia/Damascus");
+  assert.deepEqual(data.events.map((event: any) => event.occurredAt), [
+    "2026-03-01T21:00:00.000Z",
+    "2026-03-02T20:59:59.000Z",
+  ]);
+});
+
+test("corrections require a manager and a reason", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  const created = await handleEnterpriseApi(
+    request("/api/enterprise/events", {
+      method: "POST",
+      body: JSON.stringify({
+        employeeId: "emp-1",
+        type: "CHECK_IN",
+        occurredAt: "2026-03-02T06:00:00.000Z",
+        source: "WEB",
+        idempotencyKey: "correction-source-01",
+      }),
+    }),
+    { DB: d1.DB as any },
+    staff,
+    "*",
+  );
+  const event = await created!.json();
+  const path = `/api/enterprise/events/${event.event.eventId}/corrections`;
+  const forbidden = await handleEnterpriseApi(
+    request(path, { method: "POST", body: JSON.stringify({ action: "VOID", reason: "خطأ في التسجيل" }) }),
+    { DB: d1.DB as any },
+    staff,
+    "*",
+  );
+  assert.equal(forbidden?.status, 403);
+  const noReason = await handleEnterpriseApi(
+    request(path, { method: "POST", body: JSON.stringify({ action: "VOID", reason: "" }) }),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  assert.equal(noReason?.status, 400);
+  const ok = await handleEnterpriseApi(
+    request(path, { method: "POST", body: JSON.stringify({ action: "VOID", reason: "تسجيل خاطئ لموظف آخر" }) }),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  assert.equal(ok?.status, 201);
+});
+
+test("time-zone changes are owner-only and append history", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  const managerAttempt = await handleEnterpriseApi(
+    request("/api/enterprise/timezones", {
+      method: "POST",
+      body: JSON.stringify({ timezone: "Europe/Istanbul", reason: "توحيد" }),
+    }),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  assert.equal(managerAttempt?.status, 403);
+  const ownerAttempt = await handleEnterpriseApi(
+    request("/api/enterprise/timezones", {
+      method: "POST",
+      body: JSON.stringify({ timezone: "Europe/Istanbul", effectiveFrom: "2026-06-01T00:00:00.000Z", reason: "توحيد" }),
+    }),
+    { DB: d1.DB as any },
+    owner,
+    "*",
+  );
+  assert.equal(ownerAttempt?.status, 201);
+  const list = await handleEnterpriseApi(request("/api/enterprise/timezones"), { DB: d1.DB as any }, manager, "*");
+  const data = await list!.json();
+  assert.equal(data.history.length, 1);
+  assert.equal(data.history[0].timezone, "Europe/Istanbul");
+});
+
+test("recompute requires a reason and persists a new evaluation version", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  await handleEnterpriseApi(
+    request("/api/enterprise/events", {
+      method: "POST",
+      body: JSON.stringify({
+        employeeId: "emp-1",
+        type: "CHECK_IN",
+        occurredAt: "2026-03-02T06:00:00.000Z",
+        source: "WEB",
+        idempotencyKey: "recompute-checkin-01",
+      }),
+    }),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  await handleEnterpriseApi(
+    request("/api/enterprise/events", {
+      method: "POST",
+      body: JSON.stringify({
+        employeeId: "emp-1",
+        type: "CHECK_OUT",
+        occurredAt: "2026-03-02T14:00:00.000Z",
+        source: "WEB",
+        idempotencyKey: "recompute-checkout-01",
+      }),
+    }),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  const noReason = await handleEnterpriseApi(
+    request("/api/enterprise/evaluations/recompute", {
+      method: "POST",
+      body: JSON.stringify({ date: "2026-03-02", employeeIds: ["emp-1"] }),
+    }),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  assert.equal(noReason?.status, 400);
+  const ok = await handleEnterpriseApi(
+    request("/api/enterprise/evaluations/recompute", {
+      method: "POST",
+      body: JSON.stringify({ date: "2026-03-02", employeeIds: ["emp-1"], reason: "مراجعة شهرية" }),
+    }),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  assert.equal(ok?.status, 200);
+  const data = await ok!.json();
+  assert.equal(data.saved, 1);
+  const second = await handleEnterpriseApi(
+    request("/api/enterprise/evaluations/recompute", {
+      method: "POST",
+      body: JSON.stringify({ date: "2026-03-02", employeeIds: ["emp-1"], reason: "إعادة بعد تصحيح" }),
+    }),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  const secondData = await second!.json();
+  assert.equal(secondData.saved, 1);
+  const records = await handleEnterpriseApi(
+    request("/api/enterprise/evaluations?employeeId=emp-1&from=2026-03-02&to=2026-03-02"),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  const list = await records!.json();
+  assert.equal(list.evaluations.length, 1);
+  assert.equal(list.evaluations[0].version, 2);
+});
+
+test("activity report is scoped to the employee for staff", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  for (const employeeId of ["emp-1", "emp-2"]) {
+    await handleEnterpriseApi(
+      request("/api/enterprise/events", {
+        method: "POST",
+        body: JSON.stringify({
+          employeeId,
+          type: "CHECK_IN",
+          occurredAt: "2026-03-02T06:00:00.000Z",
+          source: "WEB",
+          idempotencyKey: `activity-${employeeId}-01`,
+        }),
+      }),
+      { DB: d1.DB as any },
+      manager,
+      "*",
+    );
+  }
+  const response = await handleEnterpriseApi(
+    request("/api/enterprise/reports/activity?date=2026-03-02"),
+    { DB: d1.DB as any },
+    staff,
+    "*",
+  );
+  const data = await response!.json();
+  assert.equal(data.events.length, 1);
+  assert.equal(data.events[0].employeeId, "emp-1");
+});
+
+import { handleHrLeaveApi } from "../../src/hr-leaves";
+
+test("leave API creates a type and an idempotent balance adjustment", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  const type = await handleHrLeaveApi(
+    request("/api/hr/leave-types", { method: "POST", body: JSON.stringify({ code: "annual", name: "سنوية", defaultEntitlementMinutes: 9600, effectiveFrom: "2026-01-01T00:00:00.000Z" }) }),
+    { DB: d1.DB as any }, owner, "*",
+  );
+  assert.equal(type?.status, 201);
+  const typeData = await type!.json() as { id: string };
+  const adjustment = { employeeId: "emp-1", leaveTypeId: typeData.id, amountMinutes: 480, idempotencyKey: "annual-grant-emp1-01", reason: "استحقاق" };
+  const first = await handleHrLeaveApi(request("/api/hr/leave-balances/adjust", { method: "POST", body: JSON.stringify(adjustment) }), { DB: d1.DB as any }, owner, "*");
+  const second = await handleHrLeaveApi(request("/api/hr/leave-balances/adjust", { method: "POST", body: JSON.stringify(adjustment) }), { DB: d1.DB as any }, owner, "*");
+  assert.equal(first?.status, 201);
+  assert.equal(second?.status, 200);
+  assert.equal((await d1.DB.prepare("SELECT COUNT(*) AS count FROM hr_leave_ledger").first<any>())?.count, 1);
+});
+
+test("leave request approval consumes the ledger once and rejects a duplicate decision", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES('emp-1','lt-annual','2026-01-01','2026-12-31',480,480,'2026-01-01')");
+  const payload = { leaveTypeId: "lt-annual", startAt: "2026-04-01T06:00:00.000Z", endAt: "2026-04-01T14:00:00.000Z", requestedMinutes: 480, reason: "إجازة", idempotencyKey: "leave-request-emp1-01" };
+  const first = await handleHrLeaveApi(request("/api/hr/leave-requests", { method: "POST", body: JSON.stringify(payload) }), { DB: d1.DB as any }, staff, "*");
+  const duplicate = await handleHrLeaveApi(request("/api/hr/leave-requests", { method: "POST", body: JSON.stringify(payload) }), { DB: d1.DB as any }, staff, "*");
+  assert.equal(first?.status, 201);
+  assert.equal(duplicate?.status, 200);
+  const created = await first!.json() as { id: string };
+  const approved = await handleHrLeaveApi(request(`/api/hr/leave-requests/${created.id}`, { method: "PATCH", body: JSON.stringify({ status: "approved" }) }), { DB: d1.DB as any }, manager, "*");
+  const repeated = await handleHrLeaveApi(request(`/api/hr/leave-requests/${created.id}`, { method: "PATCH", body: JSON.stringify({ status: "approved" }) }), { DB: d1.DB as any }, manager, "*");
+  assert.equal(approved?.status, 200);
+  assert.equal(repeated?.status, 409);
+  assert.equal((await d1.DB.prepare("SELECT COUNT(*) AS count FROM hr_leave_ledger WHERE event_type='consumption'").first<any>())?.count, 1);
+  assert.equal((await d1.DB.prepare("SELECT closing_minutes AS closing FROM hr_leave_balances WHERE employee_id='emp-1'").first<any>())?.closing, 0);
+});
+
+test("staff cannot adjust another employee's leave balance", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  const response = await handleHrLeaveApi(request("/api/hr/leave-balances/adjust", { method: "POST", body: JSON.stringify({ employeeId: "emp-2", leaveTypeId: "lt-missing", amountMinutes: 60, idempotencyKey: "staff-adjust-emp2" }) }), { DB: d1.DB as any }, staff, "*");
+  assert.equal(response?.status, 403);
+});
+
+test("leave requests enforce staff isolation and enrich manager rows", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,created_by,created_at,updated_at) VALUES('leave-1','emp-1','lt-annual','2026-04-01T08:00:00Z','2026-04-01T16:00:00Z',480,'موعد','pending','iso-1','emp-1','2026-03-01','2026-03-01'),('leave-2','emp-2','lt-annual','2026-04-02T08:00:00Z','2026-04-02T16:00:00Z',480,'موعد','pending','iso-2','emp-2','2026-03-01','2026-03-01')");
+  const staffRows = await handleHrLeaveApi(request("/api/hr/leave-requests"), { DB: d1.DB as any }, staff, "*");
+  const staffData = await staffRows!.json() as Array<{ id: string }>;
+  assert.deepEqual(staffData.map((row) => row.id), ["leave-1"]);
+  const managerRows = await handleHrLeaveApi(request("/api/hr/leave-requests"), { DB: d1.DB as any }, manager, "*");
+  const managerData = await managerRows!.json() as Array<{ id: string; employee_name: string; job_number: string }>;
+  assert.equal(managerData.length, 2);
+  assert.equal(managerData.find((row) => row.id === "leave-2")?.employee_name, "سارة");
+  assert.equal(managerData.find((row) => row.id === "leave-2")?.job_number, "101");
+  const anonymous = await handleHrLeaveApi(request("/api/hr/leave-requests"), { DB: d1.DB as any }, null, "*");
+  assert.equal(anonymous?.status, 401);
+});
+
+test("leave lifecycle supports cancellation extension and early return idempotently", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES('emp-1','lt-annual','2026-01-01','2026-12-31',480,1440,'2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,version,created_by,created_at,updated_at) VALUES('life-cancel','emp-1','lt-annual','2026-04-01T06:00:00Z','2026-04-01T14:00:00Z',480,'إلغاء','approved','life-cancel-key',1,'emp-1','2026-03-01','2026-03-01'),('life-extend','emp-1','lt-annual','2026-04-02T06:00:00Z','2026-04-02T14:00:00Z',480,'تمديد','approved','life-extend-key',1,'emp-1','2026-03-01','2026-03-01'),('life-return','emp-1','lt-annual','2026-04-03T06:00:00Z','2026-04-03T14:00:00Z',480,'عودة','approved','life-return-key',1,'emp-1','2026-03-01','2026-03-01')");
+  const cancel = await handleHrLeaveApi(request("/api/hr/leave-requests/life-cancel", { method: "PATCH", body: JSON.stringify({ action: "cancel", idempotencyKey: "life-cancel-op-1" }) }), { DB: d1.DB as any }, manager, "*");
+  assert.equal(cancel?.status, 200);
+  assert.equal((await cancel!.json()).status, "cancelled");
+  const cancelAgain = await handleHrLeaveApi(request("/api/hr/leave-requests/life-cancel", { method: "PATCH", body: JSON.stringify({ action: "cancel", idempotencyKey: "life-cancel-op-1" }) }), { DB: d1.DB as any }, manager, "*");
+  assert.equal((await cancelAgain!.json()).idempotent, true);
+  const extend = await handleHrLeaveApi(request("/api/hr/leave-requests/life-extend", { method: "PATCH", body: JSON.stringify({ action: "extend", newEndAt: "2026-04-03T14:00:00Z", idempotencyKey: "life-extend-op-1" }) }), { DB: d1.DB as any }, manager, "*");
+  assert.equal(extend?.status, 200);
+  assert.equal((await extend!.json()).additionalMinutes, 480);
+  const early = await handleHrLeaveApi(request("/api/hr/leave-requests/life-return", { method: "PATCH", body: JSON.stringify({ action: "early_return", actualReturnAt: "2026-04-03T10:00:00Z", idempotencyKey: "life-return-op-1" }) }), { DB: d1.DB as any }, manager, "*");
+  assert.equal(early?.status, 200);
+  assert.equal((await early!.json()).restoredMinutes, 240);
+  assert.equal((await d1.DB.prepare("SELECT closing_minutes FROM hr_leave_balances WHERE employee_id='emp-1' AND leave_type_id='lt-annual'").first<any>())?.closing_minutes, 1680);
+  assert.equal((await d1.DB.prepare("SELECT COUNT(*) AS count FROM hr_leave_ledger WHERE event_type IN ('restoration','consumption')").first<any>())?.count, 3);
+});
+
+test("pending leave request can be edited with canonical duration and idempotency", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,version,created_by,created_at,updated_at) VALUES('life-edit','emp-1','lt-annual','2026-04-01T06:00:00Z','2026-04-01T14:00:00Z',480,'قديم','pending','life-edit-key',1,'emp-1','2026-03-01','2026-03-01')");
+  const edited = await handleHrLeaveApi(request("/api/hr/leave-requests/life-edit", { method: "PATCH", body: JSON.stringify({ action: "edit", leaveTypeId: "lt-annual", startAt: "2026-04-01T06:00:00Z", endAt: "2026-04-02T14:00:00Z", reason: "معدل", idempotencyKey: "life-edit-op-1" }) }), { DB: d1.DB as any }, staff, "*");
+  assert.equal(edited?.status, 200);
+  const editedData = await edited!.json() as { requestedMinutes: number; status: string };
+  assert.equal(editedData.requestedMinutes, 960);
+  assert.equal(editedData.status, "pending");
+  const repeated = await handleHrLeaveApi(request("/api/hr/leave-requests/life-edit", { method: "PATCH", body: JSON.stringify({ action: "edit", leaveTypeId: "lt-annual", startAt: "2026-04-01T06:00:00Z", endAt: "2026-04-02T14:00:00Z", reason: "معدل", idempotencyKey: "life-edit-op-1" }) }), { DB: d1.DB as any }, staff, "*");
+  assert.equal((await repeated!.json()).idempotent, true);
+});
+
+
+test("leave approval workflow advances through multiple levels idempotently", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES('emp-1','lt-annual','2026-01-01','2026-12-31',960,960,'2026-01-01')");
+  const created = await handleHrLeaveApi(request("/api/hr/leave-requests", { method: "POST", body: JSON.stringify({ leaveTypeId: "lt-annual", startAt: "2026-04-01T06:00:00Z", endAt: "2026-04-01T14:00:00Z", reason: "موافقة متعددة", idempotencyKey: "multi-level-leave-1", approvalSteps: [{ role: "manager" }, { role: "owner" }] }) }), { DB: d1.DB as any }, staff, "*");
+  const createdData = await created!.json() as { id: string };
+  const first = await handleHrLeaveApi(request(`/api/hr/leave-requests/${createdData.id}`, { method: "PATCH", body: JSON.stringify({ status: "approved", idempotencyKey: "multi-approve-1" }) }), { DB: d1.DB as any }, manager, "*");
+  assert.equal((await first!.json()).awaitingNext, true);
+  assert.equal((await d1.DB.prepare("SELECT COUNT(*) AS count FROM hr_leave_approvals WHERE request_id=? AND status='approved'").bind(createdData.id).first<any>())?.count, 1);
+  const final = await handleHrLeaveApi(request(`/api/hr/leave-requests/${createdData.id}`, { method: "PATCH", body: JSON.stringify({ status: "approved", idempotencyKey: "multi-approve-2" }) }), { DB: d1.DB as any }, owner, "*");
+  assert.equal(final?.status, 200);
+  assert.equal((await d1.DB.prepare("SELECT status FROM hr_leave_requests WHERE id=?").bind(createdData.id).first<any>())?.status, "approved");
+});
+
+test("approved leave can be split without changing total scheduled minutes and is idempotent", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,version,created_by,created_at,updated_at,approved_at) VALUES('split-parent','emp-1','lt-annual','2026-04-01T06:00:00Z','2026-04-02T14:00:00Z',960,'تقسيم','approved','split-parent-key',1,'emp-1','2026-03-01','2026-03-01','2026-03-01')");
+  const split = await handleHrLeaveApi(request("/api/hr/leave-requests/split-parent", { method: "PATCH", body: JSON.stringify({ action: "split", splitAt: "2026-04-02T06:00:00Z", idempotencyKey: "split-operation-1" }) }), { DB: d1.DB as any }, manager, "*");
+  const data = await split!.json() as { childId: string; firstMinutes: number; secondMinutes: number };
+  assert.equal(split?.status, 200);
+  assert.equal(data.firstMinutes + data.secondMinutes, 960);
+  assert.equal((await d1.DB.prepare("SELECT status FROM hr_leave_requests WHERE id='split-parent'").first<any>())?.status, "partially_cancelled");
+  const repeated = await handleHrLeaveApi(request("/api/hr/leave-requests/split-parent", { method: "PATCH", body: JSON.stringify({ action: "split", splitAt: "2026-04-02T06:00:00Z", idempotencyKey: "split-operation-1" }) }), { DB: d1.DB as any }, manager, "*");
+  assert.equal((await repeated!.json()).idempotent, true);
+});
+
+
+test("staff leave types and requests are restricted to the employee scope", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("UPDATE employees SET organization_id='org-1',department_id='sales' WHERE id='emp-1'");
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,scope_type,scope_id,effective_from,created_by,created_at,updated_at) VALUES('lt-org','org','عامة','organization',NULL,'2026-01-01','own-1','2026-01-01','2026-01-01'),('lt-hr','hr','موارد بشرية','department','hr','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  const visible = await handleHrLeaveApi(request("/api/hr/leave-types"), { DB: d1.DB as any }, staff, "*");
+  const visibleTypes = await visible!.json() as Array<{ id: string }>;
+  assert.deepEqual(visibleTypes.map((type) => type.id), ["lt-org"]);
+  const denied = await handleHrLeaveApi(request("/api/hr/leave-requests", { method: "POST", body: JSON.stringify({ leaveTypeId: "lt-hr", startAt: "2026-04-01T06:00:00Z", endAt: "2026-04-01T14:00:00Z", reason: "خارج النطاق", idempotencyKey: "out-of-scope-leave-1" }) }), { DB: d1.DB as any }, staff, "*");
+  assert.equal(denied?.status, 400);
+});
+
+
+test("scoped manager cannot read or create leave requests outside assigned scope", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("UPDATE employees SET organization_id='org-1',branch_id='branch-a',department_id='sales' WHERE id='emp-1'");
+  d1.DB.exec("UPDATE employees SET organization_id='org-1',branch_id='branch-b',department_id='hr' WHERE id='emp-2'");
+  d1.DB.exec("UPDATE admin_accounts SET branch_id='branch-a',department_id='sales' WHERE id='mgr-1'");
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,scope_type,scope_id,effective_from,created_by,created_at,updated_at) VALUES('lt-sales','sales','مبيعات','department','sales','2026-01-01','own-1','2026-01-01','2026-01-01'),('lt-hr','hr','موارد بشرية','department','hr','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  const types = await handleHrLeaveApi(request("/api/hr/leave-types"), { DB: d1.DB as any }, manager, "*");
+  assert.deepEqual((await types!.json()).map((type: any) => type.id), ["lt-sales"]);
+  const denied = await handleHrLeaveApi(request("/api/hr/leave-requests", { method: "POST", body: JSON.stringify({ employeeId: "emp-2", leaveTypeId: "lt-hr", startAt: "2026-04-01T06:00:00Z", endAt: "2026-04-01T14:00:00Z", reason: "خارج نطاق المدير", idempotencyKey: "manager-outscope-1" }) }), { DB: d1.DB as any }, manager, "*");
+  assert.equal(denied?.status, 403);
+});
+
+
+test("leave accrual and annual rollover are idempotent and capped", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,carryover_limit_minutes,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية',600,'2026-01-01','own-1','2026-01-01','2026-01-01')");
+  const accrualPayload = { employeeId: "emp-1", leaveTypeId: "lt-annual", periodStart: "2026-01-01", periodEnd: "2026-12-31", amountMinutes: 480, idempotencyKey: "accrual-2026-emp1-01" };
+  const firstAccrual = await handleHrLeaveApi(request("/api/hr/leave-balances/accrue", { method: "POST", body: JSON.stringify(accrualPayload) }), { DB: d1.DB as any }, owner, "*");
+  const repeatedAccrual = await handleHrLeaveApi(request("/api/hr/leave-balances/accrue", { method: "POST", body: JSON.stringify(accrualPayload) }), { DB: d1.DB as any }, owner, "*");
+  assert.equal(firstAccrual?.status, 201);
+  assert.equal((await repeatedAccrual!.json()).idempotent, true);
+  d1.DB.exec("UPDATE hr_leave_balances SET closing_minutes=1000 WHERE employee_id='emp-1' AND leave_type_id='lt-annual' AND period_start='2026-01-01'");
+  const rolloverPayload = { employeeId: "emp-1", leaveTypeId: "lt-annual", fromPeriodStart: "2026-01-01", fromPeriodEnd: "2026-12-31", periodStart: "2027-01-01", periodEnd: "2027-12-31", idempotencyKey: "rollover-2026-emp1-01" };
+  const rollover = await handleHrLeaveApi(request("/api/hr/leave-balances/rollover", { method: "POST", body: JSON.stringify(rolloverPayload) }), { DB: d1.DB as any }, owner, "*");
+  assert.equal(rollover?.status, 201);
+  assert.equal((await rollover!.json()).amountMinutes, 600);
+  const repeatedRollover = await handleHrLeaveApi(request("/api/hr/leave-balances/rollover", { method: "POST", body: JSON.stringify(rolloverPayload) }), { DB: d1.DB as any }, owner, "*");
+  assert.equal((await repeatedRollover!.json()).idempotent, true);
+  assert.equal((await d1.DB.prepare("SELECT closing_minutes FROM hr_leave_balances WHERE employee_id='emp-1' AND leave_type_id='lt-annual' AND period_start='2027-01-01'").first<any>())?.closing_minutes, 600);
+});
+
+
+test("leave approval enforces the assigned approver identity and manager organization scope", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("UPDATE employees SET organization_id='org-2' WHERE id='emp-2'");
+  d1.DB.exec("INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,created_at) VALUES('mgr-2','mgr2','hash','مدير ثانٍ','manager',1,'org-1','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  const created = await handleHrLeaveApi(
+    request("/api/hr/leave-requests", { method: "POST", body: JSON.stringify({
+      leaveTypeId: "lt-annual",
+      startAt: "2026-04-01T06:00:00Z",
+      endAt: "2026-04-01T14:00:00Z",
+      reason: "موافقة مخصصة",
+      idempotencyKey: "assigned-approver-leave-1",
+      approvalSteps: [{ role: "manager", approverId: "mgr-2" }],
+    }) }),
+    { DB: d1.DB as any }, staff, "*",
+  );
+  assert.equal(created?.status, 201);
+  const createdData = await created!.json() as { id: string };
+  const wrongApprover = await handleHrLeaveApi(
+    request(`/api/hr/leave-requests/${createdData.id}`, { method: "PATCH", body: JSON.stringify({ status: "approved" }) }),
+    { DB: d1.DB as any }, manager, "*",
+  );
+  assert.equal(wrongApprover?.status, 403);
+  const managerRows = await handleHrLeaveApi(
+    request("/api/hr/leave-requests"),
+    { DB: d1.DB as any }, manager, "*",
+  );
+  const visible = await managerRows!.json() as Array<{ employee_id: string }>;
+  assert.ok(visible.every((row) => row.employee_id === "emp-1"));
+});
+
+
+test("leave balance adjustments enforce policy caps, non-negative rules and ledger semantics", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,allow_negative,max_balance_minutes,effective_from,created_by,created_at,updated_at) VALUES('lt-capped','capped','محدودة',0,600,'2026-01-01','own-1','2026-01-01','2026-01-01')");
+  const call = (employeeId: string, amountMinutes: number, idempotencyKey: string) =>
+    handleHrLeaveApi(request("/api/hr/leave-balances/adjust", { method: "POST", body: JSON.stringify({
+      employeeId, leaveTypeId: "lt-capped", amountMinutes, idempotencyKey, reason: "تسوية مدققة",
+      periodStart: "2026-01-01", periodEnd: "2026-12-31",
+    }) }), { DB: d1.DB as any }, owner, "*");
+  const grant = await call("emp-1", 480, "capped-grant-emp1");
+  assert.equal(grant?.status, 201);
+  const overCap = await call("emp-1", 200, "capped-over-emp1");
+  assert.equal(overCap?.status, 409);
+  const belowZero = await call("emp-1", -600, "capped-negative-emp1");
+  assert.equal(belowZero?.status, 409);
+  const validDebit = await call("emp-1", -120, "capped-debit-emp1");
+  assert.equal(validDebit?.status, 201);
+  const balance = await d1.DB.prepare("SELECT closing_minutes FROM hr_leave_balances WHERE employee_id='emp-1' AND leave_type_id='lt-capped' AND period_start='2026-01-01'").first<any>();
+  assert.equal(balance?.closing_minutes, 360);
+  const ledger = await d1.DB.prepare("SELECT amount_minutes,event_type,reason FROM hr_leave_ledger WHERE idempotency_key='capped-debit-emp1'").first<any>();
+  assert.equal(ledger?.amount_minutes, -120);
+  assert.equal(ledger?.event_type, "adjustment");
+  assert.equal(ledger?.reason, "تسوية مدققة");
+  const leakedReplay = await call("emp-2", 10, "capped-grant-emp1");
+  assert.equal(leakedReplay?.status, 409);
+});
+
+
+test("staff cannot self-assign leave approval or forge an approver role", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  const attempt = (approvalSteps: unknown[], key: string) => handleHrLeaveApi(
+    request("/api/hr/leave-requests", { method: "POST", body: JSON.stringify({
+      leaveTypeId: "lt-annual", startAt: "2026-04-01T06:00:00Z", endAt: "2026-04-01T14:00:00Z",
+      reason: "طلب", idempotencyKey: key, approvalSteps,
+    }) }), { DB: d1.DB as any }, staff, "*",
+  );
+  const selfAssigned = await attempt([{ role: "manager", approverId: "emp-1" }], "self-approve-leave-1");
+  assert.equal(selfAssigned?.status, 400);
+  d1.DB.exec("INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,created_at) VALUES('mgr-2','mgr2','hash','مدير ثانٍ','manager',1,'org-1','2026-01-01')");
+  const forgedRole = await attempt([{ role: "owner", approverId: "mgr-2" }], "forged-approval-role-1");
+  assert.equal(forgedRole?.status, 400);
+});
+
+
+test("leave accrual enforces employee scope, period identity and maximum balance", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,max_balance_minutes,effective_from,created_by,created_at,updated_at) VALUES('lt-cap','cap','محدودة',600,'2026-01-01','own-1','2026-01-01','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES('emp-1','lt-cap','2026-01-01','2026-12-31',480,480,'2026-01-01')");
+  const accrual = await handleHrLeaveApi(request("/api/hr/leave-balances/accrue", { method: "POST", body: JSON.stringify({
+    employeeId: "emp-1", leaveTypeId: "lt-cap", periodStart: "2026-01-01", periodEnd: "2026-12-31",
+    amountMinutes: 200, idempotencyKey: "cap-accrual-emp1", reason: "استحقاق",
+  }) }), { DB: d1.DB as any }, owner, "*");
+  assert.equal(accrual?.status, 409);
+  assert.equal((await d1.DB.prepare("SELECT closing_minutes FROM hr_leave_balances WHERE employee_id='emp-1' AND leave_type_id='lt-cap'").first<any>())?.closing_minutes, 480);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,scope_type,scope_id,effective_from,created_by,created_at,updated_at) VALUES('lt-branch','branch','فرعية','branch','branch-9','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  const wrongScope = await handleHrLeaveApi(request("/api/hr/leave-balances/accrue", { method: "POST", body: JSON.stringify({
+    employeeId: "emp-1", leaveTypeId: "lt-branch", periodStart: "2026-01-01", periodEnd: "2026-12-31",
+    amountMinutes: 60, idempotencyKey: "branch-accrual-emp1", reason: "استحقاق",
+  }) }), { DB: d1.DB as any }, owner, "*");
+  assert.equal(wrongScope?.status, 404);
+});
+
+
+test("leave request creation prevents cross-employee idempotency replay and overlapping requests", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  const create = (employeeId: string, idempotencyKey: string, startAt = "2026-04-01T06:00:00Z", endAt = "2026-04-01T14:00:00Z") =>
+    handleHrLeaveApi(request("/api/hr/leave-requests", { method: "POST", body: JSON.stringify({
+      employeeId, leaveTypeId: "lt-annual", startAt, endAt, reason: "طلب إجازة", idempotencyKey,
+    }) }), { DB: d1.DB as any }, owner, "*");
+  const first = await create("emp-1", "leave-create-emp1-01");
+  assert.equal(first?.status, 201);
+  const replayForOtherEmployee = await create("emp-2", "leave-create-emp1-01");
+  assert.equal(replayForOtherEmployee?.status, 409);
+  const overlap = await create("emp-1", "leave-create-overlap-02");
+  assert.equal(overlap?.status, 409);
+  assert.equal((await d1.DB.prepare("SELECT COUNT(*) AS count FROM hr_leave_requests").first<any>())?.count, 1);
+});
+
+
+test("staff cannot directly mutate an approved leave balance through lifecycle actions", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES('emp-1','lt-annual','2026-01-01','2026-12-31',480,0,'2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,version,created_by,created_at,updated_at) VALUES('protected-leave','emp-1','lt-annual','2026-04-01T06:00:00Z','2026-04-01T14:00:00Z',480,'إجازة','approved','protected-leave-key',1,'emp-1','2026-03-01','2026-03-01')");
+  const response = await handleHrLeaveApi(request("/api/hr/leave-requests/protected-leave", { method: "PATCH", body: JSON.stringify({ action: "cancel", idempotencyKey: "staff-cancel-protected" }) }), { DB: d1.DB as any }, staff, "*");
+  assert.equal(response?.status, 403);
+  assert.equal((await d1.DB.prepare("SELECT status FROM hr_leave_requests WHERE id='protected-leave'").first<any>())?.status, "approved");
+  assert.equal((await d1.DB.prepare("SELECT closing_minutes FROM hr_leave_balances WHERE employee_id='emp-1' AND leave_type_id='lt-annual'").first<any>())?.closing_minutes, 0);
+});
+
+
+test("pending leave edits cannot switch to a leave type outside employee scope", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("UPDATE employees SET organization_id='org-1',department_id='sales' WHERE id='emp-1'");
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,scope_type,scope_id,effective_from,created_by,created_at,updated_at) VALUES('lt-org','org','عامة','organization',NULL,'2026-01-01','own-1','2026-01-01','2026-01-01'),('lt-hr','hr','موارد بشرية','department','hr','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,version,created_by,created_at,updated_at) VALUES('scope-edit','emp-1','lt-org','2026-04-01T06:00:00Z','2026-04-01T14:00:00Z',480,'طلب','pending','scope-edit-key',1,'emp-1','2026-03-01','2026-03-01')");
+  const response = await handleHrLeaveApi(request("/api/hr/leave-requests/scope-edit", { method: "PATCH", body: JSON.stringify({
+    action: "edit", leaveTypeId: "lt-hr", startAt: "2026-04-01T06:00:00Z", endAt: "2026-04-01T14:00:00Z",
+    reason: "تغيير النوع", idempotencyKey: "scope-edit-attempt",
+  }) }), { DB: d1.DB as any }, staff, "*");
+  assert.equal(response?.status, 400);
+  assert.equal((await d1.DB.prepare("SELECT leave_type_id FROM hr_leave_requests WHERE id='scope-edit'").first<any>())?.leave_type_id, "lt-org");
+});
+
+
+test("leave lifecycle idempotency keys cannot be replayed against another request", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES('emp-1','lt-annual','2026-01-01','2026-12-31',960,960,'2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,version,created_by,created_at,updated_at) VALUES('life-one','emp-1','lt-annual','2026-04-01T06:00:00Z','2026-04-01T14:00:00Z',480,'أول','approved','life-one-key',1,'emp-1','2026-03-01','2026-03-01'),('life-two','emp-1','lt-annual','2026-04-02T06:00:00Z','2026-04-02T14:00:00Z',480,'ثانٍ','approved','life-two-key',1,'emp-1','2026-03-01','2026-03-01')");
+  const first = await handleHrLeaveApi(request("/api/hr/leave-requests/life-one", { method: "PATCH", body: JSON.stringify({ action: "cancel", idempotencyKey: "shared-life-key-001" }) }), { DB: d1.DB as any }, manager, "*");
+  assert.equal(first?.status, 200);
+  const replay = await handleHrLeaveApi(request("/api/hr/leave-requests/life-two", { method: "PATCH", body: JSON.stringify({ action: "cancel", idempotencyKey: "shared-life-key-001" }) }), { DB: d1.DB as any }, manager, "*");
+  assert.equal(replay?.status, 409);
+  assert.equal((await d1.DB.prepare("SELECT status FROM hr_leave_requests WHERE id='life-two'").first<any>())?.status, "approved");
+});
+
+test("leave ledger is append-only and concurrent overlapping requests admit only one", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  const granted = await handleHrLeaveApi(request("/api/hr/leave-balances/adjust", { method: "POST", body: JSON.stringify({
+    employeeId: "emp-1", leaveTypeId: "lt-annual", amountMinutes: 960,
+    idempotencyKey: "ledger-append-only-grant", reason: "رصيد اختبار",
+    periodStart: "2026-01-01", periodEnd: "2026-12-31",
+  }) }), { DB: d1.DB as any }, owner, "*");
+  assert.equal(granted?.status, 201);
+  const ledger = await d1.DB.prepare("SELECT id FROM hr_leave_ledger LIMIT 1").first<any>();
+  assert.ok(ledger?.id);
+  assert.throws(() => d1.d1.db.exec(`UPDATE hr_leave_ledger SET reason='تعديل غير مسموح' WHERE id='${ledger.id}'`), /HR_LEAVE_LEDGER_APPEND_ONLY/);
+  assert.throws(() => d1.d1.db.exec(`DELETE FROM hr_leave_ledger WHERE id='${ledger.id}'`), /HR_LEAVE_LEDGER_APPEND_ONLY/);
+
+  const create = (key: string) => handleHrLeaveApi(request("/api/hr/leave-requests", { method: "POST", body: JSON.stringify({
+    employeeId: "emp-1", leaveTypeId: "lt-annual", startAt: "2026-05-01T06:00:00Z",
+    endAt: "2026-05-01T14:00:00Z", reason: "طلب متزامن", idempotencyKey: key,
+  }) }), { DB: d1.DB as any }, owner, "*");
+  const [first, second] = await Promise.all([create("concurrent-leave-01"), create("concurrent-leave-02")]);
+  assert.deepEqual([first?.status, second?.status].sort(), [201, 409]);
+  assert.equal((await d1.DB.prepare("SELECT COUNT(*) AS count FROM hr_leave_requests WHERE employee_id='emp-1'").first<any>())?.count, 1);
+});
+
+test("staff cannot read another employee's leave attachments", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,created_by,created_at,updated_at) VALUES('other-employee-leave','emp-2','lt-annual','2026-04-01T06:00:00Z','2026-04-01T14:00:00Z',480,'طلب','pending','other-employee-leave-key','emp-2','2026-03-01','2026-03-01')");
+  const bucket = { get: async () => null, put: async () => undefined, delete: async () => undefined };
+  const response = await handleHrLeaveApi(
+    request("/api/hr/leave-requests/other-employee-leave/attachments"),
+    { DB: d1.DB as any, LEAVE_ATTACHMENTS: bucket as any },
+    staff,
+    "*",
+  );
+  assert.equal(response?.status, 403);
+});
+
+
+test("leave approval delegation enforces its active window and restores the original approver after expiry", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,created_at) VALUES('mgr-2','mgr2','hash','مدير ثان','manager',1,'org-1','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,created_by,created_at,updated_at) VALUES('delegate-expired','emp-1','lt-annual','2026-12-10T06:00:00Z','2026-12-10T14:00:00Z',480,'تفويض منتهي','pending','delegate-expired-key','emp-1','2026-12-01','2026-12-01')");
+  d1.DB.exec("INSERT INTO hr_leave_approvals(id,request_id,sequence,approver_role,approver_id,status,created_at) VALUES('delegate-expired-step','delegate-expired',1,'manager','mgr-1','pending','2026-12-01')");
+  const delegated = await handleHrLeaveApi(
+    request("/api/hr/leave-requests/delegate-expired", { method: "PATCH", body: JSON.stringify({
+      action: "delegate", toApproverId: "mgr-2", reason: "تغطية الإجازة",
+      startsAt: "2026-01-01T00:00:00Z", endsAt: "2026-01-02T00:00:00Z",
+    }) }),
+    { DB: d1.DB as any }, manager, "*",
+  );
+  assert.equal(delegated?.status, 200);
+  const expiredApprover = await handleHrLeaveApi(
+    request("/api/hr/leave-requests/delegate-expired", { method: "PATCH", body: JSON.stringify({ status: "approved" }) }),
+    { DB: d1.DB as any }, { id: "mgr-2", name: "مدير ثان", role: "manager" }, "*",
+  );
+  assert.equal(expiredApprover?.status, 403);
+  const delegation = await d1.DB.prepare("SELECT status FROM hr_leave_approval_delegations WHERE id=(SELECT id FROM hr_leave_approval_delegations WHERE request_id='delegate-expired')").first<any>();
+  const approval = await d1.DB.prepare("SELECT approver_id FROM hr_leave_approvals WHERE request_id='delegate-expired'").first<any>();
+  assert.equal(delegation?.status, "expired");
+  assert.equal(approval?.approver_id, "mgr-1");
+});
+
+test("leave approval workflow supports delegation, escalation, and return-for-edit", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,created_at) VALUES('mgr-2','mgr2','hash','مدير ثان','manager',1,'org-1','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_balances(employee_id,leave_type_id,period_start,period_end,opening_minutes,closing_minutes,updated_at) VALUES('emp-1','lt-annual','2026-01-01','2026-12-31',1440,1440,'2026-01-01')");
+  d1.DB.exec("INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,created_by,created_at,updated_at) VALUES('delegate-active','emp-1','lt-annual','2026-12-10T06:00:00Z','2026-12-10T14:00:00Z',480,'تفويض فعال','pending','delegate-active-key','emp-1','2026-12-01','2026-12-01'),('escalate-1','emp-1','lt-annual','2026-12-11T06:00:00Z','2026-12-11T14:00:00Z',480,'تصعيد','pending','escalate-key','emp-1','2026-12-01','2026-12-01'),('return-edit-1','emp-1','lt-annual','2026-12-12T06:00:00Z','2026-12-12T14:00:00Z',480,'إعادة للتعديل','pending','return-edit-key','emp-1','2026-12-01','2026-12-01')");
+  d1.DB.exec("INSERT INTO hr_leave_approvals(id,request_id,sequence,approver_role,approver_id,status,created_at) VALUES('delegate-active-step','delegate-active',1,'manager','mgr-1','pending','2026-12-01'),('escalate-step','escalate-1',1,'manager','mgr-1','pending','2026-12-01'),('return-edit-step','return-edit-1',1,'manager','mgr-1','pending','2026-12-01')");
+  const delegated = await handleHrLeaveApi(
+    request("/api/hr/leave-requests/delegate-active", { method: "PATCH", body: JSON.stringify({
+      action: "delegate", toApproverId: "mgr-2", reason: "تغطية مؤقتة",
+      startsAt: "2026-01-01T00:00:00Z", endsAt: "2027-01-01T00:00:00Z",
+    }) }),
+    { DB: d1.DB as any }, manager, "*",
+  );
+  assert.equal(delegated?.status, 200);
+  const originalDenied = await handleHrLeaveApi(
+    request("/api/hr/leave-requests/delegate-active", { method: "PATCH", body: JSON.stringify({ status: "approved" }) }),
+    { DB: d1.DB as any }, manager, "*",
+  );
+  assert.equal(originalDenied?.status, 403);
+  const delegateApproved = await handleHrLeaveApi(
+    request("/api/hr/leave-requests/delegate-active", { method: "PATCH", body: JSON.stringify({ status: "approved" }) }),
+    { DB: d1.DB as any }, { id: "mgr-2", name: "مدير ثان", role: "manager" }, "*",
+  );
+  assert.equal(delegateApproved?.status, 200);
+
+  const escalated = await handleHrLeaveApi(
+    request("/api/hr/leave-requests/escalate-1", { method: "PATCH", body: JSON.stringify({ action: "escalate", toRole: "owner", reason: "تجاوز المهلة" }) }),
+    { DB: d1.DB as any }, manager, "*",
+  );
+  assert.equal(escalated?.status, 200);
+  assert.equal((await d1.DB.prepare("SELECT approver_role FROM hr_leave_approvals WHERE request_id='escalate-1'").first<any>())?.approver_role, "owner");
+  assert.equal((await d1.DB.prepare("SELECT COUNT(*) AS count FROM hr_leave_approval_escalations WHERE request_id='escalate-1'").first<any>())?.count, 1);
+
+  const returned = await handleHrLeaveApi(
+    request("/api/hr/leave-requests/return-edit-1", { method: "PATCH", body: JSON.stringify({ action: "return_for_edit", reason: "يرجى إرفاق المستند المطلوب" }) }),
+    { DB: d1.DB as any }, manager, "*",
+  );
+  assert.equal(returned?.status, 200);
+  assert.equal((await d1.DB.prepare("SELECT status FROM hr_leave_requests WHERE id='return-edit-1'").first<any>())?.status, "returned");
+  assert.equal((await d1.DB.prepare("SELECT status FROM hr_leave_approvals WHERE request_id='return-edit-1'").first<any>())?.status, "returned");
+});
+
+
+test("leave attachments require their dedicated R2 binding and never fall back to profile images", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  let profileBucketUsed = 0;
+  const profileBucket = {
+    put: async () => { profileBucketUsed += 1; },
+    get: async () => { profileBucketUsed += 1; return null; },
+    delete: async () => { profileBucketUsed += 1; },
+  };
+  const response = await handleHrLeaveApi(
+    request("/api/hr/leave-requests/missing/attachments"),
+    { DB: d1.DB as any, PROFILE_IMAGES: profileBucket as any },
+    manager,
+    "*",
+  );
+  assert.equal(response?.status, 503);
+  assert.equal(profileBucketUsed, 0);
+});

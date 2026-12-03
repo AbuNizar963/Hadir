@@ -1,0 +1,64 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  addDays,
+  dayKey,
+  holidayMinutes,
+  localDateTimeToInstant,
+  nightMinutes,
+  roundMinutes,
+  zoneOffsetMs,
+} from "../../src/enterprise/time";
+
+test("Damascus keeps a fixed UTC+3 offset", () => {
+  assert.equal(zoneOffsetMs(new Date("2026-07-01T12:00:00Z"), "Asia/Damascus"), 3 * 60 * 60 * 1000);
+});
+
+test("New York spring-forward wall time does not exist", () => {
+  const resolved = localDateTimeToInstant("2026-03-08", "02:30", "America/New_York");
+  assert.equal(resolved.resolution, "nonexistent");
+  assert.equal(resolved.instant.toISOString(), "2026-03-08T07:30:00.000Z");
+});
+
+test("New York fall-back wall time is ambiguous and the earlier instant wins", () => {
+  const resolved = localDateTimeToInstant("2026-11-01", "01:30", "America/New_York");
+  assert.equal(resolved.resolution, "ambiguous");
+  assert.equal(resolved.instant.toISOString(), "2026-11-01T05:30:00.000Z");
+  assert.equal(resolved.alternatives.length, 2);
+});
+
+test("calendar day uses the requested zone, not UTC", () => {
+  assert.equal(dayKey("2026-03-02T22:30:00Z", "Asia/Damascus"), "2026-03-03");
+  assert.equal(dayKey("2026-03-02T22:30:00Z", "UTC"), "2026-03-02");
+});
+
+test("addDays crosses month and year boundaries", () => {
+  assert.equal(addDays("2026-12-31", 1), "2027-01-01");
+  assert.equal(addDays("2026-03-01", -1), "2026-02-28");
+});
+
+test("night minutes are computed across midnight", () => {
+  const minutes = nightMinutes(
+    new Date("2026-03-02T18:55:00Z"),
+    new Date("2026-03-03T03:10:00Z"),
+    "Asia/Damascus",
+    { start: "22:00", end: "06:00" },
+  );
+  assert.equal(minutes, 480);
+});
+
+test("holiday minutes only count the holiday local day", () => {
+  const minutes = holidayMinutes(
+    new Date("2026-03-04T06:00:00Z"),
+    new Date("2026-03-04T14:00:00Z"),
+    "Asia/Damascus",
+    new Set(["2026-03-04"]),
+  );
+  assert.equal(minutes, 480);
+});
+
+test("rounding policy is deterministic", () => {
+  assert.equal(roundMinutes(487, "NEAREST", 15), 480);
+  assert.equal(roundMinutes(488, "NEAREST", 15), 495);
+  assert.equal(roundMinutes(487, "NONE", 15), 487);
+});

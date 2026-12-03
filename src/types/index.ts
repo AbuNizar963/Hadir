@@ -58,6 +58,9 @@ export interface Employee {
   earlyCheckoutGraceMinutes?: number;
   role?: UserRole;
   locationId?: string | null;
+  organizationId?: string | null;
+  branchId?: string | null;
+  departmentId?: string | null;
   rotationDaysOn?: number;
   rotationDaysOff?: number;
   workDays?: number[];

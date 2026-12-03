@@ -1,6 +1,14 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import ManagerLayout from "@/components/layout/ManagerLayout";
-import { getBackendRequests, updateBackendRequest } from "@/lib/backend";
+import {
+  getBackendAdmins,
+  getBackendHrLeaveRequests,
+  getBackendRequests,
+  reviewBackendHrLeaveRequest,
+  updateBackendRequest,
+  manageBackendHrLeaveApproval,
+  updateBackendHrLeaveLifecycle,
+} from "@/lib/backend";
 import {
   getNotifications,
   markAsRead as markNotificationAsRead,
@@ -17,6 +25,8 @@ const typeLabel = (type: string) => {
       return "استئذان";
     case "leave":
       return "إجازة";
+    case "hr-leave":
+      return "إجازة مؤسسية";
     case "device-rebind":
       return "فك ربط الهاتف";
     default:
@@ -145,13 +155,27 @@ export default function ManagerRequests() {
 
     try {
       setError("");
-      const [legacyRows, rebindRows] = await Promise.all([
+      const [legacyRows, rebindRows, hrLeaveRows] = await Promise.all([
         getBackendRequests("admin"),
         getDeviceRebindRequests(),
+        getBackendHrLeaveRequests(undefined, "admin"),
       ]);
+      const normalizedHrLeaves = (Array.isArray(hrLeaveRows) ? hrLeaveRows : []).map((row: any) => ({
+        id: String(row.id),
+        type: "hr-leave",
+        employeeName: String(row.employee_name ?? row.employeeName ?? row.employee_id ?? ""),
+        jobNumber: String(row.job_number ?? row.jobNumber ?? ""),
+        reason: String(row.reason || "بدون سبب"),
+        status: String(row.status || "pending"),
+        createdAt: String(row.created_at || new Date().toISOString()),
+        startAt: row.start_at,
+        endAt: row.end_at,
+        leaveTypeId: row.leave_type_id,
+      }));
       const next = [
         ...(Array.isArray(legacyRows) ? legacyRows : []),
         ...rebindRows,
+        ...normalizedHrLeaves,
       ];
 
       next.sort(
@@ -248,6 +272,8 @@ export default function ManagerRequests() {
 
       if (type === "device-rebind") {
         await reviewDeviceRebind(id, status);
+      } else if (type === "hr-leave") {
+        await reviewBackendHrLeaveRequest(id, status);
       } else {
         await updateBackendRequest(id, status);
       }
@@ -259,6 +285,133 @@ export default function ManagerRequests() {
       await load(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : "تعذر تحديث الطلب");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const manageApproval = async (
+    request: any,
+    action: "delegate" | "escalate" | "return_for_edit",
+  ) => {
+    if (request.type !== "hr-leave" || busy) return;
+    const reason = window.prompt(
+      action === "delegate"
+        ? "اذكر سبب تفويض الموافقة:"
+        : action === "escalate"
+          ? "اذكر سبب تصعيد الطلب إلى المالك:"
+          : "اذكر سبب إعادة الطلب للموظف للتعديل:",
+    )?.trim();
+    if (!reason) return;
+    const input: {
+      action: "delegate" | "escalate" | "return_for_edit";
+      reason: string;
+      toApproverId?: string;
+      startsAt?: string;
+      endsAt?: string;
+      toRole?: "owner";
+    } = { action, reason };
+    if (action === "delegate") {
+      let admins: Awaited<ReturnType<typeof getBackendAdmins>>;
+      try {
+        admins = await getBackendAdmins();
+      } catch (error) {
+        setError(
+          error instanceof Error
+            ? error.message
+            : "تعذر تحميل قائمة المديرين للتفويض.",
+        );
+        return;
+      }
+
+      const candidates = admins.filter(
+        (admin) => admin.active && admin.role === "manager",
+      );
+      if (!candidates.length) {
+        setError("لا يوجد مدير نشط متاح للتفويض.");
+        return;
+      }
+      const choices = candidates
+        .map(
+          (admin) =>
+            `${admin.id} — ${admin.name} (${admin.username})`,
+        )
+        .join("\n");
+      const toApproverId = window
+        .prompt(`اختر رقم حساب المدير من القائمة:\n${choices}`)
+        ?.trim();
+      if (
+        !toApproverId ||
+        !candidates.some((admin) => admin.id === toApproverId)
+      ) {
+        setError("اختر مديراً نشطاً من القائمة.");
+        return;
+      }
+      const endsAt = window.prompt("أدخل نهاية التفويض بصيغة ISO:")?.trim();
+      if (!endsAt || Number.isNaN(Date.parse(endsAt))) {
+        setError("يجب تحديد نهاية صحيحة لفترة التفويض.");
+        return;
+      }
+      input.toApproverId = toApproverId;
+      input.startsAt = new Date().toISOString();
+      input.endsAt = new Date(endsAt).toISOString();
+    }
+    if (action === "escalate") input.toRole = "owner";
+    setBusy(String(request.id));
+    setError("");
+    try {
+      await manageBackendHrLeaveApproval(String(request.id), input);
+      await load(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "تعذر تنفيذ إجراء الموافقة");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const runLifecycle = async (
+    request: any,
+    action: "split" | "cancel" | "extend" | "early_return",
+  ) => {
+    if (request.type !== "hr-leave" || busy) return;
+    if (action === "cancel" && !window.confirm("هل تريد إلغاء الإجازة واستعادة رصيدها؟")) return;
+    const raw = action === "cancel" ? undefined : window.prompt(
+      action === "extend" ? "أدخل النهاية الجديدة بصيغة ISO:" :
+      action === "split" ? "أدخل وقت بداية الجزء الثاني بصيغة ISO:" :
+      "أدخل وقت العودة الفعلية بصيغة ISO:",
+    )?.trim();
+    if (action !== "cancel" && (!raw || Number.isNaN(Date.parse(raw)))) {
+      setError("أدخل تاريخاً ووقتاً بصيغة ISO صحيحة.");
+      return;
+    }
+    const reason = window.prompt("سبب الإجراء الإداري:")?.trim();
+    if (!reason) return;
+    const start = Date.parse(String(request.startAt || ""));
+    const end = Date.parse(String(request.endAt || ""));
+    const value = raw ? Date.parse(raw) : NaN;
+    if (action === "extend" && !(value > end)) {
+      setError("نهاية التمديد يجب أن تتجاوز نهاية الإجازة الحالية.");
+      return;
+    }
+    if ((action === "split" || action === "early_return") && !(value > start && value < end)) {
+      setError("الوقت المحدد يجب أن يقع داخل فترة الإجازة.");
+      return;
+    }
+    setBusy(String(request.id));
+    setError("");
+    try {
+      await updateBackendHrLeaveLifecycle({
+        id: String(request.id),
+        action,
+        idempotencyKey: `manager-leave-${action}-${crypto.randomUUID()}`,
+        ...(action === "extend" ? { newEndAt: new Date(value).toISOString() } : {}),
+        ...(action === "split" ? { splitAt: new Date(value).toISOString() } : {}),
+        ...(action === "early_return" ? { actualReturnAt: new Date(value).toISOString() } : {}),
+        reason,
+      });
+      await load(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "تعذر تحديث دورة حياة الإجازة");
     } finally {
       setBusy(null);
     }
@@ -322,6 +475,7 @@ export default function ManagerRequests() {
                     request={request}
                     busy={busy === request.id}
                     review={review}
+                    workflow={manageApproval}
                   />
                 ))}
               </div>
@@ -336,6 +490,7 @@ export default function ManagerRequests() {
                   <HistoryCard
                     key={`${request.type}:${request.id}`}
                     request={request}
+                    lifecycle={runLifecycle}
                   />
                 ))}
               </div>
@@ -347,7 +502,14 @@ export default function ManagerRequests() {
   );
 }
 
-const HistoryCard = memo(function HistoryCard({ request }: { request: any }) {
+const HistoryCard = memo(function HistoryCard({
+  request,
+  lifecycle,
+}: {
+  request: any;
+  lifecycle: (request: any, action: "split" | "cancel" | "extend" | "early_return") => Promise<void>;
+}) {
+  const manageableLeave = request.type === "hr-leave" && ["approved", "extended"].includes(String(request.status));
   return (
     <section className="hud-card p-4">
       <div className="flex items-center justify-between gap-3">
@@ -361,6 +523,14 @@ const HistoryCard = memo(function HistoryCard({ request }: { request: any }) {
         </div>
         <span className="badge">{statusLabel(request.status)}</span>
       </div>
+      {manageableLeave && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" className="rounded-lg border px-3 py-1.5 text-xs" onClick={() => void lifecycle(request, "cancel")}>إلغاء الإجازة</button>
+          <button type="button" className="rounded-lg border px-3 py-1.5 text-xs" onClick={() => void lifecycle(request, "extend")}>تمديد</button>
+          <button type="button" className="rounded-lg border px-3 py-1.5 text-xs" onClick={() => void lifecycle(request, "early_return")}>عودة مبكرة</button>
+          <button type="button" className="rounded-lg border px-3 py-1.5 text-xs" onClick={() => void lifecycle(request, "split")}>تقسيم</button>
+        </div>
+      )}
     </section>
   );
 });
@@ -369,9 +539,11 @@ const RequestCard = memo(function RequestCard({
   request,
   busy,
   review,
+  workflow,
 }: {
   request: any;
   busy: boolean;
+  workflow: (request: any, action: "delegate" | "escalate" | "return_for_edit") => Promise<void>;
   review: (
     id: string,
     status: "approved" | "rejected",
@@ -404,6 +576,11 @@ const RequestCard = memo(function RequestCard({
           <div className="text-xs text-muted-foreground mt-1">
             {request.reason || "بدون سبب"}
           </div>
+          {request.type === "hr-leave" && (request.startAt || request.endAt) && (
+            <div className="text-xs text-muted-foreground mt-1">
+              الفترة: {String(request.startAt || "").slice(0, 10)} → {String(request.endAt || "").slice(0, 10)}
+            </div>
+          )}
           {isRebind && request.deviceLabel && (
             <div className="text-xs text-muted-foreground mt-1">
               الهاتف المطلوب: {request.deviceLabel}
@@ -431,6 +608,13 @@ const RequestCard = memo(function RequestCard({
           </button>
         </div>
       </div>
+      {request.type === "hr-leave" && (
+        <div className="mt-3 flex flex-wrap gap-2 border-t border-border/60 pt-3">
+          <button type="button" disabled={busy} className="rounded-lg border px-3 py-1.5 text-xs disabled:opacity-50" onClick={() => void workflow(request, "delegate")}>تفويض الموافقة</button>
+          <button type="button" disabled={busy} className="rounded-lg border px-3 py-1.5 text-xs disabled:opacity-50" onClick={() => void workflow(request, "escalate")}>تصعيد للمالك</button>
+          <button type="button" disabled={busy} className="rounded-lg border px-3 py-1.5 text-xs disabled:opacity-50" onClick={() => void workflow(request, "return_for_edit")}>إرجاع للتعديل</button>
+        </div>
+      )}
     </section>
   );
 });

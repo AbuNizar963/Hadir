@@ -1,3 +1,4 @@
+import { administratorCanAccessEmployee } from "./organizational-scope";
 import { requestWithBodyLimit } from "./request-body-limit.js";
 type Role = "owner" | "manager" | "supervisor" | "staff";
 type Actor = { id: string; username?: string; name: string; role: Role };
@@ -22,19 +23,29 @@ function json(data: unknown, status: number, origin: string): Response {
   });
 }
 
-function canAccess(actor: Actor, employeeId: string): boolean {
-  if (actor.role === "owner" || actor.role === "manager") return true;
-  if (actor.role === "supervisor" || actor.role === "staff")
-    return actor.id === employeeId;
+async function canAccess(
+  env: Env,
+  actor: Actor,
+  employeeId: string,
+): Promise<boolean> {
+  if (actor.role === "owner") return true;
+  if (actor.role === "staff") return actor.id === employeeId;
+  if (actor.role === "manager" || actor.role === "supervisor")
+    return administratorCanAccessEmployee(env.DB, actor, employeeId);
   return false;
 }
 
-function canWrite(actor: Actor, employeeId: string): boolean {
-  if (actor.role === "owner" || actor.role === "manager") return true;
-  return (
-    (actor.role === "supervisor" || actor.role === "staff") &&
-    actor.id === employeeId
-  );
+async function canWrite(
+  env: Env,
+  actor: Actor,
+  employeeId: string,
+): Promise<boolean> {
+  if (actor.role === "owner") return true;
+  if (actor.role === "staff" || actor.role === "supervisor")
+    return actor.id === employeeId;
+  if (actor.role === "manager")
+    return administratorCanAccessEmployee(env.DB, actor, employeeId);
+  return false;
 }
 
 function keyFor(employeeId: string): string {
@@ -55,7 +66,7 @@ export async function handleProfileImageRequest(
   if (!actor) return json({ error: "غير مصرح" }, 401, origin);
 
   const employeeId = decodeURIComponent(match[1]);
-  if (!canAccess(actor, employeeId))
+  if (!(await canAccess(env, actor, employeeId)))
     return json({ error: "غير مصرح" }, 403, origin);
 
   const key = keyFor(employeeId);
@@ -86,7 +97,7 @@ export async function handleProfileImageRequest(
   }
 
   if (req.method === "POST") {
-    if (!canWrite(actor, employeeId))
+    if (!(await canWrite(env, actor, employeeId)))
       return json({ error: "لا تملك صلاحية تغيير هذه الصورة" }, 403, origin);
     const contentType = (req.headers.get("content-type") || "")
       .split(";", 1)[0]
@@ -97,8 +108,16 @@ export async function handleProfileImageRequest(
         415,
         origin,
       );
-    const boundedRequest = await requestWithBodyLimit(req, MAX_PROFILE_IMAGE_REQUEST_BYTES);
-    if (!boundedRequest) return json({ error: "حجم الطلب يتجاوز الحد المسموح للصورة" }, 413, origin);
+    const boundedRequest = await requestWithBodyLimit(
+      req,
+      MAX_PROFILE_IMAGE_REQUEST_BYTES,
+    );
+    if (!boundedRequest)
+      return json(
+        { error: "حجم الطلب يتجاوز الحد المسموح للصورة" },
+        413,
+        origin,
+      );
     const form = await boundedRequest.formData().catch(() => null);
     const file = form?.get("file");
     if (!(file instanceof File))
@@ -155,7 +174,7 @@ export async function handleProfileImageRequest(
   }
 
   if (req.method === "DELETE") {
-    if (!canWrite(actor, employeeId))
+    if (!(await canWrite(env, actor, employeeId)))
       return json({ error: "لا تملك صلاحية حذف هذه الصورة" }, 403, origin);
     const row = await env.DB.prepare(
       "SELECT avatar FROM employees WHERE id=? LIMIT 1",
