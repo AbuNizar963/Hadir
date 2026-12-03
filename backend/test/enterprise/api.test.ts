@@ -1098,14 +1098,14 @@ test("concurrent request reviewers cannot both transition the same pending reque
   const reviewedAt = "2026-03-02T09:00:00.000Z";
   const outcomes = await Promise.all([
     transitionPendingRequest(
-      d1.DB as any,
+      d1.DB as unknown as D1Database,
       "request-review-race",
       "approved",
       "manager-1",
       reviewedAt,
     ),
     transitionPendingRequest(
-      d1.DB as any,
+      d1.DB as unknown as D1Database,
       "request-review-race",
       "rejected",
       "manager-2",
@@ -1143,7 +1143,7 @@ test("request notifications are limited to managers in the employee scope and gl
   );
 
   const recipients = await getRequestNotificationRecipients(
-    d1.DB as any,
+    d1.DB as unknown as D1Database,
     "emp-1",
   );
 
