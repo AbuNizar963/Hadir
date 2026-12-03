@@ -11,16 +11,17 @@ class HadirApi {
 
   final Dio dio;
 
-  HadirApi({String? token})
-      : dio = Dio(
-          BaseOptions(
-            baseUrl: baseUrl,
-            connectTimeout: const Duration(seconds: 20),
-            receiveTimeout: const Duration(seconds: 20),
-            sendTimeout: const Duration(seconds: 20),
-            headers: const {'Accept': 'application/json'},
-          ),
-        ) {
+  HadirApi({String? token, Dio? client})
+      : dio = client ??
+            Dio(
+              BaseOptions(
+                baseUrl: baseUrl,
+                connectTimeout: const Duration(seconds: 20),
+                receiveTimeout: const Duration(seconds: 20),
+                sendTimeout: const Duration(seconds: 20),
+                headers: const {'Accept': 'application/json'},
+              ),
+            ) {
     if (token != null && token.isNotEmpty) {
       dio.options.headers['Authorization'] = 'Bearer $token';
     }
