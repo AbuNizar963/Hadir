@@ -424,7 +424,7 @@ test("leave lifecycle supports cancellation extension and early return idempoten
   assert.equal((await cancel!.json()).status, "cancelled");
   const cancelAgain = await handleHrLeaveApi(request("/api/hr/leave-requests/life-cancel", { method: "PATCH", body: JSON.stringify({ action: "cancel", idempotencyKey: "life-cancel-op-1" }) }), { DB: d1.DB as any }, manager, "*");
   assert.equal((await cancelAgain!.json()).idempotent, true);
-  const extend = await handleHrLeaveApi(request("/api/hr/leave-requests/life-extend", { method: "PATCH", body: JSON.stringify({ action: "extend", newEndAt: "2026-04-04T14:00:00Z", idempotencyKey: "life-extend-op-1" }) }), { DB: d1.DB as any }, manager, "*");
+  const extend = await handleHrLeaveApi(request("/api/hr/leave-requests/life-extend", { method: "PATCH", body: JSON.stringify({ action: "extend", newEndAt: "2026-04-03T14:00:00Z", idempotencyKey: "life-extend-op-1" }) }), { DB: d1.DB as any }, manager, "*");
   assert.equal(extend?.status, 200);
   assert.equal((await extend!.json()).additionalMinutes, 480);
   const early = await handleHrLeaveApi(request("/api/hr/leave-requests/life-return", { method: "PATCH", body: JSON.stringify({ action: "early_return", actualReturnAt: "2026-04-04T10:00:00Z", idempotencyKey: "life-return-op-1" }) }), { DB: d1.DB as any }, manager, "*");
