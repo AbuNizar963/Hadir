@@ -244,16 +244,19 @@ export async function handleEnterpriseApi(
       return json({ error: "EVENT_SOURCE_NOT_ALLOWED" }, 403, origin);
     }
     const systemTimezone = await systemTimeZone(env);
-    const occurredAt = String(input.occurredAt || "").trim();
-    if (!/(?:Z|[+-]\d{2}:\d{2})$/i.test(occurredAt) || !Number.isFinite(new Date(occurredAt).getTime())) {
+    const occurredAtInput = String(input.occurredAt || "").trim();
+    const occurredInstant = new Date(occurredAtInput);
+    if (!/(?:Z|[+-]\d{2}:\d{2})$/i.test(occurredAtInput) || !Number.isFinite(occurredInstant.getTime())) {
       return json({ error: "وقت الحدث يجب أن يكون ISO-8601 مطلقاً مع Z أو فرق زمني" }, 400, origin);
     }
+    // Normalize to UTC before comparing with effective-dated timezone history.
+    const occurredAt = occurredInstant.toISOString();
     const timezoneResolution = await resolveTimeZoneAt(env.DB, occurredAt, systemTimezone);
     const eventTimezone = timezoneResolution.timezone;
     const effectiveStatus = await resolveEmployeeStatusAt(
       env.DB,
       employeeId,
-      dayKey(new Date(occurredAt), eventTimezone),
+      dayKey(occurredInstant, eventTimezone),
       employee.status,
     );
     if (effectiveStatus !== "active" && currentActor.role === "staff") {
@@ -262,7 +265,7 @@ export async function handleEnterpriseApi(
     const result = await ingestTimeEvent(env.DB, {
       employeeId,
       type: input.type,
-      occurredAt: input.occurredAt,
+      occurredAt,
       serverReceivedAt: new Date().toISOString(),
       timezone: eventTimezone,
       source: requestedSource as any,
