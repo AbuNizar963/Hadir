@@ -1,8 +1,12 @@
 # مصفوفة تتبع المتطلبات — Hadir
 
-**تاريخ التدقيق:** 2026-12-02
+**تاريخ التدقيق:** 2026-12-04
 
 هذه المصفوفة هي خط الأساس التنفيذي للمهمة الثالثة. لا تُستخدم حالة «مكتمل ومثبت» إلا عندما يوجد تنفيذ فعلي ودليل قابل لإعادة التشغيل. الحالات المسموح بها هي فقط: مكتمل ومثبت، منفذ جزئياً، غير منفذ، منفذ لكنه معطوب، متعذر مؤقتاً، لا ينطبق.
+
+**حساب الحالة في هذا التدقيق:** توجد 55 خانة متطلب/اختبار مرقمة. بعد توحيد الحالات الممتدة (مثل «مكتمل ومثبت — 81/81» و«قيد التنفيذ») أصبحت النتيجة: 13 مكتمل ومثبت، 35 منفذ جزئياً، 3 غير منفذ، 3 متعذر مؤقتاً، و1 لا ينطبق. نسبة «مكتمل ومثبت» = **13/55 = 23.64%**. لا تُحسب البنود الجزئية ضمن النسبة.
+
+**دليل الجولة الأخيرة 2026-12-04:** commit Web `2f000c4c` وFlutter `59427e56` يفرضان عزل النطاق على لوحة Workforce ومسارات audit وسياسات الانصراف المبكر، مع اختبارات منع تراجع متطابقة. نفّذ `npm test` في الفرعين **104/104**، ونجح `wrangler deploy --dry-run` وPrettier في الفرعين. لم تُطبق migration ولم يحدث نشر أو تعديل على D1/Cloudflare.
 
 ## 1. قواعد المستودع والتكامل
 
@@ -66,7 +70,7 @@
 | ATT-002 | المهمة 1 و2 | فصل calendar/shift/evaluation/payroll/employment periods | enterprise types/schedules/evaluation | 20 golden scenarios | مكتمل ومثبت |
 | ATT-003 | المهمة 1 و2 | overnight و24/36/48/72 ساعة وsplit shifts | schedules/pairing/evaluation | golden scenarios | مكتمل ومثبت |
 | ATT-004 | المهمة 1 و2 | DST والمناطق الزمنية وحدود اليوم المحلي | enterprise time/API events | Damascus boundary + DST tests | مكتمل ومثبت |
-| ATT-005 | المهمة 2 | تغطية كل مسارات الإدخال اليدوي والإداري والتلقائي/VIP/AUTO_DIRECT/ADMIN_DIRECT والأجهزة | `entry.ts`, `workforce.ts`, automatic/admin commands, mirror | route-level parity tests | منفذ جزئياً |
+| ATT-005 | المهمة 2 | تغطية كل مسارات الإدخال اليدوي والإداري والتلقائي/VIP/AUTO_DIRECT/ADMIN_DIRECT والأجهزة | `entry.ts`, `workforce.ts`, automatic/admin commands, mirror؛ لوحة Workforce تقيد الموظفين والبيانات المرتبطة بنطاق المدير | route-level parity tests؛ 104/104 Backend tests وsource regression tests | منفذ جزئياً |
 | ATT-006 | المهمة 1 و2 | المصدر والفاعل ووقت الحدث ووقت الاستلام وidempotency | raw event schema/mirror | repository/mirror tests | منفذ جزئياً |
 | ATT-007 | المهمة 1 و2 | missing checkout وعدم اختلاق checkout | pairing/evaluation | golden scenario | مكتمل ومثبت |
 | ATT-008 | المهمة 1 و2 | lifecycle للموظف وإعادة الحساب بسبب إلزامي وdiff | enterprise lifecycle/evaluation | repository/API tests | مكتمل ومثبت |
@@ -85,7 +89,7 @@
 | المعرّف | المصدر | المتطلب | المكان/الدليل | طريقة الاختبار | الحالة |
 |---|---|---|---|---|---|
 | SEC-001 | المهمة 1 و2 | server-side role checks وعزل بيانات الموظفين | Worker authorization وenterprise API | API authorization tests | منفذ جزئياً |
-| SEC-002 | المهمة 2 | عزل المؤسسة/الفروع/الأقسام | أساس كيانات النطاق موجود في migrations `0031/0032/0035` وبعض فلاتر الإجازات؛ التغطية الشاملة لكل API وعمليات CRUD غير مثبتة | cross-scope tests | منفذ جزئياً |
+| SEC-002 | المهمة 2 | عزل المؤسسة/الفروع/الأقسام | أساس كيانات النطاق موجود في migrations `0031/0032/0035`؛ HR وEnterprise وlegacy Workforce/audit/checkout-policy تستخدم النطاق المحفوظ وتفشل مغلقاً عند غيابه، مع بقاء مسارات وتقارير أخرى للمراجعة | cross-scope tests، source regression tests، و104/104 Backend tests | منفذ جزئياً |
 | SEC-003 | المهمة 2 | audit كامل لكل عملية حساسة | enterprise audit جزئي؛ leave/settings غير مكتمل | audit integrity tests | منفذ جزئياً |
 | SEC-004 | المهمة 2 | مرفقات آمنة بروابط وصلاحيات وretention | مسارات R2 ومقيدة بالطلب والموظف موجودة؛ bucket منفصل وretention آلي واختبارات lifecycle غير مثبتة | R2 security + retention tests | منفذ جزئياً |
 | INF-001 | المهمة 2 | فحص Cloudflare resources وQueues/KV/R2/D1 وخطة backup/restore | تم توثيق حالة D1 وبدأ اختبار SQLite محلي مع استعادة؛ لا يوجد حتى الآن إثبات استعادة فعلية إلى D1 معزولة أو backup/restore production drill | isolated D1 restore test | منفذ جزئياً |
