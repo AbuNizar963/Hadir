@@ -127,7 +127,7 @@ jobs:
       - run: flutter test
       - name: Verify cross-platform attendance engine contract
         working-directory: tool/attendance_engine_verify
-        run: dart pub get && dart test
+        run: flutter pub get && dart test
       - name: Test isolated backend upgrade and recovery
         working-directory: backend
         run: node scripts/test-isolated-upgrade-recovery.mjs
