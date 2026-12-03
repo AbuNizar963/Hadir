@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/api.dart';
+import '../../core/hadir_time.dart';
 import '../../core/session.dart';
 import '../../features/authentication/authentication.dart';
 import '../../features/administration/administration.dart';
@@ -27,7 +28,8 @@ Future<_TokenValidation> _validateToken(
   required String role,
 }) async {
   try {
-    final data = await HadirApi(token: token).me();
+    final api = HadirApi(token: token);
+    final data = await api.me();
     final user = data['user'] is Map
         ? Map<String, dynamic>.from(data['user'] as Map)
         : data;
@@ -36,6 +38,14 @@ Future<_TokenValidation> _validateToken(
     final valid = role == 'admin'
         ? const {'owner', 'manager', 'supervisor'}.contains(actualRole)
         : actualRole == 'staff';
+
+    if (valid) {
+      try {
+        HadirTime.configure(await api.systemTimeZone());
+      } catch (_) {
+        // A timezone endpoint outage must not invalidate an otherwise valid session.
+      }
+    }
 
     return (valid: valid, role: valid ? actualRole : null);
   } on DioException catch (error) {
