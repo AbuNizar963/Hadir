@@ -976,15 +976,21 @@ function LeaveAttachments({ requestId }: { requestId: string }) {
   };
 
   const preview = async (item: HrLeaveAttachment) => {
+    const previewWindow = window.open("about:blank", "_blank");
+    if (!previewWindow) {
+      setError("اسمح بفتح نافذة المعاينة لهذا الموقع.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
       const blob = await downloadBackendHrLeaveAttachment(requestId, item.id, "employee");
       const url = URL.createObjectURL(blob);
-      const opened = window.open(url, "_blank", "noopener,noreferrer");
-      if (!opened) setError("اسمح بفتح نافذة المعاينة لهذا الموقع.");
+      previewWindow.opener = null;
+      previewWindow.location.href = url;
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (cause) {
+      previewWindow.close();
       setError(cause instanceof Error ? cause.message : "تعذرت معاينة المرفق.");
     } finally {
       setBusy(false);
