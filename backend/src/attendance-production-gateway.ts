@@ -10,7 +10,8 @@ type Env = {
   JWT_SECRET?: string;
   OWNER_RECOVERY_CODE?: string;
   PROFILE_IMAGES?: R2Bucket;
-  REPORT_ARCHIVE?: R2Bucket;
+  REPORT_ARCHIVES?: R2Bucket;
+  LEAVE_ATTACHMENTS?: R2Bucket;
   BROWSER?: BrowserRun;
 };
 
