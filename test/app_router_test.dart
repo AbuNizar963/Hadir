@@ -74,6 +74,18 @@ void main() {
       adminMobileNavigationPaths[6],
       '/manager/attendance-ledger',
     );
+    expect(
+      adminMobileNavigationIndexForLocation('/manager/attendance-ledger'),
+      6,
+    );
+    expect(
+      adminMobileNavigationIndexForLocation('/manager/report-archive'),
+      7,
+    );
+    expect(
+      adminMobileNavigationIndexForLocation('/manager/settings'),
+      8,
+    );
 
     final router = buildAppRouter();
     final paths = router.configuration.routes
