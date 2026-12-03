@@ -274,6 +274,15 @@ class HadirApi {
     return _asList((await dio.get('/api/requests')).data);
   }
 
+  Future<String> systemTimeZone() async {
+    final data = _asMap((await dio.get('/api/system/timezone')).data);
+    final timezone = data['timezone']?.toString().trim() ?? '';
+    if (timezone.isEmpty) {
+      throw StateError('تعذر تحديد المنطقة الزمنية للمؤسسة.');
+    }
+    return timezone;
+  }
+
   Future<List<dynamic>> hrLeaveTypes() async {
     return _asList((await dio.get('/api/hr/leave-types')).data);
   }
