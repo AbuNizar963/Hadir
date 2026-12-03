@@ -314,3 +314,57 @@ test("employee lifecycle rejects invalid dates and missing reasons", async () =>
   });
   assert.ok("ok" in missingReason && !missingReason.ok);
 });
+
+test("raw event ingestion snapshots the schedule assignment effective on its local date", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  const schedule = {
+    kind: "FIXED" as const,
+    timezone: "Asia/Damascus",
+    workDays: [0, 1, 2, 3, 4, 5, 6],
+    segments: [{ start: "09:00", end: "17:00" }],
+  };
+  const first = await createScheduleAssignment(d1.DB as any, {
+    id: "schedule-before",
+    employeeId: "emp-1",
+    effectiveFrom: "2026-01-01",
+    effectiveTo: "2026-02-15",
+    schedule,
+    policyVersion: "p1",
+    createdBy: "owner",
+    reason: "الجدول السابق",
+  });
+  const second = await createScheduleAssignment(d1.DB as any, {
+    id: "schedule-after",
+    employeeId: "emp-1",
+    effectiveFrom: "2026-02-16",
+    effectiveTo: null,
+    schedule,
+    policyVersion: "p2",
+    createdBy: "owner",
+    reason: "الجدول الجديد",
+  });
+  assert.ok("assignment" in first);
+  assert.ok("assignment" in second);
+
+  const before = await ingestTimeEvent(d1.DB as any, {
+    employeeId: "emp-1",
+    type: "CHECK_IN",
+    occurredAt: "2026-02-15T06:00:00.000Z",
+    source: "WEB",
+    idempotencyKey: "schedule-snapshot-before",
+    timezone: "Asia/Damascus",
+  });
+  const after = await ingestTimeEvent(d1.DB as any, {
+    employeeId: "emp-1",
+    type: "CHECK_IN",
+    occurredAt: "2026-02-16T06:00:00.000Z",
+    source: "WEB",
+    idempotencyKey: "schedule-snapshot-after",
+    timezone: "Asia/Damascus",
+  });
+  assert.ok("inserted" in before);
+  assert.ok("inserted" in after);
+  assert.equal(before.event.scheduleAssignmentId, "schedule-before");
+  assert.equal(after.event.scheduleAssignmentId, "schedule-after");
+});
