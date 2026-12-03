@@ -34,7 +34,8 @@ assert.ok(
 );
 
 function routeMatches(route, target) {
-  if (route === "*") return true;
+  // A catch-all route renders NotFound; it must never validate a navigation target.
+  if (route === "*") return false;
   if (route.endsWith("/*")) {
     const prefix = route.slice(0, -2);
     return target === prefix || target.startsWith(prefix + "/");
@@ -49,6 +50,17 @@ function routeMatches(route, target) {
 function normaliseTarget(target) {
   return target.replace(/\$\{[^}]+\}/g, ":dynamic");
 }
+
+assert.equal(
+  routeMatches("*", "/definitely-missing-route"),
+  false,
+  "The not-found route must not make unknown navigation targets appear valid.",
+);
+assert.equal(
+  routeMatches("/employee/verify/:employeeId", "/employee/verify/:dynamic"),
+  true,
+  "Dynamic React Router parameters must match generated navigation targets.",
+);
 
 async function walk(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
