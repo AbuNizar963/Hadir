@@ -7,6 +7,8 @@
 مبنية بالكامل على Cloudflare. لذلك لم تُضف أي خدمة Firebase، وطُبّقت متطلبات الوثيقة الوظيفية
 على البديل الفعلي (D1 + Triggers + Migrations) مع توثيق التعادل في الجدول أدناه.
 
+أعيد التحقق أيضاً على فرعي المتابعة `fix/leave-lifecycle-and-route-integrity-web` و`fix/leave-lifecycle-and-route-integrity-flutter`؛ لا توجد حزم Firebase أو استدعاءات `initializeApp` أو ملفات إعداد Firebase جديدة. اختبارات D1 تستخدم SQLite المحلي مع migrations الفعلية، لذلك يظل Firebase Emulator وFirestore Security Rules غير منطبقين، ولا تُضاف Firebase لمجرد إكمال بند الاختبار.
+
 ## أدلة التدقيق
 
 | الفحص | النتيجة |
