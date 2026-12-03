@@ -35,10 +35,10 @@ const statusLabel = (value: unknown) => {
   };
   return labels[String(value || "")] || String(value || "—");
 };
-const leaveRequestStatusLabel = (row: Record<string, any>) => {
+const leaveRequestStatusLabel = (row: Record<string, unknown>) => {
   if (row.status !== "returned") return statusLabel(row.status);
-  if (row.completed_at) return "مكتمل";
-  if (row.actual_return_at) return "عودة مبكرة";
+  if (Boolean(row.completed_at)) return "مكتمل";
+  if (Boolean(row.actual_return_at)) return "عودة مبكرة";
   return "معاد للتعديل";
 };
 
