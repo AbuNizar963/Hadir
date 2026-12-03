@@ -43,7 +43,7 @@ function splitTopLevelArguments(value: string): string[] {
 
 test("new employees receive hire and start events when lifecycle schema is ready", () => {
   const routeStart = source.indexOf('if (path === "/api/employees" && req.method === "POST")');
-  const routeEnd = source.indexOf('if (path.startsWith("/api/employees/")', routeStart);
+  const routeEnd = source.indexOf('path.startsWith("/api/employees/")', routeStart);
   assert.ok(routeStart >= 0 && routeEnd > routeStart);
   const route = source.slice(routeStart, routeEnd);
   assert.match(route, /employee_lifecycle_events/);
