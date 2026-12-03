@@ -167,22 +167,23 @@ export class TestD1 {
     });
     await previousBatch;
 
+    let transactionStarted = false;
     try {
       this.db.exec("BEGIN");
-      try {
-        const results: Array<{
-          success: true;
-          meta: { changes: number; last_row_id: number };
-        }> = [];
-        for (const statement of statements) {
-          results.push(await statement.run());
-        }
-        this.db.exec("COMMIT");
-        return results;
-      } catch (error) {
-        this.db.exec("ROLLBACK");
-        throw error;
+      transactionStarted = true;
+      const results: Array<{
+        success: true;
+        meta: { changes: number; last_row_id: number };
+      }> = [];
+      for (const statement of statements) {
+        results.push(await statement.run());
       }
+      this.db.exec("COMMIT");
+      transactionStarted = false;
+      return results;
+    } catch (error) {
+      if (transactionStarted) this.db.exec("ROLLBACK");
+      throw error;
     } finally {
       releaseBatch();
     }
