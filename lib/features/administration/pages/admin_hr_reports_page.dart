@@ -62,8 +62,9 @@ class _AdminHrReportsPageState extends State<AdminHrReportsPage> {
 
   String _stamp(dynamic value) {
     if (value == null || '$value'.isEmpty) return '—';
-    final parsed = DateTime.tryParse('$value');
-    return parsed == null ? '$value' : HadirTime.formatDateTime(parsed);
+    final parsed = HadirTime.fromTimestamp(value);
+    if (parsed == null) return '$value';
+    return '${parsed.year.toString().padLeft(4, '0')}-${parsed.month.toString().padLeft(2, '0')}-${parsed.day.toString().padLeft(2, '0')} ${parsed.hour.toString().padLeft(2, '0')}:${parsed.minute.toString().padLeft(2, '0')}';
   }
 
   List<Map<String, dynamic>> get _currentRows {
