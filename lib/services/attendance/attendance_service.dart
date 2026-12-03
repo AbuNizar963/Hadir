@@ -158,7 +158,8 @@ class AttendanceService {
             : '';
         final authenticationFailure =
             status == 401 || (status == 403 && responseError.contains('غير مصرح'));
-        if (authenticationFailure) rethrow;
+        final retryableStatus = const {408, 425, 429}.contains(status);
+        if (authenticationFailure || retryableStatus) rethrow;
         await session.clearPendingAttendance();
         throw StateError(
           'لم يقبل الخادم محاولة الحضور السابقة: ${HadirApi.errorMessage(error)}',
@@ -237,7 +238,7 @@ class AttendanceService {
       response = await api.createAttendance(payload);
     } on DioException catch (error) {
       final status = error.response?.statusCode;
-      if (status == null || status >= 500) {
+      if (status == null || status >= 500 || const {408, 425, 429}.contains(status)) {
         await session.savePendingAttendance(jsonEncode(payload));
         throw StateError(
           'تعذر استلام تأكيد الخادم. حُفظت المحاولة بأمان وستتم مزامنتها عند عودة الاتصال.',
