@@ -170,6 +170,7 @@ export default {
           "hr_leave_approvals",
           "hr_leave_request_events",
           "employee_lifecycle_events",
+          "settings_audit_log",
         ].filter((table) => !tables.has(table));
         for (const [table, column] of columnChecks) {
           if (!tables.has(table)) {
@@ -183,32 +184,35 @@ export default {
             missingSchema.push(`${table}.${column}`);
           }
         }
-        const requiredLifecycleTriggers = [
+        const requiredTriggers = [
           "employee_lifecycle_immutable_update",
           "employee_lifecycle_immutable_delete",
+          "settings_audit_log_immutable_update",
+          "settings_audit_log_immutable_delete",
         ] as const;
         const triggerRows = await env.DB
           .prepare(
-            "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (?,?)",
+            "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (?,?,?,?)",
           )
-          .bind(...requiredLifecycleTriggers)
+          .bind(...requiredTriggers)
           .all<{ name: string }>();
-        const existingLifecycleTriggers = new Set(
+        const existingTriggers = new Set(
           (triggerRows.results || []).map((row) => row.name),
         );
-        for (const trigger of requiredLifecycleTriggers) {
-          if (!existingLifecycleTriggers.has(trigger)) missingSchema.push(trigger);
+        for (const trigger of requiredTriggers) {
+          if (!existingTriggers.has(trigger)) missingSchema.push(trigger);
         }
         const ok = missingSchema.length === 0;
         return json(
           {
             ok,
-            apiVersion: "hadir-api-0039",
+            apiVersion: "hadir-api-0040",
             capabilities: [
               "hr-leave-lifecycle-v2",
               "enterprise-api-v1",
               "attendance-challenge-idempotency-v1",
               "organization-server-clock-v1",
+              "versioned-settings-audit-v1",
             ],
             missingSchema,
           },
@@ -219,7 +223,7 @@ export default {
         return json(
           {
             ok: false,
-            apiVersion: "hadir-api-0039",
+            apiVersion: "hadir-api-0040",
             error: error instanceof Error ? error.message : String(error),
           },
           503,
@@ -503,6 +507,20 @@ export default {
         origin,
       );
     }
+    if (path === "/api/settings/history" && req.method === "GET") {
+      if (!actor || !["owner", "manager"].includes(actor.role))
+        return json({ error: "المالك أو المدير فقط" }, 403, origin);
+      const key = String(url.searchParams.get("key") || "").trim();
+      const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 50), 1), 200);
+      const rows = key
+        ? await env.DB.prepare(
+            "SELECT id,setting_key AS settingKey,previous_value AS previousValue,new_value AS newValue,actor_id AS actorId,actor_role AS actorRole,reason,redacted,changed_at AS changedAt FROM settings_audit_log WHERE setting_key=? ORDER BY changed_at DESC,id DESC LIMIT ?",
+          ).bind(key, limit).all<any>()
+        : await env.DB.prepare(
+            "SELECT id,setting_key AS settingKey,previous_value AS previousValue,new_value AS newValue,actor_id AS actorId,actor_role AS actorRole,reason,redacted,changed_at AS changedAt FROM settings_audit_log ORDER BY changed_at DESC,id DESC LIMIT ?",
+          ).bind(limit).all<any>();
+      return json(rows.results || [], 200, origin);
+    }
     if (path === "/api/settings" && req.method === "GET") {
       if (!actor || !["owner", "manager", "supervisor"].includes(actor.role))
         return json({ error: "غير مصرح" }, 403, origin);
@@ -526,15 +544,45 @@ export default {
       if ("timezone" in b && !isValidSystemTimeZone(b.timezone))
         return json({ error: "المنطقة الزمنية غير صالحة." }, 400, origin);
       const entries = Object.entries(b).filter(
-        ([k]) => k !== "ownerPasswordHash",
+        ([key]) => key !== "ownerPasswordHash" && key !== "reason",
       );
-      for (const [key, value] of entries)
-        await env.DB.prepare(
-          "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-        )
-          .bind(key, JSON.stringify(value))
-          .run();
-      return json({ ok: true }, 200, origin);
+      if (entries.some(([key]) => !key.trim() || key.length > 120))
+        return json({ error: "اسم إعداد غير صالح." }, 400, origin);
+      const reason = String(b.reason || "تحديث إعدادات النظام").trim().slice(0, 500) || "تحديث إعدادات النظام";
+      const changedAt = new Date().toISOString();
+      const statements: D1PreparedStatement[] = [];
+      let changed = 0;
+      for (const [key, value] of entries) {
+        const serialized = JSON.stringify(value);
+        const previous = await env.DB.prepare(
+          "SELECT value FROM settings WHERE key=? LIMIT 1",
+        ).bind(key).first<{ value: string }>();
+        if (previous?.value === serialized) continue;
+        const redacted = /password|secret|token|api[_-]?key|private[_-]?key|credential/i.test(key);
+        statements.push(
+          env.DB.prepare(
+            "INSERT INTO settings_audit_log(id,setting_key,previous_value,new_value,actor_id,actor_role,reason,redacted,changed_at) VALUES(?,?,?,?,?,?,?,?,?)",
+          ).bind(
+            uid(),
+            key,
+            redacted ? null : previous?.value ?? null,
+            redacted ? null : serialized,
+            actor.id,
+            actor.role,
+            reason,
+            redacted ? 1 : 0,
+            changedAt,
+          ),
+        );
+        statements.push(
+          env.DB.prepare(
+            "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+          ).bind(key, serialized),
+        );
+        changed += 1;
+      }
+      if (statements.length) await env.DB.batch(statements);
+      return json({ ok: true, changed }, 200, origin);
     }
     if (path === "/api/holiday-countries" && req.method === "GET") {
       if (!actor || !["owner", "manager", "supervisor"].includes(actor.role))
