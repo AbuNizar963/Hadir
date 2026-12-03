@@ -985,6 +985,8 @@ test("employee directory reports the lifecycle status effective today", async ()
 
   const suspended = await postLifecycle("SUSPEND", "2026-03-01");
   assert.equal(suspended?.status, 201);
+  const suspendedSnapshot = await d1.DB.prepare("SELECT status FROM employees WHERE id='emp-1'").first<any>();
+  assert.equal(suspendedSnapshot?.status, "suspended");
   const suspendedDirectory = await handleEnterpriseApi(
     request("/api/enterprise/employees"),
     { DB: d1.DB as any },
@@ -997,6 +999,8 @@ test("employee directory reports the lifecycle status effective today", async ()
 
   const returned = await postLifecycle("RETURN", "2026-04-01");
   assert.equal(returned?.status, 201);
+  const returnedSnapshot = await d1.DB.prepare("SELECT status FROM employees WHERE id='emp-1'").first<any>();
+  assert.equal(returnedSnapshot?.status, "active");
   const returnedDirectory = await handleEnterpriseApi(
     request("/api/enterprise/employees"),
     { DB: d1.DB as any },
