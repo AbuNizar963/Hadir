@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createTestDb } from "./d1";
 import { handleEnterpriseApi } from "../../src/enterprise/api";
 import { handleDailyStatus } from "../../src/attendance-engine";
+import { transitionPendingRequest } from "../../src/requests";
 
 function seed(d1: ReturnType<typeof createTestDb>) {
   d1.DB.exec(
@@ -1082,4 +1083,46 @@ test("approved and normally completed full-day HR leave suppress daily absence",
   const data = await response.json() as { employees: Array<{ employeeId: string; status: string }> };
   assert.equal(data.employees.find((row) => row.employeeId === "emp-1")?.status, "LEAVE");
   assert.equal(data.employees.find((row) => row.employeeId === "emp-2")?.status, "LEAVE");
+});
+
+
+test("concurrent request reviewers cannot both transition the same pending request", async () => {
+  const d1 = createTestDb();
+  d1.DB.exec("ALTER TABLE requests ADD COLUMN reviewed_at TEXT");
+  d1.DB.exec("ALTER TABLE requests ADD COLUMN reviewed_by TEXT");
+  d1.DB.exec(
+    "INSERT INTO requests(id,employee_id,employee_name,job_number,type,reason,status,created_at,start_date,end_date) VALUES('request-review-race','emp-1','أحمد','100','permission','اختبار التزامن','pending','2026-03-02T08:00:00.000Z','2026-03-02','2026-03-02')",
+  );
+
+  const reviewedAt = "2026-03-02T09:00:00.000Z";
+  const outcomes = await Promise.all([
+    transitionPendingRequest(
+      d1.DB as any,
+      "request-review-race",
+      "approved",
+      "manager-1",
+      reviewedAt,
+    ),
+    transitionPendingRequest(
+      d1.DB as any,
+      "request-review-race",
+      "rejected",
+      "manager-2",
+      reviewedAt,
+    ),
+  ]);
+  const requestRow = await d1.DB.prepare(
+    "SELECT status,reviewed_by,reviewed_at FROM requests WHERE id='request-review-race'",
+  ).first<{
+    status: string;
+    reviewed_by: string;
+    reviewed_at: string;
+  }>();
+
+  assert.equal(outcomes.filter(Boolean).length, 1);
+  assert.equal(outcomes.filter((value) => !value).length, 1);
+  assert.ok(requestRow);
+  assert.ok(["approved", "rejected"].includes(requestRow.status));
+  assert.ok(["manager-1", "manager-2"].includes(requestRow.reviewed_by));
+  assert.equal(requestRow.reviewed_at, reviewedAt);
 });
