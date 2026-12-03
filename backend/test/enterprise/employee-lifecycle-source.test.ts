@@ -89,6 +89,12 @@ test("employee deletion endpoint archives and revokes sessions without deleting 
   assert.match(route, /enterprise_audit_log/);
 });
 
+test("legacy employee directory also resolves effective lifecycle status", () => {
+  assert.match(source, /employeesOutWithLifecycle/);
+  assert.match(source, /employeeStatusFromLifecycle/);
+  assert.match(source, /listEmployeeLifecycleEventsForEmployees/);
+});
+
 test("legacy employee and administrator reads are restricted to persisted scope", () => {
   assert.match(
     source,
