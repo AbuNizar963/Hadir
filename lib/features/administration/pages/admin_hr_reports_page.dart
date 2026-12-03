@@ -380,8 +380,6 @@ class _AdminHrReportsPageState extends State<AdminHrReportsPage> {
                   ),
                 ),
               ),
-              if (_report['truncated'] == true)
-                const Card(child: Padding(padding: EdgeInsets.all(12), child: Text('تم بلوغ حد الصفوف؛ ضيّق الفترة الزمنية للحصول على نتائج كاملة.'))),
               if (_error != null)
                 Card(color: Theme.of(context).colorScheme.errorContainer, child: Padding(padding: const EdgeInsets.all(12), child: Text(_error!))),
               if (_report['truncated'] == true)
@@ -410,6 +408,9 @@ class _AdminHrReportsPageState extends State<AdminHrReportsPage> {
                     _metric('المستحق', _minutes(summary['accruedMinutes'])),
                     _metric('المستهلك', _minutes(summary['consumedMinutes'])),
                     _metric('دقائق الأذونات المعتمدة', _minutes(summary['permissionMinutes'])),
+                    _metric('الأذونات المعتمدة', summary['approvedPermissionIntervals'] ?? 0),
+                    _metric('الأذونات قيد المراجعة', summary['pendingPermissionIntervals'] ?? 0),
+                    _metric('الأذونات المرفوضة', summary['rejectedPermissionIntervals'] ?? 0),
                   ],
                 ),
               ],
