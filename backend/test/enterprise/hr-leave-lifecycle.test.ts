@@ -118,6 +118,50 @@ test("a leave returned for correction can be edited and resubmitted", async () =
   assert.equal(request.version, 2);
 });
 
+test("failed R2 attachment deletion preserves the database attachment record", async () => {
+  const d1 = createTestDb();
+  seedLeave(d1, {
+    id: "leave-attachment-1",
+    status: "pending",
+    endAt: "2026-03-02T14:00:00.000Z",
+  });
+  d1.DB.prepare(
+    "INSERT INTO hr_leave_attachments(id,request_id,employee_id,object_key,file_name,content_type,size_bytes,sha256,uploaded_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+  ).bind(
+    "attachment-1",
+    "leave-attachment-1",
+    "emp-1",
+    "leave-attachments/leave-attachment-1/object-1",
+    "medical-note.pdf",
+    "application/pdf",
+    1024,
+    "a".repeat(64),
+    "emp-1",
+    "2026-03-01T00:00:00.000Z",
+  ).run();
+
+  const bucket = {
+    delete: async () => {
+      throw new Error("simulated R2 outage");
+    },
+  };
+  const response = await handleHrLeaveApi(
+    new Request(
+      "https://hadir.local/api/hr/leave-requests/leave-attachment-1/attachments/attachment-1",
+      { method: "DELETE" },
+    ),
+    { DB: d1.DB as any, LEAVE_ATTACHMENTS: bucket as any },
+    { id: "emp-1", role: "staff" },
+    "*",
+  );
+  const attachment = await d1.DB.prepare(
+    "SELECT deleted_at FROM hr_leave_attachments WHERE id='attachment-1'",
+  ).first<any>();
+
+  assert.equal(response?.status, 502);
+  assert.equal(attachment.deleted_at, null);
+});
+
 test("a leave returned early cannot be edited as if it were returned for correction", async () => {
   const d1 = createTestDb();
   seedLeave(d1, {
