@@ -360,7 +360,7 @@ class _ManagerRequestsPageState extends State<ManagerRequestsPage> {
     try {
       final bytes = await _readLeaveAttachment(requestId, item['id'].toString());
       if (bytes == null || bytes.isEmpty) throw Exception('الملف فارغ.');
-      await FilePicker.platform.saveFile(
+      await FilePicker.saveFile(
         fileName: item['fileName']?.toString() ?? 'leave-attachment',
         bytes: bytes,
       );
