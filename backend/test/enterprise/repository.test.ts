@@ -258,7 +258,7 @@ test("employee lifecycle is append-only and resolves status by effective date", 
       data: { source: "test-suite" },
       createdAt: `${effectiveDate}T12:00:00.000Z`,
     });
-    assert.ok("ok" in result && result.ok, result.ok ? "" : result.error);
+    if (!result.ok) throw new Error(result.error);
     return result.value;
   };
 
