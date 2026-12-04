@@ -255,3 +255,8 @@ Firebase، وطُبّقت متطلبات الوثيقة على D1 (تفاصيل 
 - The first Secret Scanning attempt on an intermediate PR #207 SHA failed because Gitleaks received an invalid Git revision range during rapid head updates; the latest-head Secret Scanning run passed and reported no leak finding.
 - Durable Web replay is implemented on PR #207: only challenge ID/type/device/time metadata is persisted; GPS and QR are never written to browser storage. The server reconstructs proof fields from its challenge row and continues to reject mismatched QR, incomplete GPS, or GPS outside the drift limit. Expired unconfirmed attempts are retained as `expired` and are not automatically accepted.
 - **Still open:** permanent SQL export in R2 and a restore from that export; Stage/Production migration rollout and Worker/Pages deployment; approved visual/PDF/print acceptance baselines; and the remaining HR/payroll/approval policy decisions. No PR was merged and no production migration or deployment was performed.
+
+
+## Correction — 2026-12-05: R2 and prior production deployment
+
+The earlier note that R2 contained only a bookmark referred to the default-jurisdiction namespace. The EU-jurisdiction `hadir-d1-backups` namespace contains five SQL/manifest pairs. The latest pair is associated with successful workflow run [47379211016](https://github.com/AbuNizar963/Hadir/actions/runs/47379211016); its manifest reports `restore_test: passed`, and the workflow log confirms R2 byte comparison and local SQLite restore. That run also deployed the Worker and passed post-deployment checks on 2026-12-04, before this session. The current session did not deploy. A separate remote D1 import of the production SQL export remains unverified; PR #209 adds a backup-only workflow and has not been run.
