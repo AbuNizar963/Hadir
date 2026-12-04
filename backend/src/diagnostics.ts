@@ -28,7 +28,7 @@ export function normalizeRequestId(value: string | null | undefined): string {
 }
 
 const SECRET_KEY = /(authorization|cookie|password|passwd|token|secret|api[-_]?key|client[-_]?secret|private[-_]?key|credential|session)/i;
-const SECRET_VALUE = /(?:bearer\s+|token\s*[=:]\s*|password\s*[=:]\s*|passwd\s*[=:]\s*|secret\s*[=:]\s*|api[-_]?key\s*[=:]\s*)[^\s,;]+/gi;
+const SECRET_VALUE = /(?:bearer\s+|token\s*[=:]\s*|password\s*[=:]\s*|passwd\s*[=:]\s*|secret\s*[=:]\s*|api[-_]?key\s*[=:]\s*|cookie\s*:\s*|x-api-key\s*:\s*|client_secret\s*[=:]\s*|private_key\s*[=:]\s*)[^\s,;]+/gi;
 
 export function redactDiagnosticValue(value: unknown, seen = new WeakSet<object>()): unknown {
   if (value === null || value === undefined || typeof value === "number" || typeof value === "boolean") return value;
