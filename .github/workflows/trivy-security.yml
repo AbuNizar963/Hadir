@@ -22,7 +22,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Scan source and dependency manifests
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
         with:
           scan-type: fs
           scan-ref: .
@@ -38,8 +38,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - name: Generate CycloneDX SBOM
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
         with:
           scan-type: fs
           scan-ref: .
@@ -48,7 +50,7 @@ jobs:
           output: hadir-sbom.cdx.json
           skip-dirs: node_modules,dist,.git,.wrangler
       - name: Upload SBOM artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: hadir-sbom-${{ github.sha }}
           path: hadir-sbom.cdx.json
