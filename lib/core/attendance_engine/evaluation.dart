@@ -138,7 +138,7 @@ ShiftEvaluation evaluateShift(ShiftRecord shift, ShiftOccurrence occurrence, Eva
     final capped = overtime > maximumOvertime ? maximumOvertime : overtime;
     minutes.overtime = overtime >= (policy.minimumOvertimeMinutes < 0 ? 0 : policy.minimumOvertimeMinutes) && capped > 0 ? capped : 0;
     minutes.night = nightMinutes(actualStart!, actualEnd, location, policy.nightStart, policy.nightEnd);
-    minutes.holiday = onHoliday ? holidayMinutes(actualStart, actualEnd, location, context.holidayDates) : 0;
+    minutes.holiday = holidayMinutes(actualStart, actualEnd, location, context.holidayDates);
   }
 
   String status;
