@@ -2093,61 +2093,6 @@ export default function ManagerSettings() {
                     </div>
                   )}
                   <div className="overflow-hidden rounded-3xl border border-destructive/30 bg-card shadow-sm">
-                      <div className="border-b border-destructive/20 bg-destructive/[0.045] px-5 py-5 sm:px-6">
-                        <div className="flex items-center gap-3">
-                          <span className="grid h-11 w-11 place-items-center rounded-2xl bg-destructive/10 text-destructive">
-                            <SectionIcon type="danger" />
-                          </span>
-                          <div>
-                            <div className="text-[10px] font-black text-destructive mono">
-                              06 · DANGER ZONE
-                            </div>
-                            <h2 className="mt-0.5 text-lg font-black">
-                              إعادة ضبط بيانات السحابة
-                            </h2>
-                            <p className="mt-1 text-xs text-muted-foreground">
-                              إجراء تدميري مستقل ومقيد بالمالك.
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                      <div className="p-4 sm:p-6">
-                        <p className="mb-4 max-w-3xl text-sm leading-6 text-muted-foreground">
-                          يحذف بيانات التشغيل والاختبار من D1 وR2، مع إبقاء
-                          حسابات الإدارة والإعدادات الأساسية.
-                        </p>
-                        <button
-                          type="button"
-                          className="btn-secondary inline-flex items-center gap-2 border-destructive/40 text-destructive"
-                          disabled={resettingCloud}
-                          onClick={() => void resetCloudTestData()}
-                        >
-                          <svg
-                            viewBox="0 0 24 24"
-                            aria-hidden="true"
-                            className="h-4 w-4"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.8"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          >
-                            <path d="M20 11a8 8 0 1 0 2 5" />
-                            <path d="M20 5v6h-6" />
-                          </svg>
-                          {resettingCloud
-                            ? "جارٍ التنفيذ…"
-                            : "إعادة تهيئة النظام"}
-                        </button>
-                        {resetCloudResult && (
-                          <div className="mt-4 rounded-2xl border border-border/70 bg-background p-4 text-sm">
-                            {resetCloudResult}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                  <div className="overflow-hidden rounded-3xl border border-destructive/30 bg-card shadow-sm">
                     <div className="border-b border-destructive/20 bg-destructive/[0.045] px-5 py-5 sm:px-6">
                       <div className="flex items-center gap-3">
                         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-destructive/10 text-destructive">
