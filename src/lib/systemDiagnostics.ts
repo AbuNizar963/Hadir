@@ -27,7 +27,7 @@ const MAX_ENTRIES = 300;
 const MAX_TEXT = 4000;
 const DEDUPE_WINDOW_MS = 60_000;
 const SENSITIVE_KEY = /(authorization|bearer|cookie|password|passwd|token|secret|api[-_]?key|session|credential|private[-_]?key)/i;
-const SENSITIVE_VALUE = /(?:bearer\s+|token=|password=|passwd=|secret=|api[-_]?key=)[^\s,;]+/gi;
+const SENSITIVE_VALUE = /(?:bearer\s+|token\s*[=:]\s*|password\s*[=:]\s*|passwd\s*[=:]\s*|secret\s*[=:]\s*|api[-_]?key\s*[=:]\s*|cookie\s*:\s*|x-api-key\s*:\s*|client_secret\s*[=:]\s*|private_key\s*[=:]\s*)[^\s,;]+/gi;
 let installed = false;
 
 function clip(value: string): string {
