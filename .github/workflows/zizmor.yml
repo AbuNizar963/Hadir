@@ -26,7 +26,7 @@ jobs:
       - name: Run zizmor
         id: zizmor
         continue-on-error: true
-        uses: zizmorcore/zizmor-action@53290badfa369cb0bf7ad16342cb62c2fa47ac7b
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1
         with:
           advanced-security: true
       - name: Explain advisory baseline
