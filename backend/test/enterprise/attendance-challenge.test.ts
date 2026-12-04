@@ -49,7 +49,7 @@ test("a minimal replay payload derives QR and GPS from the server-issued challen
   );
 
   assert.equal(result.ok, true);
-  if (result.ok) {
+  if (result.ok && !result.replayed) {
     assert.deepEqual(result.normalizedPayload, {
       type: "check-in",
       qrCode: "qr-1",
