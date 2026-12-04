@@ -206,9 +206,14 @@ export async function listTimeEvents(
     : employeeIdGroups(options.employeeIds);
   const results = await Promise.all(
     groups.map(async (employeeIds) => {
-      const params: unknown[] = [options.from, options.to];
+      const params: unknown[] = [
+        options.from,
+        options.to,
+        options.from,
+        options.to,
+      ];
       let sql =
-        "SELECT * FROM raw_time_events WHERE occurred_at>=? AND occurred_at<?";
+        "SELECT e.* FROM raw_time_events e WHERE ((e.occurred_at>=? AND e.occurred_at<?) OR EXISTS (SELECT 1 FROM event_corrections c WHERE c.event_id=e.event_id AND c.action='AMEND' AND json_extract(c.replacement_json,'$.occurredAt')>=? AND json_extract(c.replacement_json,'$.occurredAt')<?))";
       if (options.employeeId) {
         sql += " AND employee_id=?";
         params.push(options.employeeId);
@@ -280,9 +285,14 @@ export async function listCorrections(
     : employeeIdGroups(options.employeeIds);
   const results = await Promise.all(
     groups.map(async (employeeIds) => {
-      const params: unknown[] = [options.from, options.to];
+      const params: unknown[] = [
+        options.from,
+        options.to,
+        options.from,
+        options.to,
+      ];
       let sql =
-        "SELECT c.* FROM event_corrections c JOIN raw_time_events e ON e.event_id=c.event_id WHERE e.occurred_at>=? AND e.occurred_at<?";
+        "SELECT c.* FROM event_corrections c JOIN raw_time_events e ON e.event_id=c.event_id WHERE ((e.occurred_at>=? AND e.occurred_at<?) OR EXISTS (SELECT 1 FROM event_corrections candidate WHERE candidate.event_id=e.event_id AND candidate.action='AMEND' AND json_extract(candidate.replacement_json,'$.occurredAt')>=? AND json_extract(candidate.replacement_json,'$.occurredAt')<?))";
       if (options.employeeId) {
         sql += " AND e.employee_id=?";
         params.push(options.employeeId);

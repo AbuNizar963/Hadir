@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createTestDb } from "./d1";
-import { runScheduledLeaveBalances } from "../../src/leave-balance-scheduler";
+import { periodFor, runScheduledLeaveBalances } from "../../src/leave-balance-scheduler";
+import { isMonthlyReportArchiveSchedule } from "../../src/scheduled-tasks.js";
 
 test("scheduled leave balances are idempotent and respect leave type scope", async () => {
   const { DB } = createTestDb();
@@ -184,4 +185,73 @@ test("organization-scoped leave types accrue only for employees in that organiza
   ).first<any>();
   assert.equal(Number(scoped?.count), 1);
   assert.equal(Number(outside?.count), 0);
+});
+
+
+test("scheduled leave balances use the centrally configured system timezone before the environment fallback", async () => {
+  const { DB } = createTestDb();
+  await DB.prepare("INSERT INTO settings(key,value) VALUES(?,?)")
+    .bind("timezone", "America/Los_Angeles")
+    .run();
+
+  const result = await runScheduledLeaveBalances(
+    { DB: DB as any, APP_TIMEZONE: "Asia/Damascus" },
+    new Date("2026-05-01T01:00:00.000Z"),
+  );
+
+  assert.equal(result.periodStart, "2026-04-01");
+  assert.equal(result.periodEnd, "2026-04-30");
+});
+
+test("scheduled leave accrual uses each employee organization's local month", async () => {
+  const { DB } = createTestDb();
+  DB.exec(`
+    CREATE TABLE organizations(id TEXT PRIMARY KEY, timezone TEXT NOT NULL);
+    INSERT INTO organizations(id,timezone) VALUES
+      ('org-la','America/Los_Angeles'),
+      ('org-damascus','Asia/Damascus');
+    INSERT INTO employees(id,job_number,name,status,organization_id,branch_id,work_days_json)
+      VALUES
+        ('emp-la','996','موظف لوس أنجلوس','active','org-la','branch-la','[]'),
+        ('emp-damascus','997','موظف دمشق','active','org-damascus','branch-damascus','[]');
+    INSERT INTO hr_leave_types(
+      id,code,name,unit,default_entitlement_minutes,scope_type,scope_id,
+      effective_from,active,created_by,created_at,updated_at
+    ) VALUES
+      ('annual-la','ANNUAL-LA','سنوية لوس أنجلوس','day',1200,'organization','org-la','2025-01-01',1,'owner','2025-01-01','2025-01-01'),
+      ('annual-damascus','ANNUAL-DAMASCUS','سنوية دمشق','day',1200,'organization','org-damascus','2025-01-01',1,'owner','2025-01-01','2025-01-01');
+  `);
+
+  const result = await runScheduledLeaveBalances(
+    { DB: DB as any, APP_TIMEZONE: "Asia/Damascus" },
+    new Date("2026-05-01T01:00:00.000Z"),
+  );
+
+  assert.equal(result.failed, 0);
+  assert.equal(result.processed, 2);
+  const balances = await DB.prepare(
+    "SELECT employee_id AS employeeId,period_start AS periodStart FROM hr_leave_balances WHERE employee_id IN ('emp-la','emp-damascus') ORDER BY employee_id",
+  ).all<any>();
+  assert.deepEqual(
+    balances.results.map((row) => [row.employeeId, row.periodStart]),
+    [
+      ["emp-damascus", "2026-05-01"],
+      ["emp-la", "2026-04-01"],
+    ],
+  );
+  assert.equal(result.periods.length, 2);
+});
+
+test("monthly maintenance cron runs after the new month begins across IANA offset extremes", () => {
+  const instant = new Date("2026-05-01T12:00:00.000Z");
+  for (const timezone of [
+    "Etc/GMT+12",
+    "America/Los_Angeles",
+    "Asia/Damascus",
+    "Pacific/Kiritimati",
+  ]) {
+    assert.equal(periodFor(instant, timezone).start, "2026-05-01", timezone);
+  }
+  assert.equal(isMonthlyReportArchiveSchedule("0 12 1 * *"), true);
+  assert.equal(isMonthlyReportArchiveSchedule("0 2 1 * *"), false);
 });

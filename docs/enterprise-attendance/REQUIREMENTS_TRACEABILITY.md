@@ -350,3 +350,50 @@ This entry supersedes earlier notes that the latest Actions runs were pending or
 - **Cloudflare read-only:** Production D1 هو `hadir` (`c9a96776-fcaa-4ae0-befa-b8c5a9345ebe`) وStage D1 هو `hadir-rollout-stage-20261203` (`6a7af98f-96de-4300-8401-3876626c8fcf`). دفتر Production وStage يتوقف عند migration `0035` وقت الفحص، ولا توجد migrations `0036–0045` مطبقة على أي منهما. لم تُجرَ أي كتابة أو migration أو restore.
 - **R2/النسخ الاحتياطي:** كان bucket `hadir-d1-backups` يحتوي bookmark فقط، بلا SQL دائم. تم إنشاء تصدير SQL إنتاجي محليًا والتحقق من حجمه وبصمته أثناء التدقيق، ثم حُذف بالكامل من بيئة العمل مع القطع المؤقتة. لم يُرفع إلى R2 لأن مسار النقل المتاح عبر MCP لا يوفر قناة رفع خاصة وآمنة للحمولة المحلية الحساسة؛ لم يُستخدم S3 عام أو GitHub، ولا تعتبر النسخة الحالية مكتملة أو قابلة للاستعادة التشغيلية.
 - **الحدود المتبقية:** لا Worker/Pages deployment، ولا merge، ولا تعديل Production، ولا Restore إلى Stage/Production. تبقى هذه إجراءات منفصلة تحتاج موافقة صريحة وخطة قناة رفع/استعادة آمنة. لذلك حالة Release Ready هي **جاهز من ناحية المصدر وCI، وغير مكتمل تشغيليًا** بسبب backup الدائم وD1 restore/migration/deployment المعتمدة.
+
+
+## متابعة التنفيذ والتحقق — 2026-12-04 (PR #198 / PR #199)
+
+هذا الملحق يصحح مراجع الرؤوس القديمة في الأقسام السابقة؛ الحالة الحالية هي PR #198 للويب وPR #199 لـ Flutter. لا يعني نجاح CI أن التغييرات دُمجت أو نُشرت.
+
+### إصلاحات هذه الجولة
+- احتساب دقائق العطلة على كل جزء من المناوبة يقع داخل يوم عطلة، بما في ذلك المناوبة التي تبدأ في اليوم السابق؛ اختبار 22:00–06:00 يثبت 360 دقيقة عطلة في اليوم التالي.
+- جدولة استحقاق الإجازات تقرأ المنطقة الزمنية المركزية المخزنة في D1 أولاً، وتستخدم APP_TIMEZONE كقيمة احتياطية فقط؛ أضيف اختبار حدّ الشهر.
+- استعلام أحداث المحرك المؤسسي يوسّع نافذة UTC ثم يرشّح كل حدث حسب منطقة IANA المخزنة معه، بدلاً من تفسير السجلات التاريخية بمنطقة النظام الحالية؛ اختبار تغيير Asia/Damascus إلى America/Los_Angeles يمر.
+- أضيفت مهمة مصالحة دورية محدودة لإعادة بناء raw_time_events المفقودة من سجلات attendance القديمة خلال آخر 30 يوماً. تستخدم مفاتيح idempotency نفسها، ولا تعدل سجل الحضور الأصلي. يميز provenance السجلات التي أعيد بناؤها ويصرح بأن وقت الاستلام الأصلي لم يكن محفوظاً في جدول الحضور القديم.
+- لا توجد migrations جديدة في هذه الجولة؛ تسلسل D1 من 0036 إلى 0046 اختُبر كما هو.
+
+### الرؤوس الحالية ودليل CI
+- Web PR #198: الفرع fix/cross-midnight-holiday-pay-web، SHA 8a878580cd8bcc148d119fbfaf8157cde036f630. Backend Check [47422579359](https://github.com/AbuNizar963/Hadir/actions/runs/47422579359) نجح بـ 237/237، وFrontend CI [47422579355](https://github.com/AbuNizar963/Hadir/actions/runs/47422579355) نجح. CodeQL [47422579909](https://github.com/AbuNizar963/Hadir/actions/runs/47422579909)، Trivy، OSV، Secret Scanning، Dependency Review وWorkflow Security Audit نجحت.
+- Flutter PR #199: الفرع fix/cross-midnight-holiday-pay-flutter، SHA 1fb62ebf234fcd5d50c41ef722b1744c9c8b4166. Backend Check [47422581446](https://github.com/AbuNizar963/Hadir/actions/runs/47422581446) نجح بـ 214/214، وWorkflow Validation [47422581576](https://github.com/AbuNizar963/Hadir/actions/runs/47422581576) نجح. بناء Android وiOS في Flutter App [47422581497](https://github.com/AbuNizar963/Hadir/actions/runs/47422581497) كان قيد التنفيذ عند كتابة هذا الملحق؛ لا تُسجل نتيجة نجاح قبل اكتماله.
+- اختبار سلسلة migrations المعزولة على الفرعين: 0036–0046، integrity_check=ok وforeign_key_check نظيف، وفحص partial-production upgrade/recovery نجح. هذا اختبار SQLite محلي وليس استعادة D1 فعلية.
+- لم تُنشأ migration أو مورد Cloudflare جديد، ولم تتغير الفروع الأساسية أو بيانات/إعدادات الإنتاج، ولم يحدث merge أو deployment.
+
+### الفجوات التي لم تُغلق بعد
+- APR-001/APR-003: محرك الموافقات العام المتوازي/المشروط وقواعد التزامن العامة ما زالا غير مكتملين؛ الموجود هو موافقات الإجازات متعددة الخطوات.
+- APR-004: لا يوجد بعد Queue/outbox delivery موثوق مع retry/DLQ لكل الإشعارات. الإشعارات داخل D1 موجودة، لكن بعض مسارات Web Push ما زالت best-effort.
+- PRM-002/SET-005: قواعد الأجر والخصومات ومعدلات العمل الإضافي لم تُحسم؛ لا يجوز اختراع قيم قانونية أو تعاقدية.
+- INF-001/INF-002: لا توجد نسخة SQL دائمة موثقة في R2، ولا استعادة فعلية إلى D1 معزولة أو rollback drill.
+- LV-005/SEC-004: مدة الاحتفاظ بالمرفقات غير محددة كسياسة؛ الكود يدعم متغير إعداد اختياري، لكن لا يجوز تفعيله بمدة مفترضة.
+- REP-003/RPT-001: لم تُجرَ مقارنة بصرية جديدة على هذا الرأس؛ baseline الهاتف والتعارض بين وصف baseline المكتبي/PDF في الأقسام السابقة يحتاجان إلى تسوية واختبار مرئي قابل للتكرار.
+- ATT-009: حفظ المحاولات غير المؤكدة على Flutter موجود، لكن استعادة Web الدائمة بعد إغلاق الصفحة وتغطية تعارضات offline/online ما زالت جزئية.
+
+الحالة العامة: إصلاحات المحرك والوقت ومصالحة سجل الأحداث اجتازت Backend CI على الفرعين؛ المهمة الكاملة لا تزال غير مكتملة حتى إغلاق الفجوات أعلاه وإثبات الاختبارات التشغيلية المطلوبة.
+
+### استكمال اختبار التصحيحات التاريخية — 2026-12-04
+- وسّع استعلام repository أيضاً نطاق البحث ليشمل الحدث الأصلي إذا احتوى سجل AMEND على وقت بديل يقع داخل النطاق المطلوب؛ وبذلك لا يختفي حدث نُقل بتصحيح من يوم قديم إلى اليوم المطلوب.
+- اختبار API يثبت نقل حدث من 2026-02-20 إلى 2026-03-02 ثم ظهوره في قائمة يوم 2026-03-02؛ نجح على الفرعين.
+- Backend Check الأحدث على رؤوس الكود: Web 0ec1609aacf82b5d4cca38ed7dba9e58567dc07c نجح 238/238، وFlutter 5821f1e92873deb2cdf610e2d36c95cc00c893ea نجح 215/215، مع نجاح migration-chain/recovery المعزول.
+- Web Frontend CI على SHA 0ec1609a… ناجح. CodeQL كان قيد التنفيذ عند هذا التحديث. Flutter App CI على SHA 5821f1e… قيد التنفيذ؛ لا تُعدّ حزم Android/iOS ناجحة قبل اكتمال خطوات البناء ورفع artifacts.
+- أي commit توثيقي لاحق لهذا الملحق لا يغير كود التطبيق الذي اختبرته هذه التشغيلات.
+
+
+## Verification refresh — 2026-12-05 (PR #198)
+
+- **Web head:** `60d5528a7a0074a1d8027bb238d30d4d38230c92` on PR #198. In addition to the previously documented attendance, event-timezone, organization accrual, and mirror-reconciliation changes, the scheduled holiday-calendar refresh now derives its year using the centrally configured system timezone rather than APP_TIMEZONE alone.
+- **Web backend CI:** [47426907558](https://github.com/AbuNizar963/Hadir/actions/runs/47426907558) passed, including the 240-test backend suite and isolated migration/recovery checks.
+- **Web frontend CI:** [47426907440](https://github.com/AbuNizar963/Hadir/actions/runs/47426907440) passed route verification, typecheck, lint, and production build.
+- **Security CI:** CodeQL [47426907372](https://github.com/AbuNizar963/Hadir/actions/runs/47426907372), Workflow Security Audit [47426907340](https://github.com/AbuNizar963/Hadir/actions/runs/47426907340), Trivy [47426907377](https://github.com/AbuNizar963/Hadir/actions/runs/47426907377), OSV [47426908310](https://github.com/AbuNizar963/Hadir/actions/runs/47426908310), Secret Scanning [47426907369](https://github.com/AbuNizar963/Hadir/actions/runs/47426907369), and Dependency Review [47426907460](https://github.com/AbuNizar963/Hadir/actions/runs/47426907460) passed.
+- **Production read-only check:** 5 legacy attendance rows, 0 missing raw-event mirrors, 10 mirrored legacy events; one organization is configured for Asia/Damascus with 143 active employees. These were SELECT-only checks; no D1 writes or migrations were performed.
+- PR #198 remains open and Draft. PR #199 remains open and Ready for review. The base branches `main` and `flutter-mobile-app` remain unchanged. No merge, production D1 migration, Worker/Pages deployment, or production configuration change was made.
+- The operational gaps documented above remain open: durable push outbox/retry/DLQ, general parallel/conditional approvals, policy-defined payroll calculations, durable backup and real D1 restore drill, approved attachment-retention period, durable Web offline replay/conflict handling, and fresh visual/PDF/print regression baselines. This verification refresh does not mark those requirements complete.
