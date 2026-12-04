@@ -724,26 +724,47 @@ export default function ManagerSettings() {
       setS(getSettings());
     }
   };
-  const resetCloudTestData = async () => {
+  const resetCloudTestData = async (mode: "operational" | "full") => {
     if (!isOwner || resettingCloud) return;
+    const confirmationPhrase =
+      mode === "full"
+        ? "إعادة ضبط النظام بالكامل"
+        : "حذف البيانات التشغيلية فقط";
     const confirmation = window.prompt(
-      "هذه عملية Reset لبيانات النظام. اكتب: تأكيد",
+      `هذا إجراء حذف نهائي في قاعدة السحابة. سيبقى حساب المالك محفوظاً. اكتب العبارة التالية حرفياً للمتابعة:\n\n${confirmationPhrase}`,
     );
-    if (confirmation !== "تأكيد") {
+    if (confirmation !== confirmationPhrase) {
       if (confirmation !== null)
-        setResetCloudResult("تم إلغاء العملية: كلمة التأكيد غير صحيحة.");
+        setResetCloudResult("تم إلغاء العملية: عبارة التأكيد غير مطابقة.");
       return;
     }
     setResettingCloud(true);
     setResetCloudResult(null);
     try {
-      const result = await resetBackendTestData();
-      resetAll();
-      setS(getSettings());
+      const result = await resetBackendTestData(mode, confirmationPhrase);
+      if (!result.ok)
+        throw new Error(
+          result.message || "اكتملت عملية D1 جزئياً مع عناصر لم تُنظف في R2.",
+        );
+      if (mode === "full") {
+        resetAll();
+        const cloud = await getBackendSettings();
+        const merged = {
+          ...getSettings(),
+          ...cloud,
+          adminAccounts: Array.isArray(cloud.adminAccounts)
+            ? cloud.adminAccounts
+            : getSettings().adminAccounts,
+          timezone: isValidSystemTimeZone(cloud.timezone)
+            ? cloud.timezone
+            : DEFAULT_SYSTEM_TIME_ZONE,
+        } as Settings;
+        setS(merged);
+      }
       setResetCloudResult(result.message);
     } catch (e) {
       setResetCloudResult(
-        e instanceof Error ? e.message : "تعذر تنفيذ Reset لبيانات الخادم.",
+        e instanceof Error ? e.message : "تعذر تنفيذ إعادة ضبط بيانات السحابة.",
       );
     } finally {
       setResettingCloud(false);
@@ -1994,6 +2015,84 @@ export default function ManagerSettings() {
                   )}
                   {isOwner && (
                     <div className="overflow-hidden rounded-3xl border border-destructive/30 bg-card shadow-sm">
+                      <div className="border-b border-destructive/20 bg-destructive/[0.045] px-5 py-5 sm:px-6">
+                        <div className="flex items-center gap-3">
+                          <span className="grid h-11 w-11 items-center justify-center rounded-2xl bg-destructive/10 text-destructive">
+                            <SectionIcon type="danger" />
+                          </span>
+                          <div>
+                            <div className="text-[10px] font-black text-destructive mono">
+                              06 · FULL SYSTEM RESET
+                            </div>
+                            <h2 className="mt-0.5 text-lg font-black">
+                              إعادة ضبط النظام بالكامل
+                            </h2>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              يبدأ النظام من جديد مع الاحتفاظ بحساب المالك ووسائل دخوله.
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="p-4 sm:p-6">
+                        <ul className="mb-4 list-disc space-y-1 pr-5 text-sm leading-6 text-muted-foreground">
+                          <li>يحذف الموظفين وبقية حسابات الإدارة والبيانات التشغيلية وإعدادات المنشأة وملفاتها.</li>
+                          <li>يحافظ على حساب المالك وكلمة مروره وجلساته، وسجل migrations والبنية التقنية.</li>
+                          <li>يبقي المراجع التنظيمية اللازمة لنطاق حساب المالك، ويزيل بقية بيانات المنشأة.</li>
+                        </ul>
+                        <button
+                          type="button"
+                          className="btn-danger inline-flex items-center gap-2"
+                          disabled={resettingCloud}
+                          onClick={() => void resetCloudTestData("full")}
+                        >
+                          {resettingCloud ? "جارٍ التنفيذ…" : "إعادة ضبط النظام بالكامل"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {isOwner && (
+                    <div className="overflow-hidden rounded-3xl border border-amber-500/30 bg-card shadow-sm">
+                      <div className="border-b border-amber-500/20 bg-amber-500/[0.045] px-5 py-5 sm:px-6">
+                        <div className="flex items-center gap-3">
+                          <span className="grid h-11 w-11 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-600">
+                            <SectionIcon type="danger" />
+                          </span>
+                          <div>
+                            <div className="text-[10px] font-black text-amber-600 mono">
+                              07 · OPERATIONAL DATA RESET
+                            </div>
+                            <h2 className="mt-0.5 text-lg font-black">
+                              حذف البيانات التشغيلية فقط
+                            </h2>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              ينظف سجلات التشغيل والتجارب دون المساس بهوية المنشأة.
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="p-4 sm:p-6">
+                        <ul className="mb-4 list-disc space-y-1 pr-5 text-sm leading-6 text-muted-foreground">
+                          <li>يحذف الحضور والطلبات والإجازات والمخالفات والتدقيق والإشعارات والتقارير والجلسات غير الخاصة بالمالك.</li>
+                          <li>يحافظ على الموظفين وحساباتهم وصورهم وسياسات الدوام، وحسابات الإدارة والإعدادات الأساسية والفروع والمواقع.</li>
+                          <li>يحافظ على حساب المالك وجلساته ووسائل دخوله وشعارات المنشأة.</li>
+                        </ul>
+                        <button
+                          type="button"
+                          className="btn-secondary inline-flex items-center gap-2 border-amber-500/40 text-amber-700"
+                          disabled={resettingCloud}
+                          onClick={() => void resetCloudTestData("operational")}
+                        >
+                          {resettingCloud ? "جارٍ التنفيذ…" : "حذف البيانات التشغيلية فقط"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {resetCloudResult && (
+                    <div className="rounded-2xl border border-border/70 bg-background p-4 text-sm">
+                      {resetCloudResult}
+                    </div>
+                  )}
+                  <div className="overflow-hidden rounded-3xl border border-destructive/30 bg-card shadow-sm">
                       <div className="border-b border-destructive/20 bg-destructive/[0.045] px-5 py-5 sm:px-6">
                         <div className="flex items-center gap-3">
                           <span className="grid h-11 w-11 place-items-center rounded-2xl bg-destructive/10 text-destructive">
