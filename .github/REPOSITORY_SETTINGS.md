@@ -14,7 +14,9 @@ These controls are repository settings, not source files. Review and enable them
 - Require a pull request before merging.
 - Require at least one approval from someone other than the author when a second maintainer is available.
 - Dismiss stale approvals when new commits are pushed.
-- Require all applicable status checks to pass, including frontend CI, backend checks, workflow validation, CodeQL, dependency review, secret scanning, Trivy, and zizmor.
+- Require these checks on every pull request: `Hadir Frontend CI / verify`, `Hadir Backend Check / check`, `CodeQL Security Analysis / Analyze JavaScript and TypeScript`, `Dependency Review / Review dependency changes`, `OSV Dependency Vulnerability Scan / scan-pr`, `Secret Scanning / Gitleaks secret scan`, `Trivy Security Scan / Vulnerability, secret and misconfiguration scan`, and `GitHub Actions Security Audit / Audit workflow security`.
+- `Validate GitHub Actions Workflows / validate` is path-filtered and runs only when workflow files change; do not make it a global required check unless its trigger is changed to run on every pull request.
+- Frontend and backend CI now run on every pull request so their check names are consistently available for branch protection.
 - Require branches to be up to date before merging when practical.
 - Require conversation resolution.
 - Block force pushes and deletion.
