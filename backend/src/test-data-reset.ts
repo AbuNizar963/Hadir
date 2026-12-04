@@ -293,7 +293,7 @@ export async function resetSystemData(
   // Exclude platform-owned tables before FK introspection, not only at delete-plan time.
   const tableNames = (tableResult.results || [])
     .map((row) => safeTableName(row.name))
-    .filter((name): name is string => Boolean(name) && !name!.startsWith("_cf_"));
+    .filter((name): name is string => name !== null && !name.startsWith("_cf_"));
 
   const ownerScope: OwnerScope = {
     organization_id: owner.organization_id || null,
