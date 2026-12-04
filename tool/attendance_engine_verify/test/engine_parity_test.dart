@@ -135,6 +135,7 @@ void main() {
         String openStatus(DateTime asOf) =>
             pairEvents([occurrence], [openCheckIn], asOf, policy).shifts.single.status;
 
+        expect(openStatus(occurrence.end.subtract(const Duration(minutes: 1))), 'OPEN');
         expect(openStatus(occurrence.end.add(const Duration(minutes: 1))), 'OPEN');
         expect(openStatus(occurrence.end.add(const Duration(hours: 25))), 'MISSING_CHECK_OUT');
         expect(openStatus(occurrence.end.add(const Duration(hours: 73))), 'OVERDUE_OPEN_SHIFT');
