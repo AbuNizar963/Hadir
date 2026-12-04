@@ -1,5 +1,5 @@
 import { requestWithBodyLimit } from "./request-body-limit.js";
-import { sendUserPush } from "./push";
+import { enqueueNotification, retryNotificationDeadLetter } from "./notification-outbox";
 import { submitAttendanceThroughCentralEngine } from "./attendance-engine-central";
 import { resetSystemData } from "./test-data-reset";
 import { createDiagnosticEvent, normalizeRequestId, resetErrorCode, safeErrorSummary } from "./diagnostics";
@@ -80,61 +80,26 @@ async function verifyPassword(password: string, stored: string) {
     return false;
   }
 }
-let workforcePushEnv: {
-  VAPID_PUBLIC_KEY?: string;
-  VAPID_PRIVATE_KEY?: string;
-  VAPID_SUBJECT?: string;
-} | null = null;
 async function notify(
-  db: D1Database,
-  u: string,
-  t: string,
-  b: string,
+  env: Env,
+  recipientId: string,
+  title: string,
+  body: string,
   severity = "info",
   type = "system",
 ) {
-  const recipient = String(u || "").trim();
-  if (!recipient) throw new Error("NOTIFICATION_RECIPIENT_REQUIRED");
-  const createdAt = now();
-  await db
-    .prepare(
-      "INSERT INTO notifications(id,recipient_id,title,body,severity,type,created_at) VALUES(?,?,?,?,?,?,?)",
-    )
-    .bind(id(), recipient, t, b, severity, type, createdAt)
-    .run();
-  const subscriptions = await db
-    .prepare(
-      "SELECT id,endpoint,p256dh,auth FROM push_subscriptions WHERE user_id=?",
-    )
-    .bind(recipient)
-    .all<any>();
   const url =
     type === "device-rebind"
       ? "/manager/requests"
       : type === "violation"
         ? "/manager/audit"
         : "/manager/requests";
-  for (const subscription of subscriptions.results || []) {
-    try {
-      const result = await sendUserPush(
-        workforcePushEnv || {},
-        {
-          endpoint: String(subscription.endpoint),
-          keys: {
-            p256dh: String(subscription.p256dh),
-            auth: String(subscription.auth),
-          },
-        },
-        { title: t, body: b, url, type, tag: `hadir-${type}` },
-      );
-      if (result.status === 404 || result.status === 410)
-        await db
-          .prepare("DELETE FROM push_subscriptions WHERE id=?")
-          .bind(subscription.id)
-          .run()
-          .catch(() => undefined);
-    } catch {}
-  }
+  await enqueueNotification(
+    env.DB,
+    recipientId,
+    { title, body, url, type, tag: `hadir-${type}` },
+    severity,
+  );
 }
 async function rows(db: D1Database, sql: string, ...b: any[]) {
   return (
@@ -153,9 +118,32 @@ export async function handleWorkforce(
   actor: Actor | null,
   pathname: string,
 ) {
-  workforcePushEnv = env;
   const u = new URL(req.url);
   const method = req.method;
+
+  if (pathname === "/api/notifications/outbox/summary" && method === "GET") {
+    if (actor?.role !== "owner") return J({ error: "غير مصرح" }, 403);
+    return J(await rows(
+      env.DB,
+      "SELECT status,COUNT(*) AS count FROM notification_outbox GROUP BY status ORDER BY status",
+    ));
+  }
+  if (pathname === "/api/notifications/outbox/dead-letters" && method === "GET") {
+    if (actor?.role !== "owner") return J({ error: "غير مصرح" }, 403);
+    return J(await rows(
+      env.DB,
+      "SELECT id,notification_id AS notificationId,subscription_id AS subscriptionId,attempts,last_error AS lastError,created_at AS createdAt,dead_lettered_at AS deadLetteredAt FROM notification_outbox WHERE status='dead_letter' ORDER BY dead_lettered_at DESC LIMIT 100",
+    ));
+  }
+  const deadLetterRetry = pathname.match(/^\/api\/notifications\/outbox\/dead-letters\/([^/]+)\/retry$/);
+  if (deadLetterRetry && method === "POST") {
+    if (actor?.role !== "owner") return J({ error: "غير مصرح" }, 403);
+    const retried = await retryNotificationDeadLetter(
+      env.DB,
+      decodeURIComponent(deadLetterRetry[1]),
+    );
+    return J({ ok: retried }, retried ? 200 : 404);
+  }
   if (pathname === "/api/workforce/live" && method === "POST" && !actor) {
     const boundedRequest = await requestWithBodyLimit(req, 16 * 1024);
     if (!boundedRequest)
@@ -210,7 +198,7 @@ export async function handleWorkforce(
     );
     for (const m of managers as any[])
       await notify(
-        env.DB,
+        env,
         m.id,
         "طلب إعادة ربط هاتف",
         `الموظف ${employee.name} (${employee.jobNumber}) يريد إعادة ربط حسابه بهاتف جديد.`,
@@ -519,7 +507,7 @@ export async function handleWorkforce(
       .bind(status, now(), actor.id, requestId)
       .run();
     await notify(
-      env.DB,
+      env,
       r.employee_id,
       status === "approved"
         ? "تمت الموافقة على إعادة ربط الهاتف"
@@ -575,7 +563,7 @@ export async function handleWorkforce(
       )
       .run();
     await notify(
-      env.DB,
+      env,
       r.employeeId,
       "مخالفة حضور جديدة",
       `تم تسجيل مخالفة: ${r.type}`,
@@ -744,7 +732,7 @@ export async function handleWorkforce(
       )
       .run();
     await notify(
-      env.DB,
+      env,
       eid,
       s === "escaped" ? "تم تسجيل الهروب" : "تم تسجيل العودة",
       s === "escaped" ? "تم تسجيل حالة هروب" : "تم تسجيل عودتك للعمل",
