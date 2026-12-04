@@ -1,6 +1,8 @@
 name: Hadir Production Monitoring
 
 on:
+  push:
+    branches: [main]
   schedule:
     - cron: "*/15 * * * *"
   workflow_dispatch:
@@ -91,7 +93,7 @@ jobs:
               "Workflow run: " + context.serverUrl + "/" + owner + "/" + repo + "/actions/runs/" + context.runId,
               "Commit: " + context.sha,
               "Checked Pages: /, /manager, /weather, /prayer",
-              "Checked API: /api/health (including D1)",
+              "Checked API: /api/health (including D1) and /api/bootstrap (owner initialization)",
               "",
               "Review workflow logs, identify the root cause, and close this issue after verified recovery."
             ].join("\n");
