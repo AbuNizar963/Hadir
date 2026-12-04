@@ -10,6 +10,7 @@ export const DIAGNOSTIC_CODES = {
   RESET_D1_BATCH_FAILED: { level: "error" as const, action: "manual_review" },
   RESET_R2_PREFLIGHT_FAILED: { level: "error" as const, action: "manual_review" },
   RESET_R2_DELETE_FAILED: { level: "error" as const, action: "manual_review" },
+  RESET_OPERATION_FAILED: { level: "error" as const, action: "manual_review" },
   AUTH_SESSION_EXPIRED: { level: "warning" as const, action: "reauthenticate" },
   AUTH_FORBIDDEN: { level: "warning" as const, action: "manual_review" },
   NETWORK_UNAVAILABLE: { level: "warning" as const, action: "retry" },
@@ -52,7 +53,7 @@ export function resetErrorCode(error: unknown): DiagnosticCode {
   if (message.includes("RESET_D1_BATCH_FAILED")) return "RESET_D1_BATCH_FAILED";
   if (message.includes("RESET_R2_PREFLIGHT_FAILED") || message.includes("RESET_R2_BUCKET_BINDING_MISSING")) return "RESET_R2_PREFLIGHT_FAILED";
   if (message.includes("R2")) return "RESET_R2_DELETE_FAILED";
-  return "RESET_SCHEMA_READ_FAILED";
+  return "RESET_OPERATION_FAILED";
 }
 
 export type DiagnosticEvent = {
