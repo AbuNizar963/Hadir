@@ -278,6 +278,34 @@ export async function resetSystemData(
     foreignKeys,
   );
 
+  const bucketJobs: Array<{ name: string; bucket?: R2Bucket; prefix?: string }> =
+    mode === "full"
+      ? [
+          { name: "profileImages", bucket: env.PROFILE_IMAGES },
+          { name: "leaveAttachments", bucket: env.LEAVE_ATTACHMENTS },
+          { name: "reportArchives", bucket: env.REPORT_ARCHIVES },
+        ]
+      : [
+          { name: "reportFiles", bucket: env.PROFILE_IMAGES, prefix: "reports/" },
+          { name: "leaveAttachments", bucket: env.LEAVE_ATTACHMENTS },
+          { name: "reportArchives", bucket: env.REPORT_ARCHIVES },
+        ];
+
+  // Validate required R2 bindings and read access before committing D1 deletions.
+  // Cross-service deletion is not transactional, but this prevents known
+  // configuration/access failures from creating a partial reset.
+  for (const job of bucketJobs) {
+    if (!job.bucket) throw new Error("RESET_R2_BUCKET_BINDING_MISSING:" + job.name);
+    try {
+      await job.bucket.list({ limit: 1, ...(job.prefix ? { prefix: job.prefix } : {}) });
+    } catch (error) {
+      throw new Error(
+        "RESET_R2_PREFLIGHT_FAILED:" + job.name + ":" +
+          (error instanceof Error ? error.message : String(error)),
+      );
+    }
+  }
+
   const statements = [
     env.DB.prepare("PRAGMA defer_foreign_keys = ON"),
     ...operations.map((operation) =>
