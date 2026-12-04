@@ -6,11 +6,7 @@
  * endpoints remain the production write path.
  */
 import { CONTRACT_VERSION, DEFAULT_POLICY, ENGINE_VERSION } from "./types";
-import {
-  dayKey,
-  isDateKey,
-  isValidTimeZone,
-} from "./time";
+import { dayKey, isDateKey, isValidTimeZone } from "./time";
 import {
   appendCorrection,
   appendEmployeeLifecycleEvent,
@@ -317,7 +313,9 @@ export async function handleEnterpriseApi(
       Number(to.slice(8, 10)) + 1,
     );
     const fromInstant = new Date(fromUtcDay - 24 * 60 * 60_000).toISOString();
-    const toInstant = new Date(toUtcDayExclusive + 24 * 60 * 60_000).toISOString();
+    const toInstant = new Date(
+      toUtcDayExclusive + 24 * 60 * 60_000,
+    ).toISOString();
     const raw = await listTimeEvents(env.DB, {
       employeeId: employeeId || undefined,
       employeeIds,
@@ -330,10 +328,15 @@ export async function handleEnterpriseApi(
       from: fromInstant,
       to: toInstant,
     });
-    const effectiveEvents = applyCorrections(raw, corrections).filter((event) => {
-      const effectiveDay = dayKey(new Date(event.effectiveOccurredAt), event.timezone);
-      return effectiveDay >= from && effectiveDay <= to;
-    });
+    const effectiveEvents = applyCorrections(raw, corrections).filter(
+      (event) => {
+        const effectiveDay = dayKey(
+          new Date(event.effectiveOccurredAt),
+          event.timezone,
+        );
+        return effectiveDay >= from && effectiveDay <= to;
+      },
+    );
     return json(
       {
         contractVersion: CONTRACT_VERSION,
