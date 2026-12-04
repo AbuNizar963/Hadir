@@ -272,9 +272,14 @@ export async function resetSystemData(
 
   await measureResetPhase(onPhase, "d1.preflight", "verify_database_before_batch", "d1", () => verifyDatabase(env.DB));
 
-  const tableResult = await measureResetPhase(onPhase, "d1.schema", "read_sqlite_master", "d1", () => env.DB.prepare(
-    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
-  ).all<{ name: string }>());
+  let tableResult: { results?: { name: string }[] };
+  try {
+    tableResult = await measureResetPhase(onPhase, "d1.schema", "read_sqlite_master", "d1", () => env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    ).all<{ name: string }>());
+  } catch (error) {
+    throw new Error(`RESET_SCHEMA_READ_FAILED:${error instanceof Error ? error.message : String(error)}`);
+  }
   const tableNames = (tableResult.results || [])
     .map((row) => safeTableName(row.name))
     .filter((name): name is string => Boolean(name));
