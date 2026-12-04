@@ -438,7 +438,7 @@ export default {
           .toUpperCase();
       }
       if (country) {
-        const timezone = String(env.APP_TIMEZONE || "Asia/Damascus");
+        const timezone = await getConfiguredSystemTimeZone(env.DB, String(env.APP_TIMEZONE || "Asia/Damascus"));
         const year = Number(
           new Intl.DateTimeFormat("en-US", {
             timeZone: timezone,
