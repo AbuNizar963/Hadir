@@ -332,8 +332,9 @@ export async function resetSystemData(
       r2Deleted[job.name] = await deleteBucketObjects(job.bucket, job.prefix);
     } catch (error) {
       warnings.push(
-        `تعذر تنظيف ${job.name}: ${error instanceof Error ? error.message : String(error)}`,
+        `تعذر تنظيف ${job.name}: ${error instanceof Error ? error.message : String(error)}. توقفت بقية عمليات R2 لتجنب توسيع العملية الجزئية.`,
       );
+      break;
     }
   }
 
