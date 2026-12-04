@@ -18,6 +18,22 @@ The SQL export contains employee and attendance data. Treat it as sensitive prod
 
 The workflow requires the existing `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets. The token must have access to read/export the Hadir D1 database and write objects to the `hadir-d1-backups` R2 bucket.
 
+## Current verified production backup inventory (2026-12-05)
+
+The EU-jurisdiction bucket `hadir-d1-backups` is distinct from the same-named bucket in the default jurisdiction. Use `--jurisdiction eu` for the production backup namespace.
+
+The latest verified SQL backup found during the audit is:
+
+- SQL object: `production/hadir-d1-20261204T164404Z-47379211016-9b10c7a2061d82d2bf6505c28c3305f81efa86e5.sql`
+- Manifest: `production/hadir-d1-20261204T164404Z-47379211016-9b10c7a2061d82d2bf6505c28c3305f81efa86e5.manifest.json`
+- Size: 15,830,706 bytes
+- SHA-256: `1a6d629be4a50d3be4d62513d3357fb040d7ab0962160a95b5e9f7fca9e3d641`
+- Manifest result: `restore_test: passed`
+- Source commit: `9b10c7a2061d82d2bf6505c28c3305f81efa86e5`
+- GitHub Actions run: [47379211016](https://github.com/AbuNizar963/Hadir/actions/runs/47379211016), completed successfully. Its export/verify/local-SQLite-restore step passed; the same workflow also deployed the Worker and passed post-deployment checks.
+
+The default-jurisdiction bucket with the same name is a separate namespace and contains only the older `production/2026-12-03/pre-migration-bookmark.json` manifest. Do not inspect it as a substitute for the EU backup bucket.
+
 ## What success proves
 
 - Wrangler completed a remote D1 export.
