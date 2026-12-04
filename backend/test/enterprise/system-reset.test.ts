@@ -473,7 +473,7 @@ test("Cloudflare internal tables are excluded before foreign-key metadata inspec
   const inspected: string[] = [];
   const cloudflareD1 = {
     prepare(sql: string) {
-      const match = sql.match(/^PRAGMA foreign_key_list\\("([^"]+)"\\)$/i);
+      const match = sql.match(/^PRAGMA foreign_key_list\("([^"]+)"\)$/i);
       if (match) {
         inspected.push(match[1]);
         if (match[1].startsWith("_cf_")) throw new Error("SQLITE_AUTH");
