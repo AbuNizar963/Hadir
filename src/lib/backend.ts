@@ -1297,7 +1297,7 @@ export async function resetBackendTestData(
     writePendingResetIdempotencyKey(mode, null);
     return result;
   } catch (error) {
-    if (!isTransientNetworkError(error)) writePendingResetIdempotencyKey(null);
+    if (!isTransientNetworkError(error)) writePendingResetIdempotencyKey(mode, null);
     throw error;
   }
 }
