@@ -222,6 +222,27 @@ export async function resetSystemData(
     branch_id: owner.branch_id || null,
     department_id: owner.department_id || null,
   };
+
+  // Older owner records may have only a department or branch scope populated.
+  // Resolve its parent references before retaining organizational rows.
+  if (ownerScope.department_id && (!ownerScope.branch_id || !ownerScope.organization_id)) {
+    const department = await env.DB.prepare(
+      "SELECT organization_id,branch_id FROM departments WHERE id=? LIMIT 1",
+    )
+      .bind(ownerScope.department_id)
+      .first<{ organization_id?: string | null; branch_id?: string | null }>();
+    ownerScope.branch_id ||= department?.branch_id || null;
+    ownerScope.organization_id ||= department?.organization_id || null;
+  }
+  if (ownerScope.branch_id && !ownerScope.organization_id) {
+    const branch = await env.DB.prepare(
+      "SELECT organization_id FROM branches WHERE id=? LIMIT 1",
+    )
+      .bind(ownerScope.branch_id)
+      .first<{ organization_id?: string | null }>();
+    ownerScope.organization_id = branch?.organization_id || null;
+  }
+
   const foreignKeys: Array<{ child: string; parent: string }> = [];
   for (const child of tableNames) {
     const rows = await env.DB.prepare(
