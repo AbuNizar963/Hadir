@@ -386,6 +386,7 @@ export default {
       const workforceActor =
         url.pathname === "/api/notifications" ||
         url.pathname === "/api/notifications/read" ||
+        url.pathname.startsWith("/api/notifications/outbox/") ||
         url.pathname === "/api/violations" ||
         url.pathname.startsWith("/api/violations/") ||
         url.pathname === "/api/workforce/live" ||
@@ -397,6 +398,7 @@ export default {
       if (
         url.pathname === "/api/notifications" ||
         url.pathname === "/api/notifications/read" ||
+        url.pathname.startsWith("/api/notifications/outbox/") ||
         url.pathname === "/api/violations" ||
         url.pathname.startsWith("/api/violations/") ||
         url.pathname === "/api/workforce/live" ||
