@@ -72,3 +72,16 @@ test("repeated frontend errors are aggregated without dropping first or last occ
   assert.ok(latest.lastSeen);
   assert.equal(latest.lastRequestId, "req_abcdefgh");
 });
+
+
+test("frontend diagnostic text redacts cookie and API key header values", () => {
+  clearDiagnostics();
+  const entry = recordDiagnostic(
+    "error",
+    "HEADER_REDACTION",
+    "request failed",
+    new Error("Cookie: session=private-cookie x-api-key: key-value-123456"),
+  );
+  const serialized = JSON.stringify(entry);
+  assert.doesNotMatch(serialized, /private-cookie|key-value-123456/);
+});
