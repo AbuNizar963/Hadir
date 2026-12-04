@@ -2,6 +2,7 @@
 type ResetIdempotencyRecord = {
   key: string;
   requestId: string;
+  mode: "operational" | "full";
   status: "running" | "completed" | "failed";
   createdAt: number;
   expiresAt: number;
@@ -35,10 +36,11 @@ export class HadirRealtime {
     const url = new URL(request.url);
 
     if (url.pathname === "/reset-lock/acquire" && request.method === "POST") {
-      const body = await request.json().catch(() => null) as { key?: unknown; requestId?: unknown } | null;
+      const body = await request.json().catch(() => null) as { key?: unknown; requestId?: unknown; mode?: unknown } | null;
       const key = typeof body?.key === "string" ? body.key : "";
       const requestId = typeof body?.requestId === "string" ? body.requestId : "";
-      if (!RESET_KEY_PATTERN.test(key) || !REQUEST_ID_PATTERN.test(requestId))
+      const mode = body?.mode;
+      if (!RESET_KEY_PATTERN.test(key) || !REQUEST_ID_PATTERN.test(requestId) || !["operational", "full"].includes(String(mode)))
         return Response.json({ ok: false, state: "invalid" }, { status: 400 });
 
       const now = Date.now();
@@ -50,6 +52,7 @@ export class HadirRealtime {
         const recordKey = RESET_RECORD_PREFIX + key;
         const existing = await txn.get<ResetIdempotencyRecord>(recordKey);
         if (existing && existing.expiresAt > now) {
+          if (existing.mode !== mode) return { state: "key_conflict" };
           if (existing.status === "completed" || existing.status === "failed")
             return { state: "replay", response: existing.response, status: existing.status, httpStatus: existing.httpStatus };
           return { state: "in_progress" };
@@ -60,7 +63,7 @@ export class HadirRealtime {
           return { state: "busy" };
 
         const record: ResetIdempotencyRecord = {
-          key, requestId, status: "running", createdAt: now,
+          key, requestId, mode: mode as "operational" | "full", status: "running", createdAt: now,
           expiresAt: now + RESET_RECORD_TTL_MS,
         };
         await txn.put(RESET_ACTIVE_KEY, { key, requestId, expiresAt: now + RESET_LOCK_TTL_MS } satisfies ActiveResetLock);
