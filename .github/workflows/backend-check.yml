@@ -6,10 +6,12 @@ on:
     paths:
       - "backend/**"
       - ".github/workflows/backend-check.yml"
+      - ".github/workflows/migrate-production-d1.yml"
   pull_request:
     paths:
       - "backend/**"
       - ".github/workflows/backend-check.yml"
+      - ".github/workflows/migrate-production-d1.yml"
   workflow_dispatch:
 
 permissions:
