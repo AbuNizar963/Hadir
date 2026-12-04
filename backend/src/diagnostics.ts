@@ -4,6 +4,12 @@ export type DiagnosticOutcome = "success" | "failed" | "partial" | "rolled_back"
 export const DIAGNOSTIC_CODES = {
   RESET_STARTED: { level: "info" as const, action: "none" },
   RESET_COMPLETED: { level: "info" as const, action: "none" },
+  RESET_PHASE_COMPLETED: { level: "info" as const, action: "none" },
+  RESET_PHASE_FAILED: { level: "error" as const, action: "manual_review" },
+  RESET_ALREADY_RUNNING: { level: "warning" as const, action: "retry" },
+  RESET_IDEMPOTENCY_KEY_INVALID: { level: "warning" as const, action: "retry" },
+  RESET_COORDINATOR_UNAVAILABLE: { level: "error" as const, action: "manual_review" },
+  RESET_IDEMPOTENCY_FINALIZE_FAILED: { level: "error" as const, action: "manual_review" },
   RESET_OWNER_INACTIVE: { level: "error" as const, action: "reauthenticate" },
   RESET_SCHEMA_READ_FAILED: { level: "error" as const, action: "manual_review" },
   RESET_DATABASE_CHECK_FAILED: { level: "error" as const, action: "manual_review" },
