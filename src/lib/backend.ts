@@ -1227,16 +1227,28 @@ export async function backendHealth() {
   }>("/api/health");
 }
 export type { AdminAccount };
-export async function resetBackendTestData() {
+export type BackendResetMode = "operational" | "full";
+
+export async function resetBackendTestData(
+  mode: BackendResetMode,
+  confirmation: string,
+) {
   return requestWithRetry<{
     ok: boolean;
-    deleted: Record<string, number | string>;
+    mode: BackendResetMode;
+    deleted: Record<string, number>;
+    r2Deleted: Record<string, number>;
     preserved: string[];
+    warnings: string[];
     message: string;
+    error?: string;
   }>(
     "/api/workforce/reset",
-    { method: "POST", body: JSON.stringify({ confirmation: "تأكيد" }) },
-    3,
+    {
+      method: "POST",
+      body: JSON.stringify({ mode, confirmation }),
+    },
+    1,
     "admin",
   );
 }

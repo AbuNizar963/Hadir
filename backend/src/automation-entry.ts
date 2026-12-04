@@ -4,7 +4,7 @@ import {
   workforceControls,
   runAutomaticAttendance,
 } from "./automaticAttendance";
-import { resetTestData } from "./test-data-reset";
+import { resetSystemData } from "./test-data-reset";
 import { handleProfileImageRequest } from "./r2";
 import { clearEmployeeDevice } from "./deviceSecurity";
 
@@ -478,47 +478,52 @@ export default {
     }
 
     if (
-      path === "/api/workforce/reset-test-data" &&
+      (path === "/api/workforce/reset" ||
+        path === "/api/workforce/reset-test-data") &&
       request.method === "POST"
     ) {
       if (!a || String(a.role).toLowerCase() !== "owner")
-        return json({ error: "المالك فقط يستطيع حذف بيانات الاختبار" }, 403, o);
-      const body = (await request
-        .clone()
-        .json()
-        .catch(() => ({}))) as any;
-      if (String(body.confirmation || "") !== "حذف البيانات التجريبية")
-        return json({ error: "عبارة التأكيد غير صحيحة" }, 400, o);
-      try {
-        const result = await resetTestData(env);
-        const deletedTables = Object.entries(result.deleted)
-          .filter(([, count]) => count > 0)
-          .map(([table, count]) => `${table}: ${count}`);
-        const totalRows = Object.values(result.deleted).reduce(
-          (sum, count) => sum + count,
-          0,
-        );
+        return json({ error: "هذه العملية متاحة لحساب المالك فقط." }, 403, o);
+
+      const body = (await request.clone().json().catch(() => ({}))) as {
+        mode?: unknown;
+        confirmation?: unknown;
+      };
+      const mode =
+        path === "/api/workforce/reset-test-data"
+          ? "operational"
+          : body.mode === "full"
+            ? "full"
+            : body.mode === "operational"
+              ? "operational"
+              : null;
+      if (!mode)
+        return json({ error: "نوع إعادة الضبط غير صحيح." }, 400, o);
+
+      const expectedConfirmation =
+        mode === "full"
+          ? "إعادة ضبط النظام بالكامل"
+          : "حذف البيانات التشغيلية فقط";
+      if (String(body.confirmation || "") !== expectedConfirmation)
         return json(
-          {
-            ok: true,
-            deleted: {
-              ...result.deleted,
-              r2ProfileImages: result.r2Deleted,
-              totalRows,
-            },
-            preserved: result.preserved,
-            message: `تم حذف ${totalRows} سجلًا من بيانات الاختبار وحذف ${result.r2Deleted} صورة من خادم الصور.${deletedTables.length ? ` الجداول المنظفة: ${deletedTables.join("، ")}.` : ""} بقي حسابات الإدارة والإعدادات ومواقع العمل محفوظة.`,
-          },
-          200,
+          { error: "عبارة التأكيد غير صحيحة. لم يتم حذف أي بيانات." },
+          400,
           o,
         );
+
+      try {
+        const result = await resetSystemData(env, mode, a.id);
+        return json(result, result.ok ? 200 : 207, o);
       } catch (error) {
         return json(
           {
+            ok: false,
+            mode,
             error:
               error instanceof Error
-                ? `فشل تنظيف بيانات الاختبار: ${error.message}`
-                : "فشل تنظيف بيانات الاختبار من الخادم.",
+                ? error.message
+                : "تعذر تنفيذ إعادة ضبط النظام.",
+            message: "فشلت عملية إعادة الضبط. راجع الخطأ قبل إعادة المحاولة.",
           },
           500,
           o,

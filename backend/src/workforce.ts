@@ -1,10 +1,13 @@
 import { requestWithBodyLimit } from "./request-body-limit.js";
 import { sendUserPush } from "./push";
 import { submitAttendanceThroughCentralEngine } from "./attendance-engine-central";
+import { resetSystemData } from "./test-data-reset";
 
 type Env = {
   DB: D1Database;
   PROFILE_IMAGES?: R2Bucket;
+  LEAVE_ATTACHMENTS?: R2Bucket;
+  REPORT_ARCHIVES?: R2Bucket;
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;
@@ -752,94 +755,45 @@ export async function handleWorkforce(
       pathname === "/api/workforce/reset-test-data") &&
     method === "POST"
   ) {
-    if (actor?.role !== "owner") return J({ error: "غير مصرح" }, 403);
-    const b = (await req.json().catch(() => ({}))) as any;
-    if (String(b.confirmation || "") !== "تأكيد")
-      return J({ error: "كلمة التأكيد غير صحيحة" }, 400);
-    const tables = [
-      "employee_passkeys",
-      "webauthn_challenges",
-      "attendance",
-      "audit",
-      "requests",
-      "employee_requests",
-      "notifications",
-      "violations",
-      "leave_requests",
-      "tasks",
-      "performance_reviews",
-      "payroll_entries",
-      "anomaly_events",
-      "ai_insights",
-      "push_subscriptions",
-      "escape_events",
-      "device_rebind_requests",
-    ];
-    const deletedCounts: Record<string, number> = {};
-    // D1-safe reset: avoid sqlite_master discovery and large batch statements. Missing optional tables are ignored individually.
-    for (const table of tables) {
-      try {
-        const count = Number(
-          (
-            await env.DB.prepare(
-              `SELECT COUNT(*) AS c FROM "${table}"`,
-            ).first<any>()
-          )?.c || 0,
-        );
-        await env.DB.prepare(`DELETE FROM "${table}"`).run();
-        deletedCounts[table] = count;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        if (!/no such table/i.test(message)) throw error;
-      }
-    }
+    if (actor?.role !== "owner") return J({ error: "هذه العملية متاحة لحساب المالك فقط." }, 403);
+    const body = (await req.json().catch(() => ({}))) as {
+      mode?: unknown;
+      confirmation?: unknown;
+    };
+    const mode =
+      pathname === "/api/workforce/reset-test-data"
+        ? "operational"
+        : body.mode === "full"
+          ? "full"
+          : body.mode === "operational"
+            ? "operational"
+            : null;
+    if (!mode) return J({ error: "نوع إعادة الضبط غير صحيح." }, 400);
+
+    const expectedConfirmation =
+      mode === "full"
+        ? "إعادة ضبط النظام بالكامل"
+        : "حذف البيانات التشغيلية فقط";
+    if (String(body.confirmation || "") !== expectedConfirmation)
+      return J({ error: "عبارة التأكيد غير صحيحة. لم يتم حذف أي بيانات." }, 400);
+
     try {
-      const count = Number(
-        (
-          await env.DB.prepare(
-            "SELECT COUNT(*) AS c FROM auth_sessions WHERE user_type='employee'",
-          ).first<any>()
-        )?.c || 0,
-      );
-      await env.DB.prepare(
-        "DELETE FROM auth_sessions WHERE user_type='employee'",
-      ).run();
-      deletedCounts.auth_employee_sessions = count;
+      const result = await resetSystemData(env, mode, actor.id);
+      return J(result, result.ok ? 200 : 207);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (!/no such table/i.test(message)) throw error;
+      return J(
+        {
+          ok: false,
+          mode,
+          error:
+            error instanceof Error
+              ? error.message
+              : "تعذر تنفيذ إعادة ضبط النظام.",
+          message: "فشلت عملية إعادة الضبط. راجع الخطأ قبل إعادة المحاولة.",
+        },
+        500,
+      );
     }
-    let employeeCount = 0;
-    employeeCount = Number(
-      (await env.DB.prepare("SELECT COUNT(*) AS c FROM employees").first<any>())
-        ?.c || 0,
-    );
-    await env.DB.prepare("DELETE FROM employees").run();
-    deletedCounts.employees = employeeCount;
-    let deletedImages = 0;
-    if (env.PROFILE_IMAGES) {
-      let cursor: string | undefined;
-      do {
-        const page = await env.PROFILE_IMAGES.list({
-          prefix: "employees/",
-          limit: 1000,
-          ...(cursor ? { cursor } : {}),
-        });
-        const keys = page.objects.map((object) => object.key);
-        if (keys.length) {
-          await env.PROFILE_IMAGES.delete(keys);
-          deletedImages += keys.length;
-        }
-        cursor = page.truncated ? page.cursor : undefined;
-      } while (cursor);
-    }
-    return J({
-      ok: true,
-      deleted: { ...deletedCounts, profileImages: deletedImages },
-      preserved: ["admin_accounts", "settings", "locations"],
-      message:
-        "تم تنفيذ Reset لبيانات النظام التجريبية من D1 وصور R2 مع الحفاظ على حسابات الإدارة وإعدادات النظام ومواقع العمل.",
-    });
   }
   return J({ error: "WORKFORCE_ROUTE_NOT_FOUND" }, 404);
 }

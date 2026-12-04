@@ -1,22 +1,50 @@
-type Env = { DB: D1Database; PROFILE_IMAGES?: R2Bucket };
+type ResetMode = "operational" | "full";
 
-type ResetResult = {
-  deleted: Record<string, number>;
-  preserved: string[];
-  r2Deleted: number;
+type ResetEnv = {
+  DB: D1Database;
+  PROFILE_IMAGES?: R2Bucket;
+  LEAVE_ATTACHMENTS?: R2Bucket;
+  REPORT_ARCHIVES?: R2Bucket;
 };
 
-// A test-data reset must not change employee identities, credentials,
-// profile images, or the work configuration that was explicitly requested
-// to remain intact. Only transactional/test/runtime data is cleared.
-const PROTECTED_TABLES = new Set([
+type ResetResult = {
+  ok: boolean;
+  mode: ResetMode;
+  deleted: Record<string, number>;
+  r2Deleted: Record<string, number>;
+  preserved: string[];
+  warnings: string[];
+  message: string;
+};
+
+type OwnerScope = {
+  organization_id: string | null;
+  branch_id: string | null;
+  department_id: string | null;
+};
+
+type DeleteOperation = {
+  table: string;
+  sql: string;
+  bindings: unknown[];
+};
+
+const INTERNAL_TABLES = new Set(["d1_migrations"]);
+const REFERENCE_TABLES = new Set(["holiday_countries", "official_holidays"]);
+const OPERATIONAL_PROTECTED_TABLES = new Set([
+  "_cf_KV",
   "admin_accounts",
   "employees",
   "employee_passkeys",
   "employee_webauthn_credentials",
   "employee_checkout_policies",
-  "settings",
   "locations",
+  "organizations",
+  "branches",
+  "departments",
+  "enterprise_policies",
+  "holiday_countries",
+  "official_holidays",
   "d1_migrations",
 ]);
 
@@ -25,34 +53,300 @@ function safeTableName(value: unknown): string | null {
   return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : null;
 }
 
-export async function resetTestData(env: Env): Promise<ResetResult> {
-  const tables = await env.DB.prepare(
+function quoteIdentifier(name: string): string {
+  const safe = safeTableName(name);
+  if (!safe) throw new Error("RESET_INVALID_TABLE_NAME");
+  return `"${safe}"`;
+}
+
+/**
+ * Produces an explicit, inspectable delete plan. Owner-scoped records and
+ * schema/reference tables are never treated as ordinary operational rows.
+ */
+export function buildResetPlan(
+  tableNames: string[],
+  mode: ResetMode,
+  ownerId: string,
+  ownerScope: OwnerScope,
+  foreignKeys: Array<{ child: string; parent: string }> = [],
+): DeleteOperation[] {
+  if (mode !== "operational" && mode !== "full")
+    throw new Error("RESET_MODE_INVALID");
+  if (!ownerId.trim()) throw new Error("RESET_OWNER_REQUIRED");
+
+  const tables = [...new Set(tableNames.map(safeTableName).filter((x): x is string => Boolean(x)))];
+  const operations: DeleteOperation[] = [];
+
+  for (const table of tables.sort()) {
+    if (table.startsWith("_cf_") || INTERNAL_TABLES.has(table)) continue;
+
+    if (mode === "operational" && OPERATIONAL_PROTECTED_TABLES.has(table))
+      continue;
+
+    if (mode === "full" && REFERENCE_TABLES.has(table)) continue;
+
+    let sql = `DELETE FROM ${quoteIdentifier(table)}`;
+    let bindings: unknown[] = [];
+
+    if (table === "settings" && mode === "operational") {
+      sql += " WHERE key LIKE 'report.%'";
+    } else if (table === "admin_accounts" && mode === "full") {
+      sql += " WHERE id <> ?";
+      bindings = [ownerId];
+    } else if (table === "auth_sessions") {
+      sql += " WHERE NOT (user_type = 'admin' AND user_id = ?)";
+      bindings = [ownerId];
+    } else if (table === "push_subscriptions") {
+      sql += " WHERE user_id <> ?";
+      bindings = [ownerId];
+    } else if (table === "organizations" && mode === "full") {
+      sql += " WHERE id <> ?";
+      bindings = [ownerScope.organization_id || ""];
+    } else if (table === "branches" && mode === "full") {
+      sql += " WHERE id <> ?";
+      bindings = [ownerScope.branch_id || ""];
+    } else if (table === "departments" && mode === "full") {
+      sql += " WHERE id <> ?";
+      bindings = [ownerScope.department_id || ""];
+    }
+
+    operations.push({ table, sql, bindings });
+  }
+
+  // The D1 batch defers FK checks until commit. This ordering still removes
+  // ordinary child tables before parents and makes the intended dependency
+  // direction deterministic. Cyclic dependencies are handled by deferred FK
+  // enforcement within the same atomic batch.
+  const byTable = new Map(operations.map((operation) => [operation.table, operation]));
+  const indegree = new Map(operations.map((operation) => [operation.table, 0]));
+  const children = new Map<string, Set<string>>();
+  for (const edge of foreignKeys) {
+    if (!byTable.has(edge.child) || !byTable.has(edge.parent) || edge.child === edge.parent)
+      continue;
+    const parents = children.get(edge.child) || new Set<string>();
+    if (!parents.has(edge.parent)) {
+      parents.add(edge.parent);
+      children.set(edge.child, parents);
+      indegree.set(edge.parent, (indegree.get(edge.parent) || 0) + 1);
+    }
+  }
+
+  const ready = [...indegree.entries()]
+    .filter(([, count]) => count === 0)
+    .map(([table]) => table)
+    .sort();
+  const ordered: DeleteOperation[] = [];
+  while (ready.length) {
+    const table = ready.shift()!;
+    const operation = byTable.get(table);
+    if (operation) ordered.push(operation);
+    for (const parent of [...(children.get(table) || [])].sort()) {
+      const next = (indegree.get(parent) || 0) - 1;
+      indegree.set(parent, next);
+      if (next === 0) {
+        ready.push(parent);
+        ready.sort();
+      }
+    }
+  }
+
+  // Any remaining nodes form a cycle. They are still safe to delete together
+  // because resetSystemData enables deferred FK enforcement in one D1 batch.
+  const orderedNames = new Set(ordered.map((operation) => operation.table));
+  for (const table of [...byTable.keys()].sort()) {
+    if (!orderedNames.has(table)) ordered.push(byTable.get(table)!);
+  }
+  return ordered;
+}
+
+async function deleteBucketObjects(
+  bucket: R2Bucket | undefined,
+  prefix?: string,
+): Promise<number> {
+  if (!bucket) throw new Error("R2_BUCKET_BINDING_MISSING");
+  let deleted = 0;
+  let cursor: string | undefined;
+  do {
+    const page = await bucket.list({
+      limit: 1000,
+      ...(prefix ? { prefix } : {}),
+      ...(cursor ? { cursor } : {}),
+    });
+    const keys = page.objects.map((object) => object.key);
+    if (keys.length) {
+      await bucket.delete(keys);
+      deleted += keys.length;
+    }
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  return deleted;
+}
+
+async function verifyDatabase(db: D1Database): Promise<void> {
+  const quickCheck = await db.prepare("PRAGMA quick_check").first<Record<string, unknown>>();
+  const quickValue = quickCheck ? Object.values(quickCheck)[0] : null;
+  if (String(quickValue || "").toLowerCase() !== "ok")
+    throw new Error(`RESET_DATABASE_QUICK_CHECK_FAILED:${String(quickValue || "no result")}`);
+
+  const foreignKeys = await db.prepare("PRAGMA foreign_key_check").all<Record<string, unknown>>();
+  if ((foreignKeys.results || []).length)
+    throw new Error(`RESET_FOREIGN_KEY_CHECK_FAILED:${JSON.stringify(foreignKeys.results.slice(0, 10))}`);
+}
+
+export async function resetSystemData(
+  env: ResetEnv,
+  mode: ResetMode,
+  ownerId: string,
+): Promise<ResetResult> {
+  const owner = await env.DB.prepare(
+    "SELECT id,role,active,organization_id,branch_id,department_id FROM admin_accounts WHERE id=? LIMIT 1",
+  )
+    .bind(ownerId)
+    .first<{ id: string; role: string; active: number; organization_id?: string | null; branch_id?: string | null; department_id?: string | null }>();
+
+  if (!owner || owner.role !== "owner" || Number(owner.active) !== 1)
+    throw new Error("RESET_OWNER_ACCOUNT_NOT_FOUND_OR_INACTIVE");
+
+  await verifyDatabase(env.DB);
+
+  const tableResult = await env.DB.prepare(
     "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
   ).all<{ name: string }>();
-
-  const allTables = (tables.results || [])
+  const tableNames = (tableResult.results || [])
     .map((row) => safeTableName(row.name))
     .filter((name): name is string => Boolean(name));
-  const preserved = allTables.filter((name) => PROTECTED_TABLES.has(name));
 
-  // Cloudflare/internal tables (for example _cf_KV) are not application data
-  // and must never be touched by this reset.
-  const targets = allTables.filter(
-    (name) => !PROTECTED_TABLES.has(name) && !name.startsWith("_cf_"),
+  const ownerScope: OwnerScope = {
+    organization_id: owner.organization_id || null,
+    branch_id: owner.branch_id || null,
+    department_id: owner.department_id || null,
+  };
+
+  // Older owner records may have only a department or branch scope populated.
+  // Resolve its parent references before retaining organizational rows.
+  if (ownerScope.department_id && (!ownerScope.branch_id || !ownerScope.organization_id)) {
+    const department = await env.DB.prepare(
+      "SELECT organization_id,branch_id FROM departments WHERE id=? LIMIT 1",
+    )
+      .bind(ownerScope.department_id)
+      .first<{ organization_id?: string | null; branch_id?: string | null }>();
+    ownerScope.branch_id ||= department?.branch_id || null;
+    ownerScope.organization_id ||= department?.organization_id || null;
+  }
+  if (ownerScope.branch_id && !ownerScope.organization_id) {
+    const branch = await env.DB.prepare(
+      "SELECT organization_id FROM branches WHERE id=? LIMIT 1",
+    )
+      .bind(ownerScope.branch_id)
+      .first<{ organization_id?: string | null }>();
+    ownerScope.organization_id = branch?.organization_id || null;
+  }
+
+  const foreignKeys: Array<{ child: string; parent: string }> = [];
+  for (const child of tableNames) {
+    const rows = await env.DB.prepare(
+      `PRAGMA foreign_key_list(${quoteIdentifier(child)})`,
+    ).all<{ table: string }>();
+    for (const row of rows.results || []) {
+      const parent = safeTableName(row.table);
+      if (parent) foreignKeys.push({ child, parent });
+    }
+  }
+
+  const operations = buildResetPlan(
+    tableNames,
+    mode,
+    ownerId,
+    ownerScope,
+    foreignKeys,
   );
-  const statements = [env.DB.prepare("PRAGMA defer_foreign_keys = ON")];
-  for (const table of targets)
-    statements.push(env.DB.prepare(`DELETE FROM "${table}"`));
-  statements.push(env.DB.prepare("PRAGMA defer_foreign_keys = OFF"));
 
+  const statements = [
+    env.DB.prepare("PRAGMA defer_foreign_keys = ON"),
+    ...operations.map((operation) =>
+      env.DB.prepare(operation.sql).bind(...operation.bindings),
+    ),
+  ];
+
+  // D1 batch is transactional. Do not turn deferred constraints off before
+  // commit: doing so can re-trigger the FK failure this reset is designed to
+  // avoid. A failed statement rolls back the complete D1 batch.
   const results = await env.DB.batch(statements);
   const deleted: Record<string, number> = {};
-  targets.forEach((table, index) => {
+  operations.forEach((operation, index) => {
     const changes = Number((results[index + 1] as any)?.meta?.changes || 0);
-    deleted[table] = Number.isFinite(changes) ? changes : 0;
+    deleted[operation.table] = Number.isFinite(changes) ? changes : 0;
   });
 
-  // Profile images are intentionally preserved. Employee rows remain intact,
-  // so their existing R2 object keys continue to work after the reset.
-  return { deleted, preserved, r2Deleted: 0 };
+  await verifyDatabase(env.DB);
+
+  const r2Deleted: Record<string, number> = {};
+  const warnings: string[] = [];
+  const bucketJobs: Array<{ name: string; bucket?: R2Bucket; prefix?: string }> =
+    mode === "full"
+      ? [
+          { name: "profileImages", bucket: env.PROFILE_IMAGES },
+          { name: "leaveAttachments", bucket: env.LEAVE_ATTACHMENTS },
+          { name: "reportArchives", bucket: env.REPORT_ARCHIVES },
+        ]
+      : [
+          { name: "reportFiles", bucket: env.PROFILE_IMAGES, prefix: "reports/" },
+          { name: "leaveAttachments", bucket: env.LEAVE_ATTACHMENTS },
+          { name: "reportArchives", bucket: env.REPORT_ARCHIVES },
+        ];
+
+  for (const job of bucketJobs) {
+    if (!job.bucket) {
+      warnings.push(`لم يتم تنظيف ${job.name}: ربط حاوية R2 غير متاح.`);
+      continue;
+    }
+    try {
+      r2Deleted[job.name] = await deleteBucketObjects(job.bucket, job.prefix);
+    } catch (error) {
+      warnings.push(
+        `تعذر تنظيف ${job.name}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  const preserved =
+    mode === "operational"
+      ? [...OPERATIONAL_PROTECTED_TABLES, "حساب المالك وجلساته واشتراكاته"]
+      : [
+          "_cf_KV",
+          "d1_migrations",
+          "holiday_countries",
+          "official_holidays",
+          `admin_accounts:${ownerId}`,
+          "جلسات واشتراكات حساب المالك",
+          ...Object.entries(ownerScope)
+            .filter(([, value]) => Boolean(value))
+            .map(([key, value]) => `${key}:${value}`),
+        ];
+
+  const totalRows = Object.values(deleted).reduce((sum, count) => sum + count, 0);
+  const totalObjects = Object.values(r2Deleted).reduce((sum, count) => sum + count, 0);
+  const message =
+    `اكتملت إعادة ضبط ${mode === "full" ? "النظام بالكامل" : "البيانات التشغيلية فقط"}: حذف ${totalRows} سجلًا من D1 و${totalObjects} ملفًا من R2.` +
+    (warnings.length ? ` توجد عناصر لم تُنظف: ${warnings.join(" ")}` : " اجتازت قاعدة البيانات فحوص السلامة والعلاقات.");
+
+  return {
+    ok: warnings.length === 0,
+    mode,
+    deleted,
+    r2Deleted,
+    preserved,
+    warnings,
+    message,
+  };
+}
+
+// Backward-compatible export for the automation worker's legacy operational
+// reset route. New callers must select an explicit reset mode.
+export async function resetTestData(env: ResetEnv): Promise<ResetResult> {
+  const owner = await env.DB.prepare(
+    "SELECT id FROM admin_accounts WHERE role='owner' AND active=1 ORDER BY created_at LIMIT 1",
+  ).first<{ id: string }>();
+  if (!owner?.id) throw new Error("RESET_OWNER_ACCOUNT_NOT_FOUND_OR_INACTIVE");
+  return resetSystemData(env, "operational", owner.id);
 }
