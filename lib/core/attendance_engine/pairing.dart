@@ -63,8 +63,15 @@ AttendanceException _exception(String code, String severity, String message, Lis
 ShiftRecord _finalise(_MutableShift shift, DateTime asOf, AttendancePolicy policy, tz.Location location) {
   final occurrence = shift.occurrence;
   final exceptions = [...shift.exceptions];
-  final maxShiftEnd = occurrence.start.millisecondsSinceEpoch + (policy.maxShiftMinutes < 60 ? 60 : policy.maxShiftMinutes) * minuteMs;
   final scheduledEnd = occurrence.end.millisecondsSinceEpoch;
+  final policyMaxShiftMs = (policy.maxShiftMinutes < 60 ? 60 : policy.maxShiftMinutes) * minuteMs;
+  final scheduledDurationMs = scheduledEnd - occurrence.start.millisecondsSinceEpoch;
+  // A deliberately scheduled long rotation must not become overdue before its
+  // scheduled end. For shifts longer than the policy limit, the policy limit
+  // becomes the allowed overrun after the scheduled end.
+  final maxShiftEnd = scheduledDurationMs > policyMaxShiftMs
+      ? scheduledEnd + policyMaxShiftMs
+      : occurrence.start.millisecondsSinceEpoch + policyMaxShiftMs;
   final isOpen = shift.checkIn != null && shift.checkOut == null;
   String status;
   if (shift.checkIn == null) {

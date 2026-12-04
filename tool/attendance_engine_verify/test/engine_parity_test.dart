@@ -129,6 +129,19 @@ void main() {
       expect(paired.shifts, hasLength(1));
       expect(paired.shifts.single.status, 'COMPLETE');
       expect(paired.shifts.single.workedMinutes, durationMinutes);
+
+      if (durationHours >= 96) {
+        final openCheckIn = event('open-$durationHours-in', EventType.checkIn, occurrence.start, 1);
+        String openStatus(DateTime asOf) =>
+            pairEvents([occurrence], [openCheckIn], asOf, policy).shifts.single.status;
+
+        expect(openStatus(occurrence.end.subtract(const Duration(minutes: 1))), 'OPEN');
+        expect(openStatus(occurrence.end.add(const Duration(minutes: 1))), 'OPEN');
+        expect(openStatus(occurrence.end.add(const Duration(hours: 24)).subtract(const Duration(minutes: 1))), 'OPEN');
+        expect(openStatus(occurrence.end.add(const Duration(hours: 24))), 'MISSING_CHECK_OUT');
+        expect(openStatus(occurrence.end.add(const Duration(hours: 72)).subtract(const Duration(minutes: 1))), 'MISSING_CHECK_OUT');
+        expect(openStatus(occurrence.end.add(const Duration(hours: 72))), 'OVERDUE_OPEN_SHIFT');
+      }
     }
   });
 
