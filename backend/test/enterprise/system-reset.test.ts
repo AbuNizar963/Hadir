@@ -54,7 +54,7 @@ class MemoryD1 {
       );
       CREATE TABLE employees (
         id TEXT PRIMARY KEY, job_number TEXT NOT NULL, name TEXT NOT NULL,
-        organization_id TEXT, branch_id TEXT, department_id TEXT
+        organization_id TEXT, branch_id TEXT, department_id TEXT, location_id TEXT
       );
       CREATE TABLE attendance (
         id TEXT PRIMARY KEY,
@@ -152,8 +152,8 @@ function seed(db: MemoryD1) {
       VALUES
       ('owner-1','owner','owner-hash','Owner','owner',1,'org-owner','branch-owner','dept-owner','2026-01-01'),
       ('manager-1','manager','manager-hash','Manager','manager',1,'org-other','branch-other','dept-other','2026-01-02');
-    INSERT INTO employees(id,job_number,name,organization_id,branch_id,department_id)
-      VALUES ('employee-1','100','Employee','org-other','branch-other','dept-other');
+    INSERT INTO employees(id,job_number,name,organization_id,branch_id,department_id,location_id)
+      VALUES ('employee-1','100','Employee','org-other','branch-other','dept-other','location-1');
     INSERT INTO attendance(id,employee_id,event) VALUES ('attendance-1','employee-1','check-in');
     INSERT INTO employee_checkout_policies(id,employee_id,policy)
       VALUES ('checkout-1','employee-1','policy');
@@ -170,7 +170,7 @@ function seed(db: MemoryD1) {
       ('employee-push','employee-1','employee-endpoint','p','a','2026-01-01','2026-01-01');
     INSERT INTO settings(key,value)
       VALUES ('brandLogo','logo-data'),('report.monthly','report-data');
-    INSERT INTO locations(id,name) VALUES ('location-1','Main');
+    INSERT INTO locations(id,name) VALUES ('main','Headquarters'),('location-1','Secondary');
     INSERT INTO enterprise_policies(id,value) VALUES ('policy-1','work');
     INSERT INTO holiday_countries(code,name) VALUES ('NL','Netherlands');
     INSERT INTO official_holidays(country_code,holiday_date,name) VALUES ('NL','2026-01-01','New Year');
@@ -227,6 +227,7 @@ test("operational reset preserves the owner, employees, work policies and core c
 test("full reset preserves only the active owner account and its scope references", async () => {
   const d1 = new MemoryD1();
   seed(d1);
+  d1.db.exec("CREATE TRIGGER trg_locations_reassign_on_delete BEFORE DELETE ON locations WHEN OLD.id <> 'main' BEGIN UPDATE employees SET location_id = 'main' WHERE location_id = OLD.id; END; CREATE TRIGGER trg_locations_protect_main_delete BEFORE DELETE ON locations WHEN OLD.id = 'main' BEGIN SELECT RAISE(ABORT, 'MAIN_LOCATION_PROTECTED'); END;");
   const profileImages = new MemoryR2([
     "employees/employee-1.webp",
     "company/logo-current.webp",
@@ -252,7 +253,8 @@ test("full reset preserves only the active owner account and its scope reference
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM attendance").get()?.n, 0);
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM employee_checkout_policies").get()?.n, 0);
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM settings").get()?.n, 0);
-  assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM locations").get()?.n, 0);
+  assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM locations").get()?.n, 1);
+  assert.equal(d1.db.prepare("SELECT id FROM locations").get()?.id, "main");
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM organizations").get()?.n, 1);
   assert.equal(d1.db.prepare("SELECT id FROM organizations").get()?.id, "org-owner");
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM branches").get()?.n, 1);
