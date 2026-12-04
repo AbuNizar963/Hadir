@@ -206,13 +206,13 @@ class _AdminRoleWorkspacePageState extends State<AdminRoleWorkspacePage> {
       _Feature(icon: Icons.fingerprint_rounded, title: 'الحضور والانصراف', subtitle: 'لوحة الحضور اليومية والحالة الحالية للموظفين', onTap: () => context.push('/manager')),
       _Feature(icon: Icons.assignment_rounded, title: 'الطلبات', subtitle: 'مراجعة الطلبات واتخاذ الإجراء المناسب', onTap: () => context.push('/manager/requests')),
       _Feature(icon: Icons.assessment_rounded, title: 'التقارير', subtitle: 'تقارير الحضور المهنية والأرشيف', onTap: () => context.push('/manager/reports')),
-      _Feature(icon: Icons.location_on_outlined, title: 'المواقع والقوى العاملة', subtitle: 'المواقع والحالة الحية للقوى العاملة', onTap: () => context.push('/manager/workforce')),
     ];
     if (_isOwner || _isManager) {
       features.add(_Feature(icon: Icons.admin_panel_settings_outlined, title: 'الحسابات والصلاحيات', subtitle: _isOwner ? 'المديرون والمشرفون وإدارة النظام' : 'المستخدمون الإداريون المتاحون', onTap: () => context.push('/manager')));
       features.add(_Feature(icon: Icons.settings_outlined, title: 'إعدادات النظام', subtitle: 'الاسم، رمز QR، الموقع، ساعات العمل وفترات السماح', onTap: () => context.push('/manager/settings')));
     }
     if (_isOwner) {
+      features.add(_Feature(icon: Icons.location_on_outlined, title: 'المواقع والقوى العاملة', subtitle: 'المواقع والحالة الحية للقوى العاملة', onTap: () => context.push('/manager/workforce')));
       features.add(_Feature(icon: Icons.security_rounded, title: 'التدقيق والإعدادات الحساسة', subtitle: 'السجل الإداري والإعدادات الحساسة', onTap: () => context.push('/manager/audit')));
       features.add(_Feature(icon: Icons.archive_rounded, title: 'أرشيف التقارير', subtitle: 'التقارير المحفوظة والتنزيل والحذف', onTap: () => context.push('/manager/report-archive')));
     }

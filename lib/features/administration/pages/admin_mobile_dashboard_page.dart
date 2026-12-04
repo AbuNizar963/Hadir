@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/api.dart';
 import '../../../core/hadir_brand.dart';
+import '../../../core/hadir_time.dart';
 import '../../../core/session.dart';
 
 class AdminMobileDashboardPage extends StatefulWidget {
@@ -15,6 +18,7 @@ class AdminMobileDashboardPage extends StatefulWidget {
 
 class _AdminMobileDashboardPageState extends State<AdminMobileDashboardPage> {
   final _session = HadirSession();
+  Timer? _refreshTimer;
   bool _loading = true;
   String? _error;
   List<Map<String, dynamic>> _employees = [];
@@ -32,6 +36,15 @@ class _AdminMobileDashboardPageState extends State<AdminMobileDashboardPage> {
   void initState() {
     super.initState();
     _load();
+    _refreshTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted && !_loading) _load();
+    });
+  }
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -49,8 +62,32 @@ class _AdminMobileDashboardPageState extends State<AdminMobileDashboardPage> {
       final api = HadirApi(token: token);
       await api.me();
 
-      final daily = await api.dailyStatus(date: _today());
-      final rows = _asMapList(daily['employees']);
+      final results = await Future.wait<dynamic>([
+        api.dailyStatus(date: _today()),
+        api.escapeEvents(limit: 2000).catchError((_) => <dynamic>[]),
+      ]);
+      final daily = results[0] is Map
+          ? Map<String, dynamic>.from(results[0] as Map)
+          : <String, dynamic>{};
+      var rows = _asMapList(daily['employees']);
+      final latestEscapeState = <String, String>{};
+      if (results[1] is List) {
+        for (final event in results[1] as List) {
+          if (event is! Map) continue;
+          final employeeId = '${event['employeeId'] ?? ''}'.trim();
+          if (employeeId.isEmpty || latestEscapeState.containsKey(employeeId)) {
+            continue;
+          }
+          latestEscapeState[employeeId] =
+              '${event['status'] ?? ''}'.trim().toLowerCase();
+        }
+      }
+      rows = rows.map((row) {
+        if (latestEscapeState['${row['employeeId'] ?? ''}'] == 'escaped') {
+          return {...row, 'status': 'ESCAPED', 'statusLabel': 'هارب'};
+        }
+        return row;
+      }).toList();
 
       if (!mounted) return;
       setState(() {
@@ -67,7 +104,7 @@ class _AdminMobileDashboardPageState extends State<AdminMobileDashboardPage> {
   }
 
   String _today() {
-    final now = DateTime.now();
+    final now = HadirTime.now();
     String two(int value) => value.toString().padLeft(2, '0');
     return '${now.year}-${two(now.month)}-${two(now.day)}';
   }
@@ -80,21 +117,51 @@ class _AdminMobileDashboardPageState extends State<AdminMobileDashboardPage> {
         .toList();
   }
 
-  int _count(String status) => _employees
+  List<Map<String, dynamic>> get _currentEmployees {
+    final now = HadirTime.now().toUtc();
+    return _employees.map((row) {
+      if ('${row['status'] ?? ''}'.toUpperCase() != 'NOT_STARTED') return row;
+      final scheduledStart = HadirTime.fromTimestamp(row['scheduledStart']);
+      if (scheduledStart == null || now.isBefore(scheduledStart.toUtc())) {
+        return row;
+      }
+      if (row['checkInAt'] != null) {
+        return {...row, 'status': 'PRESENT', 'statusLabel': 'حاضر'};
+      }
+      return {
+        ...row,
+        'attendanceDay': row['attendanceDay'] ?? _today(),
+        'status': 'ABSENT',
+        'statusLabel': 'غائب',
+      };
+    }).toList();
+  }
+
+  List<Map<String, dynamic>> get _reportableEmployees =>
+      _currentEmployees.where((row) {
+        final status = '${row['status'] ?? ''}'.toUpperCase();
+        return status != 'REST' && status != 'HOLIDAY';
+      }).toList();
+
+  int _count(String status) => _reportableEmployees
       .where((row) => '${row['status'] ?? ''}'.toUpperCase() == status)
       .length;
 
   int get _present => _count('PRESENT') + _count('LATE');
   int get _absent => _count('ABSENT');
   int get _late => _count('LATE');
-  int get _rest => _count('REST');
+  int get _rest => _currentEmployees
+      .where((row) => '${row['status'] ?? ''}'.toUpperCase() == 'REST')
+      .length;
+  int get _notStarted => _count('NOT_STARTED');
   int get _leave => _count('LEAVE');
   int get _permission => _count('PERMISSION');
   int get _escaped => _count('ESCAPED');
 
   List<Map<String, dynamic>> get _filteredEmployees {
     final query = _search.trim();
-    return _employees.where((row) {
+    final source = _filter == 'rest' ? _currentEmployees : _reportableEmployees;
+    return source.where((row) {
       final name = '${row['employeeName'] ?? ''}';
       final status = '${row['status'] ?? ''}'.toUpperCase();
       if (query.isNotEmpty && !name.contains(query)) return false;
@@ -105,6 +172,8 @@ class _AdminMobileDashboardPageState extends State<AdminMobileDashboardPage> {
           return status == 'ABSENT';
         case 'late':
           return status == 'LATE';
+        case 'notStarted':
+          return status == 'NOT_STARTED';
         case 'rest':
           return status == 'REST';
         case 'leave':
@@ -128,7 +197,7 @@ class _AdminMobileDashboardPageState extends State<AdminMobileDashboardPage> {
       case 'ABSENT':
         return 'غائب';
       case 'REST':
-        return 'مستريح';
+        return 'راحة';
       case 'NOT_STARTED':
         return 'لم يبدأ';
       case 'LEAVE':
@@ -137,6 +206,8 @@ class _AdminMobileDashboardPageState extends State<AdminMobileDashboardPage> {
         return 'إذن';
       case 'ESCAPED':
         return 'هارب';
+      case 'HOLIDAY':
+        return 'عطلة';
       case 'INVALID':
         return 'جدول غير صالح';
       case 'OPEN':
@@ -147,30 +218,64 @@ class _AdminMobileDashboardPageState extends State<AdminMobileDashboardPage> {
   }
 
   Color _statusColor(Map<String, dynamic> row) {
-    final label = _statusLabel(row);
-    if (label == 'هارب' || label == 'غائب') return HadirBrand.lightDanger;
-    if (label == 'متأخر') return HadirBrand.lightWarning;
-    if (label == 'حاضر') return _primary;
-    if (label == 'إجازة') return HadirBrand.lightAccent;
-    if (label == 'إذن') return HadirBrand.lightAccent;
-    return HadirBrand.lightMuted;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    switch ('${row['status'] ?? ''}'.toUpperCase()) {
+      case 'PRESENT':
+        return dark ? HadirBrand.darkStatusPresent : HadirBrand.lightStatusPresent;
+      case 'LATE':
+        return dark ? HadirBrand.darkStatusLate : HadirBrand.lightStatusLate;
+      case 'ABSENT':
+      case 'ESCAPED':
+        return dark ? HadirBrand.darkStatusAbsent : HadirBrand.lightStatusAbsent;
+      case 'LEAVE':
+        return dark ? HadirBrand.darkStatusLeave : HadirBrand.lightStatusLeave;
+      case 'PERMISSION':
+        return dark
+            ? HadirBrand.darkStatusPermission
+            : HadirBrand.lightStatusPermission;
+      case 'REST':
+      case 'HOLIDAY':
+        return dark ? HadirBrand.darkStatusRest : HadirBrand.lightStatusRest;
+      case 'NOT_STARTED':
+        return dark
+            ? HadirBrand.darkStatusNotStarted
+            : HadirBrand.lightStatusNotStarted;
+      default:
+        return _muted;
+    }
   }
 
   Color _statusCardColor(_StatusCardData card) {
     switch (card.filter) {
       case 'present':
-        return _primary;
+        return Theme.of(context).brightness == Brightness.dark
+            ? HadirBrand.darkStatusPresent
+            : HadirBrand.lightStatusPresent;
       case 'late':
-        return HadirBrand.lightWarning;
+        return Theme.of(context).brightness == Brightness.dark
+            ? HadirBrand.darkStatusLate
+            : HadirBrand.lightStatusLate;
       case 'absent':
       case 'escaped':
-        return HadirBrand.lightDanger;
+        return Theme.of(context).brightness == Brightness.dark
+            ? HadirBrand.darkStatusAbsent
+            : HadirBrand.lightStatusAbsent;
       case 'leave':
-        return HadirBrand.lightAccent;
+        return Theme.of(context).brightness == Brightness.dark
+            ? HadirBrand.darkStatusLeave
+            : HadirBrand.lightStatusLeave;
       case 'permission':
-        return HadirBrand.lightAccent;
+        return Theme.of(context).brightness == Brightness.dark
+            ? HadirBrand.darkStatusPermission
+            : HadirBrand.lightStatusPermission;
       case 'rest':
-        return HadirBrand.lightMuted;
+        return Theme.of(context).brightness == Brightness.dark
+            ? HadirBrand.darkStatusRest
+            : HadirBrand.lightStatusRest;
+      case 'notStarted':
+        return Theme.of(context).brightness == Brightness.dark
+            ? HadirBrand.darkStatusNotStarted
+            : HadirBrand.lightStatusNotStarted;
       default:
         return _primary;
     }
@@ -278,11 +383,12 @@ class _AdminMobileDashboardPageState extends State<AdminMobileDashboardPage> {
   Widget _statusGrid() {
     final cards = <_StatusCardData>[
       _StatusCardData(
-          'إجمالي الموظفين', _employees.length, Icons.groups_rounded, 'all'),
+          'موظفو تقرير اليوم', _reportableEmployees.length, Icons.groups_rounded, 'all'),
       _StatusCardData('الحضور', _present, Icons.person_rounded, 'present'),
       _StatusCardData('الغياب', _absent, Icons.person_off_rounded, 'absent'),
       _StatusCardData('المتأخرون', _late, Icons.schedule_rounded, 'late'),
-      _StatusCardData('الراحة', _rest, Icons.coffee_rounded, 'rest'),
+      _StatusCardData('لم يبدأ', _notStarted, Icons.schedule_rounded, 'notStarted'),
+      _StatusCardData('الراحة خارج التقرير', _rest, Icons.coffee_rounded, 'rest'),
       _StatusCardData(
           'الإجازات', _leave, Icons.event_available_rounded, 'leave'),
       _StatusCardData('الهروب', _escaped, Icons.shield_outlined, 'escaped'),
@@ -393,7 +499,7 @@ class _AdminMobileDashboardPageState extends State<AdminMobileDashboardPage> {
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        'المصدر: D1 · الحالة اليومية',
+                        'المصدر: محرك الحضور المركزي · daily-status · ${HadirTime.zoneName}',
                         style: TextStyle(color: _muted, fontSize: 10),
                       ),
                     ],
@@ -421,6 +527,33 @@ class _AdminMobileDashboardPageState extends State<AdminMobileDashboardPage> {
                   borderSide: BorderSide.none,
                 ),
               ),
+            ),
+            const SizedBox(height: 9),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                ('all', 'الكل'),
+                ('present', 'الحاضرون'),
+                ('absent', 'الغائبون'),
+                ('late', 'المتأخرون'),
+                ('notStarted', 'لم يبدأ'),
+                ('rest', 'الراحة (خارج التقرير)'),
+                ('leave', 'الإجازات'),
+                ('permission', 'المستأذنون'),
+                ('escaped', 'الهاربون'),
+              ].map((item) => ChoiceChip(
+                    label: Text(item.$2),
+                    selected: _filter == item.$1,
+                    onSelected: (_) => setState(() => _filter = item.$1),
+                    visualDensity: VisualDensity.compact,
+                    labelStyle: TextStyle(
+                      fontSize: 10,
+                      fontWeight: _filter == item.$1
+                          ? FontWeight.w800
+                          : FontWeight.w600,
+                    ),
+                  )).toList(),
             ),
             const SizedBox(height: 10),
             if (_loading)

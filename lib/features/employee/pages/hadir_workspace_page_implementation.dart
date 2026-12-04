@@ -3,10 +3,37 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' as intl;
+import 'package:timezone/data/latest.dart' as timezone_data;
+import 'package:timezone/timezone.dart' as timezone;
 
 import '../../../core/api.dart';
 import '../../../core/hadir_time.dart';
 import '../../../core/session.dart';
+
+bool _timezoneDatabaseReady = false;
+
+timezone.Location _organizationTimezone(String name) {
+  if (!_timezoneDatabaseReady) {
+    timezone_data.initializeTimeZones();
+    _timezoneDatabaseReady = true;
+  }
+  return timezone.getLocation(name);
+}
+
+String _zonedIso(
+  timezone.Location location,
+  DateTime date,
+  TimeOfDay time,
+) {
+  return timezone.TZDateTime(
+    location,
+    date.year,
+    date.month,
+    date.day,
+    time.hour,
+    time.minute,
+  ).toUtc().toIso8601String();
+}
 
 class HadirWorkspacePage extends StatefulWidget {
   const HadirWorkspacePage({super.key});
@@ -432,12 +459,16 @@ class _HadirWorkspacePageState extends State<HadirWorkspacePage> {
     final damascusToday = _damascusDateTime;
     DateTime start = HadirTime.date(damascusToday.year, damascusToday.month, damascusToday.day);
     DateTime end = start;
+    TimeOfDay startTime = const TimeOfDay(hour: 9, minute: 0);
+    TimeOfDay endTime = const TimeOfDay(hour: 10, minute: 0);
     final controller = TextEditingController();
     var sent = false;
+    var submitting = false;
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(builder: (context, setDialogState) {
         final isCheckout = type == 'checkout';
+        final isPermission = type == 'permission';
         final startLabel = type == 'leave' ? 'تاريخ بداية الإجازة' : 'تاريخ بداية الإذن';
         final endLabel = type == 'leave' ? 'تاريخ نهاية الإجازة' : 'تاريخ نهاية الإذن';
         return AlertDialog(
@@ -451,6 +482,39 @@ class _HadirWorkspacePageState extends State<HadirWorkspacePage> {
               _dateField(context, startLabel, start, (v) => setDialogState(() { start = v; if (end.isBefore(start)) end = start; })),
               const SizedBox(height: 10),
               _dateField(context, endLabel, end, (v) => setDialogState(() { end = v; })),
+              if (isPermission) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _timeField(
+                        context,
+                        'وقت بداية الإذن',
+                        startTime,
+                        (value) => setDialogState(() => startTime = value),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _timeField(
+                        context,
+                        'وقت نهاية الإذن',
+                        endTime,
+                        (value) => setDialogState(() => endTime = value),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'تُفسَّر الأوقات وفق المنطقة الزمنية المعتمدة للمؤسسة، ولا يُعفى الموظف إلا من الجزء الذي يغطيه الإذن.',
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontSize: 10,
+                    height: 1.5,
+                  ),
+                ),
+              ],
             ] else ...[
               const SizedBox(height: 12),
               Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Theme.of(context).colorScheme.secondaryContainer.withValues(alpha: .45), borderRadius: BorderRadius.circular(12)), child: const Text('الانصراف المبكر مرتبط بيوم الدوام الحالي ولا يحتاج إلى فترة متعددة الأيام.', style: TextStyle(fontSize: 11))),
@@ -460,16 +524,41 @@ class _HadirWorkspacePageState extends State<HadirWorkspacePage> {
           ])),
           actions: [
             TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('إلغاء')),
-            FilledButton(onPressed: sent ? null : () async {
+            FilledButton(onPressed: sent || submitting ? null : () async {
               reason = controller.text.trim();
               if (reason.isEmpty) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اكتب سبب الطلب أولاً.'))); return; }
+              setDialogState(() => submitting = true);
               try {
                 final token = await _session.token();
-                await HadirApi(token: token).createRequest(
+                final api = HadirApi(token: token);
+                String? startAt;
+                String? endAt;
+                String? timezoneName;
+                if (isPermission) {
+                  if (end.isBefore(start)) {
+                    throw StateError('تاريخ النهاية يجب أن يكون في نفس يوم البداية أو بعده.');
+                  }
+                  final organizationTimezone = await api.systemTimeZone();
+                  timezoneName = organizationTimezone;
+                  final location = _organizationTimezone(organizationTimezone);
+                  final permissionStartAt =
+                      _zonedIso(location, start, startTime);
+                  final permissionEndAt = _zonedIso(location, end, endTime);
+                  startAt = permissionStartAt;
+                  endAt = permissionEndAt;
+                  if (!DateTime.parse(permissionEndAt)
+                      .isAfter(DateTime.parse(permissionStartAt))) {
+                    throw StateError('وقت نهاية الإذن يجب أن يكون بعد وقت بدايته.');
+                  }
+                }
+                await api.createRequest(
                   type: type,
                   reason: reason,
                   startDate: isCheckout ? null : _dateKey(start),
                   endDate: isCheckout ? null : _dateKey(end),
+                  startAt: startAt,
+                  endAt: endAt,
+                  timezone: timezoneName,
                 );
                 if (!dialogContext.mounted) return;
                 setDialogState(() => sent = true);
@@ -480,13 +569,50 @@ class _HadirWorkspacePageState extends State<HadirWorkspacePage> {
               } catch (e) {
                 if (!dialogContext.mounted) return;
                 ScaffoldMessenger.of(dialogContext).showSnackBar(SnackBar(content: Text(HadirApi.errorMessage(e))));
+              } finally {
+                if (dialogContext.mounted && !sent) {
+                  setDialogState(() => submitting = false);
+                }
               }
-            }, child: Text(sent ? 'تم إرسال الطلب' : 'إرسال الطلب')),
+            }, child: Text(sent ? 'تم إرسال الطلب' : submitting ? 'جارٍ الإرسال…' : 'إرسال الطلب')),
           ],
         );
       }),
     );
     controller.dispose();
+  }
+
+  Widget _timeField(
+    BuildContext context,
+    String label,
+    TimeOfDay value,
+    ValueChanged<TimeOfDay> onChanged,
+  ) {
+    return InkWell(
+      onTap: () async {
+        final picked = await showTimePicker(
+          context: context,
+          initialTime: value,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+            child: child ?? const SizedBox.shrink(),
+          ),
+        );
+        if (!context.mounted) return;
+        if (picked != null) onChanged(picked);
+      },
+      borderRadius: BorderRadius.circular(12),
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: label,
+          border: const OutlineInputBorder(),
+        ),
+        child: Text(
+          '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}',
+          textDirection: TextDirection.ltr,
+        ),
+      ),
+    );
   }
 
   Widget _dateField(BuildContext context, String label, DateTime value, ValueChanged<DateTime> onChanged) {

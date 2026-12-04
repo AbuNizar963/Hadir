@@ -32,6 +32,22 @@ class HadirBrand {
   static const lightDanger = Color(0xFFD32222);
   static const lightWarning = Color(0xFFDF910C);
 
+  // Exact status classes mirrored from ManagerDashboard.tsx.
+  static const lightStatusPresent = Color(0xFF047857); // emerald-700
+  static const darkStatusPresent = Color(0xFF6EE7B7); // emerald-300
+  static const lightStatusLate = Color(0xFFB45309); // amber-700
+  static const darkStatusLate = Color(0xFFFCD34D); // amber-300
+  static const lightStatusAbsent = Color(0xFFB91C1C); // red-700
+  static const darkStatusAbsent = Color(0xFFFCA5A5); // red-300
+  static const lightStatusLeave = Color(0xFF6D28D9); // violet-700
+  static const darkStatusLeave = Color(0xFFC4B5FD); // violet-300
+  static const lightStatusPermission = Color(0xFF0E7490); // cyan-700
+  static const darkStatusPermission = Color(0xFF67E8F9); // cyan-300
+  static const lightStatusRest = Color(0xFF0369A1); // sky-700
+  static const darkStatusRest = Color(0xFF7DD3FC); // sky-300
+  static const lightStatusNotStarted = lightStatusRest;
+  static const darkStatusNotStarted = darkStatusRest;
+
   // Backward-compatible aliases used by existing pages.
   static const background = lightBackground;
   static const card = lightCard;

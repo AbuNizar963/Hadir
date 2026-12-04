@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/api.dart';
+import '../../../core/session.dart';
 import '../../../core/hadir_theme_controller.dart';
 import '../../../pages/notifications_page.dart';
 
@@ -16,6 +18,51 @@ const adminMobileNavigationPaths = <String>[
   '/manager/attendance-ledger',
   '/manager/report-archive',
   '/manager/settings',
+];
+
+class _AdminNavigationItem {
+  const _AdminNavigationItem(
+    this.icon,
+    this.activeIcon,
+    this.label,
+    this.subtitle,
+    this.roles,
+  );
+
+  final IconData icon;
+  final IconData activeIcon;
+  final String label;
+  final String subtitle;
+  final Set<String> roles;
+}
+
+const _adminNavigationItems = <_AdminNavigationItem>[
+  _AdminNavigationItem(Icons.dashboard_outlined, Icons.dashboard_rounded,
+      'لوحة التحكم', 'مؤشرات الدوام اليومية', {'owner', 'manager', 'supervisor'}),
+  _AdminNavigationItem(Icons.groups_outlined, Icons.groups_rounded, 'الموظفون',
+      'إدارة الموظفين وبياناتهم وصلاحياتهم', {'owner', 'manager', 'supervisor'}),
+  _AdminNavigationItem(
+      Icons.assignment_ind_outlined,
+      Icons.assignment_ind_rounded,
+      'قوى العمل',
+      'المناوبات والتحضير والانصراف والإجراءات التلقائية',
+      {'owner'}),
+  _AdminNavigationItem(Icons.assignment_outlined, Icons.assignment_rounded,
+      'الطلبات', 'مراجعة طلبات الموظفين واتخاذ الإجراءات المناسبة', {'owner', 'manager'}),
+  _AdminNavigationItem(Icons.fact_check_outlined, Icons.fact_check_rounded,
+      'التدقيق', 'مراجعة العمليات والأحداث الإدارية', {'owner', 'manager', 'supervisor'}),
+  _AdminNavigationItem(Icons.bar_chart_outlined, Icons.bar_chart_rounded,
+      'التقارير', 'تقارير الحضور وتحليل بيانات العمل', {'owner', 'manager'}),
+  _AdminNavigationItem(Icons.assessment_outlined, Icons.assessment_rounded,
+      'تقارير الموارد البشرية', 'تقارير الموارد البشرية', {'owner', 'manager'}),
+  _AdminNavigationItem(Icons.policy_outlined, Icons.policy_rounded,
+      'سياسات الحضور', 'سياسات الدوام والحضور', {'owner'}),
+  _AdminNavigationItem(Icons.access_time_outlined, Icons.access_time_filled,
+      'سجل الحركة', 'الأحداث الفعلية وحالة اليوم والمناوبات والساعات', {'owner', 'manager', 'supervisor'}),
+  _AdminNavigationItem(Icons.archive_outlined, Icons.archive_rounded,
+      'أرشيف التقارير', 'التقارير المحفوظة والأرشيف', {'owner', 'manager'}),
+  _AdminNavigationItem(Icons.settings_outlined, Icons.settings_rounded,
+      'الإعدادات', 'إعدادات النظام والإدارة', {'owner'}),
 ];
 
 int adminMobileNavigationIndexForLocation(String path) {
@@ -39,10 +86,46 @@ int adminMobileNavigationIndexForLocation(String path) {
   return -1;
 }
 
-class AdminMobileShell extends StatelessWidget {
+class AdminMobileShell extends StatefulWidget {
   const AdminMobileShell({super.key, required this.child});
 
   final Widget child;
+
+  @override
+  State<AdminMobileShell> createState() => _AdminMobileShellState();
+}
+
+class _AdminMobileShellState extends State<AdminMobileShell> {
+  String _role = 'supervisor';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRole();
+  }
+
+  Future<void> _loadRole() async {
+    try {
+      final token = await HadirSession().adminToken();
+      if (token == null || token.isEmpty) return;
+      final data = await HadirApi(token: token).me();
+      final user = data['user'];
+      final role = (user is Map ? '${user['role'] ?? ''}' : '')
+          .trim()
+          .toLowerCase();
+      if (!mounted || !_adminNavigationItems.any((item) => item.roles.contains(role))) {
+        return;
+      }
+      setState(() => _role = role);
+    } catch (_) {
+      // Keep the least-privileged menu until the verified role is available.
+    }
+  }
+
+  List<int> get _visibleNavigationIndexes => [
+        for (var index = 0; index < _adminNavigationItems.length; index++)
+          if (_adminNavigationItems[index].roles.contains(_role)) index,
+      ];
 
   int _selectedIndex(BuildContext context) =>
       adminMobileNavigationIndexForLocation(GoRouterState.of(context).uri.path);
@@ -68,7 +151,7 @@ class AdminMobileShell extends StatelessWidget {
             children: [
               _header(context),
               _navigation(context, selected),
-              Expanded(child: child),
+              Expanded(child: widget.child),
             ],
           ),
         ),
@@ -166,23 +249,7 @@ class AdminMobileShell extends StatelessWidget {
 
   Widget _navigation(BuildContext context, int selected) {
     final scheme = Theme.of(context).colorScheme;
-    final items = const [
-      (Icons.dashboard_outlined, Icons.dashboard_rounded, 'لوحة التحكم'),
-      (Icons.groups_outlined, Icons.groups_rounded, 'الموظفون'),
-      (
-        Icons.assignment_ind_outlined,
-        Icons.assignment_ind_rounded,
-        'قوى العمل',
-      ),
-      (Icons.assignment_outlined, Icons.assignment_rounded, 'الطلبات'),
-      (Icons.fact_check_outlined, Icons.fact_check_rounded, 'التدقيق'),
-      (Icons.bar_chart_outlined, Icons.bar_chart_rounded, 'التقارير'),
-      (Icons.assessment_outlined, Icons.assessment_rounded, 'تقارير HR'),
-      (Icons.policy_outlined, Icons.policy_rounded, 'سياسات الحضور'),
-      (Icons.access_time_outlined, Icons.access_time_filled, 'سجل الحركة'),
-      (Icons.archive_outlined, Icons.archive_rounded, 'أرشيف التقارير'),
-      (Icons.settings_outlined, Icons.settings_rounded, 'الإعدادات'),
-    ];
+    final visibleIndexes = _visibleNavigationIndexes;
 
     return Container(
       height: 54,
@@ -197,15 +264,16 @@ class AdminMobileShell extends StatelessWidget {
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-        itemCount: items.length,
+        itemCount: visibleIndexes.length,
         separatorBuilder: (_, __) => const SizedBox(width: 3),
         itemBuilder: (context, index) {
-          final item = items[index];
-          final active = selected == index;
+          final routeIndex = visibleIndexes[index];
+          final item = _adminNavigationItems[routeIndex];
+          final active = selected == routeIndex;
 
           return InkWell(
             borderRadius: BorderRadius.circular(12),
-            onTap: () => _go(context, index),
+            onTap: () => _go(context, routeIndex),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 180),
               constraints: const BoxConstraints(minWidth: 82),
@@ -226,13 +294,13 @@ class AdminMobileShell extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Icon(
-                    active ? item.$2 : item.$1,
+                    active ? item.activeIcon : item.icon,
                     color: active ? scheme.primary : scheme.onSurfaceVariant,
                     size: 20,
                   ),
                   const SizedBox(height: 1),
                   Text(
-                    item.$3,
+                    item.label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -325,55 +393,14 @@ class AdminMobileShell extends StatelessWidget {
                   'الإشعارات الإدارية والتنبيهات',
                   '/notifications',
                 ),
-                _optionTile(
-                  sheetContext,
-                  Icons.groups_outlined,
-                  'الموظفون',
-                  'إدارة الموظفين وبياناتهم وصلاحياتهم',
-                  '/manager/employees',
-                ),
-                _optionTile(
-                  sheetContext,
-                  Icons.assignment_ind_outlined,
-                  'قوى العمل',
-                  'المناوبات والتحضير والانصراف والإجراءات التلقائية',
-                  '/manager/workforce',
-                ),
-                _optionTile(
-                  sheetContext,
-                  Icons.assignment_outlined,
-                  'الطلبات',
-                  'مراجعة طلبات الموظفين واتخاذ الإجراءات المناسبة',
-                  '/manager/requests',
-                ),
-                _optionTile(
-                  sheetContext,
-                  Icons.fact_check_outlined,
-                  'سجل التدقيق',
-                  'مراجعة العمليات والأحداث الإدارية',
-                  '/manager/audit',
-                ),
-                _optionTile(
-                  sheetContext,
-                  Icons.bar_chart_outlined,
-                  'التقارير',
-                  'تقارير الحضور وتحليل بيانات العمل',
-                  '/manager/reports',
-                ),
-                _optionTile(
-                  sheetContext,
-                  Icons.fact_check_outlined,
-                  'سجل الحركة',
-                  'الأحداث الفعلية وحالة اليوم والمناوبات والساعات',
-                  '/manager/attendance-ledger',
-                ),
-                _optionTile(
-                  sheetContext,
-                  Icons.archive_outlined,
-                  'أرشيف التقارير',
-                  'التقارير المحفوظة والأرشيف',
-                  '/manager/report-archive',
-                ),
+                for (final index in _visibleNavigationIndexes)
+                  _optionTile(
+                    sheetContext,
+                    _adminNavigationItems[index].icon,
+                    _adminNavigationItems[index].label,
+                    _adminNavigationItems[index].subtitle,
+                    adminMobileNavigationPaths[index],
+                  ),
                 _optionTile(
                   sheetContext,
                   Icons.psychology_outlined,
@@ -394,13 +421,6 @@ class AdminMobileShell extends StatelessWidget {
                   'القبلة',
                   'اتجاه القبلة والخدمات المكانية',
                   '/prayer',
-                ),
-                _optionTile(
-                  sheetContext,
-                  Icons.settings_outlined,
-                  'الإعدادات',
-                  'إعدادات النظام والإدارة',
-                  '/manager/settings',
                 ),
               ],
             ),

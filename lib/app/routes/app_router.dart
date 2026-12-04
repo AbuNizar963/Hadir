@@ -72,7 +72,11 @@ Set<String>? _requiredAdminRoles(String location) {
   const managerAndOwner = {'owner', 'manager'};
   const managerSupervisorOwner = {'owner', 'manager', 'supervisor'};
 
-  if (location == '/admin/roles' || location == '/manager/attendance-policies') return ownerOnly;
+  if (location == '/admin/roles' ||
+      location == '/manager/attendance-policies' ||
+      location == '/manager/workforce') {
+    return ownerOnly;
+  }
   if (location == '/admin/settings' || location == '/manager/settings') {
     return ownerOnly;
   }
@@ -81,7 +85,6 @@ Set<String>? _requiredAdminRoles(String location) {
   if (location == '/admin/manage' ||
       location == '/manager/employees' ||
       location == '/manager/employees/transfer' ||
-      location == '/manager/workforce' ||
       location == '/admin/audit' ||
       location == '/manager/audit' ||
       location == '/manager/attendance-ledger') {

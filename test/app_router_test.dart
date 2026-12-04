@@ -243,6 +243,24 @@ void main() {
     );
   });
 
+  test('workforce controls are owner-only, matching the web navigation', () {
+    expect(
+      resolveAdminRoleRedirect(location: '/manager/workforce', role: 'manager'),
+      '/manager',
+    );
+    expect(
+      resolveAdminRoleRedirect(
+        location: '/manager/workforce',
+        role: 'supervisor',
+      ),
+      '/manager',
+    );
+    expect(
+      resolveAdminRoleRedirect(location: '/manager/workforce', role: 'owner'),
+      isNull,
+    );
+  });
+
   test('routes premium to the employee center', () {
     final router = buildAppRouter();
     final premiumRoute = router.configuration.routes
