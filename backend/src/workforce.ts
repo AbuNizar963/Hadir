@@ -2,6 +2,7 @@ import { requestWithBodyLimit } from "./request-body-limit.js";
 import { sendUserPush } from "./push";
 import { submitAttendanceThroughCentralEngine } from "./attendance-engine-central";
 import { resetSystemData } from "./test-data-reset";
+import { createDiagnosticEvent, normalizeRequestId, resetErrorCode } from "./diagnostics";
 
 type Env = {
   DB: D1Database;
@@ -756,7 +757,15 @@ export async function handleWorkforce(
       pathname === "/api/workforce/reset-test-data") &&
     method === "POST"
   ) {
-    if (actor?.role !== "owner") return J({ error: "هذه العملية متاحة لحساب المالك فقط." }, 403);
+    const requestId = normalizeRequestId(req.headers.get("x-request-id"));
+    if (actor?.role !== "owner") return J({ ok: false, code: "AUTH_FORBIDDEN", message: "هذه العملية متاحة لحساب المالك فقط.", requestId }, 403, requestId);
+    const startedAt = Date.now();
+    const startedEvent = createDiagnosticEvent({
+      level: "info", code: "RESET_STARTED", service: "worker",
+      phase: "reset.start", operation: "resetSystemData", requestId,
+      actorRole: "owner", outcome: "success",
+    });
+    console.info(JSON.stringify(startedEvent));
     const body = (await req.json().catch(() => ({}))) as {
       mode?: unknown;
       confirmation?: unknown;
@@ -769,35 +778,56 @@ export async function handleWorkforce(
           : body.mode === "operational"
             ? "operational"
             : null;
-    if (!mode) return J({ error: "نوع إعادة الضبط غير صحيح." }, 400);
+    if (!mode) return J({ ok: false, code: "RESET_INVALID_MODE", message: "نوع إعادة الضبط غير صحيح.", requestId }, 400, requestId);
 
     const expectedConfirmation =
       mode === "full"
         ? "إعادة ضبط النظام بالكامل"
         : "حذف البيانات التشغيلية فقط";
     if (String(body.confirmation || "") !== expectedConfirmation)
-      return J({ error: "عبارة التأكيد غير صحيحة. لم يتم حذف أي بيانات." }, 400);
+      return J({ ok: false, code: "RESET_CONFIRMATION_INVALID", message: "عبارة التأكيد غير صحيحة. لم يتم حذف أي بيانات.", requestId }, 400, requestId);
 
     try {
       const result = await resetSystemData(env, mode, actor.id);
-      return J(result, result.ok ? 200 : 207, req.headers.get("x-request-id") || undefined);
-    } catch (error) {
-      const requestId = req.headers.get("x-request-id") || undefined;
-      return J(
-        {
-          ok: false,
-          mode,
-          requestId,
-          phase: "resetSystemData",
-          error:
-            error instanceof Error
-              ? error.message
-              : "تعذر تنفيذ إعادة ضبط النظام.",
-          message: "فشلت عملية إعادة الضبط. راجع الخطأ قبل إعادة المحاولة.",
-        },
-        500,
+      const outcome = result.ok ? "success" : "partial";
+      console.info(JSON.stringify(createDiagnosticEvent({
+        level: result.ok ? "info" : "warning",
+        code: "RESET_COMPLETED",
+        service: "worker",
+        phase: "reset.complete",
+        operation: "resetSystemData",
         requestId,
-      );
+        actorRole: "owner",
+        durationMs: Date.now() - startedAt,
+        outcome,
+      })));
+      return J({ ...result, requestId, outcome }, result.ok ? 200 : 207, requestId);
+    } catch (error) {
+      const code = resetErrorCode(error);
+      const rawMessage = error instanceof Error ? error.message : String(error ?? "Unknown error");
+      const phase = rawMessage.split(":")[0].slice(0, 80) || "reset.unknown";
+      console.error(JSON.stringify(createDiagnosticEvent({
+        level: "error",
+        code,
+        service: code.includes("R2") ? "r2" : "d1",
+        phase,
+        operation: "resetSystemData",
+        requestId,
+        actorRole: "owner",
+        durationMs: Date.now() - startedAt,
+        outcome: "failed",
+        errorName: error instanceof Error ? error.name : "UnknownError",
+        errorMessage: rawMessage,
+      })));
+      return J({
+        ok: false,
+        mode,
+        code,
+        requestId,
+        phase,
+        outcome: "failed",
+        message: "فشلت عملية إعادة الضبط. راجع رمز المتابعة لدى مسؤول النظام.",
+      }, 500, requestId);
     }
   }
   return J({ error: "WORKFORCE_ROUTE_NOT_FOUND" }, 404);
