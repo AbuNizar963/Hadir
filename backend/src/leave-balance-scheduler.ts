@@ -1,3 +1,5 @@
+import { getConfiguredSystemTimeZone } from "./system-timezone";
+
 type LeaveDb = { DB: D1Database; APP_TIMEZONE?: string };
 
 type Employee = {
@@ -313,7 +315,10 @@ async function rollover(
 }
 
 export async function runScheduledLeaveBalances(env: LeaveDb, at = new Date()) {
-  const timezone = String(env.APP_TIMEZONE || "Asia/Damascus");
+  const timezone = await getConfiguredSystemTimeZone(
+    env.DB,
+    String(env.APP_TIMEZONE || "Asia/Damascus"),
+  );
   const period = periodFor(at, timezone);
   const employees = await env.DB
     .prepare("SELECT id,organization_id,branch_id,department_id FROM employees WHERE status='active'")
