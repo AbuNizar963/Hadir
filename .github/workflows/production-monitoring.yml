@@ -52,6 +52,23 @@ jobs:
           print("Production API health: ok; D1: ok")
           PY
 
+      - name: Verify the production owner account is initialized
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --silent --show-error --fail-with-body --location \
+            --retry 3 --retry-all-errors --retry-delay 3 \
+            --max-time 20 \
+            --output /tmp/hadir-bootstrap-status.json \
+            https://hadir-api.abunizar963.workers.dev/api/bootstrap
+          python3 - <<'PY'
+          import json, pathlib
+          payload = json.loads(pathlib.Path("/tmp/hadir-bootstrap-status.json").read_text())
+          if payload.get("bootstrap") is not False:
+              raise SystemExit("Production owner account is not initialized; first-run bootstrap is still available.")
+          print("Production owner account initialization: ok")
+          PY
+
       - name: Open or update a monitoring issue on failure
         if: failure()
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
