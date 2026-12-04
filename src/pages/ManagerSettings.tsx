@@ -717,10 +717,7 @@ export default function ManagerSettings() {
   };
   const resetCloudTestData = async (mode: "operational" | "full") => {
     if (!isOwner || resettingCloud) return;
-    const confirmationPhrase =
-      mode === "full"
-        ? "إعادة ضبط النظام بالكامل"
-        : "حذف البيانات التشغيلية فقط";
+    const confirmationPhrase = "تأكيد";
     const confirmation = window.prompt(
       `هذا إجراء حذف نهائي في قاعدة السحابة. سيبقى حساب المالك محفوظاً. اكتب العبارة التالية حرفياً للمتابعة:\n\n${confirmationPhrase}`,
     );

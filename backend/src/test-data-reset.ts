@@ -288,9 +288,12 @@ export async function resetSystemData(
   } catch (error) {
     throw new Error(`RESET_SCHEMA_READ_FAILED:${error instanceof Error ? error.message : String(error)}`);
   }
+  // Cloudflare D1 exposes internal _cf_* tables in sqlite_master on some
+  // deployments, but access to their PRAGMA metadata is intentionally denied.
+  // Exclude platform-owned tables before FK introspection, not only at delete-plan time.
   const tableNames = (tableResult.results || [])
     .map((row) => safeTableName(row.name))
-    .filter((name): name is string => Boolean(name));
+    .filter((name): name is string => name !== null && !name.startsWith("_cf_"));
 
   const ownerScope: OwnerScope = {
     organization_id: owner.organization_id || null,
