@@ -43,7 +43,7 @@ function statusLabel(row: DailyStatusRow) {
     case "ABSENT":
       return "غائب";
     case "REST":
-      return "مستريح";
+      return "راحة";
     case "NOT_STARTED":
       return "لم يبدأ";
     case "LEAVE":
