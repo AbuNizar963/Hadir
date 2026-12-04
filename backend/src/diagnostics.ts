@@ -48,7 +48,7 @@ export function redactDiagnosticValue(value: unknown, seen = new WeakSet<object>
 export function resetErrorCode(error: unknown): DiagnosticCode {
   const message = error instanceof Error ? error.message : String(error ?? "");
   if (message.includes("RESET_OWNER_ACCOUNT_NOT_FOUND_OR_INACTIVE")) return "RESET_OWNER_INACTIVE";
-  if (message.includes("RESET_FOREIGN_KEY_SCHEMA_READ_FAILED")) return "RESET_SCHEMA_READ_FAILED";
+  if (message.includes("RESET_FOREIGN_KEY_SCHEMA_READ_FAILED") || message.includes("RESET_SCHEMA_READ_FAILED")) return "RESET_SCHEMA_READ_FAILED";
   if (message.includes("RESET_DATABASE_") || message.includes("RESET_FOREIGN_KEY_CHECK_FAILED")) return "RESET_DATABASE_CHECK_FAILED";
   if (message.includes("RESET_D1_BATCH_FAILED")) return "RESET_D1_BATCH_FAILED";
   if (message.includes("RESET_R2_PREFLIGHT_FAILED") || message.includes("RESET_R2_BUCKET_BINDING_MISSING")) return "RESET_R2_PREFLIGHT_FAILED";
