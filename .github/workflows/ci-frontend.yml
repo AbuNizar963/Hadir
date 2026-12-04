@@ -14,16 +14,6 @@ on:
       - "vite.config.*"
       - ".github/workflows/ci-frontend.yml"
   pull_request:
-    paths:
-      - "src/**"
-      - "public/**"
-      - "scripts/**"
-      - "package.json"
-      - "package-lock.json"
-      - "bun.lock"
-      - "tsconfig*.json"
-      - "vite.config.*"
-      - ".github/workflows/ci-frontend.yml"
   workflow_dispatch:
 
 concurrency:
