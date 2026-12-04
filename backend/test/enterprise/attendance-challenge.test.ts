@@ -37,6 +37,80 @@ function payload(challengeId = "challenge-123") {
   };
 }
 
+test("a minimal replay payload derives QR and GPS from the server-issued challenge", async () => {
+  const { DB, d1 } = createTestDb();
+  seedChallenge(d1);
+
+  const result = await claimAttendanceChallenge(
+    { DB: DB as any },
+    { id: "emp-1", role: "staff" },
+    "device-1",
+    { challengeId: "challenge-123", type: "check-in" },
+  );
+
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.deepEqual(result.normalizedPayload, {
+      type: "check-in",
+      qrCode: "qr-1",
+      lat: 33.5,
+      lng: 36.2,
+      locationId: "main",
+      deviceId: "device-1",
+    });
+  }
+});
+
+test("minimal replay still rejects a supplied mismatched QR code", async () => {
+  const { DB, d1 } = createTestDb();
+  seedChallenge(d1);
+
+  const result = await claimAttendanceChallenge(
+    { DB: DB as any },
+    { id: "emp-1", role: "staff" },
+    "device-1",
+    { challengeId: "challenge-123", type: "check-in", qrCode: "wrong-qr" },
+  );
+
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.status, 403);
+});
+
+test("minimal replay rejects incomplete GPS coordinates", async () => {
+  const { DB, d1 } = createTestDb();
+  seedChallenge(d1);
+
+  const result = await claimAttendanceChallenge(
+    { DB: DB as any },
+    { id: "emp-1", role: "staff" },
+    "device-1",
+    { challengeId: "challenge-123", type: "check-in", lat: 33.5 },
+  );
+
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.status, 400);
+});
+
+test("minimal replay rejects GPS coordinates outside the challenge drift limit", async () => {
+  const { DB, d1 } = createTestDb();
+  seedChallenge(d1);
+
+  const result = await claimAttendanceChallenge(
+    { DB: DB as any },
+    { id: "emp-1", role: "staff" },
+    "device-1",
+    {
+      challengeId: "challenge-123",
+      type: "check-in",
+      lat: 33.501,
+      lng: 36.2,
+    },
+  );
+
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.status, 403);
+});
+
 test("a retry of a completed challenge returns the original attendance record", async () => {
   const { DB, d1 } = createTestDb();
   seedChallenge(d1, { usedAt: new Date().toISOString() });
