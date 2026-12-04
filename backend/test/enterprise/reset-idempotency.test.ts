@@ -51,26 +51,37 @@ async function post(instance: HadirRealtime, path: string, body: unknown) {
 
 test("reset idempotency serializes concurrent keys and replays completed response", async () => {
   const { instance } = coordinator();
-  const first = await post(instance, "/reset-lock/acquire", { key, requestId });
-  const duplicate = await post(instance, "/reset-lock/acquire", { key, requestId: "req_abcdefgh" });
-  const competing = await post(instance, "/reset-lock/acquire", {
-    key: "reset-123e4567-e89b-42d3-b456-426614174001",
-    requestId: "req_abcdefgh",
+  const contenders = [
+    { key, requestId },
+    { key: "reset-123e4567-e89b-42d3-b456-426614174001", requestId: "req_abcdefgh" },
+  ];
+  const results = await Promise.all(contenders.map((item) =>
+    post(instance, "/reset-lock/acquire", item)
+  ));
+  const acquiredIndex = results.findIndex((result) => result.body.state === "acquired");
+  assert.notEqual(acquiredIndex, -1);
+  assert.equal(results.filter((result) => result.body.state === "acquired").length, 1);
+  assert.equal(results.filter((result) => result.body.state === "busy").length, 1);
+
+  const active = contenders[acquiredIndex];
+  const duplicate = await post(instance, "/reset-lock/acquire", {
+    key: active.key,
+    requestId: "req_87654321",
   });
-  assert.equal(first.body.state, "acquired");
   assert.equal(duplicate.body.state, "in_progress");
-  assert.equal(competing.body.state, "busy");
 
   const finished = await post(instance, "/reset-lock/finish", {
-    key, requestId, status: "completed", httpStatus: 207,
-    response: { ok: false, outcome: "partial", requestId },
+    key: active.key, requestId: active.requestId, status: "completed", httpStatus: 207,
+    response: { ok: false, outcome: "partial", requestId: active.requestId },
   });
   assert.equal(finished.body.ok, true);
 
-  const replay = await post(instance, "/reset-lock/acquire", { key, requestId: "req_87654321" });
+  const replay = await post(instance, "/reset-lock/acquire", {
+    key: active.key, requestId: "req_abcdefgh",
+  });
   assert.equal(replay.body.state, "replay");
   assert.equal(replay.body.httpStatus, 207);
-  assert.deepEqual(replay.body.response, { ok: false, outcome: "partial", requestId });
+  assert.deepEqual(replay.body.response, { ok: false, outcome: "partial", requestId: active.requestId });
 });
 
 test("reset idempotency rejects malformed keys and mismatched finish owners", async () => {
