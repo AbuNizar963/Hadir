@@ -56,6 +56,14 @@ test("diagnostic persistence failures do not throw and reads remain safe", () =>
 
 
 test("repeated frontend errors are aggregated without dropping first or last occurrence", () => {
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    },
+  });
   clearDiagnostics();
   recordDiagnostic("error", "NETWORK_UNAVAILABLE", "تعذر الاتصال", new Error("Failed to fetch"), {
     operation: "backend.request",
