@@ -37,7 +37,7 @@ test("diagnostics retain standard and non-standard errors with React metadata", 
 
   const object = recordDiagnostic("error", "OBJECT_THROW", "object thrown", { reason: "bad", password: "x" });
   assert.match(object.errorMessage || "", /reason/);
-  assert.doesNotMatch(JSON.stringify(object), /password-value-should-not-exist/);
+  assert.doesNotMatch(JSON.stringify(object), /"password":"x"/);
 });
 
 test("diagnostic persistence failures do not throw and reads remain safe", () => {
