@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  createDiagnosticEvent,
+  normalizeRequestId,
+  redactDiagnosticValue,
+  resetErrorCode,
+} from "../../src/diagnostics.ts";
+
+test("request IDs accept only bounded safe identifiers and replace invalid input", () => {
+  assert.equal(normalizeRequestId("req_12345678"), "req_12345678");
+  for (const invalid of ["", "Bearer secret", "req_short", "req_" + "a".repeat(80), "req_abc;token=secret"]) {
+    assert.match(normalizeRequestId(invalid), /^req_[a-f0-9]{32}$/);
+  }
+});
+
+test("redaction removes sensitive nested fields and secret-like values", () => {
+  const value = redactDiagnosticValue({
+    actorRole: "owner",
+    authorization: "Bearer abc123",
+    nested: { client_secret: "dont-log", note: "token=abc123" },
+    cookieHeader: "session=private",
+  });
+  const serialized = JSON.stringify(value);
+  assert.doesNotMatch(serialized, /abc123|dont-log|private/);
+  assert.match(serialized, /owner/);
+  assert.match(serialized, /REDACTED/);
+});
+
+test("reset errors map to stable diagnostic codes without exposing raw messages", () => {
+  assert.equal(resetErrorCode(new Error("RESET_D1_BATCH_FAILED: SQLITE_AUTH")), "RESET_D1_BATCH_FAILED");
+  assert.equal(resetErrorCode(new Error("RESET_R2_PREFLIGHT_FAILED: denied")), "RESET_R2_PREFLIGHT_FAILED");
+  assert.equal(resetErrorCode(new Error("RESET_DATABASE_QUICK_CHECK_ERROR")), "RESET_DATABASE_CHECK_FAILED");
+});
+
+test("diagnostic events use the versioned schema and redact before returning", () => {
+  const event = createDiagnosticEvent({
+    level: "error",
+    code: "RESET_D1_BATCH_FAILED",
+    service: "d1",
+    phase: "d1.batch",
+    operation: "batch",
+    requestId: "req_12345678",
+    actorRole: "owner",
+    outcome: "failed",
+    errorMessage: "Bearer super-secret",
+  });
+  assert.equal(event.schemaVersion, 1);
+  assert.equal(event.actorRole, "owner");
+  assert.doesNotMatch(JSON.stringify(event), /super-secret/);
+});
