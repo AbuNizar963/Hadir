@@ -84,6 +84,12 @@ test("reset idempotency serializes concurrent keys and replays completed respons
   assert.equal(replay.body.state, "replay");
   assert.equal(replay.body.httpStatus, 207);
   assert.deepEqual(replay.body.response, { ok: false, outcome: "partial", requestId: active.requestId });
+  const wrongMode = await post(instance, "/reset-lock/acquire", {
+    key: active.key,
+    requestId: "req_abcdefgh",
+    mode: active.key === key ? "full" : "operational",
+  });
+  assert.equal(wrongMode.body.state, "key_conflict");
 });
 
 test("reset idempotency rejects malformed keys and mismatched finish owners", async () => {
