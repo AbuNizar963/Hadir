@@ -70,7 +70,7 @@
 | ATT-006 | المهمة 1 و2 | المصدر والفاعل ووقت الحدث ووقت الاستلام وidempotency | raw event schema/mirror؛ `/api/system/timezone` يعيد `serverNow`؛ Flutter يزامن ساعة monotonic؛ migration `0039` يربط challenge بالحدث | repository/mirror/challenge replay tests | منفذ جزئياً |
 | ATT-007 | المهمة 1 و2 | missing checkout وعدم اختلاق checkout | pairing/evaluation | golden scenario | مكتمل ومثبت |
 | ATT-008 | المهمة 1 و2 | lifecycle للموظف وإعادة الحساب بسبب إلزامي وdiff | enterprise lifecycle/evaluation | repository/API tests | مكتمل ومثبت |
-| ATT-009 | المهمة 1 و2 | منع فقد تسجيل الحضور عند انقطاع الاتصال بعد الإرسال | `attendance.challenge_id` فريد؛ إعادة الإرسال تعيد السجل الأصلي؛ Flutter يحفظ المحاولة غير المؤكدة في `flutter_secure_storage` ويزامنها عند عودة الاتصال، مع رفض challenge المنتهي إن لم يكن قد سُجل | challenge replay/unique index tests + Flutter transport tests | منفذ جزئياً |
+| ATT-009 | المهمة 1 و2 | منع فقد تسجيل الحضور عند انقطاع الاتصال بعد الإرسال | Web: `attendancePendingStore.ts` يحفظ مرجع challenge فقط ويعيد المحاولة عند عودة الاتصال؛ Flutter: تخزين المحاولة غير المؤكدة وإعادة إرسالها؛ Backend على الفرعين يعيد السجل الأصلي عند نجاح التسجيل، ويرفض التحدي المنتهي غير المسجل دون اعتماد تلقائي (PR #207/#208) | Web local-store + route verification؛ Backend challenge replay tests؛ Flutter App CI | منفذ جزئياً |
 
 ## 7. التقارير والتجربة
 
@@ -89,7 +89,7 @@
 | SEC-002 | المهمة 2 | عزل المؤسسة/الفروع/الأقسام | أساس كيانات النطاق موجود في migrations `0031/0032/0035` وبعض فلاتر الإجازات؛ تقرير HR يفلتر الطلبات والأرصدة والحركات وفترات الأذونات بنطاق المدير | اختبار API يزرع بيانات مؤسسة ثانية ويثبت استبعادها من مجموعات التقرير الأربع ورفض `employeeId` خارج النطاق؛ التغطية الشاملة لبقية APIs وعمليات CRUD ما زالت غير مثبتة | منفذ جزئياً |
 | SEC-003 | المهمة 2 | audit كامل لكل عملية حساسة | سجلات التدقيق append-only؛ عمليات رفع/تنزيل/حذف مرفقات الإجازة تسجل في `enterprise_audit_log`؛ migration `0044` تحمي السجلات وأحداث الإجازة وفترات الإذن من التعديل/الحذف | attachment audit tests pass; unified audit coverage for remaining mutations/delegations remains outstanding | منفذ جزئياً |
 | SEC-004 | المهمة 2 | مرفقات آمنة بروابط وصلاحيات وretention | مسارات R2 مقيدة بالطلب والموظف؛ توقيع الملف يتحقق قبل التخزين؛ فشل تسجيل تدقيق التنزيل يمنع تسليم الملف؛ cleanup آلي bounded/retry-safe عند ضبط retention | access/signature/audit/retention tests pass; actual R2 retention configuration and post-deploy verification remain pending | منفذ جزئياً |
-| INF-001 | المهمة 2 | فحص Cloudflare resources وQueues/KV/R2/D1 وخطة backup/restore | تم توثيق حالة D1 وبدأ اختبار SQLite محلي مع استعادة؛ لا يوجد حتى الآن إثبات استعادة فعلية إلى D1 معزولة أو backup/restore production drill | isolated D1 restore test | منفذ جزئياً |
+| INF-001 | المهمة 2 | فحص Cloudflare resources وQueues/KV/R2/D1 وخطة backup/restore | حاوية R2 الأوروبية `hadir-d1-backups` تحتوي 5 نسخ SQL و5 manifests؛ أحدث SQL بحجم 15,830,706 بايت وSHA-256 `1a6d629be4a50d3be4d62513d3357fb040d7ab0962160a95b5e9f7fca9e3d641`، ونجح تنزيله ومقارنته byte-for-byte واستعادته إلى SQLite محلي. اختبار D1 Time Travel على قاعدة مؤقتة وبيانات اصطناعية نجح. الاستعادة من SQL إلى D1 بعيدة معزولة لم تثبت بعد؛ PR #209 يضيف workflow نسخ احتياطي يدوي فقط ولم يُشغّل على الإنتاج | Run #47379211016 + isolated D1 Time Travel drill + PR #209 CI | منفذ جزئياً |
 | INF-002 | المهمتان 1 و2 | migrations قابلة للترقية والتراجع ومسار موحد | migrations `0036–0045` المتناظرة في `migrations/` و`migrations-stage/`؛ `0045` تعيد بناء جدول التفويضات مع حفظ السجلات وتقييد الفهرس على النشط فقط؛ اختبار upgrade/restore المحلي وفحص parity يمران؛ rollback الفعلي ما زال مطلوباً | migration parity + isolated upgrade/recovery check OK; no Stage/Production migrations applied | منفذ جزئياً |
 | INF-003 | المهمة 2 | نشر آمن وفحص post-deploy وخطة rollback | لم يتم النشر بناءً على شرط الموافقة | deployment checklist | متعذر مؤقتاً |
 
@@ -446,3 +446,13 @@ The R2 API exposes jurisdiction as a separate namespace. Querying the bucket wit
 - PR #209 adds a backup-only workflow so a future SQL backup can be run without deploying the Worker. Workflow Validation passed; it is ready for review and has not been dispatched.
 
 This correction supersedes the earlier statements in this document that no SQL export existed in R2.
+
+## تصحيح حالة التحقق — 2026-12-05 (الرؤوس الحالية)
+
+- PR #204 Web: `f7efed18552c1cbdc83a54a1c8f9941726e79d65`؛ Backend Check 253/253، Frontend CI، CodeQL وفحوص الأمان كلها ناجحة.
+- PR #205 Flutter: `79be6ca1b494712b713ee44384e64cced2717e8e`؛ Flutter App CI اكتمل بنجاح، بما في ذلك `flutter analyze` و`flutter test` وبناء Android debug/release وiOS unsigned bundle. لا يوجد اختبار على جهاز فعلي.
+- PR #207 Web replay: `7e1047a92b9d7b3cf3bc4e88880315befe17a0a4`؛ Backend 255/255 وFrontend CI وفحوص الأمان وCodeQL ناجحة.
+- PR #208 Flutter backend replay: `4f09c360e1a72f182a706628f4fb32bf83691d70`؛ Backend 232/232 وFlutter App CI ناجحان.
+- PR #209 backup-only workflow: أُصلح فاحص Safe-PR في commit `69d11dca65f96a7cf6a06d003fdd9dac35d4d8b4` للسماح حصراً بأمري D1 للقراءة/التصدير المحددين في workflow، مع إبقاء بقية أوامر D1 البعيدة محظورة. Backend Check وFrontend CI وWorkflow Validation وCodeQL وTrivy وOSV وSecret Scanning وDependency Review وGitHub Actions Security Audit كلها ناجحة على هذا الرأس.
+- PR #206 توثيقي فقط، وفحوصه على `08931552e8f590967b607e652063aae7d85a333a` ناجحة.
+- جميع طلبات السحب #204–#209 ما زالت غير مدمجة عند هذا التحديث. لم تُطبّق migrations على Stage/Production ولم يُنفذ نشر جديد. Workflow النسخ الاحتياطي اليدوي في PR #209 لم يُشغّل على الإنتاج؛ لذلك لا تُسجل نسخة جديدة نتيجة لهذا PR.
