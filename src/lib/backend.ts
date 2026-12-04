@@ -12,6 +12,12 @@ import {
   getDeviceId,
   getDeviceLabel,
 } from "@/lib/device";
+import {
+  listPendingAttendanceAttempts,
+  removePendingAttendanceAttempt,
+  savePendingAttendanceAttempt,
+  updatePendingAttendanceAttempt,
+} from "@/lib/attendancePendingStore";
 import { compressProfileImageDataUrl } from "@/lib/imageCompression";
 import { employeeAvatarUrl } from "@/lib/avatarUrl";
 
@@ -535,6 +541,91 @@ export async function createAttendanceChallenge(input: {
     "employee",
   );
 }
+export type AttendanceReplaySummary = {
+  confirmed: number;
+  expired: number;
+  needsReview: number;
+  pending: number;
+};
+
+export async function replayPendingAttendance(
+  employeeId: string,
+): Promise<AttendanceReplaySummary> {
+  const summary: AttendanceReplaySummary = {
+    confirmed: 0,
+    expired: 0,
+    needsReview: 0,
+    pending: 0,
+  };
+  const scope = employeeId.trim();
+  if (!scope) return summary;
+
+  const attempts = listPendingAttendanceAttempts(scope);
+  if (!attempts.length) return summary;
+
+  if (typeof window === "undefined" || navigator.onLine === false) {
+    summary.pending = attempts.filter((attempt) => attempt.status === "pending").length;
+    return summary;
+  }
+
+  for (const attempt of attempts) {
+    if (attempt.status !== "pending") continue;
+
+    if (attempt.deviceId !== getDeviceId()) {
+      updatePendingAttendanceAttempt(scope, attempt.challengeId, "needs-review");
+      summary.needsReview += 1;
+      continue;
+    }
+
+    try {
+      const result = await request<{
+        ok: boolean;
+        record?: AttendanceRecord;
+        replayed?: boolean;
+      }>(
+        "/api/attendance",
+        {
+          method: "POST",
+          headers: { "x-device-id": attempt.deviceId },
+          body: JSON.stringify({
+            challengeId: attempt.challengeId,
+            type: attempt.type,
+          }),
+        },
+        "employee",
+      );
+
+      if (result?.ok && result.record) {
+        removePendingAttendanceAttempt(scope, attempt.challengeId);
+        summary.confirmed += 1;
+      } else {
+        updatePendingAttendanceAttempt(scope, attempt.challengeId, "needs-review");
+        summary.needsReview += 1;
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error || "");
+      if (isTransientNetworkError(error)) {
+        summary.pending += 1;
+        continue;
+      }
+      if (/غير مصرح|unauthorized|تسجيل الدخول/i.test(message)) {
+        summary.pending += 1;
+        continue;
+      }
+      if (/انتهت صلاحية التحقق|رمز التحقق غير موجود أو انتهت صلاحيته/i.test(message)) {
+        updatePendingAttendanceAttempt(scope, attempt.challengeId, "expired");
+        summary.expired += 1;
+        continue;
+      }
+
+      updatePendingAttendanceAttempt(scope, attempt.challengeId, "needs-review");
+      summary.needsReview += 1;
+    }
+  }
+
+  return summary;
+}
+
 export async function createBackendAttendance(
   record: Omit<AttendanceRecord, "id" | "ip"> & { challengeId?: string },
 ) {
@@ -560,36 +651,75 @@ export async function createBackendAttendance(
         reason,
       );
     if (!requiresChallenge) throw error;
-  const challenge = await createAttendanceChallenge({
+
+    const challenge = await createAttendanceChallenge({
       type: record.type,
       lat: record.lat,
       lng: record.lng,
       qrCode: record.qrCode,
-      deviceId: record.deviceId,
-  });
-  if (!challenge?.ok || !challenge.challengeId)
-    throw new Error("تعذر إنشاء تحقق الحضور. أعد المحاولة.");
+      deviceId,
+    });
+    if (!challenge?.ok || !challenge.challengeId)
+      throw new Error("تعذر إنشاء تحقق الحضور. أعد المحاولة.");
+
+    const employeeId = String(record.employeeId || "").trim();
+    const pendingSaved = savePendingAttendanceAttempt(employeeId, {
+      challengeId: challenge.challengeId,
+      type: record.type,
+      deviceId,
+      createdAt: new Date().toISOString(),
+    });
     const challengedPayload = {
       ...payload,
       challengeId: challenge.challengeId,
     };
     const expiresAt = Date.parse(String(challenge.expiresAt || ""));
     let lastError: unknown;
+
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        return await submit(challengedPayload);
+        const result = await submit(challengedPayload);
+        removePendingAttendanceAttempt(employeeId, challenge.challengeId);
+        return result;
       } catch (submitError) {
         lastError = submitError;
+        const message =
+          submitError instanceof Error ? submitError.message : String(submitError || "");
+
+        if (!isTransientNetworkError(submitError)) {
+          if (pendingSaved) {
+            const status = /انتهت صلاحية التحقق|رمز التحقق غير موجود أو انتهت صلاحيته/i.test(
+              message,
+            )
+              ? "expired"
+              : "needs-review";
+            updatePendingAttendanceAttempt(
+              employeeId,
+              challenge.challengeId,
+              status,
+            );
+          }
+          throw submitError;
+        }
+
         if (
-          !isTransientNetworkError(submitError) ||
           attempt > 0 ||
           !Number.isFinite(expiresAt) ||
           Date.now() + 1000 >= expiresAt
-        )
-          throw submitError;
+        ) {
+          if (!pendingSaved) {
+            throw new Error(
+              "تعذر تأكيد تسجيل الحضور، كما تعذر حفظ محاولة الاستعادة محلياً. ابقَ متصلاً وأعد المحاولة.",
+            );
+          }
+          throw new Error(
+            "تعذر تأكيد تسجيل الحضور بسبب انقطاع الاتصال. ستتم محاولة استعادته تلقائياً عند عودة الاتصال.",
+          );
+        }
         await new Promise((resolve) => window.setTimeout(resolve, 500));
       }
     }
+
     throw lastError instanceof Error
       ? lastError
       : new Error("تعذر تأكيد تسجيل الحضور.");
