@@ -465,3 +465,33 @@ test("reset reports independently timed D1 and R2 phases without row payloads", 
   assert.ok(phases.every((entry) => entry.durationMs >= 0));
   assert.ok(phases.every((entry) => !("sql" in entry) && !("bindings" in entry)));
 });
+
+
+test("Cloudflare internal tables are excluded before foreign-key metadata inspection", async () => {
+  const d1 = new MemoryD1();
+  seed(d1);
+  const inspected: string[] = [];
+  const cloudflareD1 = {
+    prepare(sql: string) {
+      const match = sql.match(/^PRAGMA foreign_key_list\("([^"]+)"\)$/i);
+      if (match) {
+        inspected.push(match[1]);
+        if (match[1].startsWith("_cf_")) throw new Error("SQLITE_AUTH");
+      }
+      return d1.prepare(sql);
+    },
+    batch: d1.batch.bind(d1),
+  };
+
+  const result = await resetSystemData({
+    DB: cloudflareD1 as any,
+    PROFILE_IMAGES: new MemoryR2([]) as any,
+    LEAVE_ATTACHMENTS: new MemoryR2([]) as any,
+    REPORT_ARCHIVES: new MemoryR2([]) as any,
+  }, "operational", "owner-1");
+
+  assert.equal(result.ok, true);
+  assert.equal(inspected.some((table) => table.startsWith("_cf_")), false);
+  assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM _cf_KV").get()?.n, 1);
+  assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM attendance").get()?.n, 0);
+});
