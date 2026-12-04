@@ -11,10 +11,15 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: hadir-android-release
+  cancel-in-progress: false
+
 jobs:
   build:
     name: Build signed production Android APK
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: read
     outputs:
@@ -249,6 +254,7 @@ jobs:
     name: Sign, attest, and publish release
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
       id-token: write
