@@ -185,3 +185,19 @@ test("organization-scoped leave types accrue only for employees in that organiza
   assert.equal(Number(scoped?.count), 1);
   assert.equal(Number(outside?.count), 0);
 });
+
+
+test("scheduled leave balances use the centrally configured system timezone before the environment fallback", async () => {
+  const { DB } = createTestDb();
+  await DB.prepare("INSERT INTO settings(key,value) VALUES(?,?)")
+    .bind("timezone", "America/Los_Angeles")
+    .run();
+
+  const result = await runScheduledLeaveBalances(
+    { DB: DB as any, APP_TIMEZONE: "Asia/Damascus" },
+    new Date("2026-05-01T01:00:00.000Z"),
+  );
+
+  assert.equal(result.periodStart, "2026-04-01");
+  assert.equal(result.periodEnd, "2026-04-30");
+});
