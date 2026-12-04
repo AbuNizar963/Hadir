@@ -16,6 +16,7 @@ import { isMonthlyReportArchiveSchedule } from "./scheduled-tasks.js";
 import { runScheduledLeaveBalances } from "./leave-balance-scheduler";
 import { completeExpiredHrLeaves } from "./hr-leave-completion";
 import { cleanupExpiredHrLeaveAttachments } from "./hr-leaves";
+import { reconcileLegacyAttendanceEvents } from "./attendance-mirror-reconciliation";
 export { HadirRealtime };
 
 type Env = {
@@ -381,6 +382,18 @@ export default {
         })
         .catch((error) =>
           console.error("[hr-leave-attachments-retention] failed", error),
+        ),
+    );
+
+    // Repair best-effort legacy-to-enterprise event mirror gaps on every cron tick.
+    ctx.waitUntil(
+      reconcileLegacyAttendanceEvents(env)
+        .then((result) => {
+          if (result.scanned > 0 || result.failed > 0)
+            console.log("[attendance-mirror-reconciliation]", JSON.stringify(result));
+        })
+        .catch((error) =>
+          console.error("[attendance-mirror-reconciliation] failed", error),
         ),
     );
 
