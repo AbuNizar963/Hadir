@@ -1,0 +1,352 @@
+import {
+  sendUserPush,
+  type PushSubscriptionData,
+} from "./push";
+
+export type NotificationPushPayload = {
+  title: string;
+  body: string;
+  url?: string;
+  tag?: string;
+  type?: string;
+};
+
+export type NotificationOutboxEnv = {
+  DB: D1Database;
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
+};
+
+type OutboxRow = {
+  id: string;
+  notification_id: string;
+  subscription_id: string;
+  payload_json: string;
+  attempts: number;
+  endpoint: string | null;
+  p256dh: string | null;
+  auth: string | null;
+};
+
+type PushResult = Awaited<ReturnType<typeof sendUserPush>>;
+type PushSender = (
+  env: NotificationOutboxEnv,
+  subscription: PushSubscriptionData,
+  payload: NotificationPushPayload,
+) => Promise<PushResult>;
+
+const MAX_ATTEMPTS = 8;
+const MAX_BATCH_SIZE = 50;
+const LEASE_MINUTES = 10;
+const CONFIG_RETRY_MINUTES = 15;
+
+function isoAfter(value: Date, minutes: number): string {
+  return new Date(value.getTime() + minutes * 60_000).toISOString();
+}
+
+function changed(result: { meta?: { changes?: number } } | undefined): number {
+  return Number(result?.meta?.changes || 0);
+}
+
+/**
+ * Persist the in-app notification and one durable push-delivery row per
+ * currently registered subscription in the same D1 transaction.
+ */
+export async function enqueueNotification(
+  db: D1Database,
+  recipientId: string,
+  payload: NotificationPushPayload,
+  severity = "info",
+): Promise<{ notificationId: string; queued: number }> {
+  const recipient = String(recipientId || "").trim();
+  const title = String(payload.title || "").trim();
+  const body = String(payload.body || "");
+  if (!recipient) throw new Error("NOTIFICATION_RECIPIENT_REQUIRED");
+  if (!title) throw new Error("NOTIFICATION_TITLE_REQUIRED");
+
+  const notificationId = crypto.randomUUID();
+  const createdAt = new Date().toISOString();
+  const type = String(payload.type || severity || "info");
+  const persistedPayload: NotificationPushPayload = {
+    title,
+    body,
+    url: payload.url || "/",
+    tag: payload.tag || `hadir-${type}`,
+    type,
+  };
+  const payloadJson = JSON.stringify(persistedPayload);
+
+  const results = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO notifications
+          (id,recipient_id,user_id,title,body,message,severity,type,created_at)
+         VALUES (?,?,?,?,?,?,?,?,?)`,
+      )
+      .bind(notificationId, recipient, recipient, title, body, body, severity, type, createdAt),
+    db
+      .prepare(
+        `INSERT INTO notification_outbox
+          (id,notification_id,subscription_id,payload_json,status,attempts,
+           available_at,created_at,updated_at)
+         SELECT lower(hex(randomblob(16))), ?, id, ?, 'pending', 0, ?, ?, ?
+         FROM push_subscriptions
+         WHERE user_id = ?`,
+      )
+      .bind(notificationId, payloadJson, createdAt, createdAt, createdAt, recipient),
+  ]);
+
+  return { notificationId, queued: changed(results[1]) };
+}
+
+function parsePayload(raw: string): NotificationPushPayload | null {
+  try {
+    const value = JSON.parse(raw) as Record<string, unknown>;
+    const title = String(value.title || "").trim();
+    if (!title) return null;
+    return {
+      title,
+      body: String(value.body || ""),
+      url: String(value.url || "/"),
+      tag: String(value.tag || "hadir-notification"),
+      type: String(value.type || "info"),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function markDeadLetter(
+  env: NotificationOutboxEnv,
+  row: OutboxRow,
+  leaseToken: string,
+  at: string,
+  reason: string,
+): Promise<boolean> {
+  const result = await env.DB.prepare(
+    `UPDATE notification_outbox
+       SET status='dead_letter', dead_lettered_at=?, last_error=?,
+           lease_token=NULL, lease_until=NULL, updated_at=?
+     WHERE id=? AND status='processing' AND lease_token=?`,
+  )
+    .bind(at, reason, at, row.id, leaseToken)
+    .run();
+  return changed(result) === 1;
+}
+
+/**
+ * Deliver a bounded batch of due push messages.
+ *
+ * Delivery is at-least-once: a Worker crash after provider acceptance but
+ * before D1 records success can cause a retry. Lease tokens prevent concurrent
+ * scheduled invocations from processing the same live lease.
+ */
+export async function runNotificationOutbox(
+  env: NotificationOutboxEnv,
+  options: {
+    now?: Date;
+    limit?: number;
+    send?: PushSender;
+  } = {},
+): Promise<{
+  claimed: number;
+  delivered: number;
+  retried: number;
+  deadLettered: number;
+  deferred: number;
+}> {
+  const at = options.now || new Date();
+  const atIso = at.toISOString();
+  const limit = Math.max(1, Math.min(MAX_BATCH_SIZE, Math.floor(options.limit || 25)));
+  const leaseToken = crypto.randomUUID();
+  const leaseUntil = isoAfter(at, LEASE_MINUTES);
+
+  const due = await env.DB.prepare(
+    `SELECT id FROM notification_outbox
+      WHERE (status='pending' AND available_at<=?)
+         OR (status='processing' AND (lease_until IS NULL OR lease_until<=?))
+      ORDER BY available_at ASC, created_at ASC
+      LIMIT ?`,
+  )
+    .bind(atIso, atIso, limit)
+    .all<{ id: string }>();
+
+  const ids = (due.results || []).map((row) => String(row.id || "")).filter(Boolean);
+  if (!ids.length)
+    return { claimed: 0, delivered: 0, retried: 0, deadLettered: 0, deferred: 0 };
+
+  await env.DB.batch(
+    ids.map((id) =>
+      env.DB
+        .prepare(
+          `UPDATE notification_outbox
+              SET status='processing', lease_token=?, lease_until=?, updated_at=?
+            WHERE id=?
+              AND ((status='pending' AND available_at<=?)
+                OR (status='processing' AND (lease_until IS NULL OR lease_until<=?)))`,
+        )
+        .bind(leaseToken, leaseUntil, atIso, id, atIso, atIso),
+    ),
+  );
+
+  const claimed = await env.DB.prepare(
+    `SELECT o.id,o.notification_id,o.subscription_id,o.payload_json,o.attempts,
+            s.endpoint,s.p256dh,s.auth
+       FROM notification_outbox o
+       LEFT JOIN push_subscriptions s ON s.id=o.subscription_id
+      WHERE o.status='processing' AND o.lease_token=?
+      ORDER BY o.created_at ASC
+      LIMIT ?`,
+  )
+    .bind(leaseToken, limit)
+    .all<OutboxRow>();
+
+  const result = {
+    claimed: (claimed.results || []).length,
+    delivered: 0,
+    retried: 0,
+    deadLettered: 0,
+    deferred: 0,
+  };
+  const sender = options.send || sendUserPush;
+
+  for (const row of claimed.results || []) {
+    if (!row.endpoint || !row.p256dh || !row.auth) {
+      if (await markDeadLetter(env, row, leaseToken, atIso, "PUSH_SUBSCRIPTION_MISSING"))
+        result.deadLettered += 1;
+      continue;
+    }
+
+    const payload = parsePayload(row.payload_json);
+    if (!payload) {
+      if (await markDeadLetter(env, row, leaseToken, atIso, "PUSH_PAYLOAD_INVALID"))
+        result.deadLettered += 1;
+      continue;
+    }
+
+    let delivery: PushResult;
+    try {
+      delivery = await sender(
+        env,
+        { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
+        payload,
+      );
+    } catch {
+      delivery = { ok: false, configured: true, status: 0 };
+    }
+
+    if (delivery.ok) {
+      const updated = await env.DB.prepare(
+        `UPDATE notification_outbox
+            SET status='delivered', delivered_at=?, last_error=NULL,
+                lease_token=NULL, lease_until=NULL, updated_at=?
+          WHERE id=? AND status='processing' AND lease_token=?`,
+      )
+        .bind(atIso, atIso, row.id, leaseToken)
+        .run();
+      if (changed(updated) === 1) result.delivered += 1;
+      continue;
+    }
+
+    if (!delivery.configured) {
+      const deferredUntil = isoAfter(at, CONFIG_RETRY_MINUTES);
+      const updated = await env.DB.prepare(
+        `UPDATE notification_outbox
+            SET status='pending', available_at=?, last_error='PUSH_NOT_CONFIGURED',
+                lease_token=NULL, lease_until=NULL, updated_at=?
+          WHERE id=? AND status='processing' AND lease_token=?`,
+      )
+        .bind(deferredUntil, atIso, row.id, leaseToken)
+        .run();
+      if (changed(updated) === 1) result.deferred += 1;
+      continue;
+    }
+
+    const status = Number(delivery.status || 0);
+    const attempts = Number(row.attempts || 0) + 1;
+    const invalidSubscription = status === 404 || status === 410;
+    const permanent = status >= 400 && status < 500 && status !== 408 && status !== 429;
+    const retryable = status === 0 || status === 408 || status === 429 || status >= 500;
+    const deadLetter = invalidSubscription || permanent || !retryable || attempts >= MAX_ATTEMPTS;
+    const errorCode = status ? `PUSH_HTTP_${status}` : "PUSH_DELIVERY_FAILED";
+
+    if (deadLetter) {
+      const updated = await env.DB.prepare(
+        `UPDATE notification_outbox
+            SET status='dead_letter', attempts=?, dead_lettered_at=?,
+                last_error=?, lease_token=NULL, lease_until=NULL, updated_at=?
+          WHERE id=? AND status='processing' AND lease_token=?`,
+      )
+        .bind(attempts, atIso, errorCode, atIso, row.id, leaseToken)
+        .run();
+      if (changed(updated) === 1) {
+        result.deadLettered += 1;
+        if (invalidSubscription)
+          await env.DB.prepare("DELETE FROM push_subscriptions WHERE id=?")
+            .bind(row.subscription_id)
+            .run();
+      }
+      continue;
+    }
+
+    const backoffMinutes = Math.min(360, 2 ** Math.max(0, attempts - 1));
+    const retryAt = isoAfter(at, backoffMinutes);
+    const updated = await env.DB.prepare(
+      `UPDATE notification_outbox
+          SET status='pending', attempts=?, available_at=?, last_error=?,
+              lease_token=NULL, lease_until=NULL, updated_at=?
+        WHERE id=? AND status='processing' AND lease_token=?`,
+    )
+      .bind(attempts, retryAt, errorCode, atIso, row.id, leaseToken)
+      .run();
+    if (changed(updated) === 1) result.retried += 1;
+  }
+
+  return result;
+}
+
+/** Requeue one owner-selected dead-letter item without deleting its history. */
+export async function retryNotificationDeadLetter(
+  db: D1Database,
+  id: string,
+  at = new Date(),
+): Promise<boolean> {
+  const timestamp = at.toISOString();
+  const result = await db.prepare(
+    `UPDATE notification_outbox
+        SET subscription_id=(
+              SELECT ps.id
+                FROM push_subscriptions ps
+                JOIN notifications n ON n.recipient_id=ps.user_id
+               WHERE n.id=notification_outbox.notification_id
+               ORDER BY ps.created_at DESC, ps.id
+               LIMIT 1
+            ),
+            status='pending', attempts=0, available_at=?, last_error=NULL,
+            dead_lettered_at=NULL, lease_token=NULL, lease_until=NULL, updated_at=?
+      WHERE id=? AND status='dead_letter'
+        AND EXISTS (
+          SELECT 1
+            FROM push_subscriptions ps
+            JOIN notifications n ON n.recipient_id=ps.user_id
+           WHERE n.id=notification_outbox.notification_id
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM notification_outbox other
+           WHERE other.id<>notification_outbox.id
+             AND other.notification_id=notification_outbox.notification_id
+             AND other.subscription_id=(
+               SELECT ps.id
+                 FROM push_subscriptions ps
+                 JOIN notifications n ON n.recipient_id=ps.user_id
+                WHERE n.id=notification_outbox.notification_id
+                ORDER BY ps.created_at DESC, ps.id
+                LIMIT 1
+             )
+        )`,
+  )
+    .bind(timestamp, timestamp, id)
+    .run();
+  return changed(result) === 1;
+}
