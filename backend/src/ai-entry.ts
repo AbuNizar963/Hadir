@@ -8,6 +8,7 @@ import {
 import { handleRequests } from "./requests";
 import { handleNotificationApi } from "./notification-api";
 import { handleDeviceRebind } from "./device-rebind-api";
+import { handlePushSubscriptionApi } from "./push-subscription-api";
 
 export { HadirRealtime };
 
@@ -103,7 +104,7 @@ function json(data: unknown, status = 200, origin = "*") {
       "content-type": "application/json; charset=utf-8",
       "access-control-allow-origin": origin,
       "access-control-allow-credentials": "true",
-      "access-control-allow-methods": "GET,POST,OPTIONS",
+      "access-control-allow-methods": "GET,POST,DELETE,OPTIONS",
       "access-control-allow-headers": "Content-Type, Authorization",
       "cache-control": "no-store",
     },
@@ -235,7 +236,7 @@ export default {
         headers: {
           "access-control-allow-origin": origin,
           "access-control-allow-credentials": "true",
-          "access-control-allow-methods": "GET,POST,OPTIONS",
+          "access-control-allow-methods": "GET,POST,DELETE,OPTIONS",
           "access-control-allow-headers": "Content-Type, Authorization",
           "access-control-max-age": "86400",
         },
@@ -303,6 +304,14 @@ export default {
     }
 
     const routeActor = await getActor(request, env);
+    const pushSubscriptionResponse = await handlePushSubscriptionApi(
+      request,
+      env,
+      routeActor,
+      origin,
+    );
+    if (pushSubscriptionResponse) return pushSubscriptionResponse;
+
     const deviceRebindResponse = await handleDeviceRebind(request, env, origin);
     if (deviceRebindResponse) return deviceRebindResponse;
 

@@ -23,10 +23,20 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
           node-version: 22
           package-manager-cache: false
+      - name: Guard repair PR from remote operations, migrations, and secret patterns
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF" --depth=1
+          cd ..
+          node backend/scripts/check-safe-pr.mjs "origin/$BASE_REF"
       - name: Install dependencies
         run: npm install --package-lock=false
       - name: Test bounded request body handling

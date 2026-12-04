@@ -211,6 +211,35 @@ export class TestD1 {
         "utf8",
       ),
     );
+    this.exec(`
+      CREATE TABLE IF NOT EXISTS notifications (
+        id TEXT PRIMARY KEY,
+        recipient_id TEXT NOT NULL DEFAULT '',
+        user_id TEXT,
+        type TEXT NOT NULL DEFAULT 'info',
+        title TEXT NOT NULL,
+        body TEXT NOT NULL DEFAULT '',
+        message TEXT NOT NULL DEFAULT '',
+        severity TEXT NOT NULL DEFAULT 'info',
+        read_at TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS push_subscriptions (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        endpoint TEXT NOT NULL UNIQUE,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+    `);
+    this.exec(
+      readFileSync(
+        resolve(process.cwd(), "migrations/0047_durable_notification_outbox.sql"),
+        "utf8",
+      ),
+    );
   }
 
   exec(sql: string): void {

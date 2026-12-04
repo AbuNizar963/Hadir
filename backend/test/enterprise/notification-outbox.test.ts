@@ -1,0 +1,190 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createTestDb } from "./d1";
+import {
+  enqueueNotification,
+  retryNotificationDeadLetter,
+  runNotificationOutbox,
+} from "../../src/notification-outbox";
+
+async function addSubscription(DB: any, id: string, userId = "employee-1") {
+  await DB.prepare(
+    "INSERT INTO push_subscriptions(id,user_id,endpoint,p256dh,auth,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+  )
+    .bind(
+      id,
+      userId,
+      `https://push.example.test/${id}`,
+      "p256dh",
+      "auth",
+      new Date().toISOString(),
+      new Date().toISOString(),
+    )
+    .run();
+}
+
+test("notification and per-subscription outbox rows are committed together", async () => {
+  const { DB } = createTestDb();
+  await addSubscription(DB, "sub-1");
+  await addSubscription(DB, "sub-2");
+
+  const queued = await enqueueNotification(
+    DB as any,
+    "employee-1",
+    {
+      title: "Shift update",
+      body: "Your shift was updated.",
+      url: "/employee",
+      type: "info",
+    },
+    "info",
+  );
+
+  assert.ok(queued.notificationId);
+  assert.equal(queued.queued, 2);
+  assert.equal(
+    Number((await DB.prepare("SELECT COUNT(*) AS count FROM notifications").first<any>())?.count),
+    1,
+  );
+  assert.equal(
+    Number(
+      (
+        await DB.prepare(
+          "SELECT COUNT(*) AS count FROM notification_outbox WHERE notification_id=?",
+        )
+          .bind(queued.notificationId)
+          .first<any>()
+      )?.count,
+    ),
+    2,
+  );
+});
+
+test("transient push failures are retried with backoff and eventually delivered", async () => {
+  const { DB } = createTestDb();
+  await addSubscription(DB, "sub-retry");
+  await enqueueNotification(
+    DB as any,
+    "employee-1",
+    { title: "Approval", body: "Approved." },
+    "success",
+  );
+
+  const firstAt = new Date(Date.now() + 1_000);
+  let attempts = 0;
+  const first = await runNotificationOutbox(
+    { DB: DB as any },
+    {
+      now: firstAt,
+      send: async () => {
+        attempts += 1;
+        return { ok: false, configured: true, status: 503 };
+      },
+    },
+  );
+  assert.equal(first.claimed, 1);
+  assert.equal(first.retried, 1);
+  assert.equal(attempts, 1);
+
+  const pending = await DB.prepare(
+    "SELECT status,attempts,available_at FROM notification_outbox LIMIT 1",
+  ).first<any>();
+  assert.equal(pending?.status, "pending");
+  assert.equal(Number(pending?.attempts), 1);
+
+  const secondAt = new Date(Date.parse(String(pending?.available_at)) + 1_000);
+  const second = await runNotificationOutbox(
+    { DB: DB as any },
+    { now: secondAt, send: async () => ({ ok: true, configured: true }) },
+  );
+  assert.equal(second.claimed, 1);
+  assert.equal(second.delivered, 1);
+
+  const delivered = await DB.prepare(
+    "SELECT status,attempts,delivered_at,lease_token FROM notification_outbox LIMIT 1",
+  ).first<any>();
+  assert.equal(delivered?.status, "delivered");
+  assert.equal(Number(delivered?.attempts), 1);
+  assert.ok(delivered?.delivered_at);
+  assert.equal(delivered?.lease_token, null);
+});
+
+test("missing VAPID configuration defers delivery without consuming retry attempts", async () => {
+  const { DB } = createTestDb();
+  await addSubscription(DB, "sub-unconfigured");
+  await enqueueNotification(DB as any, "employee-1", { title: "Notice", body: "Body." });
+
+  const at = new Date(Date.now() + 1_000);
+  const result = await runNotificationOutbox({ DB: DB as any }, { now: at });
+  assert.equal(result.deferred, 1);
+
+  const row = await DB.prepare(
+    "SELECT status,attempts,last_error,available_at FROM notification_outbox LIMIT 1",
+  ).first<any>();
+  assert.equal(row?.status, "pending");
+  assert.equal(Number(row?.attempts), 0);
+  assert.equal(row?.last_error, "PUSH_NOT_CONFIGURED");
+  assert.ok(Date.parse(String(row?.available_at)) > at.getTime());
+});
+
+test("expired push subscriptions enter dead-letter and can be replayed after resubscription", async () => {
+  const { DB } = createTestDb();
+  await addSubscription(DB, "sub-gone");
+  await enqueueNotification(DB as any, "employee-1", { title: "Device notice", body: "Notice." });
+
+  const delivered = await runNotificationOutbox(
+    { DB: DB as any },
+    {
+      now: new Date(Date.now() + 1_000),
+      send: async () => ({ ok: false, configured: true, status: 410 }),
+    },
+  );
+  assert.equal(delivered.deadLettered, 1);
+
+  const dead = await DB.prepare(
+    "SELECT id,status,last_error,dead_lettered_at,attempts FROM notification_outbox LIMIT 1",
+  ).first<any>();
+  assert.equal(dead?.status, "dead_letter");
+  assert.equal(dead?.last_error, "PUSH_HTTP_410");
+  assert.ok(dead?.dead_lettered_at);
+  assert.equal(Number(dead?.attempts), 1);
+  assert.equal(
+    Number((await DB.prepare("SELECT COUNT(*) AS count FROM push_subscriptions").first<any>())?.count),
+    0,
+  );
+
+  await addSubscription(DB, "sub-replacement");
+  assert.equal(
+    await retryNotificationDeadLetter(DB as any, String(dead?.id)),
+    true,
+  );
+  const replay = await DB.prepare(
+    "SELECT status,attempts,last_error,dead_lettered_at,subscription_id FROM notification_outbox LIMIT 1",
+  ).first<any>();
+  assert.equal(replay?.status, "pending");
+  assert.equal(Number(replay?.attempts), 0);
+  assert.equal(replay?.last_error, null);
+  assert.equal(replay?.dead_lettered_at, null);
+  assert.equal(replay?.subscription_id, "sub-replacement");
+});
+
+test("concurrent cron invocations cannot claim the same active lease", async () => {
+  const { DB } = createTestDb();
+  await addSubscription(DB, "sub-race");
+  await enqueueNotification(DB as any, "employee-1", { title: "Race", body: "One delivery." });
+
+  let sends = 0;
+  const options = {
+    now: new Date(Date.now() + 1_000),
+    send: async () => {
+      sends += 1;
+      return { ok: true, configured: true };
+    },
+  };
+  const [first, second] = await Promise.all([
+    runNotificationOutbox({ DB: DB as any }, options),
+    runNotificationOutbox({ DB: DB as any }, options),
+  ]);
+  assert.equal(first.delivered + second.delivered, 1);
+  assert.equal(sends, 1);
+});
