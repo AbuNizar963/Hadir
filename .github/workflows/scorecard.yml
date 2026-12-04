@@ -17,6 +17,7 @@ jobs:
     permissions:
       security-events: write
       id-token: write
+      actions: read
       contents: read
     steps:
       - uses: actions/checkout@v6
