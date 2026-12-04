@@ -233,3 +233,14 @@ Firebase، وطُبّقت متطلبات الوثيقة على D1 (تفاصيل 
 - ✅ لم يُنشر أي Worker أو تطبيق، ولم تُعدّل بيانات أو إعدادات الإنتاج.
 - ✅ لم يُطبَّق أي ترحيل على D1 الإنتاجي.
 - ✅ لم يتغير التصميم المرئي للتقرير اليومي.
+
+
+## Update — 2026-12-05: long-shift regression and isolated D1 recovery
+
+- The Web and Flutter audit branches now include a parity fix for open rotations longer than the default policy limit. The limit is measured from the scheduled end for long scheduled rotations, preventing premature `OVERDUE_OPEN_SHIFT` classification. Regression tests cover 96h/168h and exact 24h/72h escalation boundaries. No daily-report, PDF or print code was changed.
+- [PR #204](https://github.com/AbuNizar963/Hadir/pull/204) is ready for review, unmerged; Web CI is green on `f7efed18552c1cbdc83a54a1c8f9941726e79d65`, including 253/253 backend tests, frontend build and security checks.
+- [PR #205](https://github.com/AbuNizar963/Hadir/pull/205) remains draft, unmerged. Flutter analyze/test, cross-platform contract and isolated migration/recovery checks passed; Android and iOS build jobs were still running at the time of this note.
+- A temporary isolated EU D1 database with synthetic data passed a real Cloudflare D1 Time Travel restore: after mutation/deletion/insertion, restoring to the saved bookmark returned the original rows. The temporary database was deleted. Production D1 was not restored or modified.
+- The R2 backup bucket contains a pre-migration bookmark manifest, not a durable SQL dump. The manual production deployment workflow includes a backup/export/upload/verify gate but was not run because it proceeds to production deployment. Permanent R2 SQL backup remains outstanding.
+- Current read-only migration ledgers: Production `0046`, Stage `0035`, existing restore-isolated database `0036`. No migrations were applied to any of them.
+- Remaining work includes durable Web replay after reload, offline/online conflict handling, permanent SQL backup/restore, approved Stage/Production rollout, and remaining partial HR/payroll/approval and visual regression items. No PR was merged and no Worker/Pages deployment was performed.
