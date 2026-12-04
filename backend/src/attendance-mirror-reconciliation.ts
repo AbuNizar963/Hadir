@@ -11,7 +11,7 @@ type LegacyAttendanceRow = {
   timestamp: string;
   deviceId: string | null;
   ip: string | null;
-  qrCode: string | null;
+  auditReason: string | null;
 };
 
 /**
@@ -30,7 +30,14 @@ export async function reconcileLegacyAttendanceEvents(
   try {
     const result = await env.DB.prepare(
       `SELECT a.id,a.employee_id AS employeeId,a.type,a.timestamp,
-              a.device_id AS deviceId,a.ip,a.qr_code AS qrCode
+              a.device_id AS deviceId,a.ip,
+              (SELECT au.reason FROM audit au
+               WHERE au.employee_id=a.employee_id
+                 AND au.action=a.type
+                 AND au.timestamp=a.timestamp
+                 AND au.device_id=a.device_id
+                 AND au.result='success'
+               ORDER BY au.timestamp DESC LIMIT 1) AS auditReason
        FROM attendance a
        WHERE a.timestamp>=?
          AND a.type IN ('check-in','check-out')
@@ -62,9 +69,8 @@ export async function reconcileLegacyAttendanceEvents(
         fallbackTimezone,
       );
       const deviceId = String(row.deviceId || "unknown");
-      const qrCode = String(row.qrCode || "");
-      const sourceHint = `${deviceId} ${qrCode}`;
-      const internal = /AUTO_VIP|AUTO_DIRECT|ADMIN_DIRECT|CENTRAL_ENGINE/i.test(sourceHint);
+      const sourceHint = String(row.auditReason || deviceId);
+      const internal = Boolean(row.auditReason);
       const ok = await mirrorLegacyAttendanceEvent(env.DB, {
         id: row.id,
         employeeId: row.employeeId,
@@ -75,7 +81,6 @@ export async function reconcileLegacyAttendanceEvents(
         internal,
         deviceId,
         ip: String(row.ip || "unknown"),
-        qrCode,
         reconciliation: true,
       });
       if (ok) mirrored += 1;
