@@ -1974,7 +1974,7 @@ export default function ManagerSettings() {
                                   className="rounded-xl border border-border/70 bg-background p-3"
                                 >
                                   <summary className="cursor-pointer text-sm">
-                                    <b>{d.code}</b> ·{" "}
+                                    <b>{d.code}</b>{d.count && d.count > 1 ? ` · ×${d.count}` : ""} ·{" "}
                                     {new Date(d.timestamp).toLocaleString(
                                       "ar-SA",
                                       { timeZone: getSystemTimeZone() },
@@ -1987,8 +1987,17 @@ export default function ManagerSettings() {
                                         level: d.level,
                                         code: d.code,
                                         timestamp: d.timestamp,
+                                        firstSeen: d.firstSeen,
+                                        lastSeen: d.lastSeen,
+                                        count: d.count || 1,
+                                        lastRequestId: d.lastRequestId,
+                                        requestId: d.requestId,
+                                        operation: d.operation,
+                                        page: d.page,
                                         message: d.message,
+                                        errorMessage: d.errorMessage,
                                         stack: d.stack,
+                                        componentStack: d.componentStack,
                                         context: d.context,
                                       },
                                       null,

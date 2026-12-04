@@ -12,6 +12,7 @@ import {
 import { handleWorkforce } from "./workforce";
 import { handleEmployeeAttendance } from "./employee-attendance-gateway";
 import { handleAdministrativeAttendancePreparation } from "./attendance-engine-admin-commands";
+import { normalizeRequestId } from "./diagnostics";
 
 type Env = {
   REALTIME: DurableObjectNamespace;
@@ -24,12 +25,16 @@ type Env = {
   REPORT_ARCHIVES?: R2Bucket;
   WEBAUTHN_RP_ID?: string;
   WEBAUTHN_ORIGIN?: string;
+  ENVIRONMENT?: string;
+  DEV_DIAGNOSTICS_ENABLED?: string;
+  WORKER_VERSION?: string;
 };
 const SESSION_COOKIE = "hadir_session";
 const cors = (origin: string) => ({
   "access-control-allow-origin": origin,
   "access-control-allow-credentials": "true",
-  "access-control-allow-headers": "content-type, authorization, x-device-id, x-request-id",
+  "access-control-allow-headers": "content-type, authorization, x-device-id, x-request-id, x-idempotency-key",
+  "access-control-expose-headers": "x-request-id",
   "access-control-allow-methods": "GET,POST,PATCH,PUT,DELETE,OPTIONS",
   "access-control-max-age": "86400",
   "cache-control": "no-store",
@@ -206,9 +211,10 @@ function addDeviceCookie(
   const headers = new Headers(response.headers);
   headers.set("access-control-allow-origin", origin);
   headers.set("access-control-allow-credentials", "true");
+  headers.set("access-control-expose-headers", "x-request-id");
   headers.set(
     "access-control-allow-headers",
-    "content-type, authorization, x-device-id, x-request-id",
+    "content-type, authorization, x-device-id, x-request-id, x-idempotency-key",
   );
   headers.set(
     "access-control-allow-methods",
@@ -239,8 +245,7 @@ function errorResponse(error: unknown, origin: string) {
 }
 
 export { HadirRealtime };
-export default {
-  async fetch(
+async function handleRequest(
     request: Request,
     env: Env,
     ctx: ExecutionContext,
@@ -365,6 +370,47 @@ export default {
           prepared.setCookie,
           origin,
         );
+      }
+
+      if (url.pathname === "/api/dev/diagnostics/health" && request.method === "GET") {
+        if (env.ENVIRONMENT !== "development" || env.DEV_DIAGNOSTICS_ENABLED !== "true")
+          return new Response("Not found", { status: 404, headers: cors(origin) });
+
+        const diagnosticActor = await actorForAdministrativeAction(request, env);
+        if (!diagnosticActor || diagnosticActor.role !== "owner")
+          return new Response(JSON.stringify({ ok: false, code: "AUTH_FORBIDDEN" }), {
+            status: 403,
+            headers: { ...cors(origin), "content-type": "application/json; charset=utf-8" },
+          });
+
+        try {
+          const quickCheck = await env.DB.prepare("PRAGMA quick_check").first<Record<string, unknown>>();
+          const quickValue = quickCheck ? String(Object.values(quickCheck)[0] || "").toLowerCase() : "";
+          const foreignKeys = await env.DB.prepare("PRAGMA foreign_key_check").all();
+          const schema = await env.DB.prepare("SELECT name FROM d1_migrations ORDER BY id DESC LIMIT 1").first<{ name: string }>();
+          const healthy = quickValue === "ok" && (foreignKeys.results || []).length === 0;
+          return new Response(JSON.stringify({
+            ok: healthy,
+            workerVersion: env.WORKER_VERSION || "development",
+            schemaVersion: schema?.name || "unknown",
+            d1: { quickCheck: quickValue === "ok", foreignKeyCheck: (foreignKeys.results || []).length === 0 },
+            r2: {
+              profileImages: Boolean(env.PROFILE_IMAGES),
+              leaveAttachments: Boolean(env.LEAVE_ATTACHMENTS),
+              reportArchives: Boolean(env.REPORT_ARCHIVES),
+            },
+            phases: ["owner.verify", "d1.quick_check", "d1.foreign_key_check", "d1.schema"],
+            checkedAt: new Date().toISOString(),
+          }), {
+            status: healthy ? 200 : 503,
+            headers: { ...cors(origin), "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+          });
+        } catch {
+          return new Response(JSON.stringify({ ok: false, code: "DEV_DIAGNOSTICS_CHECK_FAILED" }), {
+            status: 503,
+            headers: { ...cors(origin), "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+          });
+        }
       }
 
       const actor = await actorFromSession(request, env);
@@ -603,5 +649,22 @@ export default {
     } catch (error) {
       return errorResponse(error, origin);
     }
+}
+
+export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const requestId = normalizeRequestId(request.headers.get("x-request-id"));
+    const headers = new Headers(request.headers);
+    headers.set("x-request-id", requestId);
+    const response = await handleRequest(new Request(request, { headers }), env, ctx);
+    // Cloudflare WebSocket upgrade responses cannot be reconstructed as ordinary Responses.
+    if (response.status === 101) return response;
+    const responseHeaders = new Headers(response.headers);
+    responseHeaders.set("x-request-id", requestId);
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: responseHeaders,
+    });
   },
 };
