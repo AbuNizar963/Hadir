@@ -1240,13 +1240,32 @@ export type { AdminAccount };
 export type BackendResetMode = "operational" | "full";
 
 let pendingResetIdempotencyKey: string | null = null;
+const RESET_IDEMPOTENCY_STORAGE_KEY = "hadir.pending_reset_idempotency";
+
+function readPendingResetIdempotencyKey(): string | null {
+  try {
+    return sessionStorage.getItem(RESET_IDEMPOTENCY_STORAGE_KEY) || pendingResetIdempotencyKey;
+  } catch {
+    return pendingResetIdempotencyKey;
+  }
+}
+
+function writePendingResetIdempotencyKey(value: string | null): void {
+  pendingResetIdempotencyKey = value;
+  try {
+    if (value) sessionStorage.setItem(RESET_IDEMPOTENCY_STORAGE_KEY, value);
+    else sessionStorage.removeItem(RESET_IDEMPOTENCY_STORAGE_KEY);
+  } catch {
+    // In-memory idempotency remains available when session storage is blocked.
+  }
+}
 
 export async function resetBackendTestData(
   mode: BackendResetMode,
   confirmation: string,
 ) {
-  const idempotencyKey = pendingResetIdempotencyKey || `reset-${crypto.randomUUID()}`;
-  pendingResetIdempotencyKey = idempotencyKey;
+  const idempotencyKey = readPendingResetIdempotencyKey() || `reset-${crypto.randomUUID()}`;
+  writePendingResetIdempotencyKey(idempotencyKey);
   try {
     const result = await requestWithRetry<{
     ok: boolean;
@@ -1271,10 +1290,10 @@ export async function resetBackendTestData(
     1,
     "admin",
     );
-    pendingResetIdempotencyKey = null;
+    writePendingResetIdempotencyKey(null);
     return result;
   } catch (error) {
-    if (!isTransientNetworkError(error)) pendingResetIdempotencyKey = null;
+    if (!isTransientNetworkError(error)) writePendingResetIdempotencyKey(null);
     throw error;
   }
 }
