@@ -114,7 +114,7 @@ export default {
           "access-control-allow-credentials": "true",
           "access-control-allow-methods": "GET,POST,PATCH,PUT,DELETE,OPTIONS",
           "access-control-allow-headers":
-            "authorization,content-type,x-device-id,x-requested-with",
+            "authorization,content-type,x-device-id,x-requested-with,x-request-id,x-idempotency-key",
           "cache-control": "no-store",
         },
       });
