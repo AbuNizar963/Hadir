@@ -822,6 +822,8 @@ export async function handleWorkforce(
           actorRole: "owner",
           durationMs: metric.durationMs,
           outcome: metric.outcome,
+          errorName: metric.errorName,
+          errorMessage: metric.errorMessage,
         })));
       });
       const outcome = result.ok ? "success" : "partial";
@@ -836,7 +838,17 @@ export async function handleWorkforce(
         durationMs: Date.now() - startedAt,
         outcome,
       })));
-      const responsePayload = { ...result, requestId, outcome };
+      const responsePayload = {
+        ...result,
+        warnings: result.warnings.length
+          ? ["تعذر تنظيف بعض عناصر التخزين. راجع رمز المتابعة لدى مسؤول النظام."]
+          : [],
+        message: result.ok
+          ? result.message
+          : "اكتملت معالجة قاعدة البيانات لكن تعذر تنظيف بعض عناصر التخزين. راجع رمز المتابعة لدى مسؤول النظام.",
+        requestId,
+        outcome,
+      };
       const finished = await coordinator.fetch("https://realtime/reset-lock/finish", {
         method: "POST",
         headers: { "content-type": "application/json" },
