@@ -20,8 +20,8 @@
     "xlsx-js-style": "^1.2.0"
   },
   "devDependencies": {
-    "tsx": "^4.19.2",
-    "wrangler": "4.158.0"
+    "tsx": "^4.23.15",
+    "wrangler": "4.169.0"
   },
   "overrides": {
     "sharp": "0.35.5"
