@@ -1,0 +1,136 @@
+name: Backup Hadir Production D1 (Backup Only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_production_backup:
+        description: "Choose YES to export production D1 to the private EU R2 backup bucket."
+        required: true
+        type: choice
+        options:
+          - NO
+          - YES
+        default: NO
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hadir-production-d1-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: inputs.confirm_production_backup == 'YES'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Validate Cloudflare credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test "${#CLOUDFLARE_API_TOKEN}" -ge 20
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci --no-audit --no-fund
+
+      - name: Preflight read access to production D1
+        working-directory: backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx wrangler d1 execute hadir --remote --command "SELECT 1 AS ok;"
+
+      - name: Export, persist and restore-verify production D1 backup
+        working-directory: backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
+          backup_file="/tmp/hadir-d1-production-$timestamp.sql"
+          verify_file="/tmp/hadir-d1-production-$timestamp.verify.sql"
+          restore_file="/tmp/hadir-d1-production-$timestamp.restore.db"
+          object_key="production/hadir-d1-$timestamp-$GITHUB_RUN_ID-$GITHUB_SHA.sql"
+          manifest_key="${object_key%.sql}.manifest.json"
+          manifest_file="/tmp/hadir-d1-production-$timestamp.manifest.json"
+
+          npx wrangler d1 export hadir --remote --output "$backup_file"
+          test -s "$backup_file"
+          backup_bytes="$(wc -c < "$backup_file" | tr -d ' ')"
+          backup_sha="$(sha256sum "$backup_file" | awk '{print $1}')"
+
+          npx wrangler r2 object put "hadir-d1-backups/$object_key" --file "$backup_file" --content-type application/sql --remote --jurisdiction eu --config wrangler.jsonc
+          npx wrangler r2 object get "hadir-d1-backups/$object_key" --file "$verify_file" --remote --jurisdiction eu --config wrangler.jsonc
+          cmp "$backup_file" "$verify_file"
+
+          # Restore the exported SQL into a clean local SQLite database. This
+          # validates the dump without changing the production D1 database.
+          python - "$backup_file" "$restore_file" <<'PY'
+          import pathlib, sqlite3, sys
+          sql_path, db_path = sys.argv[1:]
+          db = sqlite3.connect(db_path)
+          db.executescript(pathlib.Path(sql_path).read_text(encoding="utf-8"))
+          db.execute("PRAGMA foreign_keys = ON")
+          integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
+          if integrity != "ok":
+              raise SystemExit(f"ERROR: backup integrity_check failed: {integrity}")
+          violations = db.execute("PRAGMA foreign_key_check").fetchall()
+          if violations:
+              raise SystemExit(f"ERROR: backup has foreign-key violations: {violations[:20]}")
+          tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+          required = {
+              "employees", "attendance", "auth_sessions", "attendance_challenges",
+              "raw_time_events", "attendance_evaluations", "hr_leave_types",
+              "hr_leave_requests", "hr_leave_request_events", "hr_leave_approvals",
+              "hr_leave_ledger", "hr_leave_attachments",
+              "request_review_audit", "request_time_intervals",
+          }
+          missing = sorted(required - tables)
+          if missing:
+              raise SystemExit(f"ERROR: backup is missing required tables: {missing}")
+          print(f"Restore validation passed: {len(tables)} tables; integrity_check=ok; foreign_key_check=clean.")
+          PY
+
+          python - "$manifest_file" "$object_key" "$backup_bytes" "$backup_sha" "$timestamp" "$GITHUB_SHA" <<'PY'
+          import json,sys
+          path,key,size,sha,timestamp,commit=sys.argv[1:]
+          with open(path,"w",encoding="utf-8") as f:
+              json.dump({
+                  "schema":"hadir.d1-backup-manifest.v1",
+                  "database":"hadir",
+                  "environment":"production",
+                  "object_key":key,
+                  "size_bytes":int(size),
+                  "sha256":sha,
+                  "exported_at":timestamp,
+                  "source_commit":commit,
+                  "restore_test":"local_sqlite_integrity_and_foreign_key_check_passed",
+              },f,ensure_ascii=False,indent=2)
+          PY
+
+          npx wrangler r2 object put "hadir-d1-backups/$manifest_key" --file "$manifest_file" --content-type application/json --remote --jurisdiction eu --config wrangler.jsonc
+          npx wrangler r2 object get "hadir-d1-backups/$manifest_key" --file /tmp/hadir-d1-manifest-verify.json --remote --jurisdiction eu --config wrangler.jsonc
+          cmp "$manifest_file" /tmp/hadir-d1-manifest-verify.json
+
+          {
+            echo "### Production D1 backup completed (no deployment)"
+            echo "- R2 SQL object: hadir-d1-backups/$object_key"
+            echo "- R2 manifest: hadir-d1-backups/$manifest_key"
+            echo "- Size: $backup_bytes bytes"
+            echo "- SHA-256: $backup_sha"
+            echo "- Downloaded R2 object matched the exported SQL byte-for-byte."
+            echo "- Local SQLite restore: integrity_check=ok; foreign_key_check=clean."
+            echo "- No D1 migrations, Worker deployment, Pages deployment or production writes were run."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          rm -f "$backup_file" "$verify_file" "$restore_file" "$manifest_file" /tmp/hadir-d1-manifest-verify.json
