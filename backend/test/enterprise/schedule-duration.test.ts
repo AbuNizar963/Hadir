@@ -81,3 +81,44 @@ for (const durationMinutes of [24 * 60, 36 * 60, 48 * 60, 72 * 60, 96 * 60, 7 * 
     assert.equal(paired.shifts[0].workedMinutes, durationMinutes);
   });
 }
+
+
+for (const durationHours of [96, 168]) {
+  test(`open ${durationHours}-hour rotations are not overdue before scheduled end`, () => {
+    const durationMinutes = durationHours * 60;
+    const occurrence = expandScheduleOccurrences(
+      [rotationAssignment(durationMinutes)],
+      "2026-03-01",
+      "2026-03-01",
+      "Asia/Damascus",
+    ).find((item) => item.date === "2026-03-01");
+    assert.ok(occurrence, "expected one occurrence for the rotation anchor date");
+
+    const checkIn: EffectiveTimeEvent = {
+      eventId: `open-${durationHours}-in`,
+      employeeId: "employee-long-shift",
+      type: "CHECK_IN",
+      occurredAt: occurrence.start.toISOString(),
+      serverReceivedAt: occurrence.start.toISOString(),
+      timezone: "Asia/Damascus",
+      source: "DEVICE",
+      provenance: { deviceId: "test-device" },
+      idempotencyKey: `open-${durationHours}-in-key`,
+      policyVersion: "policy-test",
+      engineVersion: "enterprise-attendance-1.0.1",
+      sequence: 1,
+      createdAt: occurrence.start.toISOString(),
+      voided: false,
+      amended: false,
+      effectiveOccurredAt: occurrence.start.toISOString(),
+      effectiveType: "CHECK_IN",
+      corrections: [],
+    };
+    const statusAt = (asOf: Date) =>
+      pairEvents([occurrence], [checkIn], asOf, DEFAULT_POLICY).shifts[0].status;
+
+    assert.equal(statusAt(new Date(occurrence.end.getTime() + 60_000)), "OPEN");
+    assert.equal(statusAt(new Date(occurrence.end.getTime() + 25 * 60 * 60_000)), "MISSING_CHECK_OUT");
+    assert.equal(statusAt(new Date(occurrence.end.getTime() + 73 * 60 * 60_000)), "OVERDUE_OPEN_SHIFT");
+  });
+}
