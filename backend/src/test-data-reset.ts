@@ -30,6 +30,19 @@ type DeleteOperation = {
 };
 
 const INTERNAL_TABLES = new Set(["d1_migrations"]);
+// These tables are immutable historical evidence. Reset operations must never
+// attempt to DELETE from them, even when clearing all ordinary business data.
+const IMMUTABLE_HISTORY_TABLES = new Set([
+  "raw_time_events",
+  "attendance_evaluations",
+  "employee_lifecycle_events",
+  "hr_leave_ledger",
+  "hr_leave_request_events",
+  "request_time_intervals",
+  "settings_audit_log",
+  "request_review_audit",
+  "enterprise_audit_log",
+]);
 const REFERENCE_TABLES = new Set(["holiday_countries", "official_holidays"]);
 const OPERATIONAL_PROTECTED_TABLES = new Set([
   "_cf_KV",
@@ -78,7 +91,11 @@ export function buildResetPlan(
   const operations: DeleteOperation[] = [];
 
   for (const table of tables.sort()) {
-    if (table.startsWith("_cf_") || INTERNAL_TABLES.has(table)) continue;
+    if (
+      table.startsWith("_cf_") ||
+      INTERNAL_TABLES.has(table) ||
+      IMMUTABLE_HISTORY_TABLES.has(table)
+    ) continue;
 
     if (mode === "operational" && OPERATIONAL_PROTECTED_TABLES.has(table))
       continue;
@@ -311,12 +328,13 @@ export async function resetSystemData(
 
   const preserved =
     mode === "operational"
-      ? [...OPERATIONAL_PROTECTED_TABLES, "حساب المالك وجلساته واشتراكاته"]
+      ? [...OPERATIONAL_PROTECTED_TABLES, ...IMMUTABLE_HISTORY_TABLES, "حساب المالك وجلساته واشتراكاته"]
       : [
           "_cf_KV",
           "d1_migrations",
           "holiday_countries",
           "official_holidays",
+          ...IMMUTABLE_HISTORY_TABLES,
           `admin_accounts:${ownerId}`,
           "جلسات واشتراكات حساب المالك",
           ...Object.entries(ownerScope)
