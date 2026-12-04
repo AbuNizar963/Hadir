@@ -4,6 +4,7 @@ import {
   removePendingAttendanceAttempt,
   savePendingAttendanceAttempt,
   updatePendingAttendanceAttempt,
+  isAttendanceReplayOwner,
   type PendingAttendanceStorage,
 } from "../src/lib/attendancePendingStore";
 
@@ -35,6 +36,14 @@ const attempt = (challengeId: string) => ({
 });
 
 describe("durable attendance replay store", () => {
+  it("only replays a queue for the currently authenticated employee", () => {
+    expect(isAttendanceReplayOwner("employee-1", "employee-1")).toBe(true);
+    expect(isAttendanceReplayOwner(" employee-1 ", "employee-1")).toBe(true);
+    expect(isAttendanceReplayOwner("employee-1", "employee-2")).toBe(false);
+    expect(isAttendanceReplayOwner("employee-1", null)).toBe(false);
+    expect(isAttendanceReplayOwner("", "employee-1")).toBe(false);
+  });
+
   it("persists only the challenge reference and non-location metadata", () => {
     const storage = new MemoryStorage();
 
