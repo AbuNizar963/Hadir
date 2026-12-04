@@ -1,6 +1,6 @@
 # مصفوفة تتبع المتطلبات — Hadir
 
-**تاريخ التدقيق:** 2026-12-03
+**تاريخ التدقيق:** 2026-12-05
 
 هذه المصفوفة هي خط الأساس التنفيذي للمهمة الثالثة. لا تُستخدم حالة «مكتمل ومثبت» إلا عندما يوجد تنفيذ فعلي ودليل قابل لإعادة التشغيل. الحالات المسموح بها هي فقط: مكتمل ومثبت، منفذ جزئياً، غير منفذ، منفذ لكنه معطوب، متعذر مؤقتاً، لا ينطبق.
 
@@ -408,3 +408,15 @@ This entry supersedes earlier notes that the latest Actions runs were pending or
 - Notifications and push delivery rows are persisted in one D1 batch. The existing five-minute cron claims bounded leased work, retries transient failures, and dead-letters permanent failures. Owner-only summary, dead-letter listing and replay endpoints are present. Missing VAPID configuration defers rather than discards deliveries.
 - Delivery is at-least-once; exactly-once cannot be guaranteed across D1 and the external push provider. Dead-letter/delivered retention remains policy-dependent. No Cloudflare Queue was provisioned.
 - Neither PR #200 nor #201 has been merged. Migration 0047 has not been applied to production; no Worker/Pages deployment, secret change, or production data write was made.
+
+
+## Update — 2026-12-05: long-rotation boundaries and D1 recovery evidence
+
+- **ATT-003:** Web/Dart pairing now uses the scheduled end as the reference for overrun when a scheduled rotation exceeds the policy limit. Regression tests cover open 96h and 168h rotations and exact boundaries: OPEN before/just after scheduled end, MISSING_CHECK_OUT at 24h, OVERDUE_OPEN_SHIFT at 72h. No report UI or PDF code changed.
+- **Web PR #204:** head `f7efed18552c1cbdc83a54a1c8f9941726e79d65`, base `main`; ready for review, not merged. Backend Check **253/253**, Frontend CI, CodeQL, Workflow Security Audit, Trivy, OSV, Secret Scanning and Dependency Review passed. See [PR #204](https://github.com/AbuNizar963/Hadir/pull/204).
+- **Flutter PR #205:** head `79be6ca1b494712b713ee44384e64cced2717e8e`, base `flutter-mobile-app`; draft, not merged. `flutter analyze`, `flutter test`, cross-platform attendance contract verification and isolated backend upgrade/recovery passed on Android and iOS runners; Android APK and unsigned iOS builds were still running when this note was prepared. See [PR #205](https://github.com/AbuNizar963/Hadir/pull/205) and [Flutter App CI](https://github.com/AbuNizar963/Hadir/actions/runs/47439915112).
+- **INF-001 — live D1 recovery test:** a temporary EU D1 database using the production storage backend was created with synthetic rows only. A Time Travel bookmark was captured; one row was changed, another deleted and a third inserted; restore to the bookmark returned the original two rows exactly. The temporary database was deleted after verification. No production data was exported or modified. The production `hadir` database has a current Time Travel bookmark available.
+- **Backup limitation:** R2 bucket `hadir-d1-backups` currently lists one 1,083-byte JSON manifest at `production/2026-12-03/pre-migration-bookmark.json`; it is not a durable SQL dump. A permanent SQL export in R2 and a restore from that export remain unverified. The manual `deploy-api.yml` workflow contains an export/upload/byte-compare/local-restore gate, but it was not dispatched because it continues into production deployment steps.
+- **D1 verification limitation:** the D1 SQL API rejected `PRAGMA integrity_check` and `PRAGMA foreign_key_check` with `SQLITE_AUTH`; these checks are only claimed for the isolated SQLite CI harness, not for the live D1 drill.
+- **Read-only migration inventory:** production `hadir` ledger ends at `0046`; Stage `hadir-rollout-stage-20261203` ends at `0035`; the pre-existing `hadir-restore-isolated-20261204` ends at `0036`. No migrations were applied to any of these databases. Production, Stage and existing restore-isolated databases were not modified.
+- **Remaining gaps:** durable Web replay after page reload and offline/online conflict handling; permanent R2 SQL backup and restore from that backup; Stage/Production migration rollout and Worker/Pages deployment; fresh mobile/PDF/print visual acceptance baselines; and the other partial HR/payroll/approval requirements listed above. These PRs do not close those wider gaps.
