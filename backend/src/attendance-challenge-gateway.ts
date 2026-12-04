@@ -131,12 +131,9 @@ export default {
         );
       }
 
-      const authHeaders = new Headers(request.headers);
-      authHeaders.delete("upgrade");
-      authHeaders.set("authorization", `Bearer ${token}`);
       const authRequest = new Request(request.url, {
         method: "GET",
-        headers: authHeaders,
+        headers: { authorization: `Bearer ${token}` },
       });
       const actor = await actorFromBase(authRequest, env, ctx);
       if (!actor?.id) {
