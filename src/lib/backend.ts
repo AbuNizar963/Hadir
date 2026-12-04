@@ -141,6 +141,12 @@ function dataUrlToBlob(dataUrl: string): Blob {
 function isTransientNetworkError(error: unknown): boolean {
   if (error instanceof DOMException && error.name === "AbortError") return true;
   if (!(error instanceof Error)) return false;
+  const status = (error as Error & { status?: unknown }).status;
+  if (
+    typeof status === "number" &&
+    (status === 408 || status === 429 || status >= 500)
+  )
+    return true;
   return (
     error.message === "Failed to fetch" ||
     error.message === "Load failed" ||
@@ -218,7 +224,12 @@ async function request<T>(
       const requestId = typeof error.requestId === "string"
         ? error.requestId
         : response.headers.get("x-request-id");
-      throw new Error(requestId ? `${safeMessage}\nرمز المتابعة: ${requestId}` : safeMessage);
+      const apiError = new Error(
+        requestId ? `${safeMessage}\nرمز المتابعة: ${requestId}` : safeMessage,
+      ) as Error & { status?: number; requestId?: string };
+      apiError.status = response.status;
+      if (requestId) apiError.requestId = requestId;
+      throw apiError;
     }
     return data as T;
   } catch (error) {
