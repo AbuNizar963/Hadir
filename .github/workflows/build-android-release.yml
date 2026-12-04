@@ -9,15 +9,17 @@ on:
         default: ''
         type: string
 
-permissions:
-  contents: write
-  id-token: write
-  attestations: write
+permissions: {}
 
 jobs:
-  build-android-release:
+  build:
     name: Build signed production Android APK
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      release_version: ${{ steps.release_version.outputs.release_version }}
+      release_tag: ${{ steps.release_version.outputs.release_tag }}
 
     steps:
       - name: Checkout main branch
@@ -235,6 +237,29 @@ jobs:
             printf 'يمكن التحقق من التوقيع باستخدام cosign verify-blob وفق تعليمات المستودع.\n'
           } > release-assets/RELEASE_NOTES.md
 
+      - name: Upload release assets for isolated publishing
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: hadir-release-assets
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Sign, attest, and publish release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download release assets
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: hadir-release-assets
+          path: release-assets
+
       - name: Install Cosign
         uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62
 
@@ -262,8 +287,8 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.release_version.outputs.release_tag }}
-          RELEASE_VERSION: ${{ steps.release_version.outputs.release_version }}
+          RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
+          RELEASE_VERSION: ${{ needs.build.outputs.release_version }}
         run: |
           gh release create "$RELEASE_TAG" \
             release-assets/app-release.apk \
