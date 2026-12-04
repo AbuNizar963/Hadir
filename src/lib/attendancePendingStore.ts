@@ -184,3 +184,17 @@ export function removePendingAttendanceAttempt(
   const next = current.filter((attempt) => attempt.challengeId !== challengeId);
   return next.length !== current.length && writeAttempts(scope, next, resolved);
 }
+
+/**
+ * A replay queue is scoped to the employee who created it. The caller must
+ * re-check the live session before each request because shared-device
+ * accounts can change while an asynchronous replay is in progress.
+ */
+export function isAttendanceReplayOwner(
+  queuedEmployeeId: string,
+  activeEmployeeId: string | null | undefined,
+): boolean {
+  const queued = queuedEmployeeId.trim();
+  const active = String(activeEmployeeId || "").trim();
+  return queued.length > 0 && active.length > 0 && queued === active;
+}
