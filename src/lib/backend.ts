@@ -719,17 +719,24 @@ export async function createBackendAttendance(
           submitError instanceof Error ? submitError.message : String(submitError || "");
 
         if (!isTransientNetworkError(submitError)) {
-          if (pendingSaved) {
+          const statusCode = (submitError as Error & { status?: number }).status;
+          if (pendingSaved && statusCode !== 401) {
             const status = /انتهت صلاحية التحقق|رمز التحقق غير موجود أو انتهت صلاحيته/i.test(
               message,
             )
               ? "expired"
-              : "needs-review";
-            updatePendingAttendanceAttempt(
-              employeeId,
-              challenge.challengeId,
-              status,
-            );
+              : /غير مصرح|unauthorized|تسجيل الدخول|انتهت صلاحية الجلسة/i.test(
+                    message,
+                  )
+                ? "pending"
+                : "needs-review";
+            if (status !== "pending") {
+              updatePendingAttendanceAttempt(
+                employeeId,
+                challenge.challengeId,
+                status,
+              );
+            }
           }
           throw submitError;
         }
