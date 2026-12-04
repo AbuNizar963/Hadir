@@ -53,7 +53,7 @@ function json(data: unknown, status: number, request: Request, env: Env) {
       "access-control-allow-origin": allowedOrigin(request, env),
       "access-control-allow-credentials": "true",
       "access-control-allow-headers":
-        "content-type, authorization, x-device-id",
+        "content-type, authorization, x-device-id, x-attendance-source",
       "access-control-allow-methods": "GET,POST,PATCH,PUT,DELETE,OPTIONS",
       "cache-control": "no-store",
     },
