@@ -81,7 +81,7 @@ Dart SDK المستقل (3.14.2 arm64) وعلى اختبار الحزمة الن
 | Flutter PR #205 | `flutter analyze`, `flutter test`, cross-platform contract and isolated backend upgrade/recovery passed on the current SHA; Android/iOS builds were still running at this note. [Run](https://github.com/AbuNizar963/Hadir/actions/runs/47439915112) |
 | Isolated D1 Time Travel | bookmark → mutate/delete/insert synthetic rows → restore → original rows verified; temporary DB deleted. No production data used. |
 
-D1 SQL API does not permit `PRAGMA integrity_check` or `PRAGMA foreign_key_check` (returned `SQLITE_AUTH`); CI's SQLite recovery harness remains the evidence for those checks. R2 currently contains a bookmark manifest only, not a durable SQL export. Production/Stage D1 were not modified.
+D1 SQL API does not permit `PRAGMA integrity_check` or `PRAGMA foreign_key_check` (returned `SQLITE_AUTH`); CI's SQLite recovery harness and the production backup workflow's local SQLite restore are the evidence for those checks. The EU R2 `hadir-d1-backups` namespace contains five SQL/manifest pairs; latest manifest records `restore_test: passed` (workflow run 47379211016). The default-jurisdiction namespace contains the bookmark manifest. No production/Stage D1 migrations were applied during this audit.
 
 
 ## Follow-up validation — 2026-12-05 (latest review branches)
