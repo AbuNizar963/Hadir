@@ -24,7 +24,7 @@ Avoid requiring a check name until that check has completed successfully at leas
 
 ## Actions security
 
-- Set the default workflow token permission to ** read repository contents**.
+- Set the default workflow token permission to **Read repository contents**.
 - Require actions to be selected from an approved list where practical.
 - Prefer actions pinned to immutable commit SHAs for high-assurance workflows; use Dependabot to keep pins updated.
 - Do not expose production Cloudflare secrets to pull requests from forks.
