@@ -34,7 +34,7 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
-          git fetch origin "$BASE_REF" --depth=1
+          git fetch origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF" --depth=1
           cd ..
           node backend/scripts/check-safe-pr.mjs "origin/$BASE_REF"
       - name: Test bounded request body handling
