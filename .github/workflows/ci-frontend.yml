@@ -9,7 +9,6 @@ on:
       - "public/**"
       - "scripts/**"
       - "package.json"
-      - "package-lock.json"
       - "bun.lock"
       - "tsconfig*.json"
       - "vite.config.*"
