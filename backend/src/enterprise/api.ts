@@ -11,11 +11,9 @@ import {
   ENGINE_VERSION,
 } from "./types";
 import {
-  endOfLocalDay,
   dayKey,
   isDateKey,
   isValidTimeZone,
-  startOfLocalDay,
 } from "./time";
 import {
   appendCorrection,
@@ -289,8 +287,21 @@ export async function handleEnterpriseApi(
         ? (await listEmployeeIdsInScope(env.DB, currentActor)) || []
         : undefined;
     const timezone = await systemTimeZone(env);
-    const fromInstant = startOfLocalDay(from, timezone).toISOString();
-    const toInstant = endOfLocalDay(to, timezone).toISOString();
+    // Event dates belong to the IANA timezone persisted with each raw event.
+    // Query a UTC envelope wide enough for every civil offset (UTC-12..UTC+14),
+    // then filter by each event's effective instant and historical timezone.
+    const fromUtcDay = Date.UTC(
+      Number(from.slice(0, 4)),
+      Number(from.slice(5, 7)) - 1,
+      Number(from.slice(8, 10)),
+    );
+    const toUtcDayExclusive = Date.UTC(
+      Number(to.slice(0, 4)),
+      Number(to.slice(5, 7)) - 1,
+      Number(to.slice(8, 10)) + 1,
+    );
+    const fromInstant = new Date(fromUtcDay - 24 * 60 * 60_000).toISOString();
+    const toInstant = new Date(toUtcDayExclusive + 24 * 60 * 60_000).toISOString();
     const raw = await listTimeEvents(env.DB, {
       employeeId: employeeId || undefined,
       employeeIds,
@@ -303,11 +314,16 @@ export async function handleEnterpriseApi(
       from: fromInstant,
       to: toInstant,
     });
+    const effectiveEvents = applyCorrections(raw, corrections).filter((event) => {
+      const effectiveDay = dayKey(new Date(event.effectiveOccurredAt), event.timezone);
+      return effectiveDay >= from && effectiveDay <= to;
+    });
     return json(
       {
         contractVersion: CONTRACT_VERSION,
         timezone,
-        events: applyCorrections(raw, corrections),
+        timezonePolicy: "event-effective-iana",
+        events: effectiveEvents,
       },
       200,
       origin,
