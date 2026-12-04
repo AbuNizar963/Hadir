@@ -12,6 +12,7 @@ import {
 import { handleWorkforce } from "./workforce";
 import { handleEmployeeAttendance } from "./employee-attendance-gateway";
 import { handleAdministrativeAttendancePreparation } from "./attendance-engine-admin-commands";
+import { normalizeRequestId } from "./diagnostics";
 
 type Env = {
   REALTIME: DurableObjectNamespace;
@@ -241,8 +242,7 @@ function errorResponse(error: unknown, origin: string) {
 }
 
 export { HadirRealtime };
-export default {
-  async fetch(
+async function handleRequest(
     request: Request,
     env: Env,
     ctx: ExecutionContext,
@@ -605,5 +605,22 @@ export default {
     } catch (error) {
       return errorResponse(error, origin);
     }
+}
+
+export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const requestId = normalizeRequestId(request.headers.get("x-request-id"));
+    const headers = new Headers(request.headers);
+    headers.set("x-request-id", requestId);
+    const response = await handleRequest(new Request(request, { headers }), env, ctx);
+    // Cloudflare WebSocket upgrade responses cannot be reconstructed as ordinary Responses.
+    if (response.status === 101) return response;
+    const responseHeaders = new Headers(response.headers);
+    responseHeaders.set("x-request-id", requestId);
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: responseHeaders,
+    });
   },
 };
