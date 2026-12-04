@@ -137,8 +137,10 @@ void main() {
 
         expect(openStatus(occurrence.end.subtract(const Duration(minutes: 1))), 'OPEN');
         expect(openStatus(occurrence.end.add(const Duration(minutes: 1))), 'OPEN');
-        expect(openStatus(occurrence.end.add(const Duration(hours: 25))), 'MISSING_CHECK_OUT');
-        expect(openStatus(occurrence.end.add(const Duration(hours: 73))), 'OVERDUE_OPEN_SHIFT');
+        expect(openStatus(occurrence.end.add(const Duration(hours: 24)).subtract(const Duration(minutes: 1))), 'OPEN');
+        expect(openStatus(occurrence.end.add(const Duration(hours: 24))), 'MISSING_CHECK_OUT');
+        expect(openStatus(occurrence.end.add(const Duration(hours: 72)).subtract(const Duration(minutes: 1))), 'MISSING_CHECK_OUT');
+        expect(openStatus(occurrence.end.add(const Duration(hours: 72))), 'OVERDUE_OPEN_SHIFT');
       }
     }
   });
