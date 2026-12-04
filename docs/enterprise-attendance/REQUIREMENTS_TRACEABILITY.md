@@ -386,3 +386,14 @@ This entry supersedes earlier notes that the latest Actions runs were pending or
 - Backend Check الأحدث على رؤوس الكود: Web 0ec1609aacf82b5d4cca38ed7dba9e58567dc07c نجح 238/238، وFlutter 5821f1e92873deb2cdf610e2d36c95cc00c893ea نجح 215/215، مع نجاح migration-chain/recovery المعزول.
 - Web Frontend CI على SHA 0ec1609a… ناجح. CodeQL كان قيد التنفيذ عند هذا التحديث. Flutter App CI على SHA 5821f1e… قيد التنفيذ؛ لا تُعدّ حزم Android/iOS ناجحة قبل اكتمال خطوات البناء ورفع artifacts.
 - أي commit توثيقي لاحق لهذا الملحق لا يغير كود التطبيق الذي اختبرته هذه التشغيلات.
+
+
+## Verification refresh — 2026-12-05 (PR #198)
+
+- **Web head:** `60d5528a7a0074a1d8027bb238d30d4d38230c92` on PR #198. In addition to the previously documented attendance, event-timezone, organization accrual, and mirror-reconciliation changes, the scheduled holiday-calendar refresh now derives its year using the centrally configured system timezone rather than APP_TIMEZONE alone.
+- **Web backend CI:** [47426907558](https://github.com/AbuNizar963/Hadir/actions/runs/47426907558) passed, including the 240-test backend suite and isolated migration/recovery checks.
+- **Web frontend CI:** [47426907440](https://github.com/AbuNizar963/Hadir/actions/runs/47426907440) passed route verification, typecheck, lint, and production build.
+- **Security CI:** CodeQL [47426907372](https://github.com/AbuNizar963/Hadir/actions/runs/47426907372), Workflow Security Audit [47426907340](https://github.com/AbuNizar963/Hadir/actions/runs/47426907340), Trivy [47426907377](https://github.com/AbuNizar963/Hadir/actions/runs/47426907377), OSV [47426908310](https://github.com/AbuNizar963/Hadir/actions/runs/47426908310), Secret Scanning [47426907369](https://github.com/AbuNizar963/Hadir/actions/runs/47426907369), and Dependency Review [47426907460](https://github.com/AbuNizar963/Hadir/actions/runs/47426907460) passed.
+- **Production read-only check:** 5 legacy attendance rows, 0 missing raw-event mirrors, 10 mirrored legacy events; one organization is configured for Asia/Damascus with 143 active employees. These were SELECT-only checks; no D1 writes or migrations were performed.
+- PR #198 remains open and Draft. PR #199 remains open and Ready for review. The base branches `main` and `flutter-mobile-app` remain unchanged. No merge, production D1 migration, Worker/Pages deployment, or production configuration change was made.
+- The operational gaps documented above remain open: durable push outbox/retry/DLQ, general parallel/conditional approvals, policy-defined payroll calculations, durable backup and real D1 restore drill, approved attachment-retention period, durable Web offline replay/conflict handling, and fresh visual/PDF/print regression baselines. This verification refresh does not mark those requirements complete.
