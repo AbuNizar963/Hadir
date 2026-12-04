@@ -18,7 +18,7 @@ type ActiveResetLock = {
 const RESET_RECORD_PREFIX = "reset:idempotency:";
 const RESET_ACTIVE_KEY = "reset:active";
 const RESET_RECORD_TTL_MS = 24 * 60 * 60 * 1000;
-const RESET_LOCK_TTL_MS = 30 * 60 * 1000;
+const RESET_LOCK_TTL_MS = 2 * 60 * 60 * 1000;
 const RESET_KEY_PATTERN = /^reset-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const REQUEST_ID_PATTERN = /^req_[a-zA-Z0-9_-]{8,64}$/;
 
