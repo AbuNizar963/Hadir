@@ -16,7 +16,8 @@ import { currentManager, currentSession } from "@/lib/auth";
 import { setManagerSession, setSession } from "@/lib/storage";
 import { enableWebPush } from "@/lib/push";
 import type { Employee, AdminAccount } from "@/types";
-import { ToastProvider } from "@/components/system/ToastProvider";
+import { ToastProvider, toast } from "@/components/system/ToastProvider";
+import { replayPendingAttendance } from "@/lib/backend";
 
 const EmployeeLogin = lazy(
   () => import("@/features/auth/employee/EmployeeLogin"),
@@ -56,8 +57,56 @@ const NotFound = lazy(() => import("@/pages/NotFound"));
 const ManagerOnly = ({ children }: { children: React.ReactNode }) => (
   <ProtectedManager>{children}</ProtectedManager>
 );
+function AttendanceReplayBridge() {
+  const employee = currentSession();
+
+  useEffect(() => {
+    const employeeId = employee?.employeeId;
+    if (!employeeId) return;
+
+    let alive = true;
+    let running = false;
+    let attentionShown = false;
+
+    const replay = async () => {
+      if (running || navigator.onLine === false) return;
+      running = true;
+      try {
+        const summary = await replayPendingAttendance(employeeId);
+        if (!alive) return;
+
+        if (summary.confirmed > 0) {
+          toast.success(
+            "تم تأكيد تسجيل حضور سابق",
+            "تمت مزامنة " + summary.confirmed + " محاولة بعد عودة الاتصال.",
+          );
+        }
+        if (!attentionShown && (summary.expired > 0 || summary.needsReview > 0)) {
+          attentionShown = true;
+          toast.warning(
+            "توجد محاولة حضور سابقة لم يتم تأكيدها",
+            "لم تُعتمد المحاولة تلقائياً. أعد التسجيل أو تواصل مع الإدارة للمراجعة.",
+          );
+        }
+      } finally {
+        running = false;
+      }
+    };
+
+    void replay();
+    window.addEventListener("online", replay);
+    return () => {
+      alive = false;
+      window.removeEventListener("online", replay);
+    };
+  }, [employee?.employeeId]);
+
+  return null;
+}
+
 const EmployeeShell = ({ children }: { children: React.ReactNode }) => (
   <ProtectedEmployee>
+    <AttendanceReplayBridge />
     <EmployeeLayout>{children}</EmployeeLayout>
   </ProtectedEmployee>
 );
