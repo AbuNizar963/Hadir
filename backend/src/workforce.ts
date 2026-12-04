@@ -2,7 +2,7 @@ import { requestWithBodyLimit } from "./request-body-limit.js";
 import { sendUserPush } from "./push";
 import { submitAttendanceThroughCentralEngine } from "./attendance-engine-central";
 import { resetSystemData } from "./test-data-reset";
-import { createDiagnosticEvent, normalizeRequestId, resetErrorCode } from "./diagnostics";
+import { createDiagnosticEvent, normalizeRequestId, resetErrorCode, safeErrorSummary } from "./diagnostics";
 
 type Env = {
   DB: D1Database;
@@ -759,13 +759,6 @@ export async function handleWorkforce(
   ) {
     const requestId = normalizeRequestId(req.headers.get("x-request-id"));
     if (actor?.role !== "owner") return J({ ok: false, code: "AUTH_FORBIDDEN", message: "هذه العملية متاحة لحساب المالك فقط.", requestId }, 403, requestId);
-    const startedAt = Date.now();
-    const startedEvent = createDiagnosticEvent({
-      level: "info", code: "RESET_STARTED", service: "worker",
-      phase: "reset.start", operation: "resetSystemData", requestId,
-      actorRole: "owner", outcome: "success",
-    });
-    console.info(JSON.stringify(startedEvent));
     const body = (await req.json().catch(() => ({}))) as {
       mode?: unknown;
       confirmation?: unknown;
@@ -787,6 +780,12 @@ export async function handleWorkforce(
     if (String(body.confirmation || "") !== expectedConfirmation)
       return J({ ok: false, code: "RESET_CONFIRMATION_INVALID", message: "عبارة التأكيد غير صحيحة. لم يتم حذف أي بيانات.", requestId }, 400, requestId);
 
+    const startedAt = Date.now();
+    console.info(JSON.stringify(createDiagnosticEvent({
+      level: "info", code: "RESET_STARTED", service: "worker",
+      phase: "reset.start", operation: "resetSystemData", requestId,
+      actorRole: "owner", outcome: "success",
+    })));
     try {
       const result = await resetSystemData(env, mode, actor.id);
       const outcome = result.ok ? "success" : "partial";
@@ -806,6 +805,7 @@ export async function handleWorkforce(
       const code = resetErrorCode(error);
       const rawMessage = error instanceof Error ? error.message : String(error ?? "Unknown error");
       const phase = rawMessage.split(":")[0].slice(0, 80) || "reset.unknown";
+      const safeSummary = safeErrorSummary(error);
       console.error(JSON.stringify(createDiagnosticEvent({
         level: "error",
         code,
@@ -817,7 +817,7 @@ export async function handleWorkforce(
         durationMs: Date.now() - startedAt,
         outcome: "failed",
         errorName: error instanceof Error ? error.name : "UnknownError",
-        errorMessage: rawMessage,
+        errorMessage: safeSummary,
       })));
       return J({
         ok: false,
