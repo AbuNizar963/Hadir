@@ -102,6 +102,65 @@ export default {
       return base.fetch(request, env, ctx);
     }
 
+    if (path === "/api/realtime" && request.method === "GET") {
+      if (!env.REALTIME) {
+        return json(
+          { ok: false, error: "Realtime غير مفعّل" },
+          503,
+          request,
+          env,
+        );
+      }
+
+      if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
+        return json(
+          { ok: false, error: "WebSocket upgrade مطلوب" },
+          426,
+          request,
+          env,
+        );
+      }
+
+      const token = String(url.searchParams.get("token") || "").trim();
+      if (!token) {
+        return json(
+          { ok: false, error: "غير مصرح" },
+          401,
+          request,
+          env,
+        );
+      }
+
+      const authHeaders = new Headers(request.headers);
+      authHeaders.delete("upgrade");
+      authHeaders.set("authorization", `Bearer ${token}`);
+      const authRequest = new Request(request.url, {
+        method: "GET",
+        headers: authHeaders,
+      });
+      const actor = await actorFromBase(authRequest, env, ctx);
+      if (!actor?.id) {
+        return json(
+          { ok: false, error: "غير مصرح" },
+          401,
+          request,
+          env,
+        );
+      }
+
+      const realtimeHeaders = new Headers(request.headers);
+      const realtimeRequest = new Request(
+        `https://realtime/connect?userId=${encodeURIComponent(String(actor.id))}`,
+        {
+          method: "GET",
+          headers: realtimeHeaders,
+        },
+      );
+      return env.REALTIME.get(env.REALTIME.idFromName("hadir-global")).fetch(
+        realtimeRequest,
+      );
+    }
+
     if (path === "/api/attendance/challenge" && request.method === "POST") {
       try {
         const actor = await actorFromBase(request, env, ctx);
