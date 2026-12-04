@@ -12,11 +12,16 @@ import type { EventSource } from "./types";
 
 export function mapLegacySource(hint: string, internal: boolean): EventSource {
   const value = String(hint || "").toLowerCase();
+  if (!internal) {
+    return value.includes("mobile") || value.includes("flutter") || value.includes("android")
+      ? "MOBILE"
+      : "WEB";
+  }
   if (value.includes("vip")) return "VIP";
-  if (value.includes("auto") || value.includes("scheduled")) return "AUTO";
-  if (value.includes("manager") || value.includes("admin") || value.includes("central")) return "ADMIN";
-  if (value.includes("mobile") || value.includes("flutter") || value.includes("android")) return "MOBILE";
-  return internal ? "ADMIN" : "WEB";
+  if (value.includes("auto") || value.includes("scheduled") || value.includes("central"))
+    return "AUTO";
+  if (value.includes("device")) return "DEVICE";
+  return "ADMIN";
 }
 
 export async function mirrorLegacyAttendanceEvent(
@@ -31,7 +36,10 @@ export async function mirrorLegacyAttendanceEvent(
     internal: boolean;
     deviceId: string;
     ip: string;
-    qrCode: string;
+    requestId?: string;
+    actorId?: string;
+    actorRole?: string;
+    actorName?: string;
     reconciliation?: boolean;
   },
 ): Promise<boolean> {
@@ -45,16 +53,19 @@ export async function mirrorLegacyAttendanceEvent(
       timezone: input.timezone,
       source: mapLegacySource(input.sourceHint, input.internal),
       provenance: {
+        ...(input.actorId ? { actorId: input.actorId } : {}),
+        ...(input.actorRole ? { actorRole: input.actorRole } : {}),
+        ...(input.actorName ? { actorName: input.actorName } : {}),
         deviceId: input.deviceId,
         ip: input.ip,
-        requestId: input.id,
+        requestId: input.requestId || input.id,
         ruleId: input.reconciliation
           ? "legacy-attendance-reconciliation"
           : "legacy-attendance-write-through",
         ruleVersion: "1.0.0",
         note: input.reconciliation
-          ? `reconciled from legacy attendance; original receipt time unavailable; ${input.qrCode}`
-          : input.qrCode,
+          ? "reconciled from legacy attendance; original receipt time and actor identity unavailable"
+          : "legacy attendance write-through; QR proof validated server-side",
       },
       idempotencyKey: `legacy-attendance:${input.id}`,
     });
