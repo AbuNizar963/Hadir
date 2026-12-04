@@ -40,14 +40,18 @@ export async function enableWebPush(
     return "unsupported";
   try {
     let vapidPublicKey = VAPID_PUBLIC_KEY;
-    if (!vapidPublicKey) {
+    try {
       const keyResponse = await fetch(`${API_URL}/api/push/public-key`, {
         cache: "no-store",
       });
-      if (keyResponse.ok)
-        vapidPublicKey = String(
+      if (keyResponse.ok) {
+        const serverPublicKey = String(
           ((await keyResponse.json()) as any)?.publicKey || "",
         ).trim();
+        if (serverPublicKey) vapidPublicKey = serverPublicKey;
+      }
+    } catch {
+      // Retain the build-time key when the public-key endpoint is temporarily unavailable.
     }
     if (!vapidPublicKey) return "unconfigured";
 
