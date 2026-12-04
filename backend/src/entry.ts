@@ -29,7 +29,7 @@ const SESSION_COOKIE = "hadir_session";
 const cors = (origin: string) => ({
   "access-control-allow-origin": origin,
   "access-control-allow-credentials": "true",
-  "access-control-allow-headers": "content-type, authorization, x-device-id",
+  "access-control-allow-headers": "content-type, authorization, x-device-id, x-request-id",
   "access-control-allow-methods": "GET,POST,PATCH,PUT,DELETE,OPTIONS",
   "access-control-max-age": "86400",
   "cache-control": "no-store",
@@ -208,7 +208,7 @@ function addDeviceCookie(
   headers.set("access-control-allow-credentials", "true");
   headers.set(
     "access-control-allow-headers",
-    "content-type, authorization, x-device-id",
+    "content-type, authorization, x-device-id, x-request-id",
   );
   headers.set(
     "access-control-allow-methods",

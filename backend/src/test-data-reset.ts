@@ -204,12 +204,22 @@ async function deleteBucketObjects(
 }
 
 async function verifyDatabase(db: D1Database): Promise<void> {
-  const quickCheck = await db.prepare("PRAGMA quick_check").first<Record<string, unknown>>();
+  let quickCheck: Record<string, unknown> | null;
+  try {
+    quickCheck = await db.prepare("PRAGMA quick_check").first<Record<string, unknown>>();
+  } catch (error) {
+    throw new Error(`RESET_DATABASE_QUICK_CHECK_ERROR:${error instanceof Error ? error.message : String(error)}`);
+  }
   const quickValue = quickCheck ? Object.values(quickCheck)[0] : null;
   if (String(quickValue || "").toLowerCase() !== "ok")
     throw new Error(`RESET_DATABASE_QUICK_CHECK_FAILED:${String(quickValue || "no result")}`);
 
-  const foreignKeys = await db.prepare("PRAGMA foreign_key_check").all<Record<string, unknown>>();
+  let foreignKeys: { results?: Record<string, unknown>[] };
+  try {
+    foreignKeys = await db.prepare("PRAGMA foreign_key_check").all<Record<string, unknown>>();
+  } catch (error) {
+    throw new Error(`RESET_DATABASE_FOREIGN_KEY_CHECK_ERROR:${error instanceof Error ? error.message : String(error)}`);
+  }
   if ((foreignKeys.results || []).length)
     throw new Error(`RESET_FOREIGN_KEY_CHECK_FAILED:${JSON.stringify(foreignKeys.results.slice(0, 10))}`);
 }
@@ -265,9 +275,14 @@ export async function resetSystemData(
 
   const foreignKeys: Array<{ child: string; parent: string }> = [];
   for (const child of tableNames) {
-    const rows = await env.DB.prepare(
-      `PRAGMA foreign_key_list(${quoteIdentifier(child)})`,
-    ).all<{ table: string }>();
+    let rows: { results?: { table: string }[] };
+    try {
+      rows = await env.DB.prepare(
+        `PRAGMA foreign_key_list(${quoteIdentifier(child)})`,
+      ).all<{ table: string }>();
+    } catch (error) {
+      throw new Error(`RESET_FOREIGN_KEY_SCHEMA_READ_FAILED:${child}:${error instanceof Error ? error.message : String(error)}`);
+    }
     for (const row of rows.results || []) {
       const parent = safeTableName(row.table);
       if (parent) foreignKeys.push({ child, parent });
@@ -320,7 +335,12 @@ export async function resetSystemData(
   // D1 batch is transactional. Do not turn deferred constraints off before
   // commit: doing so can re-trigger the FK failure this reset is designed to
   // avoid. A failed statement rolls back the complete D1 batch.
-  const results = await env.DB.batch(statements);
+  let results: D1Result<unknown>[];
+  try {
+    results = await env.DB.batch(statements);
+  } catch (error) {
+    throw new Error(`RESET_D1_BATCH_FAILED:${error instanceof Error ? error.message : String(error)}`);
+  }
   const deleted: Record<string, number> = {};
   operations.forEach((operation, index) => {
     const changes = Number((results[index + 1] as any)?.meta?.changes || 0);

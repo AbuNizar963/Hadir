@@ -13,12 +13,13 @@ type Env = {
   VAPID_SUBJECT?: string;
 };
 type Actor = { id: string; role: string; name?: string };
-const J = (x: unknown, s = 200) =>
+const J = (x: unknown, s = 200, requestId?: string) =>
   new Response(JSON.stringify(x), {
     status: s,
     headers: {
       "content-type": "application/json",
       "cache-control": "no-store",
+      ...(requestId ? { "x-request-id": requestId } : {}),
     },
   });
 const id = () => crypto.randomUUID();
@@ -779,12 +780,15 @@ export async function handleWorkforce(
 
     try {
       const result = await resetSystemData(env, mode, actor.id);
-      return J(result, result.ok ? 200 : 207);
+      return J(result, result.ok ? 200 : 207, req.headers.get("x-request-id") || undefined);
     } catch (error) {
+      const requestId = req.headers.get("x-request-id") || undefined;
       return J(
         {
           ok: false,
           mode,
+          requestId,
+          phase: "resetSystemData",
           error:
             error instanceof Error
               ? error.message
@@ -792,6 +796,7 @@ export async function handleWorkforce(
           message: "فشلت عملية إعادة الضبط. راجع الخطأ قبل إعادة المحاولة.",
         },
         500,
+        requestId,
       );
     }
   }

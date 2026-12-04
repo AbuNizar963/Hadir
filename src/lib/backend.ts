@@ -28,6 +28,13 @@ const ADMIN_TOKEN_KEY = "hadir.api.token.admin";
 const EMPLOYEE_TOKEN_KEY = "hadir.api.token.employee";
 const EMPLOYEE_SESSION_KEY = "hadir.session";
 const MANAGER_SESSION_KEY = "hadir.manager_session";
+function createRequestId(): string {
+  try {
+    return crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  } catch {
+    return String(Date.now());
+  }
+}
 function readStoredJson<T>(key: string): T | null {
   if (typeof window === "undefined") return null;
   try {
@@ -183,6 +190,7 @@ async function request<T>(
   const role = roleHint || activeRole();
   const authToken = role ? tokenForRole(role) : token();
   if (authToken) headers.set("authorization", `Bearer ${authToken}`);
+  headers.set("x-request-id", createRequestId());
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 20000);
   try {

@@ -15,10 +15,7 @@ import "./styles/settings-compact.css";
 import "./styles/workforce-card-polish.css";
 import "./styles/attendance-actions.css";
 import { seedIfEmpty } from "@/lib/storage";
-import {
-  installGlobalDiagnostics,
-  recordDiagnostic,
-} from "@/lib/systemDiagnostics";
+import { installGlobalDiagnostics } from "@/lib/systemDiagnostics";
 import { startRealtimeSync } from "@/lib/realtime";
 import { installApiCredentials } from "@/lib/apiCredentials";
 import { installDeviceDirectoryEnhancer } from "./deviceDirectoryEnhancer";
@@ -95,15 +92,6 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
     void registerServiceWorker().catch(() => undefined);
   });
 }
-
-window.addEventListener("unhandledrejection", (event) => {
-  recordDiagnostic(
-    "error",
-    "APP_UNHANDLED_REJECTION",
-    "حدث خطأ غير معالج في التطبيق.",
-    event.reason,
-  );
-});
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
