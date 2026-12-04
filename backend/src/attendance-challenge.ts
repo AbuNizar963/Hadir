@@ -3,20 +3,26 @@ type ChallengeEnv = {
   APP_TIMEZONE?: string;
 };
 
+type NormalizedChallengePayload = {
+  type: "check-in" | "check-out";
+  qrCode: string;
+  lat: number;
+  lng: number;
+  locationId: string | null;
+  deviceId: string;
+};
+
 type ChallengeResult =
   | {
       ok: true;
       challengeId: string;
-      replayed?: true;
-      record?: Record<string, unknown>;
-      normalizedPayload?: {
-        type: "check-in" | "check-out";
-        qrCode: string;
-        lat: number;
-        lng: number;
-        locationId: string | null;
-        deviceId: string;
-      };
+      replayed: true;
+      record: Record<string, unknown>;
+    }
+  | {
+      ok: true;
+      challengeId: string;
+      normalizedPayload: NormalizedChallengePayload;
     }
   | { ok: false; status: number; error: string };
 
