@@ -12,13 +12,14 @@ Thank you for helping improve Hadir. Changes should be focused, reviewable, test
 
 ## Local setup
 
-Frontend:
+Frontend (Bun is the repository's package manager):
 
 \`\`\`bash
-npm ci
-npm run typecheck
-npm run lint
-npm run build
+bun install --frozen-lockfile
+bun run verify:routes
+bun run typecheck
+bun run lint
+bun run build
 \`\`\`
 
 Backend:
