@@ -500,10 +500,7 @@ export default {
       if (!mode)
         return json({ error: "نوع إعادة الضبط غير صحيح." }, 400, o);
 
-      const expectedConfirmation =
-        mode === "full"
-          ? "إعادة ضبط النظام بالكامل"
-          : "حذف البيانات التشغيلية فقط";
+      const expectedConfirmation = "تأكيد";
       if (String(body.confirmation || "") !== expectedConfirmation)
         return json(
           { error: "عبارة التأكيد غير صحيحة. لم يتم حذف أي بيانات." },
