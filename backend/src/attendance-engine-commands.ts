@@ -25,7 +25,7 @@ const json = (data: unknown, status = 200, origin = "*") =>
       "access-control-allow-origin": origin,
       "access-control-allow-credentials": "true",
       "access-control-allow-headers":
-        "content-type, authorization, x-device-id",
+        "content-type, authorization, x-device-id, x-attendance-source",
       "access-control-allow-methods": "GET,POST,PATCH,PUT,DELETE,OPTIONS",
       "cache-control": "no-store",
     },
@@ -338,6 +338,7 @@ export async function handleEmployeeAttendance(
   origin: string,
   trustedTimestamp?: string,
   internal = false,
+  provenanceActor?: { id: string; role: string; name?: string },
 ) {
   if (actor?.role !== "staff") return null;
   if (req.method === "GET") {
@@ -694,17 +695,31 @@ export async function handleEmployeeAttendance(
       409,
       origin,
     );
+  const sourceHint = String(req.headers.get("x-attendance-source") || "");
+  const provenanceActorId =
+    provenanceActor?.id || (internal ? "system:central-engine" : String(actor.id));
+  const provenanceActorRole =
+    provenanceActor?.role || (internal ? "SYSTEM" : String(actor.role || "staff"));
+  const provenanceActorName =
+    provenanceActor?.name || (internal ? "المحرك المركزي" : String(fresh.employee.name || ""));
+  const requestId = String(
+    req.headers.get("cf-ray") || req.headers.get("x-request-id") || id,
+  );
+
   await mirrorLegacyAttendanceEvent(env.DB, {
     id,
     employeeId: fresh.employee.id,
     type,
     timestamp,
     timezone,
-    sourceHint: String(req.headers.get("x-attendance-source") || ""),
+    sourceHint,
     internal,
     deviceId: deviceId || "unknown",
     ip,
-    qrCode,
+    requestId,
+    actorId: provenanceActorId,
+    actorRole: provenanceActorRole,
+    actorName: provenanceActorName,
   });
   await env.DB.prepare(
     "INSERT INTO audit(id,employee_id,job_number,actor_name,action,result,reason,timestamp,device_id,ip,lat,lng,distance_meters) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -713,12 +728,10 @@ export async function handleEmployeeAttendance(
       crypto.randomUUID(),
       fresh.employee.id,
       fresh.employee.jobNumber,
-      fresh.employee.name,
+      provenanceActorName,
       type,
       "success",
-      internal
-        ? String(req.headers.get("x-attendance-source") || "central-engine")
-        : null,
+      internal ? sourceHint || "central-engine" : null,
       timestamp,
       deviceId || "unknown",
       ip,
