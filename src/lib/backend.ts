@@ -203,14 +203,16 @@ async function request<T>(
     });
     const data: unknown = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const error = data as { error?: unknown; message?: unknown };
-      throw new Error(
-        typeof error.error === "string"
-          ? error.error
-          : typeof error.message === "string"
-            ? error.message
-            : `فشل الاتصال بالخادم (${response.status})`,
-      );
+      const error = data as { error?: unknown; message?: unknown; requestId?: unknown };
+      const safeMessage = typeof error.error === "string"
+        ? error.error
+        : typeof error.message === "string"
+          ? error.message
+          : `فشل الاتصال بالخادم (${response.status})`;
+      const requestId = typeof error.requestId === "string"
+        ? error.requestId
+        : response.headers.get("x-request-id");
+      throw new Error(requestId ? `${safeMessage}\nرمز المتابعة: ${requestId}` : safeMessage);
     }
     return data as T;
   } catch (error) {
