@@ -1,5 +1,8 @@
 import { requestWithBodyLimit } from "./request-body-limit.js";
-import { enqueueNotification, retryNotificationDeadLetter } from "./notification-outbox";
+import {
+  enqueueNotification,
+  retryNotificationDeadLetter,
+} from "./notification-outbox";
 import { submitAttendanceThroughCentralEngine } from "./attendance-engine-central";
 
 type Env = {
@@ -117,19 +120,28 @@ export async function handleWorkforce(
 
   if (pathname === "/api/notifications/outbox/summary" && method === "GET") {
     if (actor?.role !== "owner") return J({ error: "غير مصرح" }, 403);
-    return J(await rows(
-      env.DB,
-      "SELECT status,COUNT(*) AS count FROM notification_outbox GROUP BY status ORDER BY status",
-    ));
+    return J(
+      await rows(
+        env.DB,
+        "SELECT status,COUNT(*) AS count FROM notification_outbox GROUP BY status ORDER BY status",
+      ),
+    );
   }
-  if (pathname === "/api/notifications/outbox/dead-letters" && method === "GET") {
+  if (
+    pathname === "/api/notifications/outbox/dead-letters" &&
+    method === "GET"
+  ) {
     if (actor?.role !== "owner") return J({ error: "غير مصرح" }, 403);
-    return J(await rows(
-      env.DB,
-      "SELECT id,notification_id AS notificationId,subscription_id AS subscriptionId,attempts,last_error AS lastError,created_at AS createdAt,dead_lettered_at AS deadLetteredAt FROM notification_outbox WHERE status='dead_letter' ORDER BY dead_lettered_at DESC LIMIT 100",
-    ));
+    return J(
+      await rows(
+        env.DB,
+        "SELECT id,notification_id AS notificationId,subscription_id AS subscriptionId,attempts,last_error AS lastError,created_at AS createdAt,dead_lettered_at AS deadLetteredAt FROM notification_outbox WHERE status='dead_letter' ORDER BY dead_lettered_at DESC LIMIT 100",
+      ),
+    );
   }
-  const deadLetterRetry = pathname.match(/^\/api\/notifications\/outbox\/dead-letters\/([^/]+)\/retry$/);
+  const deadLetterRetry = pathname.match(
+    /^\/api\/notifications\/outbox\/dead-letters\/([^/]+)\/retry$/,
+  );
   if (deadLetterRetry && method === "POST") {
     if (actor?.role !== "owner") return J({ error: "غير مصرح" }, 403);
     const retried = await retryNotificationDeadLetter(
