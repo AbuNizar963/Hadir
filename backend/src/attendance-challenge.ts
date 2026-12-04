@@ -4,7 +4,20 @@ type ChallengeEnv = {
 };
 
 type ChallengeResult =
-  | { ok: true; challengeId: string; replayed?: true; record?: Record<string, unknown> }
+  | {
+      ok: true;
+      challengeId: string;
+      replayed?: true;
+      record?: Record<string, unknown>;
+      normalizedPayload?: {
+        type: "check-in" | "check-out";
+        qrCode: string;
+        lat: number;
+        lng: number;
+        locationId: string | null;
+        deviceId: string;
+      };
+    }
   | { ok: false; status: number; error: string };
 
 const CHALLENGE_TTL_MS = 60_000;
@@ -396,12 +409,22 @@ export async function claimAttendanceChallenge(
   if (String(challenge.type) !== String(body?.type || "")) {
     return { ok: false, status: 403, error: "نوع عملية الحضور لا يطابق التحقق." };
   }
-  if (String(challenge.qrCode) !== String(body?.qrCode || "").trim()) {
+  const qrCodeProvided = Object.prototype.hasOwnProperty.call(body ?? {}, "qrCode");
+  if (
+    qrCodeProvided &&
+    String(challenge.qrCode) !== String(body?.qrCode || "").trim()
+  ) {
     return { ok: false, status: 403, error: "رمز QR لا يطابق التحقق." };
   }
 
-  const lat = coordinate(body?.lat);
-  const lng = coordinate(body?.lng);
+  const hasLatitude = body?.lat !== undefined && body?.lat !== null;
+  const hasLongitude = body?.lng !== undefined && body?.lng !== null;
+  if (hasLatitude !== hasLongitude) {
+    return { ok: false, status: 400, error: "إحداثيات GPS غير مكتملة." };
+  }
+
+  const lat = hasLatitude ? coordinate(body.lat) : coordinate(challenge.lat);
+  const lng = hasLongitude ? coordinate(body.lng) : coordinate(challenge.lng);
   if (
     !Number.isFinite(lat) ||
     !Number.isFinite(lng) ||
@@ -413,14 +436,20 @@ export async function claimAttendanceChallenge(
     return { ok: false, status: 400, error: "إحداثيات GPS غير صالحة." };
   }
 
-  const drift = distanceMeters(
-    lat,
-    lng,
-    Number(challenge.lat),
-    Number(challenge.lng),
-  );
-  if (drift > 100) {
-    return { ok: false, status: 403, error: "تغير الموقع بشكل كبير منذ بدء التحقق. أعد المحاولة." };
+  if (hasLatitude && hasLongitude) {
+    const drift = distanceMeters(
+      lat,
+      lng,
+      Number(challenge.lat),
+      Number(challenge.lng),
+    );
+    if (drift > 100) {
+      return {
+        ok: false,
+        status: 403,
+        error: "تغير الموقع بشكل كبير منذ بدء التحقق. أعد المحاولة.",
+      };
+    }
   }
 
   const existing = await db
@@ -508,7 +537,18 @@ export async function claimAttendanceChallenge(
     return { ok: false, status: 409, error: "تم استخدام رمز التحقق أو انتهت صلاحيته." };
   }
 
-  return { ok: true, challengeId };
+  return {
+    ok: true,
+    challengeId,
+    normalizedPayload: {
+      type: challenge.type as "check-in" | "check-out",
+      qrCode: String(challenge.qrCode),
+      lat,
+      lng,
+      locationId: challenge.locationId ? String(challenge.locationId) : null,
+      deviceId: String(challenge.deviceId),
+    },
+  };
 }
 
 export async function releaseAttendanceChallenge(
