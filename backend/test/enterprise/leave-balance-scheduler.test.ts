@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createTestDb } from "./d1";
 import { runScheduledLeaveBalances } from "../../src/leave-balance-scheduler";
+import { isMonthlyReportArchiveSchedule } from "../../src/scheduled-tasks.js";
 
 test("scheduled leave balances are idempotent and respect leave type scope", async () => {
   const { DB } = createTestDb();
@@ -239,4 +240,24 @@ test("scheduled leave accrual uses each employee organization's local month", as
     ],
   );
   assert.equal(result.periods.length, 2);
+});
+
+test("monthly maintenance cron runs after the first local day begins across IANA offset extremes", () => {
+  const instant = new Date("2026-05-01T12:00:00.000Z");
+  for (const timezone of [
+    "Etc/GMT+12",
+    "America/Los_Angeles",
+    "Asia/Damascus",
+    "Pacific/Kiritimati",
+  ]) {
+    const localDate = new Intl.DateTimeFormat("en-CA", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(instant);
+    assert.equal(localDate, "2026-05-01", timezone);
+  }
+  assert.equal(isMonthlyReportArchiveSchedule("0 12 1 * *"), true);
+  assert.equal(isMonthlyReportArchiveSchedule("0 2 1 * *"), false);
 });
