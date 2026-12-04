@@ -1,6 +1,7 @@
 import { handleEmployeeAttendance } from "./employee-attendance-gateway";
 import { handleEnterpriseApi } from "./enterprise/api";
 import { handleHrLeaveApi } from "./hr-leaves";
+import { enqueueNotification } from "./notification-outbox";
 import {
   DEFAULT_SYSTEM_TIME_ZONE,
   getConfiguredSystemTimeZone,
@@ -21,6 +22,9 @@ type Env = {
   LEAVE_ATTACHMENTS?: R2Bucket;
   HR_LEAVE_ATTACHMENT_RETENTION_DAYS?: string;
   REPORT_ARCHIVES?: R2Bucket;
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
 };
 const original = (await import("./recovery")).default;
 const uid = () => crypto.randomUUID();
@@ -89,31 +93,20 @@ async function actorFromOriginal(req: Request, env: Env) {
   return ((await probe.json().catch(() => ({}))) as any).user || null;
 }
 async function notify(
-  db: D1Database,
+  env: Env,
   recipientId: string,
   title: string,
   message: string,
   type = "info",
 ) {
-  const recipient = String(recipientId || "").trim();
-  if (!recipient) throw new Error("NOTIFICATION_RECIPIENT_REQUIRED");
-  await db
-    .prepare(
-      "INSERT INTO notifications(id,recipient_id,user_id,title,body,message,severity,type,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
-    )
-    .bind(
-      uid(),
-      recipient,
-      recipient,
-      title,
-      message,
-      message,
-      type,
-      type,
-      new Date().toISOString(),
-    )
-    .run();
+  await enqueueNotification(
+    env.DB,
+    recipientId,
+    { title, body: message, url: "/", tag: `hadir-${type}`, type },
+    type,
+  );
 }
+
 function avatarKey(employeeId: string) {
   return `employees/${employeeId}/avatar.webp`;
 }
@@ -826,7 +819,7 @@ export default {
         .run();
       if (adminCreator) {
         await notify(
-          env.DB,
+          env,
           employee.id,
           "تسجيل طلب إداري",
           `${actor.name || "الإدارة"} سجّل ${type === "permission" ? "استئذان" : type === "leave" ? "إجازة" : "طلب انصراف"} في حسابك.`,
@@ -838,7 +831,7 @@ export default {
         ).all<any>();
         for (const a of admins.results || [])
           await notify(
-            env.DB,
+            env,
             a.id,
             "طلب موظف جديد",
             `${employee.name} أرسل طلب ${type === "permission" ? "استئذان" : type === "leave" ? "إجازة" : "انصراف"}.`,
@@ -880,7 +873,7 @@ export default {
         .bind(status, id)
         .run();
       await notify(
-        env.DB,
+        env,
         r.employeeId,
         status === "approved" ? "تمت الموافقة" : "تم رفض الطلب",
         status === "approved"
