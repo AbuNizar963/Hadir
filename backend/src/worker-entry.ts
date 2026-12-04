@@ -18,6 +18,7 @@ import { completeExpiredHrLeaves } from "./hr-leave-completion";
 import { cleanupExpiredHrLeaveAttachments } from "./hr-leaves";
 import { reconcileLegacyAttendanceEvents } from "./attendance-mirror-reconciliation";
 import { getConfiguredSystemTimeZone } from "./system-timezone";
+import { runNotificationOutbox } from "./notification-outbox";
 export { HadirRealtime };
 
 type Env = {
@@ -28,6 +29,9 @@ type Env = {
   PROFILE_IMAGES?: R2Bucket;
   APP_TIMEZONE?: string;
   APP_ORIGIN?: string;
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
 };
 const SESSION_COOKIE = "hadir_session";
 function readCookie(request: Request, name: string) {
@@ -373,6 +377,18 @@ export default {
   ) {
     if (typeof (base as any).scheduled === "function")
       await (base as any).scheduled(controller, env, ctx);
+
+    // Durable push delivery is polled on every five-minute cron tick.
+    ctx.waitUntil(
+      runNotificationOutbox(env)
+        .then((result) => {
+          if (result.claimed > 0)
+            console.log("[notification-outbox]", JSON.stringify(result));
+        })
+        .catch((error) =>
+          console.error("[notification-outbox] failed", error),
+        ),
+    );
 
     // Expired R2 leave attachments are cleaned in bounded batches on every cron tick.
     ctx.waitUntil(
