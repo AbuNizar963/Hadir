@@ -941,17 +941,44 @@ export default function ManagerLayout({
               </button>
             </div>
 
-            <div className="mb-4 flex gap-2">
-              <span className="rounded-lg border px-2 py-1 text-xs">
-                الأخطاء:{" "}
-                {diagnostics.filter((entry) => entry.level === "error").length}
-              </span>
-              <span className="rounded-lg border px-2 py-1 text-xs">
-                الإجمالي: {diagnostics.length}
+            <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div className="rounded-xl border bg-background px-3 py-2">
+                <div className="text-[11px] text-muted-foreground">إجمالي الوقائع</div>
+                <div className="mt-1 text-lg font-black tabular-nums">
+                  {diagnostics.reduce((total, entry) => total + (entry.count || 1), 0)}
+                </div>
+              </div>
+              <div className="rounded-xl border bg-background px-3 py-2">
+                <div className="text-[11px] text-muted-foreground">الأخطاء</div>
+                <div className="mt-1 text-lg font-black tabular-nums text-destructive">
+                  {diagnostics.filter((entry) => entry.level === "error").reduce((total, entry) => total + (entry.count || 1), 0)}
+                </div>
+              </div>
+              <div className="rounded-xl border bg-background px-3 py-2">
+                <div className="text-[11px] text-muted-foreground">تحذيرات</div>
+                <div className="mt-1 text-lg font-black tabular-nums">
+                  {diagnostics.filter((entry) => entry.level === "warning").reduce((total, entry) => total + (entry.count || 1), 0)}
+                </div>
+              </div>
+              <div className="rounded-xl border bg-background px-3 py-2">
+                <div className="text-[11px] text-muted-foreground">السجلات المجمعة</div>
+                <div className="mt-1 text-lg font-black tabular-nums">{diagnostics.length}</div>
+              </div>
+            </div>
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className="btn-secondary text-xs"
+                onClick={() => setDiagnostics(getDiagnostics())}
+              >
+                تحديث السجل
+              </button>
+              <span className="mr-auto text-[11px] text-muted-foreground">
+                التخزين محلي في هذا المتصفح، ولا يُرسل إلى سجل التدقيق التجاري.
               </span>
               <button
                 type="button"
-                className="btn-secondary mr-auto text-xs"
+                className="btn-secondary text-xs"
                 onClick={() => {
                   clearDiagnostics();
                   setDiagnostics([]);
@@ -973,9 +1000,19 @@ export default function ManagerLayout({
                     className="rounded-xl border bg-secondary/20 p-3"
                   >
                     <summary className="cursor-pointer text-sm">
-                      <b className="mono">{diagnostic.code}</b> ·{" "}
-                      {new Date(diagnostic.timestamp).toLocaleString("ar-SA")} ·{" "}
-                      {diagnostic.message}
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <b className="mono">{diagnostic.code}</b>
+                        <span className="text-muted-foreground">{diagnostic.phase}</span>
+                        <span className="text-muted-foreground">
+                          {new Date(diagnostic.lastSeen || diagnostic.timestamp).toLocaleString("ar-SA")}
+                        </span>
+                        {(diagnostic.count || 1) > 1 && (
+                          <span className="rounded-md border px-1.5 py-0.5 text-[10px] font-bold">
+                            ×{diagnostic.count}
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-1 text-muted-foreground">{diagnostic.message}</div>
                     </summary>
                     <pre
                       dir="ltr"
@@ -983,11 +1020,27 @@ export default function ManagerLayout({
                     >
                       {JSON.stringify(
                         {
+                          schemaVersion: diagnostic.schemaVersion,
+                          service: diagnostic.service,
                           level: diagnostic.level,
                           code: diagnostic.code,
+                          phase: diagnostic.phase,
+                          operation: diagnostic.operation,
+                          outcome: diagnostic.outcome,
+                          actorRole: diagnostic.actorRole,
                           timestamp: diagnostic.timestamp,
+                          firstSeen: diagnostic.firstSeen || diagnostic.timestamp,
+                          lastSeen: diagnostic.lastSeen || diagnostic.timestamp,
+                          count: diagnostic.count || 1,
+                          requestId: diagnostic.requestId,
+                          lastRequestId: diagnostic.lastRequestId,
+                          route: diagnostic.route,
+                          durationMs: diagnostic.durationMs,
                           message: diagnostic.message,
+                          errorName: diagnostic.errorName,
+                          errorMessage: diagnostic.errorMessage,
                           stack: diagnostic.stack,
+                          componentStack: diagnostic.componentStack,
                           context: diagnostic.context,
                         },
                         null,
