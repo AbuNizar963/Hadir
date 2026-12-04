@@ -62,6 +62,12 @@ export async function handleAdministrativeAttendancePreparation(
     "check-in",
     `CENTRAL_ADMIN:${role}`,
     "تحضير مباشر من الإدارة",
+    undefined,
+    {
+      id: String(actor.id || ""),
+      role: String(actor.role || role),
+      name: String(actor.name || "مسؤول الإدارة"),
+    },
   );
   if (result.error) return json({ error: result.error }, 409);
   if (!result.response)
