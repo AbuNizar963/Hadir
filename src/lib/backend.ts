@@ -17,6 +17,7 @@ import {
   removePendingAttendanceAttempt,
   savePendingAttendanceAttempt,
   updatePendingAttendanceAttempt,
+  isAttendanceReplayOwner,
 } from "@/lib/attendancePendingStore";
 import { compressProfileImageDataUrl } from "@/lib/imageCompression";
 import { employeeAvatarUrl } from "@/lib/avatarUrl";
@@ -588,8 +589,30 @@ export async function replayPendingAttendance(
     return summary;
   }
 
-  for (const attempt of attempts) {
+  const ownsActiveSession = () =>
+    isAttendanceReplayOwner(
+      scope,
+      readStoredJson<{ employeeId?: string }>(EMPLOYEE_SESSION_KEY)?.employeeId,
+    );
+
+  if (!ownsActiveSession()) {
+    summary.pending = attempts.filter((attempt) => attempt.status === "pending").length;
+    return summary;
+  }
+
+  for (let index = 0; index < attempts.length; index += 1) {
+    const attempt = attempts[index];
     if (attempt.status !== "pending") continue;
+
+    // The employee may have logged out or another employee may have signed in
+    // while an earlier replay request was in flight. Re-check immediately
+    // before each request so a shared device never submits A's queue as B.
+    if (!ownsActiveSession()) {
+      summary.pending += attempts
+        .slice(index)
+        .filter((pending) => pending.status === "pending").length;
+      break;
+    }
 
     if (attempt.deviceId !== getDeviceId()) {
       updatePendingAttendanceAttempt(scope, attempt.challengeId, "needs-review");
