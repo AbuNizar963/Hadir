@@ -9,6 +9,31 @@ export type PushEnv = {
   VAPID_SUBJECT?: string;
 };
 
+export function isAllowedWebPushEndpoint(value: string): boolean {
+  try {
+    const endpoint = new URL(value);
+    if (
+      endpoint.protocol !== "https:" ||
+      endpoint.username ||
+      endpoint.password ||
+      (endpoint.port && endpoint.port !== "443") ||
+      endpoint.hash
+    )
+      return false;
+    const host = endpoint.hostname.toLowerCase();
+    return (
+      host === "fcm.googleapis.com" ||
+      host === "web.push.apple.com" ||
+      host === "push.services.mozilla.com" ||
+      host.endsWith(".push.services.mozilla.com") ||
+      host === "notify.windows.com" ||
+      host.endsWith(".notify.windows.com")
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function sendUserPush(
   env: PushEnv,
   subscription: PushSubscriptionData,
@@ -25,6 +50,8 @@ export async function sendUserPush(
   const subject = String(env.VAPID_SUBJECT || "").trim();
   if (!publicKey || !privateKey || !subject)
     return { ok: false, configured: false };
+  if (!isAllowedWebPushEndpoint(subscription.endpoint))
+    return { ok: false, configured: true, status: 400, error: "PUSH_ENDPOINT_NOT_ALLOWED" };
   try {
     const result = await sendPushNotification(
       subscription,
