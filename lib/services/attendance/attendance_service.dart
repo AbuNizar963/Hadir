@@ -131,6 +131,35 @@ class AttendanceService {
       throw StateError('تعذر قراءة محاولة الحضور المحفوظة؛ أعد تسجيل الحضور.');
     }
     final payload = Map<String, dynamic>.from(decoded);
+    final pendingEmployeeId = payload['employeeId']?.toString().trim() ?? '';
+    if (pendingEmployeeId.isEmpty) {
+      // Ownership cannot be established for legacy or malformed pending data.
+      // Fail closed: retain it for manual reconciliation instead of replaying
+      // it under whichever employee happens to be signed in.
+      throw StateError(
+        'تعذر التحقق من ملكية محاولة الحضور المحفوظة. '
+        'لم تُرسل المحاولة ولم تُحذف؛ يلزم التحقق منها قبل المتابعة.',
+      );
+    }
+    // A device may be shared by multiple employees. Never submit or discard
+    // one employee's uncertain attendance under another employee's session.
+    final profile = await api.employeeProfile();
+    final currentEmployee = Map<String, dynamic>.from(
+      profile['employee'] is Map ? profile['employee'] : profile,
+    );
+    final currentEmployeeId = currentEmployee['id']?.toString().trim() ?? '';
+    if (currentEmployeeId.isEmpty) {
+      throw StateError(
+        'تعذر التحقق من هوية الحساب الحالي. '
+        'لم تُرسل المحاولة المحفوظة ولم تُحذف؛ أعد المحاولة بعد التحقق من الحساب.',
+      );
+    }
+    if (currentEmployeeId != pendingEmployeeId) {
+      throw StateError(
+        'توجد محاولة حضور غير مؤكدة لحساب موظف آخر على هذا الجهاز. '
+        'سجّل الدخول بالحساب الأصلي لمزامنتها قبل متابعة التسجيل.',
+      );
+    }
     final pendingType = payload['type']?.toString();
     if (expectedType != null && pendingType != expectedType) {
       final pendingLabel = pendingType == 'check-in' ? 'الحضور' : 'الانصراف';
