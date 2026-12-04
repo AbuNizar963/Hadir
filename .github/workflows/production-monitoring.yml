@@ -85,6 +85,5 @@ jobs:
             } else {
               await github.rest.issues.create({
                 owner, repo, title, body: details,
-                labels: ["bug"]
               });
             }
