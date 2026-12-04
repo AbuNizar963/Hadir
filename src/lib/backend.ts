@@ -1250,11 +1250,16 @@ export async function resetBackendTestData(
     warnings: string[];
     message: string;
     error?: string;
+    code?: string;
+    requestId?: string;
+    phase?: string;
+    outcome?: "success" | "failed" | "partial";
   }>(
     "/api/workforce/reset",
     {
       method: "POST",
       body: JSON.stringify({ mode, confirmation }),
+      headers: { "x-idempotency-key": `reset-${crypto.randomUUID()}` },
     },
     1,
     "admin",
