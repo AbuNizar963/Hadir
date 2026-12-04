@@ -17,6 +17,7 @@ import { runScheduledLeaveBalances } from "./leave-balance-scheduler";
 import { completeExpiredHrLeaves } from "./hr-leave-completion";
 import { cleanupExpiredHrLeaveAttachments } from "./hr-leaves";
 import { reconcileLegacyAttendanceEvents } from "./attendance-mirror-reconciliation";
+import { getConfiguredSystemTimeZone } from "./system-timezone";
 export { HadirRealtime };
 
 type Env = {
@@ -182,7 +183,7 @@ export default {
           0,
           Math.floor(Number(body?.employeeCursor || 0)),
         );
-        const timezone = String(env.APP_TIMEZONE || "Asia/Damascus");
+        const timezone = await getConfiguredSystemTimeZone(env.DB, String(env.APP_TIMEZONE || "Asia/Damascus"));
         const now = new Date();
         const current = new Intl.DateTimeFormat("en-CA", {
           timeZone: timezone,
