@@ -445,3 +445,23 @@ test("R2 delete failure is reported as partial after committed D1 work", async (
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM attendance").get()?.n, 0);
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM employees").get()?.n, 1);
 });
+
+
+test("reset reports independently timed D1 and R2 phases without row payloads", async () => {
+  const d1 = new MemoryD1();
+  seed(d1);
+  const phases: Array<{ phase: string; operation: string; durationMs: number; outcome: string }> = [];
+
+  await resetSystemData({
+    DB: d1 as any,
+    PROFILE_IMAGES: new MemoryR2(["reports/monthly.xlsx"]) as any,
+    LEAVE_ATTACHMENTS: new MemoryR2([]) as any,
+    REPORT_ARCHIVES: new MemoryR2([]) as any,
+  }, "operational", "owner-1", (metric) => phases.push(metric));
+
+  for (const phase of ["owner.verify", "d1.preflight", "d1.schema", "d1.foreign_keys", "r2.preflight", "d1.batch", "d1.postflight", "r2.delete"]) {
+    assert.ok(phases.some((entry) => entry.phase === phase), `missing phase ${phase}`);
+  }
+  assert.ok(phases.every((entry) => entry.durationMs >= 0));
+  assert.ok(phases.every((entry) => !("sql" in entry) && !("bindings" in entry)));
+});
