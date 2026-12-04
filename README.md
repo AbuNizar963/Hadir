@@ -44,8 +44,8 @@ src/
 ## التشغيل محليًا
 
 ```bash
-npm install
-npm run dev
+bun install
+bun run dev
 ```
 
 يمكن فتح النظام من الهاتف عبر نفس الشبكة باستخدام إعداد الاستضافة المناسب مثل `--host` عند الحاجة.
@@ -55,7 +55,7 @@ npm run dev
 ## بناء المشروع
 
 ```bash
-npm run build
+bun run build
 ```
 
 ينتج البناء النسخة الجاهزة للنشر داخل مجلد `dist/` وفق إعدادات المشروع.
@@ -63,8 +63,8 @@ npm run build
 للتحقق من أنواع TypeScript وجودة الشيفرة قبل النشر:
 
 ```bash
-npm run typecheck
-npm run lint
+bun run typecheck
+bun run lint
 ```
 
 ## النشر والاستضافة
