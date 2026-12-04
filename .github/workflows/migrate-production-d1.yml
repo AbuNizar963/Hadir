@@ -253,3 +253,43 @@ jobs:
               raise SystemExit("Unexpected conflicting 0036_hr_leave_completion.sql ledger entry.")
           print("Production D1 migration ledger postflight passed.")
           PY
+
+      - name: Verify Production D1 quick and foreign-key checks
+        working-directory: backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          quick_raw="$(npx wrangler d1 execute "$D1_DATABASE_NAME" --remote --json --command 'PRAGMA quick_check')"
+          foreign_raw="$(npx wrangler d1 execute "$D1_DATABASE_NAME" --remote --json --command 'PRAGMA foreign_key_check')"
+          python - "$quick_raw" "$foreign_raw" <<'PY'
+          import json
+          import sys
+
+          def result_rows(raw, label):
+              payload = json.loads(raw)
+              items = payload if isinstance(payload, list) else [payload]
+              rows = []
+              for item in items:
+                  if not isinstance(item, dict):
+                      raise SystemExit(f"{label}: unexpected Wrangler result shape: {item!r}")
+                  if item.get("success") is False:
+                      raise SystemExit(f"{label}: D1 reported failure: {item.get('error') or item.get('errors')}")
+                  rows.extend(item.get("results") or [])
+              return rows
+
+          quick_rows = result_rows(sys.argv[1], "PRAGMA quick_check")
+          if len(quick_rows) != 1:
+              raise SystemExit(f"PRAGMA quick_check returned an unexpected result: {quick_rows[:20]}")
+          quick_values = list(quick_rows[0].values())
+          if len(quick_values) != 1 or str(quick_values[0]).strip().lower() != "ok":
+              raise SystemExit(f"Production D1 quick_check failed: {quick_rows[:20]}")
+
+          foreign_rows = result_rows(sys.argv[2], "PRAGMA foreign_key_check")
+          if foreign_rows:
+              raise SystemExit(
+                  "Production D1 foreign_key_check found violations: "
+                  f"{foreign_rows[:20]}"
+              )
+
+          print("Production D1 quick_check=ok; foreign_key_check=clean.")
+          PY
