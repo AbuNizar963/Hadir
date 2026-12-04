@@ -48,9 +48,13 @@ export async function mirrorLegacyAttendanceEvent(
         deviceId: input.deviceId,
         ip: input.ip,
         requestId: input.id,
-        ruleId: "legacy-attendance-write-through",
+        ruleId: input.reconciliation
+          ? "legacy-attendance-reconciliation"
+          : "legacy-attendance-write-through",
         ruleVersion: "1.0.0",
-        note: input.qrCode,
+        note: input.reconciliation
+          ? `reconciled from legacy attendance; original receipt time unavailable; ${input.qrCode}`
+          : input.qrCode,
       },
       idempotencyKey: `legacy-attendance:${input.id}`,
     });
