@@ -266,7 +266,7 @@ export async function resetSystemData(
   if (!owner || owner.role !== "owner" || Number(owner.active) !== 1)
     throw new Error("RESET_OWNER_ACCOUNT_NOT_FOUND_OR_INACTIVE");
 
-  await measureResetPhase(onPhase, "d1.postflight", "verify_database_after_batch", "d1", () => verifyDatabase(env.DB));
+  await measureResetPhase(onPhase, "d1.preflight", "verify_database_before_batch", "d1", () => verifyDatabase(env.DB));
 
   const tableResult = await measureResetPhase(onPhase, "d1.schema", "read_sqlite_master", "d1", () => env.DB.prepare(
     "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
@@ -375,7 +375,7 @@ export async function resetSystemData(
     deleted[operation.table] = Number.isFinite(changes) ? changes : 0;
   });
 
-  await verifyDatabase(env.DB);
+  await measureResetPhase(onPhase, "d1.postflight", "verify_database_after_batch", "d1", () => verifyDatabase(env.DB));
 
   const r2Deleted: Record<string, number> = {};
   const warnings: string[] = [];
