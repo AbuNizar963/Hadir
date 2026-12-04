@@ -1,0 +1,120 @@
+import { describe, expect, it } from "bun:test";
+import {
+  listPendingAttendanceAttempts,
+  removePendingAttendanceAttempt,
+  savePendingAttendanceAttempt,
+  updatePendingAttendanceAttempt,
+  type PendingAttendanceStorage,
+} from "../src/lib/attendancePendingStore";
+
+class MemoryStorage implements PendingAttendanceStorage {
+  private readonly values = new Map<string, string>();
+
+  getItem(key: string) {
+    return this.values.get(key) ?? null;
+  }
+
+  setItem(key: string, value: string) {
+    this.values.set(key, value);
+  }
+
+  removeItem(key: string) {
+    this.values.delete(key);
+  }
+
+  raw(key: string) {
+    return this.getItem(key);
+  }
+}
+
+const attempt = (challengeId: string) => ({
+  challengeId,
+  type: "check-in" as const,
+  deviceId: "device-1",
+  createdAt: "2026-12-05T00:00:00.000Z",
+});
+
+describe("durable attendance replay store", () => {
+  it("persists only the challenge reference and non-location metadata", () => {
+    const storage = new MemoryStorage();
+
+    expect(
+      savePendingAttendanceAttempt("employee-1", attempt("challenge-1"), storage),
+    ).toBe(true);
+
+    const stored = storage.raw("hadir.attendance.pending.v1:employee-1") || "";
+    expect(stored).toContain("challenge-1");
+    expect(stored).not.toContain("qrCode");
+    expect(stored).not.toContain('"lat"');
+    expect(stored).not.toContain('"lng"');
+    expect(listPendingAttendanceAttempts("employee-1", storage)).toEqual([
+      { ...attempt("challenge-1"), status: "pending" },
+    ]);
+  });
+
+  it("keeps employee queues isolated and deduplicates a challenge id", () => {
+    const storage = new MemoryStorage();
+
+    savePendingAttendanceAttempt("employee-1", attempt("challenge-1"), storage);
+    savePendingAttendanceAttempt("employee-1", attempt("challenge-1"), storage);
+    savePendingAttendanceAttempt("employee-2", attempt("challenge-2"), storage);
+
+    expect(listPendingAttendanceAttempts("employee-1", storage)).toHaveLength(1);
+    expect(listPendingAttendanceAttempts("employee-2", storage)).toHaveLength(1);
+  });
+
+  it("retains expired attempts for explicit attention and removes confirmed attempts", () => {
+    const storage = new MemoryStorage();
+    savePendingAttendanceAttempt("employee-1", attempt("challenge-1"), storage);
+
+    expect(
+      updatePendingAttendanceAttempt(
+        "employee-1",
+        "challenge-1",
+        "expired",
+        storage,
+      ),
+    ).toBe(true);
+    expect(listPendingAttendanceAttempts("employee-1", storage)[0]?.status).toBe(
+      "expired",
+    );
+
+    expect(
+      removePendingAttendanceAttempt("employee-1", "challenge-1", storage),
+    ).toBe(true);
+    expect(listPendingAttendanceAttempts("employee-1", storage)).toEqual([]);
+  });
+
+  it("does not overwrite pending attempts when the bounded queue is full", () => {
+    const storage = new MemoryStorage();
+    for (let index = 0; index < 20; index += 1) {
+      expect(
+        savePendingAttendanceAttempt(
+          "employee-1",
+          attempt(`challenge-${index}`),
+          storage,
+        ),
+      ).toBe(true);
+    }
+
+    expect(
+      savePendingAttendanceAttempt(
+        "employee-1",
+        attempt("challenge-overflow"),
+        storage,
+      ),
+    ).toBe(false);
+    expect(listPendingAttendanceAttempts("employee-1", storage)).toHaveLength(20);
+  });
+
+  it("recovers safely from malformed browser storage", () => {
+    const storage = new MemoryStorage();
+    storage.setItem("hadir.attendance.pending.v1:employee-1", "{not-json");
+
+    expect(listPendingAttendanceAttempts("employee-1", storage)).toEqual([]);
+    expect(
+      savePendingAttendanceAttempt("employee-1", attempt("challenge-1"), storage),
+    ).toBe(true);
+    expect(listPendingAttendanceAttempts("employee-1", storage)).toHaveLength(1);
+  });
+});
