@@ -227,11 +227,13 @@ jobs:
           mkdir -p release-assets
           cp mobile/android/app-release-signed.apk release-assets/app-release.apk
           printf '%s  %s\n' "$(sha256sum release-assets/app-release.apk | cut -d' ' -f1)" app-release.apk > release-assets/SHA256SUMS.txt
-          printf 'Hadir Android %s\n\n' "$RELEASE_VERSION" > release-assets/RELEASE_NOTES.md
-          printf 'التثبيت: نزّل app-release.apk من الأصول أدناه.\n\n' >> release-assets/RELEASE_NOTES.md
-          printf 'تحقق من سلامة الملف باستخدام: sha256sum --check SHA256SUMS.txt\n' >> release-assets/RELEASE_NOTES.md
-          printf 'توقيع Sigstore: app-release.apk.sigstore.json\n' >> release-assets/RELEASE_NOTES.md
-          printf 'يمكن التحقق من التوقيع باستخدام cosign verify-blob وفق تعليمات المستودع.\n' >> release-assets/RELEASE_NOTES.md
+          {
+            printf 'Hadir Android %s\n\n' "$RELEASE_VERSION"
+            printf 'التثبيت: نزّل app-release.apk من الأصول أدناه.\n\n'
+            printf 'تحقق من سلامة الملف باستخدام: sha256sum --check SHA256SUMS.txt\n'
+            printf 'توقيع Sigstore: app-release.apk.sigstore.json\n'
+            printf 'يمكن التحقق من التوقيع باستخدام cosign verify-blob وفق تعليمات المستودع.\n'
+          } > release-assets/RELEASE_NOTES.md
 
       - name: Install Cosign
         uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62
