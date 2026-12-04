@@ -5,6 +5,7 @@ import {
   normalizeRequestId,
   redactDiagnosticValue,
   resetErrorCode,
+  safeErrorSummary,
 } from "../../src/diagnostics.ts";
 
 test("request IDs accept only bounded safe identifiers and replace invalid input", () => {
@@ -48,4 +49,9 @@ test("diagnostic events use the versioned schema and redact before returning", (
   assert.equal(event.schemaVersion, 1);
   assert.equal(event.actorRole, "owner");
   assert.doesNotMatch(JSON.stringify(event), /super-secret/);
+});
+
+test("provider diagnostics retain only known safe error markers", () => {
+  assert.equal(safeErrorSummary(new Error("D1_ERROR: not authorized: SQLITE_AUTH")), "SQLITE_AUTH");
+  assert.equal(safeErrorSummary(new Error("failed SQL: INSERT INTO users VALUES('private')")), "PROVIDER_OPERATION_FAILED");
 });
