@@ -36,7 +36,7 @@ class _EmployeeProfileAdapter implements HttpClientAdapter {
   ) async {
     if (options.path == '/api/attendance') attendanceRequests++;
     return ResponseBody.fromString(
-      jsonEncode({'employee': if (employeeId != null) {'id': employeeId}}),
+      jsonEncode({if (employeeId != null) 'employee': {'id': employeeId}}),
       200,
       headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
     );
