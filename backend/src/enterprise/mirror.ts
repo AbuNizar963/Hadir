@@ -32,10 +32,11 @@ export async function mirrorLegacyAttendanceEvent(
     deviceId: string;
     ip: string;
     qrCode: string;
+    reconciliation?: boolean;
   },
-): Promise<void> {
+): Promise<boolean> {
   try {
-    await ingestTimeEvent(db, {
+    const result = await ingestTimeEvent(db, {
       eventId: `legacy:${input.id}`,
       employeeId: input.employeeId,
       type: input.type === "check-in" ? "CHECK_IN" : "CHECK_OUT",
@@ -53,10 +54,12 @@ export async function mirrorLegacyAttendanceEvent(
       },
       idempotencyKey: `legacy-attendance:${input.id}`,
     });
+    return !("ok" in result && result.ok === false);
   } catch (error) {
     console.warn(
       "enterprise attendance mirror skipped",
       error instanceof Error ? error.message : String(error),
     );
+    return false;
   }
 }
