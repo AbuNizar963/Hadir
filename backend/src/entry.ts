@@ -30,7 +30,7 @@ const SESSION_COOKIE = "hadir_session";
 const cors = (origin: string) => ({
   "access-control-allow-origin": origin,
   "access-control-allow-credentials": "true",
-  "access-control-allow-headers": "content-type, authorization, x-device-id, x-request-id",
+  "access-control-allow-headers": "content-type, authorization, x-device-id, x-request-id, x-idempotency-key",
   "access-control-expose-headers": "x-request-id",
   "access-control-allow-methods": "GET,POST,PATCH,PUT,DELETE,OPTIONS",
   "access-control-max-age": "86400",
