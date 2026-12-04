@@ -703,7 +703,7 @@ export async function handleEmployeeAttendance(
   const provenanceActorName =
     provenanceActor?.name || (internal ? "المحرك المركزي" : String(fresh.employee.name || ""));
   const requestId = String(
-    req.headers.get("x-request-id") || req.headers.get("cf-ray") || id,
+    req.headers.get("cf-ray") || req.headers.get("x-request-id") || id,
   );
 
   await mirrorLegacyAttendanceEvent(env.DB, {
