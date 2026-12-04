@@ -1239,22 +1239,24 @@ export async function backendHealth() {
 export type { AdminAccount };
 export type BackendResetMode = "operational" | "full";
 
-let pendingResetIdempotencyKey: string | null = null;
+const pendingResetIdempotencyKeys = new Map<BackendResetMode, string>();
 const RESET_IDEMPOTENCY_STORAGE_KEY = "hadir.pending_reset_idempotency";
 
-function readPendingResetIdempotencyKey(): string | null {
+function readPendingResetIdempotencyKey(mode: BackendResetMode): string | null {
   try {
-    return sessionStorage.getItem(RESET_IDEMPOTENCY_STORAGE_KEY) || pendingResetIdempotencyKey;
+    return sessionStorage.getItem(`${RESET_IDEMPOTENCY_STORAGE_KEY}.${mode}`) || pendingResetIdempotencyKeys.get(mode) || null;
   } catch {
-    return pendingResetIdempotencyKey;
+    return pendingResetIdempotencyKeys.get(mode) || null;
   }
 }
 
-function writePendingResetIdempotencyKey(value: string | null): void {
-  pendingResetIdempotencyKey = value;
+function writePendingResetIdempotencyKey(mode: BackendResetMode, value: string | null): void {
+  if (value) pendingResetIdempotencyKeys.set(mode, value);
+  else pendingResetIdempotencyKeys.delete(mode);
   try {
-    if (value) sessionStorage.setItem(RESET_IDEMPOTENCY_STORAGE_KEY, value);
-    else sessionStorage.removeItem(RESET_IDEMPOTENCY_STORAGE_KEY);
+    const key = `${RESET_IDEMPOTENCY_STORAGE_KEY}.${mode}`;
+    if (value) sessionStorage.setItem(key, value);
+    else sessionStorage.removeItem(key);
   } catch {
     // In-memory idempotency remains available when session storage is blocked.
   }
@@ -1264,8 +1266,8 @@ export async function resetBackendTestData(
   mode: BackendResetMode,
   confirmation: string,
 ) {
-  const idempotencyKey = readPendingResetIdempotencyKey() || `reset-${crypto.randomUUID()}`;
-  writePendingResetIdempotencyKey(idempotencyKey);
+  const idempotencyKey = readPendingResetIdempotencyKey(mode) || `reset-${crypto.randomUUID()}`;
+  writePendingResetIdempotencyKey(mode, idempotencyKey);
   try {
     const result = await requestWithRetry<{
     ok: boolean;
@@ -1290,7 +1292,7 @@ export async function resetBackendTestData(
     1,
     "admin",
     );
-    writePendingResetIdempotencyKey(null);
+    writePendingResetIdempotencyKey(mode, null);
     return result;
   } catch (error) {
     if (!isTransientNetworkError(error)) writePendingResetIdempotencyKey(null);
