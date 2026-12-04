@@ -42,6 +42,10 @@ export class HadirRealtime {
 
       const now = Date.now();
       const result = await this.state.storage.transaction(async (txn) => {
+        const storedRecords = await txn.list<ResetIdempotencyRecord>({ prefix: RESET_RECORD_PREFIX, limit: 100 });
+        for (const [storedKey, storedRecord] of storedRecords) {
+          if (storedRecord.expiresAt <= now) await txn.delete(storedKey);
+        }
         const recordKey = RESET_RECORD_PREFIX + key;
         const existing = await txn.get<ResetIdempotencyRecord>(recordKey);
         if (existing && existing.expiresAt > now) {
