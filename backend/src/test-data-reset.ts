@@ -38,7 +38,6 @@ const OPERATIONAL_PROTECTED_TABLES = new Set([
   "employee_passkeys",
   "employee_webauthn_credentials",
   "employee_checkout_policies",
-  "settings",
   "locations",
   "organizations",
   "branches",
