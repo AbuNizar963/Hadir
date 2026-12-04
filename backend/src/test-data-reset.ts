@@ -1,3 +1,4 @@
+import { safeErrorSummary } from "./diagnostics";
 type ResetMode = "operational" | "full";
 
 type ResetEnv = {
@@ -24,6 +25,8 @@ export type ResetPhaseMetric = {
   service: "worker" | "d1" | "r2";
   durationMs: number;
   outcome: "success" | "failed";
+  errorName?: string;
+  errorMessage?: string;
 };
 
 async function measureResetPhase<T>(
@@ -34,16 +37,21 @@ async function measureResetPhase<T>(
   work: () => Promise<T>,
 ): Promise<T> {
   const startedAt = Date.now();
-  const emit = (outcome: "success" | "failed") => {
-    try { onPhase?.({ phase, operation, service, durationMs: Date.now() - startedAt, outcome }); }
-    catch { /* Diagnostics must never alter reset behavior. */ }
+  const emit = (outcome: "success" | "failed", error?: unknown) => {
+    try {
+      onPhase?.({
+        phase, operation, service, durationMs: Date.now() - startedAt, outcome,
+        errorName: error instanceof Error ? error.name : error ? "UnknownError" : undefined,
+        errorMessage: error ? safeErrorSummary(error) : undefined,
+      });
+    } catch { /* Diagnostics must never alter reset behavior. */ }
   };
   try {
     const result = await work();
     emit("success");
     return result;
   } catch (error) {
-    emit("failed");
+    emit("failed", error);
     throw error;
   }
 }
