@@ -563,7 +563,16 @@ export async function replayPendingAttendance(
   const attempts = listPendingAttendanceAttempts(scope);
   if (!attempts.length) return summary;
 
-  if (typeof window === "undefined" || navigator.onLine === false) {
+  summary.expired = attempts.filter((attempt) => attempt.status === "expired").length;
+  summary.needsReview = attempts.filter(
+    (attempt) => attempt.status === "needs-review",
+  ).length;
+
+  if (
+    typeof window === "undefined" ||
+    typeof navigator === "undefined" ||
+    navigator.onLine === false
+  ) {
     summary.pending = attempts.filter((attempt) => attempt.status === "pending").length;
     return summary;
   }
