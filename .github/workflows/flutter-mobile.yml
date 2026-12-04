@@ -255,6 +255,31 @@ jobs:
       - run: flutter test
       - name: Build unsigned iOS app for CI testing
         run: flutter build ios --release --no-codesign
+      - name: Validate unsigned iOS bundle metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          app_path="build/ios/iphoneos/Runner.app"
+          plist="$app_path/Info.plist"
+          test -d "$app_path"
+          test -s "$plist"
+          plutil -lint "$plist"
+          plist_value() {
+            /usr/libexec/PlistBuddy -c "Print :$1" "$plist"
+          }
+          executable="$(plist_value CFBundleExecutable)"
+          bundle_id="$(plist_value CFBundleIdentifier)"
+          short_version="$(plist_value CFBundleShortVersionString)"
+          build_version="$(plist_value CFBundleVersion)"
+          test "$bundle_id" = "com.hadir.hadir"
+          test -n "$short_version"
+          test -n "$build_version"
+          test -s "$app_path/$executable"
+          file "$app_path/$executable" | grep -q "Mach-O"
+          lipo -archs "$app_path/$executable" | grep -q "arm64"
+          for key in NSCameraUsageDescription NSPhotoLibraryUsageDescription NSLocationWhenInUseUsageDescription; do
+            test -n "$(plist_value "$key")"
+          done
       - name: Package unsigned iOS app
         shell: bash
         run: |

@@ -29,16 +29,17 @@ const assertThrows = (run, message) => {
 };
 
 const mirroredMigrations = [
-  "0036_hr_leave_completion.sql",
-  "0037_employee_lifecycle_immutable.sql",
-  "0038_hr_leave_attachment_retention.sql",
-  "0039_attendance_challenge_idempotency.sql",
-  "0040_settings_audit_log.sql",
-  "0041_requests_review_audit.sql",
-  "0042_permission_time_intervals.sql",
-  "0043_attendance_excused_minutes.sql",
-  "0044_hr_request_event_immutability.sql",
-  "0045_hr_approval_delegation_history.sql",
+  "0036_operational_organizational_scope.sql",
+  "0037_hr_leave_completion.sql",
+  "0038_employee_lifecycle_immutable.sql",
+  "0039_hr_leave_attachment_retention.sql",
+  "0040_attendance_challenge_idempotency.sql",
+  "0041_settings_audit_log.sql",
+  "0042_requests_review_audit.sql",
+  "0043_permission_time_intervals.sql",
+  "0044_attendance_excused_minutes.sql",
+  "0045_hr_request_event_immutability.sql",
+  "0046_hr_approval_delegation_history.sql",
 ];
 for (const name of mirroredMigrations) {
   assert(migration(name) === stageMigration(name), `stage migration drift: ${name}`);
@@ -99,9 +100,32 @@ try {
       expires_at TEXT NOT NULL,
       used_at TEXT
     );
+    CREATE TABLE requests (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE audit (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT,
+      timestamp TEXT NOT NULL
+    );
+    CREATE TABLE escape_events (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT NOT NULL,
+      timestamp TEXT NOT NULL
+    );
     INSERT INTO employees(id, job_number, name) VALUES ('employee-1', '1001', 'Test Employee');
     INSERT INTO admin_accounts(id, username, password_hash, name, role)
       VALUES ('admin-1', 'manager', 'hash', 'Test Manager', 'manager');
+    INSERT INTO attendance(id, employee_id, type, timestamp)
+      VALUES ('scope-attendance-1', 'employee-1', 'check-in', '2026-10-19T06:00:00.000Z');
+    INSERT INTO requests(id, employee_id, created_at)
+      VALUES ('scope-request-1', 'employee-1', '2026-10-19T06:00:00.000Z');
+    INSERT INTO audit(id, employee_id, timestamp)
+      VALUES ('scope-audit-1', 'employee-1', '2026-10-19T06:00:00.000Z');
+    INSERT INTO escape_events(id, employee_id, timestamp)
+      VALUES ('scope-escape-1', 'employee-1', '2026-10-19T06:00:00.000Z');
     INSERT INTO daily_attendance_status(attendance_day, employee_id, status, check_in_at)
       VALUES ('2026-10-19', 'employee-1', 'OPEN', '2026-10-19T06:00:00.000Z');
     INSERT INTO daily_attendance_status(attendance_day, employee_id, status)
@@ -125,19 +149,37 @@ try {
     "0030_hr_leave_foundation.sql",
     "0033_hr_leave_attachments.sql",
     "0034_hr_approval_delegation_escalation.sql",
-    "0036_hr_leave_completion.sql",
-    "0037_employee_lifecycle_immutable.sql",
-    "0038_hr_leave_attachment_retention.sql",
-    "0039_attendance_challenge_idempotency.sql",
-    "0040_settings_audit_log.sql",
-    "0041_requests_review_audit.sql",
-    "0042_permission_time_intervals.sql",
-    "0043_attendance_excused_minutes.sql",
-    "0044_hr_request_event_immutability.sql",
-    "0045_hr_approval_delegation_history.sql",
+    "0036_operational_organizational_scope.sql",
+    "0037_hr_leave_completion.sql",
+    "0038_employee_lifecycle_immutable.sql",
+    "0039_hr_leave_attachment_retention.sql",
+    "0040_attendance_challenge_idempotency.sql",
+    "0041_settings_audit_log.sql",
+    "0042_requests_review_audit.sql",
+    "0043_permission_time_intervals.sql",
+    "0044_attendance_excused_minutes.sql",
+    "0045_hr_request_event_immutability.sql",
+    "0046_hr_approval_delegation_history.sql",
   ]) {
     db.exec(migration(name));
   }
+  assert(
+    db.prepare("SELECT organization_id FROM attendance WHERE id='scope-attendance-1'").get()?.organization_id === "org-default",
+    "operational attendance organization scope backfill missing",
+  );
+  assert(
+    db.prepare("SELECT organization_id FROM requests WHERE id='scope-request-1'").get()?.organization_id === "org-default",
+    "operational request organization scope backfill missing",
+  );
+  assert(
+    db.prepare("SELECT organization_id FROM audit WHERE id='scope-audit-1'").get()?.organization_id === "org-default",
+    "operational audit organization scope backfill missing",
+  );
+  assert(
+    db.prepare("SELECT organization_id FROM escape_events WHERE id='scope-escape-1'").get()?.organization_id === "org-default",
+    "operational escape-event organization scope backfill missing",
+  );
+
 
   db.exec(`
     INSERT INTO hr_leave_approval_delegations
@@ -332,12 +374,12 @@ try {
     "0033_hr_leave_attachments.sql",
     "0034_hr_approval_delegation_escalation.sql",
     "0035_organizational_reference_model.sql",
-    "0037_employee_lifecycle_immutable.sql",
-    "0038_hr_leave_attachment_retention.sql",
-    "0040_settings_audit_log.sql",
-    "0041_requests_review_audit.sql",
-    "0042_permission_time_intervals.sql",
-    "0044_hr_request_event_immutability.sql",
+    "0038_employee_lifecycle_immutable.sql",
+    "0039_hr_leave_attachment_retention.sql",
+    "0041_settings_audit_log.sql",
+    "0042_requests_review_audit.sql",
+    "0043_permission_time_intervals.sql",
+    "0045_hr_request_event_immutability.sql",
   ]) {
     db.exec(migration(name));
   }
@@ -349,12 +391,12 @@ try {
   // Re-apply only additive migrations whose SQL is explicitly idempotent.
   // Column-add and table-rebuild migrations are intentionally excluded.
   for (const name of [
-    "0037_employee_lifecycle_immutable.sql",
-    "0038_hr_leave_attachment_retention.sql",
-    "0040_settings_audit_log.sql",
-    "0041_requests_review_audit.sql",
-    "0042_permission_time_intervals.sql",
-    "0044_hr_request_event_immutability.sql",
+    "0038_employee_lifecycle_immutable.sql",
+    "0039_hr_leave_attachment_retention.sql",
+    "0041_settings_audit_log.sql",
+    "0042_requests_review_audit.sql",
+    "0043_permission_time_intervals.sql",
+    "0045_hr_request_event_immutability.sql",
   ]) {
     restored.exec(migration(name));
   }

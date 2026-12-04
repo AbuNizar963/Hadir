@@ -16,6 +16,8 @@ import { isMonthlyReportArchiveSchedule } from "./scheduled-tasks.js";
 import { runScheduledLeaveBalances } from "./leave-balance-scheduler";
 import { completeExpiredHrLeaves } from "./hr-leave-completion";
 import { cleanupExpiredHrLeaveAttachments } from "./hr-leaves";
+import { reconcileLegacyAttendanceEvents } from "./attendance-mirror-reconciliation";
+import { getConfiguredSystemTimeZone } from "./system-timezone";
 export { HadirRealtime };
 
 type Env = {
@@ -181,7 +183,7 @@ export default {
           0,
           Math.floor(Number(body?.employeeCursor || 0)),
         );
-        const timezone = String(env.APP_TIMEZONE || "Asia/Damascus");
+        const timezone = await getConfiguredSystemTimeZone(env.DB, String(env.APP_TIMEZONE || "Asia/Damascus"));
         const now = new Date();
         const current = new Intl.DateTimeFormat("en-CA", {
           timeZone: timezone,
@@ -384,6 +386,18 @@ export default {
         ),
     );
 
+    // Repair best-effort legacy-to-enterprise event mirror gaps on every cron tick.
+    ctx.waitUntil(
+      reconcileLegacyAttendanceEvents(env)
+        .then((result) => {
+          if (result.scanned > 0 || result.failed > 0)
+            console.log("[attendance-mirror-reconciliation]", JSON.stringify(result));
+        })
+        .catch((error) =>
+          console.error("[attendance-mirror-reconciliation] failed", error),
+        ),
+    );
+
     // Leave completion is checked on every configured five-minute cron tick.
     ctx.waitUntil(
       completeExpiredHrLeaves(env)
@@ -424,7 +438,7 @@ export default {
           .toUpperCase();
       }
       if (country) {
-        const timezone = String(env.APP_TIMEZONE || "Asia/Damascus");
+        const timezone = await getConfiguredSystemTimeZone(env.DB, String(env.APP_TIMEZONE || "Asia/Damascus"));
         const year = Number(
           new Intl.DateTimeFormat("en-US", {
             timeZone: timezone,

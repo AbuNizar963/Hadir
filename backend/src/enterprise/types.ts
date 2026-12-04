@@ -6,7 +6,7 @@
  */
 
 export const CONTRACT_VERSION = "hadir.attendance.v1";
-export const ENGINE_VERSION = "enterprise-attendance-1.0.0";
+export const ENGINE_VERSION = "enterprise-attendance-1.0.1";
 export const DEFAULT_POLICY_VERSION = "policy-default-1.0.0";
 
 export type EventType =

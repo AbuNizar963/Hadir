@@ -1,6 +1,6 @@
 {
   "contractVersion": "hadir.attendance.v1",
-  "engineVersion": "enterprise-attendance-1.0.0",
+  "engineVersion": "enterprise-attendance-1.0.1",
   "policy": {
     "version": "policy-default-1.0.0",
     "graceMinutes": 10,

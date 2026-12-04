@@ -1,3 +1,5 @@
+import { getConfiguredSystemTimeZone, isValidSystemTimeZone } from "./system-timezone";
+
 type LeaveDb = { DB: D1Database; APP_TIMEZONE?: string };
 
 type Employee = {
@@ -313,8 +315,11 @@ async function rollover(
 }
 
 export async function runScheduledLeaveBalances(env: LeaveDb, at = new Date()) {
-  const timezone = String(env.APP_TIMEZONE || "Asia/Damascus");
-  const period = periodFor(at, timezone);
+  const fallbackTimezone = await getConfiguredSystemTimeZone(
+    env.DB,
+    String(env.APP_TIMEZONE || "Asia/Damascus"),
+  );
+  const fallbackPeriod = periodFor(at, fallbackTimezone);
   const employees = await env.DB
     .prepare("SELECT id,organization_id,branch_id,department_id FROM employees WHERE status='active'")
     .all<Employee>();
@@ -323,11 +328,41 @@ export async function runScheduledLeaveBalances(env: LeaveDb, at = new Date()) {
       "SELECT id,default_entitlement_minutes,max_balance_minutes,carryover_limit_minutes,scope_type,scope_id,effective_from,effective_to FROM hr_leave_types WHERE active=1 AND default_entitlement_minutes>0",
     )
     .all<LeaveType>();
+
+  const organizationTimezones = new Map<string, string>();
+  try {
+    const organizations = await env.DB
+      .prepare("SELECT id,timezone FROM organizations")
+      .all<{ id: string; timezone: string }>();
+    for (const organization of organizations.results || []) {
+      if (isValidSystemTimeZone(organization.timezone))
+        organizationTimezones.set(organization.id, organization.timezone);
+    }
+  } catch {
+    // Older/partial schemas use the configured system timezone as a safe fallback.
+  }
+
   let processed = 0;
   let idempotent = 0;
   let failed = 0;
+  const periods = new Map<string, { timezone: string; periodStart: string; periodEnd: string; employees: number }>();
 
   for (const employee of employees.results || []) {
+    const organizationTimezone = employee.organization_id
+      ? organizationTimezones.get(employee.organization_id)
+      : undefined;
+    const timezone = organizationTimezone || fallbackTimezone;
+    const period = periodFor(at, timezone);
+    const periodKey = `${timezone}:${period.start}`;
+    const periodSummary = periods.get(periodKey) || {
+      timezone,
+      periodStart: period.start,
+      periodEnd: period.end,
+      employees: 0,
+    };
+    periodSummary.employees += 1;
+    periods.set(periodKey, periodSummary);
+
     for (const type of types.results || []) {
       if (!inScope(type, employee)) continue;
       try {
@@ -343,13 +378,23 @@ export async function runScheduledLeaveBalances(env: LeaveDb, at = new Date()) {
           JSON.stringify({
             employeeId: employee.id,
             leaveTypeId: type.id,
+            timezone,
+            periodStart: period.start,
             error: error instanceof Error ? error.message : String(error),
           }),
         );
       }
     }
   }
-  return { periodStart: period.start, periodEnd: period.end, processed, idempotent, failed };
+  return {
+    timezone: fallbackTimezone,
+    periodStart: fallbackPeriod.start,
+    periodEnd: fallbackPeriod.end,
+    periods: [...periods.values()],
+    processed,
+    idempotent,
+    failed,
+  };
 }
 
 export { periodFor };

@@ -30,7 +30,7 @@ void main() {
 
   test('contract metadata matches the TypeScript engine', () {
     expect(scenarios['contractVersion'], 'hadir.attendance.v1');
-    expect(scenarios['engineVersion'], 'enterprise-attendance-1.0.0');
+    expect(scenarios['engineVersion'], 'enterprise-attendance-1.0.1');
     expect(expected['contractVersion'], scenarios['contractVersion']);
   });
 
@@ -46,6 +46,18 @@ void main() {
       );
     });
   }
+
+  final nightWork = (scenarios['scenarios'] as List)
+      .cast<Map<String, dynamic>>()
+      .firstWhere((item) => item['name'] == 'night_work');
+
+  test('overnight work counts minutes on the following holiday', () {
+    final scenario = Map<String, dynamic>.from(nightWork)
+      ..['holidayDates'] = ['2026-03-03'];
+    final run = runScenario(scenario, policy);
+    expect(run.evaluations.single.minutes.holiday, 360);
+    expect(run.evaluations.single.exceptions.map((item) => item.code), contains('HOLIDAY_WORK'));
+  });
 
   test('pairing is deterministic when events arrive out of chronological order', () {
     final sameDay = (scenarios['scenarios'] as List)

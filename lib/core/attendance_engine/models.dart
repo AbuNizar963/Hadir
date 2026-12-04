@@ -6,7 +6,7 @@
 library;
 
 const String contractVersion = 'hadir.attendance.v1';
-const String engineVersion = 'enterprise-attendance-1.0.0';
+const String engineVersion = 'enterprise-attendance-1.0.1';
 const String defaultPolicyVersion = 'policy-default-1.0.0';
 
 enum EventType { checkIn, checkOut, breakStart, breakEnd, adjustment }
