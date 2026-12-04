@@ -18,11 +18,13 @@ type ChallengeResult =
       challengeId: string;
       replayed: true;
       record: Record<string, unknown>;
+      normalizedPayload?: never;
     }
   | {
       ok: true;
       challengeId: string;
       replayed?: false;
+      record?: never;
       normalizedPayload: NormalizedChallengePayload;
     }
   | { ok: false; status: number; error: string };
