@@ -51,12 +51,15 @@ async function post(instance: HadirRealtime, path: string, body: unknown) {
 
 test("reset idempotency serializes concurrent keys and replays completed response", async () => {
   const { instance } = coordinator();
-  const [first, second] = await Promise.all([
-    post(instance, "/reset-lock/acquire", { key, requestId }),
-    post(instance, "/reset-lock/acquire", { key: "reset-123e4567-e89b-42d3-b456-426614174001", requestId: "req_abcdefgh" }),
-  ]);
+  const first = await post(instance, "/reset-lock/acquire", { key, requestId });
+  const duplicate = await post(instance, "/reset-lock/acquire", { key, requestId: "req_abcdefgh" });
+  const competing = await post(instance, "/reset-lock/acquire", {
+    key: "reset-123e4567-e89b-42d3-b456-426614174001",
+    requestId: "req_abcdefgh",
+  });
   assert.equal(first.body.state, "acquired");
-  assert.ok(["busy", "acquired"].includes(second.body.state));
+  assert.equal(duplicate.body.state, "in_progress");
+  assert.equal(competing.body.state, "busy");
 
   const finished = await post(instance, "/reset-lock/finish", {
     key, requestId, status: "completed", httpStatus: 207,
