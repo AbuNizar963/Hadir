@@ -747,7 +747,6 @@ export default function ManagerSettings() {
           result.message || "اكتملت عملية D1 جزئياً مع عناصر لم تُنظف في R2.",
         );
       if (mode === "full") {
-        resetAll();
         const cloud = await getBackendSettings();
         const merged = {
           ...getSettings(),
@@ -2100,7 +2099,7 @@ export default function ManagerSettings() {
                         </span>
                         <div>
                           <div className="text-[10px] font-black text-destructive mono">
-                            07 · LOCAL RESET
+                            08 · LOCAL RESET
                           </div>
                           <h2 className="mt-0.5 text-lg font-black">
                             إعادة ضبط البيانات المحلية
