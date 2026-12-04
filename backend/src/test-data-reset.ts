@@ -1,3 +1,4 @@
+import { safeErrorSummary } from "./diagnostics";
 type ResetMode = "operational" | "full";
 
 type ResetEnv = {
@@ -16,6 +17,44 @@ type ResetResult = {
   warnings: string[];
   message: string;
 };
+
+
+export type ResetPhaseMetric = {
+  phase: string;
+  operation: string;
+  service: "worker" | "d1" | "r2";
+  durationMs: number;
+  outcome: "success" | "failed";
+  errorName?: string;
+  errorMessage?: string;
+};
+
+async function measureResetPhase<T>(
+  onPhase: ((metric: ResetPhaseMetric) => void) | undefined,
+  phase: string,
+  operation: string,
+  service: ResetPhaseMetric["service"],
+  work: () => Promise<T>,
+): Promise<T> {
+  const startedAt = Date.now();
+  const emit = (outcome: "success" | "failed", error?: unknown) => {
+    try {
+      onPhase?.({
+        phase, operation, service, durationMs: Date.now() - startedAt, outcome,
+        errorName: error instanceof Error ? error.name : error ? "UnknownError" : undefined,
+        errorMessage: error ? safeErrorSummary(error) : undefined,
+      });
+    } catch { /* Diagnostics must never alter reset behavior. */ }
+  };
+  try {
+    const result = await work();
+    emit("success");
+    return result;
+  } catch (error) {
+    emit("failed", error);
+    throw error;
+  }
+}
 
 type OwnerScope = {
   organization_id: string | null;
@@ -204,12 +243,22 @@ async function deleteBucketObjects(
 }
 
 async function verifyDatabase(db: D1Database): Promise<void> {
-  const quickCheck = await db.prepare("PRAGMA quick_check").first<Record<string, unknown>>();
+  let quickCheck: Record<string, unknown> | null;
+  try {
+    quickCheck = await db.prepare("PRAGMA quick_check").first<Record<string, unknown>>();
+  } catch (error) {
+    throw new Error(`RESET_DATABASE_QUICK_CHECK_ERROR:${error instanceof Error ? error.message : String(error)}`);
+  }
   const quickValue = quickCheck ? Object.values(quickCheck)[0] : null;
   if (String(quickValue || "").toLowerCase() !== "ok")
     throw new Error(`RESET_DATABASE_QUICK_CHECK_FAILED:${String(quickValue || "no result")}`);
 
-  const foreignKeys = await db.prepare("PRAGMA foreign_key_check").all<Record<string, unknown>>();
+  let foreignKeys: { results?: Record<string, unknown>[] };
+  try {
+    foreignKeys = await db.prepare("PRAGMA foreign_key_check").all<Record<string, unknown>>();
+  } catch (error) {
+    throw new Error(`RESET_DATABASE_FOREIGN_KEY_CHECK_ERROR:${error instanceof Error ? error.message : String(error)}`);
+  }
   if ((foreignKeys.results || []).length)
     throw new Error(`RESET_FOREIGN_KEY_CHECK_FAILED:${JSON.stringify(foreignKeys.results.slice(0, 10))}`);
 }
@@ -218,21 +267,27 @@ export async function resetSystemData(
   env: ResetEnv,
   mode: ResetMode,
   ownerId: string,
+  onPhase?: (metric: ResetPhaseMetric) => void,
 ): Promise<ResetResult> {
-  const owner = await env.DB.prepare(
+  const owner = await measureResetPhase(onPhase, "owner.verify", "select_active_owner", "d1", () => env.DB.prepare(
     "SELECT id,role,active,organization_id,branch_id,department_id FROM admin_accounts WHERE id=? LIMIT 1",
   )
     .bind(ownerId)
-    .first<{ id: string; role: string; active: number; organization_id?: string | null; branch_id?: string | null; department_id?: string | null }>();
+    .first<{ id: string; role: string; active: number; organization_id?: string | null; branch_id?: string | null; department_id?: string | null }>());
 
   if (!owner || owner.role !== "owner" || Number(owner.active) !== 1)
     throw new Error("RESET_OWNER_ACCOUNT_NOT_FOUND_OR_INACTIVE");
 
-  await verifyDatabase(env.DB);
+  await measureResetPhase(onPhase, "d1.preflight", "verify_database_before_batch", "d1", () => verifyDatabase(env.DB));
 
-  const tableResult = await env.DB.prepare(
-    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
-  ).all<{ name: string }>();
+  let tableResult: { results?: { name: string }[] };
+  try {
+    tableResult = await measureResetPhase(onPhase, "d1.schema", "read_sqlite_master", "d1", () => env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    ).all<{ name: string }>());
+  } catch (error) {
+    throw new Error(`RESET_SCHEMA_READ_FAILED:${error instanceof Error ? error.message : String(error)}`);
+  }
   const tableNames = (tableResult.results || [])
     .map((row) => safeTableName(row.name))
     .filter((name): name is string => Boolean(name));
@@ -246,28 +301,33 @@ export async function resetSystemData(
   // Older owner records may have only a department or branch scope populated.
   // Resolve its parent references before retaining organizational rows.
   if (ownerScope.department_id && (!ownerScope.branch_id || !ownerScope.organization_id)) {
-    const department = await env.DB.prepare(
+    const department = await measureResetPhase(onPhase, "d1.owner_scope", "resolve_department_scope", "d1", () => env.DB.prepare(
       "SELECT organization_id,branch_id FROM departments WHERE id=? LIMIT 1",
     )
-      .bind(ownerScope.department_id)
-      .first<{ organization_id?: string | null; branch_id?: string | null }>();
+      .bind(ownerScope.department_id!)
+      .first<{ organization_id?: string | null; branch_id?: string | null }>());
     ownerScope.branch_id ||= department?.branch_id || null;
     ownerScope.organization_id ||= department?.organization_id || null;
   }
   if (ownerScope.branch_id && !ownerScope.organization_id) {
-    const branch = await env.DB.prepare(
+    const branch = await measureResetPhase(onPhase, "d1.owner_scope", "resolve_branch_scope", "d1", () => env.DB.prepare(
       "SELECT organization_id FROM branches WHERE id=? LIMIT 1",
     )
-      .bind(ownerScope.branch_id)
-      .first<{ organization_id?: string | null }>();
+      .bind(ownerScope.branch_id!)
+      .first<{ organization_id?: string | null }>());
     ownerScope.organization_id = branch?.organization_id || null;
   }
 
   const foreignKeys: Array<{ child: string; parent: string }> = [];
   for (const child of tableNames) {
-    const rows = await env.DB.prepare(
-      `PRAGMA foreign_key_list(${quoteIdentifier(child)})`,
-    ).all<{ table: string }>();
+    let rows: { results?: { table: string }[] };
+    try {
+      rows = await measureResetPhase(onPhase, "d1.foreign_keys", "read_foreign_key_list", "d1", () => env.DB.prepare(
+        `PRAGMA foreign_key_list(${quoteIdentifier(child)})`,
+      ).all<{ table: string }>());
+    } catch (error) {
+      throw new Error(`RESET_FOREIGN_KEY_SCHEMA_READ_FAILED:${child}:${error instanceof Error ? error.message : String(error)}`);
+    }
     for (const row of rows.results || []) {
       const parent = safeTableName(row.table);
       if (parent) foreignKeys.push({ child, parent });
@@ -301,7 +361,7 @@ export async function resetSystemData(
   for (const job of bucketJobs) {
     if (!job.bucket) throw new Error("RESET_R2_BUCKET_BINDING_MISSING:" + job.name);
     try {
-      await job.bucket.list({ limit: 1, ...(job.prefix ? { prefix: job.prefix } : {}) });
+      await measureResetPhase(onPhase, "r2.preflight", "list_" + job.name, "r2", () => job.bucket!.list({ limit: 1, ...(job.prefix ? { prefix: job.prefix } : {}) }));
     } catch (error) {
       throw new Error(
         "RESET_R2_PREFLIGHT_FAILED:" + job.name + ":" +
@@ -320,20 +380,25 @@ export async function resetSystemData(
   // D1 batch is transactional. Do not turn deferred constraints off before
   // commit: doing so can re-trigger the FK failure this reset is designed to
   // avoid. A failed statement rolls back the complete D1 batch.
-  const results = await env.DB.batch(statements);
+  let results: D1Result<unknown>[];
+  try {
+    results = await measureResetPhase(onPhase, "d1.batch", "execute_delete_batch", "d1", () => env.DB.batch(statements));
+  } catch (error) {
+    throw new Error(`RESET_D1_BATCH_FAILED:${error instanceof Error ? error.message : String(error)}`);
+  }
   const deleted: Record<string, number> = {};
   operations.forEach((operation, index) => {
     const changes = Number((results[index + 1] as any)?.meta?.changes || 0);
     deleted[operation.table] = Number.isFinite(changes) ? changes : 0;
   });
 
-  await verifyDatabase(env.DB);
+  await measureResetPhase(onPhase, "d1.postflight", "verify_database_after_batch", "d1", () => verifyDatabase(env.DB));
 
   const r2Deleted: Record<string, number> = {};
   const warnings: string[] = [];
   for (const job of bucketJobs) {
     try {
-      r2Deleted[job.name] = await deleteBucketObjects(job.bucket, job.prefix);
+      r2Deleted[job.name] = await measureResetPhase(onPhase, "r2.delete", "delete_" + job.name, "r2", () => deleteBucketObjects(job.bucket, job.prefix));
     } catch (error) {
       warnings.push(
         `تعذر تنظيف ${job.name}: ${error instanceof Error ? error.message : String(error)}. توقفت بقية عمليات R2 لتجنب توسيع العملية الجزئية.`,

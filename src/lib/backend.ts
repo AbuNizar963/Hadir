@@ -28,6 +28,13 @@ const ADMIN_TOKEN_KEY = "hadir.api.token.admin";
 const EMPLOYEE_TOKEN_KEY = "hadir.api.token.employee";
 const EMPLOYEE_SESSION_KEY = "hadir.session";
 const MANAGER_SESSION_KEY = "hadir.manager_session";
+function createRequestId(): string {
+  try {
+    return crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  } catch {
+    return String(Date.now());
+  }
+}
 function readStoredJson<T>(key: string): T | null {
   if (typeof window === "undefined") return null;
   try {
@@ -183,6 +190,7 @@ async function request<T>(
   const role = roleHint || activeRole();
   const authToken = role ? tokenForRole(role) : token();
   if (authToken) headers.set("authorization", `Bearer ${authToken}`);
+  headers.set("x-request-id", createRequestId());
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 20000);
   try {
@@ -195,12 +203,16 @@ async function request<T>(
     });
     const data: unknown = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const error = data as { error?: unknown };
-      throw new Error(
-        typeof error.error === "string"
-          ? error.error
-          : `فشل الاتصال بالخادم (${response.status})`,
-      );
+      const error = data as { error?: unknown; message?: unknown; requestId?: unknown };
+      const safeMessage = typeof error.error === "string"
+        ? error.error
+        : typeof error.message === "string"
+          ? error.message
+          : `فشل الاتصال بالخادم (${response.status})`;
+      const requestId = typeof error.requestId === "string"
+        ? error.requestId
+        : response.headers.get("x-request-id");
+      throw new Error(requestId ? `${safeMessage}\nرمز المتابعة: ${requestId}` : safeMessage);
     }
     return data as T;
   } catch (error) {
@@ -1229,11 +1241,37 @@ export async function backendHealth() {
 export type { AdminAccount };
 export type BackendResetMode = "operational" | "full";
 
+const pendingResetIdempotencyKeys = new Map<BackendResetMode, string>();
+const RESET_IDEMPOTENCY_STORAGE_KEY = "hadir.pending_reset_idempotency";
+
+function readPendingResetIdempotencyKey(mode: BackendResetMode): string | null {
+  try {
+    return sessionStorage.getItem(`${RESET_IDEMPOTENCY_STORAGE_KEY}.${mode}`) || pendingResetIdempotencyKeys.get(mode) || null;
+  } catch {
+    return pendingResetIdempotencyKeys.get(mode) || null;
+  }
+}
+
+function writePendingResetIdempotencyKey(mode: BackendResetMode, value: string | null): void {
+  if (value) pendingResetIdempotencyKeys.set(mode, value);
+  else pendingResetIdempotencyKeys.delete(mode);
+  try {
+    const key = `${RESET_IDEMPOTENCY_STORAGE_KEY}.${mode}`;
+    if (value) sessionStorage.setItem(key, value);
+    else sessionStorage.removeItem(key);
+  } catch {
+    // In-memory idempotency remains available when session storage is blocked.
+  }
+}
+
 export async function resetBackendTestData(
   mode: BackendResetMode,
   confirmation: string,
 ) {
-  return requestWithRetry<{
+  const idempotencyKey = readPendingResetIdempotencyKey(mode) || `reset-${crypto.randomUUID()}`;
+  writePendingResetIdempotencyKey(mode, idempotencyKey);
+  try {
+    const result = await requestWithRetry<{
     ok: boolean;
     mode: BackendResetMode;
     deleted: Record<string, number>;
@@ -1242,13 +1280,24 @@ export async function resetBackendTestData(
     warnings: string[];
     message: string;
     error?: string;
+    code?: string;
+    requestId?: string;
+    phase?: string;
+    outcome?: "success" | "failed" | "partial";
   }>(
     "/api/workforce/reset",
     {
       method: "POST",
       body: JSON.stringify({ mode, confirmation }),
+      headers: { "x-idempotency-key": idempotencyKey },
     },
     1,
     "admin",
-  );
+    );
+    writePendingResetIdempotencyKey(mode, null);
+    return result;
+  } catch (error) {
+    if (!isTransientNetworkError(error)) writePendingResetIdempotencyKey(mode, null);
+    throw error;
+  }
 }

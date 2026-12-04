@@ -2,9 +2,11 @@ import { requestWithBodyLimit } from "./request-body-limit.js";
 import { sendUserPush } from "./push";
 import { submitAttendanceThroughCentralEngine } from "./attendance-engine-central";
 import { resetSystemData } from "./test-data-reset";
+import { createDiagnosticEvent, normalizeRequestId, resetErrorCode, safeErrorSummary } from "./diagnostics";
 
 type Env = {
   DB: D1Database;
+  REALTIME?: DurableObjectNamespace;
   PROFILE_IMAGES?: R2Bucket;
   LEAVE_ATTACHMENTS?: R2Bucket;
   REPORT_ARCHIVES?: R2Bucket;
@@ -13,12 +15,13 @@ type Env = {
   VAPID_SUBJECT?: string;
 };
 type Actor = { id: string; role: string; name?: string };
-const J = (x: unknown, s = 200) =>
+const J = (x: unknown, s = 200, requestId?: string) =>
   new Response(JSON.stringify(x), {
     status: s,
     headers: {
       "content-type": "application/json",
       "cache-control": "no-store",
+      ...(requestId ? { "x-request-id": requestId } : {}),
     },
   });
 const id = () => crypto.randomUUID();
@@ -755,7 +758,8 @@ export async function handleWorkforce(
       pathname === "/api/workforce/reset-test-data") &&
     method === "POST"
   ) {
-    if (actor?.role !== "owner") return J({ error: "هذه العملية متاحة لحساب المالك فقط." }, 403);
+    const requestId = normalizeRequestId(req.headers.get("x-request-id"));
+    if (actor?.role !== "owner") return J({ ok: false, code: "AUTH_FORBIDDEN", message: "هذه العملية متاحة لحساب المالك فقط.", requestId }, 403, requestId);
     const body = (await req.json().catch(() => ({}))) as {
       mode?: unknown;
       confirmation?: unknown;
@@ -768,31 +772,126 @@ export async function handleWorkforce(
           : body.mode === "operational"
             ? "operational"
             : null;
-    if (!mode) return J({ error: "نوع إعادة الضبط غير صحيح." }, 400);
+    if (!mode) return J({ ok: false, code: "RESET_INVALID_MODE", message: "نوع إعادة الضبط غير صحيح.", requestId }, 400, requestId);
 
     const expectedConfirmation =
       mode === "full"
         ? "إعادة ضبط النظام بالكامل"
         : "حذف البيانات التشغيلية فقط";
     if (String(body.confirmation || "") !== expectedConfirmation)
-      return J({ error: "عبارة التأكيد غير صحيحة. لم يتم حذف أي بيانات." }, 400);
+      return J({ ok: false, code: "RESET_CONFIRMATION_INVALID", message: "عبارة التأكيد غير صحيحة. لم يتم حذف أي بيانات.", requestId }, 400, requestId);
 
+    const idempotencyKey = req.headers.get("x-idempotency-key") || "";
+    if (!/^reset-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey))
+      return J({ ok: false, code: "RESET_IDEMPOTENCY_KEY_INVALID", message: "مفتاح منع التكرار غير صالح. أعد فتح العملية.", requestId }, 400, requestId);
+    if (!env.REALTIME)
+      return J({ ok: false, code: "RESET_COORDINATOR_UNAVAILABLE", message: "تعذر التحقق من حالة العملية. لم تبدأ إعادة الضبط.", requestId }, 503, requestId);
+
+    const coordinator = env.REALTIME.get(env.REALTIME.idFromName("hadir-reset-coordinator"));
+    let lockResponse: Response;
     try {
-      const result = await resetSystemData(env, mode, actor.id);
-      return J(result, result.ok ? 200 : 207);
+      lockResponse = await coordinator.fetch("https://realtime/reset-lock/acquire", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ key: idempotencyKey, requestId, mode }),
+      });
+    } catch {
+      return J({ ok: false, code: "RESET_COORDINATOR_UNAVAILABLE", message: "تعذر التحقق من حالة العملية. لم تبدأ إعادة الضبط.", requestId }, 503, requestId);
+    }
+    const lock = await lockResponse.json().catch(() => ({})) as { state?: string; response?: unknown; httpStatus?: number };
+    if (lock.state === "replay")
+      return J(lock.response || { ok: false, code: "RESET_IDEMPOTENCY_REPLAY_EMPTY", requestId }, lock.httpStatus || 200, requestId);
+    if (lock.state === "key_conflict")
+      return J({ ok: false, code: "RESET_IDEMPOTENCY_KEY_CONFLICT", message: "مفتاح منع التكرار مستخدم لعملية مختلفة. ابدأ طلبًا جديدًا.", requestId }, 409, requestId);
+    if (lock.state !== "acquired")
+      return J({ ok: false, code: "RESET_ALREADY_RUNNING", message: "توجد عملية إعادة ضبط أخرى قيد التنفيذ أو أن هذا الطلب قيد المعالجة.", requestId }, 409, requestId);
+
+    const startedAt = Date.now();
+    console.info(JSON.stringify(createDiagnosticEvent({
+      level: "info", code: "RESET_STARTED", service: "worker",
+      phase: "reset.start", operation: "resetSystemData", requestId,
+      actorRole: "owner", outcome: "success",
+    })));
+    try {
+      const result = await resetSystemData(env, mode, actor.id, (metric) => {
+        console.info(JSON.stringify(createDiagnosticEvent({
+          level: metric.outcome === "failed" ? "error" : "info",
+          code: metric.outcome === "failed" ? "RESET_PHASE_FAILED" : "RESET_PHASE_COMPLETED",
+          service: metric.service,
+          phase: metric.phase,
+          operation: metric.operation,
+          requestId,
+          actorRole: "owner",
+          durationMs: metric.durationMs,
+          outcome: metric.outcome,
+          errorName: metric.errorName,
+          errorMessage: metric.errorMessage,
+        })));
+      });
+      const outcome = result.ok ? "success" : "partial";
+      console.info(JSON.stringify(createDiagnosticEvent({
+        level: result.ok ? "info" : "warning",
+        code: "RESET_COMPLETED",
+        service: "worker",
+        phase: "reset.complete",
+        operation: "resetSystemData",
+        requestId,
+        actorRole: "owner",
+        durationMs: Date.now() - startedAt,
+        outcome,
+      })));
+      const responsePayload = {
+        ...result,
+        warnings: result.warnings.length
+          ? ["تعذر تنظيف بعض عناصر التخزين. راجع رمز المتابعة لدى مسؤول النظام."]
+          : [],
+        message: result.ok
+          ? result.message
+          : "اكتملت معالجة قاعدة البيانات لكن تعذر تنظيف بعض عناصر التخزين. راجع رمز المتابعة لدى مسؤول النظام.",
+        requestId,
+        outcome,
+      };
+      const finished = await coordinator.fetch("https://realtime/reset-lock/finish", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ key: idempotencyKey, requestId, status: "completed", httpStatus: result.ok ? 200 : 207, response: responsePayload }),
+      }).catch(() => null);
+      if (!finished?.ok)
+        return J({ ok: false, code: "RESET_IDEMPOTENCY_FINALIZE_FAILED", message: "اكتملت مرحلة التنفيذ لكن تعذر تثبيت حالة منع التكرار. يلزم التحقق قبل إعادة المحاولة.", requestId, phase: "reset.idempotency_finalize", outcome: "partial" }, 503, requestId);
+      return J(responsePayload, result.ok ? 200 : 207, requestId);
     } catch (error) {
-      return J(
-        {
-          ok: false,
-          mode,
-          error:
-            error instanceof Error
-              ? error.message
-              : "تعذر تنفيذ إعادة ضبط النظام.",
-          message: "فشلت عملية إعادة الضبط. راجع الخطأ قبل إعادة المحاولة.",
-        },
-        500,
-      );
+      const code = resetErrorCode(error);
+      const rawMessage = error instanceof Error ? error.message : String(error ?? "Unknown error");
+      const phase = rawMessage.split(":")[0].slice(0, 80) || "reset.unknown";
+      const safeSummary = safeErrorSummary(error);
+      console.error(JSON.stringify(createDiagnosticEvent({
+        level: "error",
+        code,
+        service: code.includes("R2") ? "r2" : "d1",
+        phase,
+        operation: "resetSystemData",
+        requestId,
+        actorRole: "owner",
+        durationMs: Date.now() - startedAt,
+        outcome: "failed",
+        errorName: error instanceof Error ? error.name : "UnknownError",
+        errorMessage: safeSummary,
+      })));
+      const responsePayload = {
+        ok: false,
+        mode,
+        code,
+        requestId,
+        phase,
+        outcome: "failed",
+        message: "فشلت عملية إعادة الضبط. راجع رمز المتابعة لدى مسؤول النظام.",
+      };
+      await coordinator.fetch("https://realtime/reset-lock/finish", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ key: idempotencyKey, requestId, status: "failed", httpStatus: 500, response: responsePayload }),
+      }).catch(() => null);
+      return J(responsePayload, 500, requestId);
     }
   }
   return J({ error: "WORKFORCE_ROUTE_NOT_FOUND" }, 404);

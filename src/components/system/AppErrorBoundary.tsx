@@ -80,9 +80,11 @@ export default class AppErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: unknown, info: ErrorInfo) {
-    recordDiagnostic("error", "APP_RENDER_ERROR", "تعذر عرض جزء من التطبيق.", {
-      error,
+    recordDiagnostic("error", "APP_RENDER_ERROR", "تعذر عرض جزء من التطبيق.", error, {
       componentStack: info.componentStack,
+      route: typeof window !== "undefined" ? window.location.pathname : undefined,
+      page: typeof document !== "undefined" ? document.title : undefined,
+      operation: "AppErrorBoundary.render",
     });
 
     const message = error instanceof Error ? error.message : "";
