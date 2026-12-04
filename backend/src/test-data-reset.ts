@@ -299,24 +299,7 @@ export async function resetSystemData(
 
   const r2Deleted: Record<string, number> = {};
   const warnings: string[] = [];
-  const bucketJobs: Array<{ name: string; bucket?: R2Bucket; prefix?: string }> =
-    mode === "full"
-      ? [
-          { name: "profileImages", bucket: env.PROFILE_IMAGES },
-          { name: "leaveAttachments", bucket: env.LEAVE_ATTACHMENTS },
-          { name: "reportArchives", bucket: env.REPORT_ARCHIVES },
-        ]
-      : [
-          { name: "reportFiles", bucket: env.PROFILE_IMAGES, prefix: "reports/" },
-          { name: "leaveAttachments", bucket: env.LEAVE_ATTACHMENTS },
-          { name: "reportArchives", bucket: env.REPORT_ARCHIVES },
-        ];
-
   for (const job of bucketJobs) {
-    if (!job.bucket) {
-      warnings.push(`لم يتم تنظيف ${job.name}: ربط حاوية R2 غير متاح.`);
-      continue;
-    }
     try {
       r2Deleted[job.name] = await deleteBucketObjects(job.bucket, job.prefix);
     } catch (error) {
