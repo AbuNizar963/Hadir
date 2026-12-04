@@ -37,6 +37,7 @@ configurations.configureEach {
             details.because 'Keep Kotlin standard-library artifacts on one compatible version'
         }
     }
+
 }
 
 dependencies {
