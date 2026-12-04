@@ -801,6 +801,8 @@ export async function handleWorkforce(
     const lock = await lockResponse.json().catch(() => ({})) as { state?: string; response?: unknown; httpStatus?: number };
     if (lock.state === "replay")
       return J(lock.response || { ok: false, code: "RESET_IDEMPOTENCY_REPLAY_EMPTY", requestId }, lock.httpStatus || 200, requestId);
+    if (lock.state === "key_conflict")
+      return J({ ok: false, code: "RESET_IDEMPOTENCY_KEY_CONFLICT", message: "مفتاح منع التكرار مستخدم لعملية مختلفة. ابدأ طلبًا جديدًا.", requestId }, 409, requestId);
     if (lock.state !== "acquired")
       return J({ ok: false, code: "RESET_ALREADY_RUNNING", message: "توجد عملية إعادة ضبط أخرى قيد التنفيذ أو أن هذا الطلب قيد المعالجة.", requestId }, 409, requestId);
 
