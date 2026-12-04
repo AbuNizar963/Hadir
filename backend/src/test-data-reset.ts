@@ -34,12 +34,16 @@ async function measureResetPhase<T>(
   work: () => Promise<T>,
 ): Promise<T> {
   const startedAt = Date.now();
+  const emit = (outcome: "success" | "failed") => {
+    try { onPhase?.({ phase, operation, service, durationMs: Date.now() - startedAt, outcome }); }
+    catch { /* Diagnostics must never alter reset behavior. */ }
+  };
   try {
     const result = await work();
-    onPhase?.({ phase, operation, service, durationMs: Date.now() - startedAt, outcome: "success" });
+    emit("success");
     return result;
   } catch (error) {
-    onPhase?.({ phase, operation, service, durationMs: Date.now() - startedAt, outcome: "failed" });
+    emit("failed");
     throw error;
   }
 }
