@@ -375,3 +375,73 @@ test("delete planner orders child tables before parents and retains schema metad
   assert.equal(operations.find((operation) => operation.table === "admin_accounts")?.sql,
     'DELETE FROM "admin_accounts" WHERE id <> ?');
 });
+
+
+test("sqlite_master authorization failure leaves D1 and R2 untouched", async () => {
+  const d1 = new MemoryD1();
+  seed(d1);
+  const baseProfile = new MemoryR2(["reports/monthly.xlsx"]);
+  const failingDb = {
+    prepare(sql: string) {
+      if (sql.includes("sqlite_master")) throw new Error("SQLITE_AUTH");
+      return d1.prepare(sql);
+    },
+    batch: d1.batch.bind(d1),
+  };
+
+  await assert.rejects(
+    resetSystemData({
+      DB: failingDb as any,
+      PROFILE_IMAGES: baseProfile as any,
+      LEAVE_ATTACHMENTS: new MemoryR2([]) as any,
+      REPORT_ARCHIVES: new MemoryR2([]) as any,
+    }, "operational", "owner-1"),
+    /SQLITE_AUTH/,
+  );
+
+  assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM attendance").get()?.n, 1);
+  assert.deepEqual(baseProfile.objects, ["reports/monthly.xlsx"]);
+});
+
+test("R2 preflight denial prevents the D1 batch from starting", async () => {
+  const d1 = new MemoryD1();
+  seed(d1);
+  const deniedBucket = {
+    async list() { throw new Error("R2_ACCESS_DENIED"); },
+    async delete() { throw new Error("must not delete"); },
+  };
+
+  await assert.rejects(
+    resetSystemData({
+      DB: d1 as any,
+      PROFILE_IMAGES: deniedBucket as any,
+      LEAVE_ATTACHMENTS: new MemoryR2([]) as any,
+      REPORT_ARCHIVES: new MemoryR2([]) as any,
+    }, "operational", "owner-1"),
+    /RESET_R2_PREFLIGHT_FAILED/,
+  );
+
+  assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM attendance").get()?.n, 1);
+});
+
+test("R2 delete failure is reported as partial after committed D1 work", async () => {
+  const d1 = new MemoryD1();
+  seed(d1);
+  const backingBucket = new MemoryR2(["reports/monthly.xlsx"]);
+  const failingDeleteBucket = {
+    list: backingBucket.list.bind(backingBucket),
+    async delete() { throw new Error("R2_ACCESS_DENIED"); },
+  };
+
+  const result = await resetSystemData({
+    DB: d1 as any,
+    PROFILE_IMAGES: failingDeleteBucket as any,
+    LEAVE_ATTACHMENTS: new MemoryR2([]) as any,
+    REPORT_ARCHIVES: new MemoryR2([]) as any,
+  }, "operational", "owner-1");
+
+  assert.equal(result.ok, false);
+  assert.ok(result.warnings.length > 0);
+  assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM attendance").get()?.n, 0);
+  assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM employees").get()?.n, 1);
+});
