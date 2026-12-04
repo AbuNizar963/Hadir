@@ -6,6 +6,7 @@ import { createDiagnosticEvent, normalizeRequestId, resetErrorCode, safeErrorSum
 
 type Env = {
   DB: D1Database;
+  REALTIME?: DurableObjectNamespace;
   PROFILE_IMAGES?: R2Bucket;
   LEAVE_ATTACHMENTS?: R2Bucket;
   REPORT_ARCHIVES?: R2Bucket;
@@ -780,6 +781,29 @@ export async function handleWorkforce(
     if (String(body.confirmation || "") !== expectedConfirmation)
       return J({ ok: false, code: "RESET_CONFIRMATION_INVALID", message: "عبارة التأكيد غير صحيحة. لم يتم حذف أي بيانات.", requestId }, 400, requestId);
 
+    const idempotencyKey = req.headers.get("x-idempotency-key") || "";
+    if (!/^reset-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey))
+      return J({ ok: false, code: "RESET_IDEMPOTENCY_KEY_INVALID", message: "مفتاح منع التكرار غير صالح. أعد فتح العملية.", requestId }, 400, requestId);
+    if (!env.REALTIME)
+      return J({ ok: false, code: "RESET_COORDINATOR_UNAVAILABLE", message: "تعذر التحقق من حالة العملية. لم تبدأ إعادة الضبط.", requestId }, 503, requestId);
+
+    const coordinator = env.REALTIME.get(env.REALTIME.idFromName("hadir-reset-coordinator"));
+    let lockResponse: Response;
+    try {
+      lockResponse = await coordinator.fetch("https://realtime/reset-lock/acquire", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ key: idempotencyKey, requestId }),
+      });
+    } catch {
+      return J({ ok: false, code: "RESET_COORDINATOR_UNAVAILABLE", message: "تعذر التحقق من حالة العملية. لم تبدأ إعادة الضبط.", requestId }, 503, requestId);
+    }
+    const lock = await lockResponse.json().catch(() => ({})) as { state?: string; response?: unknown };
+    if (lock.state === "replay")
+      return J(lock.response || { ok: false, code: "RESET_IDEMPOTENCY_REPLAY_EMPTY", requestId }, 200, requestId);
+    if (lock.state !== "acquired")
+      return J({ ok: false, code: "RESET_ALREADY_RUNNING", message: "توجد عملية إعادة ضبط أخرى قيد التنفيذ أو أن هذا الطلب قيد المعالجة.", requestId }, 409, requestId);
+
     const startedAt = Date.now();
     console.info(JSON.stringify(createDiagnosticEvent({
       level: "info", code: "RESET_STARTED", service: "worker",
@@ -812,7 +836,15 @@ export async function handleWorkforce(
         durationMs: Date.now() - startedAt,
         outcome,
       })));
-      return J({ ...result, requestId, outcome }, result.ok ? 200 : 207, requestId);
+      const responsePayload = { ...result, requestId, outcome };
+      const finished = await coordinator.fetch("https://realtime/reset-lock/finish", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ key: idempotencyKey, requestId, status: "completed", response: responsePayload }),
+      }).catch(() => null);
+      if (!finished?.ok)
+        return J({ ok: false, code: "RESET_IDEMPOTENCY_FINALIZE_FAILED", message: "اكتملت مرحلة التنفيذ لكن تعذر تثبيت حالة منع التكرار. يلزم التحقق قبل إعادة المحاولة.", requestId, phase: "reset.idempotency_finalize", outcome: "partial" }, 503, requestId);
+      return J(responsePayload, result.ok ? 200 : 207, requestId);
     } catch (error) {
       const code = resetErrorCode(error);
       const rawMessage = error instanceof Error ? error.message : String(error ?? "Unknown error");
@@ -831,7 +863,7 @@ export async function handleWorkforce(
         errorName: error instanceof Error ? error.name : "UnknownError",
         errorMessage: safeSummary,
       })));
-      return J({
+      const responsePayload = {
         ok: false,
         mode,
         code,
@@ -839,7 +871,13 @@ export async function handleWorkforce(
         phase,
         outcome: "failed",
         message: "فشلت عملية إعادة الضبط. راجع رمز المتابعة لدى مسؤول النظام.",
-      }, 500, requestId);
+      };
+      await coordinator.fetch("https://realtime/reset-lock/finish", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ key: idempotencyKey, requestId, status: "failed", response: responsePayload }),
+      }).catch(() => null);
+      return J(responsePayload, 500, requestId);
     }
   }
   return J({ error: "WORKFORCE_ROUTE_NOT_FOUND" }, 404);
