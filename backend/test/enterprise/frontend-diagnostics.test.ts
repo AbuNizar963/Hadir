@@ -25,6 +25,9 @@ test("diagnostics retain standard and non-standard errors with React metadata", 
     route: "/manager/settings",
     operation: "AppErrorBoundary.render",
   });
+  assert.equal(entry.schemaVersion, 1);
+  assert.equal(entry.service, "frontend");
+  assert.equal(entry.outcome, "failed");
   assert.equal(entry.name, "RenderError");
   assert.equal(entry.message, "تعذر العرض");
   assert.equal(entry.stack, error.stack);
