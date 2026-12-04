@@ -207,9 +207,12 @@ export function evaluateShift(
         ? Math.min(overtime, Math.max(0, policy.maximumOvertimeMinutes))
         : 0;
     minutes.night = nightMinutes(actualStart!, actualEnd, timezone, policy.nightWindow);
-    minutes.holiday = onHoliday
-      ? holidayMinutes(actualStart!, actualEnd, timezone, context.holidayDates!)
-      : 0;
+    minutes.holiday = holidayMinutes(
+      actualStart!,
+      actualEnd,
+      timezone,
+      context.holidayDates || new Set<string>(),
+    );
   }
 
   let status: EvaluationStatus;
