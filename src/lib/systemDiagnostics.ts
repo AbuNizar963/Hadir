@@ -13,6 +13,10 @@ export type DiagnosticEntry = {
   page?: string;
   operation?: string;
   requestId?: string;
+  count?: number;
+  firstSeen?: string;
+  lastSeen?: string;
+  lastRequestId?: string;
   context?: Record<string, unknown>;
 };
 
@@ -21,6 +25,7 @@ type NormalizedError = { name?: string; message: string; stack?: string };
 const KEY = "hadir_diagnostics_v1";
 const MAX_ENTRIES = 300;
 const MAX_TEXT = 4000;
+const DEDUPE_WINDOW_MS = 60_000;
 const SENSITIVE_KEY = /(authorization|bearer|cookie|password|passwd|token|secret|api[-_]?key|session|credential|private[-_]?key)/i;
 const SENSITIVE_VALUE = /(?:bearer\s+|token=|password=|passwd=|secret=|api[-_]?key=)[^\s,;]+/gi;
 let installed = false;
@@ -97,7 +102,33 @@ export function recordDiagnostic(
     context: safeContext,
   };
   try {
-    if (typeof localStorage !== "undefined") localStorage.setItem(KEY, JSON.stringify([entry, ...read()].slice(0, MAX_ENTRIES)));
+    if (typeof localStorage !== "undefined") {
+      const existing = read();
+      const duplicateIndex = existing.findIndex((item) =>
+        item.code === entry.code &&
+        item.message === entry.message &&
+        item.operation === entry.operation &&
+        Date.now() - new Date(item.lastSeen || item.timestamp).getTime() <= DEDUPE_WINDOW_MS
+      );
+      if (duplicateIndex >= 0) {
+        const previous = existing[duplicateIndex];
+        const aggregated: DiagnosticEntry = {
+          ...previous,
+          count: (previous.count || 1) + 1,
+          firstSeen: previous.firstSeen || previous.timestamp,
+          lastSeen: entry.timestamp,
+          lastRequestId: entry.requestId || previous.lastRequestId,
+        };
+        existing.splice(duplicateIndex, 1);
+        localStorage.setItem(KEY, JSON.stringify([aggregated, ...existing].slice(0, MAX_ENTRIES)));
+        return aggregated;
+      }
+      entry.count = 1;
+      entry.firstSeen = entry.timestamp;
+      entry.lastSeen = entry.timestamp;
+      entry.lastRequestId = entry.requestId;
+      localStorage.setItem(KEY, JSON.stringify([entry, ...existing].slice(0, MAX_ENTRIES)));
+    }
   } catch {
     // Diagnostics must never become a second application failure.
   }
