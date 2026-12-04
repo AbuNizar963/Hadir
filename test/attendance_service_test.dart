@@ -96,6 +96,31 @@ void main() {
     });
   });
 
+  test('preserves a pending attempt when its employee identity is missing', () async {
+    final session = _MemorySession()
+      ..pending = jsonEncode({
+        'type': 'check-in',
+        'challengeId': 'challenge-legacy',
+      });
+    final adapter = _EmployeeProfileAdapter();
+    final dio = Dio(BaseOptions(baseUrl: HadirApi.baseUrl))
+      ..httpClientAdapter = adapter;
+    final service = AttendanceService(HadirApi(client: dio), session);
+
+    await expectLater(
+      service.syncPendingAttendance(),
+      throwsA(isA<StateError>().having(
+        (error) => error.message,
+        'message',
+        contains('تعذر التحقق من ملكية'),
+      )),
+    );
+
+    expect(session.pending, isNotNull);
+    expect(adapter.attendanceRequests, 0);
+    dio.close();
+  });
+
   group('AttendanceService', () {
     late AttendanceService service;
 
