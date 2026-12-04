@@ -53,3 +53,22 @@ test("diagnostic persistence failures do not throw and reads remain safe", () =>
   assert.deepEqual(getDiagnostics(), []);
   assert.doesNotThrow(() => clearDiagnostics());
 });
+
+
+test("repeated frontend errors are aggregated without dropping first or last occurrence", () => {
+  clearDiagnostics();
+  recordDiagnostic("error", "NETWORK_UNAVAILABLE", "تعذر الاتصال", new Error("Failed to fetch"), {
+    operation: "backend.request",
+    requestId: "req_12345678",
+  });
+  const latest = recordDiagnostic("error", "NETWORK_UNAVAILABLE", "تعذر الاتصال", new Error("Failed to fetch"), {
+    operation: "backend.request",
+    requestId: "req_abcdefgh",
+  });
+  const entries = getDiagnostics();
+  assert.equal(entries.length, 1);
+  assert.equal(latest.count, 2);
+  assert.ok(latest.firstSeen);
+  assert.ok(latest.lastSeen);
+  assert.equal(latest.lastRequestId, "req_abcdefgh");
+});
