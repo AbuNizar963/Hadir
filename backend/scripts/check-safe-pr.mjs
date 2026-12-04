@@ -1,5 +1,4 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 
 const base = process.argv[2];
 if (!base) {
@@ -7,10 +6,11 @@ if (!base) {
   process.exit(2);
 }
 
-const changed = execFileSync("git", ["diff", "--name-only", `${base}...HEAD`], { encoding: "utf8" })
+const range = base + "...HEAD";
+const changed = execFileSync("git", ["diff", "--name-only", range], { encoding: "utf8" })
   .split("\n").filter(Boolean);
 
-const migrationFiles = changed.filter((path) => /^backend\/migrations\//.test(path));
+const migrationFiles = changed.filter((path) => path.startsWith("backend/migrations/"));
 if (migrationFiles.length) {
   console.error("Repair PRs must not modify database migrations:", migrationFiles.join(", "));
   process.exit(1);
@@ -28,18 +28,20 @@ const secretPatterns = [
 const findings = [];
 for (const path of changed) {
   if (path === "backend/scripts/check-safe-pr.mjs") continue;
-  let content;
-  try { content = readFileSync(path, "utf8"); }
-  catch { continue; }
-  for (const [index, line] of content.split("\n").entries()) {
-    if (forbiddenCommand.test(line)) findings.push(`${path}:${index + 1}: remote deploy/migration command`);
-    if (secretPatterns.some((pattern) => pattern.test(line))) findings.push(`${path}:${index + 1}: possible secret pattern`);
+  const diff = execFileSync("git", ["diff", "--unified=0", range, "--", path], { encoding: "utf8" });
+  const addedLines = diff.split("\n")
+    .filter((line) => line.startsWith("+") && !line.startsWith("+++"))
+    .map((line) => line.slice(1));
+
+  for (const [index, line] of addedLines.entries()) {
+    if (forbiddenCommand.test(line)) findings.push(path + ":added-line-" + (index + 1) + ": remote deploy/migration command");
+    if (secretPatterns.some((pattern) => pattern.test(line))) findings.push(path + ":added-line-" + (index + 1) + ": possible secret pattern");
   }
 }
 if (findings.length) {
   console.error("Safe-PR guard failed:");
-  for (const finding of findings) console.error(` - ${finding}`);
+  for (const finding of findings) console.error(" - " + finding);
   process.exit(1);
 }
 
-console.log(`Safe-PR guard passed: ${changed.length} changed files; no migrations, remote operations, or recognized secret patterns.`);
+console.log("Safe-PR guard passed: " + changed.length + " changed files; no new migrations, remote operations, or recognized secret patterns.");

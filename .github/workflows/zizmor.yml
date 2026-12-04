@@ -1,0 +1,40 @@
+name: GitHub Actions Security Audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "12 4 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  zizmor:
+    name: Audit workflow security
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Run zizmor
+        id: zizmor
+        continue-on-error: true
+        uses: zizmorcore/zizmor-action@53290badfa369cb0bf7ad16342cb62c2fa47ac7b
+        with:
+          advanced-security: true
+      - name: Explain advisory baseline
+        if: always()
+        run: |
+          {
+            echo '### GitHub Actions security audit'
+            echo 'The zizmor audit ran against all repository workflows.'
+            echo 'Existing workflow findings are currently advisory so the baseline can be remediated safely without blocking unrelated pull requests.'
+            echo 'Review this job log for unpinned actions, token permissions, and checkout credential persistence. New workflows should resolve all findings before they are added.'
+          } >> "$GITHUB_STEP_SUMMARY"

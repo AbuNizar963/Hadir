@@ -1,0 +1,89 @@
+name: Hadir Production Monitoring
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: hadir-production-monitoring
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    name: Production API and Pages smoke checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check production Pages routes
+        shell: bash
+        run: |
+          set -euo pipefail
+          for path in / /manager /weather /prayer; do
+            code="$(curl --silent --show-error --location --output /tmp/hadir-page.html --write-out '%{http_code}' --retry 3 --retry-all-errors --retry-delay 3 "https://hadir-9rq.pages.dev$path")"
+            if [[ "$code" != "200" ]]; then
+              echo "Pages route $path returned HTTP $code" >&2
+              exit 1
+            fi
+            grep -qi '<html' /tmp/hadir-page.html || {
+              echo "Pages route $path did not return an HTML document" >&2
+              exit 1
+            }
+          done
+
+      - name: Check production API and D1 health
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --silent --show-error --fail-with-body --location \
+            --retry 4 --retry-all-errors --retry-delay 3 \
+            --max-time 20 \
+            --output /tmp/hadir-api-health.json \
+            https://hadir-api.abunizar963.workers.dev/api/health
+          python3 - <<'PY'
+          import json, pathlib
+          payload = json.loads(pathlib.Path("/tmp/hadir-api-health.json").read_text())
+          if payload.get("ok") is not True or payload.get("d1") is not True:
+              raise SystemExit("API health check failed: Worker or D1 is unhealthy")
+          print("Production API health: ok; D1: ok")
+          PY
+
+      - name: Open or update a monitoring issue on failure
+        if: failure()
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b
+        with:
+          script: |
+            const title = "[Production monitoring] Hadir health check failed";
+            const marker = "<!-- hadir-production-monitoring -->";
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const result = await github.rest.issues.listForRepo({
+              owner, repo, state: "open", per_page: 100
+            });
+            const existing = result.data.find(issue =>
+              !issue.pull_request && issue.title === title && issue.body?.includes(marker)
+            );
+            const details = [
+              marker,
+              "Automated production smoke checks detected an unhealthy route or API.",
+              "",
+              "Workflow run: " + context.serverUrl + "/" + owner + "/" + repo + "/actions/runs/" + context.runId,
+              "Commit: " + context.sha,
+              "Checked Pages: /, /manager, /weather, /prayer",
+              "Checked API: /api/health (including D1)",
+              "",
+              "Review workflow logs, identify the root cause, and close this issue after verified recovery."
+            ].join("\n");
+            if (existing) {
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: existing.number, body: details
+              });
+            } else {
+              await github.rest.issues.create({
+                owner, repo, title, body: details,
+              });
+            }
