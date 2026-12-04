@@ -8,6 +8,7 @@ import {
 import { handleRequests } from "./requests";
 import { handleNotificationApi } from "./notification-api";
 import { handleDeviceRebind } from "./device-rebind-api";
+import { handlePushSubscriptionApi } from "./push-subscription-api";
 
 export { HadirRealtime };
 
@@ -303,6 +304,14 @@ export default {
     }
 
     const routeActor = await getActor(request, env);
+    const pushSubscriptionResponse = await handlePushSubscriptionApi(
+      request,
+      env,
+      routeActor,
+      origin,
+    );
+    if (pushSubscriptionResponse) return pushSubscriptionResponse;
+
     const deviceRebindResponse = await handleDeviceRebind(request, env, origin);
     if (deviceRebindResponse) return deviceRebindResponse;
 
