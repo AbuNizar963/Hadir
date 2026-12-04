@@ -442,6 +442,12 @@ export async function handleWorkforce(
       type,
       `CENTRAL_WORKFORCE:${actor.id}`,
       reason,
+      undefined,
+      {
+        id: String(actor.id || ""),
+        role: String(actor.role || role),
+        name: String(actor.name || "مسؤول الموارد البشرية"),
+      },
     );
     if (result.error) return J({ error: result.error }, 409);
     if (!result.response)
