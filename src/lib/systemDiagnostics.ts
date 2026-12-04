@@ -1,5 +1,12 @@
 export type DiagnosticLevel = "error" | "warning" | "info";
 export type DiagnosticEntry = {
+  schemaVersion: 1;
+  service: "frontend";
+  phase: string;
+  actorRole?: "owner" | "manager" | "employee" | "unknown";
+  durationMs?: number;
+  outcome: "success" | "failed" | "partial" | "rolled_back";
+  errorName?: string;
   id: string;
   timestamp: string;
   level: DiagnosticLevel;
@@ -90,6 +97,13 @@ export function recordDiagnostic(
   const normalized = normalizeError(error);
   const safeContext = context ? (redact(context) as DiagnosticContext) : undefined;
   const entry: DiagnosticEntry = {
+    schemaVersion: 1,
+    service: "frontend",
+    phase: typeof safeContext?.phase === "string" ? safeContext.phase : typeof safeContext?.operation === "string" ? safeContext.operation : "ui",
+    actorRole: ["owner", "manager", "employee", "unknown"].includes(String(safeContext?.actorRole)) ? safeContext?.actorRole as DiagnosticEntry["actorRole"] : undefined,
+    durationMs: typeof safeContext?.durationMs === "number" ? safeContext.durationMs : undefined,
+    outcome: level === "error" ? "failed" : level === "warning" ? "partial" : "success",
+    errorName: normalized.name,
     id: createId(), timestamp: new Date().toISOString(), level,
     code: clip(String(code || "UNKNOWN_ERROR")), message: clip(String(message || normalized.message)),
     errorMessage: normalized.message,
