@@ -290,7 +290,7 @@ jobs:
     timeout-minutes: 15
     needs:
       - build-android-release
-      - verify-ios
+    if: ${{ always() && needs.build-android-release.result == 'success' }}
     permissions:
       contents: write
     name: Publish Android APK Release
