@@ -1266,7 +1266,7 @@ export async function resetBackendTestData(
     {
       method: "POST",
       body: JSON.stringify({ mode, confirmation }),
-      headers: { "x-idempotency-key": `reset-${crypto.randomUUID()}` },
+      headers: { "x-idempotency-key": idempotencyKey },
     },
     1,
     "admin",
