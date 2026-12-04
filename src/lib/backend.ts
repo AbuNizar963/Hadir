@@ -203,11 +203,13 @@ async function request<T>(
     });
     const data: unknown = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const error = data as { error?: unknown };
+      const error = data as { error?: unknown; message?: unknown };
       throw new Error(
         typeof error.error === "string"
           ? error.error
-          : `فشل الاتصال بالخادم (${response.status})`,
+          : typeof error.message === "string"
+            ? error.message
+            : `فشل الاتصال بالخادم (${response.status})`,
       );
     }
     return data as T;
@@ -1237,11 +1239,16 @@ export async function backendHealth() {
 export type { AdminAccount };
 export type BackendResetMode = "operational" | "full";
 
+let pendingResetIdempotencyKey: string | null = null;
+
 export async function resetBackendTestData(
   mode: BackendResetMode,
   confirmation: string,
 ) {
-  return requestWithRetry<{
+  const idempotencyKey = pendingResetIdempotencyKey || `reset-${crypto.randomUUID()}`;
+  pendingResetIdempotencyKey = idempotencyKey;
+  try {
+    const result = await requestWithRetry<{
     ok: boolean;
     mode: BackendResetMode;
     deleted: Record<string, number>;
@@ -1263,5 +1270,11 @@ export async function resetBackendTestData(
     },
     1,
     "admin",
-  );
+    );
+    pendingResetIdempotencyKey = null;
+    return result;
+  } catch (error) {
+    if (!isTransientNetworkError(error)) pendingResetIdempotencyKey = null;
+    throw error;
+  }
 }
