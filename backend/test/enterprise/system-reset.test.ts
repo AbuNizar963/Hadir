@@ -277,7 +277,12 @@ test("failed D1 batch rolls back every table and does not start R2 cleanup", asy
 
   await assert.rejects(
     resetSystemData(
-      { DB: d1 as any, PROFILE_IMAGES: profileImages as any },
+      {
+        DB: d1 as any,
+        PROFILE_IMAGES: profileImages as any,
+        LEAVE_ATTACHMENTS: new MemoryR2([]) as any,
+        REPORT_ARCHIVES: new MemoryR2([]) as any,
+      },
       "operational",
       "owner-1",
     ),
@@ -287,6 +292,25 @@ test("failed D1 batch rolls back every table and does not start R2 cleanup", asy
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM attendance").get()?.n, 1);
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM notifications").get()?.n, 1);
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM settings WHERE key='report.monthly'").get()?.n, 1);
+  assert.deepEqual(profileImages.objects, ["reports/monthly.xlsx"]);
+});
+
+test("R2 binding preflight prevents D1 deletion when a required bucket is missing", async () => {
+  const d1 = new MemoryD1();
+  seed(d1);
+  const profileImages = new MemoryR2(["reports/monthly.xlsx"]);
+
+  await assert.rejects(
+    resetSystemData(
+      { DB: d1 as any, PROFILE_IMAGES: profileImages as any },
+      "operational",
+      "owner-1",
+    ),
+    /RESET_R2_BUCKET_BINDING_MISSING:leaveAttachments/,
+  );
+
+  assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM attendance").get()?.n, 1);
+  assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM notifications").get()?.n, 1);
   assert.deepEqual(profileImages.objects, ["reports/monthly.xlsx"]);
 });
 
