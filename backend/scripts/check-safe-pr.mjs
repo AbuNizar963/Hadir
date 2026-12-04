@@ -29,8 +29,10 @@ if (productionMigrations.length || stageMigrations.length) {
         "git",
         ["ls-tree", "-r", "--name-only", base, "--", "backend/migrations"],
         { encoding: "utf8" },
-      ).split("\\n").filter((path) => /^backend\\/migrations\\/\\d{4}_.+\\.sql$/.test(path));
-      const versions = baseFiles.map((path) => Number(path.split("/").pop().slice(0, 4)));
+      ).trim().split("\n").filter((path) => path.startsWith("backend/migrations/"));
+      const versions = baseFiles
+        .map((path) => Number(path.split("/").pop().slice(0, 4)))
+        .filter((version) => Number.isInteger(version) && version > 0);
       const expectedVersion = String(Math.max(0, ...versions) + 1).padStart(4, "0");
       if (!productionName.startsWith(expectedVersion + "_"))
         findings.push("schema migration must use the next sequential version " + expectedVersion);
@@ -40,13 +42,14 @@ if (productionMigrations.length || stageMigrations.length) {
       if (productionSql !== stageSql)
         findings.push("production/stage migration SQL must be byte-identical");
 
-      const statements = productionSql
-        .replace(/^\\s*--.*$/gm, "")
-        .split(";")
-        .map((statement) => statement.trim())
-        .filter(Boolean);
+      const normalizedSql = productionSql
+        .split("\n")
+        .filter((line) => !line.trim().startsWith("--"))
+        .join("\n");
+      const statements = normalizedSql.split(";").map((statement) => statement.trim()).filter(Boolean);
       if (!statements.length || statements.some((statement) =>
-        !/^CREATE\\s+(?:TABLE|INDEX)\\s+IF\\s+NOT\\s+EXISTS\\b/i.test(statement)
+        !statement.startsWith("CREATE TABLE IF NOT EXISTS")
+        && !statement.startsWith("CREATE INDEX IF NOT EXISTS")
       )) {
         findings.push("schema migration must contain only additive CREATE TABLE/INDEX IF NOT EXISTS statements");
       }
