@@ -9,6 +9,9 @@ test("legacy sources map to explicit provenance sources", () => {
   assert.equal(mapLegacySource("scheduled-automatic", true), "AUTO");
   assert.equal(mapLegacySource("manager-attendance", true), "ADMIN");
   assert.equal(mapLegacySource("flutter-mobile", false), "MOBILE");
+  assert.equal(mapLegacySource("VIP", false), "WEB");
+  assert.equal(mapLegacySource("AUTO_DIRECT", false), "WEB");
+  assert.equal(mapLegacySource("ADMIN_DIRECT", false), "WEB");
   assert.equal(mapLegacySource("", false), "WEB");
 });
 
@@ -25,7 +28,10 @@ test("legacy attendance is mirrored exactly once", async () => {
     internal: true,
     deviceId: "device-1",
     ip: "1.2.3.4",
-    qrCode: "CENTRAL_ENGINE",
+    requestId: "request-1",
+    actorId: "manager-1",
+    actorRole: "manager",
+    actorName: "مدير النظام",
   };
   await mirrorLegacyAttendanceEvent(d1.DB as any, input);
   await mirrorLegacyAttendanceEvent(d1.DB as any, input);
@@ -34,6 +40,12 @@ test("legacy attendance is mirrored exactly once", async () => {
   assert.equal(events[0].source, "VIP");
   assert.equal(events[0].eventId, "legacy:legacy-event-1");
   assert.equal(events[0].provenance.ruleId, "legacy-attendance-write-through");
+  assert.equal(events[0].provenance.requestId, "request-1");
+  assert.equal(events[0].provenance.actorId, "manager-1");
+  assert.equal(events[0].provenance.actorRole, "manager");
+  assert.equal(events[0].provenance.actorName, "مدير النظام");
+  assert.equal(events[0].provenance.note, "legacy attendance write-through; QR proof validated server-side");
+  assert.equal(events[0].provenance.note?.includes("CENTRAL_ENGINE"), false);
 });
 
 test("mirror failure never breaks the legacy write path", async () => {
@@ -50,7 +62,7 @@ test("mirror failure never breaks the legacy write path", async () => {
       internal: false,
       deviceId: "device-1",
       ip: "1.2.3.4",
-      qrCode: "",
+      requestId: "request-2",
     }),
   );
 });
