@@ -6,6 +6,15 @@ All notification producers persist the in-app notification and one `notification
 
 The Worker polls the outbox on its existing five-minute cron. Each invocation claims at most 25 rows by default (hard limit 50) and assigns a ten-minute lease token. A second scheduled invocation cannot claim a row while its lease is active. Expired processing leases become eligible again.
 
+## Browser subscription registration
+
+- `GET /api/push/public-key` returns the public VAPID key only when the Worker has all three VAPID settings.
+- Authenticated `POST /api/push/subscription` stores or refreshes the caller's own browser subscription; a supplied user ID must match the authenticated session. An endpoint already owned by another user cannot be reassigned.
+- Authenticated `DELETE /api/push/subscription` removes only the caller's own endpoint.
+- Registration and delivery both enforce HTTPS endpoints from the supported browser push services (FCM, Mozilla, Apple, and Windows). Arbitrary hosts, private IPs, and deceptive lookalike domains are rejected to prevent the Worker from becoming an SSRF proxy.
+
+The Flutter app continues to read in-app notifications through the existing API. Native Flutter background push (FCM/OneSignal) is not part of these PRs; it needs a separately selected provider and its project credentials/configuration.
+
 ## States and retry policy
 
 - `pending`: waiting for its next delivery attempt.
