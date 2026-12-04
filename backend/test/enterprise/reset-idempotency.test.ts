@@ -52,8 +52,8 @@ async function post(instance: HadirRealtime, path: string, body: unknown) {
 test("reset idempotency serializes concurrent keys and replays completed response", async () => {
   const { instance } = coordinator();
   const contenders = [
-    { key, requestId },
-    { key: "reset-123e4567-e89b-42d3-b456-426614174001", requestId: "req_abcdefgh" },
+    { key, requestId, mode: "operational" },
+    { key: "reset-123e4567-e89b-42d3-b456-426614174001", requestId: "req_abcdefgh", mode: "full" },
   ];
   const results = await Promise.all(contenders.map((item) =>
     post(instance, "/reset-lock/acquire", item)
@@ -67,6 +67,7 @@ test("reset idempotency serializes concurrent keys and replays completed respons
   const duplicate = await post(instance, "/reset-lock/acquire", {
     key: active.key,
     requestId: "req_87654321",
+    mode: active.key === key ? "operational" : "full",
   });
   assert.equal(duplicate.body.state, "in_progress");
 
@@ -78,6 +79,7 @@ test("reset idempotency serializes concurrent keys and replays completed respons
 
   const replay = await post(instance, "/reset-lock/acquire", {
     key: active.key, requestId: "req_abcdefgh",
+    mode: active.key === key ? "operational" : "full",
   });
   assert.equal(replay.body.state, "replay");
   assert.equal(replay.body.httpStatus, 207);
@@ -86,10 +88,10 @@ test("reset idempotency serializes concurrent keys and replays completed respons
 
 test("reset idempotency rejects malformed keys and mismatched finish owners", async () => {
   const { instance } = coordinator();
-  const invalid = await post(instance, "/reset-lock/acquire", { key: "reset-not-a-uuid", requestId });
+  const invalid = await post(instance, "/reset-lock/acquire", { key: "reset-not-a-uuid", requestId, mode: "operational" });
   assert.equal(invalid.status, 400);
 
-  const acquired = await post(instance, "/reset-lock/acquire", { key, requestId });
+  const acquired = await post(instance, "/reset-lock/acquire", { key, requestId, mode: "operational" });
   assert.equal(acquired.body.state, "acquired");
 
   const mismatch = await post(instance, "/reset-lock/finish", {
