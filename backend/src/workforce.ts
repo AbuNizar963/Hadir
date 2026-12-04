@@ -798,9 +798,9 @@ export async function handleWorkforce(
     } catch {
       return J({ ok: false, code: "RESET_COORDINATOR_UNAVAILABLE", message: "تعذر التحقق من حالة العملية. لم تبدأ إعادة الضبط.", requestId }, 503, requestId);
     }
-    const lock = await lockResponse.json().catch(() => ({})) as { state?: string; response?: unknown };
+    const lock = await lockResponse.json().catch(() => ({})) as { state?: string; response?: unknown; httpStatus?: number };
     if (lock.state === "replay")
-      return J(lock.response || { ok: false, code: "RESET_IDEMPOTENCY_REPLAY_EMPTY", requestId }, 200, requestId);
+      return J(lock.response || { ok: false, code: "RESET_IDEMPOTENCY_REPLAY_EMPTY", requestId }, lock.httpStatus || 200, requestId);
     if (lock.state !== "acquired")
       return J({ ok: false, code: "RESET_ALREADY_RUNNING", message: "توجد عملية إعادة ضبط أخرى قيد التنفيذ أو أن هذا الطلب قيد المعالجة.", requestId }, 409, requestId);
 
@@ -840,7 +840,7 @@ export async function handleWorkforce(
       const finished = await coordinator.fetch("https://realtime/reset-lock/finish", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ key: idempotencyKey, requestId, status: "completed", response: responsePayload }),
+        body: JSON.stringify({ key: idempotencyKey, requestId, status: "completed", httpStatus: result.ok ? 200 : 207, response: responsePayload }),
       }).catch(() => null);
       if (!finished?.ok)
         return J({ ok: false, code: "RESET_IDEMPOTENCY_FINALIZE_FAILED", message: "اكتملت مرحلة التنفيذ لكن تعذر تثبيت حالة منع التكرار. يلزم التحقق قبل إعادة المحاولة.", requestId, phase: "reset.idempotency_finalize", outcome: "partial" }, 503, requestId);
@@ -875,7 +875,7 @@ export async function handleWorkforce(
       await coordinator.fetch("https://realtime/reset-lock/finish", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ key: idempotencyKey, requestId, status: "failed", response: responsePayload }),
+        body: JSON.stringify({ key: idempotencyKey, requestId, status: "failed", httpStatus: 500, response: responsePayload }),
       }).catch(() => null);
       return J(responsePayload, 500, requestId);
     }
