@@ -6,6 +6,7 @@ type ResetIdempotencyRecord = {
   createdAt: number;
   expiresAt: number;
   response?: unknown;
+  httpStatus?: number;
 };
 
 type ActiveResetLock = {
@@ -50,7 +51,7 @@ export class HadirRealtime {
         const existing = await txn.get<ResetIdempotencyRecord>(recordKey);
         if (existing && existing.expiresAt > now) {
           if (existing.status === "completed" || existing.status === "failed")
-            return { state: "replay", response: existing.response, status: existing.status };
+            return { state: "replay", response: existing.response, status: existing.status, httpStatus: existing.httpStatus };
           return { state: "in_progress" };
         }
 
@@ -71,7 +72,7 @@ export class HadirRealtime {
 
     if (url.pathname === "/reset-lock/finish" && request.method === "POST") {
       const body = await request.json().catch(() => null) as {
-        key?: unknown; requestId?: unknown; status?: unknown; response?: unknown;
+        key?: unknown; requestId?: unknown; status?: unknown; response?: unknown; httpStatus?: unknown;
       } | null;
       const key = typeof body?.key === "string" ? body.key : "";
       const requestId = typeof body?.requestId === "string" ? body.requestId : "";
@@ -89,6 +90,7 @@ export class HadirRealtime {
           ...existing,
           status: status as "completed" | "failed",
           response: body?.response,
+          httpStatus: Number.isInteger(body?.httpStatus) && [200, 207, 500].includes(Number(body?.httpStatus)) ? Number(body?.httpStatus) : status === "failed" ? 500 : 200,
           expiresAt: now + RESET_RECORD_TTL_MS,
         } satisfies ResetIdempotencyRecord);
         const active = await txn.get<ActiveResetLock>(RESET_ACTIVE_KEY);
