@@ -545,7 +545,10 @@ export async function createBackendAttendance(
       "/api/attendance",
       {
         method: "POST",
-        headers: { "x-device-id": deviceId },
+        headers: {
+          "x-device-id": deviceId,
+          "x-attendance-source": "WEB",
+        },
         body: JSON.stringify(value),
       },
       3,
