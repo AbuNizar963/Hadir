@@ -1,6 +1,6 @@
 name: Deploy Hadir Frontend
 
-# Production frontend deployment is manual; merging to main must not publish Pages.
+# Production frontend deployment is manual and main-only; merging to main does not publish Pages.
 on:
   workflow_dispatch:
 
@@ -23,6 +23,14 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
+      - name: Require the main branch for production deployment
+        shell: bash
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Production frontend deployment is restricted to the main branch."
+            exit 1
+          fi
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
