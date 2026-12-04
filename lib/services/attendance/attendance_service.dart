@@ -148,7 +148,13 @@ class AttendanceService {
       profile['employee'] is Map ? profile['employee'] : profile,
     );
     final currentEmployeeId = currentEmployee['id']?.toString().trim() ?? '';
-    if (currentEmployeeId.isEmpty || currentEmployeeId != pendingEmployeeId) {
+    if (currentEmployeeId.isEmpty) {
+      throw StateError(
+        'تعذر التحقق من هوية الحساب الحالي. '
+        'لم تُرسل المحاولة المحفوظة ولم تُحذف؛ أعد المحاولة بعد التحقق من الحساب.',
+      );
+    }
+    if (currentEmployeeId != pendingEmployeeId) {
       throw StateError(
         'توجد محاولة حضور غير مؤكدة لحساب موظف آخر على هذا الجهاز. '
         'سجّل الدخول بالحساب الأصلي لمزامنتها قبل متابعة التسجيل.',
