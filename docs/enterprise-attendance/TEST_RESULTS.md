@@ -69,3 +69,16 @@ Dart SDK المستقل (3.14.2 arm64) وعلى اختبار الحزمة الن
 | Firebase Emulator / Security Rules | لا يوجد Firebase في المشروع (انظر `FIREBASE_AUDIT.md`) |
 | اختبار جهاز حقيقي (Android/iOS) | لا جهاز متصل بالجلسة |
 | اختبار حمل / سيناريوهات فشل الشبكة | خارج نطاق هذه المرحلة |
+
+
+## Update — 2026-12-05: latest PR and D1 recovery checks
+
+| Check | Result |
+|---|---|
+| Web PR #204 Backend Check | **253/253 passed, 0 failed**; isolated migration/recovery check passed. [Run](https://github.com/AbuNizar963/Hadir/actions/runs/47439911907) |
+| Web PR #204 Frontend CI | typecheck, lint and production build passed. [Run](https://github.com/AbuNizar963/Hadir/actions/runs/47439911879) |
+| Web PR #204 security | CodeQL, Workflow Security Audit, Trivy, OSV, Secret Scanning and Dependency Review passed. [CodeQL](https://github.com/AbuNizar963/Hadir/actions/runs/47439913672) |
+| Flutter PR #205 | `flutter analyze`, `flutter test`, cross-platform contract and isolated backend upgrade/recovery passed on the current SHA; Android/iOS builds were still running at this note. [Run](https://github.com/AbuNizar963/Hadir/actions/runs/47439915112) |
+| Isolated D1 Time Travel | bookmark → mutate/delete/insert synthetic rows → restore → original rows verified; temporary DB deleted. No production data used. |
+
+D1 SQL API does not permit `PRAGMA integrity_check` or `PRAGMA foreign_key_check` (returned `SQLITE_AUTH`); CI's SQLite recovery harness remains the evidence for those checks. R2 currently contains a bookmark manifest only, not a durable SQL export. Production/Stage D1 were not modified.
