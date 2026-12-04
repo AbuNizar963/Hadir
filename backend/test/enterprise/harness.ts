@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { expandScheduleOccurrences } from "../../src/enterprise/schedules";
 import { pairEvents } from "../../src/enterprise/pairing";
 import { evaluateShift } from "../../src/enterprise/evaluation";
-import { DEFAULT_POLICY } from "../../src/enterprise/types";
+import { DEFAULT_POLICY, ENGINE_VERSION } from "../../src/enterprise/types";
 import type {
   AttendancePolicy,
   EffectiveTimeEvent,
@@ -105,7 +105,7 @@ function toEvents(scenario: ContractScenario): EffectiveTimeEvent[] {
     idempotencyKey: `fixture-${event.eventId}`,
     scheduleAssignmentId: null,
     policyVersion: "policy-default-1.0.0",
-    engineVersion: "enterprise-attendance-1.0.0",
+    engineVersion: ENGINE_VERSION,
     sequence: event.sequence ?? index,
     createdAt: event.occurredAt,
     voided: false,
