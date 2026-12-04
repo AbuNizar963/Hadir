@@ -19,6 +19,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - name: Scan source and dependency manifests
         uses: aquasecurity/trivy-action@v0.36.0
         with:
