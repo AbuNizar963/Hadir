@@ -26,6 +26,9 @@ type Env = {
   PROFILE_IMAGES?: R2Bucket;
   APP_TIMEZONE?: string;
   APP_ORIGIN?: string;
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
 };
 const SESSION_COOKIE = "hadir_session";
 function readCookie(request: Request, name: string) {
@@ -91,6 +94,98 @@ function json(data: unknown, status: number, o: string) {
     },
   });
 }
+async function authenticatedUser(request: Request, env: Env, ctx: ExecutionContext) {
+  const probeUrl = new URL(request.url);
+  probeUrl.pathname = "/api/me";
+  probeUrl.search = "";
+  const probe = await base.fetch(
+    new Request(probeUrl, { method: "GET", headers: request.headers }),
+    env,
+    ctx,
+  );
+  if (!probe.ok) return null;
+  const data = (await probe.json().catch(() => ({}))) as any;
+  const user = data?.user;
+  return user?.id ? user : null;
+}
+
+async function handlePushRoutes(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+  origin: string,
+) {
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\\/$/, "") || "/";
+  if (path === "/api/push/public-key") {
+    if (request.method !== "GET")
+      return json({ error: "الطريقة غير مدعومة" }, 405, origin);
+    const publicKey = String(env.VAPID_PUBLIC_KEY || "").trim();
+    const configured = Boolean(
+      publicKey &&
+      String(env.VAPID_PRIVATE_KEY || "").trim() &&
+      String(env.VAPID_SUBJECT || "").trim(),
+    );
+    return json(
+      configured ? { ok: true, configured: true, publicKey } : { ok: true, configured: false },
+      200,
+      origin,
+    );
+  }
+
+  if (path !== "/api/push/subscription") return null;
+  if (request.method !== "POST")
+    return json({ error: "الطريقة غير مدعومة" }, 405, origin);
+
+  const actor = await authenticatedUser(request, env, ctx);
+  if (!actor)
+    return json({ error: "يجب تسجيل الدخول لتفعيل الإشعارات" }, 401, origin);
+
+  const body = (await request.json().catch(() => null)) as any;
+  const requestedUserId = String(body?.userId || "").trim();
+  const subscription = body?.subscription;
+  const endpoint = String(subscription?.endpoint || "").trim();
+  const p256dh = String(subscription?.keys?.p256dh || "").trim();
+  const auth = String(subscription?.keys?.auth || "").trim();
+
+  if (
+    !requestedUserId ||
+    requestedUserId !== String(actor.id) ||
+    !endpoint ||
+    !p256dh ||
+    !auth
+  )
+    return json({ error: "بيانات اشتراك الإشعارات غير صالحة" }, 400, origin);
+
+  let endpointUrl: URL;
+  try {
+    endpointUrl = new URL(endpoint);
+  } catch {
+    return json({ error: "عنوان اشتراك الإشعارات غير صالح" }, 400, origin);
+  }
+  if (
+    endpointUrl.protocol !== "https:" ||
+    !/^[-_A-Za-z0-9]{16,256}$/.test(p256dh) ||
+    !/^[-_A-Za-z0-9]{16,256}$/.test(auth)
+  )
+    return json({ error: "مفاتيح اشتراك الإشعارات غير صالحة" }, 400, origin);
+
+  const timestamp = new Date().toISOString();
+  await env.DB.prepare(
+    `INSERT INTO push_subscriptions(id,user_id,endpoint,p256dh,auth,created_at,updated_at)
+     VALUES(?,?,?,?,?,?,?)
+     ON CONFLICT(endpoint) DO UPDATE SET
+       user_id=excluded.user_id,
+       p256dh=excluded.p256dh,
+       auth=excluded.auth,
+       updated_at=excluded.updated_at`,
+  )
+    .bind(crypto.randomUUID(), String(actor.id), endpoint, p256dh, auth, timestamp, timestamp)
+    .run();
+
+  return json({ ok: true, subscribed: true }, 200, origin);
+}
+
 function archiveAllowed(a: any) {
   return (
     !!a &&
@@ -118,6 +213,8 @@ export default {
           "cache-control": "no-store",
         },
       });
+    const pushResponse = await handlePushRoutes(request, env, ctx, o);
+    if (pushResponse) return pushResponse;
     if (path === "/api/reports/archive/refresh" && request.method === "POST") {
       const a = await archiveActor(request, env);
 
