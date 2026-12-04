@@ -96,3 +96,15 @@ test("frontend diagnostic text redacts cookie and API key header values", () => 
   const serialized = JSON.stringify(entry);
   assert.doesNotMatch(serialized, /private-cookie|key-value-123456/);
 });
+
+
+test("frontend errors extract only the bounded request correlation ID", () => {
+  clearDiagnostics();
+  const entry = recordDiagnostic(
+    "error",
+    "BACKEND_FAILURE",
+    "فشل الطلب",
+    new Error("فشل الطلب. رمز المتابعة: req_12345678"),
+  );
+  assert.equal(entry.requestId, "req_12345678");
+});
