@@ -24,10 +24,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: 1.2.15
 
@@ -266,8 +268,10 @@ jobs:
           done
 
       - name: Deployment complete
+        env:
+          PROJECT_NAME: ${{ steps.pages-project.outputs.project_name }}
         run: |
           echo "Hadir frontend deployed successfully to Cloudflare Pages."
           echo "Production URL: $PAGES_PRODUCTION_URL"
           echo "Source commit: $GITHUB_SHA"
-          echo "Cloudflare Pages project: ${{ steps.pages-project.outputs.project_name }}"
+          echo "Cloudflare Pages project: $PROJECT_NAME"
