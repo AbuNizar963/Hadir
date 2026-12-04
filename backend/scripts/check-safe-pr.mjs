@@ -10,7 +10,7 @@ const range = base + "...HEAD";
 const changed = execFileSync("git", ["diff", "--name-only", range], { encoding: "utf8" })
   .split("\n").filter(Boolean);
 
-const migrationFiles = changed.filter((path) => /^backend\/migrations\//.test(path));
+const migrationFiles = changed.filter((path) => path.startsWith("backend/migrations/"));
 if (migrationFiles.length) {
   console.error("Repair PRs must not modify database migrations:", migrationFiles.join(", "));
   process.exit(1);
