@@ -98,3 +98,18 @@ D1 SQL API does not permit `PRAGMA integrity_check` or `PRAGMA foreign_key_check
 ## Correction — 2026-12-05: production R2 SQL backup exists
 
 The EU-jurisdiction `hadir-d1-backups` bucket contains five SQL/manifest pairs. Latest manifest: `production/hadir-d1-20261204T164404Z-47379211016-9b10c7a2061d82d2bf6505c28c3305f81efa86e5.manifest.json`; size 15,830,706 bytes; SHA-256 `1a6d629be4a50d3be4d62513d3357fb040d7ab0962160a95b5e9f7fca9e3d641`; `restore_test: passed`. [Workflow run #47379211016](https://github.com/AbuNizar963/Hadir/actions/runs/47379211016) succeeded, including R2 byte comparison and local SQLite restore. The same run deployed the Worker before this session. The default-jurisdiction bucket with the same name contains only the older bookmark manifest. A remote D1 import into a second database remains unverified.
+
+## Current-head verification — 2026-12-05
+
+The entries above that describe older SHAs or jobs still running are historical snapshots. The following are the verified latest heads at this update:
+
+| PR | Head SHA | Verified result |
+|---|---|---|
+| [#204 Web long-shift fix](https://github.com/AbuNizar963/Hadir/pull/204) | `f7efed18552c1cbdc83a54a1c8f9941726e79d65` | Backend 253/253; Frontend CI; CodeQL; Workflow Security Audit; Trivy; OSV; Secret Scanning; Dependency Review — all passed. |
+| [#205 Flutter long-shift fix](https://github.com/AbuNizar963/Hadir/pull/205) | `79be6ca1b494712b713ee44384e64cced2717e8e` | Flutter App CI passed, including `flutter analyze`, `flutter test`, contract verification, Android debug/release builds and unsigned iOS build. No physical-device test is claimed. |
+| [#207 Web durable replay](https://github.com/AbuNizar963/Hadir/pull/207) | `7e1047a92b9d7b3cf3bc4e88880315befe17a0a4` | Backend 255/255; Frontend CI and all listed security/CodeQL/workflow checks passed. |
+| [#208 Flutter backend replay](https://github.com/AbuNizar963/Hadir/pull/208) | `4f09c360e1a72f182a706628f4fb32bf83691d70` | Backend 232/232 and Flutter App CI passed. |
+| [#206 audit documentation](https://github.com/AbuNizar963/Hadir/pull/206) | `08931552e8f590967b607e652063aae7d85a333a` | Backend, Frontend, CodeQL, Trivy, OSV, Secret Scanning, Dependency Review and GitHub Actions Security Audit passed. |
+| [#209 backup-only workflow](https://github.com/AbuNizar963/Hadir/pull/209) | `69d11dca65f96a7cf6a06d003fdd9dac35d4d8b4` | Backend Check, Frontend CI, Workflow Validation, CodeQL, Trivy, OSV, Secret Scanning, Dependency Review and GitHub Actions Security Audit passed. Safe-PR guard now permits only the two literal read-only/export D1 commands used by the gated backup workflow. |
+
+PR #209's workflow is manual-only and has not been dispatched against production. The previously verified EU R2 SQL backup is from workflow run [47379211016](https://github.com/AbuNizar963/Hadir/actions/runs/47379211016); it is not a new backup created by PR #209. Remote restoration of that SQL dump into a second isolated D1 database remains unverified. No migration or deployment was performed during this update.
