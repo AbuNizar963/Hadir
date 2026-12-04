@@ -793,7 +793,7 @@ export async function handleWorkforce(
       lockResponse = await coordinator.fetch("https://realtime/reset-lock/acquire", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ key: idempotencyKey, requestId }),
+        body: JSON.stringify({ key: idempotencyKey, requestId, mode }),
       });
     } catch {
       return J({ ok: false, code: "RESET_COORDINATOR_UNAVAILABLE", message: "تعذر التحقق من حالة العملية. لم تبدأ إعادة الضبط.", requestId }, 503, requestId);
