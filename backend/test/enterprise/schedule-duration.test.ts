@@ -119,7 +119,9 @@ for (const durationHours of [96, 168]) {
 
     assert.equal(statusAt(new Date(occurrence.end.getTime() - 60_000)), "OPEN");
     assert.equal(statusAt(new Date(occurrence.end.getTime() + 60_000)), "OPEN");
-    assert.equal(statusAt(new Date(occurrence.end.getTime() + 25 * 60 * 60_000)), "MISSING_CHECK_OUT");
-    assert.equal(statusAt(new Date(occurrence.end.getTime() + 73 * 60 * 60_000)), "OVERDUE_OPEN_SHIFT");
+    assert.equal(statusAt(new Date(occurrence.end.getTime() + 24 * 60 * 60_000 - 60_000)), "OPEN");
+    assert.equal(statusAt(new Date(occurrence.end.getTime() + 24 * 60 * 60_000)), "MISSING_CHECK_OUT");
+    assert.equal(statusAt(new Date(occurrence.end.getTime() + 72 * 60 * 60_000 - 60_000)), "MISSING_CHECK_OUT");
+    assert.equal(statusAt(new Date(occurrence.end.getTime() + 72 * 60 * 60_000)), "OVERDUE_OPEN_SHIFT");
   });
 }
