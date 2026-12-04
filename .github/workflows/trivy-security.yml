@@ -1,0 +1,54 @@
+name: Trivy Security Scan
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "47 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  filesystem-scan:
+    name: Vulnerability, secret and misconfiguration scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - name: Scan source and dependency manifests
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          skip-dirs: node_modules,dist,.git,.wrangler
+
+  sbom:
+    name: Generate software bill of materials
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - name: Generate CycloneDX SBOM
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          format: cyclonedx
+          output: hadir-sbom.cdx.json
+          skip-dirs: node_modules,dist,.git,.wrangler
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hadir-sbom-${{ github.sha }}
+          path: hadir-sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 30
