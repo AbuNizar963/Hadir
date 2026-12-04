@@ -11,6 +11,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   build-android-release:
@@ -228,6 +230,32 @@ jobs:
           printf 'Hadir Android %s\n\n' "$RELEASE_VERSION" > release-assets/RELEASE_NOTES.md
           printf 'التثبيت: نزّل app-release.apk من الأصول أدناه.\n\n' >> release-assets/RELEASE_NOTES.md
           printf 'تحقق من سلامة الملف باستخدام: sha256sum --check SHA256SUMS.txt\n' >> release-assets/RELEASE_NOTES.md
+          printf 'توقيع Sigstore: app-release.apk.sigstore.json\n' >> release-assets/RELEASE_NOTES.md
+          printf 'يمكن التحقق من التوقيع باستخدام cosign verify-blob وفق تعليمات المستودع.\n' >> release-assets/RELEASE_NOTES.md
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62
+
+      - name: Sign APK with keyless Sigstore
+        run: |
+          cosign sign-blob --yes \
+            --bundle release-assets/app-release.apk.sigstore.json \
+            release-assets/app-release.apk
+
+      - name: Verify APK signature
+        env:
+          EXPECTED_IDENTITY: https://github.com/AbuNizar963/Hadir/.github/workflows/build-android-release.yml@refs/heads/main
+        run: |
+          cosign verify-blob \
+            --bundle release-assets/app-release.apk.sigstore.json \
+            --certificate-identity "$EXPECTED_IDENTITY" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            release-assets/app-release.apk
+
+      - name: Generate GitHub build provenance
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a
+        with:
+          subject-path: release-assets/app-release.apk
 
       - name: Publish GitHub Release
         env:
@@ -238,6 +266,7 @@ jobs:
           gh release create "$RELEASE_TAG" \
             release-assets/app-release.apk \
             release-assets/SHA256SUMS.txt \
+            release-assets/app-release.apk.sigstore.json \
             --target main \
             --title "Hadir $RELEASE_VERSION" \
             --notes-file release-assets/RELEASE_NOTES.md \
