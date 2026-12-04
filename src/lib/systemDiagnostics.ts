@@ -112,7 +112,7 @@ export function recordDiagnostic(
     route: typeof safeContext?.route === "string" ? safeContext.route : undefined,
     page: typeof safeContext?.page === "string" ? safeContext.page : undefined,
     operation: typeof safeContext?.operation === "string" ? safeContext.operation : undefined,
-    requestId: typeof safeContext?.requestId === "string" ? safeContext.requestId : normalized.message.match(/\\breq_[a-zA-Z0-9_-]{8,64}\\b/)?.[0],
+    requestId: typeof safeContext?.requestId === "string" ? safeContext.requestId : normalized.message.match(/\breq_[a-zA-Z0-9_-]{8,64}\b/)?.[0],
     context: safeContext,
   };
   try {
