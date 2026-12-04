@@ -290,6 +290,51 @@ test("failed D1 batch rolls back every table and does not start R2 cleanup", asy
   assert.deepEqual(profileImages.objects, ["reports/monthly.xlsx"]);
 });
 
+test("operational and full resets preserve append-only historical tables", async () => {
+  const immutableTables = [
+    "raw_time_events",
+    "attendance_evaluations",
+    "employee_lifecycle_events",
+    "hr_leave_ledger",
+    "hr_leave_request_events",
+    "request_time_intervals",
+    "settings_audit_log",
+    "request_review_audit",
+    "enterprise_audit_log",
+  ];
+
+  for (const mode of ["operational", "full"] as const) {
+    const d1 = new MemoryD1();
+    seed(d1);
+    for (const table of immutableTables) {
+      d1.db.exec(`CREATE TABLE "${table}" (id TEXT PRIMARY KEY, detail TEXT NOT NULL)`);
+      d1.db.exec(`CREATE TRIGGER "protect_${table}_delete" BEFORE DELETE ON "${table}" BEGIN SELECT RAISE(ABORT, 'IMMUTABLE_HISTORY'); END`);
+      d1.db.prepare(`INSERT INTO "${table}" (id, detail) VALUES (?, ?)`).run("history-1", "retained");
+    }
+
+    const result = await resetSystemData(
+      {
+        DB: d1 as any,
+        PROFILE_IMAGES: new MemoryR2([]) as any,
+        LEAVE_ATTACHMENTS: new MemoryR2([]) as any,
+        REPORT_ARCHIVES: new MemoryR2([]) as any,
+      },
+      mode,
+      "owner-1",
+    );
+
+    assert.equal(result.ok, true, `${mode} reset should succeed with immutable history present`);
+    for (const table of immutableTables) {
+      assert.equal(
+        d1.db.prepare(`SELECT COUNT(*) AS n FROM "${table}"`).get()?.n,
+        1,
+        `${mode} reset must preserve ${table}`,
+      );
+      assert.ok(result.preserved.includes(table), `${table} should be reported as preserved`);
+    }
+  }
+});
+
 test("delete planner orders child tables before parents and retains schema metadata", () => {
   const operations = buildResetPlan(
     ["employees", "attendance", "d1_migrations", "admin_accounts"],
