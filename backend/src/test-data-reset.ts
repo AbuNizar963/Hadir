@@ -69,13 +69,13 @@ export function buildResetPlan(
   mode: ResetMode,
   ownerId: string,
   ownerScope: OwnerScope,
+  foreignKeys: Array<{ child: string; parent: string }> = [],
 ): DeleteOperation[] {
   if (mode !== "operational" && mode !== "full")
     throw new Error("RESET_MODE_INVALID");
   if (!ownerId.trim()) throw new Error("RESET_OWNER_REQUIRED");
 
   const tables = [...new Set(tableNames.map(safeTableName).filter((x): x is string => Boolean(x)))];
-  const present = new Set(tables);
   const operations: DeleteOperation[] = [];
 
   for (const table of tables.sort()) {
@@ -118,9 +118,46 @@ export function buildResetPlan(
   // ordinary child tables before parents and makes the intended dependency
   // direction deterministic. Cyclic dependencies are handled by deferred FK
   // enforcement within the same atomic batch.
-  const dependencies: Array<{ child: string; parent: string }> = [];
-  void present;
-  return operations;
+  const byTable = new Map(operations.map((operation) => [operation.table, operation]));
+  const indegree = new Map(operations.map((operation) => [operation.table, 0]));
+  const children = new Map<string, Set<string>>();
+  for (const edge of foreignKeys) {
+    if (!byTable.has(edge.child) || !byTable.has(edge.parent) || edge.child === edge.parent)
+      continue;
+    const parents = children.get(edge.child) || new Set<string>();
+    if (!parents.has(edge.parent)) {
+      parents.add(edge.parent);
+      children.set(edge.child, parents);
+      indegree.set(edge.parent, (indegree.get(edge.parent) || 0) + 1);
+    }
+  }
+
+  const ready = [...indegree.entries()]
+    .filter(([, count]) => count === 0)
+    .map(([table]) => table)
+    .sort();
+  const ordered: DeleteOperation[] = [];
+  while (ready.length) {
+    const table = ready.shift()!;
+    const operation = byTable.get(table);
+    if (operation) ordered.push(operation);
+    for (const parent of [...(children.get(table) || [])].sort()) {
+      const next = (indegree.get(parent) || 0) - 1;
+      indegree.set(parent, next);
+      if (next === 0) {
+        ready.push(parent);
+        ready.sort();
+      }
+    }
+  }
+
+  // Any remaining nodes form a cycle. They are still safe to delete together
+  // because resetSystemData enables deferred FK enforcement in one D1 batch.
+  const orderedNames = new Set(ordered.map((operation) => operation.table));
+  for (const table of [...byTable.keys()].sort()) {
+    if (!orderedNames.has(table)) ordered.push(byTable.get(table)!);
+  }
+  return ordered;
 }
 
 async function deleteBucketObjects(
@@ -185,18 +222,24 @@ export async function resetSystemData(
     branch_id: owner.branch_id || null,
     department_id: owner.department_id || null,
   };
-  const operations = buildResetPlan(tableNames, mode, ownerId, ownerScope);
-  if (!operations.length) {
-    return {
-      ok: true,
-      mode,
-      deleted: {},
-      r2Deleted: {},
-      preserved: [...OPERATIONAL_PROTECTED_TABLES, ...INTERNAL_TABLES],
-      warnings: [],
-      message: "لا توجد بيانات مطابقة لنطاق إعادة الضبط.",
-    };
+  const foreignKeys: Array<{ child: string; parent: string }> = [];
+  for (const child of tableNames) {
+    const rows = await env.DB.prepare(
+      `PRAGMA foreign_key_list(${quoteIdentifier(child)})`,
+    ).all<{ table: string }>();
+    for (const row of rows.results || []) {
+      const parent = safeTableName(row.table);
+      if (parent) foreignKeys.push({ child, parent });
+    }
   }
+
+  const operations = buildResetPlan(
+    tableNames,
+    mode,
+    ownerId,
+    ownerScope,
+    foreignKeys,
+  );
 
   const statements = [
     env.DB.prepare("PRAGMA defer_foreign_keys = ON"),
