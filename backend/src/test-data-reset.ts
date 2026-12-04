@@ -105,7 +105,11 @@ export function buildResetPlan(
     let sql = `DELETE FROM ${quoteIdentifier(table)}`;
     let bindings: unknown[] = [];
 
-    if (table === "settings" && mode === "operational") {
+    if (table === "locations" && mode === "full") {
+      // The canonical main location is protected by a database trigger.
+      // Keep it as a required system reference during a full reset.
+      sql += " WHERE id <> 'main'";
+    } else if (table === "settings" && mode === "operational") {
       sql += " WHERE key LIKE 'report.%'";
     } else if (table === "admin_accounts" && mode === "full") {
       sql += " WHERE id <> ?";
@@ -346,6 +350,7 @@ export async function resetSystemData(
           "d1_migrations",
           "holiday_countries",
           "official_holidays",
+          "locations:main",
           ...IMMUTABLE_HISTORY_TABLES,
           `admin_accounts:${ownerId}`,
           "جلسات واشتراكات حساب المالك",
