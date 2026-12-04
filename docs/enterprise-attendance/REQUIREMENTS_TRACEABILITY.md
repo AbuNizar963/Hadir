@@ -46,7 +46,7 @@
 | APR-001 | المهمة 2 و3 | محرك موافقات متعدد المستويات/متوازٍ | `hr_leave_approvals` يدعم خطوات مرتبة قابلة للتهيئة، والتحقق من الدور والانتقال المرحلي والاعتماد النهائي | اختبار multi-level approval في `api.test.ts` | منفذ جزئياً |
 | APR-002 | المهمة 2 و3 | تفويض وتصعيد وإرجاع للتعديل وسبب رفض وإلغاء التفويض | API وواجهات Web/Flutter تدعم التفويض والتصعيد والإرجاع وإلغاء التفويض من المفوِّض/المالك؛ الإلغاء يعيد الموافقة للمفوِّض الأصلي ويسجل السبب في `enterprise_audit_log`. Migration `0045` تحفظ سجل التفويضات وتسمح بدورات إلغاء/إعادة تفويض متكررة مع تفويض نشط واحد لكل مرحلة | اختبارات API للصلاحيات والسبب والاستعادة والتدقيق والتكرار؛ فحص الترقية/الاستعادة يتحقق من الفهرس والسجل | منفذ جزئياً |
 | APR-003 | المهمة 2 و3 | منع تكرار القرار وتنفيذ الأثر مرتين | leave approval يتحقق من `pending` ويستخدم ledger idempotency؛ محرك الموافقات العام غير مكتمل | اختبار duplicate approval في `api.test.ts`؛ concurrency العام ما زال مطلوباً | منفذ جزئياً |
-| APR-004 | المهمة 2 و3 | إشعارات دورة الطلب دون فقد العملية الأساسية | notifications موجودة وبعض المسارات تعكس الفشل | retry/queue tests | منفذ جزئياً |
+| APR-004 | المهمة 2 و3 | إشعارات دورة الطلب دون فقد العملية الأساسية | `notification_outbox` يربط كتابة in-app notification وتفريغ push لكل اشتراك في D1 batch واحدة؛ مجدول 5 دقائق، lease، retry/backoff، dead-letter وواجهات owner للمتابعة وإعادة التشغيل؛ التسليم at-least-once | اختبارات atomic enqueue، retry، غياب VAPID، 404/410، إعادة التشغيل بعد إعادة الاشتراك، وتنافس leases؛ migration chain 0047 | قيد المراجعة؛ لم يُنشر |
 
 ## 5. الإعدادات والسياسات
 
@@ -371,14 +371,14 @@ This entry supersedes earlier notes that the latest Actions runs were pending or
 
 ### الفجوات التي لم تُغلق بعد
 - APR-001/APR-003: محرك الموافقات العام المتوازي/المشروط وقواعد التزامن العامة ما زالا غير مكتملين؛ الموجود هو موافقات الإجازات متعددة الخطوات.
-- APR-004: لا يوجد بعد Queue/outbox delivery موثوق مع retry/DLQ لكل الإشعارات. الإشعارات داخل D1 موجودة، لكن بعض مسارات Web Push ما زالت best-effort.
+- APR-004: أُضيف D1-backed outbox على فرعي Web وFlutter في PR #200 و#201، مع retry/backoff وdead-letter وowner replay. ما زال الدمج/تطبيق migration 0047 والنشر والتحقق الحي من VAPID والتسليم معلّقاً؛ لا يوجد Cloudflare Queue، والتسليم at-least-once وليس exactly-once.
 - PRM-002/SET-005: قواعد الأجر والخصومات ومعدلات العمل الإضافي لم تُحسم؛ لا يجوز اختراع قيم قانونية أو تعاقدية.
 - INF-001/INF-002: لا توجد نسخة SQL دائمة موثقة في R2، ولا استعادة فعلية إلى D1 معزولة أو rollback drill.
 - LV-005/SEC-004: مدة الاحتفاظ بالمرفقات غير محددة كسياسة؛ الكود يدعم متغير إعداد اختياري، لكن لا يجوز تفعيله بمدة مفترضة.
 - REP-003/RPT-001: لم تُجرَ مقارنة بصرية جديدة على هذا الرأس؛ baseline الهاتف والتعارض بين وصف baseline المكتبي/PDF في الأقسام السابقة يحتاجان إلى تسوية واختبار مرئي قابل للتكرار.
 - ATT-009: حفظ المحاولات غير المؤكدة على Flutter موجود، لكن استعادة Web الدائمة بعد إغلاق الصفحة وتغطية تعارضات offline/online ما زالت جزئية.
 
-الحالة العامة: إصلاحات المحرك والوقت ومصالحة سجل الأحداث اجتازت Backend CI على الفرعين؛ المهمة الكاملة لا تزال غير مكتملة حتى إغلاق الفجوات أعلاه وإثبات الاختبارات التشغيلية المطلوبة.
+الحالة العامة: إصلاحات المحرك والوقت ومصالحة سجل الأحداث دُمجت في main وflutter-mobile-app. APR-004 لديه تنفيذ D1 outbox قيد المراجعة على PR #200 و#201؛ بقية الفجوات والسياسات والاختبارات التشغيلية ما زالت مفتوحة.
 
 ### استكمال اختبار التصحيحات التاريخية — 2026-12-04
 - وسّع استعلام repository أيضاً نطاق البحث ليشمل الحدث الأصلي إذا احتوى سجل AMEND على وقت بديل يقع داخل النطاق المطلوب؛ وبذلك لا يختفي حدث نُقل بتصحيح من يوم قديم إلى اليوم المطلوب.
@@ -395,5 +395,16 @@ This entry supersedes earlier notes that the latest Actions runs were pending or
 - **Web frontend CI:** [47426907440](https://github.com/AbuNizar963/Hadir/actions/runs/47426907440) passed route verification, typecheck, lint, and production build.
 - **Security CI:** CodeQL [47426907372](https://github.com/AbuNizar963/Hadir/actions/runs/47426907372), Workflow Security Audit [47426907340](https://github.com/AbuNizar963/Hadir/actions/runs/47426907340), Trivy [47426907377](https://github.com/AbuNizar963/Hadir/actions/runs/47426907377), OSV [47426908310](https://github.com/AbuNizar963/Hadir/actions/runs/47426908310), Secret Scanning [47426907369](https://github.com/AbuNizar963/Hadir/actions/runs/47426907369), and Dependency Review [47426907460](https://github.com/AbuNizar963/Hadir/actions/runs/47426907460) passed.
 - **Production read-only check:** 5 legacy attendance rows, 0 missing raw-event mirrors, 10 mirrored legacy events; one organization is configured for Asia/Damascus with 143 active employees. These were SELECT-only checks; no D1 writes or migrations were performed.
-- PR #198 remains open and Draft. PR #199 remains open and Ready for review. The base branches `main` and `flutter-mobile-app` remain unchanged. No merge, production D1 migration, Worker/Pages deployment, or production configuration change was made.
-- The operational gaps documented above remain open: durable push outbox/retry/DLQ, general parallel/conditional approvals, policy-defined payroll calculations, durable backup and real D1 restore drill, approved attachment-retention period, durable Web offline replay/conflict handling, and fresh visual/PDF/print regression baselines. This verification refresh does not mark those requirements complete.
+- PR #198 was merged into `main` (merge commit `c0c4be1448b1218078d83be35781b73a59414ce3`) and PR #199 into `flutter-mobile-app` (merge commit `6cde7c2ed45478edb86225fe4e9f078ce8433b3b`). No production D1 migration, Worker/Pages deployment, or production configuration change was made.
+- Remaining gaps include general parallel/conditional approvals, policy-defined payroll calculations, durable backup and real D1 restore drill, approved attachment-retention period, durable Web offline replay/conflict handling, and fresh visual/PDF/print regression baselines. APR-004 is implemented in review branches but is not yet merged or deployed.
+
+
+## Durable notification outbox implementation — 2026-12-05
+
+- PR #198 merged into `main` at `c0c4be1448b1218078d83be35781b73a59414ce3`; PR #199 merged into `flutter-mobile-app` at `6cde7c2ed45478edb86225fe4e9f078ce8433b3b`.
+- New Web PR #200 uses `feature/durable-notification-outbox-web` (head `0bf344e83f52e4d3216de5935e156eca25a7f83a`) and is ready for review. Backend Check [47431856722](https://github.com/AbuNizar963/Hadir/actions/runs/47431856722) passed 245/245 tests; Frontend CI [47431856729](https://github.com/AbuNizar963/Hadir/actions/runs/47431856729), CodeQL [47431856826](https://github.com/AbuNizar963/Hadir/actions/runs/47431856826), and security/dependency checks passed.
+- New Flutter PR #201 uses `feature/durable-notification-outbox-flutter` (head `f63940b0f8b55cffb409d29923c13f5f0d0a790d`) and remains Draft while mobile artifacts build. Backend Check [47431610755](https://github.com/AbuNizar963/Hadir/actions/runs/47431610755) passed 222/222 tests; workflow validation [47431610734](https://github.com/AbuNizar963/Hadir/actions/runs/47431610734) passed. Android build is in progress and iOS unsigned build is queued in [47431610694](https://github.com/AbuNizar963/Hadir/actions/runs/47431610694).
+- Migration `0047_durable_notification_outbox.sql` is byte-identical between production and stage migration directories on both branches. Isolated SQLite migration chain 0036–0047 passed with `integrity_check=ok` and clean `foreign_key_check`.
+- Notifications and push delivery rows are persisted in one D1 batch. The existing five-minute cron claims bounded leased work, retries transient failures, and dead-letters permanent failures. Owner-only summary, dead-letter listing and replay endpoints are present. Missing VAPID configuration defers rather than discards deliveries.
+- Delivery is at-least-once; exactly-once cannot be guaranteed across D1 and the external push provider. Dead-letter/delivered retention remains policy-dependent. No Cloudflare Queue was provisioned.
+- Neither PR #200 nor #201 has been merged. Migration 0047 has not been applied to production; no Worker/Pages deployment, secret change, or production data write was made.
