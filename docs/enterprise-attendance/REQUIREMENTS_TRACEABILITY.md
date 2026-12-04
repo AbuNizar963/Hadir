@@ -420,3 +420,14 @@ This entry supersedes earlier notes that the latest Actions runs were pending or
 - **D1 verification limitation:** the D1 SQL API rejected `PRAGMA integrity_check` and `PRAGMA foreign_key_check` with `SQLITE_AUTH`; these checks are only claimed for the isolated SQLite CI harness, not for the live D1 drill.
 - **Read-only migration inventory:** production `hadir` ledger ends at `0046`; Stage `hadir-rollout-stage-20261203` ends at `0035`; the pre-existing `hadir-restore-isolated-20261204` ends at `0036`. No migrations were applied to any of these databases. Production, Stage and existing restore-isolated databases were not modified.
 - **Remaining gaps:** durable Web replay after page reload and offline/online conflict handling; permanent R2 SQL backup and restore from that backup; Stage/Production migration rollout and Worker/Pages deployment; fresh mobile/PDF/print visual acceptance baselines; and the other partial HR/payroll/approval requirements listed above. These PRs do not close those wider gaps.
+
+
+## Follow-up validation — 2026-12-05 (latest review branches)
+
+- **PR #204 — long-shift Web fix:** ready for review, all Web/backend/security checks passed on `f7efed18552c1cbdc83a54a1c8f9941726e79d65`; Backend Check 253/253. Not merged.
+- **PR #205 — long-shift Flutter fix:** ready for review, all Flutter App CI jobs passed on `79be6ca1b494712b713ee44384e64cced2717e8e`; `flutter analyze` and `flutter test` passed on Android/iOS, Android debug/release APKs and unsigned iOS bundle built and uploaded. Not merged.
+- **PR #207 — durable Web replay:** ready for review, all checks passed on `2305528608ad9c0e263e64638283e0273bfcc558`; Backend Check 255/255 and Frontend CI (including the new local-store test) passed. Security scans and CodeQL passed. Not merged.
+- **PR #208 — minimal replay contract on Flutter backend:** Backend Check 232/232 passed on `4f09c360e1a72f182a706628f4fb32bf83691d70`; Flutter App CI is still running. Not merged.
+- The first Secret Scanning attempt on an intermediate PR #207 SHA failed because Gitleaks received an invalid Git revision range during rapid head updates; the latest-head Secret Scanning run passed and reported no leak finding.
+- Durable Web replay is implemented on PR #207: only challenge ID/type/device/time metadata is persisted; GPS and QR are never written to browser storage. The server reconstructs proof fields from its challenge row and continues to reject mismatched QR, incomplete GPS, or GPS outside the drift limit. Expired unconfirmed attempts are retained as `expired` and are not automatically accepted.
+- **Still open:** permanent SQL export in R2 and a restore from that export; Stage/Production migration rollout and Worker/Pages deployment; approved visual/PDF/print acceptance baselines; and the remaining HR/payroll/approval policy decisions. No PR was merged and no production migration or deployment was performed.
