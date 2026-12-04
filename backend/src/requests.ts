@@ -1,4 +1,4 @@
-import { sendUserPush } from "./push";
+import { enqueueNotification } from "./notification-outbox";
 import { handleDailyStatus } from "./attendance-engine";
 import { refreshProfessionalAttendanceFacts } from "./professional-attendance-fact-builder";
 import {
@@ -188,40 +188,14 @@ async function notify(
   type: "info" | "success" | "warning",
   url = "/manager/requests",
 ) {
-  const id = String(recipientId || "").trim();
-  if (!id) throw new Error("NOTIFICATION_RECIPIENT_REQUIRED");
-  const createdAt = now();
-  await env.DB.prepare(
-    "INSERT INTO notifications(id,recipient_id,title,body,severity,type,created_at) VALUES(?,?,?,?,?,?,?)",
-  )
-    .bind(uid(), id, title, body, type, type, createdAt)
-    .run();
-  const subscriptions = await env.DB.prepare(
-    "SELECT id,endpoint,p256dh,auth FROM push_subscriptions WHERE user_id=?",
-  )
-    .bind(id)
-    .all<{ id: string; endpoint: string; p256dh: string; auth: string }>();
-  for (const subscription of subscriptions.results || []) {
-    try {
-      const result = await sendUserPush(
-        env,
-        {
-          endpoint: String(subscription.endpoint),
-          keys: {
-            p256dh: String(subscription.p256dh),
-            auth: String(subscription.auth),
-          },
-        },
-        { title, body, url, type, tag: `hadir-request-${type}` },
-      );
-      if (result.status === 404 || result.status === 410)
-        await env.DB.prepare("DELETE FROM push_subscriptions WHERE id=?")
-          .bind(subscription.id)
-          .run()
-          .catch(() => undefined);
-    } catch {}
-  }
+  await enqueueNotification(
+    env.DB,
+    recipientId,
+    { title, body, url, type, tag: `hadir-request-${type}` },
+    type,
+  );
 }
+
 async function refreshEmployeeDailyStatus(
   env: Env,
   employeeId: string,

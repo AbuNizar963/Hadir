@@ -22,6 +22,7 @@ EXPECTED_TAIL = [
     "0044_attendance_excused_minutes.sql",
     "0045_hr_request_event_immutability.sql",
     "0046_hr_approval_delegation_history.sql",
+    "0047_durable_notification_outbox.sql",
 ]
 
 
@@ -93,7 +94,7 @@ def main() -> None:
     missing = [name for name in EXPECTED_TAIL if name not in names]
     require(not missing, f"Required migration sequence is incomplete: {missing}")
 
-    tail = [name for name in names if re.match(r"^(003[6-9]|004[0-6])_", name)]
+    tail = [name for name in names if re.match(r"^(003[6-9]|004[0-7])_", name)]
     require(tail == EXPECTED_TAIL, f"Unexpected 0036-0046 migration order: {tail}")
     prefixes = [name[:4] for name in tail]
     require(len(prefixes) == len(set(prefixes)), "Duplicate numeric prefixes exist in 0036-0046")
@@ -468,6 +469,54 @@ def main() -> None:
         except sqlite3.Error as error:
             raise RuntimeError(f"Migration failed in synthetic baseline: {name}: {error}") from error
 
+    # Verify the durable notification outbox schema and production/stage parity.
+    stage_outbox = stage_dir / "0047_durable_notification_outbox.sql"
+    production_outbox = MIGRATIONS / "0047_durable_notification_outbox.sql"
+    require(stage_outbox.is_file(), "Missing staged 0047 notification outbox migration")
+    require(
+        stage_outbox.read_text(encoding="utf-8") == production_outbox.read_text(encoding="utf-8"),
+        "0047 production/stage notification outbox migrations differ",
+    )
+    outbox_columns = set(table_columns(db, "notification_outbox"))
+    required_outbox_columns = {
+        "id", "notification_id", "subscription_id", "payload_json", "status",
+        "attempts", "available_at", "lease_token", "lease_until",
+        "delivered_at", "dead_lettered_at", "last_error", "created_at", "updated_at",
+    }
+    require(
+        required_outbox_columns <= outbox_columns,
+        f"0047 notification outbox columns missing: {sorted(required_outbox_columns - outbox_columns)}",
+    )
+    outbox_indexes = index_details(db, "notification_outbox")
+    require(
+        "idx_notification_outbox_due" in outbox_indexes
+        and outbox_indexes["idx_notification_outbox_due"]["columns"]
+        == ["status", "available_at", "lease_until", "created_at"],
+        f"0047 due index is incorrect: {outbox_indexes}",
+    )
+    db.execute(
+        "INSERT INTO notifications(id,recipient_id,user_id,title,body,message,severity,type,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+        ("notification-outbox-migration-test", "outbox-user", "outbox-user", "Test", "Body", "Body", "info", "info", "2026-12-05"),
+    )
+    db.execute(
+        "INSERT INTO push_subscriptions(id,user_id,endpoint,p256dh,auth,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+        ("outbox-subscription-test", "outbox-user", "https://push.example.test/sub", "p256dh", "auth", "2026-12-05", "2026-12-05"),
+    )
+    db.execute(
+        """
+        INSERT INTO notification_outbox
+          (id,notification_id,subscription_id,payload_json,status,attempts,available_at,created_at,updated_at)
+        SELECT 'outbox-migration-row', ?, id, '{"title":"Test","body":"Body"}', 'pending', 0, ?, ?, ?
+        FROM push_subscriptions WHERE user_id=?
+        """,
+        ("notification-outbox-migration-test", "2026-12-05", "2026-12-05", "2026-12-05", "outbox-user"),
+    )
+    require(
+        db.execute("SELECT COUNT(*) FROM notification_outbox WHERE id='outbox-migration-row'").fetchone()[0] == 1,
+        "0047 did not allow a valid durable notification delivery row",
+    )
+    print("0047 durable notification outbox schema, due index and production/stage parity: OK.")
+
     # Verify the permission-minute columns added by 0044 (renumbered from 0043).
     fact_columns = set(table_columns(db, "attendance_reporting_facts"))
     required_fact_columns = {
@@ -589,7 +638,7 @@ def main() -> None:
 
     print(
         f"Synthetic production-schema baseline plus {len(EXPECTED_TAIL)} migrations passed; "
-        "0036-0046 collision resolved; integrity_check=ok; foreign_key_check=clean."
+        "0036-0047 collision resolved; integrity_check=ok; foreign_key_check=clean."
     )
     db.close()
 
