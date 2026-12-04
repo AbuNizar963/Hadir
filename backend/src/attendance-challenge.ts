@@ -22,6 +22,7 @@ type ChallengeResult =
   | {
       ok: true;
       challengeId: string;
+      replayed?: false;
       normalizedPayload: NormalizedChallengePayload;
     }
   | { ok: false; status: number; error: string };
