@@ -774,10 +774,7 @@ export async function handleWorkforce(
             : null;
     if (!mode) return J({ ok: false, code: "RESET_INVALID_MODE", message: "نوع إعادة الضبط غير صحيح.", requestId }, 400, requestId);
 
-    const expectedConfirmation =
-      mode === "full"
-        ? "إعادة ضبط النظام بالكامل"
-        : "حذف البيانات التشغيلية فقط";
+    const expectedConfirmation = "تأكيد";
     if (String(body.confirmation || "") !== expectedConfirmation)
       return J({ ok: false, code: "RESET_CONFIRMATION_INVALID", message: "عبارة التأكيد غير صحيحة. لم يتم حذف أي بيانات.", requestId }, 400, requestId);
 
