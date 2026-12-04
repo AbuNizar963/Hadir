@@ -1,6 +1,7 @@
 import { handleEmployeeAttendance as executeCanonicalAttendance } from "./attendance-engine-commands";
 
 type Env = { DB: D1Database };
+type ProvenanceActor = { id: string; role: string; name?: string };
 
 /**
  * Single application-level gateway for attendance mutations.
@@ -16,6 +17,7 @@ function executeCentralAttendance(
   origin: string,
   trustedTimestamp?: string,
   internal = false,
+  provenanceActor?: ProvenanceActor,
 ) {
   return executeCanonicalAttendance(
     req,
@@ -24,6 +26,7 @@ function executeCentralAttendance(
     origin,
     trustedTimestamp,
     internal,
+    provenanceActor,
   );
 }
 
@@ -50,6 +53,7 @@ export async function submitAttendanceThroughCentralEngine(
   deviceId: string,
   reason = "",
   timestamp?: string,
+  provenanceActor?: ProvenanceActor,
 ) {
   const employee = await env.DB.prepare(
     "SELECT id,location_id AS locationId FROM employees WHERE id=? AND status='active' LIMIT 1",
@@ -91,6 +95,7 @@ export async function submitAttendanceThroughCentralEngine(
     "*",
     timestamp,
     true,
+    provenanceActor,
   );
   return { response, error: null };
 }
