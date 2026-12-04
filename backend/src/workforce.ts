@@ -787,7 +787,19 @@ export async function handleWorkforce(
       actorRole: "owner", outcome: "success",
     })));
     try {
-      const result = await resetSystemData(env, mode, actor.id);
+      const result = await resetSystemData(env, mode, actor.id, (metric) => {
+        console.info(JSON.stringify(createDiagnosticEvent({
+          level: metric.outcome === "failed" ? "error" : "info",
+          code: metric.outcome === "failed" ? "RESET_PHASE_FAILED" : "RESET_PHASE_COMPLETED",
+          service: metric.service,
+          phase: metric.phase,
+          operation: metric.operation,
+          requestId,
+          actorRole: "owner",
+          durationMs: metric.durationMs,
+          outcome: metric.outcome,
+        })));
+      });
       const outcome = result.ok ? "success" : "partial";
       console.info(JSON.stringify(createDiagnosticEvent({
         level: result.ok ? "info" : "warning",
