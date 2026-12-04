@@ -67,6 +67,10 @@ bun run typecheck
 bun run lint
 ```
 
+## التحقق من إصدارات Android
+
+تتضمن إصدارات Android الجديدة توقيع Sigstore وإثبات منشأ من GitHub. راجع [تعليمات التحقق من الإصدار](.github/RELEASES.md) قبل تثبيت ملف APK.
+
 ## النشر والاستضافة
 
 يمكن نشر واجهة التطبيق باستخدام خدمات الاستضافة الحديثة مثل Vercel أو Netlify أو Cloudflare Pages، مع تفعيل HTTPS وربط النطاق المخصص عند الحاجة.
