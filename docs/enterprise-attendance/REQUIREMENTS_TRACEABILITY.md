@@ -1,6 +1,6 @@
 # مصفوفة تتبع المتطلبات — Hadir
 
-**تاريخ التدقيق:** 2026-12-03
+**تاريخ التدقيق:** 2026-12-05
 
 هذه المصفوفة هي خط الأساس التنفيذي للمهمة الثالثة. لا تُستخدم حالة «مكتمل ومثبت» إلا عندما يوجد تنفيذ فعلي ودليل قابل لإعادة التشغيل. الحالات المسموح بها هي فقط: مكتمل ومثبت، منفذ جزئياً، غير منفذ، منفذ لكنه معطوب، متعذر مؤقتاً، لا ينطبق.
 
@@ -70,7 +70,7 @@
 | ATT-006 | المهمة 1 و2 | المصدر والفاعل ووقت الحدث ووقت الاستلام وidempotency | raw event schema/mirror؛ `/api/system/timezone` يعيد `serverNow`؛ Flutter يزامن ساعة monotonic؛ migration `0039` يربط challenge بالحدث | repository/mirror/challenge replay tests | منفذ جزئياً |
 | ATT-007 | المهمة 1 و2 | missing checkout وعدم اختلاق checkout | pairing/evaluation | golden scenario | مكتمل ومثبت |
 | ATT-008 | المهمة 1 و2 | lifecycle للموظف وإعادة الحساب بسبب إلزامي وdiff | enterprise lifecycle/evaluation | repository/API tests | مكتمل ومثبت |
-| ATT-009 | المهمة 1 و2 | منع فقد تسجيل الحضور عند انقطاع الاتصال بعد الإرسال | `attendance.challenge_id` فريد؛ إعادة الإرسال تعيد السجل الأصلي؛ Flutter يحفظ المحاولة غير المؤكدة في `flutter_secure_storage` ويزامنها عند عودة الاتصال، مع رفض challenge المنتهي إن لم يكن قد سُجل | challenge replay/unique index tests + Flutter transport tests | منفذ جزئياً |
+| ATT-009 | المهمة 1 و2 | منع فقد تسجيل الحضور عند انقطاع الاتصال بعد الإرسال | Web: `attendancePendingStore.ts` يحفظ مرجع challenge فقط ويعيد المحاولة عند عودة الاتصال؛ Flutter: تخزين المحاولة غير المؤكدة وإعادة إرسالها؛ Backend على الفرعين يعيد السجل الأصلي عند نجاح التسجيل، ويرفض التحدي المنتهي غير المسجل دون اعتماد تلقائي (PR #207/#208) | Web local-store + route verification؛ Backend challenge replay tests؛ Flutter App CI | منفذ جزئياً |
 
 ## 7. التقارير والتجربة
 
@@ -89,7 +89,7 @@
 | SEC-002 | المهمة 2 | عزل المؤسسة/الفروع/الأقسام | أساس كيانات النطاق موجود في migrations `0031/0032/0035` وبعض فلاتر الإجازات؛ تقرير HR يفلتر الطلبات والأرصدة والحركات وفترات الأذونات بنطاق المدير | اختبار API يزرع بيانات مؤسسة ثانية ويثبت استبعادها من مجموعات التقرير الأربع ورفض `employeeId` خارج النطاق؛ التغطية الشاملة لبقية APIs وعمليات CRUD ما زالت غير مثبتة | منفذ جزئياً |
 | SEC-003 | المهمة 2 | audit كامل لكل عملية حساسة | سجلات التدقيق append-only؛ عمليات رفع/تنزيل/حذف مرفقات الإجازة تسجل في `enterprise_audit_log`؛ migration `0044` تحمي السجلات وأحداث الإجازة وفترات الإذن من التعديل/الحذف | attachment audit tests pass; unified audit coverage for remaining mutations/delegations remains outstanding | منفذ جزئياً |
 | SEC-004 | المهمة 2 | مرفقات آمنة بروابط وصلاحيات وretention | مسارات R2 مقيدة بالطلب والموظف؛ توقيع الملف يتحقق قبل التخزين؛ فشل تسجيل تدقيق التنزيل يمنع تسليم الملف؛ cleanup آلي bounded/retry-safe عند ضبط retention | access/signature/audit/retention tests pass; actual R2 retention configuration and post-deploy verification remain pending | منفذ جزئياً |
-| INF-001 | المهمة 2 | فحص Cloudflare resources وQueues/KV/R2/D1 وخطة backup/restore | تم توثيق حالة D1 وبدأ اختبار SQLite محلي مع استعادة؛ لا يوجد حتى الآن إثبات استعادة فعلية إلى D1 معزولة أو backup/restore production drill | isolated D1 restore test | منفذ جزئياً |
+| INF-001 | المهمة 2 | فحص Cloudflare resources وQueues/KV/R2/D1 وخطة backup/restore | حاوية R2 الأوروبية `hadir-d1-backups` تحتوي 5 نسخ SQL و5 manifests؛ أحدث SQL بحجم 15,830,706 بايت وSHA-256 `1a6d629be4a50d3be4d62513d3357fb040d7ab0962160a95b5e9f7fca9e3d641`، ونجح تنزيله ومقارنته byte-for-byte واستعادته إلى SQLite محلي. اختبار D1 Time Travel على قاعدة مؤقتة وبيانات اصطناعية نجح. الاستعادة من SQL إلى D1 بعيدة معزولة لم تثبت بعد؛ PR #209 يضيف workflow نسخ احتياطي يدوي فقط ولم يُشغّل على الإنتاج | Run #47379211016 + isolated D1 Time Travel drill + PR #209 CI | منفذ جزئياً |
 | INF-002 | المهمتان 1 و2 | migrations قابلة للترقية والتراجع ومسار موحد | migrations `0036–0045` المتناظرة في `migrations/` و`migrations-stage/`؛ `0045` تعيد بناء جدول التفويضات مع حفظ السجلات وتقييد الفهرس على النشط فقط؛ اختبار upgrade/restore المحلي وفحص parity يمران؛ rollback الفعلي ما زال مطلوباً | migration parity + isolated upgrade/recovery check OK; no Stage/Production migrations applied | منفذ جزئياً |
 | INF-003 | المهمة 2 | نشر آمن وفحص post-deploy وخطة rollback | لم يتم النشر بناءً على شرط الموافقة | deployment checklist | متعذر مؤقتاً |
 
@@ -125,7 +125,7 @@ This section records the live D1 state observed during the controlled rollout re
 - The `attendance_challenges` table and its two indexes already exist in D1 from the earlier schema history. Migration 0028 uses `IF NOT EXISTS`; verify its exact schema before recording it as applied.
 - Migration 0027 would normalize 47 derived daily-attendance rows currently marked `OPEN`; all 47 have a non-null `check_in_at`. No data was changed during this review.
 - The organizational backfill currently shows 143 employees and 4 admin accounts assigned to `org-default`; a read-only `PRAGMA foreign_key_check` returned no violations.
-- Cloudflare R2 has `hadir-d1-backups` in the EU jurisdiction and `hadir-profile-images` in the default jurisdiction. The EU backup bucket currently contains no objects; therefore no verified production backup exists yet. Separate report-archive and leave-attachment buckets are not present. The manual deployment workflow is configured to export D1, upload to the EU bucket, download and compare bytes before migrations.
+- Cloudflare R2 has an EU-jurisdiction `hadir-d1-backups` bucket (location EEUR) and a separate default-jurisdiction bucket with the same name (location WEUR). The EU bucket contains five SQL exports and five manifests; the latest manifest is tied to successful workflow run [47379211016](https://github.com/AbuNizar963/Hadir/actions/runs/47379211016) and reports `restore_test: passed`. The default-jurisdiction bucket contains only the 1,083-byte pre-migration bookmark manifest. `hadir-report-archives` and `hadir-leave-attachments` exist in both EU and default namespaces; `hadir-profile-images` is default only. The manual deployment workflow exports to the EU namespace, downloads and byte-compares the SQL, and restores it into local SQLite before proceeding.
 - The live Worker currently exposes only `PROFILE_IMAGES`. Both candidate Wrangler configs now bind `REPORT_ARCHIVES` to `hadir-report-archives` and `LEAVE_ATTACHMENTS` to `hadir-leave-attachments`, each in EU jurisdiction; these bindings are not deployed to the live Worker.
 - Cloudflare Pages preview configuration now explicitly allows `feature/enterprise-attendance-engine-web`. Production auto-deploy remains disabled until the release is approved.
 
@@ -156,7 +156,7 @@ Safe pending order after isolated validation: 0027, 0028, 0029, 0030, 0033, 0034
 
 ### Infrastructure inventory correction — 2026-12-03
 
-A jurisdiction-aware read-only inventory confirmed three EU buckets: `hadir-d1-backups`, `hadir-report-archives`, and `hadir-leave-attachments`; the default-jurisdiction bucket is `hadir-profile-images`. The backup bucket is currently empty, so no completed production backup is verified. The report and attachment buckets were created but remain unbound in the live Worker; the candidate configs bind them. The live Worker and production D1 were not changed during this inventory check.
+A jurisdiction-aware read-only inventory confirmed EU buckets `hadir-d1-backups`, `hadir-report-archives`, and `hadir-leave-attachments`, plus default-jurisdiction counterparts for the backup, report-archive, and leave-attachment names and the default-only `hadir-profile-images` bucket. The EU backup namespace contains five SQL/manifest pairs; the default backup namespace contains only the older bookmark manifest. The report and attachment buckets remain unbound in the live Worker according to the reviewed configuration. This inventory check itself made no Worker or D1 changes.
 
 
 ### Cross-platform backend parity — 2026-12-03
@@ -166,7 +166,7 @@ A jurisdiction-aware read-only inventory confirmed three EU buckets: `hadir-d1-b
 - The 12 backend test files are identical by blob hash.
 - `backend/package-lock.json`, `backend/schema.sql`, `backend/package.json`, and `backend/wrangler.jsonc` are aligned across the feature branches.
 - A formatting-only follow-up from the Flutter CI formatter was also mirrored to Web. The shared Worker gateway chain now starts from the same entrypoint and uses the same shared backend code on both branches.
-- Separate EU R2 buckets are provisioned for backup, report archives, and leave attachments. The backup bucket is empty; no production backup object or verified restore exists yet.
+- Separate EU R2 buckets are provisioned for backup, report archives, and leave attachments. The EU backup bucket contains five SQL/manifest pairs; the latest export has a successful local SQLite restore validation. The default-jurisdiction backup namespace is separate and contains only a bookmark manifest.
 
 
 ---
@@ -348,7 +348,7 @@ This entry supersedes earlier notes that the latest Actions runs were pending or
 - **Flutter CI:** Backend Check وWorkflow Validation وFlutter analyze/test وAndroid debug/release APK وiOS unsigned build نجحت على الرأس الحالي؛ [Android/iOS](https://github.com/AbuNizar963/Hadir/actions/runs/47214059177/job/144638741195)، [Backend](https://github.com/AbuNizar963/Hadir/actions/runs/47214059216/job/144638740904)، [Workflow validation](https://github.com/AbuNizar963/Hadir/actions/runs/47214059256/job/144638741894)، [iOS unsigned](https://github.com/AbuNizar963/Hadir/actions/runs/47214059177/job/144638741902). خطوة حفظ التنسيق ظهرت `SKIPPED` وليست فشلًا.
 - **الاختبارات المحلية المسجلة:** Backend `207/207`، والاختبارات الأساسية JavaScript `6/6`، واختبار `test-isolated-upgrade-recovery.mjs` ناجح. اختبار الاستعادة هنا SQLite/ملفات محلية اصطناعية، وليس Restore حقيقيًا إلى D1 أو اختبار rollback تشغيلي.
 - **Cloudflare read-only:** Production D1 هو `hadir` (`c9a96776-fcaa-4ae0-befa-b8c5a9345ebe`) وStage D1 هو `hadir-rollout-stage-20261203` (`6a7af98f-96de-4300-8401-3876626c8fcf`). دفتر Production وStage يتوقف عند migration `0035` وقت الفحص، ولا توجد migrations `0036–0045` مطبقة على أي منهما. لم تُجرَ أي كتابة أو migration أو restore.
-- **R2/النسخ الاحتياطي:** كان bucket `hadir-d1-backups` يحتوي bookmark فقط، بلا SQL دائم. تم إنشاء تصدير SQL إنتاجي محليًا والتحقق من حجمه وبصمته أثناء التدقيق، ثم حُذف بالكامل من بيئة العمل مع القطع المؤقتة. لم يُرفع إلى R2 لأن مسار النقل المتاح عبر MCP لا يوفر قناة رفع خاصة وآمنة للحمولة المحلية الحساسة؛ لم يُستخدم S3 عام أو GitHub، ولا تعتبر النسخة الحالية مكتملة أو قابلة للاستعادة التشغيلية.
+- **R2/النسخ الاحتياطي:** توجد نسخ SQL إنتاجية في مساحة R2 ذات jurisdiction=eu، بينما تحتوي المساحة الافتراضية التي تحمل الاسم نفسه على bookmark فقط. أحدث نسخة SQL موثقة في manifest الناجح المرتبط بتشغيل 47379211016؛ تم رفعها وتنزيلها ومقارنتها byte-for-byte واستعادتها إلى SQLite محلياً. تشغيل 2026-12-04 نفسه نشر Worker واجتاز فحوص ما بعد النشر؛ هذا نشر سابق لهذه الجلسة. لم يُثبت بعد استيراد نسخة SQL الإنتاجية إلى قاعدة D1 ثانية.
 - **الحدود المتبقية:** لا Worker/Pages deployment، ولا merge، ولا تعديل Production، ولا Restore إلى Stage/Production. تبقى هذه إجراءات منفصلة تحتاج موافقة صريحة وخطة قناة رفع/استعادة آمنة. لذلك حالة Release Ready هي **جاهز من ناحية المصدر وCI، وغير مكتمل تشغيليًا** بسبب backup الدائم وD1 restore/migration/deployment المعتمدة.
 
 
@@ -408,3 +408,51 @@ This entry supersedes earlier notes that the latest Actions runs were pending or
 - Notifications and push delivery rows are persisted in one D1 batch. The existing five-minute cron claims bounded leased work, retries transient failures, and dead-letters permanent failures. Owner-only summary, dead-letter listing and replay endpoints are present. Missing VAPID configuration defers rather than discards deliveries.
 - Delivery is at-least-once; exactly-once cannot be guaranteed across D1 and the external push provider. Dead-letter/delivered retention remains policy-dependent. No Cloudflare Queue was provisioned.
 - Neither PR #200 nor #201 has been merged. Migration 0047 has not been applied to production; no Worker/Pages deployment, secret change, or production data write was made.
+
+
+## Update — 2026-12-05: long-rotation boundaries and D1 recovery evidence
+
+- **ATT-003:** Web/Dart pairing now uses the scheduled end as the reference for overrun when a scheduled rotation exceeds the policy limit. Regression tests cover open 96h and 168h rotations and exact boundaries: OPEN before/just after scheduled end, MISSING_CHECK_OUT at 24h, OVERDUE_OPEN_SHIFT at 72h. No report UI or PDF code changed.
+- **Web PR #204:** head `f7efed18552c1cbdc83a54a1c8f9941726e79d65`, base `main`; ready for review, not merged. Backend Check **253/253**, Frontend CI, CodeQL, Workflow Security Audit, Trivy, OSV, Secret Scanning and Dependency Review passed. See [PR #204](https://github.com/AbuNizar963/Hadir/pull/204).
+- **Flutter PR #205:** head `79be6ca1b494712b713ee44384e64cced2717e8e`, base `flutter-mobile-app`; draft, not merged. `flutter analyze`, `flutter test`, cross-platform attendance contract verification and isolated backend upgrade/recovery passed on Android and iOS runners; Android APK and unsigned iOS builds were still running when this note was prepared. See [PR #205](https://github.com/AbuNizar963/Hadir/pull/205) and [Flutter App CI](https://github.com/AbuNizar963/Hadir/actions/runs/47439915112).
+- **INF-001 — live D1 recovery test:** a temporary EU D1 database using the production storage backend was created with synthetic rows only. A Time Travel bookmark was captured; one row was changed, another deleted and a third inserted; restore to the bookmark returned the original two rows exactly. The temporary database was deleted after verification. No production data was exported or modified. The production `hadir` database has a current Time Travel bookmark available.
+- **Backup status:** the EU-jurisdiction `hadir-d1-backups` namespace contains five SQL exports and five manifests. The latest manifest records a successful local SQLite restore, and workflow run [47379211016](https://github.com/AbuNizar963/Hadir/actions/runs/47379211016) completed successfully. The default-jurisdiction namespace with the same bucket name contains only the older bookmark manifest. The existing `deploy-api.yml` run also deployed the Worker; the new backup-only workflow is being added in PR #209 so future backups can run without deployment.
+- **D1 verification limitation:** the D1 SQL API rejected `PRAGMA integrity_check` and `PRAGMA foreign_key_check` with `SQLITE_AUTH`; these checks are only claimed for the isolated SQLite CI harness, not for the live D1 drill.
+- **Read-only migration inventory:** production `hadir` ledger ends at `0046`; Stage `hadir-rollout-stage-20261203` ends at `0035`; the pre-existing `hadir-restore-isolated-20261204` ends at `0036`. No migrations were applied to any of these databases. Production, Stage and existing restore-isolated databases were not modified.
+- **Remaining gaps:** independent import/restore of the production SQL backup into a second remote D1 database; backup-only workflow PR #209 is ready for review and has not been run; Stage/Production migration rollout and any further Worker/Pages deployment require separate approval; fresh mobile/PDF/print visual acceptance baselines; and the other partial HR/payroll/approval requirements listed above. Durable Web replay is implemented in PR #207 (all CI passed); the shared Flutter backend contract is in PR #208 (Backend Check and Flutter App CI passed).
+
+
+## Follow-up validation — 2026-12-05 (latest review branches)
+
+- **PR #204 — long-shift Web fix:** ready for review, all Web/backend/security checks passed on `f7efed18552c1cbdc83a54a1c8f9941726e79d65`; Backend Check 253/253. Not merged.
+- **PR #205 — long-shift Flutter fix:** ready for review, all Flutter App CI jobs passed on `79be6ca1b494712b713ee44384e64cced2717e8e`; `flutter analyze` and `flutter test` passed on Android/iOS, Android debug/release APKs and unsigned iOS bundle built and uploaded. Not merged.
+- **PR #207 — durable Web replay:** ready for review, all checks passed on `2305528608ad9c0e263e64638283e0273bfcc558`; Backend Check 255/255 and Frontend CI (including the new local-store test) passed. Security scans and CodeQL passed. Not merged.
+- **PR #208 — minimal replay contract on Flutter backend:** ready for review; Backend Check 232/232 passed and Flutter App CI passed on `4f09c360e1a72f182a706628f4fb32bf83691d70`. Not merged.
+- The first Secret Scanning attempt on an intermediate PR #207 SHA failed because Gitleaks received an invalid Git revision range during rapid head updates; the latest-head Secret Scanning run passed and reported no leak finding.
+- Durable Web replay is implemented on PR #207: only challenge ID/type/device/time metadata is persisted; GPS and QR are never written to browser storage. The server reconstructs proof fields from its challenge row and continues to reject mismatched QR, incomplete GPS, or GPS outside the drift limit. Expired unconfirmed attempts are retained as `expired` and are not automatically accepted.
+- **Still open:** permanent SQL export in R2 and a restore from that export; Stage/Production migration rollout and Worker/Pages deployment; approved visual/PDF/print acceptance baselines; and the remaining HR/payroll/approval policy decisions. No PR was merged and no production migration or deployment was performed.
+
+
+## Correction — 2026-12-05: jurisdiction-aware R2 backup verification
+
+The R2 API exposes jurisdiction as a separate namespace. Querying the bucket without the `cf-r2-jurisdiction: eu` header returned the default-jurisdiction bucket and initially hid the EU SQL backups. The EU namespace was then queried explicitly.
+
+- EU bucket `hadir-d1-backups`: location `EEUR`, jurisdiction `eu`; five SQL exports and five matching manifests.
+- Default bucket `hadir-d1-backups`: location `WEUR`, jurisdiction `default`; one 1,083-byte bookmark manifest only.
+- Latest EU SQL object: `production/hadir-d1-20261204T164404Z-47379211016-9b10c7a2061d82d2bf6505c28c3305f81efa86e5.sql`, 15,830,706 bytes, SHA-256 `1a6d629be4a50d3be4d62513d3357fb040d7ab0962160a95b5e9f7fca9e3d641`.
+- Matching manifest records `restore_test: passed`. [GitHub Actions run #47379211016](https://github.com/AbuNizar963/Hadir/actions/runs/47379211016) succeeded; its backup step exported D1, uploaded and downloaded the R2 object, compared bytes, and restored into local SQLite with integrity and foreign-key checks. The same run then deployed the Worker and passed API compatibility and health checks.
+- That Worker deployment occurred on 2026-12-04 at commit `9b10c7a2061d82d2bf6505c28c3305f81efa86e5`, before this session. No production deployment was run in this session.
+- The production SQL export has not yet been imported into a second remote D1 database. The separate synthetic D1 Time Travel restore drill completed successfully; these are distinct proofs.
+- PR #209 adds a backup-only workflow so a future SQL backup can be run without deploying the Worker. Workflow Validation passed; it is ready for review and has not been dispatched.
+
+This correction supersedes the earlier statements in this document that no SQL export existed in R2.
+
+## تصحيح حالة التحقق — 2026-12-05 (الرؤوس الحالية)
+
+- PR #204 Web: `f7efed18552c1cbdc83a54a1c8f9941726e79d65`؛ Backend Check 253/253، Frontend CI، CodeQL وفحوص الأمان كلها ناجحة.
+- PR #205 Flutter: `79be6ca1b494712b713ee44384e64cced2717e8e`؛ Flutter App CI اكتمل بنجاح، بما في ذلك `flutter analyze` و`flutter test` وبناء Android debug/release وiOS unsigned bundle. لا يوجد اختبار على جهاز فعلي.
+- PR #207 Web replay: `7e1047a92b9d7b3cf3bc4e88880315befe17a0a4`؛ Backend 255/255 وFrontend CI وفحوص الأمان وCodeQL ناجحة.
+- PR #208 Flutter backend replay: `4f09c360e1a72f182a706628f4fb32bf83691d70`؛ Backend 232/232 وFlutter App CI ناجحان.
+- PR #209 backup-only workflow: أُصلح فاحص Safe-PR في commit `69d11dca65f96a7cf6a06d003fdd9dac35d4d8b4` للسماح حصراً بأمري D1 للقراءة/التصدير المحددين في workflow، مع إبقاء بقية أوامر D1 البعيدة محظورة. Backend Check وFrontend CI وWorkflow Validation وCodeQL وTrivy وOSV وSecret Scanning وDependency Review وGitHub Actions Security Audit كلها ناجحة على هذا الرأس.
+- PR #206 توثيقي فقط، وفحوصه على `08931552e8f590967b607e652063aae7d85a333a` ناجحة.
+- جميع طلبات السحب #204–#209 ما زالت غير مدمجة عند هذا التحديث. لم تُطبّق migrations على Stage/Production ولم يُنفذ نشر جديد. Workflow النسخ الاحتياطي اليدوي في PR #209 لم يُشغّل على الإنتاج؛ لذلك لا تُسجل نسخة جديدة نتيجة لهذا PR.

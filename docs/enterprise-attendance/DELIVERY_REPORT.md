@@ -233,3 +233,30 @@ Firebase، وطُبّقت متطلبات الوثيقة على D1 (تفاصيل 
 - ✅ لم يُنشر أي Worker أو تطبيق، ولم تُعدّل بيانات أو إعدادات الإنتاج.
 - ✅ لم يُطبَّق أي ترحيل على D1 الإنتاجي.
 - ✅ لم يتغير التصميم المرئي للتقرير اليومي.
+
+
+## Update — 2026-12-05: long-shift regression and isolated D1 recovery
+
+- The Web and Flutter audit branches now include a parity fix for open rotations longer than the default policy limit. The limit is measured from the scheduled end for long scheduled rotations, preventing premature `OVERDUE_OPEN_SHIFT` classification. Regression tests cover 96h/168h and exact 24h/72h escalation boundaries. No daily-report, PDF or print code was changed.
+- [PR #204](https://github.com/AbuNizar963/Hadir/pull/204) is ready for review, unmerged; Web CI is green on `f7efed18552c1cbdc83a54a1c8f9941726e79d65`, including 253/253 backend tests, frontend build and security checks.
+- [PR #205](https://github.com/AbuNizar963/Hadir/pull/205) remains draft, unmerged. Flutter analyze/test, cross-platform contract and isolated migration/recovery checks passed; Android and iOS build jobs were still running at the time of this note.
+- A temporary isolated EU D1 database with synthetic data passed a real Cloudflare D1 Time Travel restore: after mutation/deletion/insertion, restoring to the saved bookmark returned the original rows. The temporary database was deleted. Production D1 was not restored or modified.
+- The EU-jurisdiction R2 `hadir-d1-backups` namespace contains five SQL/manifest pairs. The latest SQL object is 15,830,706 bytes with SHA-256 `1a6d629be4a50d3be4d62513d3357fb040d7ab0962160a95b5e9f7fca9e3d641`; manifest `restore_test: passed`. GitHub Actions run [47379211016](https://github.com/AbuNizar963/Hadir/actions/runs/47379211016) completed the backup export/upload/download/byte-compare/local-SQLite-restore step and then deployed the Worker with successful post-deployment checks. This was a previous deployment, not performed during this session. The default-jurisdiction namespace with the same bucket name contains only the bookmark manifest.
+- Current read-only migration ledgers: Production `0046`, Stage `0035`, existing restore-isolated database `0036`. No migrations were applied to any of them.
+- Remaining work includes durable Web replay after reload, offline/online conflict handling, permanent SQL backup/restore, approved Stage/Production rollout, and remaining partial HR/payroll/approval and visual regression items. No PR was merged and no Worker/Pages deployment was performed.
+
+
+## Follow-up validation — 2026-12-05 (latest review branches)
+
+- **PR #204 — long-shift Web fix:** ready for review, all Web/backend/security checks passed on `f7efed18552c1cbdc83a54a1c8f9941726e79d65`; Backend Check 253/253. Not merged.
+- **PR #205 — long-shift Flutter fix:** ready for review, all Flutter App CI jobs passed on `79be6ca1b494712b713ee44384e64cced2717e8e`; `flutter analyze` and `flutter test` passed on Android/iOS, Android debug/release APKs and unsigned iOS bundle built and uploaded. Not merged.
+- **PR #207 — durable Web replay:** ready for review, all checks passed on `2305528608ad9c0e263e64638283e0273bfcc558`; Backend Check 255/255 and Frontend CI (including the new local-store test) passed. Security scans and CodeQL passed. Not merged.
+- **PR #208 — minimal replay contract on Flutter backend:** Backend Check 232/232 passed on `4f09c360e1a72f182a706628f4fb32bf83691d70`; Flutter App CI passed. Not merged.
+- The first Secret Scanning attempt on an intermediate PR #207 SHA failed because Gitleaks received an invalid Git revision range during rapid head updates; the latest-head Secret Scanning run passed and reported no leak finding.
+- Durable Web replay is implemented on PR #207: only challenge ID/type/device/time metadata is persisted; GPS and QR are never written to browser storage. The server reconstructs proof fields from its challenge row and continues to reject mismatched QR, incomplete GPS, or GPS outside the drift limit. Expired unconfirmed attempts are retained as `expired` and are not automatically accepted.
+- **Still open:** permanent SQL export in R2 and a restore from that export; Stage/Production migration rollout and Worker/Pages deployment; approved visual/PDF/print acceptance baselines; and the remaining HR/payroll/approval policy decisions. No PR was merged and no production migration or deployment was performed.
+
+
+## Correction — 2026-12-05: R2 and prior production deployment
+
+The earlier note that R2 contained only a bookmark referred to the default-jurisdiction namespace. The EU-jurisdiction `hadir-d1-backups` namespace contains five SQL/manifest pairs. The latest pair is associated with successful workflow run [47379211016](https://github.com/AbuNizar963/Hadir/actions/runs/47379211016); its manifest reports `restore_test: passed`, and the workflow log confirms R2 byte comparison and local SQLite restore. That run also deployed the Worker and passed post-deployment checks on 2026-12-04, before this session. The current session did not deploy. A separate remote D1 import of the production SQL export remains unverified; PR #209 adds a backup-only workflow and has not been run.
