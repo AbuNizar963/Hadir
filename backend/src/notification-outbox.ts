@@ -315,9 +315,36 @@ export async function retryNotificationDeadLetter(
   const timestamp = at.toISOString();
   const result = await db.prepare(
     `UPDATE notification_outbox
-        SET status='pending', attempts=0, available_at=?, last_error=NULL,
+        SET subscription_id=(
+              SELECT ps.id
+                FROM push_subscriptions ps
+                JOIN notifications n ON n.recipient_id=ps.user_id
+               WHERE n.id=notification_outbox.notification_id
+               ORDER BY ps.created_at DESC, ps.id
+               LIMIT 1
+            ),
+            status='pending', attempts=0, available_at=?, last_error=NULL,
             dead_lettered_at=NULL, lease_token=NULL, lease_until=NULL, updated_at=?
-      WHERE id=? AND status='dead_letter'`,
+      WHERE id=? AND status='dead_letter'
+        AND EXISTS (
+          SELECT 1
+            FROM push_subscriptions ps
+            JOIN notifications n ON n.recipient_id=ps.user_id
+           WHERE n.id=notification_outbox.notification_id
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM notification_outbox other
+           WHERE other.id<>notification_outbox.id
+             AND other.notification_id=notification_outbox.notification_id
+             AND other.subscription_id=(
+               SELECT ps.id
+                 FROM push_subscriptions ps
+                 JOIN notifications n ON n.recipient_id=ps.user_id
+                WHERE n.id=notification_outbox.notification_id
+                ORDER BY ps.created_at DESC, ps.id
+                LIMIT 1
+             )
+        )`,
   )
     .bind(timestamp, timestamp, id)
     .run();
