@@ -431,3 +431,18 @@ This entry supersedes earlier notes that the latest Actions runs were pending or
 - The first Secret Scanning attempt on an intermediate PR #207 SHA failed because Gitleaks received an invalid Git revision range during rapid head updates; the latest-head Secret Scanning run passed and reported no leak finding.
 - Durable Web replay is implemented on PR #207: only challenge ID/type/device/time metadata is persisted; GPS and QR are never written to browser storage. The server reconstructs proof fields from its challenge row and continues to reject mismatched QR, incomplete GPS, or GPS outside the drift limit. Expired unconfirmed attempts are retained as `expired` and are not automatically accepted.
 - **Still open:** permanent SQL export in R2 and a restore from that export; Stage/Production migration rollout and Worker/Pages deployment; approved visual/PDF/print acceptance baselines; and the remaining HR/payroll/approval policy decisions. No PR was merged and no production migration or deployment was performed.
+
+
+## Correction — 2026-12-05: jurisdiction-aware R2 backup verification
+
+The R2 API exposes jurisdiction as a separate namespace. Querying the bucket without the `cf-r2-jurisdiction: eu` header returned the default-jurisdiction bucket and initially hid the EU SQL backups. The EU namespace was then queried explicitly.
+
+- EU bucket `hadir-d1-backups`: location `EEUR`, jurisdiction `eu`; five SQL exports and five matching manifests.
+- Default bucket `hadir-d1-backups`: location `WEUR`, jurisdiction `default`; one 1,083-byte bookmark manifest only.
+- Latest EU SQL object: `production/hadir-d1-20261204T164404Z-47379211016-9b10c7a2061d82d2bf6505c28c3305f81efa86e5.sql`, 15,830,706 bytes, SHA-256 `1a6d629be4a50d3be4d62513d3357fb040d7ab0962160a95b5e9f7fca9e3d641`.
+- Matching manifest records `restore_test: passed`. [GitHub Actions run #47379211016](https://github.com/AbuNizar963/Hadir/actions/runs/47379211016) succeeded; its backup step exported D1, uploaded and downloaded the R2 object, compared bytes, and restored into local SQLite with integrity and foreign-key checks. The same run then deployed the Worker and passed API compatibility and health checks.
+- That Worker deployment occurred on 2026-12-04 at commit `9b10c7a2061d82d2bf6505c28c3305f81efa86e5`, before this session. No production deployment was run in this session.
+- The production SQL export has not yet been imported into a second remote D1 database. The separate synthetic D1 Time Travel restore drill completed successfully; these are distinct proofs.
+- PR #209 adds a backup-only workflow so a future SQL backup can be run without deploying the Worker. It is not yet merged or dispatched.
+
+This correction supersedes the earlier statements in this document that no SQL export existed in R2.
