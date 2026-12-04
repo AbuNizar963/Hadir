@@ -1,0 +1,77 @@
+export type DiagnosticLevel = "info" | "warning" | "error";
+export type DiagnosticOutcome = "success" | "failed" | "partial" | "rolled_back";
+
+export const DIAGNOSTIC_CODES = {
+  RESET_STARTED: { level: "info" as const, action: "none" },
+  RESET_COMPLETED: { level: "info" as const, action: "none" },
+  RESET_OWNER_INACTIVE: { level: "error" as const, action: "reauthenticate" },
+  RESET_SCHEMA_READ_FAILED: { level: "error" as const, action: "manual_review" },
+  RESET_DATABASE_CHECK_FAILED: { level: "error" as const, action: "manual_review" },
+  RESET_D1_BATCH_FAILED: { level: "error" as const, action: "manual_review" },
+  RESET_R2_PREFLIGHT_FAILED: { level: "error" as const, action: "manual_review" },
+  RESET_R2_DELETE_FAILED: { level: "error" as const, action: "manual_review" },
+  AUTH_SESSION_EXPIRED: { level: "warning" as const, action: "reauthenticate" },
+  AUTH_FORBIDDEN: { level: "warning" as const, action: "manual_review" },
+  NETWORK_UNAVAILABLE: { level: "warning" as const, action: "retry" },
+  APP_RENDER_ERROR: { level: "error" as const, action: "manual_review" },
+} as const;
+
+export type DiagnosticCode = keyof typeof DIAGNOSTIC_CODES;
+
+const REQUEST_ID_PATTERN = /^req_[a-zA-Z0-9_-]{8,64}$/;
+
+export function normalizeRequestId(value: string | null | undefined): string {
+  const candidate = value?.trim() || "";
+  if (REQUEST_ID_PATTERN.test(candidate)) return candidate;
+  return `req_${crypto.randomUUID().replace(/-/g, "")}`;
+}
+
+const SECRET_KEY = /(authorization|cookie|password|passwd|token|secret|api[-_]?key|client[-_]?secret|private[-_]?key|credential|session)/i;
+const SECRET_VALUE = /(?:bearer\s+|token\s*[=:]\s*|password\s*[=:]\s*|passwd\s*[=:]\s*|secret\s*[=:]\s*|api[-_]?key\s*[=:]\s*)[^\s,;]+/gi;
+
+export function redactDiagnosticValue(value: unknown, seen = new WeakSet<object>()): unknown {
+  if (value === null || value === undefined || typeof value === "number" || typeof value === "boolean") return value;
+  if (typeof value === "string") return value.slice(0, 4000).replace(SECRET_VALUE, "[REDACTED]");
+  if (typeof value === "bigint") return String(value);
+  if (typeof value !== "object") return String(value);
+  if (seen.has(value)) return "[circular]";
+  seen.add(value);
+  if (Array.isArray(value)) return value.slice(0, 50).map((item) => redactDiagnosticValue(item, seen));
+  const result: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value as Record<string, unknown>).slice(0, 50)) {
+    result[key] = SECRET_KEY.test(key) ? "[REDACTED]" : redactDiagnosticValue(item, seen);
+  }
+  return result;
+}
+
+export function resetErrorCode(error: unknown): DiagnosticCode {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  if (message.includes("RESET_OWNER_ACCOUNT_NOT_FOUND_OR_INACTIVE")) return "RESET_OWNER_INACTIVE";
+  if (message.includes("RESET_FOREIGN_KEY_SCHEMA_READ_FAILED")) return "RESET_SCHEMA_READ_FAILED";
+  if (message.includes("RESET_DATABASE_") || message.includes("RESET_FOREIGN_KEY_CHECK_FAILED")) return "RESET_DATABASE_CHECK_FAILED";
+  if (message.includes("RESET_D1_BATCH_FAILED")) return "RESET_D1_BATCH_FAILED";
+  if (message.includes("RESET_R2_PREFLIGHT_FAILED") || message.includes("RESET_R2_BUCKET_BINDING_MISSING")) return "RESET_R2_PREFLIGHT_FAILED";
+  if (message.includes("R2")) return "RESET_R2_DELETE_FAILED";
+  return "RESET_SCHEMA_READ_FAILED";
+}
+
+export type DiagnosticEvent = {
+  schemaVersion: 1;
+  timestamp: string;
+  level: DiagnosticLevel;
+  code: string;
+  service: "worker" | "d1" | "r2";
+  phase: string;
+  operation: string;
+  requestId: string;
+  actorRole: string;
+  durationMs?: number;
+  outcome: DiagnosticOutcome;
+  errorName?: string;
+  errorMessage?: string;
+};
+
+export function createDiagnosticEvent(input: Omit<DiagnosticEvent, "schemaVersion" | "timestamp">): DiagnosticEvent {
+  const safe = redactDiagnosticValue(input) as Omit<DiagnosticEvent, "schemaVersion" | "timestamp">;
+  return { schemaVersion: 1, timestamp: new Date().toISOString(), ...safe };
+}
