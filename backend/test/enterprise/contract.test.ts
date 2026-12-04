@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { ENGINE_VERSION } from "../../src/enterprise/types";
 import { loadContract, runScenario } from "./harness";
 
 const scenariosPath = resolve(process.cwd(), "../contracts/attendance/v1/scenarios.json");
@@ -16,6 +17,19 @@ for (const scenario of contract.scenarios) {
     assert.deepEqual(actual, expected.scenarios[scenario.name]);
   });
 }
+
+test("contract: engine version matches the runtime", () => {
+  assert.equal(contract.engineVersion, ENGINE_VERSION);
+  assert.equal(expected.engineVersion, ENGINE_VERSION);
+});
+
+const nightWork = contract.scenarios.find((scenario) => scenario.name === "night_work")!;
+
+test("contract: overnight work counts minutes on the following holiday", () => {
+  const result = runScenario({ ...nightWork, holidayDates: ["2026-03-03"] }, contract.policy);
+  assert.equal(result.evaluations[0].minutes.holiday, 360);
+  assert.ok(result.evaluations[0].exceptions.includes("HOLIDAY_WORK"));
+});
 
 test("contract: every scenario has golden output", () => {
   for (const scenario of contract.scenarios) {
