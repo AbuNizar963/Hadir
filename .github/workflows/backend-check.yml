@@ -29,6 +29,14 @@ jobs:
           package-manager-cache: false
       - name: Install dependencies
         run: npm install --package-lock=false
+      - name: Guard repair PR from remote operations, migrations, and secret patterns
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch origin "$BASE_REF" --depth=1
+          cd ..
+          node backend/scripts/check-safe-pr.mjs "origin/$BASE_REF"
       - name: Test bounded request body handling
         run: npm test
       - name: Validate Worker bundle
