@@ -2160,3 +2160,53 @@ test("event listing respects the timezone stored on events across a historical t
     ["historical-zone-before", "historical-zone-after"],
   );
 });
+
+test("event listing includes an event amended into the requested historical local day", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+
+  const created = await handleEnterpriseApi(
+    request("/api/enterprise/events", {
+      method: "POST",
+      body: JSON.stringify({
+        employeeId: "emp-1",
+        type: "CHECK_IN",
+        occurredAt: "2026-02-20T09:00:00.000Z",
+        source: "WEB",
+        idempotencyKey: "amended-event-source-01",
+      }),
+    }),
+    { DB: d1.DB as any },
+    staff,
+    "*",
+  );
+  assert.equal(created?.status, 201);
+  const eventData = await created!.json() as any;
+
+  const amended = await handleEnterpriseApi(
+    request(`/api/enterprise/events/${eventData.event.eventId}/corrections`, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "AMEND",
+        reason: "تصحيح تاريخ الحدث",
+        replacement: { occurredAt: "2026-03-02T09:00:00.000Z" },
+      }),
+    }),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  assert.equal(amended?.status, 201);
+
+  const response = await handleEnterpriseApi(
+    request("/api/enterprise/events?employeeId=emp-1&from=2026-03-02&to=2026-03-02"),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+  assert.equal(response?.status, 200);
+  const data = await response!.json() as any;
+  assert.equal(data.events.length, 1);
+  assert.equal(data.events[0].idempotencyKey, "amended-event-source-01");
+  assert.equal(data.events[0].effectiveOccurredAt, "2026-03-02T09:00:00.000Z");
+});
