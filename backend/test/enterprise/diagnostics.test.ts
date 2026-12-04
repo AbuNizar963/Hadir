@@ -21,9 +21,11 @@ test("redaction removes sensitive nested fields and secret-like values", () => {
     authorization: "Bearer abc123",
     nested: { client_secret: "dont-log", note: "token=abc123" },
     cookieHeader: "session=private",
+    headerText: "Cookie: session=private123",
+    apiHeader: "x-api-key: key-12345",
   });
   const serialized = JSON.stringify(value);
-  assert.doesNotMatch(serialized, /abc123|dont-log|private/);
+  assert.doesNotMatch(serialized, /abc123|dont-log|private|private123|key-12345/);
   assert.match(serialized, /owner/);
   assert.match(serialized, /REDACTED/);
 });
