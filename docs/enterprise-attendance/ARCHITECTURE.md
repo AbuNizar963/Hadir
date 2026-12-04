@@ -168,7 +168,7 @@ raw_time_events (append-only) ──► event_corrections (سبب + مُدخل +
 
 ## 7. حدود التنفيذ والمخاطر
 
-- **لم تُطبَّق ترحيلات الإنتاج** ولم تُنشر أي نسخة؛ `0029_enterprise_attendance_engine.sql` و`0037_employee_lifecycle_immutable.sql` لا تُطبقان إلا بموافقة المالك وبعد نسخة احتياطية واستعادة معزولة.
+- **لم تُطبَّق ترحيلات الإنتاج** ولم تُنشر أي نسخة؛ `0029_enterprise_attendance_engine.sql` و`0038_employee_lifecycle_immutable.sql` لا تُطبقان إلا بموافقة المالك وبعد نسخة احتياطية واستعادة معزولة.
 - اختبارات الخلفية تعمل على محول D1 فوق `node:sqlite` وتطبّق ملف الترحيل الحقيقي، وليست بديلاً عن
   اختبار على بيئة D1 فعلية.
 - لا تكامل Firestore/Firebase: المنصة Cloudflare بالكامل (انظر `FIREBASE_AUDIT.md`).

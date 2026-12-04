@@ -1,0 +1,255 @@
+name: Apply Hadir Production D1 Migrations
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_production_database:
+        description: "Type hadir to confirm the target production database"
+        required: true
+        type: string
+      approve_production_migrations:
+        description: "I separately approve applying the pending Production D1 migrations"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hadir-production-d1-migrations
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    if: github.ref == 'refs/heads/main' && inputs.confirm_production_database == 'hadir' && inputs.approve_production_migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production-d1-migrations
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      D1_DATABASE_NAME: hadir
+      D1_DATABASE_ID: c9a96776-fcaa-4ae0-befa-b8c5a9345ebe
+      R2_BACKUP_BUCKET: hadir-d1-backups
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Validate credentials and target
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test "$CLOUDFLARE_ACCOUNT_ID" = "7c2f371786ada855f514d223e48daa72"
+          test "$D1_DATABASE_ID" = "c9a96776-fcaa-4ae0-befa-b8c5a9345ebe"
+
+      - name: Install pinned Wrangler
+        working-directory: backend
+        run: npm ci --no-audit --no-fund
+
+      - name: Verify configured Production D1 identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 3 --retry-delay 2 --retry-all-errors \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database?per_page=100" \
+            -o /tmp/hadir-d1-databases.json
+          python - /tmp/hadir-d1-databases.json <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              payload = json.load(handle)
+          if payload.get("success") is not True:
+              raise SystemExit(f"Cloudflare D1 database listing failed: {payload.get('errors')}")
+          matches = [item for item in payload.get("result", []) if item.get("name") == "hadir"]
+          if len(matches) != 1 or matches[0].get("uuid") != "c9a96776-fcaa-4ae0-befa-b8c5a9345ebe":
+              raise SystemExit(f"Production D1 identity mismatch: {matches}")
+          print("Production D1 name and UUID match the approved target.")
+          PY
+
+
+      - name: Export, upload, download, checksum and restore the Production backup
+        working-directory: backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
+          backup_file="/tmp/hadir-production-$timestamp.sql"
+          backup_key="production/hadir-d1-$timestamp-$GITHUB_RUN_ID-$GITHUB_SHA.sql"
+          manifest_file="/tmp/hadir-production-$timestamp.manifest.json"
+          manifest_key="production/hadir-d1-$timestamp-$GITHUB_RUN_ID-$GITHUB_SHA.manifest.json"
+          verify_file="/tmp/hadir-production-verify.sql"
+
+          npx wrangler d1 export "$D1_DATABASE_NAME" --remote --output "$backup_file"
+          test -s "$backup_file"
+          backup_bytes="$(wc -c < "$backup_file" | tr -d ' ')"
+          backup_sha="$(sha256sum "$backup_file" | awk '{print $1}')"
+
+          npx wrangler r2 object put "$R2_BACKUP_BUCKET/$backup_key" \
+            --file "$backup_file" --content-type application/sql --remote \
+            --jurisdiction eu --config wrangler.jsonc
+          npx wrangler r2 object get "$R2_BACKUP_BUCKET/$backup_key" \
+            --file "$verify_file" --remote --jurisdiction eu --config wrangler.jsonc
+          test "$(wc -c < "$verify_file" | tr -d ' ')" = "$backup_bytes"
+          test "$(sha256sum "$verify_file" | awk '{print $1}')" = "$backup_sha"
+          cmp "$backup_file" "$verify_file"
+
+          python - "$backup_file" "$manifest_file" "$backup_key" "$backup_bytes" "$backup_sha" "$GITHUB_SHA" "$D1_DATABASE_ID" "$timestamp" <<'PY'
+          import json
+          import pathlib
+          import sqlite3
+          import sys
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          backup_path, manifest_path, object_key, size, sha, commit, database_id, exported_at = sys.argv[1:]
+          backup_time = datetime.strptime(exported_at, "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+          restored = sqlite3.connect("/tmp/hadir-production-restore-test.db")
+          restored.executescript(Path(backup_path).read_text(encoding="utf-8"))
+          restored.execute("PRAGMA foreign_keys = ON")
+          integrity = restored.execute("PRAGMA integrity_check").fetchone()[0]
+          if integrity != "ok":
+              raise SystemExit(f"Backup restore integrity_check failed: {integrity}")
+          violations = restored.execute("PRAGMA foreign_key_check").fetchall()
+          if violations:
+              raise SystemExit(f"Backup restore foreign_key_check failed: {violations[:20]}")
+          migrations = sorted(path.name for path in Path("migrations").glob("*.sql"))
+          manifest = {
+              "schema": "hadir.d1-backup-manifest.v2",
+              "database_name": "hadir",
+              "database_id": database_id,
+              "source_commit_sha": commit,
+              "backup_time_utc": backup_time.isoformat(),
+              "r2_bucket": "hadir-d1-backups",
+              "r2_object_key": object_key,
+              "size_bytes": int(size),
+              "sha256": sha,
+              "migration_files": migrations,
+              "restore_validation": {
+                  "engine": "sqlite3",
+                  "integrity_check": "ok",
+                  "foreign_key_check": "clean",
+              },
+          }
+          Path(manifest_path).write_text(
+              json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          print(
+              f"Backup restore verified: {len(migrations)} migration files; "
+              "integrity_check=ok; foreign_key_check=clean."
+          )
+          restored.close()
+          pathlib.Path("/tmp/hadir-production-restore-test.db").unlink(missing_ok=True)
+          PY
+
+          npx wrangler r2 object put "$R2_BACKUP_BUCKET/$manifest_key" \
+            --file "$manifest_file" --content-type application/json --remote \
+            --jurisdiction eu --config wrangler.jsonc
+          npx wrangler r2 object get "$R2_BACKUP_BUCKET/$manifest_key" \
+            --file /tmp/hadir-production-manifest-verify.json --remote \
+            --jurisdiction eu --config wrangler.jsonc
+          cmp "$manifest_file" /tmp/hadir-production-manifest-verify.json
+
+          {
+            echo "### Production D1 backup verified before migration"
+            echo "- Database ID: $D1_DATABASE_ID"
+            echo "- R2 SQL object: $R2_BACKUP_BUCKET/$backup_key"
+            echo "- R2 manifest: $R2_BACKUP_BUCKET/$manifest_key"
+            echo "- Size: $backup_bytes bytes"
+            echo "- SHA-256: $backup_sha"
+            echo "- Download checksum and SQLite restore: passed"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          rm -f "$backup_file" "$verify_file" "$manifest_file" /tmp/hadir-production-manifest-verify.json
+
+      - name: Confirm the historical 0036 ledger entry and inspect pending names
+        working-directory: backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          raw="$(npx wrangler d1 execute "$D1_DATABASE_NAME" --remote --json \
+            --command 'SELECT name FROM d1_migrations ORDER BY name')"
+          python - "$raw" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          payload = json.loads(sys.argv[1])
+          rows = []
+          for item in payload if isinstance(payload, list) else [payload]:
+              rows.extend(item.get("results") or [])
+          applied = {str(row.get("name")) for row in rows}
+          historical = "0036_operational_organizational_scope.sql"
+          if historical not in applied:
+              raise SystemExit(
+                  "Refusing to apply: Production does not contain the expected historical "
+                  "0036_operational_organizational_scope.sql ledger entry."
+              )
+          if "0036_hr_leave_completion.sql" in applied:
+              raise SystemExit(
+                  "Refusing to apply: the conflicting new 0036 name is already in the Production ledger."
+              )
+          expected = [
+              "0037_hr_leave_completion.sql",
+              "0038_employee_lifecycle_immutable.sql",
+              "0039_hr_leave_attachment_retention.sql",
+              "0040_attendance_challenge_idempotency.sql",
+              "0041_settings_audit_log.sql",
+              "0042_requests_review_audit.sql",
+              "0043_permission_time_intervals.sql",
+              "0044_attendance_excused_minutes.sql",
+              "0045_hr_request_event_immutability.sql",
+              "0046_hr_approval_delegation_history.sql",
+          ]
+          files = {path.name for path in Path("migrations").glob("*.sql")}
+          missing_files = sorted(set(expected) - files)
+          if missing_files:
+              raise SystemExit(f"Migration files missing from this commit: {missing_files}")
+          print("Historical 0036 ledger row confirmed; renumbered migrations are present.")
+          PY
+
+      - name: Apply pending Production D1 migrations only
+        working-directory: backend
+        run: timeout 180s npx wrangler d1 migrations apply "$D1_DATABASE_NAME" --remote
+
+      - name: Verify the exact post-migration ledger
+        working-directory: backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          raw="$(npx wrangler d1 execute "$D1_DATABASE_NAME" --remote --json \
+            --command 'SELECT name FROM d1_migrations ORDER BY name')"
+          python - "$raw" <<'PY'
+          import json
+          import sys
+
+          payload = json.loads(sys.argv[1])
+          rows = []
+          for item in payload if isinstance(payload, list) else [payload]:
+              rows.extend(item.get("results") or [])
+          applied = {str(row.get("name")) for row in rows}
+          expected = [
+              "0036_operational_organizational_scope.sql",
+              "0037_hr_leave_completion.sql",
+              "0038_employee_lifecycle_immutable.sql",
+              "0039_hr_leave_attachment_retention.sql",
+              "0040_attendance_challenge_idempotency.sql",
+              "0041_settings_audit_log.sql",
+              "0042_requests_review_audit.sql",
+              "0043_permission_time_intervals.sql",
+              "0044_attendance_excused_minutes.sql",
+              "0045_hr_request_event_immutability.sql",
+              "0046_hr_approval_delegation_history.sql",
+          ]
+          missing = [name for name in expected if name not in applied]
+          if missing:
+              raise SystemExit(f"Postflight migration ledger is incomplete: {missing}")
+          if "0036_hr_leave_completion.sql" in applied:
+              raise SystemExit("Unexpected conflicting 0036_hr_leave_completion.sql ledger entry.")
+          print("Production D1 migration ledger postflight passed.")
+          PY
