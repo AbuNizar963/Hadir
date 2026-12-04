@@ -37,32 +37,83 @@ class _AdminNavigationItem {
 }
 
 const _adminNavigationItems = <_AdminNavigationItem>[
-  _AdminNavigationItem(Icons.dashboard_outlined, Icons.dashboard_rounded,
-      'لوحة التحكم', 'مؤشرات الدوام اليومية', {'owner', 'manager', 'supervisor'}),
-  _AdminNavigationItem(Icons.groups_outlined, Icons.groups_rounded, 'الموظفون',
-      'إدارة الموظفين وبياناتهم وصلاحياتهم', {'owner', 'manager', 'supervisor'}),
   _AdminNavigationItem(
-      Icons.assignment_ind_outlined,
-      Icons.assignment_ind_rounded,
-      'قوى العمل',
-      'المناوبات والتحضير والانصراف والإجراءات التلقائية',
-      {'owner'}),
-  _AdminNavigationItem(Icons.assignment_outlined, Icons.assignment_rounded,
-      'الطلبات', 'مراجعة طلبات الموظفين واتخاذ الإجراءات المناسبة', {'owner', 'manager'}),
-  _AdminNavigationItem(Icons.fact_check_outlined, Icons.fact_check_rounded,
-      'التدقيق', 'مراجعة العمليات والأحداث الإدارية', {'owner', 'manager', 'supervisor'}),
-  _AdminNavigationItem(Icons.bar_chart_outlined, Icons.bar_chart_rounded,
-      'التقارير', 'تقارير الحضور وتحليل بيانات العمل', {'owner', 'manager'}),
-  _AdminNavigationItem(Icons.assessment_outlined, Icons.assessment_rounded,
-      'تقارير الموارد البشرية', 'تقارير الموارد البشرية', {'owner', 'manager'}),
-  _AdminNavigationItem(Icons.policy_outlined, Icons.policy_rounded,
-      'سياسات الحضور', 'سياسات الدوام والحضور', {'owner'}),
-  _AdminNavigationItem(Icons.access_time_outlined, Icons.access_time_filled,
-      'سجل الحركة', 'الأحداث الفعلية وحالة اليوم والمناوبات والساعات', {'owner', 'manager', 'supervisor'}),
-  _AdminNavigationItem(Icons.archive_outlined, Icons.archive_rounded,
-      'أرشيف التقارير', 'التقارير المحفوظة والأرشيف', {'owner', 'manager'}),
-  _AdminNavigationItem(Icons.settings_outlined, Icons.settings_rounded,
-      'الإعدادات', 'إعدادات النظام والإدارة', {'owner'}),
+    Icons.dashboard_outlined,
+    Icons.dashboard_rounded,
+    'لوحة التحكم',
+    'مؤشرات الدوام اليومية',
+    {'owner', 'manager', 'supervisor'},
+  ),
+  _AdminNavigationItem(
+    Icons.groups_outlined,
+    Icons.groups_rounded,
+    'الموظفون',
+    'إدارة الموظفين وبياناتهم وصلاحياتهم',
+    {'owner', 'manager', 'supervisor'},
+  ),
+  _AdminNavigationItem(
+    Icons.assignment_ind_outlined,
+    Icons.assignment_ind_rounded,
+    'قوى العمل',
+    'المناوبات والتحضير والانصراف والإجراءات التلقائية',
+    {'owner'},
+  ),
+  _AdminNavigationItem(
+    Icons.assignment_outlined,
+    Icons.assignment_rounded,
+    'الطلبات',
+    'مراجعة طلبات الموظفين واتخاذ الإجراءات المناسبة',
+    {'owner', 'manager'},
+  ),
+  _AdminNavigationItem(
+    Icons.fact_check_outlined,
+    Icons.fact_check_rounded,
+    'التدقيق',
+    'مراجعة العمليات والأحداث الإدارية',
+    {'owner', 'manager', 'supervisor'},
+  ),
+  _AdminNavigationItem(
+    Icons.bar_chart_outlined,
+    Icons.bar_chart_rounded,
+    'التقارير',
+    'تقارير الحضور وتحليل بيانات العمل',
+    {'owner', 'manager'},
+  ),
+  _AdminNavigationItem(
+    Icons.assessment_outlined,
+    Icons.assessment_rounded,
+    'تقارير الموارد البشرية',
+    'تقارير الموارد البشرية',
+    {'owner', 'manager'},
+  ),
+  _AdminNavigationItem(
+    Icons.policy_outlined,
+    Icons.policy_rounded,
+    'سياسات الحضور',
+    'سياسات الدوام والحضور',
+    {'owner'},
+  ),
+  _AdminNavigationItem(
+    Icons.access_time_outlined,
+    Icons.access_time_filled,
+    'سجل الحركة',
+    'الأحداث الفعلية وحالة اليوم والمناوبات والساعات',
+    {'owner', 'manager', 'supervisor'},
+  ),
+  _AdminNavigationItem(
+    Icons.archive_outlined,
+    Icons.archive_rounded,
+    'أرشيف التقارير',
+    'التقارير المحفوظة والأرشيف',
+    {'owner', 'manager'},
+  ),
+  _AdminNavigationItem(
+    Icons.settings_outlined,
+    Icons.settings_rounded,
+    'الإعدادات',
+    'إعدادات النظام والإدارة',
+    {'owner'},
+  ),
 ];
 
 int adminMobileNavigationIndexForLocation(String path) {
@@ -113,7 +164,8 @@ class _AdminMobileShellState extends State<AdminMobileShell> {
       final role = (user is Map ? '${user['role'] ?? ''}' : '')
           .trim()
           .toLowerCase();
-      if (!mounted || !_adminNavigationItems.any((item) => item.roles.contains(role))) {
+      if (!mounted ||
+          !_adminNavigationItems.any((item) => item.roles.contains(role))) {
         return;
       }
       setState(() => _role = role);
@@ -123,9 +175,9 @@ class _AdminMobileShellState extends State<AdminMobileShell> {
   }
 
   List<int> get _visibleNavigationIndexes => [
-        for (var index = 0; index < _adminNavigationItems.length; index++)
-          if (_adminNavigationItems[index].roles.contains(_role)) index,
-      ];
+    for (var index = 0; index < _adminNavigationItems.length; index++)
+      if (_adminNavigationItems[index].roles.contains(_role)) index,
+  ];
 
   int _selectedIndex(BuildContext context) =>
       adminMobileNavigationIndexForLocation(GoRouterState.of(context).uri.path);
