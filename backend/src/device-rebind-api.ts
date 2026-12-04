@@ -1,4 +1,4 @@
-import { sendUserPush } from "./push";
+import { enqueueNotification } from "./notification-outbox";
 
 type Env = {
   DB: D1Database;
@@ -58,42 +58,20 @@ async function notify(
   body: string,
   type = "warning",
 ) {
-  const recipient = String(recipientId || "").trim();
-  if (!recipient) throw new Error("NOTIFICATION_RECIPIENT_REQUIRED");
-  await env.DB.prepare(
-    "INSERT INTO notifications(id,recipient_id,user_id,title,body,message,severity,type,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
-  )
-    .bind(id(), recipient, recipient, title, body, body, type, type, now())
-    .run();
-  const subs = await env.DB.prepare(
-    "SELECT id,endpoint,p256dh,auth FROM push_subscriptions WHERE user_id=?",
-  )
-    .bind(recipient)
-    .all<any>();
-  for (const sub of subs.results || []) {
-    try {
-      const result = await sendUserPush(
-        env,
-        {
-          endpoint: String(sub.endpoint),
-          keys: { p256dh: String(sub.p256dh), auth: String(sub.auth) },
-        },
-        {
-          title,
-          body,
-          url: "/manager/requests",
-          type,
-          tag: "hadir-device-rebind",
-        },
-      );
-      if (result.status === 404 || result.status === 410)
-        await env.DB.prepare("DELETE FROM push_subscriptions WHERE id=?")
-          .bind(sub.id)
-          .run()
-          .catch(() => undefined);
-    } catch {}
-  }
+  await enqueueNotification(
+    env.DB,
+    recipientId,
+    {
+      title,
+      body,
+      url: "/manager/requests",
+      type,
+      tag: "hadir-device-rebind",
+    },
+    type,
+  );
 }
+
 export async function handleDeviceRebind(
   request: Request,
   env: Env,
