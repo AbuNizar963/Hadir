@@ -624,15 +624,27 @@ export async function replayPendingAttendance(
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error || "");
+      const status = (error as Error & { status?: number }).status;
       if (isTransientNetworkError(error)) {
         summary.pending += 1;
         continue;
       }
-      if (/غير مصرح|unauthorized|تسجيل الدخول/i.test(message)) {
+      if (
+        status === 401 ||
+        /غير مصرح|unauthorized|تسجيل الدخول|انتهت صلاحية الجلسة|جلسة غير صالحة/i.test(
+          message,
+        )
+      ) {
         summary.pending += 1;
         continue;
       }
-      if (/انتهت صلاحية التحقق|رمز التحقق غير موجود أو انتهت صلاحيته/i.test(message)) {
+      if (
+        status === 404 ||
+        status === 410 ||
+        /انتهت صلاحية التحقق|رمز التحقق غير موجود أو انتهت صلاحيته|challenge.*expired/i.test(
+          message,
+        )
+      ) {
         updatePendingAttendanceAttempt(scope, attempt.challengeId, "expired");
         summary.expired += 1;
         continue;
