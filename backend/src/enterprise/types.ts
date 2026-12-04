@@ -48,6 +48,7 @@ export const EVENT_SOURCES: readonly EventSource[] = [
 export type EventProvenance = {
   actorId?: string;
   actorRole?: string;
+  actorName?: string;
   ruleId?: string;
   ruleVersion?: string;
   timezoneChangeId?: string | null;
