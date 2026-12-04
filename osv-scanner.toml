@@ -1,0 +1,12 @@
+# Exact-version exception for the official SheetJS CDN release.
+# OSV's current GHSA ranges are open-ended for CDN-resolved tarballs, but the
+# advisories identify affected versions as <0.19.3 and <0.20.2 respectively.
+# The pinned 0.20.3 release is beyond both affected ranges. Revalidate this
+# exception before expiry and whenever the SheetJS version changes.
+[[PackageOverrides]]
+name = "xlsx"
+version = "0.20.3"
+ecosystem = "npm"
+vulnerability.ignore = true
+effectiveUntil = 2027-03-04
+reason = "False positive for the official SheetJS CDN 0.20.3 release: GHSA-4r6h-8v6p-xvw6 affects versions through 0.19.2 and GHSA-5pgg-2g8v-p4x9 affects versions before 0.20.2. The exact pinned version is outside both ranges; revalidate before expiry."
