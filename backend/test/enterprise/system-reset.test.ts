@@ -54,7 +54,7 @@ class MemoryD1 {
       );
       CREATE TABLE employees (
         id TEXT PRIMARY KEY, job_number TEXT NOT NULL, name TEXT NOT NULL,
-        organization_id TEXT, branch_id TEXT, department_id TEXT
+        organization_id TEXT, branch_id TEXT, department_id TEXT, location_id TEXT
       );
       CREATE TABLE attendance (
         id TEXT PRIMARY KEY,
@@ -152,8 +152,8 @@ function seed(db: MemoryD1) {
       VALUES
       ('owner-1','owner','owner-hash','Owner','owner',1,'org-owner','branch-owner','dept-owner','2026-01-01'),
       ('manager-1','manager','manager-hash','Manager','manager',1,'org-other','branch-other','dept-other','2026-01-02');
-    INSERT INTO employees(id,job_number,name,organization_id,branch_id,department_id)
-      VALUES ('employee-1','100','Employee','org-other','branch-other','dept-other');
+    INSERT INTO employees(id,job_number,name,organization_id,branch_id,department_id,location_id)
+      VALUES ('employee-1','100','Employee','org-other','branch-other','dept-other','location-1');
     INSERT INTO attendance(id,employee_id,event) VALUES ('attendance-1','employee-1','check-in');
     INSERT INTO employee_checkout_policies(id,employee_id,policy)
       VALUES ('checkout-1','employee-1','policy');
@@ -170,7 +170,7 @@ function seed(db: MemoryD1) {
       ('employee-push','employee-1','employee-endpoint','p','a','2026-01-01','2026-01-01');
     INSERT INTO settings(key,value)
       VALUES ('brandLogo','logo-data'),('report.monthly','report-data');
-    INSERT INTO locations(id,name) VALUES ('location-1','Main');
+    INSERT INTO locations(id,name) VALUES ('main','Headquarters'),('location-1','Secondary');
     INSERT INTO enterprise_policies(id,value) VALUES ('policy-1','work');
     INSERT INTO holiday_countries(code,name) VALUES ('NL','Netherlands');
     INSERT INTO official_holidays(country_code,holiday_date,name) VALUES ('NL','2026-01-01','New Year');
@@ -227,6 +227,7 @@ test("operational reset preserves the owner, employees, work policies and core c
 test("full reset preserves only the active owner account and its scope references", async () => {
   const d1 = new MemoryD1();
   seed(d1);
+  d1.db.exec("CREATE TRIGGER trg_locations_reassign_on_delete BEFORE DELETE ON locations WHEN OLD.id <> 'main' BEGIN UPDATE employees SET location_id = 'main' WHERE location_id = OLD.id; END; CREATE TRIGGER trg_locations_protect_main_delete BEFORE DELETE ON locations WHEN OLD.id = 'main' BEGIN SELECT RAISE(ABORT, 'MAIN_LOCATION_PROTECTED'); END;");
   const profileImages = new MemoryR2([
     "employees/employee-1.webp",
     "company/logo-current.webp",
@@ -252,7 +253,8 @@ test("full reset preserves only the active owner account and its scope reference
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM attendance").get()?.n, 0);
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM employee_checkout_policies").get()?.n, 0);
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM settings").get()?.n, 0);
-  assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM locations").get()?.n, 0);
+  assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM locations").get()?.n, 1);
+  assert.equal(d1.db.prepare("SELECT id FROM locations").get()?.id, "main");
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM organizations").get()?.n, 1);
   assert.equal(d1.db.prepare("SELECT id FROM organizations").get()?.id, "org-owner");
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM branches").get()?.n, 1);
@@ -277,7 +279,12 @@ test("failed D1 batch rolls back every table and does not start R2 cleanup", asy
 
   await assert.rejects(
     resetSystemData(
-      { DB: d1 as any, PROFILE_IMAGES: profileImages as any },
+      {
+        DB: d1 as any,
+        PROFILE_IMAGES: profileImages as any,
+        LEAVE_ATTACHMENTS: new MemoryR2([]) as any,
+        REPORT_ARCHIVES: new MemoryR2([]) as any,
+      },
       "operational",
       "owner-1",
     ),
@@ -288,6 +295,70 @@ test("failed D1 batch rolls back every table and does not start R2 cleanup", asy
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM notifications").get()?.n, 1);
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM settings WHERE key='report.monthly'").get()?.n, 1);
   assert.deepEqual(profileImages.objects, ["reports/monthly.xlsx"]);
+});
+
+test("R2 binding preflight prevents D1 deletion when a required bucket is missing", async () => {
+  const d1 = new MemoryD1();
+  seed(d1);
+  const profileImages = new MemoryR2(["reports/monthly.xlsx"]);
+
+  await assert.rejects(
+    resetSystemData(
+      { DB: d1 as any, PROFILE_IMAGES: profileImages as any },
+      "operational",
+      "owner-1",
+    ),
+    /RESET_R2_BUCKET_BINDING_MISSING:leaveAttachments/,
+  );
+
+  assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM attendance").get()?.n, 1);
+  assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM notifications").get()?.n, 1);
+  assert.deepEqual(profileImages.objects, ["reports/monthly.xlsx"]);
+});
+
+test("operational and full resets preserve append-only historical tables", async () => {
+  const immutableTables = [
+    "raw_time_events",
+    "attendance_evaluations",
+    "employee_lifecycle_events",
+    "hr_leave_ledger",
+    "hr_leave_request_events",
+    "request_time_intervals",
+    "settings_audit_log",
+    "request_review_audit",
+    "enterprise_audit_log",
+  ];
+
+  for (const mode of ["operational", "full"] as const) {
+    const d1 = new MemoryD1();
+    seed(d1);
+    for (const table of immutableTables) {
+      d1.db.exec(`CREATE TABLE "${table}" (id TEXT PRIMARY KEY, detail TEXT NOT NULL)`);
+      d1.db.exec(`CREATE TRIGGER "protect_${table}_delete" BEFORE DELETE ON "${table}" BEGIN SELECT RAISE(ABORT, 'IMMUTABLE_HISTORY'); END`);
+      d1.db.prepare(`INSERT INTO "${table}" (id, detail) VALUES (?, ?)`).run("history-1", "retained");
+    }
+
+    const result = await resetSystemData(
+      {
+        DB: d1 as any,
+        PROFILE_IMAGES: new MemoryR2([]) as any,
+        LEAVE_ATTACHMENTS: new MemoryR2([]) as any,
+        REPORT_ARCHIVES: new MemoryR2([]) as any,
+      },
+      mode,
+      "owner-1",
+    );
+
+    assert.equal(result.ok, true, `${mode} reset should succeed with immutable history present`);
+    for (const table of immutableTables) {
+      assert.equal(
+        d1.db.prepare(`SELECT COUNT(*) AS n FROM "${table}"`).get()?.n,
+        1,
+        `${mode} reset must preserve ${table}`,
+      );
+      assert.ok(result.preserved.includes(table), `${table} should be reported as preserved`);
+    }
+  }
 });
 
 test("delete planner orders child tables before parents and retains schema metadata", () => {

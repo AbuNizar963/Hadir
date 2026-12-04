@@ -30,6 +30,19 @@ type DeleteOperation = {
 };
 
 const INTERNAL_TABLES = new Set(["d1_migrations"]);
+// These tables are immutable historical evidence. Reset operations must never
+// attempt to DELETE from them, even when clearing all ordinary business data.
+const IMMUTABLE_HISTORY_TABLES = new Set([
+  "raw_time_events",
+  "attendance_evaluations",
+  "employee_lifecycle_events",
+  "hr_leave_ledger",
+  "hr_leave_request_events",
+  "request_time_intervals",
+  "settings_audit_log",
+  "request_review_audit",
+  "enterprise_audit_log",
+]);
 const REFERENCE_TABLES = new Set(["holiday_countries", "official_holidays"]);
 const OPERATIONAL_PROTECTED_TABLES = new Set([
   "_cf_KV",
@@ -78,7 +91,11 @@ export function buildResetPlan(
   const operations: DeleteOperation[] = [];
 
   for (const table of tables.sort()) {
-    if (table.startsWith("_cf_") || INTERNAL_TABLES.has(table)) continue;
+    if (
+      table.startsWith("_cf_") ||
+      INTERNAL_TABLES.has(table) ||
+      IMMUTABLE_HISTORY_TABLES.has(table)
+    ) continue;
 
     if (mode === "operational" && OPERATIONAL_PROTECTED_TABLES.has(table))
       continue;
@@ -88,7 +105,11 @@ export function buildResetPlan(
     let sql = `DELETE FROM ${quoteIdentifier(table)}`;
     let bindings: unknown[] = [];
 
-    if (table === "settings" && mode === "operational") {
+    if (table === "locations" && mode === "full") {
+      // The canonical main location is protected by a database trigger.
+      // Keep it as a required system reference during a full reset.
+      sql += " WHERE id <> 'main'";
+    } else if (table === "settings" && mode === "operational") {
       sql += " WHERE key LIKE 'report.%'";
     } else if (table === "admin_accounts" && mode === "full") {
       sql += " WHERE id <> ?";
@@ -261,6 +282,34 @@ export async function resetSystemData(
     foreignKeys,
   );
 
+  const bucketJobs: Array<{ name: string; bucket?: R2Bucket; prefix?: string }> =
+    mode === "full"
+      ? [
+          { name: "profileImages", bucket: env.PROFILE_IMAGES },
+          { name: "leaveAttachments", bucket: env.LEAVE_ATTACHMENTS },
+          { name: "reportArchives", bucket: env.REPORT_ARCHIVES },
+        ]
+      : [
+          { name: "reportFiles", bucket: env.PROFILE_IMAGES, prefix: "reports/" },
+          { name: "leaveAttachments", bucket: env.LEAVE_ATTACHMENTS },
+          { name: "reportArchives", bucket: env.REPORT_ARCHIVES },
+        ];
+
+  // Validate required R2 bindings and read access before committing D1 deletions.
+  // Cross-service deletion is not transactional, but this prevents known
+  // configuration/access failures from creating a partial reset.
+  for (const job of bucketJobs) {
+    if (!job.bucket) throw new Error("RESET_R2_BUCKET_BINDING_MISSING:" + job.name);
+    try {
+      await job.bucket.list({ limit: 1, ...(job.prefix ? { prefix: job.prefix } : {}) });
+    } catch (error) {
+      throw new Error(
+        "RESET_R2_PREFLIGHT_FAILED:" + job.name + ":" +
+          (error instanceof Error ? error.message : String(error)),
+      );
+    }
+  }
+
   const statements = [
     env.DB.prepare("PRAGMA defer_foreign_keys = ON"),
     ...operations.map((operation) =>
@@ -282,41 +331,27 @@ export async function resetSystemData(
 
   const r2Deleted: Record<string, number> = {};
   const warnings: string[] = [];
-  const bucketJobs: Array<{ name: string; bucket?: R2Bucket; prefix?: string }> =
-    mode === "full"
-      ? [
-          { name: "profileImages", bucket: env.PROFILE_IMAGES },
-          { name: "leaveAttachments", bucket: env.LEAVE_ATTACHMENTS },
-          { name: "reportArchives", bucket: env.REPORT_ARCHIVES },
-        ]
-      : [
-          { name: "reportFiles", bucket: env.PROFILE_IMAGES, prefix: "reports/" },
-          { name: "leaveAttachments", bucket: env.LEAVE_ATTACHMENTS },
-          { name: "reportArchives", bucket: env.REPORT_ARCHIVES },
-        ];
-
   for (const job of bucketJobs) {
-    if (!job.bucket) {
-      warnings.push(`لم يتم تنظيف ${job.name}: ربط حاوية R2 غير متاح.`);
-      continue;
-    }
     try {
       r2Deleted[job.name] = await deleteBucketObjects(job.bucket, job.prefix);
     } catch (error) {
       warnings.push(
-        `تعذر تنظيف ${job.name}: ${error instanceof Error ? error.message : String(error)}`,
+        `تعذر تنظيف ${job.name}: ${error instanceof Error ? error.message : String(error)}. توقفت بقية عمليات R2 لتجنب توسيع العملية الجزئية.`,
       );
+      break;
     }
   }
 
   const preserved =
     mode === "operational"
-      ? [...OPERATIONAL_PROTECTED_TABLES, "حساب المالك وجلساته واشتراكاته"]
+      ? [...OPERATIONAL_PROTECTED_TABLES, ...IMMUTABLE_HISTORY_TABLES, "حساب المالك وجلساته واشتراكاته"]
       : [
           "_cf_KV",
           "d1_migrations",
           "holiday_countries",
           "official_holidays",
+          "locations:main",
+          ...IMMUTABLE_HISTORY_TABLES,
           `admin_accounts:${ownerId}`,
           "جلسات واشتراكات حساب المالك",
           ...Object.entries(ownerScope)
