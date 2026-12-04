@@ -52,6 +52,26 @@ describe("durable attendance replay store", () => {
     ]);
   });
 
+  it("strips unexpected location and QR fields from stored entries", () => {
+    const storage = new MemoryStorage();
+    storage.setItem(
+      "hadir.attendance.pending.v1:employee-1",
+      JSON.stringify([
+        {
+          ...attempt("challenge-1"),
+          status: "pending",
+          lat: 33.5,
+          lng: 36.2,
+          qrCode: "must-not-be-exposed",
+        },
+      ]),
+    );
+
+    expect(listPendingAttendanceAttempts("employee-1", storage)).toEqual([
+      { ...attempt("challenge-1"), status: "pending" },
+    ]);
+  });
+
   it("keeps employee queues isolated and deduplicates a challenge id", () => {
     const storage = new MemoryStorage();
 
