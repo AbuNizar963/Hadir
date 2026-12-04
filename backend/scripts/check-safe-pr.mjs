@@ -58,6 +58,10 @@ if (productionMigrations.length || stageMigrations.length) {
 }
 
 const forbiddenCommand = /\bwrangler\s+(?:deploy|d1\s+[^\n]*--remote)|\bwrangler\s+d1\s+migrations\s+apply\s+--remote/i;
+// Permit only the two literal, read-only D1 commands required by the
+// manually-confirmed backup workflow. Keep every other remote D1 command
+// blocked, including arbitrary SQL passed to "d1 execute".
+const safeBackupReadCommand = /^\s*npx\s+wrangler\s+d1\s+(?:execute\s+hadir\s+--remote\s+--command\s+["']SELECT\s+1\s+AS\s+ok;?["']|export\s+hadir\s+--remote\s+--output\s+["']?\$backup_file["']?)\s*$/i;
 const secretPatterns = [
   /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
   /\bgh[pousr]_[A-Za-z0-9_]{30,}\b/,
@@ -74,7 +78,7 @@ for (const path of changed) {
     .map((line) => line.slice(1));
 
   for (const [index, line] of addedLines.entries()) {
-    if (forbiddenCommand.test(line)) findings.push(path + ":added-line-" + (index + 1) + ": remote deploy/migration command");
+    if (forbiddenCommand.test(line) && !safeBackupReadCommand.test(line)) findings.push(path + ":added-line-" + (index + 1) + ": remote deploy/migration command");
     if (secretPatterns.some((pattern) => pattern.test(line))) findings.push(path + ":added-line-" + (index + 1) + ": possible secret pattern");
   }
 }
