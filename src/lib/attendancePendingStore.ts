@@ -67,7 +67,16 @@ function readAttempts(
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(isPendingAttendanceAttempt).slice(0, MAX_PENDING_ATTEMPTS);
+    return parsed
+      .filter(isPendingAttendanceAttempt)
+      .slice(0, MAX_PENDING_ATTEMPTS)
+      .map(({ challengeId, type, deviceId, createdAt, status }) => ({
+        challengeId,
+        type,
+        deviceId,
+        createdAt,
+        status,
+      }));
   } catch {
     return [];
   }
@@ -102,6 +111,7 @@ export function savePendingAttendanceAttempt(
     !resolved ||
     !scope ||
     !attempt.challengeId.trim() ||
+    (attempt.type !== "check-in" && attempt.type !== "check-out") ||
     !attempt.deviceId.trim() ||
     !Number.isFinite(Date.parse(attempt.createdAt))
   ) {
