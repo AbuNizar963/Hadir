@@ -33,5 +33,7 @@ jobs:
         run: npm test
       - name: Validate Worker bundle
         run: npm run check
+      - name: Test complete D1 migration chain on isolated SQLite
+        run: python3 scripts/test-d1-migration-sequence.py
       - name: Test partial-production migration recovery
         run: node scripts/test-isolated-upgrade-recovery.mjs
