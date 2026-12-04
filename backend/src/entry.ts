@@ -25,6 +25,9 @@ type Env = {
   REPORT_ARCHIVES?: R2Bucket;
   WEBAUTHN_RP_ID?: string;
   WEBAUTHN_ORIGIN?: string;
+  ENVIRONMENT?: string;
+  DEV_DIAGNOSTICS_ENABLED?: string;
+  WORKER_VERSION?: string;
 };
 const SESSION_COOKIE = "hadir_session";
 const cors = (origin: string) => ({
@@ -367,6 +370,47 @@ async function handleRequest(
           prepared.setCookie,
           origin,
         );
+      }
+
+      if (url.pathname === "/api/dev/diagnostics/health" && request.method === "GET") {
+        if (env.ENVIRONMENT !== "development" || env.DEV_DIAGNOSTICS_ENABLED !== "true")
+          return new Response("Not found", { status: 404, headers: cors(origin) });
+
+        const diagnosticActor = await actorForAdministrativeAction(request, env);
+        if (!diagnosticActor || diagnosticActor.role !== "owner")
+          return new Response(JSON.stringify({ ok: false, code: "AUTH_FORBIDDEN" }), {
+            status: 403,
+            headers: { ...cors(origin), "content-type": "application/json; charset=utf-8" },
+          });
+
+        try {
+          const quickCheck = await env.DB.prepare("PRAGMA quick_check").first<Record<string, unknown>>();
+          const quickValue = quickCheck ? String(Object.values(quickCheck)[0] || "").toLowerCase() : "";
+          const foreignKeys = await env.DB.prepare("PRAGMA foreign_key_check").all();
+          const schema = await env.DB.prepare("SELECT name FROM d1_migrations ORDER BY id DESC LIMIT 1").first<{ name: string }>();
+          const healthy = quickValue === "ok" && (foreignKeys.results || []).length === 0;
+          return new Response(JSON.stringify({
+            ok: healthy,
+            workerVersion: env.WORKER_VERSION || "development",
+            schemaVersion: schema?.name || "unknown",
+            d1: { quickCheck: quickValue === "ok", foreignKeyCheck: (foreignKeys.results || []).length === 0 },
+            r2: {
+              profileImages: Boolean(env.PROFILE_IMAGES),
+              leaveAttachments: Boolean(env.LEAVE_ATTACHMENTS),
+              reportArchives: Boolean(env.REPORT_ARCHIVES),
+            },
+            phases: ["owner.verify", "d1.quick_check", "d1.foreign_key_check", "d1.schema"],
+            checkedAt: new Date().toISOString(),
+          }), {
+            status: healthy ? 200 : 503,
+            headers: { ...cors(origin), "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+          });
+        } catch {
+          return new Response(JSON.stringify({ ok: false, code: "DEV_DIAGNOSTICS_CHECK_FAILED" }), {
+            status: 503,
+            headers: { ...cors(origin), "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+          });
+        }
       }
 
       const actor = await actorFromSession(request, env);
