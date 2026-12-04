@@ -117,6 +117,7 @@ for (const durationHours of [96, 168]) {
     const statusAt = (asOf: Date) =>
       pairEvents([occurrence], [checkIn], asOf, DEFAULT_POLICY).shifts[0].status;
 
+    assert.equal(statusAt(new Date(occurrence.end.getTime() - 60_000)), "OPEN");
     assert.equal(statusAt(new Date(occurrence.end.getTime() + 60_000)), "OPEN");
     assert.equal(statusAt(new Date(occurrence.end.getTime() + 25 * 60 * 60_000)), "MISSING_CHECK_OUT");
     assert.equal(statusAt(new Date(occurrence.end.getTime() + 73 * 60 * 60_000)), "OVERDUE_OPEN_SHIFT");
