@@ -8,7 +8,7 @@ Security fixes are applied to the current production version and the current \`m
 
 Please do not report exploitable vulnerabilities in public issues or pull requests.
 
-Use GitHub's **Report a vulnerability** feature in the repository Security tab to submit a private report. Include:
+Use [GitHub private vulnerability reporting](https://github.com/AbuNizar963/Hadir/security/advisories/new) when it is enabled in the repository's **Settings → Code security and analysis**. If the private reporting form is unavailable, do not publish the details in an issue; contact the repository owner privately through GitHub first. Include:
 
 - A clear description and potential impact.
 - Affected routes, components, or versions.
