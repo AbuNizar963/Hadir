@@ -444,6 +444,7 @@ async function handleRequest(
       if (
         url.pathname === "/api/notifications" ||
         url.pathname === "/api/notifications/read" ||
+        url.pathname.startsWith("/api/notifications/outbox/") ||
         url.pathname === "/api/violations" ||
         url.pathname.startsWith("/api/violations/") ||
         url.pathname === "/api/workforce/live" ||
