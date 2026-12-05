@@ -100,7 +100,14 @@ function finaliseShift(
   const occurrence = shift.occurrence;
   const exceptions = [...shift.exceptions];
   const scheduledEnd = occurrence.end;
-  const maxShiftEnd = occurrence.start.getTime() + Math.max(60, policy.maxShiftMinutes) * 60_000;
+  const policyMaxShiftMs = Math.max(60, policy.maxShiftMinutes) * 60_000;
+  const scheduledDurationMs = scheduledEnd.getTime() - occurrence.start.getTime();
+  // A deliberately scheduled long rotation must not become overdue before its
+  // scheduled end. For shifts longer than the policy limit, the policy limit
+  // becomes the allowed overrun after the scheduled end.
+  const maxShiftEnd = scheduledDurationMs > policyMaxShiftMs
+    ? scheduledEnd.getTime() + policyMaxShiftMs
+    : occurrence.start.getTime() + policyMaxShiftMs;
   const isOpen = !!shift.checkIn && !shift.checkOut;
   let status: ShiftRecord["status"];
   if (!shift.checkIn) {
