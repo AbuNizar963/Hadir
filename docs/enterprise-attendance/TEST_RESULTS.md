@@ -113,3 +113,13 @@ The entries above that describe older SHAs or jobs still running are historical 
 | [#209 backup-only workflow](https://github.com/AbuNizar963/Hadir/pull/209) | `69d11dca65f96a7cf6a06d003fdd9dac35d4d8b4` | Backend Check, Frontend CI, Workflow Validation, CodeQL, Trivy, OSV, Secret Scanning, Dependency Review and GitHub Actions Security Audit passed. Safe-PR guard now permits only the two literal read-only/export D1 commands used by the gated backup workflow. |
 
 PR #209's workflow is manual-only and has not been dispatched against production. The previously verified EU R2 SQL backup is from workflow run [47379211016](https://github.com/AbuNizar963/Hadir/actions/runs/47379211016); it is not a new backup created by PR #209. Remote restoration of that SQL dump into a second isolated D1 database remains unverified. No migration or deployment was performed during this update.
+
+
+## Consolidated PR current-head verification — 2026-12-05
+
+| PR | Head SHA | Checks verified |
+|---|---|---|
+| [#211 Web/main](https://github.com/AbuNizar963/Hadir/pull/211) | `aeb9d4bf0396331086147af400698b2b585d8c0c` | Backend Check, Frontend CI, CodeQL, Dependency Review, Secret Scanning, Trivy, OSV, Workflow Validation, GitHub Actions Security Audit — all successful. Backend and frontend runs: [47450888302](https://github.com/AbuNizar963/Hadir/actions/runs/47450888302), [47450888258](https://github.com/AbuNizar963/Hadir/actions/runs/47450888258); CodeQL: [47450888282](https://github.com/AbuNizar963/Hadir/actions/runs/47450888282). |
+| [#212 Flutter](https://github.com/AbuNizar963/Hadir/pull/212) | `1fe5c8769376153293cd5338ae2011af12dc101c` | Backend Check and Flutter App CI successful, including Android/iOS analyze and tests, cross-platform contract, isolated backend recovery, Android debug/release APK builds, and unsigned iOS build. Runs: [47450893257](https://github.com/AbuNizar963/Hadir/actions/runs/47450893257), [47450893304](https://github.com/AbuNizar963/Hadir/actions/runs/47450893304). |
+
+These are results for the consolidated heads before this documentation-only refresh; CI must rerun for the resulting updated PR #211 head. Only PR #211 and PR #212 remain open. No merge, production migration, backup dispatch, or deployment was performed by this consolidation work. The historical backup artifact is from the `Deploy Hadir API` workflow run [47379211016](https://github.com/AbuNizar963/Hadir/actions/runs/47379211016), not from PR #209's backup-only workflow. A remote SQL restore into a second isolated D1 database remains unverified.
