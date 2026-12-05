@@ -106,7 +106,7 @@ ShiftRecord _finalise(_MutableShift shift, DateTime asOf, AttendancePolicy polic
   final unpaidBreakMinutes = shift.breakMinutes - paidBreakMinutes;
   var workedMinutes = 0;
   if (start != null && end != null && !end.isBefore(start)) {
-    final raw = end.difference(start).inMinutes - unpaidBreakMinutes;
+    final raw = (end.difference(start).inMilliseconds / minuteMs).round() - unpaidBreakMinutes;
     workedMinutes = raw < 0 ? 0 : raw;
   }
 
