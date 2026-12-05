@@ -193,3 +193,45 @@ test("negative late-checkout window is clamped to zero", () => {
   };
   assert.equal(assignEventToOccurrence(event, [occurrence], DEFAULT_POLICY)?.occurrenceId, occurrence.occurrenceId);
 });
+
+
+test("worked minutes round fractional minutes consistently with Dart", () => {
+  const occurrence = expandScheduleOccurrences(
+    [rotationAssignment(8 * 60)],
+    "2026-03-01",
+    "2026-03-01",
+    "Asia/Damascus",
+  )[0];
+  assert.ok(occurrence);
+  const event = (eventId: string, type: "CHECK_IN" | "CHECK_OUT", at: Date): EffectiveTimeEvent => ({
+    eventId,
+    employeeId: "employee-long-shift",
+    type,
+    occurredAt: at.toISOString(),
+    serverReceivedAt: at.toISOString(),
+    timezone: "Asia/Damascus",
+    source: "DEVICE",
+    provenance: { deviceId: "test-device" },
+    idempotencyKey: eventId,
+    policyVersion: "policy-test",
+    engineVersion: "enterprise-attendance-1.0.1",
+    sequence: type === "CHECK_IN" ? 1 : 2,
+    createdAt: at.toISOString(),
+    voided: false,
+    amended: false,
+    effectiveOccurredAt: at.toISOString(),
+    effectiveType: type,
+    corrections: [],
+  });
+  const paired = pairEvents(
+    [occurrence],
+    [
+      event("rounding-in", "CHECK_IN", occurrence.start),
+      event("rounding-out", "CHECK_OUT", new Date(occurrence.start.getTime() + 59_000)),
+    ],
+    new Date(occurrence.start.getTime() + 60_000),
+    DEFAULT_POLICY,
+  );
+  assert.equal(paired.shifts[0].workedMinutes, 1);
+});
+
