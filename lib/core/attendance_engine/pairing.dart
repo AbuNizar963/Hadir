@@ -20,8 +20,8 @@ class _Window {
 }
 
 _Window _assignmentWindow(ShiftOccurrence occurrence, AttendancePolicy policy) {
-  final early = occurrence.schedule.earlyCheckInWindowMinutes * minuteMs;
-  final late = occurrence.schedule.lateCheckOutWindowMinutes * minuteMs;
+  final early = (occurrence.schedule.earlyCheckInWindowMinutes < 0 ? 0 : occurrence.schedule.earlyCheckInWindowMinutes) * minuteMs;
+  final late = (occurrence.schedule.lateCheckOutWindowMinutes < 0 ? 0 : occurrence.schedule.lateCheckOutWindowMinutes) * minuteMs;
   return _Window(occurrence.start.millisecondsSinceEpoch - early, occurrence.end.millisecondsSinceEpoch + late);
 }
 
