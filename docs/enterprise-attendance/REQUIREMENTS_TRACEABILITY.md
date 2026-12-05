@@ -456,3 +456,45 @@ This correction supersedes the earlier statements in this document that no SQL e
 - PR #209 backup-only workflow: أُصلح فاحص Safe-PR في commit `69d11dca65f96a7cf6a06d003fdd9dac35d4d8b4` للسماح حصراً بأمري D1 للقراءة/التصدير المحددين في workflow، مع إبقاء بقية أوامر D1 البعيدة محظورة. Backend Check وFrontend CI وWorkflow Validation وCodeQL وTrivy وOSV وSecret Scanning وDependency Review وGitHub Actions Security Audit كلها ناجحة على هذا الرأس.
 - PR #206 توثيقي فقط، وفحوصه على `08931552e8f590967b607e652063aae7d85a333a` ناجحة.
 - جميع طلبات السحب #204–#209 ما زالت غير مدمجة عند هذا التحديث. لم تُطبّق migrations على Stage/Production ولم يُنفذ نشر جديد. Workflow النسخ الاحتياطي اليدوي في PR #209 لم يُشغّل على الإنتاج؛ لذلك لا تُسجل نسخة جديدة نتيجة لهذا PR.
+
+
+
+## تصحيح الحالة التنفيذية — 2026-12-05 (طلبات السحب الموحدة #211 و#212)
+
+هذا الملحق أحدث من ملاحظات #204–#209 أعلاه، ويصحح حالة طلبات السحب بعد تجميع التغييرات. لا يحذف سجل التدقيق التاريخي ولا يعني الدمج أو النشر.
+
+### الفروع وطلبات السحب
+- طلب الويب والخلفية الموحد: [PR #211](https://github.com/AbuNizar963/Hadir/pull/211)، الفرع `integration/main-consolidated` إلى `main`، الرأس السابق لهذا التحديث `2099f9453c43bc02c7a390a9c4588dd9964a6276`.
+- طلب Flutter الموحد: [PR #212](https://github.com/AbuNizar963/Hadir/pull/212)، الفرع `integration/flutter-consolidated` إلى `flutter-mobile-app`، الرأس `1fe5c8769376153293cd5338ae2011af12dc101c`.
+- طلبا السحب مفتوحان وغير مدمجين. طلبات المتابعة المنفصلة #204–#210 أُغلقت بعد نقل التغييرات ذات الصلة إلى طلبي السحب الموحدين. العدد المقصود للمراجعة هو طلب واحد لكل فرع أساسي.
+- لا توجد تغييرات مباشرة على `main` أو `flutter-mobile-app` نتيجة هذا التحديث.
+
+### نطاق التغييرات المجمعة
+- Web: حدود المناوبات الطويلة، تخزين وإعادة محاولة الحضور المعلقة مع حماية ملكية الموظف أثناء replay، بوابة challenge replay، اختبارات regression، workflow نسخ احتياطي يدوي إلى R2، وrunbook.
+- Flutter: حدود المناوبات الطويلة، عقد challenge replay المشترك، وحماية محاولات الحضور المحفوظة من الإرسال تحت جلسة موظف آخر، مع اختبارات regression.
+- لم يُشغّل workflow النسخ الاحتياطي اليدوي على الإنتاج. نجاح التحقق المحلي لملف SQL أو SQLite لا يثبت استعادة SQL إلى قاعدة D1 بعيدة مستقلة.
+
+### CI على الرؤوس الموحدة قبل تحديث هذا الملحق
+- PR #211 / Frontend CI: [47452649604](https://github.com/AbuNizar963/Hadir/actions/runs/47452649604) — نجاح، بما في ذلك اختبار durable attendance replay storage وtypecheck وlint وproduction build.
+- PR #211 / Backend Check: [47452649371](https://github.com/AbuNizar963/Hadir/actions/runs/47452649371) — نجاح، بما في ذلك safe-PR guard وWorker bundle وmigration chain/recovery على SQLite معزول.
+- PR #211 / CodeQL: [47452649465](https://github.com/AbuNizar963/Hadir/actions/runs/47452649465) — نجاح.
+- PR #211 / Trivy: [47452649552](https://github.com/AbuNizar963/Hadir/actions/runs/47452649552) — نجاح.
+- PR #211 / OSV: [47452650203](https://github.com/AbuNizar963/Hadir/actions/runs/47452650203) — نجاح.
+- PR #211 / Secret Scanning: [47452649892](https://github.com/AbuNizar963/Hadir/actions/runs/47452649892) — نجاح.
+- PR #211 / Dependency Review: [47452649330](https://github.com/AbuNizar963/Hadir/actions/runs/47452649330) — نجاح.
+- PR #211 / Workflow Validation: [47452649521](https://github.com/AbuNizar963/Hadir/actions/runs/47452649521) — نجاح.
+- PR #211 / GitHub Actions Security Audit: [47452649388](https://github.com/AbuNizar963/Hadir/actions/runs/47452649388) — نجاح.
+- PR #212 / Flutter App: [47450893304](https://github.com/AbuNizar963/Hadir/actions/runs/47450893304) — نجاح؛ Android وiOS analyze/test، عقد التكافؤ، Android debug/release APK وiOS unsigned build اكتملت. خطوة حفظ التنسيق على الفرع الموثوق تخطيت لأنها ليست على الفرع الموثوق، وهذا متوقع.
+- PR #212 / Backend Check: [47450893257](https://github.com/AbuNizar963/Hadir/actions/runs/47450893257) — نجاح.
+
+### المتطلبات التي لا تزال جزئية أو غير مثبتة
+- لا تزال الاستعادة من SQL backup إلى قاعدة D1 بعيدة ثانية ومعزولة غير مثبتة؛ اختبار Time Travel الاصطناعي واستعادة SQLite المحلي دليلان منفصلان ولا يحلان محلها.
+- تكافؤ جميع مصادر ومسارات الحضور اليدوي والإداري والآلي وVIP والأجهزة يحتاج تغطية شاملة إضافية.
+- سياسات الأجر والخصومات والعمل الإضافي والربط الكامل بالموافقات ما زالت غير مكتملة.
+- baseline بصري معتمد للهاتف، ومقارنة PDF والطباعة وRTL وتعدد الصفحات لم تثبت بعد؛ لا توجد تغييرات على تصميم التقرير اليومي ضمن هذين الطلبين.
+- اختبارات الأجهزة الفعلية غير مثبتة؛ بناء Android/iOS في CI لا يثبت التثبيت أو التشغيل على أجهزة حقيقية.
+- لا تزال تغطية أمن النطاقات متعددة المؤسسات والفروع، وسجل التدقيق الشامل لكل العمليات، وبعض مسارات CRUD والتقارير بحاجة إلى استكمال.
+- Firebase Emulator/Security Rules لا تنطبق على البنية الحالية التي تستخدم Cloudflare Workers وD1 وR2؛ يجب اختبار ضوابط المنصة الفعلية بدلاً من ادعاء اختبارات Firebase.
+
+### حدود السلامة
+لم تُنفذ migrations على D1 الإنتاجي أو Stage، ولم يُشغّل workflow النسخ الاحتياطي على الإنتاج، ولم يحدث نشر Worker أو Pages أو تطبيقات المتاجر، ولم يُدمج أي من طلبي السحب. أي خطوة إنتاجية تتطلب موافقة صريحة منفصلة.
