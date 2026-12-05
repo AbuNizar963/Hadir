@@ -75,7 +75,11 @@ ShiftRecord _finalise(_MutableShift shift, DateTime asOf, AttendancePolicy polic
   final isOpen = shift.checkIn != null && shift.checkOut == null;
   String status;
   if (shift.checkIn == null) {
-    final absenceAt = occurrence.start.millisecondsSinceEpoch + (policy.absenceAfterMinutes < 0 ? 0 : policy.absenceAfterMinutes) * minuteMs;
+    final absenceDelay = policy.absenceAfterMinutes < 0
+        ? 0
+        : policy.absenceAfterMinutes;
+    final absenceAt =
+        occurrence.start.millisecondsSinceEpoch + absenceDelay * minuteMs;
     status = asOf.millisecondsSinceEpoch >= absenceAt ? 'NO_SHOW' : 'SCHEDULED';
     if (status == 'NO_SHOW') {
       exceptions.add(_exception('MISSING_CHECK_IN', 'WARNING', 'لا يوجد تسجيل حضور لهذه المناوبة', const []));
@@ -106,7 +110,9 @@ ShiftRecord _finalise(_MutableShift shift, DateTime asOf, AttendancePolicy polic
   final unpaidBreakMinutes = shift.breakMinutes - paidBreakMinutes;
   var workedMinutes = 0;
   if (start != null && end != null && !end.isBefore(start)) {
-    final raw = (end.difference(start).inMilliseconds / minuteMs).round() - unpaidBreakMinutes;
+    final elapsedMinutes =
+        (end.difference(start).inMilliseconds / minuteMs).round();
+    final raw = elapsedMinutes - unpaidBreakMinutes;
     workedMinutes = raw < 0 ? 0 : raw;
   }
 
