@@ -235,3 +235,24 @@ test("worked minutes round fractional minutes consistently with Dart", () => {
   assert.equal(paired.shifts[0].workedMinutes, 1);
 });
 
+
+
+test("negative absence delay is clamped to the scheduled start", () => {
+  const occurrence = expandScheduleOccurrences(
+    [rotationAssignment(8 * 60)],
+    "2026-03-01",
+    "2026-03-01",
+    "Asia/Damascus",
+  )[0];
+  assert.ok(occurrence);
+  const negativePolicy = { ...DEFAULT_POLICY, absenceAfterMinutes: -60 };
+  assert.equal(
+    pairEvents([occurrence], [], new Date(occurrence.start.getTime() - 60_000), negativePolicy).shifts[0].status,
+    "SCHEDULED",
+  );
+  assert.equal(
+    pairEvents([occurrence], [], occurrence.start, negativePolicy).shifts[0].status,
+    "NO_SHOW",
+  );
+});
+
