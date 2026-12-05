@@ -190,6 +190,51 @@ void main() {
     expect(paired.shifts.single.workedMinutes, 1);
   });
 
+
+  test('negative absence delay is clamped to the scheduled start like TypeScript', () {
+    final assignment = ScheduleAssignment(
+      id: 'negative-absence-delay',
+      employeeId: 'employee-absence',
+      effectiveFrom: '2026-03-01',
+      effectiveTo: null,
+      policyVersion: 'policy-test',
+      schedule: WorkSchedule(
+        kind: 'FIXED',
+        timezone: 'Asia/Damascus',
+        workDays: const [],
+        segments: const [ShiftSegment(start: '08:00', durationMinutes: 480)],
+      ),
+    );
+    final occurrence = expandScheduleOccurrences(
+      [assignment],
+      '2026-03-01',
+      '2026-03-01',
+      tz.getLocation('Asia/Damascus'),
+    ).single;
+    final negativePolicy = policyFromJson(
+      Map<String, dynamic>.from(scenarios['policy'] as Map)
+        ..['absenceAfterMinutes'] = -60,
+    );
+    expect(
+      pairEvents(
+        [occurrence],
+        const [],
+        occurrence.start.subtract(const Duration(minutes: 1)),
+        negativePolicy,
+      ).shifts.single.status,
+      'SCHEDULED',
+    );
+    expect(
+      pairEvents(
+        [occurrence],
+        const [],
+        occurrence.start,
+        negativePolicy,
+      ).shifts.single.status,
+      'NO_SHOW',
+    );
+  });
+
   test('paid and unpaid breaks affect worked minutes according to schedule policy', () {
     final paidScenario = (scenarios['scenarios'] as List)
         .cast<Map<String, dynamic>>()
