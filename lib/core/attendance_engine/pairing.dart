@@ -75,7 +75,7 @@ ShiftRecord _finalise(_MutableShift shift, DateTime asOf, AttendancePolicy polic
   final isOpen = shift.checkIn != null && shift.checkOut == null;
   String status;
   if (shift.checkIn == null) {
-    final absenceAt = occurrence.start.millisecondsSinceEpoch + policy.absenceAfterMinutes * minuteMs;
+    final absenceAt = occurrence.start.millisecondsSinceEpoch + (policy.absenceAfterMinutes < 0 ? 0 : policy.absenceAfterMinutes) * minuteMs;
     status = asOf.millisecondsSinceEpoch >= absenceAt ? 'NO_SHOW' : 'SCHEDULED';
     if (status == 'NO_SHOW') {
       exceptions.add(_exception('MISSING_CHECK_IN', 'WARNING', 'لا يوجد تسجيل حضور لهذه المناوبة', const []));
