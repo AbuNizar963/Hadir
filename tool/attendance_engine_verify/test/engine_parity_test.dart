@@ -155,7 +155,7 @@ void main() {
       schedule: WorkSchedule(
         kind: 'FIXED',
         timezone: 'Asia/Damascus',
-        workDays: const [1, 2, 3, 4, 5, 6, 7],
+        workDays: const [],
         segments: const [ShiftSegment(start: '08:00', durationMinutes: 480)],
       ),
     );
