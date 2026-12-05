@@ -30,7 +30,7 @@ The latest verified SQL backup found during the audit is:
 - SHA-256: `1a6d629be4a50d3be4d62513d3357fb040d7ab0962160a95b5e9f7fca9e3d641`
 - Manifest result: `restore_test: passed`
 - Source commit: `9b10c7a2061d82d2bf6505c28c3305f81efa86e5`
-- GitHub Actions run: [47379211016](https://github.com/AbuNizar963/Hadir/actions/runs/47379211016), completed successfully. Its export/verify/local-SQLite-restore step passed; the same workflow also deployed the Worker and passed post-deployment checks.
+- GitHub Actions run: [47379211016](https://github.com/AbuNizar963/Hadir/actions/runs/47379211016), completed successfully. This was the historical **Deploy Hadir API** workflow (`.github/workflows/deploy-api.yml`): it exported and verified the backup, then verified production migration/schema prerequisites and deployed the Worker. It was not the backup-only workflow added by PR #209. This run occurred on 2026-12-04, before the current consolidation work.
 
 The default-jurisdiction bucket with the same name is a separate namespace and contains only the older `production/2026-12-03/pre-migration-bookmark.json` manifest. Do not inspect it as a substitute for the EU backup bucket.
 
