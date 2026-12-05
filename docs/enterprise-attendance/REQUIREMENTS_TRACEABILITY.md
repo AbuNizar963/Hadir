@@ -498,3 +498,13 @@ This correction supersedes the earlier statements in this document that no SQL e
 
 ### حدود السلامة
 لم تُنفذ migrations على D1 الإنتاجي أو Stage، ولم يُشغّل workflow النسخ الاحتياطي على الإنتاج، ولم يحدث نشر Worker أو Pages أو تطبيقات المتاجر، ولم يُدمج أي من طلبي السحب. أي خطوة إنتاجية تتطلب موافقة صريحة منفصلة.
+
+
+## أحدث تصحيح — 2026-12-05 (توحيد pairing بين المنصتين)
+
+- PR #211 رأسه البرمجي `89bd10f165d243e618cbacf579534bcf2bf61976` إلى `main`؛ Backend Check 259/259، Frontend CI، CodeQL، Trivy، OSV، Secret Scanning، Dependency Review، Workflow Validation وGitHub Actions Security Audit كلها ناجحة على هذا الرأس.
+- PR #212 رأسه `270f977a0aecadeff53252361c9a0cbb95d7ed64` إلى `flutter-mobile-app`. اكتمل Backend Check بنتيجة 236/236 دون فشل.
+- أثناء مراجعة التكافؤ ظهر اختلاف فعلي: فرع Flutter كان يفتقد قاعدة تأخير المناوبة الطويلة في TypeScript pairing، كما كانت القيمة الافتراضية لنافذة الانصراف مختلفة عند تغيير سياسة السماح. تم نسخ منطق pairing TypeScript المصحح إلى فرع Flutter، وتوحيد ملف `backend/test/enterprise/schedule-duration.test.ts` byte-for-byte بين الفرعين. أضيفت اختبارات لسياسة سماح مخصصة ولنافذة انصراف سالبة، وعُدّل Dart ليقص القيم السالبة إلى صفر.
+- في Flutter App CI على الرأس `270f977...`: Android وiOS `flutter analyze` و`flutter test` ناجحة حتى وقت هذا التحديث، واختبار عقد التكافؤ المشترك ناجح؛ بناء Android debug/release وiOS unsigned bundle ما زال جارياً عند تسجيل هذه الحالة. راجع [Flutter App CI](https://github.com/AbuNizar963/Hadir/actions/runs/47453498271) و[Backend Check](https://github.com/AbuNizar963/Hadir/actions/runs/47453498302).
+- ما زالت نتائج البناء غير مكتملة وقت هذا التسجيل، ولا يوجد تحقق على أجهزة فعلية. لا تعتبر PR #212 جاهزاً للدمج قبل اكتمال البناء والفحوص المطلوبة.
+- البحث الحي يؤكد أن طلبي السحب المفتوحين فقط هما #211 و#212. لا دمج، ولا migrations على D1 الإنتاجي، ولا نشر، ولم يُشغّل workflow النسخ الاحتياطي اليدوي على الإنتاج.

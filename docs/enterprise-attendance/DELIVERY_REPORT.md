@@ -278,3 +278,12 @@ The earlier note that R2 contained only a bookmark referred to the default-juris
 - CI على رأس PR #211 السابق لتحديث التوثيق: Backend Check وFrontend CI وCodeQL وTrivy وOSV وSecret Scanning وDependency Review وWorkflow Validation وGitHub Actions Security Audit كلها نجحت.
 - تم التحقق من أن #204–#210 مغلقة بعد نقل التغييرات ذات الصلة إلى طلبي السحب الموحدين؛ البحث الحي عن الطلبات المفتوحة يعرض #211 و#212 فقط.
 - لم يحدث دمج أو نشر أو تطبيق migrations على D1 الإنتاجي. لم يُشغّل workflow النسخ الاحتياطي اليدوي على الإنتاج.
+
+
+## أحدث تحقق بعد إصلاح تكافؤ pairing — 2026-12-05
+
+- PR #211: `integration/main-consolidated` إلى `main`، الرأس البرمجي `89bd10f165d243e618cbacf579534bcf2bf61976`. Backend 259/259 وجميع Frontend/security/workflow checks نجحت.
+- PR #212: `integration/flutter-consolidated` إلى `flutter-mobile-app`، الرأس `270f977a0aecadeff53252361c9a0cbb95d7ed64`. Backend 236/236؛ Android/iOS analyze وtest واختبار العقد المشترك نجحت، بينما Android APK وiOS unsigned build كانا قيد التنفيذ عند إعداد هذا التحديث.
+- تم توحيد ملف Backend `enterprise/pairing.ts` وملف اختبار مدة المناوبة بين الفرعين، وإضافة اختبارات لحدود نافذة الانصراف في TypeScript وDart. هذا إصلاح تكافؤ محدد، وليس إثباتاً لاكتمال كل متطلبات المحرك أو payroll.
+- لا تزال الاستعادة من SQL backup إلى D1 بعيدة ثانية غير مثبتة، ولا تزال متطلبات payroll/approval ومسارات الحضور كافة والbaseline البصري للهاتف وPDF/الطباعة وRTL جزئية.
+- PR #211 و#212 هما طلبي السحب المفتوحان الوحيدان. لم يحدث دمج أو نشر أو تطبيق migrations إنتاجية، ولم يُشغّل backup workflow على الإنتاج.
