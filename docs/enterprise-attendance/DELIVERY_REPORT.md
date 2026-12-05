@@ -267,3 +267,14 @@ The earlier note that R2 contained only a bookmark referred to the default-juris
 - Flutter application and its required backend challenge contract are consolidated in [PR #212](https://github.com/AbuNizar963/Hadir/pull/212), targeting `flutter-mobile-app` at `1fe5c8769376153293cd5338ae2011af12dc101c`.
 - At the recorded check, PR #211 Backend, Frontend, CodeQL, Dependency Review, Secret Scanning, Trivy, OSV, Workflow Validation and GitHub Actions Security Audit all passed. PR #212 Backend Check and Flutter App CI passed, including Android analyze/tests/APK builds and iOS analyze/tests/unsigned build.
 - Earlier PRs #204–#210 were closed as superseded after their changes were consolidated. Only #211 and #212 remain open. Neither consolidated PR has been merged; no deployment or migration was triggered by this consolidation.
+
+
+## تصحيح توثيقي — 2026-12-05 (الرؤوس الموحدة الحالية)
+
+يصحح هذا الملحق فقرة "Consolidated pull-request verification" أعلاه، التي كانت تسجل رأس Web سابقاً.
+
+- PR #211 يستهدف `main` من `integration/main-consolidated`. الرأس قبل تحديث التوثيق: `2099f9453c43bc02c7a390a9c4588dd9964a6276`. أضيف بعد ذلك تحديث مصفوفة التتبع في commit `620b66e57e675b4ccb9048565a6e68c9f3fe262b`؛ يجب اعتماد CI لهذا الرأس الأحدث قبل الدمج.
+- PR #212 يستهدف `flutter-mobile-app` من `integration/flutter-consolidated`، الرأس `1fe5c8769376153293cd5338ae2011af12dc101c`. جميع وظائف Backend Check وFlutter App CI نجحت على هذا الرأس، بما فيها Android/iOS analyze وtest، وبناء Android debug/release وiOS unsigned bundle.
+- CI على رأس PR #211 السابق لتحديث التوثيق: Backend Check وFrontend CI وCodeQL وTrivy وOSV وSecret Scanning وDependency Review وWorkflow Validation وGitHub Actions Security Audit كلها نجحت.
+- تم التحقق من أن #204–#210 مغلقة بعد نقل التغييرات ذات الصلة إلى طلبي السحب الموحدين؛ البحث الحي عن الطلبات المفتوحة يعرض #211 و#212 فقط.
+- لم يحدث دمج أو نشر أو تطبيق migrations على D1 الإنتاجي. لم يُشغّل workflow النسخ الاحتياطي اليدوي على الإنتاج.
