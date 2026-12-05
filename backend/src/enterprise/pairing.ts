@@ -56,7 +56,7 @@ function assignmentWindow(
   const early = Math.max(0, Number(schedule.earlyCheckInWindowMinutes ?? 120)) * 60_000;
   const late = Math.max(
     0,
-    Number(schedule.lateCheckOutWindowMinutes ?? policy.overtimeGraceMinutes + 120),
+    Number(schedule.lateCheckOutWindowMinutes ?? 135),
   ) * 60_000;
   return {
     from: occurrence.start.getTime() - early,
