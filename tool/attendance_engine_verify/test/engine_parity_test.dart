@@ -145,6 +145,15 @@ void main() {
     }
   });
 
+
+  test('duration and overlap helpers round fractional minutes like TypeScript', () {
+    final start = DateTime.utc(2026, 3, 1, 8);
+    final end = start.add(const Duration(seconds: 59));
+    expect(minutesBetween(start, end), 1);
+    expect(overlapMinutes(start, end, start, end), 1);
+    expect(minutesBetween(start, start.add(const Duration(seconds: 29))), 0);
+  });
+
   test('worked minutes round fractional minutes consistently with TypeScript', () {
     final assignment = ScheduleAssignment(
       id: 'rounding-59-seconds',
