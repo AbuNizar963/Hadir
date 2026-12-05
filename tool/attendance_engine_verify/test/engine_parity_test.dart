@@ -145,6 +145,51 @@ void main() {
     }
   });
 
+
+  test('worked minutes round fractional minutes consistently with TypeScript', () {
+    final assignment = ScheduleAssignment(
+      id: 'rounding-59-seconds',
+      employeeId: 'employee-rounding',
+      effectiveFrom: '2026-03-01',
+      effectiveTo: null,
+      policyVersion: 'policy-test',
+      schedule: WorkSchedule(
+        kind: 'FIXED',
+        timezone: 'Asia/Damascus',
+        workDays: const [1, 2, 3, 4, 5, 6, 7],
+        segments: const [ShiftSegment(start: '08:00', durationMinutes: 480)],
+      ),
+    );
+    final occurrence = expandScheduleOccurrences(
+      [assignment],
+      '2026-03-01',
+      '2026-03-01',
+      tz.getLocation('Asia/Damascus'),
+    ).single;
+    RawTimeEvent event(String id, EventType type, DateTime at, int sequence) => RawTimeEvent(
+          eventId: id,
+          employeeId: assignment.employeeId,
+          type: type,
+          occurredAt: at,
+          serverReceivedAt: at,
+          timezone: 'Asia/Damascus',
+          source: 'DEVICE',
+          idempotencyKey: id,
+          sequence: sequence,
+          scheduleAssignmentId: assignment.id,
+        );
+    final paired = pairEvents(
+      [occurrence],
+      [
+        event('rounding-in', EventType.checkIn, occurrence.start, 1),
+        event('rounding-out', EventType.checkOut, occurrence.start.add(const Duration(seconds: 59)), 2),
+      ],
+      occurrence.start.add(const Duration(minutes: 1)),
+      policy,
+    );
+    expect(paired.shifts.single.workedMinutes, 1);
+  });
+
   test('paid and unpaid breaks affect worked minutes according to schedule policy', () {
     final paidScenario = (scenarios['scenarios'] as List)
         .cast<Map<String, dynamic>>()
