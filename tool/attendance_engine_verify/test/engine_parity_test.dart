@@ -417,4 +417,97 @@ void main() {
   test('Damascus keeps UTC+3', () {
     expect(zoneOffsetMs(DateTime.utc(2026, 7, 1, 12), tz.getLocation('Asia/Damascus')), 3 * 60 * 60 * 1000);
   });
+
+  test('default late-checkout window stays aligned when policy grace changes', () {
+    final assignment = ScheduleAssignment(
+      id: 'late-window-default',
+      employeeId: 'employee-window',
+      effectiveFrom: '2026-03-01',
+      effectiveTo: null,
+      policyVersion: 'policy-test',
+      schedule: WorkSchedule(
+        kind: 'ROTATION',
+        timezone: 'Asia/Damascus',
+        workDays: const [],
+        segments: const [ShiftSegment(start: '08:00')],
+        rotation: RotationRule(
+          anchorDate: '2026-03-01',
+          onDays: 1,
+          offDays: 5,
+          startTime: '08:00',
+          shiftDurationMinutes: 8 * 60,
+        ),
+      ),
+    );
+    final occurrence = expandScheduleOccurrences(
+      [assignment],
+      '2026-03-01',
+      '2026-03-01',
+      tz.getLocation('Asia/Damascus'),
+    ).single;
+    final at = occurrence.end.add(const Duration(minutes: 140));
+    final event = RawTimeEvent(
+      eventId: 'late-window-default',
+      employeeId: assignment.employeeId,
+      type: EventType.checkOut,
+      occurredAt: at,
+      serverReceivedAt: at,
+      timezone: 'Asia/Damascus',
+      source: 'DEVICE',
+      idempotencyKey: 'late-window-default',
+      sequence: 2,
+    );
+    final customPolicy = AttendancePolicy.fromJson({
+      ...Map<String, dynamic>.from(scenarios['policy'] as Map),
+      'overtimeGraceMinutes': 30,
+    });
+    expect(assignEventToOccurrence(event, [occurrence], customPolicy), isNull);
+  });
+
+  test('negative late-checkout window is clamped to zero', () {
+    final assignment = ScheduleAssignment(
+      id: 'late-window-negative',
+      employeeId: 'employee-window',
+      effectiveFrom: '2026-03-01',
+      effectiveTo: null,
+      policyVersion: 'policy-test',
+      schedule: WorkSchedule(
+        kind: 'ROTATION',
+        timezone: 'Asia/Damascus',
+        workDays: const [],
+        segments: const [ShiftSegment(start: '08:00')],
+        lateCheckOutWindowMinutes: -1,
+        rotation: RotationRule(
+          anchorDate: '2026-03-01',
+          onDays: 1,
+          offDays: 5,
+          startTime: '08:00',
+          shiftDurationMinutes: 8 * 60,
+        ),
+      ),
+    );
+    final occurrence = expandScheduleOccurrences(
+      [assignment],
+      '2026-03-01',
+      '2026-03-01',
+      tz.getLocation('Asia/Damascus'),
+    ).single;
+    final at = occurrence.end;
+    final event = RawTimeEvent(
+      eventId: 'late-window-boundary',
+      employeeId: assignment.employeeId,
+      type: EventType.checkOut,
+      occurredAt: at,
+      serverReceivedAt: at,
+      timezone: 'Asia/Damascus',
+      source: 'DEVICE',
+      idempotencyKey: 'late-window-boundary',
+      sequence: 2,
+    );
+    expect(
+      assignEventToOccurrence(event, [occurrence], policy)?.occurrenceId,
+      occurrence.occurrenceId,
+    );
+  });
+
 }
