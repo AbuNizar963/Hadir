@@ -145,7 +145,6 @@ void main() {
     }
   });
 
-
   test('worked minutes round fractional minutes consistently with TypeScript', () {
     final assignment = ScheduleAssignment(
       id: 'rounding-59-seconds',
@@ -166,7 +165,8 @@ void main() {
       '2026-03-01',
       tz.getLocation('Asia/Damascus'),
     ).single;
-    RawTimeEvent event(String id, EventType type, DateTime at, int sequence) => RawTimeEvent(
+    RawTimeEvent event(String id, EventType type, DateTime at, int sequence) =>
+        RawTimeEvent(
           eventId: id,
           employeeId: assignment.employeeId,
           type: type,
@@ -182,14 +182,18 @@ void main() {
       [occurrence],
       [
         event('rounding-in', EventType.checkIn, occurrence.start, 1),
-        event('rounding-out', EventType.checkOut, occurrence.start.add(const Duration(seconds: 59)), 2),
+        event(
+          'rounding-out',
+          EventType.checkOut,
+          occurrence.start.add(const Duration(seconds: 59)),
+          2,
+        ),
       ],
       occurrence.start.add(const Duration(minutes: 1)),
       policy,
     );
     expect(paired.shifts.single.workedMinutes, 1);
   });
-
 
   test('negative absence delay is clamped to the scheduled start like TypeScript', () {
     final assignment = ScheduleAssignment(
