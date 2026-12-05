@@ -261,7 +261,15 @@ export default {
           );
         }
 
-        const response = await base.fetch(request, env, ctx);
+        const normalizedBody = {
+          ...body,
+          ...claim.normalizedPayload,
+          challengeId,
+        };
+        const normalizedRequest = new Request(request, {
+          body: JSON.stringify(normalizedBody),
+        });
+        const response = await base.fetch(normalizedRequest, env, ctx);
         if (!response.ok) {
           await releaseAttendanceChallenge(env.DB, challengeId);
         }

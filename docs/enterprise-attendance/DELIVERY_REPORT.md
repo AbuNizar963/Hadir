@@ -233,3 +233,57 @@ Firebase، وطُبّقت متطلبات الوثيقة على D1 (تفاصيل 
 - ✅ لم يُنشر أي Worker أو تطبيق، ولم تُعدّل بيانات أو إعدادات الإنتاج.
 - ✅ لم يُطبَّق أي ترحيل على D1 الإنتاجي.
 - ✅ لم يتغير التصميم المرئي للتقرير اليومي.
+
+
+## Update — 2026-12-05: long-shift regression and isolated D1 recovery
+
+- The Web and Flutter audit branches now include a parity fix for open rotations longer than the default policy limit. The limit is measured from the scheduled end for long scheduled rotations, preventing premature `OVERDUE_OPEN_SHIFT` classification. Regression tests cover 96h/168h and exact 24h/72h escalation boundaries. No daily-report, PDF or print code was changed.
+- [PR #204](https://github.com/AbuNizar963/Hadir/pull/204) is ready for review, unmerged; Web CI is green on `f7efed18552c1cbdc83a54a1c8f9941726e79d65`, including 253/253 backend tests, frontend build and security checks.
+- [PR #205](https://github.com/AbuNizar963/Hadir/pull/205) remains draft, unmerged. Flutter analyze/test, cross-platform contract and isolated migration/recovery checks passed; Android and iOS build jobs were still running at the time of this note.
+- A temporary isolated EU D1 database with synthetic data passed a real Cloudflare D1 Time Travel restore: after mutation/deletion/insertion, restoring to the saved bookmark returned the original rows. The temporary database was deleted. Production D1 was not restored or modified.
+- The EU-jurisdiction R2 `hadir-d1-backups` namespace contains five SQL/manifest pairs. The latest SQL object is 15,830,706 bytes with SHA-256 `1a6d629be4a50d3be4d62513d3357fb040d7ab0962160a95b5e9f7fca9e3d641`; manifest `restore_test: passed`. GitHub Actions run [47379211016](https://github.com/AbuNizar963/Hadir/actions/runs/47379211016) completed the backup export/upload/download/byte-compare/local-SQLite-restore step and then deployed the Worker with successful post-deployment checks. This was a previous deployment, not performed during this session. The default-jurisdiction namespace with the same bucket name contains only the bookmark manifest.
+- Current read-only migration ledgers: Production `0046`, Stage `0035`, existing restore-isolated database `0036`. No migrations were applied to any of them.
+- Remaining work includes durable Web replay after reload, offline/online conflict handling, permanent SQL backup/restore, approved Stage/Production rollout, and remaining partial HR/payroll/approval and visual regression items. No PR was merged and no Worker/Pages deployment was performed.
+
+
+## Follow-up validation — 2026-12-05 (latest review branches)
+
+- **PR #204 — long-shift Web fix:** ready for review, all Web/backend/security checks passed on `f7efed18552c1cbdc83a54a1c8f9941726e79d65`; Backend Check 253/253. Not merged.
+- **PR #205 — long-shift Flutter fix:** ready for review, all Flutter App CI jobs passed on `79be6ca1b494712b713ee44384e64cced2717e8e`; `flutter analyze` and `flutter test` passed on Android/iOS, Android debug/release APKs and unsigned iOS bundle built and uploaded. Not merged.
+- **PR #207 — durable Web replay:** ready for review, all checks passed on `2305528608ad9c0e263e64638283e0273bfcc558`; Backend Check 255/255 and Frontend CI (including the new local-store test) passed. Security scans and CodeQL passed. Not merged.
+- **PR #208 — minimal replay contract on Flutter backend:** Backend Check 232/232 passed on `4f09c360e1a72f182a706628f4fb32bf83691d70`; Flutter App CI passed. Not merged.
+- The first Secret Scanning attempt on an intermediate PR #207 SHA failed because Gitleaks received an invalid Git revision range during rapid head updates; the latest-head Secret Scanning run passed and reported no leak finding.
+- Durable Web replay is implemented on PR #207: only challenge ID/type/device/time metadata is persisted; GPS and QR are never written to browser storage. The server reconstructs proof fields from its challenge row and continues to reject mismatched QR, incomplete GPS, or GPS outside the drift limit. Expired unconfirmed attempts are retained as `expired` and are not automatically accepted.
+- **Still open:** permanent SQL export in R2 and a restore from that export; Stage/Production migration rollout and Worker/Pages deployment; approved visual/PDF/print acceptance baselines; and the remaining HR/payroll/approval policy decisions. No PR was merged and no production migration or deployment was performed.
+
+
+## Correction — 2026-12-05: R2 and prior production deployment
+
+The earlier note that R2 contained only a bookmark referred to the default-jurisdiction namespace. The EU-jurisdiction `hadir-d1-backups` namespace contains five SQL/manifest pairs. The latest pair is associated with successful **Deploy Hadir API** workflow run [47379211016](https://github.com/AbuNizar963/Hadir/actions/runs/47379211016) (`.github/workflows/deploy-api.yml`); its manifest reports `restore_test: passed`, and the run confirms R2 byte comparison and local SQLite restore. The same historical deployment run then verified production prerequisites and deployed the Worker on 2026-12-04, before this consolidation work. It was not the backup-only workflow introduced separately by PR #209. The current session did not deploy. A separate remote D1 import of the production SQL export remains unverified; PR #209 adds a backup-only workflow and has not been run.
+
+## Consolidated pull-request verification — 2026-12-05
+
+- Web/backend/documentation/backup changes are consolidated in [PR #211](https://github.com/AbuNizar963/Hadir/pull/211), targeting `main` at `aeb9d4bf0396331086147af400698b2b585d8c0c` before this documentation refresh.
+- Flutter application and its required backend challenge contract are consolidated in [PR #212](https://github.com/AbuNizar963/Hadir/pull/212), targeting `flutter-mobile-app` at `1fe5c8769376153293cd5338ae2011af12dc101c`.
+- At the recorded check, PR #211 Backend, Frontend, CodeQL, Dependency Review, Secret Scanning, Trivy, OSV, Workflow Validation and GitHub Actions Security Audit all passed. PR #212 Backend Check and Flutter App CI passed, including Android analyze/tests/APK builds and iOS analyze/tests/unsigned build.
+- Earlier PRs #204–#210 were closed as superseded after their changes were consolidated. Only #211 and #212 remain open. Neither consolidated PR has been merged; no deployment or migration was triggered by this consolidation.
+
+
+## تصحيح توثيقي — 2026-12-05 (الرؤوس الموحدة الحالية)
+
+يصحح هذا الملحق فقرة "Consolidated pull-request verification" أعلاه، التي كانت تسجل رأس Web سابقاً.
+
+- PR #211 يستهدف `main` من `integration/main-consolidated`. الرأس قبل تحديث التوثيق: `2099f9453c43bc02c7a390a9c4588dd9964a6276`. أضيف بعد ذلك تحديث مصفوفة التتبع في commit `620b66e57e675b4ccb9048565a6e68c9f3fe262b`؛ يجب اعتماد CI لهذا الرأس الأحدث قبل الدمج.
+- PR #212 يستهدف `flutter-mobile-app` من `integration/flutter-consolidated`، الرأس `1fe5c8769376153293cd5338ae2011af12dc101c`. جميع وظائف Backend Check وFlutter App CI نجحت على هذا الرأس، بما فيها Android/iOS analyze وtest، وبناء Android debug/release وiOS unsigned bundle.
+- CI على رأس PR #211 السابق لتحديث التوثيق: Backend Check وFrontend CI وCodeQL وTrivy وOSV وSecret Scanning وDependency Review وWorkflow Validation وGitHub Actions Security Audit كلها نجحت.
+- تم التحقق من أن #204–#210 مغلقة بعد نقل التغييرات ذات الصلة إلى طلبي السحب الموحدين؛ البحث الحي عن الطلبات المفتوحة يعرض #211 و#212 فقط.
+- لم يحدث دمج أو نشر أو تطبيق migrations على D1 الإنتاجي. لم يُشغّل workflow النسخ الاحتياطي اليدوي على الإنتاج.
+
+
+## أحدث تحقق بعد إصلاح تكافؤ pairing — 2026-12-05
+
+- PR #211: `integration/main-consolidated` إلى `main`، الرأس البرمجي `89bd10f165d243e618cbacf579534bcf2bf61976`. Backend 259/259 وجميع Frontend/security/workflow checks نجحت.
+- PR #212: `integration/flutter-consolidated` إلى `flutter-mobile-app`، الرأس `270f977a0aecadeff53252361c9a0cbb95d7ed64`. Backend 236/236؛ Android/iOS analyze وtest واختبار العقد المشترك نجحت، بينما Android APK وiOS unsigned build كانا قيد التنفيذ عند إعداد هذا التحديث.
+- تم توحيد ملف Backend `enterprise/pairing.ts` وملف اختبار مدة المناوبة بين الفرعين، وإضافة اختبارات لحدود نافذة الانصراف في TypeScript وDart. هذا إصلاح تكافؤ محدد، وليس إثباتاً لاكتمال كل متطلبات المحرك أو payroll.
+- لا تزال الاستعادة من SQL backup إلى D1 بعيدة ثانية غير مثبتة، ولا تزال متطلبات payroll/approval ومسارات الحضور كافة والbaseline البصري للهاتف وPDF/الطباعة وRTL جزئية.
+- PR #211 و#212 هما طلبي السحب المفتوحان الوحيدان. لم يحدث دمج أو نشر أو تطبيق migrations إنتاجية، ولم يُشغّل backup workflow على الإنتاج.
