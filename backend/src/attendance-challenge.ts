@@ -430,7 +430,10 @@ export async function claimAttendanceChallenge(
       error: "نوع عملية الحضور لا يطابق التحقق.",
     };
   }
-  const qrCodeProvided = Object.prototype.hasOwnProperty.call(body ?? {}, "qrCode");
+  const qrCodeProvided = Object.prototype.hasOwnProperty.call(
+    body ?? {},
+    "qrCode",
+  );
   if (
     qrCodeProvided &&
     String(challenge.qrCode) !== String(body?.qrCode || "").trim()
