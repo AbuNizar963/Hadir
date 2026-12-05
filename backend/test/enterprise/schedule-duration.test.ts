@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { expandScheduleOccurrences } from "../../src/enterprise/schedules";
-import { pairEvents } from "../../src/enterprise/pairing";
+import { assignEventToOccurrence, pairEvents } from "../../src/enterprise/pairing";
 import { DEFAULT_POLICY } from "../../src/enterprise/types";
 import type { EffectiveTimeEvent } from "../../src/enterprise/types";
 import type { ScheduleAssignment } from "../../src/enterprise/types";
@@ -81,3 +81,71 @@ for (const durationMinutes of [24 * 60, 36 * 60, 48 * 60, 72 * 60, 96 * 60, 7 * 
     assert.equal(paired.shifts[0].workedMinutes, durationMinutes);
   });
 }
+
+
+test("default late-checkout window stays aligned with Dart when policy grace changes", () => {
+  const occurrence = expandScheduleOccurrences(
+    [rotationAssignment(8 * 60)],
+    "2026-03-01",
+    "2026-03-01",
+    "Asia/Damascus",
+  )[0];
+  assert.ok(occurrence);
+  const at = new Date(occurrence.end.getTime() + 140 * 60_000);
+  const event: EffectiveTimeEvent = {
+    eventId: "late-window-default",
+    employeeId: "employee-long-shift",
+    type: "CHECK_OUT",
+    occurredAt: at.toISOString(),
+    serverReceivedAt: at.toISOString(),
+    timezone: "Asia/Damascus",
+    source: "DEVICE",
+    provenance: { deviceId: "test-device" },
+    idempotencyKey: "late-window-default",
+    policyVersion: "policy-test",
+    engineVersion: "enterprise-attendance-1.0.1",
+    sequence: 2,
+    createdAt: at.toISOString(),
+    voided: false,
+    amended: false,
+    effectiveOccurredAt: at.toISOString(),
+    effectiveType: "CHECK_OUT",
+    corrections: [],
+  };
+  const customPolicy = { ...DEFAULT_POLICY, overtimeGraceMinutes: 30 };
+  assert.equal(assignEventToOccurrence(event, [occurrence], customPolicy), null);
+});
+
+test("negative late-checkout window is clamped to zero", () => {
+  const assignment = rotationAssignment(8 * 60);
+  assignment.schedule.lateCheckOutWindowMinutes = -1;
+  const occurrence = expandScheduleOccurrences(
+    [assignment],
+    "2026-03-01",
+    "2026-03-01",
+    "Asia/Damascus",
+  )[0];
+  assert.ok(occurrence);
+  const at = occurrence.end;
+  const event: EffectiveTimeEvent = {
+    eventId: "late-window-boundary",
+    employeeId: "employee-long-shift",
+    type: "CHECK_OUT",
+    occurredAt: at.toISOString(),
+    serverReceivedAt: at.toISOString(),
+    timezone: "Asia/Damascus",
+    source: "DEVICE",
+    provenance: { deviceId: "test-device" },
+    idempotencyKey: "late-window-boundary",
+    policyVersion: "policy-test",
+    engineVersion: "enterprise-attendance-1.0.1",
+    sequence: 2,
+    createdAt: at.toISOString(),
+    voided: false,
+    amended: false,
+    effectiveOccurredAt: at.toISOString(),
+    effectiveType: "CHECK_OUT",
+    corrections: [],
+  };
+  assert.equal(assignEventToOccurrence(event, [occurrence], DEFAULT_POLICY)?.occurrenceId, occurrence.occurrenceId);
+});
