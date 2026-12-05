@@ -112,12 +112,13 @@ DateTime startOfLocalDay(String date, tz.Location location) => localDateTimeToIn
 
 DateTime endOfLocalDay(String date, tz.Location location) => startOfLocalDay(addDays(date, 1), location);
 
-int minutesBetween(DateTime from, DateTime to) => (to.millisecondsSinceEpoch - from.millisecondsSinceEpoch) ~/ minuteMs;
+int minutesBetween(DateTime from, DateTime to) =>
+    ((to.millisecondsSinceEpoch - from.millisecondsSinceEpoch) / minuteMs).round();
 
 int overlapMinutes(DateTime aStart, DateTime aEnd, DateTime bStart, DateTime bEnd) {
   final start = aStart.isAfter(bStart) ? aStart : bStart;
   final end = aEnd.isBefore(bEnd) ? aEnd : bEnd;
-  return end.isAfter(start) ? end.difference(start).inMinutes : 0;
+  return end.isAfter(start) ? minutesBetween(start, end) : 0;
 }
 
 String localTimeLabel(DateTime instant, tz.Location location) {

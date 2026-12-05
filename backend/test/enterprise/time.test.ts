@@ -6,6 +6,8 @@ import {
   isDateKey,
   holidayMinutes,
   localDateTimeToInstant,
+  minutesBetween,
+  overlapMinutes,
   nightMinutes,
   roundMinutes,
   zoneOffsetMs,
@@ -71,4 +73,12 @@ test("date keys reject impossible calendar dates", () => {
   assert.equal(isDateKey("2026-02-30"), false);
   assert.equal(isDateKey("2026-13-01"), false);
   assert.equal(isDateKey("2026-00-10"), false);
+});
+
+test("duration and overlap helpers round fractional minutes", () => {
+  const start = new Date("2026-03-01T08:00:00.000Z");
+  const end = new Date(start.getTime() + 59_000);
+  assert.equal(minutesBetween(start, end), 1);
+  assert.equal(overlapMinutes(start, end, start, end), 1);
+  assert.equal(minutesBetween(start, new Date(start.getTime() + 29_000)), 0);
 });

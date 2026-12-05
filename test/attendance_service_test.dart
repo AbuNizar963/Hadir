@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -8,6 +9,42 @@ import 'package:hadir/core/api.dart';
 import 'package:hadir/core/hadir_time.dart';
 import 'package:hadir/core/session.dart';
 import 'package:hadir/services/attendance/attendance_service.dart';
+
+class _MemorySession extends HadirSession {
+  String? pending;
+
+  @override
+  Future<String?> pendingAttendance() async => pending;
+
+  @override
+  Future<void> clearPendingAttendance() async {
+    pending = null;
+  }
+}
+
+class _EmployeeProfileAdapter implements HttpClientAdapter {
+  _EmployeeProfileAdapter({this.employeeId = 'employee-current'});
+
+  final String? employeeId;
+  int attendanceRequests = 0;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (options.path == '/api/attendance') attendanceRequests++;
+    return ResponseBody.fromString(
+      jsonEncode({if (employeeId != null) 'employee': {'id': employeeId}}),
+      200,
+      headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
 
 class _RecordingAdapter implements HttpClientAdapter {
   RequestOptions? lastRequest;
@@ -32,6 +69,86 @@ class _RecordingAdapter implements HttpClientAdapter {
 
 void main() {
   setUpAll(tz.initializeTimeZones);
+
+  group('AttendanceService pending replay ownership', () {
+    test('preserves an uncertain attempt when a different employee is signed in', () async {
+      final session = _MemorySession()
+        ..pending = jsonEncode({
+          'employeeId': 'employee-original',
+          'type': 'check-in',
+          'challengeId': 'challenge-original',
+        });
+      final adapter = _EmployeeProfileAdapter();
+      final dio = Dio(BaseOptions(baseUrl: HadirApi.baseUrl))
+        ..httpClientAdapter = adapter;
+      final service = AttendanceService(HadirApi(client: dio), session);
+
+      await expectLater(
+        service.syncPendingAttendance(),
+        throwsA(isA<StateError>().having(
+          (error) => error.message,
+          'message',
+          contains('الحساب الأصلي'),
+        )),
+      );
+
+      expect(session.pending, isNotNull);
+      expect(jsonDecode(session.pending!)['employeeId'], 'employee-original');
+      expect(adapter.attendanceRequests, 0);
+      dio.close();
+    });
+  });
+
+  test('preserves a pending attempt when the current employee identity is unavailable', () async {
+    final session = _MemorySession()
+      ..pending = jsonEncode({
+        'employeeId': 'employee-original',
+        'type': 'check-in',
+        'challengeId': 'challenge-original',
+      });
+    final adapter = _EmployeeProfileAdapter(employeeId: null);
+    final dio = Dio(BaseOptions(baseUrl: HadirApi.baseUrl))
+      ..httpClientAdapter = adapter;
+    final service = AttendanceService(HadirApi(client: dio), session);
+
+    await expectLater(
+      service.syncPendingAttendance(),
+      throwsA(isA<StateError>().having(
+        (error) => error.message,
+        'message',
+        contains('تعذر التحقق من هوية الحساب الحالي'),
+      )),
+    );
+
+    expect(session.pending, isNotNull);
+    expect(adapter.attendanceRequests, 0);
+    dio.close();
+  });
+
+  test('preserves a pending attempt when its employee identity is missing', () async {
+    final session = _MemorySession()
+      ..pending = jsonEncode({
+        'type': 'check-in',
+        'challengeId': 'challenge-legacy',
+      });
+    final adapter = _EmployeeProfileAdapter();
+    final dio = Dio(BaseOptions(baseUrl: HadirApi.baseUrl))
+      ..httpClientAdapter = adapter;
+    final service = AttendanceService(HadirApi(client: dio), session);
+
+    await expectLater(
+      service.syncPendingAttendance(),
+      throwsA(isA<StateError>().having(
+        (error) => error.message,
+        'message',
+        contains('تعذر التحقق من ملكية'),
+      )),
+    );
+
+    expect(session.pending, isNotNull);
+    expect(adapter.attendanceRequests, 0);
+    dio.close();
+  });
 
   group('AttendanceService', () {
     late AttendanceService service;

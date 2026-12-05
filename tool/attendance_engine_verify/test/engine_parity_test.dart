@@ -129,7 +129,123 @@ void main() {
       expect(paired.shifts, hasLength(1));
       expect(paired.shifts.single.status, 'COMPLETE');
       expect(paired.shifts.single.workedMinutes, durationMinutes);
+
+      if (durationHours >= 96) {
+        final openCheckIn = event('open-$durationHours-in', EventType.checkIn, occurrence.start, 1);
+        String openStatus(DateTime asOf) =>
+            pairEvents([occurrence], [openCheckIn], asOf, policy).shifts.single.status;
+
+        expect(openStatus(occurrence.end.subtract(const Duration(minutes: 1))), 'OPEN');
+        expect(openStatus(occurrence.end.add(const Duration(minutes: 1))), 'OPEN');
+        expect(openStatus(occurrence.end.add(const Duration(hours: 24)).subtract(const Duration(minutes: 1))), 'OPEN');
+        expect(openStatus(occurrence.end.add(const Duration(hours: 24))), 'MISSING_CHECK_OUT');
+        expect(openStatus(occurrence.end.add(const Duration(hours: 72)).subtract(const Duration(minutes: 1))), 'MISSING_CHECK_OUT');
+        expect(openStatus(occurrence.end.add(const Duration(hours: 72))), 'OVERDUE_OPEN_SHIFT');
+      }
     }
+  });
+
+
+  test('duration and overlap helpers round fractional minutes like TypeScript', () {
+    final start = DateTime.utc(2026, 3, 1, 8);
+    final end = start.add(const Duration(seconds: 59));
+    expect(minutesBetween(start, end), 1);
+    expect(overlapMinutes(start, end, start, end), 1);
+    expect(minutesBetween(start, start.add(const Duration(seconds: 29))), 0);
+  });
+
+  test('worked minutes round fractional minutes consistently with TypeScript', () {
+    final assignment = ScheduleAssignment(
+      id: 'rounding-59-seconds',
+      employeeId: 'employee-rounding',
+      effectiveFrom: '2026-03-01',
+      effectiveTo: null,
+      policyVersion: 'policy-test',
+      schedule: WorkSchedule(
+        kind: 'FIXED',
+        timezone: 'Asia/Damascus',
+        workDays: const [],
+        segments: const [ShiftSegment(start: '08:00', durationMinutes: 480)],
+      ),
+    );
+    final occurrence = expandScheduleOccurrences(
+      [assignment],
+      '2026-03-01',
+      '2026-03-01',
+      tz.getLocation('Asia/Damascus'),
+    ).single;
+    RawTimeEvent event(String id, EventType type, DateTime at, int sequence) =>
+        RawTimeEvent(
+          eventId: id,
+          employeeId: assignment.employeeId,
+          type: type,
+          occurredAt: at,
+          serverReceivedAt: at,
+          timezone: 'Asia/Damascus',
+          source: 'DEVICE',
+          idempotencyKey: id,
+          sequence: sequence,
+          scheduleAssignmentId: assignment.id,
+        );
+    final paired = pairEvents(
+      [occurrence],
+      [
+        event('rounding-in', EventType.checkIn, occurrence.start, 1),
+        event(
+          'rounding-out',
+          EventType.checkOut,
+          occurrence.start.add(const Duration(seconds: 59)),
+          2,
+        ),
+      ],
+      occurrence.start.add(const Duration(minutes: 1)),
+      policy,
+    );
+    expect(paired.shifts.single.workedMinutes, 1);
+  });
+
+  test('negative absence delay is clamped to the scheduled start like TypeScript', () {
+    final assignment = ScheduleAssignment(
+      id: 'negative-absence-delay',
+      employeeId: 'employee-absence',
+      effectiveFrom: '2026-03-01',
+      effectiveTo: null,
+      policyVersion: 'policy-test',
+      schedule: WorkSchedule(
+        kind: 'FIXED',
+        timezone: 'Asia/Damascus',
+        workDays: const [],
+        segments: const [ShiftSegment(start: '08:00', durationMinutes: 480)],
+      ),
+    );
+    final occurrence = expandScheduleOccurrences(
+      [assignment],
+      '2026-03-01',
+      '2026-03-01',
+      tz.getLocation('Asia/Damascus'),
+    ).single;
+    final negativePolicy = policyFromJson(
+      Map<String, dynamic>.from(scenarios['policy'] as Map)
+        ..['absenceAfterMinutes'] = -60,
+    );
+    expect(
+      pairEvents(
+        [occurrence],
+        const [],
+        occurrence.start.subtract(const Duration(minutes: 1)),
+        negativePolicy,
+      ).shifts.single.status,
+      'SCHEDULED',
+    );
+    expect(
+      pairEvents(
+        [occurrence],
+        const [],
+        occurrence.start,
+        negativePolicy,
+      ).shifts.single.status,
+      'NO_SHOW',
+    );
   });
 
   test('paid and unpaid breaks affect worked minutes according to schedule policy', () {
@@ -404,4 +520,97 @@ void main() {
   test('Damascus keeps UTC+3', () {
     expect(zoneOffsetMs(DateTime.utc(2026, 7, 1, 12), tz.getLocation('Asia/Damascus')), 3 * 60 * 60 * 1000);
   });
+
+  test('default late-checkout window stays aligned when policy grace changes', () {
+    final assignment = ScheduleAssignment(
+      id: 'late-window-default',
+      employeeId: 'employee-window',
+      effectiveFrom: '2026-03-01',
+      effectiveTo: null,
+      policyVersion: 'policy-test',
+      schedule: WorkSchedule(
+        kind: 'ROTATION',
+        timezone: 'Asia/Damascus',
+        workDays: const [],
+        segments: const [ShiftSegment(start: '08:00')],
+        rotation: RotationRule(
+          anchorDate: '2026-03-01',
+          onDays: 1,
+          offDays: 5,
+          startTime: '08:00',
+          shiftDurationMinutes: 8 * 60,
+        ),
+      ),
+    );
+    final occurrence = expandScheduleOccurrences(
+      [assignment],
+      '2026-03-01',
+      '2026-03-01',
+      tz.getLocation('Asia/Damascus'),
+    ).single;
+    final at = occurrence.end.add(const Duration(minutes: 140));
+    final event = RawTimeEvent(
+      eventId: 'late-window-default',
+      employeeId: assignment.employeeId,
+      type: EventType.checkOut,
+      occurredAt: at,
+      serverReceivedAt: at,
+      timezone: 'Asia/Damascus',
+      source: 'DEVICE',
+      idempotencyKey: 'late-window-default',
+      sequence: 2,
+    );
+    final customPolicy = AttendancePolicy.fromJson({
+      ...Map<String, dynamic>.from(scenarios['policy'] as Map),
+      'overtimeGraceMinutes': 30,
+    });
+    expect(assignEventToOccurrence(event, [occurrence], customPolicy), isNull);
+  });
+
+  test('negative late-checkout window is clamped to zero', () {
+    final assignment = ScheduleAssignment(
+      id: 'late-window-negative',
+      employeeId: 'employee-window',
+      effectiveFrom: '2026-03-01',
+      effectiveTo: null,
+      policyVersion: 'policy-test',
+      schedule: WorkSchedule(
+        kind: 'ROTATION',
+        timezone: 'Asia/Damascus',
+        workDays: const [],
+        segments: const [ShiftSegment(start: '08:00')],
+        lateCheckOutWindowMinutes: -1,
+        rotation: RotationRule(
+          anchorDate: '2026-03-01',
+          onDays: 1,
+          offDays: 5,
+          startTime: '08:00',
+          shiftDurationMinutes: 8 * 60,
+        ),
+      ),
+    );
+    final occurrence = expandScheduleOccurrences(
+      [assignment],
+      '2026-03-01',
+      '2026-03-01',
+      tz.getLocation('Asia/Damascus'),
+    ).single;
+    final at = occurrence.end;
+    final event = RawTimeEvent(
+      eventId: 'late-window-boundary',
+      employeeId: assignment.employeeId,
+      type: EventType.checkOut,
+      occurredAt: at,
+      serverReceivedAt: at,
+      timezone: 'Asia/Damascus',
+      source: 'DEVICE',
+      idempotencyKey: 'late-window-boundary',
+      sequence: 2,
+    );
+    expect(
+      assignEventToOccurrence(event, [occurrence], policy)?.occurrenceId,
+      occurrence.occurrenceId,
+    );
+  });
+
 }
