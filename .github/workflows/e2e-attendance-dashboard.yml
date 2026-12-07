@@ -30,7 +30,6 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 22
-          cache: npm
 
       - name: Install application dependencies
         run: npm ci --no-audit --no-fund
@@ -53,7 +52,7 @@ jobs:
       - name: Start isolated preview server
         run: |
           nohup npm run preview -- --host 127.0.0.1 --port 4173 >/tmp/hadir-e2e-preview.log 2>&1 &
-          for attempt in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if curl --silent --fail http://127.0.0.1:4173/ >/dev/null; then exit 0; fi
             sleep 1
           done
