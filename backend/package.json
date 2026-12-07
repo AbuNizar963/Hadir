@@ -15,7 +15,7 @@
   "dependencies": {
     "@mmmike/web-push": "^1.5.0",
     "@simplewebauthn/server": "^13.2.2",
-    "date-holidays": "^3.39.2",
+    "date-holidays": "^4.0.0",
     "fflate": "^0.8.3",
     "xlsx-js-style": "^1.2.0"
   },
