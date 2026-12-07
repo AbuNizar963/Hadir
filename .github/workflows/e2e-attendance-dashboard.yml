@@ -35,7 +35,7 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Install Playwright test runner
-        run: npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.51.1
+        run: npm install --no-save --legacy-peer-deps --ignore-scripts --no-audit --no-fund playwright@1.51.1
 
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
