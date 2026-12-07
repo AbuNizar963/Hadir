@@ -261,8 +261,13 @@ function calculateDetails(
   for (const d of dates) {
     const w = getEmployeeWorkPeriod(employee, d),
       k = key(d),
-      req = approvedRequestFor(requests, employee.id, k);
-    if (!w.isWorkDay) {
+      req = approvedRequestFor(requests, employee.id, k),
+      dailyRow = dailyStatus?.get(employee.id),
+      serverStatus = dailyStatusFor(dailyRow),
+      attendanceForDay = index.get(`${employee.id}|${k}`),
+      cinValue = attendanceForDay?.in?.timestamp || dailyRow?.checkInAt || null,
+      coutValue = attendanceForDay?.out?.timestamp || dailyRow?.checkOutAt || null;
+    if (!w.isWorkDay && !cinValue && !coutValue && !dailyRow) {
       detail.push({
         date: k,
         day: days[d.getDay()],
@@ -304,12 +309,7 @@ function calculateDetails(
       });
       continue;
     }
-    const s = index.get(`${employee.id}|${k}`),
-      dailyRow = dailyStatus?.get(employee.id),
-      serverStatus = dailyStatusFor(dailyRow),
-      grace = employee.gracePeriodMinutes ?? settings.lateGraceMinutes ?? 10;
-    const cinValue = s?.in?.timestamp || dailyRow?.checkInAt || null,
-      coutValue = s?.out?.timestamp || dailyRow?.checkOutAt || null;
+    const grace = employee.gracePeriodMinutes ?? settings.lateGraceMinutes ?? 10;
     const cin = cinValue ? new Date(cinValue) : null,
       cout = coutValue ? new Date(coutValue) : null;
     let st: Status = "absent",
@@ -334,11 +334,14 @@ function calculateDetails(
       }
     }
     if (dailyStatus && serverStatus) st = serverStatus;
+    if (!w.isWorkDay && (cin || cout)) st = "present";
 
     const pendingCheckout =
       !!cin && !cout && isShiftEndedForDailyReport(d, w.end ?? null);
     const detailNotes = [
-      w.detail || "يوم عمل",
+      !w.isWorkDay && (cin || cout)
+        ? "حضور/انصراف مسجل في يوم راحة"
+        : w.detail || "يوم عمل",
       requestText(requests, employee.id, k),
       em ? "انصراف مبكر" : "",
       pendingCheckout ? "انصراف معلق" : "",
@@ -383,8 +386,13 @@ function calculateSummary(
   for (const d of dates) {
     const w = getEmployeeWorkPeriod(employee, d),
       k = key(d),
-      req = approvedRequestFor(requests, employee.id, k);
-    if (!w.isWorkDay) {
+      req = approvedRequestFor(requests, employee.id, k),
+      attendance = index.get(`${employee.id}|${k}`),
+      dailyRow = dailyStatus?.get(employee.id),
+      serverStatus = dailyStatusFor(dailyRow),
+      cinValue = attendance?.in?.timestamp || dailyRow?.checkInAt || null,
+      coutValue = attendance?.out?.timestamp || dailyRow?.checkOutAt || null;
+    if (!w.isWorkDay && !cinValue && !coutValue && !dailyRow) {
       off++;
       continue;
     }
@@ -397,12 +405,7 @@ function calculateSummary(
       permission++;
       continue;
     }
-    const s = index.get(`${employee.id}|${k}`),
-      dailyRow = dailyStatus?.get(employee.id),
-      serverStatus = dailyStatusFor(dailyRow),
-      grace = employee.gracePeriodMinutes ?? settings.lateGraceMinutes ?? 10;
-    const cinValue = s?.in?.timestamp || dailyRow?.checkInAt || null,
-      coutValue = s?.out?.timestamp || dailyRow?.checkOutAt || null;
+    const grace = employee.gracePeriodMinutes ?? settings.lateGraceMinutes ?? 10;
     const cin = cinValue ? new Date(cinValue) : null,
       cout = coutValue ? new Date(coutValue) : null;
     if (serverStatus === "not_started") continue;
@@ -423,6 +426,10 @@ function calculateSummary(
       continue;
     }
     if (!cin) {
+      if (cout) {
+        present++;
+        continue;
+      }
       absent++;
       continue;
     }

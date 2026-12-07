@@ -831,7 +831,30 @@ export async function handleDailyStatus(
         historicalByEmployee.set(id, list);
       }
     }
-    const result = scopedEmployees.map((employee) => {
+    const reportEmployees = scopedEmployees.filter((employee) => {
+      const currentSchedule = scheduleFor(employee, day, timezone);
+      if (currentSchedule.work) return true;
+      if (String(employee.scheduleType || "").toUpperCase() !== "ROTATION") {
+        const previousSchedule = scheduleFor(employee, addDays(day, -1), timezone);
+        if (
+          previousSchedule.work &&
+          previousSchedule.end &&
+          dayKey(previousSchedule.end, timezone) === day
+        )
+          return true;
+      }
+      const events = historicalByEmployee.get(String(employee.id)) || [];
+      return events.some((event: any) => {
+        const timestamp = Date.parse(String(event.timestamp));
+        return (
+          Number.isFinite(timestamp) &&
+          dayKey(new Date(timestamp), timezone) === day &&
+          (String(event.type) === "check-in" ||
+            String(event.type) === "check-out")
+        );
+      });
+    });
+    const result = reportEmployees.map((employee) => {
       const id = String(employee.id),
         isRotation =
           String(employee.scheduleType || "")
@@ -842,10 +865,7 @@ export async function handleDailyStatus(
       let schedule = scheduleFor(employee, day, timezone);
       if (
         !isRotation &&
-        day === today &&
-        !schedule.work &&
-        employee.workStartTime &&
-        employee.workEndTime
+        !schedule.work
       ) {
         const previousDay = addDays(day, -1);
         const previousSchedule = scheduleFor(employee, previousDay, timezone);
@@ -853,8 +873,7 @@ export async function handleDailyStatus(
           previousSchedule.work &&
           previousSchedule.start &&
           previousSchedule.end &&
-          now.getTime() >= previousSchedule.start.getTime() &&
-          now.getTime() < previousSchedule.end.getTime()
+          dayKey(previousSchedule.end, timezone) === day
         ) {
           schedule = previousSchedule;
         }
@@ -973,6 +992,20 @@ export async function handleDailyStatus(
             .reverse()
             .find((r: any) => String(r.type) === "check-out") || null;
       }
+      const dayActivity = rows.filter((row: any) => {
+        const timestamp = Date.parse(String(row.timestamp));
+        return (
+          Number.isFinite(timestamp) &&
+          dayKey(new Date(timestamp), timezone) === day
+        );
+      });
+      if (!checkIn)
+        checkIn = dayActivity.find((row: any) => String(row.type) === "check-in") || null;
+      if (!checkOut)
+        checkOut =
+          [...dayActivity]
+            .reverse()
+            .find((row: any) => String(row.type) === "check-out") || null;
       const permissionWindowStart = dailyRotationAttendance
         ? schedule.dailyAttendanceStart
         : schedule.start;
@@ -1051,7 +1084,6 @@ export async function handleDailyStatus(
           : schedule.start?.getTime();
       const isScheduledVip =
         Number(employee.isVip) === 1 &&
-        Number(employee.autoCheckIn) === 1 &&
         schedule.work &&
         !leaveIds.has(id) &&
         !permissionIds.has(id) &&
@@ -1142,6 +1174,7 @@ export async function handleDailyStatus(
         status = "NOT_STARTED";
       else if (!schedule.work) status = "REST";
       else status = "ABSENT";
+      if (!schedule.work && (checkIn || checkOut)) status = "PRESENT";
       const vipCheckIn =
         isScheduledVip && !checkIn
           ? isRotation &&
@@ -1155,7 +1188,6 @@ export async function handleDailyStatus(
           : checkIn?.timestamp || null;
       const vipCheckOut =
         isScheduledVip &&
-        Number(employee.autoCheckOut) === 1 &&
         !checkOut &&
         schedule.end &&
         (isRotation

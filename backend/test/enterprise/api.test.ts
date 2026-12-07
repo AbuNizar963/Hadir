@@ -1199,6 +1199,100 @@ test("automatic VIP attendance respects retained partially cancelled hourly HR l
   assert.deepEqual(result.created, []);
 });
 
+test("daily status includes scheduled employees and rest-day attendance activity only", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("UPDATE employees SET work_days_json='[0,2,3,4,5,6]' WHERE id='emp-2'");
+  d1.DB.exec("INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json) VALUES('emp-3','102','مها','active','ADMIN','09:00','17:00','[0,2,3,4,5,6]'),('emp-4','103','خالد','active','ADMIN','09:00','17:00','[0,2,3,4,5,6]'),('emp-5','104','ليلى','active','ADMIN','22:00','06:00','[0]')");
+  d1.DB.exec("INSERT INTO attendance(id,employee_id,job_number,employee_name,type,timestamp,lat,lng,distance_meters,device_id,ip,qr_code) VALUES('rest-in','emp-3','102','مها','check-in','2026-03-02T07:00:00.000Z',0,0,0,'device','127.0.0.1','test'),('rest-out','emp-3','102','مها','check-out','2026-03-02T15:00:00.000Z',0,0,0,'device','127.0.0.1','test'),('checkout-only','emp-4','103','خالد','check-out','2026-03-02T14:30:00.000Z',0,0,0,'device','127.0.0.1','test')");
+
+  const response = await handleDailyStatus(
+    request("/api/manager/daily-status?date=2026-03-02"),
+    { DB: d1.DB as any },
+    owner,
+    false,
+    "Asia/Damascus",
+    new Date("2026-03-02T16:00:00.000Z"),
+  );
+  assert.equal(response.status, 200);
+  const data = await response.json() as {
+    employees: Array<{
+      employeeId: string;
+      status: string;
+      checkInAt: string | null;
+      checkOutAt: string | null;
+    }>;
+  };
+  const byId = new Map(data.employees.map((employee) => [employee.employeeId, employee]));
+  assert.equal(byId.get("emp-1")?.status, "ABSENT");
+  assert.equal(byId.has("emp-2"), false);
+  assert.equal(byId.get("emp-3")?.status, "PRESENT");
+  assert.equal(byId.get("emp-3")?.checkInAt, "2026-03-02T07:00:00.000Z");
+  assert.equal(byId.get("emp-3")?.checkOutAt, "2026-03-02T15:00:00.000Z");
+  assert.equal(byId.get("emp-4")?.status, "PRESENT");
+  assert.equal(byId.get("emp-4")?.checkOutAt, "2026-03-02T14:30:00.000Z");
+  assert.equal(byId.get("emp-5")?.status, "ABSENT");
+});
+
+test("VIP automatic checkout honors VIP status even when the standalone checkout flag is off", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("UPDATE employees SET is_vip=1,auto_check_in=0,auto_check_out=0,work_start_time='09:00',work_end_time='17:00',work_days_json='[0,1,2,3,4,5,6]' WHERE id='emp-1'");
+  d1.DB.exec("INSERT INTO attendance(id,employee_id,job_number,employee_name,type,timestamp,lat,lng,distance_meters,device_id,ip,qr_code) VALUES('vip-in','emp-1','100','أحمد','check-in','2026-04-04T06:00:00.000Z',0,0,0,'device','127.0.0.1','test')");
+
+  const writes: Array<{ type: string; timestamp: string }> = [];
+  const result = await runAutomaticAttendance(
+    { DB: d1.DB as any } as any,
+    new Date("2026-04-04T15:00:00.000Z"),
+    async (_env, employee, type, timestamp) => {
+      writes.push({ type, timestamp });
+      d1.DB.exec(`INSERT INTO attendance(id,employee_id,job_number,employee_name,type,timestamp,lat,lng,distance_meters,device_id,ip,qr_code) VALUES('vip-auto-out','${employee.id}','${employee.jobNumber}','${employee.name}','${type}','${timestamp}',0,0,0,'device','127.0.0.1','test')`);
+      return { type, timestamp };
+    },
+  );
+
+  assert.equal(result.processed, 1);
+  assert.deepEqual(writes, [{ type: "check-out", timestamp: "2026-04-04T14:00:00.000Z" }]);
+  const repeated = await runAutomaticAttendance(
+    { DB: d1.DB as any } as any,
+    new Date("2026-04-04T15:05:00.000Z"),
+    async (_env, _employee, type, timestamp) => {
+      writes.push({ type, timestamp });
+      return { type, timestamp };
+    },
+  );
+  assert.deepEqual(repeated.created, []);
+  assert.equal(writes.length, 1);
+});
+
+test("daily status reflects both VIP automatic events when standalone flags are off", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("UPDATE employees SET is_vip=1,auto_check_in=0,auto_check_out=0,work_start_time='09:00',work_end_time='17:00',work_days_json='[0,1,2,3,4,5,6]' WHERE id='emp-1'");
+
+  const response = await handleDailyStatus(
+    request("/api/manager/daily-status?date=2026-04-04"),
+    { DB: d1.DB as any },
+    owner,
+    false,
+    "Asia/Damascus",
+    new Date("2026-04-04T15:00:00.000Z"),
+  );
+  assert.equal(response.status, 200);
+  const data = await response.json() as {
+    employees: Array<{
+      employeeId: string;
+      status: string;
+      checkInAt: string | null;
+      checkOutAt: string | null;
+    }>;
+  };
+  const employee = data.employees.find((row) => row.employeeId === "emp-1");
+  assert.equal(employee?.status, "PRESENT");
+  assert.equal(employee?.checkInAt, "2026-04-04T06:00:00.000Z");
+  assert.equal(employee?.checkOutAt, "2026-04-04T14:00:00.000Z");
+});
+
 test("approved and normally completed full-day HR leave suppress daily absence", async () => {
   const d1 = createTestDb();
   seed(d1);
