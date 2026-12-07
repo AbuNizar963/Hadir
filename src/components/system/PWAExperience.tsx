@@ -8,7 +8,7 @@ type BeforeInstallPromptEvent = Event & {
   }>;
 };
 
-const INSTALL_DISMISSED_KEY = "hadir.pwa.install.dismissed";
+const INSTALL_REMINDER_DAY_KEY = "hadir.pwa.install.reminder-day";
 const UPDATE_DISMISSED_KEY = "hadir.pwa.update.dismissed";
 const UPDATE_BUILD_VERSION_KEY = "hadir.pwa.last-open-build-version";
 const PWA_INSTALL_VERSION = "v3";
@@ -52,13 +52,47 @@ function isMobile() {
   return /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent);
 }
 
-function installDismissedThisVersion() {
+function localDayKey() {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
+function installReminderStamp() {
+  return `${PWA_INSTALL_VERSION}:${localDayKey()}`;
+}
+
+function installReminderShownToday() {
+  const stamp = installReminderStamp();
+
   try {
-    return (
-      sessionStorage.getItem(INSTALL_DISMISSED_KEY) === PWA_INSTALL_VERSION
-    );
+    if (localStorage.getItem(INSTALL_REMINDER_DAY_KEY) === stamp) return true;
+  } catch {
+    // Try session storage when persistent browser storage is unavailable.
+  }
+
+  try {
+    return sessionStorage.getItem(INSTALL_REMINDER_DAY_KEY) === stamp;
   } catch {
     return false;
+  }
+}
+
+function rememberInstallReminderShown() {
+  const stamp = installReminderStamp();
+
+  try {
+    localStorage.setItem(INSTALL_REMINDER_DAY_KEY, stamp);
+    return;
+  } catch {
+    // Fall back to this browser session in restricted storage contexts.
+  }
+
+  try {
+    sessionStorage.setItem(INSTALL_REMINDER_DAY_KEY, stamp);
+  } catch {
+    // Storage may be unavailable in private/restricted browser contexts.
   }
 }
 
@@ -97,8 +131,12 @@ export default function PWAExperience() {
       setInstallEvent(install);
       setManualInstallVisible(false);
 
-      if (!standalone && !installDismissedThisVersion()) {
-        window.setTimeout(() => setInstallVisible(true), 300);
+      if (!standalone && !installReminderShownToday()) {
+        window.setTimeout(() => {
+          if (isStandalone() || installReminderShownToday()) return;
+          rememberInstallReminderShown();
+          setInstallVisible(true);
+        }, 300);
       }
     };
 
@@ -109,7 +147,12 @@ export default function PWAExperience() {
       setStandalone(true);
 
       try {
-        sessionStorage.removeItem(INSTALL_DISMISSED_KEY);
+        localStorage.removeItem(INSTALL_REMINDER_DAY_KEY);
+      } catch {
+        // Storage can be unavailable in private/restricted browser contexts.
+      }
+      try {
+        sessionStorage.removeItem(INSTALL_REMINDER_DAY_KEY);
       } catch {
         // Storage can be unavailable in private/restricted browser contexts.
       }
@@ -135,14 +178,16 @@ export default function PWAExperience() {
     if (
       standalone ||
       installEvent ||
-      installDismissedThisVersion() ||
+      installReminderShownToday() ||
       !isMobile()
     ) {
       return;
     }
 
     const timer = window.setTimeout(() => {
-      if (!isStandalone()) setManualInstallVisible(true);
+      if (isStandalone() || installReminderShownToday()) return;
+      rememberInstallReminderShown();
+      setManualInstallVisible(true);
     }, 2200);
 
     return () => window.clearTimeout(timer);
@@ -331,12 +376,7 @@ export default function PWAExperience() {
   }, []);
 
   const dismissInstall = () => {
-    try {
-      sessionStorage.setItem(INSTALL_DISMISSED_KEY, PWA_INSTALL_VERSION);
-    } catch {
-      // Storage can be unavailable in private/restricted browser contexts.
-    }
-
+    rememberInstallReminderShown();
     setInstallVisible(false);
     setManualInstallVisible(false);
   };
@@ -350,13 +390,7 @@ export default function PWAExperience() {
     await currentEvent.prompt();
 
     const choice = await currentEvent.userChoice;
-    if (choice.outcome === "dismissed") {
-      try {
-        sessionStorage.setItem(INSTALL_DISMISSED_KEY, PWA_INSTALL_VERSION);
-      } catch {
-        // Storage can be unavailable in private/restricted browser contexts.
-      }
-    }
+    if (choice.outcome === "dismissed") rememberInstallReminderShown();
   };
 
   const update = async () => {
@@ -610,7 +644,7 @@ export default function PWAExperience() {
                 onClick={install}
                 className="rounded-xl bg-primary px-4 py-2 text-sm font-bold text-primary-foreground"
               >
-                تثبيت الآن
+                تثبيت
               </button>
               <button
                 type="button"
