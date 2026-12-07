@@ -21,7 +21,7 @@
   },
   "devDependencies": {
     "tsx": "^4.23.15",
-    "wrangler": "4.169.0"
+    "wrangler": "4.169.1"
   },
   "overrides": {
     "sharp": "0.35.5",
