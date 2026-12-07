@@ -622,7 +622,9 @@ export default function ManagerReports() {
           freshDailyStatusMap,
         );
       });
-      const freshSummaries = freshCalculated.filter((s) => s.workDays > 0);
+      const freshSummaries = freshCalculated.filter((s) =>
+        freshDailyStatusMap.has(s.employee.id),
+      );
       setEmployees(freshEmployees);
       setAudit(freshAudit);
       setRequests(freshRequests);
@@ -648,6 +650,7 @@ export default function ManagerReports() {
     const load = async () => {
       setLoading(true);
       setError(null);
+      setDailyStatus([]);
       const e: string[] = [];
       try {
         const x = await getBackendEmployees();
@@ -740,9 +743,9 @@ export default function ManagerReports() {
   const summaries = useMemo(
     () =>
       mode === "daily"
-        ? calculatedSummaries.filter((s) => s.workDays > 0)
+        ? calculatedSummaries.filter((s) => dailyStatusMap.has(s.employee.id))
         : calculatedSummaries,
-    [calculatedSummaries, mode],
+    [calculatedSummaries, mode, dailyStatusMap],
   );
   const expandedEmployee = useMemo(
     () =>
@@ -805,9 +808,7 @@ export default function ManagerReports() {
     () =>
       mode === "daily"
         ? serviceRows(
-            summaries.filter(
-              (s) => getEmployeeWorkPeriod(s.employee, dateOf(date)).isWorkDay,
-            ),
+            summaries,
             dates,
             index,
             settings,
