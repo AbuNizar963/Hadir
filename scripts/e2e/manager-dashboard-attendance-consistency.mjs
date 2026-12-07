@@ -111,16 +111,25 @@ try {
     await route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
   });
 
-  await page.addInitScript(() => {
+  await page.addInitScript((mockCenterResponse) => {
     const originalFetch = window.fetch.bind(window);
     window.fetch = (input, init) => {
       const requestUrl = typeof input === "string" ? input : input.url;
-      if (new URL(requestUrl, window.location.href).pathname === "/api/me") {
+      const requestPath = new URL(requestUrl, window.location.href).pathname;
+      if (requestPath === "/api/me") {
         return Promise.resolve(
           new Response(
             JSON.stringify({ user: { id: "e2e-owner", name: "اختبار", role: "owner", username: "e2e" } }),
             { status: 200, headers: { "content-type": "application/json" } },
           ),
+        );
+      }
+      if (requestPath === "/api/manager/attendance-center") {
+        return Promise.resolve(
+          new Response(JSON.stringify(mockCenterResponse), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
         );
       }
       return originalFetch(input, init);
@@ -130,7 +139,7 @@ try {
       JSON.stringify({ loginAt: new Date().toISOString(), name: "اختبار", role: "owner", jobNumber: "e2e", accountId: "e2e-owner" }),
     );
     localStorage.setItem("hadir.api.token.admin", "e2e-token");
-  });
+  }, centerResponse);
 
   await page.goto(`${baseUrl}/manager`, { waitUntil: "networkidle" });
   console.log(`E2E URL after navigation: ${page.url()}`);
