@@ -225,6 +225,7 @@ type AttendanceCenterResponse = {
     computedAt?: string;
     total?: number;
     counts?: Record<string, number>;
+    rosterCounts?: Record<string, number>;
     employees?: Array<{
       attendanceDay: string;
       employeeId: string;
@@ -235,6 +236,19 @@ type AttendanceCenterResponse = {
       scheduleType: string;
       checkInAt: string | null;
       checkOutAt: string | null;
+      scheduledStart: string | null;
+      scheduledEnd: string | null;
+    }>;
+    restEmployees?: Array<{
+      attendanceDay: string;
+      employeeId: string;
+      employeeName: string;
+      jobNumber: string;
+      status: "REST";
+      statusLabel: string;
+      scheduleType: string;
+      checkInAt: null;
+      checkOutAt: null;
       scheduledStart: string | null;
       scheduledEnd: string | null;
     }>;

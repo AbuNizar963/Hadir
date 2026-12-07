@@ -1370,6 +1370,57 @@ export async function handleDailyStatus(
         notes,
       };
     });
+    // REST is intentionally excluded from the report rows, but the manager
+    // dashboard still needs an authoritative roster for employees whose
+    // schedule is a genuine rest day. Derive it from the same schedule engine
+    // and the same timezone, rather than asking consumers to infer it from
+    // report rows that have already filtered REST out.
+    const restEmployees = employees
+      .map((employee) => {
+        const schedule = scheduleFor(employee, day, timezone);
+        if (schedule.status !== "REST") return null;
+
+        // An administrative overnight shift belongs to the previous workday;
+        // do not misclassify its calendar end as a rest day.
+        if (!schedule.work) {
+          const previousSchedule = scheduleFor(employee, addDays(day, -1), timezone);
+          if (
+            previousSchedule.work &&
+            previousSchedule.end &&
+            dayKey(previousSchedule.end, timezone) === day
+          )
+            return null;
+        }
+
+        return {
+          attendanceDay: day,
+          employeeId: String(employee.id),
+          employeeName: String(employee.name || ""),
+          jobNumber: String(employee.jobNumber || ""),
+          status: "REST" as const,
+          statusLabel: statusLabel("REST"),
+          scheduleType: String(employee.scheduleType || "ADMIN").toUpperCase(),
+          checkInAt: null,
+          checkOutAt: null,
+          rotationPeriodCheckInAt: null,
+          scheduledStart: schedule.start?.toISOString() || null,
+          scheduledEnd: schedule.end?.toISOString() || null,
+          rotationDailyAttendanceEnabled: false,
+          rotationDailyAttendanceTime: null,
+          workedMinutes: null,
+          expectedMinutes: 0,
+          permissionMinutes: 0,
+          hourlyLeaveMinutes: 0,
+          approvedExcusedMinutes: 0,
+          lateMinutes: 0,
+          earlyLeaveMinutes: 0,
+          overtimeMinutes: 0,
+          open: false,
+          exceptionCode: null,
+          notes: "راحة مجدولة خارج تقرير اليوم",
+        };
+      })
+      .filter((row): row is NonNullable<typeof row> => row !== null);
     const computedAt = new Date().toISOString();
     if (persist && result.length) {
       const storedQuery = await env.DB.prepare(
@@ -1422,7 +1473,12 @@ export async function handleDailyStatus(
       computedAt,
       total: result.length,
       counts,
+      rosterCounts: {
+        ...counts,
+        REST: restEmployees.length,
+      },
       employees: result,
+      restEmployees,
     });
   } catch (error) {
     console.error("daily-status failed", error);
