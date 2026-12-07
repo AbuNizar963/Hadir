@@ -79,6 +79,7 @@ function isReportableDailyRow(row: DailyStatusRow) {
 
 export default function ManagerDashboard() {
   const [rows, setRows] = useState<DailyStatusRow[]>([]);
+  const [restRows, setRestRows] = useState<DailyStatusRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
@@ -106,6 +107,7 @@ export default function ManagerDashboard() {
 
         const employees = center.attendance?.employees || [];
         setRows(employees as DailyStatusRow[]);
+        setRestRows((center.attendance?.restEmployees || []) as DailyStatusRow[]);
         setError(null);
         setLoading(false);
       } catch (err) {
@@ -187,8 +189,8 @@ export default function ManagerDashboard() {
   );
 
   const restIds = useMemo(
-    () => new Set(allCurrentRows.filter(isRest).map((row) => row.employeeId)),
-    [allCurrentRows],
+    () => new Set(restRows.map((row) => row.employeeId)),
+    [restRows],
   );
 
   const notStartedIds = useMemo(
@@ -228,7 +230,7 @@ export default function ManagerDashboard() {
   );
 
   const filteredRows = useMemo(() => {
-    const sourceRows = filter === "rest" ? allCurrentRows : reportableRows;
+    const sourceRows = filter === "rest" ? restRows : reportableRows;
     return sourceRows.filter((row) => {
       const id = row.employeeId;
 
@@ -245,7 +247,7 @@ export default function ManagerDashboard() {
       return true;
     });
   }, [
-    allCurrentRows,
+    restRows,
     reportableRows,
     search,
     filter,
