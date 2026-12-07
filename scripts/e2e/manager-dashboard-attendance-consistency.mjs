@@ -76,6 +76,8 @@ let centerCalls = 0;
 const browser = await chromium.launch({ headless: true });
 try {
   const page = await browser.newPage();
+  page.on("console", (message) => console.log(`BROWSER ${message.type()}: ${message.text()}`));
+  page.on("pageerror", (error) => console.log(`BROWSER pageerror: ${error.stack || error.message}`));
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/api/manager/attendance-center") {
@@ -107,6 +109,7 @@ try {
   });
 
   await page.goto(`${baseUrl}/manager`, { waitUntil: "networkidle" });
+  console.log(`E2E URL after navigation: ${page.url()}`);
   await page.getByText("حالة الموظفين الحالية").waitFor();
 
   const cards = page.locator("button").filter({ hasText: "عرض القائمة" });
