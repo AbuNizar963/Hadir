@@ -112,6 +112,19 @@ try {
   });
 
   await page.addInitScript(() => {
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const requestUrl = typeof input === "string" ? input : input.url;
+      if (new URL(requestUrl, window.location.href).pathname === "/api/me") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ user: { id: "e2e-owner", name: "اختبار", role: "owner", username: "e2e" } }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      return originalFetch(input, init);
+    };
     localStorage.setItem(
       "hadir.manager_session",
       JSON.stringify({ loginAt: new Date().toISOString(), name: "اختبار", role: "owner", jobNumber: "e2e", accountId: "e2e-owner" }),
