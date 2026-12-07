@@ -101,7 +101,7 @@ try {
       await route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
       return;
     }
-    await route.abort("blockedbyclient");
+    await route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
   });
 
   await page.addInitScript(() => {
