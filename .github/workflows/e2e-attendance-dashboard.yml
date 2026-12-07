@@ -34,11 +34,8 @@ jobs:
       - name: Install application dependencies
         run: bun install --frozen-lockfile
 
-      - name: Install Playwright test runner
-        run: npm install --no-save --legacy-peer-deps --ignore-scripts --no-audit --no-fund playwright@1.65.2
-
       - name: Install Chromium
-        run: npx playwright install chromium
+        run: bunx playwright install chromium
 
       - name: Typecheck
         run: npm run typecheck
