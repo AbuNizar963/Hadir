@@ -85,6 +85,13 @@ try {
     if (!response.url().includes("/api/me")) return;
     console.log(`E2E /api/me response: ${response.status()} ${await response.text()}`);
   });
+  await page.route("**/api/me**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ user: { id: "e2e-owner", name: "اختبار", role: "owner", username: "e2e" } }),
+    });
+  });
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/api/manager/attendance-center") {
@@ -93,14 +100,6 @@ try {
         status: 200,
         contentType: "application/json",
         body: JSON.stringify(centerResponse),
-      });
-      return;
-    }
-    if (url.pathname === "/api/me") {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ user: { id: "e2e-owner", name: "اختبار", role: "owner", username: "e2e" } }),
       });
       return;
     }
