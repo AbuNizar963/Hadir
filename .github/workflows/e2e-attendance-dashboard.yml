@@ -38,7 +38,7 @@ jobs:
         run: npm install --no-save --legacy-peer-deps --ignore-scripts --no-audit --no-fund playwright@1.51.1
 
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install chromium
 
       - name: Typecheck
         run: npm run typecheck
