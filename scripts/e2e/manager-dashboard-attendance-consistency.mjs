@@ -112,6 +112,7 @@ try {
   });
 
   await page.addInitScript((mockCenterResponse) => {
+    window.__attendanceCenterCalls = 0;
     const originalFetch = window.fetch.bind(window);
     window.fetch = (input, init) => {
       const requestUrl = typeof input === "string" ? input : input.url;
@@ -125,6 +126,7 @@ try {
         );
       }
       if (requestPath === "/api/manager/attendance-center") {
+        window.__attendanceCenterCalls += 1;
         return Promise.resolve(
           new Response(JSON.stringify(mockCenterResponse), {
             status: 200,
@@ -169,7 +171,8 @@ try {
     if (!shownNames.includes(name)) throw new Error(`الموظف غير ظاهر في التقرير المركزي: ${name}`);
   }
 
-  if (centerCalls < 1) throw new Error("لم تستدعِ اللوحة واجهة attendance-center");
+  const centerFetchCalls = await page.evaluate(() => window.__attendanceCenterCalls || 0);
+  if (centerCalls + centerFetchCalls < 1) throw new Error("لم تستدعِ اللوحة واجهة attendance-center");
 
   console.log("PASS: manager dashboard cards match central attendance-engine classifications.");
 } finally {
