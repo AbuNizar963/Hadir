@@ -97,6 +97,10 @@ try {
       });
       return;
     }
+    if (url.pathname === "/api/audit" || url.pathname === "/api/requests") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
+      return;
+    }
     await route.abort("blockedbyclient");
   });
 
