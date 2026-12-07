@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test:attendance-pending-store": "bun test scripts/attendance-pending-store.test.ts"
+    "test:attendance-pending-store": "bun test scripts/attendance-pending-store.test.ts",
+    "test:e2e:attendance-dashboard": "node scripts/e2e/manager-dashboard-attendance-consistency.mjs"
   },
   "dependencies": {
     "@fingerprintjs/fingerprintjs": "^4.6.2",
