@@ -40,7 +40,14 @@ const centerResponse = {
     counts: Object.fromEntries(
       employees.map(({ status }) => [status, employees.filter((row) => row.status === status).length]),
     ),
+    rosterCounts: {
+      ...Object.fromEntries(
+        employees.map(({ status }) => [status, employees.filter((row) => row.status === status).length]),
+      ),
+      REST: 1,
+    },
     employees,
+    restEmployees: employees.filter((row) => row.status === "REST"),
   },
   report: {
     rows: employees.filter((row) => row.status !== "REST"),
