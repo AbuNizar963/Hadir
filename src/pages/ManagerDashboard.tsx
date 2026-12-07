@@ -9,7 +9,8 @@ import {
   ClipboardCheck,
 } from "lucide-react";
 import ManagerLayout from "@/components/layout/ManagerLayout";
-import { getDailyStatus, type DailyStatusRow } from "@/lib/dailyStatus";
+import type { DailyStatusRow } from "@/lib/dailyStatus";
+import { getAttendanceCenter } from "@/lib/professionalAttendanceReport";
 import { todayKey } from "@/lib/utils";
 
 import { getSystemTimeZone } from "@/lib/systemTimezone";
@@ -76,54 +77,13 @@ function isReportableDailyRow(row: DailyStatusRow) {
   return status !== "REST" && status !== "HOLIDAY";
 }
 
-function alignCurrentShiftStatus(
-  row: DailyStatusRow,
-  nowMs: number,
-  today: string,
-): DailyStatusRow {
-  if (row.status !== "NOT_STARTED" || !row.scheduledStart) {
-    return row;
-  }
-
-  const scheduledStartMs = new Date(row.scheduledStart).getTime();
-  if (!Number.isFinite(scheduledStartMs) || nowMs < scheduledStartMs) {
-    return row;
-  }
-
-  // The server snapshot can legitimately be a few seconds/minutes behind the
-  // wall clock. Once the scheduled start has arrived, a NOT_STARTED row is no
-  // longer a valid live state. If a check-in is already present, preserve the
-  // server's attendance state; otherwise show the employee as absent until the
-  // next attendance event is received.
-  if (row.checkInAt) {
-    return {
-      ...row,
-      status: "PRESENT",
-      statusLabel: "حاضر",
-    };
-  }
-
-  return {
-    ...row,
-    attendanceDay: row.attendanceDay || today,
-    status: "ABSENT",
-    statusLabel: "غائب",
-  };
-}
-
 export default function ManagerDashboard() {
   const [rows, setRows] = useState<DailyStatusRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const today = todayKey();
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   useEffect(() => {
     let active = true;
@@ -141,10 +101,11 @@ export default function ManagerDashboard() {
       queued = false;
 
       try {
-        const result = await getDailyStatus(today);
+        const center = await getAttendanceCenter(today, today);
         if (!active) return;
 
-        setRows(Array.isArray(result.employees) ? result.employees : []);
+        const employees = center.attendance?.employees || [];
+        setRows(employees as DailyStatusRow[]);
         setError(null);
         setLoading(false);
       } catch (err) {
@@ -187,10 +148,9 @@ export default function ManagerDashboard() {
     };
   }, [today]);
 
-  const allCurrentRows = useMemo(
-    () => rows.map((row) => alignCurrentShiftStatus(row, nowMs, today)),
-    [rows, nowMs, today],
-  );
+  // The central attendance engine owns the live state. Do not reinterpret
+  // NOT_STARTED/ABSENT in the browser using a separate clock or timezone.
+  const allCurrentRows = rows;
   const reportableRows = useMemo(
     () => allCurrentRows.filter(isReportableDailyRow),
     [allCurrentRows],
