@@ -114,6 +114,7 @@ try {
 
   await page.goto(`${baseUrl}/manager`, { waitUntil: "networkidle" });
   console.log(`E2E URL after navigation: ${page.url()}`);
+  console.log(`E2E body text: ${(await page.locator("body").innerText()).slice(0, 1000)}`);
   await page.getByText("حالة الموظفين الحالية").waitFor();
 
   const cards = page.locator("button").filter({ hasText: "عرض القائمة" });
