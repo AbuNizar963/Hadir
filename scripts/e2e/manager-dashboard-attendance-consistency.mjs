@@ -73,18 +73,9 @@ const expected = {
 };
 
 let centerCalls = 0;
-const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true });
 try {
   const page = await browser.newPage();
-  page.on("console", (message) => console.log(`BROWSER ${message.type()}: ${message.text()}`));
-  page.on("pageerror", (error) => console.log(`BROWSER pageerror: ${error.stack || error.message}`));
-  page.on("request", (request) => {
-    if (request.url().includes("/api/me")) console.log(`E2E /api/me request: ${request.url()}`);
-  });
-  page.on("response", async (response) => {
-    if (!response.url().includes("/api/me")) return;
-    console.log(`E2E /api/me response: ${response.status()} ${await response.text()}`);
-  });
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/api/manager/attendance-center") {
@@ -144,9 +135,6 @@ try {
   }, centerResponse);
 
   await page.goto(`${baseUrl}/manager`, { waitUntil: "networkidle" });
-  console.log(`E2E URL after navigation: ${page.url()}`);
-  console.log(`E2E sessions: ${await page.evaluate(() => JSON.stringify({ manager: localStorage.getItem("hadir.manager_session"), employee: localStorage.getItem("hadir.session"), adminToken: localStorage.getItem("hadir.api.token.admin") }))}`);
-  console.log(`E2E body text: ${(await page.locator("body").innerText()).slice(0, 1000)}`);
   await page.getByText("حالة الموظفين الحالية").waitFor();
 
   const cards = page.locator("button").filter({ hasText: "عرض القائمة" });
