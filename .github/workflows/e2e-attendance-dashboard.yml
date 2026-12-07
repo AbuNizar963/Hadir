@@ -1,0 +1,62 @@
+name: E2E Attendance Dashboard Consistency
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "scripts/e2e/**"
+      - "package.json"
+      - "bun.lock"
+      - "vite.config.*"
+      - ".github/workflows/e2e-attendance-dashboard.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  manager-dashboard-consistency:
+    name: Manager dashboard matches central attendance engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.2.15
+
+      - name: Install application dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install Chromium
+        run: bunx playwright install chromium
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build isolated frontend
+        env:
+          VITE_BASE_PATH: /
+          VITE_API_URL: http://127.0.0.1:4173
+        run: npm run build
+
+      - name: Start isolated preview server
+        run: |
+          nohup npm run preview -- --host 127.0.0.1 --port 4173 >/tmp/hadir-e2e-preview.log 2>&1 &
+          for _ in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:4173/ >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/hadir-e2e-preview.log
+          exit 1
+
+      - name: Run attendance dashboard E2E
+        env:
+          BASE_URL: http://127.0.0.1:4173
+        run: npm run test:e2e:attendance-dashboard

@@ -219,7 +219,26 @@ type AttendanceCenterResponse = {
   date: string;
   from: string;
   to: string;
-  attendance: Record<string, unknown>;
+  attendance: {
+    attendanceDay?: string;
+    timezone?: string;
+    computedAt?: string;
+    total?: number;
+    counts?: Record<string, number>;
+    employees?: Array<{
+      attendanceDay: string;
+      employeeId: string;
+      employeeName: string;
+      jobNumber: string;
+      status: ProfessionalAttendanceStatus;
+      statusLabel: string;
+      scheduleType: string;
+      checkInAt: string | null;
+      checkOutAt: string | null;
+      scheduledStart: string | null;
+      scheduledEnd: string | null;
+    }>;
+  };
   report: ProfessionalAttendanceReport;
   integrity: {
     readOnly: boolean;
@@ -256,6 +275,15 @@ export async function getProfessionalAttendanceReport(
   to: string,
   employeeId?: string,
 ) {
+  const data = await getAttendanceCenter(from, to, employeeId);
+  return data.report;
+}
+
+export async function getAttendanceCenter(
+  from: string,
+  to: string,
+  employeeId?: string,
+): Promise<AttendanceCenterResponse> {
   const query = new URLSearchParams({ date: to, from, to });
   if (employeeId) query.set("employeeId", employeeId);
   const response = await fetch(
@@ -269,16 +297,22 @@ export async function getProfessionalAttendanceReport(
   const data: unknown = await response.json().catch(() => null);
   if (!response.ok)
     throw new Error(responseError(data) || `HTTP ${response.status}`);
-  if (!data || typeof data !== "object" || !("report" in data))
-    throw new Error("استجابة مركز التقرير غير صالحة");
-  const report = (data as AttendanceCenterResponse).report;
+  if (
+    !data ||
+    typeof data !== "object" ||
+    !("report" in data) ||
+    !("attendance" in data)
+  )
+    throw new Error("استجابة مركز الحضور غير صالحة");
+  const center = data as AttendanceCenterResponse;
+  const report = center.report;
   if (!report || !Array.isArray(report.rows))
     throw new Error("استجابة مركز التقرير غير صالحة");
   const byStatus: Partial<Record<ProfessionalAttendanceStatus, number>> = {};
   for (const row of report.rows)
     byStatus[row.status] = (byStatus[row.status] || 0) + 1;
   report.dataQuality = { ...report.dataQuality, byStatus };
-  return report;
+  return center;
 }
 
 export async function getProfessionalAttendanceDrilldown(
