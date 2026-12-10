@@ -6,7 +6,8 @@ import {
   getConfiguredSystemTimeZone,
 } from "./system-timezone";
 import { administratorCanAccessEmployee, resolveOrganizationAssignment } from "./organizational-scope";
-import { dayKey } from "./enterprise/time";
+import { addDays, dayKey } from "./enterprise/time";
+import { DEFAULT_POLICY_VERSION } from "./enterprise/types";
 import { resolveEmployeeStatusAt } from "./enterprise/repository";
 
 type Env = {
@@ -199,6 +200,40 @@ function employeeOut(row: any, policyMinutes = 0) {
     autoCheckIn: Boolean(row.auto_check_in),
     autoCheckOut: Boolean(row.auto_check_out),
   };
+}
+
+function jsonArray(value: unknown): unknown[] {
+  try {
+    const parsed = JSON.parse(String(value || "[]"));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function scheduleSnapshot(employee: any, body: Record<string, any>) {
+  const kind = String(body.scheduleType ?? employee.schedule_type ?? "ADMIN").toUpperCase() === "ROTATION"
+    ? "ROTATION"
+    : "FIXED";
+  const start = body.workStartTime ?? employee.work_start_time ?? "09:00";
+  const end = body.workEndTime ?? employee.work_end_time ?? "16:00";
+  const snapshot: Record<string, unknown> = {
+    kind,
+    workDays: Array.isArray(body.workDays) ? body.workDays : jsonArray(employee.work_days_json),
+    segments: [{ start, end }],
+    graceMinutes: Number(body.gracePeriodMinutes ?? employee.grace_period_minutes ?? 10),
+  };
+  if (kind === "ROTATION") {
+    const onDays = Math.max(1, Number(body.rotationDaysOn ?? employee.rotation_days_on ?? 4));
+    snapshot.rotation = {
+      anchorDate: body.rotationStartDate ?? employee.rotation_start_date,
+      onDays,
+      offDays: Number(body.rotationDaysOff ?? employee.rotation_days_off ?? 4),
+      startTime: start,
+      shiftDurationMinutes: onDays * 24 * 60,
+    };
+  }
+  return snapshot;
 }
 
 async function saveEmployee(
@@ -440,6 +475,16 @@ async function saveEmployee(
     return json({ ok: true, employee: employeeOut(current) }, 200, o);
 
   const timestamp = now();
+  const scheduleChanged = [
+    "scheduleType",
+    "rotationStartDate",
+    "workStartTime",
+    "workEndTime",
+    "rotationDaysOn",
+    "rotationDaysOff",
+    "gracePeriodMinutes",
+    "workDays",
+  ].some((key) => body[key] !== undefined);
 
   try {
     const statements: D1PreparedStatement[] = [];
@@ -449,6 +494,49 @@ async function saveEmployee(
           `UPDATE employees SET ${sets.join(",")} WHERE id=?`,
         ).bind(...values, id),
       );
+    if (scheduleChanged) {
+      const scheduleTable = await env.DB.prepare(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='schedule_assignments' LIMIT 1",
+      ).first<{ name: string }>();
+      if (scheduleTable) {
+        const previous = await env.DB.prepare(
+          "SELECT id,effective_from AS effectiveFrom,effective_to AS effectiveTo FROM schedule_assignments WHERE employee_id=? AND effective_from<=? AND (effective_to IS NULL OR effective_to>=?) ORDER BY effective_from DESC LIMIT 1",
+        ).bind(id, systemDay, systemDay).first<any>();
+        const snapshot = JSON.stringify(scheduleSnapshot(current, body));
+        if (previous?.effectiveFrom === systemDay) {
+          statements.push(
+            env.DB.prepare(
+              "UPDATE schedule_assignments SET schedule_json=?,policy_version=?,created_at=?,created_by=?,reason=? WHERE id=?",
+            ).bind(snapshot, DEFAULT_POLICY_VERSION, timestamp, a.id, String(body.scheduleReason || body.reason || "تغيير جدول الموظف").trim() || "تغيير جدول الموظف", previous.id),
+          );
+        } else {
+          if (previous) {
+            statements.push(
+              env.DB.prepare("UPDATE schedule_assignments SET effective_to=? WHERE id=?")
+                .bind(addDays(systemDay, -1), previous.id),
+            );
+          } else {
+            statements.push(
+              env.DB.prepare(
+                "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason,supersedes_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
+              ).bind(
+                crypto.randomUUID(), id, "2000-01-01", addDays(systemDay, -1),
+                JSON.stringify(scheduleSnapshot(current, {})), DEFAULT_POLICY_VERSION,
+                timestamp, a.id, "لقطة تاريخية قبل أول تغيير لجدول الموظف", null,
+              ),
+            );
+          }
+          statements.push(
+            env.DB.prepare(
+              "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason,supersedes_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            ).bind(
+              crypto.randomUUID(), id, systemDay, null, snapshot, DEFAULT_POLICY_VERSION,
+              timestamp, a.id, String(body.scheduleReason || body.reason || "تغيير جدول الموظف").trim() || "تغيير جدول الموظف", previous?.id || null,
+            ),
+          );
+        }
+      }
+    }
     if (lifecycleEventTypes.length) {
       const lifecycleTable = await env.DB.prepare(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='employee_lifecycle_events' LIMIT 1",
