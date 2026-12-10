@@ -240,6 +240,12 @@ export class TestD1 {
         "utf8",
       ),
     );
+    this.exec(
+      readFileSync(
+        resolve(process.cwd(), "migrations/0048_attendance_derivative_rebuild_queue.sql"),
+        "utf8",
+      ),
+    );
   }
 
   exec(sql: string): void {
