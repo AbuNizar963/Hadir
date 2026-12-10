@@ -112,7 +112,7 @@ const days = [
 const labels: Record<Status, string> = {
   present: "حاضر",
   late: "حضور متأخر",
-  absent: "متغيب",
+  absent: "غائب",
   permission: "استئذان معتمد",
   leave: "إجازة معتمدة",
   off: "يوم راحة/عطلة",
@@ -796,7 +796,7 @@ export default function ManagerReports() {
   );
   const chartData = [
       { label: "حاضر", value: total.present },
-      { label: "متغيب", value: total.absent },
+      { label: "غائب", value: total.absent },
       { label: "استئذان معتمد", value: total.permission },
       { label: "إجازة معتمدة", value: total.leave },
       { label: "انصراف مبكر", value: total.early },
@@ -1415,14 +1415,14 @@ export default function ManagerReports() {
       ) : (
         <section className="space-y-4">
           <div className="overflow-auto rounded-xl border">
-            <table className="w-full text-sm">
+            <table className="w-full text-center text-sm">
               <thead>
                 <tr className="bg-secondary/50">
-                  <th className="text-right p-3">الموظف</th>
-                  <th className="text-right p-3">الاختصاص</th>
+                  <th className="p-3">الموظف</th>
+                  <th className="p-3">الاختصاص</th>
                   <th className="p-3">أيام العمل</th>
                   <th className="p-3">حاضر</th>
-                  <th className="p-3">متغيب</th>
+                  <th className="p-3">غائب</th>
                   <th className="p-3">حضور دون تسجيل انصراف</th>
                   <th className="p-3">حضور متأخر</th>
                   <th className="p-3">انصراف مبكر</th>

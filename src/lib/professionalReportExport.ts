@@ -138,7 +138,7 @@ function finishSheet(ws: XLSX.WorkSheet, freeze = "A4") {
 function statusTone(
   value: string,
 ): "neutral" | "success" | "danger" | "warning" {
-  if (value.includes("غياب") || value.includes("متغيب") || value.includes("حضور دون تسجيل انصراف")) return "danger";
+  if (value.includes("غياب") || value.includes("غائب") || value.includes("حضور دون تسجيل انصراف")) return "danger";
   if (
     value.includes("تأخر") ||
     value.includes("مبكر") ||
@@ -219,7 +219,7 @@ export function downloadProfessionalAttendanceReport(args: ExportArgs) {
     [],
     ["مؤشرات الأداء الرئيسية", "", "", ""],
     ["نسبة الحضور", attendanceRate, "أيام العمل المسجلة", total.workDays],
-    ["حاضر", total.present, "متغيب", total.absent],
+    ["حاضر", total.present, "غائب", total.absent],
     ["حضور متأخر", total.late, "انصراف مبكر", total.early],
     ["حضور دون تسجيل انصراف", total.open, "يوم راحة/عطلة", total.off],
     ["استئذان معتمد (دقائق)", total.permissionMinutes, "إجازة ساعية (دقائق)", total.hourlyLeaveMinutes],
@@ -261,7 +261,7 @@ export function downloadProfessionalAttendanceReport(args: ExportArgs) {
     "نوع العمل",
     "أيام العمل",
     "حاضر",
-    "متغيب",
+    "غائب",
     "انصراف مبكر",
     "حضور متأخر",
     "حضور دون تسجيل انصراف",

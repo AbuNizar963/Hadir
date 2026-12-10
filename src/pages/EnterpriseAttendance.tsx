@@ -29,7 +29,7 @@ import { CalendarDays, Clock3, ListChecks, RefreshCw, ShieldCheck } from "lucide
 const statusLabels: Record<string, string> = {
   PRESENT: "حاضر",
   LATE: "حضور متأخر",
-  ABSENT: "متغيب",
+  ABSENT: "غائب",
   OPEN_SHIFT: "مناوبة مفتوحة",
   NOT_STARTED: "لم يحِن موعد الدوام",
   REST: "يوم راحة مجدول",
@@ -51,7 +51,7 @@ const shiftLabels: Record<string, string> = {
   OPEN: "مفتوحة",
   MISSING_CHECK_OUT: "انصراف غير مسجل",
   OVERDUE_OPEN_SHIFT: "مناوبة مفتوحة متأخرة",
-  NO_SHOW: "متغيب",
+  NO_SHOW: "غائب",
   SCHEDULED: "مجدولة",
   INVALID: "غير صالحة",
 };

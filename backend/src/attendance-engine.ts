@@ -48,11 +48,11 @@ const statusLabel = (status: Status) =>
   ({
     PRESENT: "حاضر",
     LATE: "حضور متأخر",
-    ABSENT: "متغيب",
+    ABSENT: "غائب",
     REST: "يوم راحة مجدول",
     LEAVE: "إجازة معتمدة",
     PERMISSION: "استئذان معتمد",
-    ESCAPED: "انصراف دون تصريح",
+    ESCAPED: "هارب",
     NOT_STARTED: "لم يحِن موعد الدوام",
     HOLIDAY: "عطلة رسمية",
     INVALID: "خلل في جدول الدوام",

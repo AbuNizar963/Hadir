@@ -58,11 +58,11 @@ import { getSystemTimeZone } from "@/lib/systemTimezone";
 const labels: Record<string, string> = {
   PRESENT: "حضر في الموعد",
   LATE: "حضر بعد الموعد",
-  ABSENT: "متغيب",
+  ABSENT: "غائب",
   LEAVE: "في إجازة",
   PERMISSION: "مأذون له",
   REST: "يوم راحة",
-  ESCAPED: "انصراف دون تصريح",
+  ESCAPED: "هارب",
   NOT_STARTED: "لم يحن موعد دوامه",
   HOLIDAY: "عطلة رسمية",
   INVALID: "خلل في جدول الدوام",
@@ -127,7 +127,7 @@ const getExceptionLabel = (
   status?: string | null,
 ) =>
   status === "ESCAPED"
-    ? "انصراف دون تصريح"
+    ? "هارب"
     : code
       ? exceptionLabels[code] || code
       : "—";
@@ -485,7 +485,7 @@ export default function GlobalAttendanceReports() {
           specialty: row.attendanceSource,
           date: row.attendanceDay,
           day: row.attendanceDay,
-          status: "متغيب",
+          status: "غائب",
           checkIn: "—",
           checkOut: "—",
           worked: "—",
@@ -762,7 +762,7 @@ export default function GlobalAttendanceReports() {
                                           : "invalid";
                     const noteLabels: Record<string, string> = {
                       CHECKOUT_WITHOUT_CHECKIN: "انصراف دون حضور",
-                      ESCAPED: "انصراف دون تصريح",
+                      ESCAPED: "هارب",
                       MISSING_CHECKOUT: "انصراف غير مسجل",
                       ABSENT_NO_APPROVED_REASON: "لم يسجل حضورًا ولم يوجد عذر معتمد",
                       LATE_ARRIVAL: "حضور بعد الموعد",
@@ -812,7 +812,7 @@ export default function GlobalAttendanceReports() {
                             (r.exceptionCode
                               ? noteLabels[r.exceptionCode] || r.exceptionCode
                               : r.status === "ESCAPED"
-                                ? "انصراف دون تصريح"
+                                ? "هارب"
                                 : "—")}
                         </td>
                       </tr>
@@ -1078,7 +1078,7 @@ export default function GlobalAttendanceReports() {
                             <Bar
                               yAxisId="count"
                               dataKey="absent"
-                              name="متغيب"
+                              name="غائب"
                               stackId="attendance"
                               fill="hsl(var(--chart-absent))"
                               radius={[4, 4, 0, 0]}
@@ -1378,9 +1378,9 @@ export default function GlobalAttendanceReports() {
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="overflow-x-auto">
-                  <table className="w-full min-w-[1050px] text-sm">
+                  <table className="w-full min-w-[1050px] text-center text-sm">
                     <thead>
-                      <tr className="border-b text-right">
+                      <tr className="border-b text-center">
                         {[
                           "التاريخ",
                           "الموظف",
@@ -1430,7 +1430,7 @@ export default function GlobalAttendanceReports() {
                           <td className="p-3 font-semibold">
                             <button
                               type="button"
-                              className="text-right font-semibold text-foreground underline-offset-4 hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              className="text-center font-semibold text-foreground underline-offset-4 hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                               onClick={(event) => {
                                 event.stopPropagation();
                                 void openDetail(
@@ -1501,15 +1501,15 @@ export default function GlobalAttendanceReports() {
                   <CardTitle className="text-lg">تحليل الموظفين</CardTitle>
                 </CardHeader>
                 <CardContent className="overflow-x-auto">
-                  <table className="w-full min-w-[900px] text-sm">
+                  <table className="w-full min-w-[900px] text-center text-sm">
                     <thead>
-                      <tr className="border-b text-right">
+                      <tr className="border-b text-center">
                         {[
                           "الموظف",
                           "الأيام",
                           "حاضر",
                           "حضور متأخر",
-                          "متغيب",
+                          "غائب",
                           "حضور دون تسجيل انصراف",
                           "العمل",
                           "التأخر",
@@ -1561,9 +1561,9 @@ export default function GlobalAttendanceReports() {
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="overflow-x-auto">
-                  <table className="w-full min-w-[900px] text-sm">
+                  <table className="w-full min-w-[900px] text-center text-sm">
                     <thead>
-                      <tr className="border-b text-right">
+                      <tr className="border-b text-center">
                         <th className="p-3">التاريخ</th>
                         <th className="p-3">الموظف</th>
                         <th className="p-3">الكود</th>

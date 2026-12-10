@@ -458,12 +458,12 @@ export default function EmployeeHome() {
 
   const statusMeta = {
     ESCAPED: {
-      label: "انصراف دون تصريح",
-      detail: "تم رصد انصراف دون تصريح؛ يتطلب مراجعة الإدارة.",
+      label: "هارب",
+      detail: "تم رصد هروب؛ يتطلب مراجعة الإدارة.",
       tone: "danger",
     },
     ABSENT: {
-      label: "متغيب",
+      label: "غائب",
       detail: "لم يسجل حضورًا ولم يوجد عذر معتمد.",
       tone: "danger",
     },
