@@ -1512,6 +1512,7 @@ export default {
         if (!(await administratorCanAccessEmployee(env.DB, actor, employeeId)))
           return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
 
+        const archiveRequestId = req.headers.get("x-request-id")?.trim() || crypto.randomUUID();
         try {
           // Archive instead of deleting: attendance, leave, payroll, review,
           // audit and compliance history must remain available for retention.
@@ -1590,11 +1591,16 @@ export default {
         } catch (error) {
           const message =
             error instanceof Error ? error.message : String(error || "");
-          console.error("employee-archive-failed", { employeeId, message });
+          console.error("employee-archive-failed", {
+            employeeId,
+            requestId: archiveRequestId,
+            message,
+          });
           return json(
             {
-              error: "تعذرت أرشفة الموظف بسبب قيد في قاعدة البيانات.",
+              error: "تعذرت أرشفة الموظف. لم تُحذف السجلات التاريخية.",
               code: "EMPLOYEE_ARCHIVE_FAILED",
+              requestId: archiveRequestId,
             },
             409,
             origin,
