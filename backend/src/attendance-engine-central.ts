@@ -528,7 +528,7 @@ export async function correctAttendanceThroughCentralEngine(
     if (event) {
       const actor: RebuildActor = {
         id: input.actorId,
-        role: "staff",
+        role: input.actorRole || "staff",
         name: input.actorName,
       };
       const rawEvent = await env.DB.prepare(
@@ -566,7 +566,11 @@ export async function correctAttendanceThroughCentralEngine(
         employeeId: event.employee_id,
         attendanceDay: dayKey(event.occurred_at, event.timezone),
         reason: "correction-derived-refresh",
-        actor: { id: input.actorId, name: input.actorName, role: "staff" },
+        actor: {
+          id: input.actorId,
+          name: input.actorName,
+          role: input.actorRole || "staff",
+        },
         error,
       });
     }

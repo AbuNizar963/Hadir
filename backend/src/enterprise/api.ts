@@ -258,6 +258,7 @@ export async function handleEnterpriseApi(
       provenance: {
         ...(input.provenance || {}),
         actorId: currentActor.id,
+        actorName: currentActor.name,
         actorRole: currentActor.role,
         timezoneChangeId: timezoneResolution.changeId,
         requestId: req.headers.get("cf-ray") || undefined,
@@ -357,6 +358,7 @@ export async function handleEnterpriseApi(
       replacement: input.replacement,
       actorId: currentActor.id,
       actorName: currentActor.name,
+      actorRole: currentActor.role,
     });
     if ("ok" in result && result.ok === false) {
       return json({ error: result.error, code: result.code }, 400, origin);

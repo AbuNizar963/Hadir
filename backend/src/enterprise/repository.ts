@@ -320,6 +320,7 @@ export async function appendCorrection(
     reason: string;
     actorId: string;
     actorName: string;
+    actorRole?: string;
     replacement?: EventCorrection["replacement"];
     createdAt?: string;
   },
