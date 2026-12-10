@@ -572,7 +572,7 @@ class _AdminMobileSettingsReferencePageState
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'حول التطبيق والتحديثات',
+                    'التحديثات والإصدارات',
                     style: TextStyle(
                       color: scheme.onSurface,
                       fontSize: 13,
@@ -581,7 +581,7 @@ class _AdminMobileSettingsReferencePageState
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    'معلومات النسخة والتحقق من أحدث إصدار رسمي',
+                    'معلومات الإصدار والتحقق من أحدث نسخة رسمية',
                     style: TextStyle(
                       color: scheme.onSurfaceVariant,
                       fontSize: 10,

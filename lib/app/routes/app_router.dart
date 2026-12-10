@@ -475,13 +475,13 @@ GoRouter buildAppRouter() => GoRouter(
         GoRoute(
           path: '/history',
           builder: (_, __) => const SwipeBackPage(
-            child: JibbleHistoryPage(),
+            child: AttendanceHistoryPage(),
           ),
         ),
         GoRoute(
           path: '/employee/history',
           builder: (_, __) => const SwipeBackPage(
-            child: JibbleHistoryPage(),
+            child: AttendanceHistoryPage(),
           ),
         ),
         GoRoute(

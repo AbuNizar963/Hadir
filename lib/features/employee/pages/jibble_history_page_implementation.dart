@@ -6,14 +6,14 @@ import '../../../core/hadir_brand.dart';
 import '../../../core/hadir_time.dart';
 import '../../../core/session.dart';
 
-class JibbleHistoryPage extends StatefulWidget {
-  const JibbleHistoryPage({super.key});
+class AttendanceHistoryPage extends StatefulWidget {
+  const AttendanceHistoryPage({super.key});
 
   @override
-  State<JibbleHistoryPage> createState() => _JibbleHistoryPageState();
+  State<AttendanceHistoryPage> createState() => _AttendanceHistoryPageState();
 }
 
-class _JibbleHistoryPageState extends State<JibbleHistoryPage> {
+class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
   final _session = HadirSession();
   List<dynamic> _records = const [];
   bool _loading = true;
@@ -319,3 +319,6 @@ class _RowSkeleton extends StatelessWidget {
     );
   }
 }
+
+/// Compatibility alias for integrations that still import the legacy symbol.
+typedef JibbleHistoryPage = AttendanceHistoryPage;
