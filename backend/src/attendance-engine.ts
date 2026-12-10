@@ -1288,20 +1288,20 @@ export async function handleDailyStatus(
           : 0;
       const hasShiftCheckIn = isRotation
         ? !!periodCheckIn || isScheduledVip
-        : !!checkIn;
+        : !!centralCheckInAt;
       const shiftEnded = isRotation
         ? hasShiftCheckIn &&
-          !checkOut &&
+          !centralCheckOutAt &&
           rotationEndDay &&
           !!schedule.end &&
           now.getTime() >= schedule.end.getTime()
-        : !!checkIn &&
-          !checkOut &&
+        : hasShiftCheckIn &&
+          !centralCheckOutAt &&
           !!schedule.end &&
           (day < today ||
             (day === today && now.getTime() >= schedule.end.getTime()));
       const exceptionCode =
-        checkOut && !hasShiftCheckIn
+        centralCheckOutAt && !hasShiftCheckIn
           ? "CHECKOUT_WITHOUT_CHECKIN"
           : shiftEnded && (status === "PRESENT" || status === "LATE")
             ? "MISSING_CHECKOUT"
@@ -1329,6 +1329,8 @@ export async function handleDailyStatus(
               ? "لم يسجل حضور لهذا اليوم"
               : shiftEnded
                 ? "لم يسجل انصراف"
+                : isScheduledVip && centralCheckOutAt && !checkOut
+                  ? "انصراف تلقائي محتسب حسب نهاية الدوام"
                 : isRotation &&
                     rotationEndDay &&
                     schedule.end &&

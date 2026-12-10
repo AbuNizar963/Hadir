@@ -1265,6 +1265,39 @@ test("VIP automatic checkout honors VIP status even when the standalone checkout
   assert.equal(writes.length, 1);
 });
 
+test("VIP with a recorded check-in is not marked missing checkout when the scheduled checkout is computed", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("UPDATE employees SET is_vip=1,auto_check_in=0,auto_check_out=0,work_start_time='09:00',work_end_time='17:00',work_days_json='[0,1,2,3,4,5,6]' WHERE id='emp-1'");
+  d1.DB.exec("INSERT INTO attendance(id,employee_id,job_number,employee_name,type,timestamp,lat,lng,distance_meters,device_id,ip,qr_code) VALUES('vip-in-no-out','emp-1','100','أحمد','check-in','2026-04-04T06:00:00.000Z',0,0,0,'device','127.0.0.1','test')");
+
+  const response = await handleDailyStatus(
+    request("/api/manager/daily-status?date=2026-04-04"),
+    { DB: d1.DB as any },
+    owner,
+    false,
+    "Asia/Damascus",
+    new Date("2026-04-04T15:00:00.000Z"),
+  );
+  assert.equal(response.status, 200);
+  const data = await response.json() as {
+    employees: Array<{
+      employeeId: string;
+      checkInAt: string | null;
+      checkOutAt: string | null;
+      open: number;
+      exceptionCode: string | null;
+      notes: string;
+    }>;
+  };
+  const employee = data.employees.find((row) => row.employeeId === "emp-1");
+  assert.equal(employee?.checkInAt, "2026-04-04T06:00:00.000Z");
+  assert.equal(employee?.checkOutAt, "2026-04-04T14:00:00.000Z");
+  assert.equal(employee?.open, 0);
+  assert.notEqual(employee?.exceptionCode, "MISSING_CHECKOUT");
+  assert.equal(employee?.notes, "انصراف تلقائي محتسب حسب نهاية الدوام");
+});
+
 test("daily status reflects both VIP automatic events when standalone flags are off", async () => {
   const d1 = createTestDb();
   seed(d1);
