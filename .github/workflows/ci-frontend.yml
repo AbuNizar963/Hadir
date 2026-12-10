@@ -40,6 +40,8 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Verify SPA routes and Cloudflare Pages fallback
         run: bun run verify:routes
+      - name: Verify web and Flutter feature parity matrix
+        run: bun run verify:parity
       - name: Test durable attendance replay storage
         run: bun run test:attendance-pending-store
       - name: Typecheck

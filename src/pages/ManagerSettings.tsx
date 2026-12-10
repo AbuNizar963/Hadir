@@ -262,8 +262,8 @@ const tabs: Array<{
   },
   {
     id: "updates",
-    label: "إحصائيات التحديثات",
-    hint: "تنزيلات الإصدارات ومعماريات الأجهزة",
+    label: "التحديثات والإصدارات",
+    hint: "تنزيلات الإصدارات ودعم الأجهزة",
     icon: "updates",
     code: "04",
   },
@@ -299,6 +299,10 @@ function TabIcon({ type }: { type: SettingsIcon }) {
 export default function ManagerSettings() {
   const [s, setS] = useState<Settings>(getSettings());
   const [saved, setSaved] = useState(false);
+  const [savedSnapshot, setSavedSnapshot] = useState(() =>
+    JSON.stringify(getSettings()),
+  );
+  const settingsDirty = JSON.stringify(s) !== savedSnapshot;
   const [savingSettings, setSavingSettings] = useState(false);
   const [savingLocation, setSavingLocation] = useState(false);
   const [deletingLocationId, setDeletingLocationId] = useState<string | null>(
@@ -377,6 +381,7 @@ export default function ManagerSettings() {
         });
         setSystemTimeZone(merged.timezone || DEFAULT_SYSTEM_TIME_ZONE);
         setS(merged);
+        setSavedSnapshot(JSON.stringify(merged));
         setLocLat(merged.workSiteLat);
         setLocLng(merged.workSiteLng);
         setLocRadius(merged.radiusMeters);
@@ -388,6 +393,15 @@ export default function ManagerSettings() {
       cancelled = true;
     };
   }, []);
+  useEffect(() => {
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!settingsDirty) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [settingsDirty]);
   useEffect(() => {
     const root = settingsRef.current;
     if (!root) return;
@@ -519,6 +533,7 @@ export default function ManagerSettings() {
         }
       } else saveSettings(next);
       setS(next);
+      setSavedSnapshot(JSON.stringify(next));
       setSystemTimeZone(next.timezone || DEFAULT_SYSTEM_TIME_ZONE);
       setPassword("");
       setSaved(true);
@@ -2122,24 +2137,26 @@ export default function ManagerSettings() {
 
       <div
         hidden={categoryListOpen}
+        data-dirty={settingsDirty ? "true" : "false"}
         className="settings-save-bar border-t border-border/70 bg-background/95 px-3 py-2.5 shadow-[0_-8px_30px_rgba(0,0,0,.12)] backdrop-blur-xl sm:px-6"
       >
         <div className="settings-save-bar__inner">
           <div className="settings-save-bar__copy">
             <div className="text-xs font-black">تغييرات الإعدادات</div>
             <div className="text-[10px] text-muted-foreground">
-              احفظ التعديلات لتطبيقها على النظام.
+              {settingsDirty ? "لديك تغييرات غير محفوظة." : "كل التغييرات محفوظة."}
             </div>
           </div>
           <div className="settings-save-bar__actions">
-            {saved && <span className="settings-saved-status">تم الحفظ ✓</span>}
+            {saved && <span className="settings-saved-status" role="status" aria-live="polite">تم الحفظ ✓</span>}
             <button
               type="button"
               className="btn-primary settings-save-button"
               onClick={() => void save()}
-              disabled={savingSettings}
+              disabled={savingSettings || !settingsDirty}
+              aria-disabled={savingSettings || !settingsDirty}
             >
-              {savingSettings ? "جارٍ الحفظ..." : "حفظ الإعدادات"}
+              {savingSettings ? "جارٍ الحفظ..." : settingsDirty ? "حفظ الإعدادات" : "محفوظة"}
             </button>
           </div>
         </div>

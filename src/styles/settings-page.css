@@ -283,3 +283,21 @@ main > section.hud-card { width: 100%; min-width: 0; }
 
 /* Use the HADIR identity green consistently across settings categories. */
 .settings-page .settings-nav-icon { background: #15803d !important; color: #fff !important; }
+
+/* Safe-save state: keep the action visible while making unsaved work unmistakable. */
+.settings-save-bar[data-dirty="true"] {
+  border-top-color: hsl(var(--primary) / .42);
+}
+.settings-save-bar[data-dirty="true"] .settings-save-button {
+  box-shadow: 0 0 0 3px hsl(var(--primary) / .12);
+}
+.settings-save-bar[data-dirty="false"] .settings-save-button {
+  opacity: .72;
+}
+.settings-save-bar .settings-save-button:disabled {
+  cursor: not-allowed;
+}
+@media (max-width: 420px) {
+  .settings-brand-name { max-width: 55vw; }
+  .settings-nav-item { min-height: 68px; }
+}
