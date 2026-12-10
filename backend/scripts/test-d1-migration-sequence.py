@@ -23,6 +23,7 @@ EXPECTED_TAIL = [
     "0045_hr_request_event_immutability.sql",
     "0046_hr_approval_delegation_history.sql",
     "0047_durable_notification_outbox.sql",
+    "0048_attendance_derivative_rebuild_queue.sql",
 ]
 
 
@@ -94,8 +95,8 @@ def main() -> None:
     missing = [name for name in EXPECTED_TAIL if name not in names]
     require(not missing, f"Required migration sequence is incomplete: {missing}")
 
-    tail = [name for name in names if re.match(r"^(003[6-9]|004[0-7])_", name)]
-    require(tail == EXPECTED_TAIL, f"Unexpected 0036-0046 migration order: {tail}")
+    tail = [name for name in names if re.match(r"^(003[6-9]|004[0-8])_", name)]
+    require(tail == EXPECTED_TAIL, f"Unexpected 0036-0048 migration order: {tail}")
     prefixes = [name[:4] for name in tail]
     require(len(prefixes) == len(set(prefixes)), "Duplicate numeric prefixes exist in 0036-0046")
 
@@ -517,6 +518,71 @@ def main() -> None:
     )
     print("0047 durable notification outbox schema, due index and production/stage parity: OK.")
 
+    # Verify the durable attendance-derivative rebuild queue and production/stage parity.
+    stage_rebuild_queue = stage_dir / "0048_attendance_derivative_rebuild_queue.sql"
+    production_rebuild_queue = MIGRATIONS / "0048_attendance_derivative_rebuild_queue.sql"
+    require(stage_rebuild_queue.is_file(), "Missing staged 0048 attendance rebuild queue migration")
+    require(
+        stage_rebuild_queue.read_text(encoding="utf-8") == production_rebuild_queue.read_text(encoding="utf-8"),
+        "0048 production/stage attendance rebuild queue migrations differ",
+    )
+    rebuild_queue_columns = set(table_columns(db, "attendance_derivative_rebuild_queue"))
+    required_rebuild_queue_columns = {
+        "id", "dedupe_key", "event_id", "employee_id", "attendance_day", "reason",
+        "actor_id", "actor_name", "actor_role", "provenance_json", "status", "attempts",
+        "available_at", "claimed_at", "completed_at", "last_error", "created_at", "updated_at",
+    }
+    require(
+        required_rebuild_queue_columns <= rebuild_queue_columns,
+        "0048 attendance rebuild queue columns missing: "
+        + str(sorted(required_rebuild_queue_columns - rebuild_queue_columns)),
+    )
+    rebuild_queue_indexes = index_details(db, "attendance_derivative_rebuild_queue")
+    expected_rebuild_queue_indexes = {
+        "idx_attendance_derivative_queue_ready": ["status", "available_at", "created_at"],
+        "idx_attendance_derivative_queue_employee_day": ["employee_id", "attendance_day"],
+        "idx_attendance_derivative_queue_event": ["event_id"],
+    }
+    for index_name, columns in expected_rebuild_queue_indexes.items():
+        require(
+            index_name in rebuild_queue_indexes
+            and rebuild_queue_indexes[index_name]["columns"] == columns,
+            f"0048 attendance rebuild queue index is incorrect: {index_name}={rebuild_queue_indexes}",
+        )
+    db.execute(
+        """
+        INSERT INTO attendance_derivative_rebuild_queue (
+          id, dedupe_key, event_id, employee_id, attendance_day, reason,
+          actor_id, actor_name, actor_role, provenance_json, status, attempts,
+          available_at, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 0, ?, ?, ?)
+        """,
+        (
+            "attendance-rebuild-migration-test",
+            "attendance-rebuild-migration-test-key",
+            "attendance-event-migration-test",
+            "migration-test-employee",
+            "2026-12-05",
+            "migration test",
+            "migration-test-actor",
+            "Migration Test",
+            "owner",
+            '{"source":"migration-test"}',
+            "2026-12-05",
+            "2026-12-05",
+            "2026-12-05",
+        ),
+    )
+    queue_row = db.execute(
+        "SELECT status, attempts, provenance_json FROM attendance_derivative_rebuild_queue WHERE id=?",
+        ("attendance-rebuild-migration-test",),
+    ).fetchone()
+    require(
+        queue_row == ("PENDING", 0, '{"source":"migration-test"}'),
+        f"0048 attendance rebuild queue row mismatch: {queue_row}",
+    )
+    print("0048 attendance derivative rebuild queue schema, indexes and production/stage parity: OK.")
+
     # Verify the permission-minute columns added by 0044 (renumbered from 0043).
     fact_columns = set(table_columns(db, "attendance_reporting_facts"))
     required_fact_columns = {
@@ -638,7 +704,7 @@ def main() -> None:
 
     print(
         f"Synthetic production-schema baseline plus {len(EXPECTED_TAIL)} migrations passed; "
-        "0036-0047 collision resolved; integrity_check=ok; foreign_key_check=clean."
+        "0036-0048 collision resolved; integrity_check=ok; foreign_key_check=clean."
     )
     db.close()
 
