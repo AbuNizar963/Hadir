@@ -47,15 +47,15 @@ type Status =
 const statusLabel = (status: Status) =>
   ({
     PRESENT: "حاضر",
-    LATE: "متأخر",
-    ABSENT: "غياب",
-    REST: "راحة",
-    LEAVE: "إجازة",
-    PERMISSION: "استئذان",
-    ESCAPED: "هارب",
-    NOT_STARTED: "لم يبدأ",
+    LATE: "حضور متأخر",
+    ABSENT: "متغيب",
+    REST: "يوم راحة مجدول",
+    LEAVE: "إجازة معتمدة",
+    PERMISSION: "استئذان معتمد",
+    ESCAPED: "انصراف دون تصريح",
+    NOT_STARTED: "لم يحِن موعد الدوام",
     HOLIDAY: "عطلة رسمية",
-    INVALID: "غير صالح",
+    INVALID: "خلل في جدول الدوام",
   })[status];
 function lateNote(minutes: number) {
   const hours = Math.floor(minutes / 60);
@@ -1419,7 +1419,7 @@ export async function handleDailyStatus(
           overtimeMinutes: 0,
           open: false,
           exceptionCode: null,
-          notes: "راحة مجدولة خارج تقرير اليوم",
+          notes: "يوم راحة مجدول؛ لا يوجد دوام مقرر لهذا اليوم",
         };
       })
       .filter((row): row is NonNullable<typeof row> => row !== null);

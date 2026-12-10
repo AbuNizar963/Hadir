@@ -458,22 +458,22 @@ export default function EmployeeHome() {
 
   const statusMeta = {
     ESCAPED: {
-      label: "هارب",
-      detail: "مسجل كحالة هروب حتى تسجيل العودة.",
+      label: "انصراف دون تصريح",
+      detail: "تم رصد انصراف دون تصريح؛ يتطلب مراجعة الإدارة.",
       tone: "danger",
     },
     ABSENT: {
-      label: "غائب",
-      detail: "بدأت فترة الدوام ولم يُسجل حضور.",
+      label: "متغيب",
+      detail: "لم يسجل حضورًا ولم يوجد عذر معتمد.",
       tone: "danger",
     },
     LEAVE: {
-      label: "إجازة",
+      label: "إجازة معتمدة",
       detail: "لديك إجازة معتمدة لهذا اليوم.",
       tone: "accent",
     },
     PERMISSION: {
-      label: "إذن",
+      label: "استئذان معتمد",
       detail: "لديك إذن معتمد لهذا اليوم.",
       tone: "accent",
     },
@@ -483,18 +483,18 @@ export default function EmployeeHome() {
       tone: "primary",
     },
     LATE: {
-      label: "متأخر",
-      detail: "تم تسجيل حضورك بعد بداية الفترة.",
+      label: "حضور متأخر",
+      detail: "تم تسجيل حضورك بعد بداية الدوام.",
       tone: "warning",
     },
     REST: {
-      label: "راحة",
-      detail: "اليوم ليس ضمن أيام العمل.",
+      label: "يوم راحة مجدول",
+      detail: "يوم راحة مجدول؛ لا يوجد دوام مقرر لهذا اليوم.",
       tone: "accent",
     },
     NOT_STARTED: {
-      label: "لم يبدأ العمل بعد",
-      detail: "لم يحن وقت بداية العمل بعد.",
+      label: "لم يحِن موعد الدوام",
+      detail: "لم يحِن موعد الدوام بعد.",
       tone: "secondary",
     },
     COMPLETED: {

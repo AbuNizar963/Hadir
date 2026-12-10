@@ -28,14 +28,14 @@ import { CalendarDays, Clock3, ListChecks, RefreshCw, ShieldCheck } from "lucide
 
 const statusLabels: Record<string, string> = {
   PRESENT: "حاضر",
-  LATE: "متأخر",
-  ABSENT: "غياب",
+  LATE: "حضور متأخر",
+  ABSENT: "متغيب",
   OPEN_SHIFT: "مناوبة مفتوحة",
-  NOT_STARTED: "لم يبدأ",
-  REST: "راحة",
-  LEAVE: "إجازة",
+  NOT_STARTED: "لم يحِن موعد الدوام",
+  REST: "يوم راحة مجدول",
+  LEAVE: "إجازة معتمدة",
   HOLIDAY: "عطلة رسمية",
-  INVALID: "غير صالح",
+  INVALID: "خلل في جدول الدوام",
 };
 
 const eventLabels: Record<string, string> = {
@@ -49,9 +49,9 @@ const eventLabels: Record<string, string> = {
 const shiftLabels: Record<string, string> = {
   COMPLETE: "مكتملة",
   OPEN: "مفتوحة",
-  MISSING_CHECK_OUT: "خروج مفقود",
-  OVERDUE_OPEN_SHIFT: "مفتوحة متأخرة",
-  NO_SHOW: "غياب",
+  MISSING_CHECK_OUT: "انصراف غير مسجل",
+  OVERDUE_OPEN_SHIFT: "مناوبة مفتوحة متأخرة",
+  NO_SHOW: "متغيب",
   SCHEDULED: "مجدولة",
   INVALID: "غير صالحة",
 };

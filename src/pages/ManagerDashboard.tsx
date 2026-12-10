@@ -40,21 +40,21 @@ function statusLabel(row: DailyStatusRow) {
     case "PRESENT":
       return "حاضر";
     case "LATE":
-      return "متأخر";
+      return "حضور متأخر";
     case "ABSENT":
-      return "غائب";
+      return "متغيب";
     case "REST":
-      return "راحة";
+      return "يوم راحة مجدول";
     case "NOT_STARTED":
-      return "لم يبدأ";
+      return "لم يحِن موعد الدوام";
     case "LEAVE":
-      return "إجازة";
+      return "إجازة معتمدة";
     case "PERMISSION":
-      return "إذن";
+      return "استئذان معتمد";
     case "ESCAPED":
-      return "هارب";
+      return "انصراف دون تصريح";
     case "INVALID":
-      return "جدول غير صالح";
+      return "خلل في جدول الدوام";
     default:
       return "غير محدد";
   }
@@ -269,13 +269,13 @@ export default function ManagerDashboard() {
   const filters: Array<[Filter, string]> = [
     ["all", "الكل"],
     ["present", "الحاضرون"],
-    ["absent", "الغائبون"],
-    ["late", "المتأخرون"],
-    ["notStarted", "لم يبدأ"],
-    ["rest", "الراحة (خارج تقرير اليوم)"],
-    ["leave", "الإجازات"],
-    ["permission", "المستأذنون"],
-    ["escaped", "الهاربون"],
+    ["absent", "المتغيبون"],
+    ["late", "الحضور المتأخر"],
+    ["notStarted", "لم يحِن موعد دوامهم"],
+    ["rest", "أيام الراحة المجدولة"],
+    ["leave", "الإجازات المعتمدة"],
+    ["permission", "الاستئذانات المعتمدة"],
+    ["escaped", "الانصراف دون تصريح"],
   ];
 
   return (

@@ -56,17 +56,17 @@ import type { Employee } from "@/types";
 
 import { getSystemTimeZone } from "@/lib/systemTimezone";
 const labels: Record<string, string> = {
-  PRESENT: "حاضر",
-  LATE: "متأخر",
-  ABSENT: "غياب",
-  LEAVE: "إجازة",
-  PERMISSION: "استئذان",
-  REST: "راحة",
-  ESCAPED: "هارب",
-  NOT_STARTED: "لم يبدأ",
+  PRESENT: "حضر في الموعد",
+  LATE: "حضر بعد الموعد",
+  ABSENT: "متغيب",
+  LEAVE: "في إجازة",
+  PERMISSION: "مأذون له",
+  REST: "يوم راحة",
+  ESCAPED: "انصراف دون تصريح",
+  NOT_STARTED: "لم يحن موعد دوامه",
   HOLIDAY: "عطلة رسمية",
-  INVALID: "غير صالح",
-  MISSING_CHECKOUT: "انصراف معلق",
+  INVALID: "خلل في جدول الدوام",
+  MISSING_CHECKOUT: "انصراف غير مسجل",
 };
 
 const reportStatus = (
@@ -105,10 +105,10 @@ const chartStatusColors: Record<string, string> = {
 };
 
 const exceptionLabels: Record<string, string> = {
-  MISSING_CHECKOUT: "انصراف معلق",
+  MISSING_CHECKOUT: "انصراف غير مسجل",
   CHECKOUT_WITHOUT_CHECKIN: "انصراف دون حضور",
-  ABSENT_NO_APPROVED_REASON: "غياب دون عذر معتمد",
-  LATE_ARRIVAL: "تأخر في الحضور",
+  ABSENT_NO_APPROVED_REASON: "لم يسجل حضورًا ولم يوجد عذر معتمد",
+  LATE_ARRIVAL: "حضور بعد الموعد",
   EARLY_LEAVE: "انصراف مبكر",
   OVERTIME: "عمل إضافي",
 };
@@ -127,7 +127,7 @@ const getExceptionLabel = (
   status?: string | null,
 ) =>
   status === "ESCAPED"
-    ? "هرب من العمل"
+    ? "انصراف دون تصريح"
     : code
       ? exceptionLabels[code] || code
       : "—";
@@ -326,7 +326,10 @@ export default function GlobalAttendanceReports() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const daily = report?.analytics.dailySeries || [];
+  const daily = useMemo(
+    () => report?.analytics.dailySeries || [],
+    [report?.analytics.dailySeries],
+  );
   const rows = report?.rows || [];
   const employeeSummary = useMemo(
     () => report?.analytics.employeeSummaries || [],
@@ -482,7 +485,7 @@ export default function GlobalAttendanceReports() {
           specialty: row.attendanceSource,
           date: row.attendanceDay,
           day: row.attendanceDay,
-          status: "غياب",
+          status: "متغيب",
           checkIn: "—",
           checkOut: "—",
           worked: "—",
@@ -579,6 +582,12 @@ export default function GlobalAttendanceReports() {
         .global-attendance-print-title { font-size: 13pt; font-weight: 900; padding-bottom: 4mm; border-bottom: 0.5mm solid #111; }
         .global-attendance-print-table { width: 100% !important; max-width: 100% !important; box-sizing: border-box !important; border-collapse: separate !important; border-spacing: 0 !important; table-layout: fixed; font-size: 8pt; border: 0.8mm solid #111 !important; border-radius: 2mm !important; overflow: hidden !important; }
         .global-attendance-print-table th, .global-attendance-print-table td { border: 0 !important; border-left: 0.25mm solid #111 !important; border-bottom: 0.25mm solid #111 !important; padding: 1.2mm 1mm; vertical-align: middle; overflow-wrap: anywhere; word-break: break-word; box-sizing: border-box; }
+        .global-attendance-print-table th:nth-child(1), .global-attendance-print-table td:nth-child(1) { width: 6%; white-space: nowrap; }
+        .global-attendance-print-table th:nth-child(2), .global-attendance-print-table td:nth-child(2) { width: 21%; }
+        .global-attendance-print-table th:nth-child(3), .global-attendance-print-table td:nth-child(3) { width: 16%; }
+        .global-attendance-print-table th:nth-child(4), .global-attendance-print-table td:nth-child(4) { width: 13%; }
+        .global-attendance-print-table th:nth-child(5), .global-attendance-print-table td:nth-child(5), .global-attendance-print-table th:nth-child(6), .global-attendance-print-table td:nth-child(6) { width: 10%; white-space: nowrap; }
+        .global-attendance-print-table th:nth-child(7), .global-attendance-print-table td:nth-child(7) { width: 24%; }
         .global-attendance-print-table th:last-child, .global-attendance-print-table td:last-child { border-left: 0 !important; }
         .global-attendance-print-table thead tr:first-child th { border-top: 0 !important; }
         .global-attendance-print-table tbody tr:last-child td { border-bottom: 0 !important; }
@@ -675,18 +684,18 @@ export default function GlobalAttendanceReports() {
             <table className="global-attendance-print-table">
               <colgroup>
                 <col style={{ width: "6%" }} />
-                <col style={{ width: "17%" }} />
-                <col style={{ width: "22%" }} />
+                <col style={{ width: "21%" }} />
+                <col style={{ width: "16%" }} />
                 <col style={{ width: "13%" }} />
                 <col style={{ width: "10%" }} />
                 <col style={{ width: "10%" }} />
-                <col style={{ width: "22%" }} />
+                <col style={{ width: "24%" }} />
               </colgroup>
               <thead>
                 <tr>
                   <th>ت</th>
-                  <th>الاختصاص</th>
                   <th>اسم الموظف</th>
+                  <th>الاختصاص</th>
                   <th>الحالة</th>
                   <th>الحضور</th>
                   <th>الانصراف</th>
@@ -753,10 +762,10 @@ export default function GlobalAttendanceReports() {
                                           : "invalid";
                     const noteLabels: Record<string, string> = {
                       CHECKOUT_WITHOUT_CHECKIN: "انصراف دون حضور",
-                      ESCAPED: "هرب من العمل",
-                      MISSING_CHECKOUT: "انصراف معلق",
-                      ABSENT_NO_APPROVED_REASON: "غياب دون عذر معتمد",
-                      LATE_ARRIVAL: "تأخر في الحضور",
+                      ESCAPED: "انصراف دون تصريح",
+                      MISSING_CHECKOUT: "انصراف غير مسجل",
+                      ABSENT_NO_APPROVED_REASON: "لم يسجل حضورًا ولم يوجد عذر معتمد",
+                      LATE_ARRIVAL: "حضور بعد الموعد",
                       EARLY_LEAVE: "انصراف مبكر",
                       OVERTIME: "عمل إضافي",
                     };
@@ -766,12 +775,12 @@ export default function GlobalAttendanceReports() {
                           {i + 1}
                         </td>
                         <td>
-                          {employees.find(
-                            (e) => String(e.id) === String(r.employeeId),
-                          )?.specialties?.[0] || "غير محدد"}
+                          <strong>{r.employeeName}</strong>
                         </td>
                         <td>
-                          <strong>{r.employeeName}</strong>
+                          {employees.find(
+                            (e) => String(e.id) === String(r.employeeId),
+                          )?.specialties?.[0] || "بيانات الاختصاص غير محددة"}
                         </td>
                         <td className="global-attendance-print-center">
                           <span
@@ -803,7 +812,7 @@ export default function GlobalAttendanceReports() {
                             (r.exceptionCode
                               ? noteLabels[r.exceptionCode] || r.exceptionCode
                               : r.status === "ESCAPED"
-                                ? "هرب من العمل"
+                                ? "انصراف دون تصريح"
                                 : "—")}
                         </td>
                       </tr>
@@ -1061,7 +1070,7 @@ export default function GlobalAttendanceReports() {
                             <Bar
                               yAxisId="count"
                               dataKey="late"
-                              name="متأخر"
+                              name="حضور متأخر"
                               stackId="attendance"
                               fill="hsl(var(--chart-late))"
                               barSize={22}
@@ -1069,7 +1078,7 @@ export default function GlobalAttendanceReports() {
                             <Bar
                               yAxisId="count"
                               dataKey="absent"
-                              name="غياب"
+                              name="متغيب"
                               stackId="attendance"
                               fill="hsl(var(--chart-absent))"
                               radius={[4, 4, 0, 0]}
@@ -1499,9 +1508,9 @@ export default function GlobalAttendanceReports() {
                           "الموظف",
                           "الأيام",
                           "حاضر",
-                          "متأخر",
-                          "غياب",
-                          "انصراف معلق",
+                          "حضور متأخر",
+                          "متغيب",
+                          "حضور دون تسجيل انصراف",
                           "العمل",
                           "التأخر",
                           "الإضافي",
