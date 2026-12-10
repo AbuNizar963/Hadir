@@ -603,11 +603,11 @@ export default function EmployeeCenter() {
                     <b>{r.day}</b>
                     <div className="text-muted-foreground mt-1">
                       {r.in ? arTime(r.in) : "—"} →{" "}
-                      {r.out ? arTime(r.out) : "انصراف معلق"}
+                      {r.out ? arTime(r.out) : "انصراف غير مسجل"}
                     </div>
                   </div>
                   <span className="badge">
-                    {r.in && r.out ? "مكتمل" : "انصراف معلق"}
+                    {r.in && r.out ? "مكتمل" : "حضور دون تسجيل انصراف"}
                   </span>
                 </div>
               ))}

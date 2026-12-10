@@ -111,12 +111,12 @@ const days = [
 ];
 const labels: Record<Status, string> = {
   present: "حاضر",
-  late: "متأخر",
-  absent: "غياب",
-  permission: "استئذان",
-  leave: "إجازة",
-  off: "راحة/عطلة",
-  not_started: "لم يبدأ الدوام",
+  late: "حضور متأخر",
+  absent: "متغيب",
+  permission: "استئذان معتمد",
+  leave: "إجازة معتمدة",
+  off: "يوم راحة/عطلة",
+  not_started: "لم يحِن موعد الدوام",
 };
 const cls: Record<Status, string> = {
   present: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
@@ -344,7 +344,7 @@ function calculateDetails(
         : w.detail || "يوم عمل",
       requestText(requests, employee.id, k),
       em ? "انصراف مبكر" : "",
-      pendingCheckout ? "انصراف معلق" : "",
+      pendingCheckout ? "حضور دون تسجيل انصراف" : "",
     ]
       .filter(Boolean)
       .join(" · ");
@@ -796,12 +796,12 @@ export default function ManagerReports() {
   );
   const chartData = [
       { label: "حاضر", value: total.present },
-      { label: "غياب", value: total.absent },
-      { label: "استئذان", value: total.permission },
-      { label: "إجازة", value: total.leave },
+      { label: "متغيب", value: total.absent },
+      { label: "استئذان معتمد", value: total.permission },
+      { label: "إجازة معتمدة", value: total.leave },
       { label: "انصراف مبكر", value: total.early },
-      { label: "تأخر", value: total.late },
-      { label: "انصراف معلق", value: total.open },
+      { label: "حضور متأخر", value: total.late },
+      { label: "حضور دون تسجيل انصراف", value: total.open },
     ],
     max = Math.max(1, ...chartData.map((x) => x.value));
   const dailyServiceRows = useMemo(
@@ -816,7 +816,7 @@ export default function ManagerReports() {
             dailyStatusMap,
           )
         : [],
-    [mode, summaries, dates, index, settings, requests, dailyStatusMap, date],
+    [mode, summaries, dates, index, settings, requests, dailyStatusMap],
   );
   const groups = useMemo(() => {
     const map = new Map<string, ServiceRow[]>();
@@ -982,7 +982,7 @@ export default function ManagerReports() {
       { label: "إجازة", value: reportTotal.leave },
       { label: "انصراف مبكر", value: reportTotal.early },
       { label: "تأخر", value: reportTotal.late },
-      { label: "انصراف معلق", value: reportTotal.open },
+      { label: "حضور دون تسجيل انصراف", value: reportTotal.open },
     ];
     downloadProfessionalAttendanceReport({
       mode,
@@ -1422,13 +1422,13 @@ export default function ManagerReports() {
                   <th className="text-right p-3">الاختصاص</th>
                   <th className="p-3">أيام العمل</th>
                   <th className="p-3">حاضر</th>
-                  <th className="p-3">غياب</th>
-                  <th className="p-3">انصراف معلق</th>
-                  <th className="p-3">تأخر</th>
+                  <th className="p-3">متغيب</th>
+                  <th className="p-3">حضور دون تسجيل انصراف</th>
+                  <th className="p-3">حضور متأخر</th>
                   <th className="p-3">انصراف مبكر</th>
-                  <th className="p-3">إجازة</th>
-                  <th className="p-3">إذن</th>
-                  <th className="p-3">راحة</th>
+                  <th className="p-3">إجازة معتمدة</th>
+                  <th className="p-3">استئذان معتمد</th>
+                  <th className="p-3">يوم راحة مجدول</th>
                 </tr>
               </thead>
               <tbody>

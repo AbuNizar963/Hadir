@@ -385,12 +385,21 @@ function deriveNotes(
     | "scheduledEnd"
     | "exceptionCode"
     | "lateMinutes"
+    | "earlyLeaveMinutes"
+    | "overtimeMinutes"
     | "timezone"
   >,
 ) {
-  if (row.status === "HOLIDAY") return "عطلة رسمية";
-  if (row.exceptionCode === "MISSING_CHECKOUT") return "لم يسجل انصراف";
-  if (row.status === "ABSENT") return "لم يسجل حضور لهذا اليوم";
+  if (row.status === "HOLIDAY") return "عطلة رسمية؛ لا يوجد دوام إداري مقرر لهذا اليوم";
+  if (row.status === "REST") return "يوم راحة مجدول؛ لا يوجد دوام مقرر لهذا اليوم";
+  if (row.status === "LEAVE") return "إجازة معتمدة تغطي هذا اليوم";
+  if (row.status === "PERMISSION") return "استئذان معتمد يغطي فترة الدوام";
+  if (row.status === "NOT_STARTED") return "لم يحِن موعد الدوام بعد";
+  if (row.status === "INVALID") return "تعذر احتساب الحالة بسبب خلل في جدول الدوام";
+  if (row.status === "ESCAPED") return "تم رصد انصراف دون تصريح؛ يتطلب مراجعة الإدارة";
+  if (row.exceptionCode === "MISSING_CHECKOUT")
+    return "سُجل الحضور ولم يُسجل الانصراف";
+  if (row.status === "ABSENT") return "لم يسجل حضورًا ولم يوجد عذر معتمد";
   if (
     row.scheduleType === "ROTATION" &&
     row.checkOutAt &&
@@ -398,8 +407,8 @@ function deriveNotes(
     row.attendanceDay === systemDay(new Date(row.scheduledEnd), row.timezone)
   )
     return Date.parse(row.checkOutAt) < Date.parse(row.scheduledEnd)
-      ? "سُجل الانصراف قبل نهاية المناوبة"
-      : "انتهت المناوبة · سُجل الانصراف";
+      ? "انصرف قبل نهاية المناوبة"
+      : "انتهت المناوبة وسُجل الانصراف";
   if (row.status === "LATE" && row.lateMinutes > 0) {
     const hours = Math.floor(row.lateMinutes / 60);
     const minutes = row.lateMinutes % 60;
@@ -419,19 +428,24 @@ function deriveNotes(
           : value <= 10
             ? `${value} دقائق`
             : `${value} دقيقة`;
-    return hours
-      ? `تأخر ${formatHours(hours)}${minutes ? ` و${formatMinutes(minutes)}` : ""}`
-      : `تأخر ${formatMinutes(minutes)}`;
+    const duration = hours
+      ? `${formatHours(hours)}${minutes ? ` و${formatMinutes(minutes)}` : ""}`
+      : formatMinutes(minutes);
+    return `حضور متأخر عن بداية الدوام بمقدار ${duration}`;
   }
   if (row.scheduleType === "ROTATION" && row.checkInAt && row.scheduledEnd) {
     const ended = Date.now() >= Date.parse(row.scheduledEnd);
     const endDay = systemDay(new Date(row.scheduledEnd), row.timezone);
     if (ended && row.attendanceDay === endDay)
       return row.checkOutAt
-        ? "انتهت المناوبة · سُجل الانصراف"
-        : "لم يسجل انصراف";
-    return "حضور مستمر حتى نهاية المناوبة";
+        ? "انتهت المناوبة وسُجل الانصراف"
+        : "سُجل الحضور ولم يُسجل الانصراف";
+    return "الدوام مستمر حتى نهاية المناوبة";
   }
+  if (row.earlyLeaveMinutes > 0)
+    return `انصراف مبكر بمقدار ${row.earlyLeaveMinutes} دقيقة`;
+  if (row.overtimeMinutes > 0)
+    return `عمل إضافي بمقدار ${row.overtimeMinutes} دقيقة`;
   return "";
 }
 

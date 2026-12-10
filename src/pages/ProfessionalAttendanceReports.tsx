@@ -45,15 +45,15 @@ import type { Employee } from "@/types";
 import { getSystemTimeZone } from "@/lib/systemTimezone";
 const statusLabels: Record<string, string> = {
   PRESENT: "حاضر",
-  LATE: "متأخر",
-  ABSENT: "غياب",
-  LEAVE: "إجازة",
-  PERMISSION: "استئذان",
-  REST: "راحة",
-  ESCAPED: "هارب",
-  NOT_STARTED: "لم يبدأ",
-  INVALID: "غير صالح",
-  MISSING_CHECKOUT: "انصراف معلق",
+  LATE: "حضور متأخر",
+  ABSENT: "متغيب",
+  LEAVE: "إجازة معتمدة",
+  PERMISSION: "استئذان معتمد",
+  REST: "يوم راحة مجدول",
+  ESCAPED: "انصراف دون تصريح",
+  NOT_STARTED: "لم يحِن موعد الدوام",
+  INVALID: "خلل في جدول الدوام",
+  MISSING_CHECKOUT: "حضور دون تسجيل انصراف",
 };
 const reportStatus = (
   row: Pick<
@@ -71,11 +71,11 @@ const sourceLabels: Record<string, string> = {
   UNKNOWN: "غير محدد",
 };
 const exceptionLabels: Record<string, string> = {
-  ESCAPED: "هرب من العمل",
-  MISSING_CHECKOUT: "انصراف معلق",
+  ESCAPED: "انصراف دون تصريح؛ يتطلب مراجعة الإدارة",
+  MISSING_CHECKOUT: "سُجل الحضور ولم يُسجل الانصراف",
   CHECKOUT_WITHOUT_CHECKIN: "انصراف دون حضور",
-  ABSENT_NO_APPROVED_REASON: "غياب دون عذر معتمد",
-  LATE_ARRIVAL: "تأخر في الحضور",
+  ABSENT_NO_APPROVED_REASON: "لم يسجل حضورًا ولم يوجد عذر معتمد",
+  LATE_ARRIVAL: "حضور متأخر عن بداية الدوام",
   EARLY_LEAVE: "انصراف مبكر",
   OVERTIME: "عمل إضافي",
 };
@@ -202,11 +202,11 @@ export default function ProfessionalAttendanceReports() {
   const statusData = report
     ? [
         ["حاضر", report.summary.present],
-        ["متأخر", report.summary.late],
-        ["غياب", report.summary.absent],
-        ["إجازة", report.summary.leave],
+        ["حضور متأخر", report.summary.late],
+        ["متغيب", report.summary.absent],
+        ["إجازة معتمدة", report.summary.leave],
         ["استئذان", report.summary.permission],
-        ["راحة", report.summary.rest],
+        ["يوم راحة مجدول", report.summary.rest],
       ].map(([name, value]) => ({ name, value }))
     : [];
   const dailyRows = report?.rows || [];
@@ -249,7 +249,7 @@ export default function ProfessionalAttendanceReports() {
         early: x.earlyLeaveMinutes,
         detail:
           x.status === "ESCAPED"
-            ? "هرب من العمل"
+            ? "انصراف دون تصريح؛ يتطلب مراجعة الإدارة"
             : x.notes ||
               exceptionLabels[x.exceptionCode || ""] ||
               x.exceptionCode ||
@@ -267,7 +267,7 @@ export default function ProfessionalAttendanceReports() {
           specialty: sourceLabels[x.attendanceSource] || x.attendanceSource,
           date: x.attendanceDay,
           day: x.attendanceDay,
-          status: "غياب",
+          status: "متغيب",
           checkIn: "—",
           checkOut: "—",
           worked: "—",
@@ -632,14 +632,14 @@ export default function ProfessionalAttendanceReports() {
                           <Area
                             type="monotone"
                             dataKey="late"
-                            name="متأخر"
+                            name="حضور متأخر"
                             fillOpacity={0.1}
                             strokeWidth={2}
                           />
                           <Area
                             type="monotone"
                             dataKey="absent"
-                            name="غياب"
+                            name="متغيب"
                             fillOpacity={0.1}
                             strokeWidth={2}
                           />
@@ -796,7 +796,7 @@ export default function ProfessionalAttendanceReports() {
                             <td className="p-3">{r.overtimeMinutes}د</td>
                             <td className="p-3">
                               {r.status === "ESCAPED"
-                                ? "هرب من العمل"
+                                ? "انصراف دون تصريح؛ يتطلب مراجعة الإدارة"
                                 : exceptionLabels[r.exceptionCode || ""] ||
                                   r.exceptionCode ||
                                   "—"}
@@ -821,9 +821,9 @@ export default function ProfessionalAttendanceReports() {
                           <th className="p-3">الموظف</th>
                           <th className="p-3">أيام</th>
                           <th className="p-3">حاضر</th>
-                          <th className="p-3">متأخر</th>
-                          <th className="p-3">غياب</th>
-                          <th className="p-3">انصراف معلق</th>
+                          <th className="p-3">حضور متأخر</th>
+                          <th className="p-3">متغيب</th>
+                          <th className="p-3">حضور دون تسجيل انصراف</th>
                           <th className="p-3">العمل</th>
                           <th className="p-3">الإذن</th>
                           <th className="p-3">الإجازة الساعية</th>
