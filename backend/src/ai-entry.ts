@@ -12,6 +12,8 @@ import { handlePushSubscriptionApi } from "./push-subscription-api";
 import {
   listCentralAttendanceForEmployee,
   listCentralAttendanceForManagement,
+  listCentralAttendanceFactsForEmployee,
+  listCentralAttendanceFactsForManagement,
 } from "./attendance-engine-central";
 
 export { HadirRealtime };
@@ -34,6 +36,19 @@ type Env = {
   VAPID_SUBJECT?: string;
   GEMINI_API_KEY?: string;
 };
+
+function currentYearRange(timeZone = DEFAULT_SYSTEM_TIME_ZONE) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const value = (type: string) =>
+    parts.find((part) => part.type === type)?.value || "00";
+  const year = value("year");
+  return { from: `${year}-01-01`, to: `${year}-${value("month")}-${value("day")}` };
+}
 
 const SESSION_COOKIE = "hadir_session";
 
@@ -116,6 +131,11 @@ function json(data: unknown, status = 200, origin = "*") {
 }
 
 async function buildAIContext(actor: any, env: Env) {
+  const timezone = await getConfiguredSystemTimeZone(
+    env.DB,
+    env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
+  );
+  const yearRange = currentYearRange(timezone);
   if (actor?.role === "staff") {
     const employee = await env.DB.prepare(
       "SELECT id,job_number AS jobNumber,name,status,role,schedule_type AS scheduleType,rotation_start_date AS rotationStartDate,work_start_time AS workStartTime,work_end_time AS workEndTime,grace_period_minutes AS gracePeriodMinutes,rotation_days_on AS rotationDaysOn,rotation_days_off AS rotationDaysOff,specialties_json AS specialtiesJson,work_days_json AS workDaysJson,location_id AS locationId,avatar,is_vip AS isVip,auto_check_in AS autoCheckIn,auto_check_out AS autoCheckOut FROM employees WHERE id=? LIMIT 1",
@@ -126,6 +146,12 @@ async function buildAIContext(actor: any, env: Env) {
     const attendance = {
       results: await listCentralAttendanceForEmployee(env, actor.id),
     };
+    const attendanceFacts = await listCentralAttendanceFactsForEmployee(
+      env,
+      actor.id,
+      yearRange.from,
+      yearRange.to,
+    );
 
     const requests = await env.DB.prepare(
       "SELECT type,reason,status,created_at AS createdAt FROM requests WHERE employee_id=? ORDER BY created_at DESC LIMIT 100",
@@ -162,6 +188,7 @@ async function buildAIContext(actor: any, env: Env) {
     return {
       employee,
       attendance: attendance.results || [],
+      attendanceFacts,
       requests: requests.results || [],
       leaveRequests: leaveRequests.results || [],
       escapes: escapes.results || [],
@@ -181,6 +208,11 @@ async function buildAIContext(actor: any, env: Env) {
   const attendance = {
     results: await listCentralAttendanceForManagement(env),
   };
+  const attendanceFacts = await listCentralAttendanceFactsForManagement(
+    env,
+    yearRange.from,
+    yearRange.to,
+  );
 
   const escapes = await env.DB.prepare(
     "SELECT employee_id AS employeeId,job_number AS jobNumber,employee_name AS employeeName,status,timestamp,reason FROM escape_events ORDER BY timestamp DESC LIMIT 2000",
@@ -197,6 +229,7 @@ async function buildAIContext(actor: any, env: Env) {
   return {
     employees: employees.results || [],
     attendance: attendance.results || [],
+    attendanceFacts,
     escapes: escapes.results || [],
     requests: requests.results || [],
     leaveRequests: leaveRequests.results || [],

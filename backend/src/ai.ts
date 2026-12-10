@@ -137,6 +137,10 @@ function employeeAnalytics(data: any, timeZone = DEFAULT_SYSTEM_TIME_ZONE) {
   const toLocalDay = (value: any) => isoDay(value, timeZone);
   const employee = data?.employee || {};
   const attendance = Array.isArray(data?.attendance) ? data.attendance : [];
+  const attendanceFacts = Array.isArray(data?.attendanceFacts)
+    ? data.attendanceFacts
+    : [];
+  const hasCentralFacts = attendanceFacts.length > 0;
   const leaveRequests = Array.isArray(data?.leaveRequests)
     ? data.leaveRequests
     : [];
@@ -174,6 +178,41 @@ function employeeAnalytics(data: any, timeZone = DEFAULT_SYSTEM_TIME_ZONE) {
       scheduled.getTime() + Number(employee.gracePeriodMinutes || 0) * 60000
     );
   });
+  const factDay = (row: any) => String(row.attendanceDay || "");
+  const factsYear = attendanceFacts.filter((row: any) =>
+    factDay(row).startsWith(year),
+  );
+  const factsMonth = factsYear.filter((row: any) =>
+    factDay(row).startsWith(month),
+  );
+  const factPresent = (row: any) =>
+    ["PRESENT", "LATE"].includes(String(row.status || "").toUpperCase()) ||
+    Boolean(row.checkInAt);
+  const factLate = (row: any) =>
+    String(row.status || "").toUpperCase() === "LATE" ||
+    Number(row.lateMinutes || 0) > 0;
+  const centralPresentYear = factsYear.filter(factPresent);
+  const centralPresentMonth = factsMonth.filter(factPresent);
+  const centralLateYear = factsYear.filter(factLate);
+  const centralLateMonth = factsMonth.filter(factLate);
+  const centralAbsenceDates = factsYear
+    .filter((row: any) => String(row.status || "").toUpperCase() === "ABSENT")
+    .map(factDay);
+  const centralTodayFacts = attendanceFacts.filter(
+    (row: any) => factDay(row) === today,
+  );
+  const centralWorkedMinutes = factsYear.reduce(
+    (total: number, row: any) => total + Math.max(0, Number(row.workedMinutes || 0)),
+    0,
+  );
+  const centralEarlyLeaveMinutes = factsYear.reduce(
+    (total: number, row: any) => total + Math.max(0, Number(row.earlyLeaveMinutes || 0)),
+    0,
+  );
+  const centralOvertimeMinutes = factsYear.reduce(
+    (total: number, row: any) => total + Math.max(0, Number(row.overtimeMinutes || 0)),
+    0,
+  );
   const approvedLeaves = leaveRequests.filter((r: any) =>
     approvedStatus(r.status),
   );
@@ -236,23 +275,33 @@ function employeeAnalytics(data: any, timeZone = DEFAULT_SYSTEM_TIME_ZONE) {
       workDaysJson: employee.workDaysJson,
     },
     today,
-    attendanceCountAll: checkIns.length,
-    attendanceCountYear: thisYearIns.length,
-    attendanceCountMonth: thisMonthIns.length,
-    presentDaysYear: new Set(
-      thisYearIns.map((x: any) => toLocalDay(x.timestamp)),
-    ).size,
-    presentDaysMonth: new Set(
-      thisMonthIns.map((x: any) => toLocalDay(x.timestamp)),
-    ).size,
-    lateCountYear: lateRecords.length,
-    lateCountMonth: lateRecords.filter((x: any) =>
-      toLocalDay(x.timestamp).startsWith(month),
-    ).length,
-    lateDatesYear: lateRecords.map((x: any) => toLocalDay(x.timestamp)),
+    attendanceCountAll: hasCentralFacts ? centralPresentYear.length : checkIns.length,
+    attendanceCountYear: hasCentralFacts ? centralPresentYear.length : thisYearIns.length,
+    attendanceCountMonth: hasCentralFacts ? centralPresentMonth.length : thisMonthIns.length,
+    presentDaysYear: hasCentralFacts
+      ? new Set(centralPresentYear.map(factDay)).size
+      : new Set(thisYearIns.map((x: any) => toLocalDay(x.timestamp))).size,
+    presentDaysMonth: hasCentralFacts
+      ? new Set(centralPresentMonth.map(factDay)).size
+      : new Set(thisMonthIns.map((x: any) => toLocalDay(x.timestamp))).size,
+    lateCountYear: hasCentralFacts ? centralLateYear.length : lateRecords.length,
+    lateCountMonth: hasCentralFacts
+      ? centralLateMonth.length
+      : lateRecords.filter((x: any) => toLocalDay(x.timestamp).startsWith(month)).length,
+    lateDatesYear: hasCentralFacts
+      ? centralLateYear.map(factDay)
+      : lateRecords.map((x: any) => toLocalDay(x.timestamp)),
     scheduledWorkDaysYear: scheduledDaysYear,
-    absenceCountYear: weekDays.length ? absenceDatesYear.length : null,
-    absenceDatesYear: weekDays.length ? absenceDatesYear : [],
+    absenceCountYear: hasCentralFacts
+      ? centralAbsenceDates.length
+      : weekDays.length
+        ? absenceDatesYear.length
+        : null,
+    absenceDatesYear: hasCentralFacts
+      ? centralAbsenceDates
+      : weekDays.length
+        ? absenceDatesYear
+        : [],
     lastCheckIn: lastCheckIn
       ? { timestamp: lastCheckIn.timestamp, type: lastCheckIn.type }
       : null,
@@ -262,6 +311,16 @@ function employeeAnalytics(data: any, timeZone = DEFAULT_SYSTEM_TIME_ZONE) {
     todayCheckOuts: todayAttendance
       .filter((a: any) => isCheckOut(a.type))
       .map((a: any) => ({ timestamp: a.timestamp, type: a.type })),
+    workedMinutesYear: hasCentralFacts ? centralWorkedMinutes : undefined,
+    earlyLeaveMinutesYear: hasCentralFacts ? centralEarlyLeaveMinutes : undefined,
+    overtimeMinutesYear: hasCentralFacts ? centralOvertimeMinutes : undefined,
+    centralTodayStatus: hasCentralFacts
+      ? centralTodayFacts.map((row: any) => ({
+          status: row.status,
+          checkInAt: row.checkInAt,
+          checkOutAt: row.checkOutAt,
+        }))
+      : undefined,
     scheduledToday,
     todayLeave: todayLeave.map((r: any) => ({
       type: r.type,
@@ -302,9 +361,19 @@ function analytics(data: any, timeZone = DEFAULT_SYSTEM_TIME_ZONE) {
       : [],
     escapes = Array.isArray(data?.escapes) ? data.escapes : [],
     requests = Array.isArray(data?.requests) ? data.requests : [];
+  const attendanceFacts = Array.isArray(data?.attendanceFacts)
+    ? data.attendanceFacts
+    : [];
+  const hasCentralFacts = attendanceFacts.length > 0;
   const today = dateInZone(timeZone),
     year = today.slice(0, 4),
     month = today.slice(0, 7);
+  const factToday = attendanceFacts.filter(
+    (row: any) => String(row.attendanceDay || "") === today,
+  );
+  const factYear = attendanceFacts.filter((row: any) =>
+    String(row.attendanceDay || "").startsWith(year),
+  );
   const active = employees.filter((e: any) => norm(e.status) === "active"),
     suspended = employees.filter((e: any) => norm(e.status) === "suspended");
   const todayAtt = attendance.filter(
@@ -317,9 +386,12 @@ function analytics(data: any, timeZone = DEFAULT_SYSTEM_TIME_ZONE) {
       toLocalDay(a.timestamp).startsWith(month),
     );
   const presentIds = new Set(
-    todayAtt
-      .filter((a: any) => isCheckIn(a.type))
-      .map((a: any) => String(a.employeeId || a.employee_id || "")),
+    (hasCentralFacts ? factToday.filter((row: any) =>
+      ["PRESENT", "LATE"].includes(String(row.status || "").toUpperCase()) ||
+      Boolean(row.checkInAt),
+    ) : todayAtt.filter((a: any) => isCheckIn(a.type))).map((a: any) =>
+      String(a.employeeId || a.employee_id || ""),
+    ),
   );
   const approvedLeaves = leaveRequests.filter((r: any) =>
     approvedStatus(r.status),
@@ -332,9 +404,18 @@ function analytics(data: any, timeZone = DEFAULT_SYSTEM_TIME_ZONE) {
   const leaveIds = new Set(
     todayLeaves.map((r: any) => String(r.employeeId || r.employee_id || "")),
   );
+  const centralStatusByEmployee = new Map(
+    factToday.map((row: any) => [String(row.employeeId || ""), String(row.status || "")]),
+  );
   const absent = active
     .filter(
-      (e: any) => !presentIds.has(String(e.id)) && !leaveIds.has(String(e.id)),
+      (e: any) => {
+        const id = String(e.id);
+        if (leaveIds.has(id)) return false;
+        if (hasCentralFacts && centralStatusByEmployee.has(id))
+          return String(centralStatusByEmployee.get(id)).toUpperCase() === "ABSENT";
+        return !presentIds.has(id);
+      },
     )
     .map((e: any) => ({
       name: e.name,
@@ -352,7 +433,13 @@ function analytics(data: any, timeZone = DEFAULT_SYSTEM_TIME_ZONE) {
     );
   const employeeMap = new Map(employees.map((e: any) => [String(e.id), e]));
   const byEmployee = new Map<string, any>();
-  for (const a of yearAtt.filter((x: any) => isCheckIn(x.type))) {
+  const rankingRows = hasCentralFacts
+    ? factYear.filter((row: any) =>
+        ["PRESENT", "LATE"].includes(String(row.status || "").toUpperCase()) ||
+        Boolean(row.checkInAt),
+      )
+    : yearAtt.filter((x: any) => isCheckIn(x.type));
+  for (const a of rankingRows) {
     const id = String(a.employeeId || a.employee_id || "");
     if (!id) continue;
     const row = byEmployee.get(id) || {
@@ -363,19 +450,23 @@ function analytics(data: any, timeZone = DEFAULT_SYSTEM_TIME_ZONE) {
       late: 0,
       records: 0,
     };
-    row.daysSet.add(toLocalDay(a.timestamp));
+    row.daysSet.add(
+      hasCentralFacts ? String(a.attendanceDay || "") : toLocalDay(a.timestamp),
+    );
     row.records++;
     const e = employeeMap.get(id);
-    const ts = new Date(a.timestamp);
+    const ts = hasCentralFacts ? new Date(a.checkInAt || "") : new Date(a.timestamp);
     const m = /^(\d{1,2}):(\d{2})/.exec(String(e?.workStartTime || "08:00"));
     if (m && !Number.isNaN(ts.getTime())) {
       const scheduled = new Date(ts);
       scheduled.setHours(Number(m[1]), Number(m[2]), 0, 0);
       if (
+        !hasCentralFacts &&
         ts.getTime() >
         scheduled.getTime() + Number(e?.gracePeriodMinutes || 0) * 60000
       )
         row.late++;
+      if (hasCentralFacts && (String(a.status || "").toUpperCase() === "LATE" || Number(a.lateMinutes || 0) > 0)) row.late++;
     }
     byEmployee.set(id, row);
   }
