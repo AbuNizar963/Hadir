@@ -16,7 +16,7 @@
     "test:e2e:attendance-dashboard": "node scripts/e2e/manager-dashboard-attendance-consistency.mjs"
   },
   "dependencies": {
-    "@fingerprintjs/fingerprintjs": "^4.6.2",
+    "@fingerprintjs/fingerprintjs": "^5.3.0",
     "@hookform/resolvers": "^3.9.0",
     "@maplibre/maplibre-gl-leaflet": "^0.1.4",
     "@radix-ui/react-accordion": "^1.3.1",
