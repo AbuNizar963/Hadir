@@ -132,6 +132,78 @@ const getExceptionLabel = (
       ? exceptionLabels[code] || code
       : "—";
 
+const dailyPrintStatusNotes: Record<ProfessionalAttendanceRow["status"], string> = {
+  PRESENT: "حالة الحضور ضمن الموعد المحدد.",
+  LATE: "تم تسجيل الحضور بعد الموعد المحدد.",
+  ABSENT: "لم يُسجّل حضور خلال يوم العمل المحدد.",
+  LEAVE: "إجازة معتمدة تغطي فترة التقرير.",
+  PERMISSION: "استئذان معتمد يغطي فترة الدوام.",
+  REST: "هذا اليوم راحة مجدولة للموظف.",
+  ESCAPED: "سُجّلت حالة انصراف تحتاج إلى مراجعة الإدارة.",
+  NOT_STARTED: "لم يحن وقت بدء الدوام بعد.",
+  INVALID: "توجد مشكلة في جدول الدوام؛ يُرجى مراجعة إعداداته.",
+  HOLIDAY: "عطلة رسمية حسب التقويم المعتمد.",
+};
+
+const isPlaceholderNote = (value: string) =>
+  !value.trim() || /^[\s\-‐‑‒–—―−﹣－]+$/u.test(value.trim());
+
+const durationLabel = (totalMinutes: number) => {
+  const minutes = Math.max(0, Math.round(totalMinutes));
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+  const hourLabel = (value: number) =>
+    value === 1
+      ? "ساعة"
+      : value === 2
+        ? "ساعتين"
+        : value <= 10
+          ? `${value} ساعات`
+          : `${value} ساعة`;
+  const minuteLabel = (value: number) =>
+    value === 1
+      ? "دقيقة"
+      : value === 2
+        ? "دقيقتين"
+        : value <= 10
+          ? `${value} دقائق`
+          : `${value} دقيقة`;
+  return [
+    hours ? hourLabel(hours) : "",
+    remainingMinutes ? minuteLabel(remainingMinutes) : "",
+  ]
+    .filter(Boolean)
+    .join(" و");
+};
+
+const dailyPrintNote = (row: ProfessionalAttendanceRow) => {
+  if (row.status === "ESCAPED") return dailyPrintStatusNotes.ESCAPED;
+
+  const note = String(row.notes ?? "").trim();
+  if (!isPlaceholderNote(note)) return note;
+
+  if (row.exceptionCode === "CHECKOUT_WITHOUT_CHECKIN")
+    return "سُجّل الانصراف دون وجود تسجيل حضور لهذا اليوم.";
+  if (row.exceptionCode === "MISSING_CHECKOUT")
+    return "سُجّل الحضور ولم يُسجّل الانصراف.";
+  if (row.exceptionCode === "ABSENT_NO_APPROVED_REASON")
+    return "لم يُسجّل حضور ولا يظهر عذر معتمد لهذا اليوم.";
+  if (row.exceptionCode === "LATE_ARRIVAL" || row.status === "LATE")
+    return row.lateMinutes > 0
+      ? `تجاوز وقت بداية الدوام بـ ${durationLabel(row.lateMinutes)}.`
+      : dailyPrintStatusNotes.LATE;
+  if (row.exceptionCode === "EARLY_LEAVE" || row.earlyLeaveMinutes > 0)
+    return row.earlyLeaveMinutes > 0
+      ? `انصرف قبل نهاية الدوام بـ ${durationLabel(row.earlyLeaveMinutes)}.`
+      : "سُجّل انصراف مبكر عن نهاية الدوام.";
+  if (row.exceptionCode === "OVERTIME" || row.overtimeMinutes > 0)
+    return row.overtimeMinutes > 0
+      ? `استمر العمل بعد نهاية الدوام بـ ${durationLabel(row.overtimeMinutes)}.`
+      : "سُجّل عمل إضافي بعد نهاية الدوام.";
+
+  return dailyPrintStatusNotes[row.status] || "لا توجد ملاحظات إضافية لهذا اليوم.";
+};
+
 const fmt = (minutes: number) =>
   `${Math.floor(Math.max(0, minutes) / 60)}س ${Math.round(Math.max(0, minutes) % 60)}د`;
 
@@ -580,14 +652,11 @@ export default function GlobalAttendanceReports() {
         .global-attendance-print-logo { display: block; width: 31mm !important; height: 31mm !important; max-width: 31mm !important; max-height: 31mm !important; object-fit: contain !important; margin: 0 auto 2mm; }
         .global-attendance-print-company { font-size: 18pt; font-weight: 900; margin-bottom: 2mm; }
         .global-attendance-print-title { font-size: 13pt; font-weight: 900; padding-bottom: 4mm; border-bottom: 0.5mm solid #111; }
-        .global-attendance-print-table { width: 100% !important; max-width: 100% !important; box-sizing: border-box !important; border-collapse: separate !important; border-spacing: 0 !important; table-layout: fixed; font-size: 8pt; border: 0.8mm solid #111 !important; border-radius: 2mm !important; overflow: hidden !important; }
-        .global-attendance-print-table th, .global-attendance-print-table td { border: 0 !important; border-left: 0.25mm solid #111 !important; border-bottom: 0.25mm solid #111 !important; padding: 1.2mm 1mm; vertical-align: middle; overflow-wrap: anywhere; word-break: break-word; box-sizing: border-box; }
-        .global-attendance-print-table th:nth-child(1), .global-attendance-print-table td:nth-child(1) { width: 6%; white-space: nowrap; }
-        .global-attendance-print-table th:nth-child(2), .global-attendance-print-table td:nth-child(2) { width: 21%; }
-        .global-attendance-print-table th:nth-child(3), .global-attendance-print-table td:nth-child(3) { width: 16%; }
-        .global-attendance-print-table th:nth-child(4), .global-attendance-print-table td:nth-child(4) { width: 13%; }
-        .global-attendance-print-table th:nth-child(5), .global-attendance-print-table td:nth-child(5), .global-attendance-print-table th:nth-child(6), .global-attendance-print-table td:nth-child(6) { width: 10%; white-space: nowrap; }
-        .global-attendance-print-table th:nth-child(7), .global-attendance-print-table td:nth-child(7) { width: 24%; }
+        .global-attendance-print-table { width: 100% !important; max-width: 100% !important; box-sizing: border-box !important; border-collapse: separate !important; border-spacing: 0 !important; table-layout: auto !important; font-size: 8pt; border: 0.8mm solid #111 !important; border-radius: 2mm !important; overflow: hidden !important; }
+        .global-attendance-print-table th, .global-attendance-print-table td { border: 0 !important; border-left: 0.25mm solid #111 !important; border-bottom: 0.25mm solid #111 !important; padding: 1.2mm 1mm; text-align: center !important; vertical-align: middle; overflow-wrap: anywhere; word-break: normal; box-sizing: border-box; }
+        .global-attendance-print-table th:nth-child(1), .global-attendance-print-table td:nth-child(1), .global-attendance-print-table th:nth-child(5), .global-attendance-print-table td:nth-child(5), .global-attendance-print-table th:nth-child(6), .global-attendance-print-table td:nth-child(6) { width: 1%; white-space: nowrap; }
+        .global-attendance-print-table th:nth-child(4), .global-attendance-print-table td:nth-child(4) { width: 1%; white-space: nowrap; }
+        .global-attendance-print-table th:nth-child(7), .global-attendance-print-table td:nth-child(7) { width: 35%; }
         .global-attendance-print-table th:last-child, .global-attendance-print-table td:last-child { border-left: 0 !important; }
         .global-attendance-print-table thead tr:first-child th { border-top: 0 !important; }
         .global-attendance-print-table tbody tr:last-child td { border-bottom: 0 !important; }
@@ -682,15 +751,6 @@ export default function GlobalAttendanceReports() {
               </div>
             </header>
             <table className="global-attendance-print-table">
-              <colgroup>
-                <col style={{ width: "6%" }} />
-                <col style={{ width: "21%" }} />
-                <col style={{ width: "16%" }} />
-                <col style={{ width: "13%" }} />
-                <col style={{ width: "10%" }} />
-                <col style={{ width: "10%" }} />
-                <col style={{ width: "24%" }} />
-              </colgroup>
               <thead>
                 <tr>
                   <th>ت</th>
@@ -760,15 +820,6 @@ export default function GlobalAttendanceReports() {
                                         : r.status === "NOT_STARTED"
                                           ? "not-started"
                                           : "invalid";
-                    const noteLabels: Record<string, string> = {
-                      CHECKOUT_WITHOUT_CHECKIN: "انصراف دون حضور",
-                      ESCAPED: "هارب",
-                      MISSING_CHECKOUT: "انصراف غير مسجل",
-                      ABSENT_NO_APPROVED_REASON: "لم يسجل حضورًا ولم يوجد عذر معتمد",
-                      LATE_ARRIVAL: "حضور بعد الموعد",
-                      EARLY_LEAVE: "انصراف مبكر",
-                      OVERTIME: "عمل إضافي",
-                    };
                     return (
                       <tr key={`${r.attendanceDay}-${r.employeeId}`}>
                         <td className="global-attendance-print-center">
@@ -807,14 +858,7 @@ export default function GlobalAttendanceReports() {
                               })
                             : "—"}
                         </td>
-                        <td>
-                          {r.notes ||
-                            (r.exceptionCode
-                              ? noteLabels[r.exceptionCode] || r.exceptionCode
-                              : r.status === "ESCAPED"
-                                ? "هارب"
-                                : "—")}
-                        </td>
+                        <td>{dailyPrintNote(r)}</td>
                       </tr>
                     );
                   })}
