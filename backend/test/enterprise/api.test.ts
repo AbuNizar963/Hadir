@@ -1101,6 +1101,9 @@ test("attendance event timezone comes from server history, not the client device
   assert.equal(response?.status, 201);
   const data = await response!.json();
   assert.equal(data.event.timezone, "Asia/Damascus");
+  assert.equal(data.event.provenance.actorId, staff.id);
+  assert.equal(data.event.provenance.actorName, staff.name);
+  assert.equal(data.event.provenance.actorRole, staff.role);
   assert.equal(data.event.provenance.timezoneChangeId, null);
 
   d1.DB.exec(
