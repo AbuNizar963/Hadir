@@ -396,7 +396,7 @@ function deriveNotes(
   if (row.status === "PERMISSION") return "استئذان معتمد يغطي فترة الدوام";
   if (row.status === "NOT_STARTED") return "لم يحِن موعد الدوام بعد";
   if (row.status === "INVALID") return "تعذر احتساب الحالة بسبب خلل في جدول الدوام";
-  if (row.status === "ESCAPED") return "تم رصد انصراف دون تصريح؛ يتطلب مراجعة الإدارة";
+  if (row.status === "ESCAPED") return "تم رصد هروب؛ يتطلب مراجعة الإدارة";
   if (row.exceptionCode === "MISSING_CHECKOUT")
     return "سُجل الحضور ولم يُسجل الانصراف";
   if (row.status === "ABSENT") return "لم يسجل حضورًا ولم يوجد عذر معتمد";

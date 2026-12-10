@@ -42,7 +42,7 @@ function statusLabel(row: DailyStatusRow) {
     case "LATE":
       return "حضور متأخر";
     case "ABSENT":
-      return "متغيب";
+      return "غائب";
     case "REST":
       return "يوم راحة مجدول";
     case "NOT_STARTED":
@@ -52,7 +52,7 @@ function statusLabel(row: DailyStatusRow) {
     case "PERMISSION":
       return "استئذان معتمد";
     case "ESCAPED":
-      return "انصراف دون تصريح";
+      return "هارب";
     case "INVALID":
       return "خلل في جدول الدوام";
     default:
@@ -269,13 +269,13 @@ export default function ManagerDashboard() {
   const filters: Array<[Filter, string]> = [
     ["all", "الكل"],
     ["present", "الحاضرون"],
-    ["absent", "المتغيبون"],
+    ["absent", "الغائبون"],
     ["late", "الحضور المتأخر"],
     ["notStarted", "لم يحِن موعد دوامهم"],
     ["rest", "أيام الراحة المجدولة"],
     ["leave", "الإجازات المعتمدة"],
     ["permission", "الاستئذانات المعتمدة"],
-    ["escaped", "الانصراف دون تصريح"],
+    ["escaped", "الهارب"],
   ];
 
   return (
@@ -515,7 +515,7 @@ function StatusShortcut({
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`hud-card flex min-h-[116px] items-center justify-between gap-3 p-4 text-right transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${style} ${
+      className={`hud-card flex min-h-[116px] items-center justify-between gap-3 p-4 text-center transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${style} ${
         active ? "ring-2 ring-primary/40" : ""
       }`}
     >
