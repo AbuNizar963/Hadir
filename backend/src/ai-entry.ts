@@ -9,6 +9,10 @@ import { handleRequests } from "./requests";
 import { handleNotificationApi } from "./notification-api";
 import { handleDeviceRebind } from "./device-rebind-api";
 import { handlePushSubscriptionApi } from "./push-subscription-api";
+import {
+  listCentralAttendanceForEmployee,
+  listCentralAttendanceForManagement,
+} from "./attendance-engine-central";
 
 export { HadirRealtime };
 
@@ -119,11 +123,9 @@ async function buildAIContext(actor: any, env: Env) {
       .bind(actor.id)
       .first<any>();
 
-    const attendance = await env.DB.prepare(
-      "SELECT type,timestamp FROM attendance WHERE employee_id=? ORDER BY timestamp DESC LIMIT 1000",
-    )
-      .bind(actor.id)
-      .all<any>();
+    const attendance = {
+      results: await listCentralAttendanceForEmployee(env, actor.id),
+    };
 
     const requests = await env.DB.prepare(
       "SELECT type,reason,status,created_at AS createdAt FROM requests WHERE employee_id=? ORDER BY created_at DESC LIMIT 100",
@@ -176,9 +178,9 @@ async function buildAIContext(actor: any, env: Env) {
     "SELECT id,job_number AS jobNumber,name,status,schedule_type AS scheduleType,work_start_time AS workStartTime,work_end_time AS workEndTime,grace_period_minutes AS gracePeriodMinutes,rotation_days_on AS rotationDaysOn,rotation_days_off AS rotationDaysOff,work_days_json AS workDaysJson FROM employees ORDER BY name LIMIT 5000",
   ).all<any>();
 
-  const attendance = await env.DB.prepare(
-    "SELECT employee_id AS employeeId,job_number AS jobNumber,employee_name AS employeeName,type,timestamp FROM attendance ORDER BY timestamp DESC LIMIT 5000",
-  ).all<any>();
+  const attendance = {
+    results: await listCentralAttendanceForManagement(env),
+  };
 
   const escapes = await env.DB.prepare(
     "SELECT employee_id AS employeeId,job_number AS jobNumber,employee_name AS employeeName,status,timestamp,reason FROM escape_events ORDER BY timestamp DESC LIMIT 2000",

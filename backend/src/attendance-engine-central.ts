@@ -1,6 +1,62 @@
-import { handleEmployeeAttendance as executeCanonicalAttendance } from "./attendance-engine-commands";
+import {
+  handleEmployeeAttendance as executeCanonicalAttendance,
+  refreshCanonicalStatus,
+} from "./attendance-engine-commands";
+import { refreshProfessionalAttendanceFact } from "./professional-attendance-fact-builder";
+import { appendCorrection, ingestTimeEvent } from "./enterprise/repository";
+import {
+  buildActivityReport,
+  buildDayStatus,
+  buildHoursReportForRange,
+  buildShiftReport,
+  evaluateRange,
+  type EmployeeEvaluation,
+} from "./enterprise/service";
+import { dayKey } from "./enterprise/time";
+import type { IngestEventInput, RawTimeEvent } from "./enterprise/types";
 
 type Env = { DB: D1Database };
+
+export type CentralEventResult = {
+  inserted: boolean;
+  event: RawTimeEvent;
+};
+
+export type CentralCalculationRequest = {
+  from: string;
+  to: string;
+  employeeIds?: string[];
+  persist?: boolean;
+  reason?: string;
+  asOf?: Date;
+};
+
+export async function listCentralAttendanceForEmployee(
+  env: Env,
+  employeeId: string,
+  limit = 1000,
+) {
+  const rows = await env.DB
+    .prepare(
+      "SELECT type,timestamp FROM attendance WHERE employee_id=? ORDER BY timestamp DESC LIMIT ?",
+    )
+    .bind(employeeId, limit)
+    .all();
+  return rows.results || [];
+}
+
+export async function listCentralAttendanceForManagement(
+  env: Env,
+  limit = 5000,
+) {
+  const rows = await env.DB
+    .prepare(
+      "SELECT employee_id AS employeeId,job_number AS jobNumber,employee_name AS employeeName,type,timestamp FROM attendance ORDER BY timestamp DESC LIMIT ?",
+    )
+    .bind(limit)
+    .all();
+  return rows.results || [];
+}
 
 /**
  * Single application-level gateway for attendance mutations.
@@ -93,4 +149,125 @@ export async function submitAttendanceThroughCentralEngine(
     true,
   );
   return { response, error: null };
+}
+
+/**
+ * Canonical ingress for every enterprise event type.
+ * Legacy check-in/check-out requests keep their compatibility path above;
+ * Enterprise events use this boundary for validation, idempotency, provenance
+ * and derived-state refresh without forcing break/adjustment events into the
+ * legacy attendance-row schema.
+ */
+export async function ingestAttendanceEventThroughCentralEngine(
+  env: Env,
+  input: IngestEventInput,
+): Promise<CentralEventResult | { error: string; code?: string }> {
+  const result = await ingestTimeEvent(env.DB, input);
+  if ("ok" in result && result.ok === false)
+    return { error: result.error, code: result.code };
+
+  const event = result.event;
+  const actor = {
+    id: event.employeeId,
+    role: "staff",
+    name: "المحرك المركزي",
+  };
+
+  try {
+    await refreshCanonicalStatus(env, actor, new Date(event.occurredAt));
+    await refreshProfessionalAttendanceFact(
+      env,
+      dayKey(event.occurredAt, event.timezone),
+      actor,
+      event.employeeId,
+    );
+  } catch (error) {
+    // Event persistence remains successful; derived projections are rebuilt by
+    // the calculation/recompute path when a projection schema is unavailable.
+    console.error("central attendance derived-state refresh failed", error);
+  }
+
+  return { inserted: result.inserted, event };
+}
+
+/** All Enterprise recalculation requests enter through this central facade. */
+export function calculateAttendanceThroughCentralEngine(
+  env: Env,
+  request: CentralCalculationRequest,
+): Promise<EmployeeEvaluation[]> {
+  return evaluateRange(env, request.from, request.to, {
+    employeeIds: request.employeeIds,
+    persist: request.persist,
+    reason: request.reason,
+    asOf: request.asOf,
+  });
+}
+
+export function buildCentralDayStatus(
+  env: Env,
+  day: string,
+  options: { employeeIds?: string[]; asOf?: Date } = {},
+) {
+  return buildDayStatus(env, day, options);
+}
+
+export function buildCentralActivityReport(
+  env: Env,
+  day: string,
+  employeeId?: string,
+  employeeIds?: string[],
+) {
+  return buildActivityReport(env, day, employeeId, employeeIds);
+}
+
+export function buildCentralShiftReport(
+  env: Env,
+  employeeId: string,
+  fromDay: string,
+  toDay: string,
+) {
+  return buildShiftReport(env, employeeId, fromDay, toDay);
+}
+
+export function buildCentralHoursReport(
+  env: Env,
+  fromDay: string,
+  toDay: string,
+  employeeIds?: string[],
+) {
+  return buildHoursReportForRange(env, fromDay, toDay, employeeIds);
+}
+
+/** Corrections are append-only and refresh the same derived-state contract. */
+export async function correctAttendanceThroughCentralEngine(
+  env: Env,
+  input: Parameters<typeof appendCorrection>[1],
+) {
+  const result = await appendCorrection(env.DB, input);
+  if ("ok" in result && result.ok === false) return result;
+  try {
+    const event = await env.DB
+      .prepare(
+        "SELECT employee_id,occurred_at,timezone FROM raw_time_events WHERE event_id=? LIMIT 1",
+      )
+      .bind(input.eventId)
+      .first<{ employee_id: string; occurred_at: string; timezone: string }>();
+    if (event) {
+      const actor = {
+        id: event.employee_id,
+        role: "staff",
+        name: "المحرك المركزي",
+      };
+      await refreshCanonicalStatus(env, actor, new Date(event.occurred_at));
+      await refreshProfessionalAttendanceFact(
+        env,
+        dayKey(event.occurred_at, event.timezone),
+        actor,
+        event.employee_id,
+      );
+    }
+  } catch (error) {
+    console.error("central attendance correction refresh failed", error);
+  }
+  return result;
 }

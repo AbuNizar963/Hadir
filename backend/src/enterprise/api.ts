@@ -16,7 +16,6 @@ import {
   isValidTimeZone,
 } from "./time";
 import {
-  appendCorrection,
   appendEmployeeLifecycleEvent,
   employeeStatusFromLifecycle,
   EMPLOYEE_LIFECYCLE_EVENT_TYPES,
@@ -26,7 +25,6 @@ import {
   appendTimeZoneChange,
   createScheduleAssignment,
   getEmployee,
-  ingestTimeEvent,
   isValidDateRange,
   listEmployees,
   listEvaluations,
@@ -38,12 +36,16 @@ import {
   type EmployeeRecord,
 } from "./repository";
 import {
-  buildActivityReport,
-  buildDayStatus,
-  buildHoursReportForRange,
-  buildShiftReport,
+  buildCentralActivityReport,
+  buildCentralDayStatus,
+  buildCentralHoursReport,
+  buildCentralShiftReport,
+  calculateAttendanceThroughCentralEngine,
+  correctAttendanceThroughCentralEngine,
+  ingestAttendanceEventThroughCentralEngine,
+} from "../attendance-engine-central";
+import {
   evaluateEmployee,
-  evaluateRange,
   systemTimeZone,
   timeZoneResolver,
 } from "./service";
@@ -246,7 +248,7 @@ export async function handleEnterpriseApi(
     if (effectiveStatus !== "active" && currentActor.role === "staff") {
       return json({ error: "الموظف غير نشط في تاريخ الحدث" }, 403, origin);
     }
-    const result = await ingestTimeEvent(env.DB, {
+    const result = await ingestAttendanceEventThroughCentralEngine(env, {
       employeeId,
       type: input.type,
       occurredAt,
@@ -264,7 +266,7 @@ export async function handleEnterpriseApi(
       idempotencyKey: input.idempotencyKey,
       sequence: input.sequence,
     });
-    if ("ok" in result && result.ok === false) {
+    if ("error" in result) {
       return json({ error: result.error, code: result.code }, 400, origin);
     }
     return json(result, result.inserted ? 201 : 200, origin);
@@ -348,7 +350,7 @@ export async function handleEnterpriseApi(
       !(await canAccessEmployee(env, currentActor, String(event.employee_id)))
     )
       return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
-    const result = await appendCorrection(env.DB, {
+    const result = await correctAttendanceThroughCentralEngine(env, {
       eventId,
       action: input.action,
       reason: input.reason,
@@ -469,7 +471,7 @@ export async function handleEnterpriseApi(
       !employeeId && currentActor.role !== "owner"
         ? (await listEmployeeIdsInScope(env.DB, currentActor)) || []
         : undefined;
-    const events = await buildActivityReport(
+    const events = await buildCentralActivityReport(
       env,
       day,
       employeeId || undefined,
@@ -501,7 +503,7 @@ export async function handleEnterpriseApi(
       : currentActor.role !== "owner"
         ? (await listEmployeeIdsInScope(env.DB, currentActor)) || []
         : undefined;
-    const rows = await buildDayStatus(env, day, { employeeIds });
+    const rows = await buildCentralDayStatus(env, day, { employeeIds });
     const counts: Record<string, number> = {};
     for (const row of rows) counts[row.status] = (counts[row.status] || 0) + 1;
     return json(
@@ -524,7 +526,7 @@ export async function handleEnterpriseApi(
       return json({ error: "employeeId مطلوب لهذا التقرير" }, 400, origin);
     if (!(await canAccessEmployee(env, currentActor, employeeId)))
       return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
-    const shifts = await buildShiftReport(env, employeeId, from, to);
+    const shifts = await buildCentralShiftReport(env, employeeId, from, to);
     return json(
       { contractVersion: CONTRACT_VERSION, employeeId, from, to, shifts },
       200,
@@ -548,7 +550,7 @@ export async function handleEnterpriseApi(
       : currentActor.role !== "owner"
         ? (await listEmployeeIdsInScope(env.DB, currentActor)) || []
         : undefined;
-    const rows = await buildHoursReportForRange(env, from, to, employeeIds);
+    const rows = await buildCentralHoursReport(env, from, to, employeeIds);
     return json(
       { contractVersion: CONTRACT_VERSION, from, to, rows },
       200,
@@ -889,7 +891,9 @@ export async function handleEnterpriseApi(
           origin,
         );
     }
-    const results = await evaluateRange(env, from, to, {
+    const results = await calculateAttendanceThroughCentralEngine(env, {
+      from,
+      to,
       employeeIds,
       persist: true,
       reason: String(input.reason),
