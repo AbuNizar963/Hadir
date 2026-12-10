@@ -180,6 +180,10 @@ export function employeeFactAnswer(
   const q = n(question);
   const e = data?.employee || {};
   const a = Array.isArray(data?.attendance) ? data.attendance : [];
+  const centralFacts = Array.isArray((data as any)?.attendanceFacts)
+    ? (data as any).attendanceFacts
+    : [];
+  const hasCentralFacts = centralFacts.length > 0;
   const requests = Array.isArray(data?.requests) ? data.requests : [];
   const escapes = Array.isArray(data?.escapes) ? data.escapes : [];
   const notifications = Array.isArray(data?.notifications)
@@ -215,6 +219,20 @@ export function employeeFactAnswer(
       scheduled.getTime() + Number(e.gracePeriodMinutes || 0) * 60000
     );
   });
+  const centralYear = centralFacts.filter((row: any) =>
+    String(row.attendanceDay || "").startsWith(year),
+  );
+  const centralMonth = centralYear.filter((row: any) =>
+    String(row.attendanceDay || "").startsWith(month),
+  );
+  const centralLate = centralYear.filter(
+    (row: any) =>
+      String(row.status || "").toUpperCase() === "LATE" ||
+      Number(row.lateMinutes || 0) > 0,
+  );
+  const centralAbsence = centralYear
+    .filter((row: any) => String(row.status || "").toUpperCase() === "ABSENT")
+    .map((row: any) => String(row.attendanceDay || ""));
   const ranges = approvedLeaves
     .map((r: any) => ({
       s: day(r.startDate || r.start_date),
@@ -223,7 +241,16 @@ export function employeeFactAnswer(
     .filter((r: any) => r.s);
   const isLeave = (d: string) => ranges.some((r: any) => d >= r.s && d <= r.e);
   const wd = workDays(e);
-  const workedDays = new Set(yearIns.map((x: any) => day(x.timestamp)));
+  const workedDays = hasCentralFacts
+    ? new Set(
+        centralYear
+          .filter((row: any) =>
+            ["PRESENT", "LATE"].includes(String(row.status || "").toUpperCase()) ||
+            Boolean(row.checkInAt),
+          )
+          .map((row: any) => String(row.attendanceDay || "")),
+      )
+    : new Set(yearIns.map((x: any) => day(x.timestamp)));
   const absence: string[] = [];
   if (wd.length) {
     const start = utcDate(`${year}-01-01`),
@@ -266,36 +293,40 @@ export function employeeFactAnswer(
   if (
     /(كم مرة|عدد مرات).*(تأخر|متأخر)/.test(q) &&
     /(هذا العام|السنة|عام)/.test(q)
-  )
-    return `تأخرت ${late.length} ${late.length === 1 ? "مرة" : "مرات"} هذا العام.`;
+  ) {
+    const count = hasCentralFacts ? centralLate.length : late.length;
+    return `تأخرت ${count} ${count === 1 ? "مرة" : "مرات"} هذا العام.`;
+  }
   if (
     /(كم مرة|عدد مرات).*(تأخر|متأخر)/.test(q) &&
     /(هذا الشهر|الشهر)/.test(q)
   ) {
-    const c = late.filter((x: any) =>
-      day(x.timestamp).startsWith(month),
-    ).length;
+    const c = hasCentralFacts
+      ? centralLate.filter((x: any) => String(x.attendanceDay || "").startsWith(month)).length
+      : late.filter((x: any) => day(x.timestamp).startsWith(month)).length;
     return `تأخرت ${c} ${c === 1 ? "مرة" : "مرات"} هذا الشهر.`;
   }
   if (
     /متى.*(غبت|غيبت|غياب)|أيام.*(غبت|غياب)|تاريخ.*(غياب)/.test(q) &&
     /(هذا العام|السنة|عام)/.test(q)
-  )
-    return wd.length
-      ? absence.length
-        ? `أيام غيابك هذا العام (${absence.length}): ${absence.map(dateLabel).join("، ")}.`
+  ) {
+    const dates = hasCentralFacts ? centralAbsence : absence;
+    return wd.length || hasCentralFacts
+      ? dates.length
+        ? `أيام غيابك هذا العام (${dates.length}): ${dates.map(dateLabel).join("، ")}.`
         : `لا توجد أيام غياب محسوبة لك هذا العام وفق جدول دوامك والإجازات المعتمدة.`
       : "لا أستطيع حساب أيام الغياب بدقة لأن جدول أيام العمل الخاص بك غير متوفر بشكل كافٍ.";
+  }
   if (
     /(كم يوم.*(حضرت|حضور))|(عدد.*أيام.*الحضور)/.test(q) &&
     /(هذا الشهر|الشهر)/.test(q)
   )
-    return `حضرت ${new Set(monthIns.map((x: any) => day(x.timestamp))).size} يومًا هذا الشهر.`;
+    return `حضرت ${hasCentralFacts ? new Set(centralMonth.filter((x: any) => x.checkInAt || ["PRESENT", "LATE"].includes(String(x.status || "").toUpperCase())).map((x: any) => x.attendanceDay)).size : new Set(monthIns.map((x: any) => day(x.timestamp))).size} يومًا هذا الشهر.`;
   if (
     /(كم يوم.*(حضرت|حضور))|(عدد.*أيام.*الحضور)/.test(q) &&
     /(هذا العام|السنة|عام)/.test(q)
   )
-    return `حضرت ${new Set(yearIns.map((x: any) => day(x.timestamp))).size} يومًا هذا العام.`;
+    return `حضرت ${hasCentralFacts ? new Set(centralYear.filter((x: any) => x.checkInAt || ["PRESENT", "LATE"].includes(String(x.status || "").toUpperCase())).map((x: any) => x.attendanceDay)).size : new Set(yearIns.map((x: any) => day(x.timestamp))).size} يومًا هذا العام.`;
   if (
     containsAny(q, [
       "حضرت اليوم",

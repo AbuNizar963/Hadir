@@ -59,6 +59,67 @@ export async function listCentralAttendanceForManagement(
 }
 
 /**
+ * Read-only projection used by analytics consumers. The legacy attendance
+ * ledger remains available for compatibility, while derived metrics come from
+ * the same persisted facts used by professional reports.
+ */
+export async function listCentralAttendanceFactsForEmployee(
+  env: Env,
+  employeeId: string,
+  fromDay?: string,
+  toDay?: string,
+  limit = 5000,
+) {
+  try {
+    const rows = await env.DB.prepare(
+      `SELECT attendance_day AS attendanceDay,employee_id AS employeeId,status,
+        check_in_at AS checkInAt,check_out_at AS checkOutAt,
+        expected_minutes AS expectedMinutes,worked_minutes AS workedMinutes,
+        late_minutes AS lateMinutes,early_leave_minutes AS earlyLeaveMinutes,
+        overtime_minutes AS overtimeMinutes,timezone,exception_code AS exceptionCode
+       FROM attendance_reporting_facts
+       WHERE employee_id=? AND attendance_day>=COALESCE(?,attendance_day)
+         AND attendance_day<=COALESCE(?,attendance_day)
+       ORDER BY attendance_day DESC LIMIT ?`,
+    )
+      .bind(employeeId, fromDay || null, toDay || null, limit)
+      .all();
+    return rows.results || [];
+  } catch (error) {
+    console.error("central attendance facts unavailable", { employeeId, error });
+    return [];
+  }
+}
+
+export async function listCentralAttendanceFactsForManagement(
+  env: Env,
+  fromDay?: string,
+  toDay?: string,
+  limit = 20000,
+) {
+  try {
+    const rows = await env.DB.prepare(
+      `SELECT attendance_day AS attendanceDay,employee_id AS employeeId,
+        employee_name AS employeeName,job_number AS jobNumber,status,
+        check_in_at AS checkInAt,check_out_at AS checkOutAt,
+        expected_minutes AS expectedMinutes,worked_minutes AS workedMinutes,
+        late_minutes AS lateMinutes,early_leave_minutes AS earlyLeaveMinutes,
+        overtime_minutes AS overtimeMinutes,timezone,exception_code AS exceptionCode
+       FROM attendance_reporting_facts
+       WHERE attendance_day>=COALESCE(?,attendance_day)
+         AND attendance_day<=COALESCE(?,attendance_day)
+       ORDER BY attendance_day DESC,employee_name ASC LIMIT ?`,
+    )
+      .bind(fromDay || null, toDay || null, limit)
+      .all();
+    return rows.results || [];
+  } catch (error) {
+    console.error("central management attendance facts unavailable", { error });
+    return [];
+  }
+}
+
+/**
  * Single application-level gateway for attendance mutations.
  *
  * HTTP employee attendance, VIP/automatic attendance and administrative
