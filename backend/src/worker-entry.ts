@@ -19,6 +19,7 @@ import { cleanupExpiredHrLeaveAttachments } from "./hr-leaves";
 import { reconcileLegacyAttendanceEvents } from "./attendance-mirror-reconciliation";
 import { getConfiguredSystemTimeZone } from "./system-timezone";
 import { runNotificationOutbox } from "./notification-outbox";
+import { processAttendanceDerivativeRebuildQueue } from "./attendance-engine-central";
 export { HadirRealtime };
 
 type Env = {
@@ -411,6 +412,18 @@ export default {
         })
         .catch((error) =>
           console.error("[attendance-mirror-reconciliation] failed", error),
+        ),
+    );
+
+    // Retry failed central attendance projections in bounded, idempotent batches.
+    ctx.waitUntil(
+      processAttendanceDerivativeRebuildQueue(env, 10)
+        .then((result) => {
+          if (result.processed > 0)
+            console.log("[attendance-derivative-rebuild]", JSON.stringify(result));
+        })
+        .catch((error) =>
+          console.error("[attendance-derivative-rebuild] failed", error),
         ),
     );
 

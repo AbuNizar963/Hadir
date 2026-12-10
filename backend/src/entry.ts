@@ -13,6 +13,7 @@ import { handleWorkforce } from "./workforce";
 import { handleEmployeeAttendance } from "./employee-attendance-gateway";
 import { handleAdministrativeAttendancePreparation } from "./attendance-engine-admin-commands";
 import { normalizeRequestId } from "./diagnostics";
+import { getAttendanceDerivativeRebuildStatus } from "./attendance-engine-central";
 
 type Env = {
   REALTIME: DurableObjectNamespace;
@@ -388,12 +389,14 @@ async function handleRequest(
           const quickValue = quickCheck ? String(Object.values(quickCheck)[0] || "").toLowerCase() : "";
           const foreignKeys = await env.DB.prepare("PRAGMA foreign_key_check").all();
           const schema = await env.DB.prepare("SELECT name FROM d1_migrations ORDER BY id DESC LIMIT 1").first<{ name: string }>();
+          const derivativeRebuild = await getAttendanceDerivativeRebuildStatus(env);
           const healthy = quickValue === "ok" && (foreignKeys.results || []).length === 0;
           return new Response(JSON.stringify({
             ok: healthy,
             workerVersion: env.WORKER_VERSION || "development",
             schemaVersion: schema?.name || "unknown",
             d1: { quickCheck: quickValue === "ok", foreignKeyCheck: (foreignKeys.results || []).length === 0 },
+            attendanceDerivatives: derivativeRebuild,
             r2: {
               profileImages: Boolean(env.PROFILE_IMAGES),
               leaveAttachments: Boolean(env.LEAVE_ATTACHMENTS),

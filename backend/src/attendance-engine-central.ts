@@ -2,7 +2,9 @@ import {
   handleEmployeeAttendance as executeCanonicalAttendance,
   refreshCanonicalStatus,
 } from "./attendance-engine-commands";
-import { refreshProfessionalAttendanceFact } from "./professional-attendance-fact-builder";
+import {
+  materializeDay,
+} from "./professional-attendance-fact-builder";
 import { appendCorrection, ingestTimeEvent } from "./enterprise/repository";
 import {
   buildActivityReport,
@@ -13,7 +15,11 @@ import {
   type EmployeeEvaluation,
 } from "./enterprise/service";
 import { dayKey } from "./enterprise/time";
-import type { IngestEventInput, RawTimeEvent } from "./enterprise/types";
+import type {
+  EventProvenance,
+  IngestEventInput,
+  RawTimeEvent,
+} from "./enterprise/types";
 
 type Env = { DB: D1Database };
 
@@ -21,6 +27,215 @@ export type CentralEventResult = {
   inserted: boolean;
   event: RawTimeEvent;
 };
+
+type RebuildActor = { id: string; name: string; role: string };
+type RebuildRow = {
+  id: string;
+  event_id: string;
+  employee_id: string;
+  actor_id: string | null;
+  actor_name: string | null;
+  actor_role: string | null;
+  provenance_json: string;
+  attempts: number;
+};
+
+function actorFromProvenance(
+  employeeId: string,
+  provenance: EventProvenance | undefined,
+): RebuildActor {
+  return {
+    id: String(provenance?.actorId || employeeId),
+    name: String(provenance?.actorName || provenance?.actorId || employeeId),
+    role: String(provenance?.actorRole || "staff"),
+  };
+}
+
+async function enqueueDerivativeRebuild(
+  env: Env,
+  input: {
+    eventId: string;
+    employeeId: string;
+    attendanceDay: string;
+    reason: string;
+    actor?: RebuildActor;
+    provenance?: EventProvenance;
+    error?: unknown;
+  },
+) {
+  const now = new Date().toISOString();
+  const errorText =
+    input.error instanceof Error
+      ? input.error.message
+      : input.error
+        ? String(input.error)
+        : null;
+  try {
+    await env.DB.prepare(
+      `INSERT INTO attendance_derivative_rebuild_queue
+       (id,dedupe_key,event_id,employee_id,attendance_day,reason,actor_id,actor_name,actor_role,provenance_json,status,attempts,available_at,last_error,created_at,updated_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,'PENDING',0,?,?,?,?)
+       ON CONFLICT(dedupe_key) DO UPDATE SET
+         status=CASE WHEN attendance_derivative_rebuild_queue.status='SUCCEEDED' THEN 'SUCCEEDED' ELSE 'PENDING' END,
+         available_at=excluded.available_at,
+         last_error=excluded.last_error,
+         updated_at=excluded.updated_at`,
+    )
+      .bind(
+        crypto.randomUUID(),
+        `event:${input.eventId}:${input.attendanceDay}`,
+        input.eventId,
+        input.employeeId,
+        input.attendanceDay,
+        input.reason,
+        input.actor?.id || null,
+        input.actor?.name || null,
+        input.actor?.role || null,
+        JSON.stringify(input.provenance || {}),
+        now,
+        errorText,
+        now,
+        now,
+      )
+      .run();
+  } catch (queueError) {
+    console.error("attendance derivative rebuild enqueue failed", {
+      eventId: input.eventId,
+      employeeId: input.employeeId,
+      attendanceDay: input.attendanceDay,
+      error: queueError,
+    });
+  }
+}
+
+async function refreshCentralDerivatives(
+  env: Env,
+  event: RawTimeEvent,
+  actor: RebuildActor,
+) {
+  await refreshCanonicalStatus(env, actor, new Date(event.occurredAt));
+  await materializeDay(
+    env,
+    dayKey(event.occurredAt, event.timezone),
+    actor,
+    event.employeeId,
+  );
+}
+
+export async function processAttendanceDerivativeRebuildQueue(
+  env: Env,
+  limit = 10,
+) {
+  let processed = 0;
+  let succeeded = 0;
+  let failed = 0;
+  for (let index = 0; index < Math.max(1, Math.min(limit, 50)); index += 1) {
+    const row = await env.DB.prepare(
+      `SELECT * FROM attendance_derivative_rebuild_queue
+       WHERE status IN ('PENDING','FAILED') AND available_at<=?
+       ORDER BY created_at ASC LIMIT 1`,
+    )
+      .bind(new Date().toISOString())
+      .first<RebuildRow>();
+    if (!row) break;
+    const claimedAt = new Date().toISOString();
+    const claim = await env.DB.prepare(
+      `UPDATE attendance_derivative_rebuild_queue
+       SET status='RUNNING', attempts=attempts+1, claimed_at=?, updated_at=?
+       WHERE id=? AND status IN ('PENDING','FAILED')`,
+    )
+      .bind(claimedAt, claimedAt, row.id)
+      .run();
+    if (Number(claim.meta?.changes || 0) !== 1) continue;
+    processed += 1;
+    try {
+      const event = await env.DB.prepare(
+        "SELECT * FROM raw_time_events WHERE event_id=? LIMIT 1",
+      )
+        .bind(row.event_id)
+        .first<any>();
+      if (!event) throw new Error("RAW_EVENT_NOT_FOUND");
+      const provenance = JSON.parse(row.provenance_json || "{}");
+      const actor: RebuildActor = {
+        id: row.actor_id || event.employee_id,
+        name: row.actor_name || row.actor_id || event.employee_id,
+        role: row.actor_role || "staff",
+      };
+      await refreshCentralDerivatives(
+        env,
+        {
+          eventId: event.event_id,
+          employeeId: event.employee_id,
+          type: event.event_type,
+          occurredAt: event.occurred_at,
+          serverReceivedAt: event.server_received_at,
+          timezone: event.timezone,
+          source: event.source,
+          provenance,
+          idempotencyKey: event.idempotency_key,
+          scheduleAssignmentId: event.schedule_assignment_id,
+          policyVersion: event.policy_version,
+          engineVersion: event.engine_version,
+          sequence: Number(event.sequence || 0),
+          createdAt: event.created_at,
+        },
+        actor,
+      );
+      const completedAt = new Date().toISOString();
+      await env.DB.prepare(
+        "UPDATE attendance_derivative_rebuild_queue SET status='SUCCEEDED',completed_at=?,last_error=NULL,updated_at=? WHERE id=?",
+      )
+        .bind(completedAt, completedAt, row.id)
+        .run();
+      succeeded += 1;
+    } catch (error) {
+      const attempts = Number(row.attempts || 0) + 1;
+      const delayMinutes = Math.min(60, 2 ** Math.min(attempts, 5));
+      const availableAt = new Date(
+        Date.now() + delayMinutes * 60_000,
+      ).toISOString();
+      await env.DB.prepare(
+        "UPDATE attendance_derivative_rebuild_queue SET status='FAILED',available_at=?,last_error=?,updated_at=? WHERE id=?",
+      )
+        .bind(
+          availableAt,
+          error instanceof Error ? error.message : String(error),
+          new Date().toISOString(),
+          row.id,
+        )
+        .run();
+      failed += 1;
+    }
+  }
+  return { processed, succeeded, failed };
+}
+
+export async function getAttendanceDerivativeRebuildStatus(env: Env) {
+  try {
+    const row = await env.DB.prepare(
+      `SELECT COUNT(*) AS total,
+        SUM(CASE WHEN status IN ('PENDING','RUNNING','FAILED') THEN 1 ELSE 0 END) AS outstanding,
+        SUM(CASE WHEN status='FAILED' THEN 1 ELSE 0 END) AS failed,
+        MAX(updated_at) AS lastUpdated
+       FROM attendance_derivative_rebuild_queue`,
+    ).first<any>();
+    return {
+      available: true,
+      total: Number(row?.total || 0),
+      outstanding: Number(row?.outstanding || 0),
+      failed: Number(row?.failed || 0),
+      lastUpdated: row?.lastUpdated || null,
+    };
+  } catch {
+    return {
+      available: false,
+      total: 0,
+      outstanding: 0,
+      failed: 0,
+      lastUpdated: null,
+    };
+  }
+}
 
 export type CentralCalculationRequest = {
   from: string;
@@ -228,23 +443,20 @@ export async function ingestAttendanceEventThroughCentralEngine(
     return { error: result.error, code: result.code };
 
   const event = result.event;
-  const actor = {
-    id: event.employeeId,
-    role: "staff",
-    name: "المحرك المركزي",
-  };
+  const actor = actorFromProvenance(event.employeeId, event.provenance);
 
   try {
-    await refreshCanonicalStatus(env, actor, new Date(event.occurredAt));
-    await refreshProfessionalAttendanceFact(
-      env,
-      dayKey(event.occurredAt, event.timezone),
-      actor,
-      event.employeeId,
-    );
+    await refreshCentralDerivatives(env, event, actor);
   } catch (error) {
-    // Event persistence remains successful; derived projections are rebuilt by
-    // the calculation/recompute path when a projection schema is unavailable.
+    await enqueueDerivativeRebuild(env, {
+      eventId: event.eventId,
+      employeeId: event.employeeId,
+      attendanceDay: dayKey(event.occurredAt, event.timezone),
+      reason: "event-ingest-derived-refresh",
+      actor,
+      provenance: event.provenance,
+      error,
+    });
     console.error("central attendance derived-state refresh failed", error);
   }
 
@@ -314,20 +526,50 @@ export async function correctAttendanceThroughCentralEngine(
       .bind(input.eventId)
       .first<{ employee_id: string; occurred_at: string; timezone: string }>();
     if (event) {
-      const actor = {
-        id: event.employee_id,
+      const actor: RebuildActor = {
+        id: input.actorId,
         role: "staff",
-        name: "المحرك المركزي",
+        name: input.actorName,
       };
-      await refreshCanonicalStatus(env, actor, new Date(event.occurred_at));
-      await refreshProfessionalAttendanceFact(
-        env,
-        dayKey(event.occurred_at, event.timezone),
-        actor,
-        event.employee_id,
-      );
+      const rawEvent = await env.DB.prepare(
+        "SELECT * FROM raw_time_events WHERE event_id=? LIMIT 1",
+      )
+        .bind(input.eventId)
+        .first<any>();
+      if (!rawEvent) throw new Error("RAW_EVENT_NOT_FOUND");
+      await refreshCentralDerivatives(env, {
+        eventId: rawEvent.event_id,
+        employeeId: rawEvent.employee_id,
+        type: rawEvent.event_type,
+        occurredAt: rawEvent.occurred_at,
+        serverReceivedAt: rawEvent.server_received_at,
+        timezone: rawEvent.timezone,
+        source: rawEvent.source,
+        provenance: {},
+        idempotencyKey: rawEvent.idempotency_key,
+        scheduleAssignmentId: rawEvent.schedule_assignment_id,
+        policyVersion: rawEvent.policy_version,
+        engineVersion: rawEvent.engine_version,
+        sequence: Number(rawEvent.sequence || 0),
+        createdAt: rawEvent.created_at,
+      }, actor);
     }
   } catch (error) {
+    const event = await env.DB.prepare(
+      "SELECT employee_id,occurred_at,timezone FROM raw_time_events WHERE event_id=? LIMIT 1",
+    )
+      .bind(input.eventId)
+      .first<{ employee_id: string; occurred_at: string; timezone: string }>();
+    if (event) {
+      await enqueueDerivativeRebuild(env, {
+        eventId: input.eventId,
+        employeeId: event.employee_id,
+        attendanceDay: dayKey(event.occurred_at, event.timezone),
+        reason: "correction-derived-refresh",
+        actor: { id: input.actorId, name: input.actorName, role: "staff" },
+        error,
+      });
+    }
     console.error("central attendance correction refresh failed", error);
   }
   return result;
