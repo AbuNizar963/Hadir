@@ -324,10 +324,6 @@ export default function EmployeeHome() {
   const period = useMemo(() => getActiveWorkPeriod(emp, now), [emp, now]);
   const nextWorkPeriod = useMemo(() => findNextWorkPeriod(emp, now), [emp, now]);
   const countdown = useMemo(() => getScheduleCountdown(emp, now), [emp, now]);
-  const remaining = useMemo(
-    () => countdownText(countdown.target, now),
-    [countdown.target, now],
-  );
   const currentRecords = useMemo(
     () => periodRecords(attendance, emp?.id || "", period.start, period.end),
     [attendance, emp?.id, period.start, period.end],
@@ -660,10 +656,6 @@ export default function EmployeeHome() {
         </button>
       </Centered>
     );
-  const showCountdown =
-    countdown.kind !== "NONE" &&
-    Boolean(countdown.target) &&
-    Boolean(remaining);
   return (
     <div className="min-h-screen bg-background">
       <main className="employee-home-page max-w-xl mx-auto px-4 sm:px-5 pb-16 space-y-4">
