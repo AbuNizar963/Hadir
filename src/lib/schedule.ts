@@ -355,7 +355,7 @@ export function getScheduleCountdown(
         dayKey(info.periodStart, timeZone),
         info.daysOn + info.daysOff,
       ),
-      employee.workStartTime || employee.rotationStartTime || "09:00",
+      employee.workStartTime || employee.rotationStartTime || "",
       timeZone,
     );
     return {
@@ -437,11 +437,7 @@ function getRotationInfo(
   if (!Number.isInteger(daysOn) || daysOn < 1 || daysOn > 31 ||
       !Number.isInteger(daysOff) || daysOff < 0 || daysOff > 31) return null;
   const cycleLength = daysOn + daysOff;
-  const firstStart = localDateTimeUtc(
-    startDay,
-    employee.workStartTime || employee.rotationStartTime || "09:00",
-    timeZone,
-  );
+  const firstStart = localDateTimeUtc(startDay, startTime, timeZone);
   if (target.getTime() < firstStart.getTime())
     return {
       firstStart,
@@ -467,11 +463,7 @@ function getRotationInfo(
   const cycleIndex = Math.floor(diff / cycleLength);
   const cycleDay = diff - cycleIndex * cycleLength;
   const periodStartDay = addLocalDaysToKey(startDay, cycleIndex * cycleLength);
-  const periodStart = localDateTimeUtc(
-    periodStartDay,
-    employee.workStartTime || employee.rotationStartTime || "09:00",
-    timeZone,
-  );
+  const periodStart = localDateTimeUtc(periodStartDay, startTime, timeZone);
   if (cycleDay < daysOn)
     return {
       firstStart,
