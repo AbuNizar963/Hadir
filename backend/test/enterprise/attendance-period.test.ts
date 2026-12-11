@@ -96,7 +96,7 @@ test("daily rotation shift is invalid rather than inventing a 09:00 start when c
   assert.equal(shift.end.getTime(), shift.start.getTime());
 });
 
-test("report visibility does not invent a 09:00 rotation start for incomplete employees", () => {
+test("reports keep employees with invalid rotation schedules visible for correction", () => {
   assert.equal(
     isRotationVisibleDay(
       {
@@ -110,6 +110,6 @@ test("report visibility does not invent a 09:00 rotation start for incomplete em
       "Asia/Damascus",
       new Date("2026-12-11T09:00:00.000Z"),
     ),
-    false,
+    true,
   );
 });

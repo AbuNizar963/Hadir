@@ -342,6 +342,9 @@ export function isRotationVisibleDay(
     localDateTimeUtc(day, employee.workStartTime || "09:00", timeZone),
     timeZone,
   );
+  // Invalid rotation schedules must remain visible in reports so managers
+  // can correct the employee configuration; never hide them as non-working.
+  if (schedule.status === "INVALID") return true;
   if (schedule.start && asOf.getTime() < schedule.start.getTime()) return false;
   if (schedule.work) {
     return true;
