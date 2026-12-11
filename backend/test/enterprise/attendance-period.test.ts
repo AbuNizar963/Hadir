@@ -65,6 +65,7 @@ test("rotation schedule configuration rejects non-finite or out-of-range cycle v
   const base = {
     rotationStartDate: "2026-12-01",
     workStartTime: "08:00",
+    workEndTime: "16:00",
     rotationDaysOn: 7,
     rotationDaysOff: 7,
   };
