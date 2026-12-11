@@ -13,4 +13,3 @@ DROP INDEX IF EXISTS v1;
 -- The DESC index supports both ASC and DESC scans; retain idx_attendance_time.
 DROP INDEX IF EXISTS idx_attendance_timestamp;
 
-PRAGMA optimize;
