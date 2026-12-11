@@ -102,6 +102,52 @@ const systemDay = (date: Date, timeZone: string) => {
   return `${get("year")}-${get("month")}-${get("day")}`;
 };
 
+/**
+ * Return contiguous date ranges whose reporting facts are missing.
+ * A live current-day snapshot is authoritative for that day and can be skipped.
+ */
+export function findMissingFactRanges(
+  from: string,
+  to: string,
+  rows: Array<Pick<FactRow, "attendanceDay">>,
+  skipDay?: string,
+): Array<{ from: string; to: string }> {
+  const materializedDays = new Set(rows.map((row) => row.attendanceDay));
+  const ranges: Array<{ from: string; to: string }> = [];
+  let rangeStart: string | null = null;
+  let previousMissingDay: string | null = null;
+
+  const flushRange = () => {
+    if (rangeStart && previousMissingDay) {
+      ranges.push({ from: rangeStart, to: previousMissingDay });
+    }
+    rangeStart = null;
+    previousMissingDay = null;
+  };
+
+  const dayCount = daysBetween(from, to);
+  for (let offset = 0; offset < dayCount; offset += 1) {
+    const day = addDays(from, offset);
+    const missing = day !== skipDay && !materializedDays.has(day);
+
+    if (!missing) {
+      flushRange();
+      continue;
+    }
+
+    if (!rangeStart) {
+      rangeStart = day;
+    } else if (previousMissingDay !== addDays(day, -1)) {
+      flushRange();
+      rangeStart = day;
+    }
+    previousMissingDay = day;
+  }
+
+  flushRange();
+  return ranges;
+}
+
 function validatePeriod(from: string, to: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
     throw new Error("الفترة الزمنية غير صالحة");
@@ -814,6 +860,33 @@ export async function buildProfessionalAttendanceReport(
       );
     sourceRows = await loadFacts(env, from, to, employeeId);
   }
+
+  const currentDay = systemDay(asOf, timezone);
+  const missingFactRanges = findMissingFactRanges(
+    from,
+    to,
+    sourceRows,
+    options.liveStatusPayload !== undefined ? currentDay : undefined,
+  );
+
+  // Historical reports must not silently omit an entire date merely because
+  // a scheduled refresh failed to materialize that day's derivative facts.
+  // Rebuild only missing date ranges, leaving raw attendance events untouched.
+  if (missingFactRanges.length) {
+    for (const range of missingFactRanges) {
+      await ensureProfessionalAttendanceFacts(
+        env,
+        range.from,
+        range.to,
+        actor,
+        employeeId,
+        timezone,
+        asOf,
+      );
+    }
+    sourceRows = await loadFacts(env, from, to, employeeId);
+  }
+
   const reportRows = await filterReportableRows(
     env,
     sourceRows,
@@ -821,7 +894,6 @@ export async function buildProfessionalAttendanceReport(
     timezone,
     asOf,
   );
-  const currentDay = systemDay(asOf, timezone);
   const liveRows =
     from <= currentDay && currentDay <= to
       ? await loadLiveTodayFacts(
