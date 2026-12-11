@@ -389,21 +389,33 @@ export default function EmployeeHome() {
   const dailyAttendanceClock = String(
     emp?.rotationDailyAttendanceTime || "12:00",
   );
+  const todayIso = damascusToday();
+  const systemTimeZone = getSystemTimeZone();
   const dailyAttendanceCheckpoint = useMemo(() => {
-    if (!dailyAttendanceMode || !/^\\d{1,2}:\\d{2}$/.test(dailyAttendanceClock))
+    const [hourText, minuteText] = dailyAttendanceClock.split(":");
+    const hour = Number(hourText);
+    const minute = Number(minuteText);
+    if (
+      !dailyAttendanceMode ||
+      !/^\\d{1,2}:[0-5]\\d$/.test(dailyAttendanceClock) ||
+      !Number.isInteger(hour) ||
+      hour < 0 ||
+      hour > 23 ||
+      !Number.isInteger(minute)
+    )
       return null;
     try {
       return new Date(
         zonedDateTimeToIso(
-          damascusToday(),
-          dailyAttendanceClock,
-          getSystemTimeZone(),
+          todayIso,
+          `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`,
+          systemTimeZone,
         ),
       );
     } catch {
       return null;
     }
-  }, [dailyAttendanceMode, dailyAttendanceClock]);
+  }, [dailyAttendanceMode, dailyAttendanceClock, todayIso, systemTimeZone]);
   const dailyAttendanceWindowOpen = Boolean(
     schedule.isWorkDay &&
       dailyAttendanceCheckpoint &&
@@ -471,7 +483,6 @@ export default function EmployeeHome() {
     period.start && period.end
       ? `${formatTime(period.start.toISOString())} → ${formatTime(period.end.toISOString())}`
       : `${rotationStartClock} → ${rotationEndClock}`;
-  const todayIso = damascusToday();
   const todayRequests = useMemo(
     () =>
       requests.filter((request) => {
