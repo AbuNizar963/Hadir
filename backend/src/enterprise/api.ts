@@ -253,7 +253,29 @@ export async function handleEnterpriseApi(
     const rosterDate = String(input.rosterDate || "").trim();
     const specialty = String(input.specialty || "").trim();
     const employeeId = String(input.employeeId || "").trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(rosterDate) || !specialty || !employeeId)
+    if (!specialty)
+      return json({ error: "التاريخ والاختصاص والمناوب مطلوبة" }, 400, origin);
+    if (!employeeId && input.template && typeof input.template === "object") {
+      const now = new Date().toISOString();
+      await env.DB.prepare(
+        `INSERT INTO daily_roster_templates(id,specialty,config_json,updated_at,updated_by)
+         VALUES(?,?,?,?,?) ON CONFLICT(specialty) DO UPDATE SET config_json=excluded.config_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by`,
+      )
+        .bind(
+          `template:${specialty}`,
+          specialty,
+          JSON.stringify(input.template),
+          now,
+          currentActor.id,
+        )
+        .run();
+      return json(
+        { ok: true, id: `template:${specialty}`, rosterDate, specialty, employeeId: "" },
+        200,
+        origin,
+      );
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(rosterDate) || !employeeId)
       return json({ error: "التاريخ والاختصاص والمناوب مطلوبة" }, 400, origin);
     if (!(await canAccessEmployee(env, currentActor, employeeId)))
       return json({ error: "لا يمكنك إسناد هذا الموظف" }, 403, origin);

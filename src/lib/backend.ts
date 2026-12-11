@@ -1053,9 +1053,9 @@ export async function getBackendDailyRoster(month: string, specialty = "") {
 
 export async function saveBackendDailyRosterAssignment(input: {
   id?: string;
-  rosterDate: string;
+  rosterDate?: string;
   specialty: string;
-  employeeId: string;
+  employeeId?: string;
   position?: string;
   phone?: string;
   notes?: string;
