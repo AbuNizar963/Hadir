@@ -18,6 +18,7 @@ import {
 import { syncEmployeesToCloud, removeEmployeeFromCloud } from "@/lib/cloudSync";
 import { getD1View } from "@/lib/d1View";
 import { hydrateLocalData } from "@/lib/cloudDataSync";
+import { DEFAULT_SYSTEM_TIME_ZONE } from "@/lib/systemTimezone";
 
 export type { EmployeeRequest, RequestType } from "@/types";
 
@@ -35,7 +36,7 @@ const K = {
  */
 export const defaultSettings: Settings = {
   qrCode: "HADIR-SITE-01-STATIC",
-  timezone: "Asia/Damascus",
+  timezone: DEFAULT_SYSTEM_TIME_ZONE,
   workSiteLat: 24.7136,
   workSiteLng: 46.6753,
   radiusMeters: 100,
