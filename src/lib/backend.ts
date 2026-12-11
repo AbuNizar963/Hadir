@@ -1526,6 +1526,19 @@ export async function getBackendEmployeeProfile() {
     throw error;
   }
 }
+
+export interface EmployeeAttendancePolicy {
+  allowEarlyCheckIn: boolean;
+  earlyCheckInGraceMinutes: number;
+}
+
+export async function getBackendEmployeeAttendancePolicy() {
+  return request<EmployeeAttendancePolicy>(
+    "/api/employee/attendance-policy",
+    {},
+    "employee",
+  );
+}
 export async function getBackendEmployees() {
   const [employees, controls] = await Promise.all([
     request<Employee[]>("/api/employees", {}, "admin"),
