@@ -11,7 +11,6 @@ import {
  */
 
 type Env = { DB: D1Database; APP_TIMEZONE?: string };
-const TZ = "Asia/Damascus";
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const PROFESSIONAL_FACT_CALCULATION_VERSION =
   "central-engine-timezone-v10-vip-checkout-exceptions";
@@ -26,30 +25,10 @@ const addDays = (day: string, n: number) =>
 const daysBetween = (from: string, to: string) =>
   Math.round(dayNumber(to) - dayNumber(from)) + 1;
 const json = (value: unknown) => JSON.stringify(value ?? []);
-function tzParts(date: Date, timeZone = TZ) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).formatToParts(date);
-  const get = (type: string) =>
-    parts.find((part) => part.type === type)?.value || "";
-  return {
-    year: Number(get("year")),
-    month: Number(get("month")),
-    day: Number(get("day")),
-    hour: Number(get("hour")),
-    minute: Number(get("minute")),
-  };
-}
-function localMidnightUtc(day: string, timeZone = TZ) {
+function localMidnightUtc(day: string, timeZone = DEFAULT_SYSTEM_TIME_ZONE) {
   return localDateTime(day, "00:00", timeZone);
 }
-function localDayNow(timeZone = TZ) {
+function localDayNow(timeZone = DEFAULT_SYSTEM_TIME_ZONE) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",
@@ -59,7 +38,7 @@ function localDayNow(timeZone = TZ) {
   const get = (type: string) => parts.find((p) => p.type === type)?.value || "";
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
-function employeeCreatedDay(value: unknown, timeZone = TZ) {
+function employeeCreatedDay(value: unknown, timeZone = DEFAULT_SYSTEM_TIME_ZONE) {
   const timestamp = Date.parse(String(value || ""));
   if (!Number.isFinite(timestamp)) return null;
   return new Intl.DateTimeFormat("en-CA", {
