@@ -16,8 +16,13 @@ export function resolveEmployeeAttendanceLocation<T extends AttendanceLocationRe
     );
   }
 
-  // A single configured location is unambiguous. With multiple locations,
-  // silently selecting "main" or the first row can validate attendance at
-  // the wrong workplace, so require an explicit employee assignment.
+  // The employee editor's empty location value is the established default
+  // for the main workplace. Preserve that explicit product convention, but
+  // never fall back to an arbitrary first row.
+  const mainLocation = availableLocations.find(
+    (location) => String(location.id) === "main",
+  );
+  if (mainLocation) return mainLocation;
+
   return availableLocations.length === 1 ? availableLocations[0] : null;
 }
