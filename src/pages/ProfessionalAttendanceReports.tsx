@@ -43,6 +43,10 @@ import {
 import type { Employee } from "@/types";
 
 import { getSystemTimeZone } from "@/lib/systemTimezone";
+import {
+  getAttendanceDisplayStatus,
+  getAttendanceStatusStyle,
+} from "@/lib/attendanceStatus";
 const statusLabels: Record<string, string> = {
   PRESENT: "حاضر",
   LATE: "حضور متأخر",
@@ -54,14 +58,11 @@ const statusLabels: Record<string, string> = {
   NOT_STARTED: "لم يحِن موعد الدوام",
   INVALID: "خلل في جدول الدوام",
   MISSING_CHECKOUT: "حضور دون تسجيل انصراف",
+  CHECKOUT_ON_TIME: "انصراف فعلي في الموعد",
+  SCHEDULED_CHECKOUT: "انصراف مجدول آلياً",
+  EARLY_LEAVE: "انصراف مبكر",
 };
-const reportStatus = (
-  row: Pick<
-    ProfessionalAttendanceReport["rows"][number],
-    "status" | "exceptionCode"
-  >,
-) =>
-  row.exceptionCode === "MISSING_CHECKOUT" ? "MISSING_CHECKOUT" : row.status;
+const reportStatus = getAttendanceDisplayStatus;
 const sourceLabels: Record<string, string> = {
   AUTOMATIC_VIP: "تلقائي VIP",
   AUTOMATIC: "تلقائي",
@@ -749,7 +750,8 @@ export default function ProfessionalAttendanceReports() {
                             </td>
                             <td className="p-3">
                               <span
-                                className={`rounded-full px-2 py-1 text-xs font-bold ${r.exceptionCode === "MISSING_CHECKOUT" ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-200" : "bg-primary/10 text-primary"}`}
+                                className="rounded-full border px-2 py-1 text-xs font-bold"
+                                style={getAttendanceStatusStyle(reportStatus(r))}
                               >
                                 {statusLabels[reportStatus(r)] ||
                                   reportStatus(r)}
