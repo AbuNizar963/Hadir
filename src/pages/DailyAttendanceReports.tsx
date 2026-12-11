@@ -696,7 +696,7 @@ export default function DailyAttendanceReports() {
             <Download className="ml-2 h-4 w-4" />
             CSV
           </Button>
-          <Button disabled={!report} onClick={() => window.print()}>
+          <Button disabled={!report} onClick={printDailyReport}>
             <FileText className="ml-2 h-4 w-4" />
             {report?.days === 1 ? "طباعة الخدمة / PDF" : "PDF / طباعة"}
           </Button>
@@ -736,9 +736,9 @@ export default function DailyAttendanceReports() {
         .global-attendance-print-table thead { display: table-header-group !important; }
         .global-attendance-print-table tr { break-inside: avoid !important; page-break-inside: avoid !important; }
         .global-attendance-print-center { text-align: center; }
-        .global-attendance-print-status { display: inline-block; border-radius: 999px; padding: 1.2mm 3mm; font-weight: 800; white-space: nowrap; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .global-attendance-print-status { display: inline-block; border: 0.35mm solid currentColor; border-radius: 999px; padding: 1.2mm 3mm; font-weight: 800; white-space: nowrap; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         .global-attendance-print-status-present { background: #d1fae5 !important; color: #047857 !important; }
-        .global-attendance-print-status-checkout-on-time { background: #ccfbf1 !important; color: #0f766e !important; }
+        .global-attendance-print-status-checkout-on-time { background: #ccfbf1 !important; color: #0f766e !important; border-color: #0f766e !important; }
         .global-attendance-print-status-missing-checkout { background: #fee2e2 !important; color: #b91c1c !important; }
         .global-attendance-print-status-late { background: #fef3c7 !important; color: #b45309 !important; }
         .global-attendance-print-status-early-leave { background: #ffedd5 !important; color: #c2410c !important; }
