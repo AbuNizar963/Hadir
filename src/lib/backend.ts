@@ -267,7 +267,7 @@ async function request<T>(
 }
 export function getBackendDailyStatus<T>(day: string): Promise<T> {
   const normalizedDay = String(day || "").trim();
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(normalizedDay)) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(normalizedDay)) {
     return Promise.reject(new Error("تاريخ الدوام غير صالح."));
   }
 
