@@ -15,6 +15,7 @@ import {
 import {
   getEmployeeScheduleStatus,
   getActiveWorkPeriod,
+  getEmployeeWorkPeriod,
   getScheduleCountdown,
 } from "@/lib/schedule";
 import {
@@ -92,6 +93,26 @@ function countdownText(target: Date | null, now: Date) {
 
 function clockText(value: string | undefined, fallback = "غير محدد") {
   return /^\d{1,2}:\d{2}$/.test(String(value || "")) ? String(value) : fallback;
+}
+
+function findNextWorkPeriod(employee: Employee | null, now: Date) {
+  if (!employee) return null;
+  for (let offset = 0; offset <= 70; offset += 1) {
+    const probe = new Date(now);
+    probe.setDate(probe.getDate() + offset);
+    probe.setHours(12, 0, 0, 0);
+    const candidate =
+      String(employee.scheduleType ?? "ADMIN").toUpperCase() === "ADMIN"
+        ? getActiveWorkPeriod(employee, probe)
+        : getEmployeeWorkPeriod(employee, probe);
+    if (
+      candidate.isWorkDay &&
+      candidate.start &&
+      candidate.end &&
+      candidate.start.getTime() > now.getTime()
+    ) return candidate;
+  }
+  return null;
 }
 
 function damascusToday() {
@@ -301,6 +322,7 @@ export default function EmployeeHome() {
     [emp, now],
   );
   const period = useMemo(() => getActiveWorkPeriod(emp, now), [emp, now]);
+  const nextWorkPeriod = useMemo(() => findNextWorkPeriod(emp, now), [emp, now]);
   const countdown = useMemo(() => getScheduleCountdown(emp, now), [emp, now]);
   const remaining = useMemo(
     () => countdownText(countdown.target, now),
@@ -717,16 +739,23 @@ export default function EmployeeHome() {
                   `اليوم ${schedule.cycleDay ?? 1} من أيام العمل`
                 : schedule.label}
             </div>
-            {showCountdown && (
-              <div className="mt-4 rounded-xl bg-background/55 border border-border/40 p-3">
-                <div className="text-[10px] text-muted-foreground">
-                  {countdown.label}
-                </div>
-                <div className="mono text-2xl font-black tabular-nums tracking-wide mt-1">
-                  {remaining}
-                </div>
-              </div>
-            )}
+            <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <CountdownTile
+                label="بداية العمل"
+                target={period.start && period.start > now ? period.start : nextWorkPeriod?.start ?? null}
+                now={now}
+              />
+              <CountdownTile
+                label="نهاية العمل"
+                target={period.end && period.end > now ? period.end : nextWorkPeriod?.end ?? null}
+                now={now}
+              />
+              <CountdownTile
+                label="موعد العمل التالي"
+                target={nextWorkPeriod?.start ?? (countdown.kind === "NEXT_WORK_START" ? countdown.target : null)}
+                now={now}
+              />
+            </div>
           </div>
           {late > 0 && (
             <div className="mt-3 rounded-xl border border-[hsl(var(--warning))]/40 bg-[hsl(var(--warning))]/10 p-3 text-xs text-[hsl(var(--warning))]">
@@ -1060,6 +1089,21 @@ function Row({ label, value }: { label: string; value: string }) {
     <div className="rounded-2xl bg-secondary/30 border border-border/30 p-3">
       <div className="text-[10px] text-muted-foreground">{label}</div>
       <div className="font-semibold mt-0.5 truncate">{value}</div>
+    </div>
+  );
+}
+
+function CountdownTile({ label, target, now }: { label: string; target: Date | null; now: Date }) {
+  const value = countdownText(target, now);
+  return (
+    <div className="rounded-xl bg-background/55 border border-border/40 p-3 min-w-0">
+      <div className="text-[10px] text-muted-foreground">{label}</div>
+      <div className="mono text-lg font-black tabular-nums tracking-wide mt-1">
+        {value || (target ? "حان الموعد" : "غير محدد")}
+      </div>
+      <div className="text-[10px] text-muted-foreground mt-1">
+        {target ? formatTime(target.toISOString()) : "لا توجد بيانات جدول"}
+      </div>
     </div>
   );
 }
