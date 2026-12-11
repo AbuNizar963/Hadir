@@ -951,7 +951,7 @@ export default function EmployeeHome() {
             </div>
           </Link>
         </section>
-        <section className="hud-card p-5">
+        <section className="hud-card min-w-0 p-3 sm:p-5">
           <div className="flex items-center justify-between mb-3">
             <div>
               <div className="text-xs text-muted-foreground">ملخص اليوم</div>
@@ -1217,18 +1217,18 @@ function Centered({ children }: { children: React.ReactNode }) {
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="text-center rounded-2xl bg-secondary/40 border border-border/40 p-3">
+    <div className="min-w-0 rounded-2xl bg-secondary/40 border border-border/40 p-2 text-center sm:p-3">
       <div className="text-[10px] text-muted-foreground">{label}</div>
-      <div className="mono font-black mt-1 text-sm">{value}</div>
+      <div className="mono mt-1 break-words text-xs font-black tabular-nums sm:text-sm">{value}</div>
     </div>
   );
 }
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-2xl bg-secondary/30 border border-border/30 p-3">
+    <div className="min-w-0 rounded-2xl bg-secondary/30 border border-border/30 p-2 sm:p-3">
       <div className="text-[10px] text-muted-foreground">{label}</div>
-      <div className="font-semibold mt-0.5 truncate">{value}</div>
+      <div className="mt-0.5 break-words font-semibold leading-5">{value}</div>
     </div>
   );
 }
