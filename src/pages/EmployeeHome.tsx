@@ -1,7 +1,7 @@
 import { getBackendApiUrl } from "@/lib/apiUrl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { CalendarClock, Clock3, LogIn, LogOut } from "lucide-react";
+import { LogOut } from "lucide-react";
 import Brand from "@/components/Brand";
 import { currentSession } from "@/lib/auth";
 import { getSettings, type RequestType } from "@/lib/storage";
@@ -63,35 +63,6 @@ function periodRecords(
       (a, b) =>
         new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
     );
-}
-
-function countdownText(target: Date | null, now: Date) {
-  if (!target) return "";
-
-  const milliseconds = target.getTime() - now.getTime();
-  if (milliseconds <= 0) return "";
-
-  const totalSeconds = Math.floor(milliseconds / 1000);
-  const days = Math.floor(totalSeconds / 86400);
-  const hours = Math.floor((totalSeconds % 86400) / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-
-  const text =
-    days > 0
-      ? `${days} يوم ${String(hours).padStart(
-          2,
-          "0",
-        )}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(
-          2,
-          "0",
-        )}`
-      : `${String(hours).padStart(2, "0")}:${String(minutes).padStart(
-          2,
-          "0",
-        )}:${String(seconds).padStart(2, "0")}`;
-
-  return normalizeDigits(text);
 }
 
 function clockText(value: string | undefined, fallback = "غير محدد") {
@@ -1400,27 +1371,3 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
-function CountdownTile({ label, target, now, emptyLabel }: { label: string; target: Date | null; now: Date; emptyLabel?: string }) {
-  const value = countdownText(target, now);
-  const Icon = label === "بداية العمل" ? LogIn : label === "نهاية العمل" ? Clock3 : CalendarClock;
-  const isReady = Boolean(target && target.getTime() <= now.getTime());
-  return (
-    <div className="group relative min-w-0 overflow-hidden rounded-2xl border border-border/60 bg-background/75 p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-md">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2 text-xs font-bold text-muted-foreground">
-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-            <Icon className="h-4 w-4" />
-          </span>
-          <span className="truncate">{label}</span>
-        </div>
-        {target && <span className="h-2 w-2 rounded-full bg-primary/70" aria-label="موعد محدد" />}
-      </div>
-      <div className="mono mt-4 min-h-9 text-xl font-black tracking-tight tabular-nums text-foreground sm:text-2xl">
-        {value || (isReady ? (label === "بداية العمل" ? "بدأ العمل" : "حان الموعد") : emptyLabel || "—")}
-      </div>
-      <div className="mt-1 text-[11px] text-muted-foreground">
-        {target ? formatTime(target.toISOString()) : emptyLabel ? "تظهر عند بدء فترة العمل" : "لا تتوفر بيانات جدول معتمدة"}
-      </div>
-    </div>
-  );
-}
