@@ -204,7 +204,7 @@ export default {
         return json(
           {
             ok,
-            apiVersion: "hadir-api-0042",
+            apiVersion: "hadir-api-0043",
             capabilities: [
               "hr-leave-lifecycle-v2",
               "enterprise-api-v1",
@@ -213,6 +213,7 @@ export default {
               "versioned-settings-audit-v1",
               "request-review-audit-v1",
               "permission-time-intervals-v1",
+              "employee-attendance-policy-v1",
             ],
             missingSchema,
           },
