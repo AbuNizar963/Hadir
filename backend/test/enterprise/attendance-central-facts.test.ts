@@ -116,6 +116,14 @@ test("missing daily-status facts are queued and rebuilt idempotently", async () 
     { DB: DB as any },
     1,
   );
+  const queueResult = d1.db.prepare(
+    "SELECT status,last_error FROM attendance_derivative_rebuild_queue WHERE dedupe_key=?",
+  ).get("missing-fact:emp-recovery:2026-12-10") as any;
+  assert.equal(
+    processed.succeeded,
+    1,
+    `recovery failed: ${queueResult?.status} / ${queueResult?.last_error}`,
+  );
   assert.deepEqual(processed, { processed: 1, succeeded: 1, failed: 0 });
 
   const fact = d1.db.prepare(
