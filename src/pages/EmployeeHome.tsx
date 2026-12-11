@@ -107,7 +107,7 @@ function findNextWorkPeriod(employee: Employee | null, now: Date) {
         ? getActiveWorkPeriod(employee, probe)
         : getEmployeeWorkPeriod(employee, probe);
     if (
-      candidate.isWorkDay &&
+      (candidate.isWorkDay || candidate.kind === "NOT_STARTED") &&
       candidate.start &&
       candidate.end &&
       candidate.start.getTime() > now.getTime()
@@ -422,8 +422,14 @@ export default function EmployeeHome() {
       return null;
     }
   }, [dailyAttendanceMode, dailyAttendanceClock, todayIso, systemTimeZone]);
+  const dailyAttendanceWorkDay = Boolean(
+    schedule.isWorkDay ||
+      (period.kind === "NOT_STARTED" &&
+        period.start &&
+        periodStartDay === todayIso),
+  );
   const dailyAttendanceWindowOpen = Boolean(
-    schedule.isWorkDay &&
+    dailyAttendanceWorkDay &&
       dailyAttendanceCheckpoint &&
       now.getTime() >= dailyAttendanceCheckpoint.getTime(),
   );
@@ -842,8 +848,10 @@ export default function EmployeeHome() {
                 ? "تم تسجيل حضورك · يمكنك الانصراف وفق الضوابط"
                 : dailyAttendanceMode && !dailyAttendanceCheckpoint
                   ? "وقت التسجيل اليومي غير صالح · راجع الإدارة"
-                  : dailyAttendanceMode && !dailyAttendanceWindowOpen
-                    ? `يفتح التسجيل اليومي الساعة ${dailyAttendanceClock}`
+                  : dailyAttendanceMode && !dailyAttendanceWorkDay
+                    ? "لا يوجد دوام تناوبي مقرر اليوم"
+                    : dailyAttendanceMode && !dailyAttendanceWindowOpen
+                      ? `يفتح التسجيل اليومي الساعة ${dailyAttendanceClock}`
                     : earlyCheckInWindowOpen
                       ? "التسجيل المبكر متاح الآن"
                       : canCheckIn
