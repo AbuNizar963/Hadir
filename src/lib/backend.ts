@@ -23,6 +23,7 @@ import {
 import { compressProfileImageDataUrl } from "@/lib/imageCompression";
 import { employeeAvatarUrl } from "@/lib/avatarUrl";
 import { resolveEmployeeAttendanceLocation } from "@/lib/attendanceLocation";
+import { normalizeMainLocationSettings } from "@/lib/mainLocationSettings";
 
 const API_URL = getBackendApiUrl();
 export const backendEnabled = true;
@@ -1385,7 +1386,8 @@ export async function getBackendAudit(limit = 500) {
   );
 }
 export async function getBackendSettings() {
-  return request<Settings>("/api/settings", {}, "admin");
+  const settings = await request<Settings>("/api/settings", {}, "admin");
+  return normalizeMainLocationSettings(settings);
 }
 export async function getBackendSystemTimeZone() {
   return request<{ timezone: string }>("/api/system/timezone");
