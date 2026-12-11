@@ -49,7 +49,7 @@ Scope tokens to the Hadir account and the smallest supported resource scope. Do 
 
 ## D1 migration policy
 
-Never edit an applied migration. Add a new numbered migration under `backend/migrations/`. For index cleanup, the forward migration is `0051_remove_redundant_indexes.sql`; its manual rollback is under `backend/migrations/rollback/`. Production rollback is a separate controlled operation and must only follow a verified backup.
+Never edit an applied migration. Add a new numbered migration under `backend/migrations/`. For index cleanup, the forward migration is `0051_remove_redundant_indexes.sql`; its manual rollback is under `backend/rollback/`. Production rollback is a separate controlled operation and must only follow a verified backup.
 
 ## Security boundaries
 
