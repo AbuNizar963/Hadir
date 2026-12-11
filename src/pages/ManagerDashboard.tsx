@@ -64,14 +64,6 @@ function statusLabel(row: DailyStatusRow) {
   }
 }
 
-function isPresent(row: DailyStatusRow) {
-  return row.status === "PRESENT" || row.status === "LATE";
-}
-
-function isRest(row: DailyStatusRow) {
-  return row.status === "REST";
-}
-
 function isNotStarted(row: DailyStatusRow) {
   return row.status === "NOT_STARTED";
 }
@@ -437,13 +429,13 @@ const EmployeeRow = memo(function EmployeeRow({
 }: {
   row: DailyStatusRow;
 }) {
-  const escaped = row.status === "ESCAPED";
   const status = statusLabel(row);
   const statusStyle = getAttendanceStatusStyle(row.status);
 
   return (
     <div
-      className="flex items-center justify-between gap-3 rounded-xl border p-3"\n      style={statusStyle}
+      className="flex items-center justify-between gap-3 rounded-xl border p-3"
+      style={statusStyle}
     >
       <div className="min-w-0">
         <span className="block truncate font-semibold" title={row.employeeName}>
