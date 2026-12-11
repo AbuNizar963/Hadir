@@ -929,6 +929,17 @@ export default {
           !["manager", "supervisor"].includes(role)
         )
           return json({ error: "بيانات الحساب غير مكتملة" }, 400, origin);
+        const scheduleValidation = validateEmployeeSchedule({
+          scheduleType,
+          workStartTime,
+          workEndTime,
+          rotationStartDate,
+          rotationDaysOn: b.rotationDaysOn ?? 7,
+          rotationDaysOff: b.rotationDaysOff ?? 7,
+          workDays: b.workDays ?? [],
+        });
+        if (!scheduleValidation.ok)
+          return json({ error: scheduleValidation.error }, 400, origin);
         const assignment = await resolveOrganizationAssignment(env.DB, actor, {
           organizationId: b.organizationId || "org-default",
           branchId: b.branchId,
