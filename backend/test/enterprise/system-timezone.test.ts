@@ -53,3 +53,20 @@ test("invalid stored and application timezones fall back to the canonical defaul
     DEFAULT_SYSTEM_TIME_ZONE,
   );
 });
+
+test("database failures still validate the application timezone fallback", async () => {
+  const unavailableDb = {
+    prepare() {
+      throw new Error("D1 unavailable");
+    },
+  };
+
+  assert.equal(
+    await getConfiguredSystemTimeZone(unavailableDb as any, "Not/A_Timezone"),
+    DEFAULT_SYSTEM_TIME_ZONE,
+  );
+  assert.equal(
+    await getConfiguredSystemTimeZone(unavailableDb as any, "Europe/Istanbul"),
+    "Europe/Istanbul",
+  );
+});
