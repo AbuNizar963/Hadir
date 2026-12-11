@@ -13,6 +13,7 @@ import type { DailyStatusRow } from "@/lib/dailyStatus";
 import { getAttendanceCenter } from "@/lib/professionalAttendanceReport";
 import { todayKey } from "@/lib/utils";
 import { getSystemTimeZone } from "@/lib/systemTimezone";
+import { getAttendanceStatusStyle } from "@/lib/attendanceStatus";
 
 type Filter =
   | "all"
@@ -21,6 +22,7 @@ type Filter =
   | "late"
   | "notStarted"
   | "rest"
+  | "notStarted"
   | "leave"
   | "permission"
   | "escaped";
@@ -52,7 +54,9 @@ function statusLabel(row: DailyStatusRow) {
     case "PERMISSION":
       return "استئذان معتمد";
     case "ESCAPED":
-      return "هارب";
+      return "هارب من العمل دون إذن";
+    case "HOLIDAY":
+      return "عطلة رسمية";
     case "INVALID":
       return "خلل في جدول الدوام";
     default:
@@ -345,7 +349,7 @@ export default function ManagerDashboard() {
           label="لم يبدأ"
           value={notStartedIds.size}
           icon={<Clock3 className="h-5 w-5" aria-hidden="true" />}
-          tone="rest"
+          tone="notStarted"
           onClick={() => setFilter("notStarted")}
           active={filter === "notStarted"}
         />
@@ -366,7 +370,7 @@ export default function ManagerDashboard() {
           active={filter === "permission"}
         />
         <StatusShortcut
-          label="الهروب"
+          label="الهاربون"
           value={escapedIds.size}
           icon={<ShieldAlert className="h-5 w-5" aria-hidden="true" />}
           tone="escaped"
@@ -435,32 +439,11 @@ const EmployeeRow = memo(function EmployeeRow({
 }) {
   const escaped = row.status === "ESCAPED";
   const status = statusLabel(row);
-  const present = !escaped && isPresent(row);
-  const rest = !escaped && isRest(row);
-  const leave = !escaped && row.status === "LEAVE";
-  const absent = !escaped && row.status === "ABSENT";
-  const late = !escaped && row.status === "LATE";
-  const permission = !escaped && row.status === "PERMISSION";
-
-  const cls = escaped
-    ? "border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300"
-    : present
-      ? late
-        ? "border-amber-500/30 bg-amber-500/5 text-amber-700 dark:text-amber-300"
-        : "border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-300"
-      : rest
-        ? "border-sky-500/30 bg-sky-500/5 text-sky-700 dark:text-sky-300"
-        : leave
-          ? "border-violet-500/30 bg-violet-500/5 text-violet-700 dark:text-violet-300"
-          : permission
-            ? "border-cyan-500/30 bg-cyan-500/5 text-cyan-700 dark:text-cyan-300"
-            : absent
-              ? "border-red-500/30 bg-red-500/5 text-red-700 dark:text-red-300"
-              : "border-border bg-secondary/30 text-muted-foreground";
+  const statusStyle = getAttendanceStatusStyle(row.status);
 
   return (
     <div
-      className={`flex items-center justify-between gap-3 rounded-xl border p-3 ${cls}`}
+      className="flex items-center justify-between gap-3 rounded-xl border p-3"\n      style={statusStyle}
     >
       <div className="min-w-0">
         <span className="block truncate font-semibold" title={row.employeeName}>
@@ -493,22 +476,18 @@ function StatusShortcut({
   onClick: () => void;
   active: boolean;
 }) {
-  const style =
-    tone === "all"
-      ? "border-border bg-secondary/30 text-foreground"
-      : tone === "present"
-        ? "border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-300"
-        : tone === "absent"
-          ? "border-red-500/30 bg-red-500/5 text-red-700 dark:text-red-300"
-          : tone === "late"
-            ? "border-amber-500/30 bg-amber-500/5 text-amber-700 dark:text-amber-300"
-            : tone === "rest"
-              ? "border-sky-500/30 bg-sky-500/5 text-sky-700 dark:text-sky-300"
-              : tone === "leave"
-                ? "border-violet-500/30 bg-violet-500/5 text-violet-700 dark:text-violet-300"
-                : tone === "permission"
-                  ? "border-cyan-500/30 bg-cyan-500/5 text-cyan-700 dark:text-cyan-300"
-                  : "border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300";
+  const statusForTone: Record<Exclude<Tone, "all">, string> = {
+    present: "PRESENT",
+    absent: "ABSENT",
+    late: "LATE",
+    rest: "REST",
+    notStarted: "NOT_STARTED",
+    leave: "LEAVE",
+    permission: "PERMISSION",
+    escaped: "ESCAPED",
+  };
+  const semanticStyle =
+    tone === "all" ? undefined : getAttendanceStatusStyle(statusForTone[tone]);
 
   return (
     <button
