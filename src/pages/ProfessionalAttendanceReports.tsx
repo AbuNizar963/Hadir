@@ -11,6 +11,10 @@ import {
   type ProfessionalAttendanceReport,
 } from "@/lib/professionalAttendanceReport";
 import { downloadProfessionalAttendanceReport } from "@/lib/professionalReportExport";
+import {
+  generateProfessionalReportPdf,
+  pdfBlobToFile,
+} from "@/lib/professionalPdf";
 import { downloadCSV } from "@/lib/csv";
 import {
   BarChart3,
@@ -22,6 +26,7 @@ import {
   RefreshCw,
   TriangleAlert,
   Users,
+  Share2,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -135,6 +140,8 @@ export default function ProfessionalAttendanceReports() {
     "overview" | "daily" | "employees" | "exceptions"
   >("overview");
   const settings = getSettings();
+  const [sharingPdf, setSharingPdf] = useState(false);
+  const [readyPdf, setReadyPdf] = useState<File | null>(null);
 
   const load = async () => {
     if (
@@ -324,6 +331,110 @@ export default function ProfessionalAttendanceReports() {
     );
   };
 
+  const sharePdf = async () => {
+    if (!report) return;
+
+    if (readyPdf) {
+      const shareData = { files: [readyPdf] };
+      if (
+        navigator.share &&
+        (!navigator.canShare || navigator.canShare({ files: [readyPdf] }))
+      ) {
+        try {
+          await navigator.share(shareData);
+        } catch (error) {
+          if ((error as DOMException)?.name !== "AbortError")
+            window.alert(
+              error instanceof Error ? error.message : "تعذر مشاركة ملف PDF",
+            );
+        }
+      } else {
+        window.alert(
+          "مشاركة ملفات PDF غير مدعومة على هذا الجهاز. يمكنك استخدام الطباعة أو تصدير Excel بدلاً من تنزيل ملف غير مضمون التنسيق.",
+        );
+      }
+      return;
+    }
+
+    const reportElement = document.querySelector<HTMLElement>(
+      ".professional-attendance-report",
+    );
+    if (!reportElement) {
+      window.alert("تعذر العثور على محتوى التقرير");
+      return;
+    }
+    try {
+      setSharingPdf(true);
+      setReadyPdf(null);
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve()),
+      );
+      const clone = reportElement.cloneNode(true) as HTMLElement;
+      clone
+        .querySelectorAll<HTMLElement>("[data-hadir-pdf-exclude]")
+        .forEach((node) => node.remove());
+      const stylesheetLinks = Array.from(
+        document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'),
+      )
+        .map((link) => link.href)
+        .filter(Boolean)
+        .map(
+          (href) =>
+            '<link rel="stylesheet" href="' +
+            href.replace(/&/g, "&amp;").replace(/"/g, "&quot;") +
+            '">',
+        )
+        .join("");
+      const inlineStyles = Array.from(document.querySelectorAll("style"))
+        .map((style) => style.textContent || "")
+        .join("\n");
+      const printCssUrl = new URL("/report-print.css", window.location.origin)
+        .href;
+      const documentHtml =
+        '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>تقرير الحضور</title>' +
+        stylesheetLinks +
+        '<link rel="stylesheet" href="' +
+        printCssUrl +
+        '"><style>' +
+        inlineStyles +
+        '</style></head><body dir="rtl"><main>' +
+        clone.outerHTML +
+        "</main></body></html>";
+      let printCss = "";
+      try {
+        printCss = await fetch(printCssUrl, { cache: "no-store" }).then(
+          (response) => (response.ok ? response.text() : ""),
+        );
+      } catch {
+        /* linked stylesheet remains available */
+      }
+      const companyName =
+        String(settings.brandName || "الشركة")
+          .trim()
+          .replace(/[\/:*?"<>|]/g, "-") || "الشركة";
+      const filename =
+        companyName +
+        " - تقرير الحضور - " +
+        report.from +
+        " إلى " +
+        report.to +
+        ".pdf";
+      const blob = await generateProfessionalReportPdf(
+        documentHtml,
+        printCss,
+        filename,
+      );
+      setReadyPdf(pdfBlobToFile(blob, filename));
+    } catch (error) {
+      console.error("تعذر إنشاء PDF:", error);
+      window.alert(
+        error instanceof Error ? error.message : "تعذر تجهيز ملف PDF",
+      );
+    } finally {
+      setSharingPdf(false);
+    }
+  };
+
   const printReport = () => window.print();
 
   return (
@@ -339,6 +450,14 @@ export default function ProfessionalAttendanceReports() {
           <Button variant="outline" onClick={exportCsv} disabled={!report}>
             <Download className="ml-2 h-4 w-4" />
             CSV
+          </Button>
+          <Button onClick={sharePdf} disabled={!report || sharingPdf}>
+            <Share2 className="ml-2 h-4 w-4" />
+            {sharingPdf
+              ? "جاري تجهيز PDF…"
+              : readyPdf
+                ? "مشاركة PDF الآن"
+                : "مشاركة PDF"}
           </Button>
           <Button variant="outline" onClick={printReport} disabled={!report}>
             <FileText className="ml-2 h-4 w-4" />
