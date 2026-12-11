@@ -20,7 +20,6 @@ import {
   getEmployeeScheduleStatus,
   getActiveWorkPeriod,
   getEmployeeWorkPeriod,
-  getScheduleCountdown,
 } from "@/lib/schedule";
 import {
   formatDurationMinutes,
@@ -65,26 +64,6 @@ function periodRecords(
       (a, b) =>
         new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
     );
-}
-
-function countdownText(target: Date | null, now: Date) {
-  if (!target) return "";
-
-  const remainingMilliseconds = target.getTime() - now.getTime();
-  if (remainingMilliseconds <= 0) return "";
-
-  const totalSeconds = Math.floor(remainingMilliseconds / 1000);
-  const days = Math.floor(totalSeconds / 86_400);
-  const hours = Math.floor((totalSeconds % 86_400) / 3_600);
-  const minutes = Math.floor((totalSeconds % 3_600) / 60);
-  const seconds = totalSeconds % 60;
-  const time = [
-    String(hours).padStart(2, "0"),
-    String(minutes).padStart(2, "0"),
-    String(seconds).padStart(2, "0"),
-  ].join(":");
-
-  return normalizeDigits(days > 0 ? `${days} يوم ${time}` : time);
 }
 
 function clockText(value: string | undefined, fallback = "غير محدد") {
@@ -256,7 +235,8 @@ function SmartCountdownPanel({
     remaining === null ? 0 : Math.floor((remaining % 86_400) / 3_600);
   const minutes = remaining === null ? 0 : Math.floor((remaining % 3_600) / 60);
   const seconds = remaining === null ? 0 : remaining % 60;
-  const dayMode = state.kind === "off" || state.kind === "leave";
+  const dayMode =
+    state.kind === "off" || state.kind === "leave" || (remaining !== null && days > 0);
 
   const tones: Record<SmartCountdownState["tone"], string> = {
     blue: "border-accent/30 bg-accent/10 text-accent",
@@ -498,7 +478,6 @@ export default function EmployeeHome() {
   );
   const period = useMemo(() => getActiveWorkPeriod(emp, now), [emp, now]);
   const nextWorkPeriod = useMemo(() => findNextWorkPeriod(emp, now), [emp, now]);
-  const countdown = useMemo(() => getScheduleCountdown(emp, now), [emp, now]);
   const currentRecords = useMemo(
     () => periodRecords(attendance, emp?.id || "", period.start, period.end),
     [attendance, emp?.id, period.start, period.end],
@@ -972,7 +951,7 @@ export default function EmployeeHome() {
     );
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <main className="employee-home-page max-w-3xl mx-auto px-3 sm:px-5 pb-16 pt-3 space-y-4">
+      <div className="employee-home-page mx-auto grid max-w-3xl gap-4">
         <section className="hud-card relative overflow-hidden p-5 sm:p-6 shadow-lg shadow-black/[0.04]">
           <div className="pointer-events-none absolute -left-16 -top-20 h-48 w-48 rounded-full bg-primary/[0.07] blur-3xl" />
           <div className="flex items-start justify-between gap-4">
@@ -1131,22 +1110,14 @@ export default function EmployeeHome() {
             onClick={(event) => {
               if (!canCheckIn) event.preventDefault();
             }}
-            className={`group hud-card relative flex min-h-36 flex-col p-3 transition-all duration-200 sm:min-h-40 sm:p-5 ${
-              canCheckIn
-                ? "border-primary/30 hover:-translate-y-1 hover:border-primary/60 hover:shadow-lg hover:shadow-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                : "pointer-events-none cursor-not-allowed opacity-60"
-            }`}
+            className={`employee-attendance-action employee-attendance-action--check-in ${canCheckIn ? "is-available" : "is-locked"}`}
           >
-            <div className="mb-4 flex items-center justify-between">
-              <span className={`grid h-14 w-14 place-items-center rounded-2xl border ${canCheckIn ? "border-primary/20 bg-primary/10 text-primary" : "border-border bg-secondary/70 text-muted-foreground"}`}>
-                <LogIn className="h-7 w-7" />
-              </span>
-              <span className={`rounded-full px-3 py-1 text-[11px] font-bold ${canCheckIn ? "bg-primary/10 text-primary" : "bg-secondary text-muted-foreground"}`}>
-                {canCheckIn ? "متاح الآن" : "غير متاح"}
-              </span>
-            </div>
-            <div className="flex items-center gap-2 text-lg font-black">تسجيل حضور <span className="text-primary opacity-0 transition group-hover:opacity-100">←</span></div>
-            <div className="text-xs text-muted-foreground mt-1 leading-5">
+            <span className="employee-attendance-action__icon" aria-hidden="true">
+              <LogIn className="h-5 w-5" />
+            </span>
+            <span className="employee-attendance-action__copy">
+              <span className="employee-attendance-action__title">تسجيل الحضور</span>
+              <span className="employee-attendance-action__hint">
               {openSession
                 ? "تم تسجيل حضورك · يمكنك الانصراف وفق الضوابط"
                 : dailyAttendanceMode && !schedule.isWorkDay
@@ -1164,13 +1135,14 @@ export default function EmployeeHome() {
                           : period.kind === "NOT_STARTED" && !attendancePolicy
                             ? "تعذر تحميل سياسة التسجيل المبكر من الخادم"
                             : period.kind === "NOT_STARTED" && earlyCheckInOpensAt && now < earlyCheckInOpensAt
-                              ? `يفتح التسجيل المبكر خلال ${countdownText(earlyCheckInOpensAt, now)}`
+                              ? `يفتح التسجيل المبكر الساعة ${formatTime(earlyCheckInOpensAt.toISOString())}`
                               : period.kind === "NOT_STARTED"
                                 ? "يفتح التسجيل عند بداية الدوام"
                                 : !schedule.isWorkDay
                                   ? "غير متاح خلال الراحة"
                                   : "تم تسجيل الحضور لهذه الفترة"}
-            </div>
+              </span>
+            </span>
           </Link>
           <Link
             to="/employee/scan/check-out"
@@ -1179,30 +1151,23 @@ export default function EmployeeHome() {
             onClick={(event) => {
               if (!canCheckOut) event.preventDefault();
             }}
-            className={`group hud-card relative flex min-h-36 flex-col p-3 transition-all duration-200 sm:min-h-40 sm:p-5 ${
-              canCheckOut
-                ? "border-accent/30 hover:-translate-y-1 hover:border-accent/60 hover:shadow-lg hover:shadow-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                : "pointer-events-none cursor-not-allowed opacity-60"
-            }`}
+            className={`employee-attendance-action employee-attendance-action--check-out ${canCheckOut ? "is-available" : "is-locked"}`}
           >
-            <div className="mb-4 flex items-center justify-between">
-              <span className={`grid h-14 w-14 place-items-center rounded-2xl border ${canCheckOut ? "border-accent/20 bg-accent/10 text-accent" : "border-border bg-secondary/70 text-muted-foreground"}`}>
-                <LogOut className="h-7 w-7" />
-              </span>
-              <span className={`rounded-full px-3 py-1 text-[11px] font-bold ${canCheckOut ? "bg-accent/10 text-accent" : "bg-secondary text-muted-foreground"}`}>
-                {canCheckOut ? "تحقق الخادم عند المسح" : "مقفل"}
-              </span>
-            </div>
-            <div className="flex items-center gap-2 text-lg font-black">تسجيل انصراف <span className="text-accent opacity-0 transition group-hover:opacity-100">←</span></div>
-            <div className="text-xs text-muted-foreground mt-1 leading-5">
+            <span className="employee-attendance-action__icon" aria-hidden="true">
+              <LogOut className="h-5 w-5" />
+            </span>
+            <span className="employee-attendance-action__copy">
+              <span className="employee-attendance-action__title">تسجيل الانصراف</span>
+              <span className="employee-attendance-action__hint">
               {openSession
                 ? period.end && now.getTime() < period.end.getTime()
-                  ? "سيُتحقق الخادم من سماح الانصراف المبكر أو الإذن المعتمد"
+                  ? "يتحقق الخادم من سياسة الانصراف"
                   : "امسح رمز QR؛ سيتحقق الخادم من مهلة الانصراف والوقت والموقع والجهاز"
                 : checkOut
                   ? "تم تسجيل الانصراف لهذه الفترة"
                   : "يفتح بعد تسجيل الحضور"}
-            </div>
+              </span>
+            </span>
           </Link>
         </section>
         <section className="hud-card min-w-0 p-3 sm:p-5">
@@ -1215,11 +1180,11 @@ export default function EmployeeHome() {
           </div>
           <div className="grid grid-cols-3 gap-2">
             <Stat
-              label="الحضور"
+              label="بداية الدوام"
               value={checkIn ? formatTime(checkIn.timestamp) : "—"}
             />
             <Stat
-              label="الانصراف"
+              label="نهاية الدوام"
               value={checkOut ? formatTime(checkOut.timestamp) : "—"}
             />
             <Stat
@@ -1251,7 +1216,7 @@ export default function EmployeeHome() {
             />
             <Row label="الحالة" value={activeStatus.label} />
             <Row label="الموقع" value={locationName} />
-            <Row label="الجهاز" value={emp.deviceLabel || "غير مرتبط"} />
+            <Row label="الجهاز / الشبكة" value={emp.deviceLabel || "غير مرتبط"} />
           </div>
         </section>
         <button
@@ -1273,7 +1238,7 @@ export default function EmployeeHome() {
             </span>
           </div>
         </button>
-      </main>
+      </div>
       {showProfile && (
         <div
           className="fixed inset-0 z-[10000] bg-black/60 backdrop-blur-sm grid place-items-center p-4"
@@ -1486,4 +1451,3 @@ function Row({ label, value }: { label: string; value: string }) {
     </div>
   );
 }
-
