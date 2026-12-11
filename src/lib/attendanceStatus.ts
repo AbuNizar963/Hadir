@@ -31,8 +31,8 @@ export type AttendanceStatusColor = {
 
 /**
  * Shared semantic palette for every attendance report surface.
- * Scheduled checkout is cyan, deliberately distinct from the green presence
- * state and from an employee-recorded checkout.
+ * Scheduled checkout is indigo, deliberately distinct from green presence and
+ * the blue employee-recorded checkout.
  */
 export const ATTENDANCE_STATUS_COLORS: Record<
   AttendanceDisplayStatus,
@@ -49,9 +49,9 @@ export const ATTENDANCE_STATUS_COLORS: Record<
     border: "#3b82f6",
   },
   SCHEDULED_CHECKOUT: {
-    background: "#e0f7ff",
-    foreground: "#005f99",
-    border: "#00a6d6",
+    background: "#e0e7ff",
+    foreground: "#3730a3",
+    border: "#6366f1",
   },
   LATE: {
     background: "#fef3c7",
