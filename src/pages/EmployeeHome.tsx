@@ -831,7 +831,7 @@ export default function EmployeeHome() {
             <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
               <CountdownTile
                 label="بداية العمل"
-                target={period.start && period.start > now ? period.start : nextWorkPeriod?.start ?? null}
+                target={period.start ?? nextWorkPeriod?.start ?? null}
                 now={now}
               />
               <CountdownTile
@@ -1212,7 +1212,7 @@ function CountdownTile({ label, target, now }: { label: string; target: Date | n
         {target && <span className="h-2 w-2 rounded-full bg-primary/70" aria-label="موعد محدد" />}
       </div>
       <div className="mono mt-4 min-h-9 text-xl font-black tracking-tight tabular-nums text-foreground sm:text-2xl">
-        {value || (isReady ? "حان الموعد" : "—")}
+        {value || (isReady ? (label === "بداية العمل" ? "بدأ العمل" : "حان الموعد") : "—")}
       </div>
       <div className="mt-1 text-[11px] text-muted-foreground">
         {target ? formatTime(target.toISOString()) : "لا تتوفر بيانات جدول معتمدة"}
