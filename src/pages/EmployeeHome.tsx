@@ -479,7 +479,7 @@ export default function EmployeeHome() {
     emp &&
       (dailyAttendanceMode
         ? schedule.isWorkDay && dailyAttendanceWindowOpen
-        : schedule.isWorkDay || earlyCheckInWindowOpen) &&
+        : period.kind === "WORK" || earlyCheckInWindowOpen) &&
       period.kind !== "INVALID" &&
       !openSession &&
       !currentRecords.some((record) => record.type === "check-in"),
