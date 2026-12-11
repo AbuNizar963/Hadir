@@ -160,11 +160,13 @@ export function getRotationScheduleConfiguration(
 }
 export function getAdministrativeWorkDays(employee: any): number[] {
   try {
-    const parsed = JSON.parse(String(employee?.workDaysJson ?? "[]"));
-    if (!Array.isArray(parsed)) return [];
+    const source = employee?.workDays !== undefined
+      ? employee.workDays
+      : JSON.parse(String(employee?.workDaysJson ?? "[]"));
+    if (!Array.isArray(source)) return [];
     return [
       ...new Set(
-        parsed.filter(
+        source.filter(
           (day: unknown) =>
             Number.isInteger(day) && Number(day) >= 0 && Number(day) <= 6,
         ).map(Number),
