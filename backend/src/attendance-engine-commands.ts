@@ -69,10 +69,10 @@ function workDays(employee: any) {
             .filter((n: number) => Number.isInteger(n) && n >= 0 && n <= 6),
         ),
       ];
-      if (values.length) return values;
+      return values;
     }
   } catch {}
-  return [0, 1, 2, 3, 4];
+  return [];
 }
 function currentShift(employee: any, now: Date, timeZone = TZ) {
   if (String(employee.scheduleType || "").toUpperCase() === "ROTATION")
