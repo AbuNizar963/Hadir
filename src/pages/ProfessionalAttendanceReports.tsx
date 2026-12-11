@@ -1,3 +1,5 @@
+import AttendanceDataQualityNotice from "@/components/reports/AttendanceDataQualityNotice";
+import { getAttendanceDataQualityLabel } from "@/lib/attendanceDataQuality";
 import { useEffect, useMemo, useState } from "react";
 import ManagerLayout from "@/components/layout/ManagerLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -240,6 +242,7 @@ export default function ProfessionalAttendanceReports() {
         date: x.attendanceDay,
         day: x.attendanceDay,
         status: statusLabels[reportStatus(x)] || reportStatus(x),
+        dataQuality: getAttendanceDataQualityLabel(x.historicalDataQuality),
         checkIn: x.checkInAt || "—",
         checkOut: x.checkOutAt || "—",
         worked: fmtMinutes(x.workedMinutes || 0),
@@ -269,6 +272,7 @@ export default function ProfessionalAttendanceReports() {
           date: x.attendanceDay,
           day: x.attendanceDay,
           status: "غائب",
+          dataQuality: getAttendanceDataQualityLabel(x.historicalDataQuality),
           checkIn: "—",
           checkOut: "—",
           worked: "—",
@@ -287,6 +291,7 @@ export default function ProfessionalAttendanceReports() {
       x.employeeName,
       x.jobNumber || "",
       statusLabels[reportStatus(x)] || reportStatus(x),
+      getAttendanceDataQualityLabel(x.historicalDataQuality),
       sourceLabels[x.attendanceSource] || x.attendanceSource,
       x.checkInAt || "",
       x.checkOutAt || "",
@@ -309,6 +314,7 @@ export default function ProfessionalAttendanceReports() {
         "الموظف",
         "الرقم الوظيفي",
         "الحالة",
+        "جودة البيانات التاريخية",
         "مصدر الحضور",
         "الحضور",
         "الانصراف",
@@ -543,6 +549,7 @@ export default function ProfessionalAttendanceReports() {
             </CardContent>
           </Card>
         )}
+        {report && <AttendanceDataQualityNotice rows={dailyRows} />}
         {loading && !report ? (
           <Card>
             <CardContent className="p-10 text-center text-muted-foreground">
