@@ -1,6 +1,12 @@
-import { HADIR_PRODUCTION_API_ORIGIN } from "../../shared/deployment-origins.mjs";
+import {
+  HADIR_PRODUCTION_API_ORIGIN,
+  resolveHadirApiOrigin,
+} from "../../shared/deployment-origins.mjs";
 
-const CANONICAL_API_URL = HADIR_PRODUCTION_API_ORIGIN;
+const CANONICAL_API_URL =
+  typeof window !== "undefined"
+    ? resolveHadirApiOrigin(window.location.hostname, window.location.origin)
+    : HADIR_PRODUCTION_API_ORIGIN;
 
 const configuredApiUrl = String(import.meta.env.VITE_API_URL || "")
   .trim()
