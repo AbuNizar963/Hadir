@@ -544,7 +544,7 @@ def main() -> None:
                 "0051 removed the canonical attendance timestamp access path: " + attendance_plan,
             )
 
-            rollback_path = MIGRATIONS / "rollback" / "0051_restore_redundant_indexes.sql"
+            rollback_path = MIGRATIONS.parent / "rollback" / "0051_remove_redundant_indexes.rollback.sql"
             require(rollback_path.is_file(), "0051 manual rollback SQL is missing")
             db.executescript(rollback_path.read_text(encoding="utf-8"))
             restored = {
