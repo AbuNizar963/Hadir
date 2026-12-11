@@ -7,6 +7,9 @@ const reportClient = read("../src/lib/professionalAttendanceReport.ts");
 const workbookExport = read("../src/lib/professionalReportExport.ts");
 const attendanceCenter = read("../backend/src/attendance-center-api.ts");
 const reportEngine = read("../backend/src/professional-attendance-report-engine.ts");
+const dailyStatus = read("../src/lib/dailyStatus.ts");
+const backendClient = read("../src/lib/backend.ts");
+const factBuilder = read("../backend/src/professional-attendance-fact-builder.ts");
 
 const checks = [
   [
@@ -60,6 +63,29 @@ const checks = [
     "The web workbook carries attendance source into daily and absence sheets",
     webReport.includes("specialty: row.attendanceSource") &&
       workbookExport.includes("attendanceSource"),
+  ],
+  [
+    "Historical escape status is evaluated by the server for the requested day",
+    dailyStatus.includes("getBackendDailyStatus<DailyStatusResponse>(day)") &&
+      !dailyStatus.includes("getBackendEscapeEvents") &&
+      !dailyStatus.includes("getCurrentEscapedEmployeeIds"),
+  ],
+  [
+    "Daily status uses the shared configured API client and active session",
+    backendClient.includes("export function getBackendDailyStatus<T>") &&
+      backendClient.includes("return request<T>(") &&
+      backendClient.includes("API_URL"),
+  ],
+  [
+    "Historical report ranges repair missing fact dates before aggregation",
+    reportEngine.includes("findMissingFactRanges") &&
+      reportEngine.includes("await ensureProfessionalAttendanceFacts(") &&
+      reportEngine.includes("sourceRows = await loadFacts(env, from, to, employeeId);"),
+  ],
+  [
+    "Fact materialization uses the centralized system timezone fallback",
+    factBuilder.includes("timeZone = DEFAULT_SYSTEM_TIME_ZONE") &&
+      !factBuilder.includes('const TZ = "Asia/Damascus"'),
   ],
   [
     "Historical reports retain the canonical rotation visibility rule",

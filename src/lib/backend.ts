@@ -265,6 +265,18 @@ async function request<T>(
     window.clearTimeout(timeout);
   }
 }
+export function getBackendDailyStatus<T>(day: string): Promise<T> {
+  const normalizedDay = String(day || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(normalizedDay)) {
+    return Promise.reject(new Error("تاريخ الدوام غير صالح."));
+  }
+
+  return request<T>(
+    `/api/manager/daily-status?date=${encodeURIComponent(normalizedDay)}`,
+    { method: "GET" },
+  );
+}
+
 async function requestWithRetry<T>(
   path: string,
   init: RequestInit = {},

@@ -44,6 +44,8 @@ jobs:
         run: bun run verify:parity
       - name: Test durable attendance replay storage
         run: bun run test:attendance-pending-store
+      - name: Verify canonical attendance report integrity
+        run: node scripts/verify-attendance-report-contract.mjs
       - name: Typecheck
         run: bun run typecheck
       - name: Lint
