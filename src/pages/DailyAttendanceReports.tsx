@@ -117,6 +117,7 @@ const chartStatusColors: Record<string, string> = {
   CHECKOUT_ON_TIME: "hsl(var(--chart-checkout-on-time))",
   LATE: "hsl(var(--chart-late))",
   EARLY_LEAVE: "hsl(var(--chart-early-leave))",
+  MISSING_CHECKOUT: "hsl(var(--chart-missing-checkout))",
   ABSENT: "hsl(var(--chart-absent))",
   LEAVE: "hsl(var(--chart-leave))",
   PERMISSION: "hsl(var(--chart-permission))",
@@ -124,6 +125,7 @@ const chartStatusColors: Record<string, string> = {
   ESCAPED: "hsl(var(--chart-escaped))",
   NOT_STARTED: "hsl(var(--chart-not-started))",
   INVALID: "hsl(var(--chart-invalid))",
+  HOLIDAY: "hsl(var(--chart-holiday))",
 };
 
 const exceptionLabels: Record<string, string> = {

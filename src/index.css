@@ -11,9 +11,9 @@
     --warning: 38 92% 55%; --warning-foreground: 38 90% 8%; --border: 222 20% 20%; --input: 222 20% 18%; --ring: 158 65% 48%; --radius: .75rem;
     --sidebar-background: 222 26% 9%; --sidebar-foreground: 210 25% 96%; --sidebar-primary: 158 65% 48%; --sidebar-primary-foreground: 158 90% 7%;
     --sidebar-accent: 222 20% 15%; --sidebar-accent-foreground: 210 25% 96%; --sidebar-border: 222 20% 20%; --sidebar-ring: 158 65% 48%;
-    --chart-present: 158 72% 54%; --chart-checkout-on-time: 174 72% 45%; --chart-late: 38 92% 59%; --chart-early-leave: 22 90% 64%; --chart-absent: 0 83% 66%;
+    --chart-present: 158 72% 54%; --chart-checkout-on-time: 174 72% 45%; --chart-late: 38 92% 59%; --chart-early-leave: 22 90% 64%; --chart-absent: 0 83% 66%; --chart-missing-checkout: 348 78% 58%;
     --chart-leave: 263 80% 74%; --chart-permission: 190 86% 63%; --chart-rest: 215 17% 65%;
-    --chart-escaped: 0 78% 72%; --chart-not-started: 216 90% 69%; --chart-invalid: 215 16% 76%;
+    --chart-escaped: 0 78% 72%; --chart-not-started: 216 90% 69%; --chart-invalid: 215 16% 76%; --chart-holiday: 275 78% 68%;
     --chart-punctuality: 250 92% 78%; --chart-scheduled: 215 18% 66%;
     --chart-orange: 22 90% 64%; --chart-violet: 270 85% 75%; --chart-sky: 195 90% 64%;
   }
@@ -31,9 +31,9 @@
     --warning: 38 90% 46%; --warning-foreground: 0 0% 100%; --border: 214 20% 84%; --input: 214 20% 88%; --ring: 158 65% 38%;
     --sidebar-background: 210 22% 96%; --sidebar-foreground: 222 30% 12%; --sidebar-primary: 158 65% 38%; --sidebar-primary-foreground: 0 0% 100%;
     --sidebar-accent: 210 18% 91%; --sidebar-accent-foreground: 222 25% 18%; --sidebar-border: 214 20% 84%; --sidebar-ring: 158 65% 38%;
-    --chart-present: 158 64% 34%; --chart-checkout-on-time: 174 72% 32%; --chart-late: 36 92% 42%; --chart-early-leave: 22 85% 43%; --chart-absent: 0 72% 47%;
+    --chart-present: 158 64% 34%; --chart-checkout-on-time: 174 72% 32%; --chart-late: 36 92% 42%; --chart-early-leave: 22 85% 43%; --chart-absent: 0 72% 47%; --chart-missing-checkout: 348 72% 42%;
     --chart-leave: 263 70% 48%; --chart-permission: 190 87% 34%; --chart-rest: 215 16% 47%;
-    --chart-escaped: 0 70% 40%; --chart-not-started: 216 76% 49%; --chart-invalid: 215 16% 43%;
+    --chart-escaped: 0 70% 40%; --chart-not-started: 216 76% 49%; --chart-invalid: 215 16% 43%; --chart-holiday: 275 65% 50%;
     --chart-punctuality: 250 65% 54%; --chart-scheduled: 215 16% 56%;
     --chart-orange: 22 85% 43%; --chart-violet: 270 65% 50%; --chart-sky: 195 84% 36%;
   }
