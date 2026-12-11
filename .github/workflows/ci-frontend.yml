@@ -62,6 +62,8 @@ jobs:
         run: bun run scripts/verify-employee-configuration-health.ts
       - name: Verify authoritative main workplace settings
         run: bun run scripts/verify-main-location-settings.ts
+      - name: Verify administrative overnight schedule boundaries
+        run: bun run scripts/verify-admin-overnight-schedule.ts
       - name: Typecheck
         run: bun run typecheck
       - name: Lint
