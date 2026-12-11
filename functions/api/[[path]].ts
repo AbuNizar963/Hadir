@@ -34,6 +34,8 @@ export async function onRequest(context: any): Promise<Response> {
   const responseHeaders = new Headers(response.headers);
   for (const name of ["access-control-allow-origin", "access-control-allow-credentials", "access-control-allow-headers", "access-control-allow-methods"]) responseHeaders.delete(name);
   responseHeaders.set("cache-control", "no-store");
+  responseHeaders.set("x-content-type-options", "nosniff");
+  responseHeaders.set("referrer-policy", "no-referrer");
   responseHeaders.set("vary", "Origin, Sec-Fetch-Site");
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers: responseHeaders });
 }
