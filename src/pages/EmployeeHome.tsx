@@ -10,6 +10,7 @@ import {
   getBackendAttendance,
   getBackendEmployeeAttendancePolicy,
   getBackendEmployeeProfile,
+  getBackendHrLeaveRequests,
   getBackendLocations,
   getBackendRequests,
   createBackendRequest,
@@ -30,6 +31,7 @@ import type {
   AttendanceRecord,
   Employee,
   EmployeeRequest,
+  HrLeaveRequest,
   EscapeEvent,
   Location,
 } from "@/types";
@@ -355,6 +357,7 @@ export default function EmployeeHome() {
     earlyCheckInGraceMinutes: number;
   } | null>(null);
   const [requests, setRequests] = useState<EmployeeRequest[]>([]);
+  const [hrLeaveRequests, setHrLeaveRequests] = useState<HrLeaveRequest[]>([]);
   const [escapeEvents, setEscapeEvents] = useState<EscapeEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -421,12 +424,13 @@ export default function EmployeeHome() {
           setAvatarSrc(null);
         }
 
-        const [a, l, r, e, p] = await Promise.allSettled([
+        const [a, l, r, e, p, hrLeaves] = await Promise.allSettled([
           getBackendAttendance(500),
           getBackendLocations(),
           getBackendRequests("employee"),
           loadEmployeeEscapeEvents(profile.id),
           getBackendEmployeeAttendancePolicy(),
+          getBackendHrLeaveRequests(profile.id, "employee"),
         ]);
 
         if (cancelled) return;
@@ -445,6 +449,9 @@ export default function EmployeeHome() {
         }
         if (p.status === "fulfilled") {
           setAttendancePolicy(p.value);
+        }
+        if (hrLeaves.status === "fulfilled" && Array.isArray(hrLeaves.value)) {
+          setHrLeaveRequests(hrLeaves.value);
         }
       } catch (loadError) {
         if (!cancelled) {
@@ -697,10 +704,27 @@ export default function EmployeeHome() {
     [escapeEvents],
   );
   const isEscaped = latestEscape?.status === "escaped";
+  const activeHrLeaveRequest =
+    hrLeaveRequests.find((request) => {
+      if (!["approved", "extended"].includes(String(request.status))) {
+        return false;
+      }
+
+      const start = Date.parse(String(request.start_at || ""));
+      const end = Date.parse(String(request.end_at || ""));
+
+      return (
+        Number.isFinite(start) &&
+        Number.isFinite(end) &&
+        end > start &&
+        now.getTime() >= start &&
+        now.getTime() < end
+      );
+    }) || null;
   const activeLeaveRequests = todayRequests.filter(
     (request) => String(request.type).toLowerCase() === "leave",
   );
-  const activeLeave = activeLeaveRequests.length > 0;
+  const activeLeave = activeLeaveRequests.length > 0 || Boolean(activeHrLeaveRequest);
   const activeLeaveEndDates = activeLeaveRequests
     .map((request) => String(request.endDate || request.startDate || "").slice(0, 10))
     .filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(value))
@@ -993,12 +1017,16 @@ export default function EmployeeHome() {
             if (activeLeave) {
               smartState = {
                 kind: "leave",
-                target: leaveReturnPeriod?.start ?? null,
+                target: activeHrLeaveRequest
+                  ? new Date(activeHrLeaveRequest.end_at)
+                  : leaveReturnPeriod?.start ?? null,
                 badge: "في إجازة معتمدة",
                 title: "يبدأ دوامك بعد الإجازة في:",
-                helper: leaveReturnPeriod?.start
-                  ? `موعد العودة للعمل: ${formatDateTimeForEmployee(leaveReturnPeriod.start)}`
-                  : "موعد العودة غير متاح في الجدول الحالي",
+                helper: activeHrLeaveRequest
+                  ? `ينتهي طلب الإجازة المعتمد: ${formatDateTimeForEmployee(new Date(activeHrLeaveRequest.end_at))}`
+                  : leaveReturnPeriod?.start
+                    ? `موعد العودة للعمل: ${formatDateTimeForEmployee(leaveReturnPeriod.start)}`
+                    : "موعد العودة غير متاح في الجدول الحالي",
                 tone: "purple",
               };
             } else if (activePermission) {
