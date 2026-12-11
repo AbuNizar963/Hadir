@@ -273,7 +273,7 @@ function normalizeClockTime(value: unknown): string | null {
   const raw = text(value).replace(/[٠-٩]/g, (digit) =>
     String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)),
   );
-  const match = /^(\\d{1,2}):([0-5]\\d)$/.exec(raw);
+  const match = /^(\d{1,2}):([0-5]\d)$/.exec(raw);
   if (!match) return null;
   const hour = Number(match[1]);
   if (!Number.isInteger(hour) || hour < 0 || hour > 23) return null;
