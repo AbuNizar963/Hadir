@@ -4,6 +4,7 @@ import {
   dateKey,
   getAttendanceShiftForDay,
   getAdministrativeWorkDays,
+  isAdministrativeWorkDaysConfigurationValid,
   getRotationScheduleConfiguration,
   localDateTime,
 } from "../../src/attendance-period";
@@ -193,4 +194,13 @@ test("administrative workday parser accepts API employee shape as well as databa
     getAdministrativeWorkDays({ workDays: [], workDaysJson: "[0,1,2]" }),
     [],
   );
+});
+
+
+test("administrative workday configuration distinguishes an empty week from corrupt data", () => {
+  assert.equal(isAdministrativeWorkDaysConfigurationValid({ workDaysJson: "[]" }), true);
+  assert.equal(isAdministrativeWorkDaysConfigurationValid({ workDaysJson: "{invalid" }), false);
+  assert.equal(isAdministrativeWorkDaysConfigurationValid({ workDaysJson: "[0,1,8]" }), false);
+  assert.equal(isAdministrativeWorkDaysConfigurationValid({ workDays: [] }), true);
+  assert.equal(isAdministrativeWorkDaysConfigurationValid({ workDays: [0, 1, "2"] }), false);
 });
