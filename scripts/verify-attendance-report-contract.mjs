@@ -28,7 +28,10 @@ const checks = [
   ],
   [
     "Attendance status colors are shared and cyan checkout is distinct from green presence",
-    attendanceStatus.includes('background: "#cffafe"') &&
+    attendanceStatus.includes('background: "#e0f7ff"') &&
+      attendanceStatus.includes('foreground: "#005f99"') &&
+      attendanceStatus.includes('background: "#dbeafe"') &&
+      attendanceStatus.includes('foreground: "#1d4ed8"') &&
       attendanceStatus.includes('background: "#dcfce7"') &&
       webReport.includes("getAttendanceStatusStyle"),
   ],
