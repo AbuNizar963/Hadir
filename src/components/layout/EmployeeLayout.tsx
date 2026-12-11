@@ -363,7 +363,7 @@ export default function EmployeeLayout({
 
         <div className="border-t border-border/60">
           <nav
-            className="mx-auto flex max-w-7xl items-stretch gap-1 overflow-x-auto px-2 py-1.5 sm:justify-center sm:px-4"
+            className="employee-nav-group mx-auto flex w-full max-w-5xl items-stretch justify-center gap-1 px-2 py-1.5 sm:gap-2 sm:px-4"
             aria-label="تنقل الموظف"
           >
             {NAV.map((item) => {
@@ -379,7 +379,7 @@ export default function EmployeeLayout({
                   title={item.label}
                   className={({ isActive }) =>
                     cn(
-                      "flex min-w-[86px] shrink-0 flex-col items-center justify-center rounded-xl px-2 py-1.5 text-center transition",
+                      "flex min-w-0 flex-1 flex-col items-center justify-center rounded-xl px-1 py-1.5 text-center transition sm:px-2",
                       isActive
                         ? "bg-primary/15 text-primary ring-1 ring-primary/35 shadow-sm"
                         : "text-foreground/80 hover:bg-secondary hover:text-foreground",
@@ -387,7 +387,7 @@ export default function EmployeeLayout({
                   }
                 >
                   <Icon className="h-5 w-5" />
-                  <span className="mt-1 whitespace-nowrap text-[11px] font-semibold leading-none">
+                  <span className="mt-1 whitespace-nowrap text-[10px] font-semibold leading-none sm:text-[11px]">
                     {item.label}
                   </span>
                 </NavLink>
