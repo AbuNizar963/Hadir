@@ -1,7 +1,7 @@
 import { getBackendApiUrl } from "@/lib/apiUrl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { CalendarClock, CheckCircle2, Clock3, LogIn, LogOut, ShieldCheck } from "lucide-react";
+import { CalendarClock, Clock3, LogIn, LogOut } from "lucide-react";
 import Brand from "@/components/Brand";
 import { currentSession } from "@/lib/auth";
 import { getSettings, type RequestType } from "@/lib/storage";
@@ -761,7 +761,9 @@ export default function EmployeeHome() {
           <Link
             to="/employee/scan/check-in"
             aria-disabled={!canCheckIn}
-            className={`group hud-card relative flex min-h-44 flex-col p-5 sm:p-6 transition-all duration-200 ${canCheckIn ? "border-primary/30 hover:-translate-y-1 hover:border-primary/60 hover:shadow-lg hover:shadow-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" : "cursor-not-allowed opacity-60"}`}
+            tabIndex={canCheckIn ? 0 : -1}
+            onClick={(event) => { if (!canCheckIn) event.preventDefault(); }}
+            className={`group hud-card relative flex min-h-44 flex-col p-5 sm:p-6 transition-all duration-200 ${canCheckIn ? "border-primary/30 hover:-translate-y-1 hover:border-primary/60 hover:shadow-lg hover:shadow-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" : "pointer-events-none cursor-not-allowed opacity-60"}`}
           >
             <div className="mb-4 flex items-center justify-between">
               <span className={`grid h-14 w-14 place-items-center rounded-2xl border ${canCheckIn ? "border-primary/20 bg-primary/10 text-primary" : "border-border bg-secondary/70 text-muted-foreground"}`}>
@@ -789,7 +791,9 @@ export default function EmployeeHome() {
           <Link
             to="/employee/scan/check-out"
             aria-disabled={!canCheckOut}
-            className={`group hud-card relative flex min-h-44 flex-col p-5 sm:p-6 transition-all duration-200 ${canCheckOut ? "border-accent/30 hover:-translate-y-1 hover:border-accent/60 hover:shadow-lg hover:shadow-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent" : "cursor-not-allowed opacity-60"}`}
+            tabIndex={canCheckOut ? 0 : -1}
+            onClick={(event) => { if (!canCheckOut) event.preventDefault(); }}
+            className={`group hud-card relative flex min-h-44 flex-col p-5 sm:p-6 transition-all duration-200 ${canCheckOut ? "border-accent/30 hover:-translate-y-1 hover:border-accent/60 hover:shadow-lg hover:shadow-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent" : "pointer-events-none cursor-not-allowed opacity-60"}`}
           >
             <div className="mb-4 flex items-center justify-between">
               <span className={`grid h-14 w-14 place-items-center rounded-2xl border ${canCheckOut ? "border-accent/20 bg-accent/10 text-accent" : "border-border bg-secondary/70 text-muted-foreground"}`}>
