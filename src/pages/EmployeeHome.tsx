@@ -874,10 +874,8 @@ export default function EmployeeHome() {
                 ? "تم تسجيل حضورك · يمكنك الانصراف وفق الضوابط"
                 : dailyAttendanceMode && !dailyAttendanceCheckpoint
                   ? "وقت التسجيل اليومي غير صالح · راجع الإدارة"
-                  : dailyAttendanceMode && !dailyAttendanceWorkDay
-                    ? "لا يوجد دوام تناوبي مقرر اليوم"
-                    : dailyAttendanceMode && !dailyAttendanceWindowOpen
-                      ? `يفتح التسجيل اليومي الساعة ${dailyAttendanceClock}`
+                  : dailyAttendanceMode && !dailyAttendanceWindowOpen
+                    ? `يفتح التسجيل اليومي الساعة ${dailyAttendanceClock}`
                     : earlyCheckInWindowOpen
                       ? "التسجيل المبكر متاح الآن"
                       : canCheckIn
