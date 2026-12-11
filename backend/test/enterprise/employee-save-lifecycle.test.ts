@@ -183,4 +183,14 @@ test("rotation schedule updates reject missing or invalid start times and invali
   ).first<any>();
   assert.equal(unchanged?.workStartTime, null);
   assert.equal(unchanged?.rotationStartDate, "2026-01-01");
+
+  const normalized = await request({
+    scheduleType: "ROTATION",
+    workStartTime: "8:00",
+  });
+  assert.equal(normalized.status, 200);
+  const saved = await d1.DB.prepare(
+    "SELECT work_start_time AS workStartTime FROM employees WHERE id='emp-rotation'",
+  ).first<any>();
+  assert.equal(saved?.workStartTime, "08:00");
 });
