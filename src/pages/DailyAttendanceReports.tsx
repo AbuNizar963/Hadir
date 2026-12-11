@@ -98,7 +98,7 @@ type AttendanceStatusColor = {
 
 const ATTENDANCE_STATUS_COLORS: Record<string, AttendanceStatusColor> = {
   PRESENT: { background: "#d1fae5", foreground: "#047857", border: "#047857" },
-  CHECKOUT_ON_TIME: { background: "#ccfbf1", foreground: "#0f766e", border: "#0f766e" },
+  CHECKOUT_ON_TIME: { background: "#5eead4", foreground: "#134e4a", border: "#0f766e" },
   LATE: { background: "#fef3c7", foreground: "#b45309", border: "#b45309" },
   EARLY_LEAVE: { background: "#ffedd5", foreground: "#c2410c", border: "#c2410c" },
   ABSENT: { background: "#fee2e2", foreground: "#b91c1c", border: "#b91c1c" },
