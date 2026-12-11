@@ -368,7 +368,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsS --retry 5 --retry-delay 3 $API_PRODUCTION_URL/api/health -o /tmp/health.json
+          curl -fsS --retry 5 --retry-delay 3 "$API_PRODUCTION_URL/api/health" -o /tmp/health.json
           cat /tmp/health.json
           python - /tmp/health.json <<'PY'
           import json,sys
@@ -406,7 +406,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          headers="$(curl -sS --retry 5 --retry-delay 2 -D - -o /dev/null -X OPTIONS -H "Origin: $PRODUCTION_APP_ORIGIN" -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: authorization,content-type' $API_PRODUCTION_URL/api/auth/login)"
+          headers="$(curl -sS --retry 5 --retry-delay 2 -D - -o /dev/null -X OPTIONS -H "Origin: $PRODUCTION_APP_ORIGIN" -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: authorization,content-type' "$API_PRODUCTION_URL/api/auth/login")"
           printf '%s\n' "$headers"; normalized_headers="$(printf '%s\n' "$headers" | tr -d '\r')"
           printf '%s\n' "$normalized_headers" | grep -Fqi "access-control-allow-origin: $PRODUCTION_APP_ORIGIN"
           printf '%s\n' "$normalized_headers" | grep -Fqi 'access-control-allow-credentials: true'
@@ -415,7 +415,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          code="$(curl -sS -o /tmp/bootstrap.json -w '%{http_code}' $API_PRODUCTION_URL/api/bootstrap)"; cat /tmp/bootstrap.json
+          code="$(curl -sS -o /tmp/bootstrap.json -w '%{http_code}' "$API_PRODUCTION_URL/api/bootstrap")"; cat /tmp/bootstrap.json
           case "$code" in 200|401) exit 0;; *) echo "Unexpected /api/bootstrap status: $code"; exit 1;; esac
 
       - name: Verify previous-month archive lifecycle
