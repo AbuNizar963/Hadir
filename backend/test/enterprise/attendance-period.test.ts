@@ -69,6 +69,10 @@ test("rotation schedule configuration rejects non-finite or out-of-range cycle v
     null,
   );
   assert.equal(
+    getRotationScheduleConfiguration({ ...base, rotationDaysOn: 7.5 }),
+    null,
+  );
+  assert.equal(
     getRotationScheduleConfiguration({ ...base, rotationDaysOff: 32 }),
     null,
   );
