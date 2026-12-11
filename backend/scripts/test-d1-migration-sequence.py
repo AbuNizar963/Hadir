@@ -522,6 +522,22 @@ def main() -> None:
                 "0051 removed canonical indexes: " + str(sorted(required_kept - kept)),
             )
 
+            auth_indexes = index_details(db, "auth_sessions")
+            require(
+                any(index["unique"] == 1 and index["columns"] == ["token_hash"] for index in auth_indexes.values()),
+                "0051 removed the UNIQUE token_hash access path",
+            )
+            employee_plan = " ".join(
+                str(row[3])
+                for row in db.execute(
+                    "EXPLAIN QUERY PLAN SELECT id FROM employees WHERE device_fingerprint='synthetic' LIMIT 1"
+                )
+            )
+            require(
+                "idx_employee_device_fingerprint" in employee_plan,
+                "0051 removed the canonical employee device-fingerprint access path: " + employee_plan,
+            )
+
             violation_plan = " ".join(
                 str(row[3])
                 for row in db.execute(
