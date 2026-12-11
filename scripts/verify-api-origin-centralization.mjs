@@ -2,46 +2,62 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  HADIR_PRODUCTION_API_ORIGIN,
+  HADIR_PRODUCTION_APP_ORIGIN,
+} from "../shared/deployment-origins.mjs";
 
-const sourceRoot = fileURLToPath(new URL("../src", import.meta.url));
-const canonicalResolver = "lib/apiUrl.ts";
-const markers = [
-  "VITE_API_URL",
-  "https://hadir-api.abunizar963.workers.dev",
-];
-
-function sourceFiles(directory) {
-  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) return sourceFiles(path);
-    return /\.(ts|tsx)$/.test(entry.name) ? [path] : [];
-  });
-}
+const root = fileURLToPath(new URL("..", import.meta.url));
+const sourceRoots = ["src", "functions", ".github/workflows"];
+const files = sourceRoots.flatMap((directory) => {
+  const absolute = join(root, directory);
+  const walk = (current) =>
+    readdirSync(current, { withFileTypes: true }).flatMap((entry) => {
+      const path = join(current, entry.name);
+      if (entry.isDirectory()) return walk(path);
+      return /\\.(ts|tsx|mjs|yml|yaml)$/.test(entry.name) ? [path] : [];
+    });
+  return walk(absolute);
+});
 
 const violations = [];
-const files = sourceFiles(sourceRoot);
-
 for (const path of files) {
-  const relativePath = relative(sourceRoot, path).replace(/\\/g, "/");
   const content = readFileSync(path, "utf8");
-  if (relativePath === canonicalResolver) continue;
-  for (const marker of markers) {
-    if (content.includes(marker)) {
-      violations.push(`${relativePath} duplicates centralized API configuration: ${marker}`);
-    }
+  if (content.includes(HADIR_PRODUCTION_API_ORIGIN)) {
+    violations.push(`${relative(root, path)} duplicates the canonical API origin`);
   }
 }
+assert.deepEqual(violations, [], "API origin must exist only in shared/deployment-origins.mjs");
 
-const resolver = readFileSync(join(sourceRoot, canonicalResolver), "utf8");
-assert.ok(resolver.includes("VITE_API_URL"), "canonical API resolver must read VITE_API_URL");
-assert.ok(
-  resolver.includes("https://hadir-api.abunizar963.workers.dev"),
-  "canonical API resolver must provide the production Worker fallback",
-);
-assert.ok(resolver.includes("export function getBackendApiUrl"), "canonical API URL helper is missing");
+const frontendResolver = readFileSync(join(root, "src/lib/apiUrl.ts"), "utf8");
+assert.ok(frontendResolver.includes("HADIR_PRODUCTION_API_ORIGIN"));
+assert.ok(frontendResolver.includes("VITE_API_URL"));
 
-if (violations.length) {
-  throw new Error(`Frontend API origin is not centralized:\\n${violations.join("\\n")}`);
+const pagesProxy = readFileSync(join(root, "functions/api/[[path]].ts"), "utf8");
+assert.ok(pagesProxy.includes("HADIR_PRODUCTION_API_ORIGIN"));
+assert.ok(pagesProxy.includes("HADIR_PRODUCTION_APP_ORIGIN"));
+assert.ok(pagesProxy.includes("isCrossOriginProxyRequest"));
+
+for (const workflow of [
+  ".github/workflows/deploy-api.yml",
+  ".github/workflows/deploy-frontend.yml",
+  ".github/workflows/production-monitoring.yml",
+]) {
+  const content = readFileSync(join(root, workflow), "utf8");
+  assert.ok(
+    content.includes("shared/deployment-origins.mjs"),
+    `${workflow} must load production origins from the shared config`,
+  );
 }
 
-console.log(`Frontend API origin is centralized across ${files.length} TypeScript files.`);
+const workerConfig = readFileSync(join(root, "backend/wrangler.jsonc"), "utf8");
+const configuredAppOrigin = workerConfig.match(/"APP_ORIGIN"\\s*:\\s*"([^"]+)"/)?.[1];
+assert.equal(
+  configuredAppOrigin,
+  HADIR_PRODUCTION_APP_ORIGIN,
+  "Worker APP_ORIGIN must match the shared canonical Pages origin",
+);
+
+console.log(
+  `Production API origin is centralized across ${files.length} source/workflow files: ${HADIR_PRODUCTION_API_ORIGIN}`,
+);
