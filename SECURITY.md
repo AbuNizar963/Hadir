@@ -26,3 +26,12 @@ Please allow time for a fix before public disclosure. Good-faith security resear
 ## Production safety
 
 Never use destructive reset, deletion, or migration operations as a security test against production. Use isolated test data and verified backups for any authorized recovery exercise.
+
+
+## Hadir production controls
+
+The production Pages API proxy rejects requests whose browser `Origin` does not match the Pages request origin, and rejects Fetch Metadata marked `cross-site` before forwarding cookies to the API Worker. Login and owner-recovery flows also enforce application-level rate limits.
+
+Production smoke tests exercise unauthenticated management-route denial and cross-origin proxy rejection without attempting a login or modifying employee data.
+
+The current public endpoints are hosted on `pages.dev` and `workers.dev`. Zone-level WAF and zone rate-limiting rules require a customer-owned domain/zone; they must not be reported as enabled for the current hostnames. If a custom domain is attached later, review managed WAF rules, rate limits, TLS settings, and API Shield against the actual API traffic.
