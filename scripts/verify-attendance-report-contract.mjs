@@ -13,6 +13,7 @@ const dailyStatus = read("../src/lib/dailyStatus.ts");
 const backendClient = read("../src/lib/backend.ts");
 const factBuilder = read("../backend/src/professional-attendance-fact-builder.ts");
 const attendanceStatus = read("../src/lib/attendanceStatus.ts");
+const reportPrintCss = read("../public/report-print.css");
 const reportApi = read("../backend/src/professional-attendance-report-api.ts");
 
 const checks = [
@@ -36,6 +37,13 @@ const checks = [
       attendanceStatus.includes('foreground: "#1d4ed8"') &&
       attendanceStatus.includes('background: "#dcfce7"') &&
       webReport.includes("getAttendanceStatusStyle"),
+  ],
+  [
+    "Legacy daily-print styles and their obsolete turquoise palette are removed",
+    !reportPrintCss.includes(".daily-print-status") &&
+      !reportPrintCss.includes(".daily-print-report") &&
+      !reportPrintCss.includes("#ccfbf1") &&
+      reportPrintCss.includes(".service-report"),
   ],
   [
     "PDF sharing remains available but no broken-format download fallback is exposed",
