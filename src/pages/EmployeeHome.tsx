@@ -467,13 +467,11 @@ export default function EmployeeHome() {
       return null;
     }
   }, [dailyAttendanceMode, dailyAttendanceClock, todayIso, systemTimeZone]);
-  const dailyAttendanceWorkDay = Boolean(
-    dailyAttendanceMode &&
-      rotationDayPeriod &&
-      (rotationDayPeriod.isWorkDay || rotationDayPeriod.kind === "ROTATION"),
-  );
+  // The central engine gates daily rotation attendance by its configured
+  // checkpoint and the local calendar day; it does not infer this from the
+  // current UI workday label.
   const dailyAttendanceWindowOpen = Boolean(
-    dailyAttendanceWorkDay &&
+    dailyAttendanceMode &&
       dailyAttendanceCheckpoint &&
       now.getTime() >= dailyAttendanceCheckpoint.getTime(),
   );
@@ -486,25 +484,9 @@ export default function EmployeeHome() {
       !openSession &&
       !currentRecords.some((record) => record.type === "check-in"),
   );
-  const lateCheckoutGraceMinutes =
-    settings.allowLateCheckOut === true
-      ? Math.min(
-          180,
-          Math.max(
-            0,
-            Math.floor(Number(settings.lateCheckOutGraceMinutes ?? 0) || 0),
-          ),
-        )
-      : 0;
-  const checkoutDeadline = period.end
-    ? period.end.getTime() + lateCheckoutGraceMinutes * 60000
-    : null;
-  const checkoutWindowExpired = Boolean(
-    openSession &&
-      checkoutDeadline !== null &&
-      now.getTime() > checkoutDeadline,
-  );
-  const canCheckOut = Boolean(emp && openSession && !checkoutWindowExpired);
+  // Checkout permission also includes per-employee early-checkout policies
+  // and approved requests. Only the central engine has the complete decision.
+  const canCheckOut = Boolean(emp && openSession);
   let late = 0;
   if (checkIn && period.start) {
     late = Math.max(
@@ -919,17 +901,15 @@ export default function EmployeeHome() {
                 <LogOut className="h-7 w-7" />
               </span>
               <span className={`rounded-full px-3 py-1 text-[11px] font-bold ${canCheckOut ? "bg-accent/10 text-accent" : "bg-secondary text-muted-foreground"}`}>
-                {canCheckOut ? "تحقق الخادم عند المسح" : openSession ? "انتهت المهلة" : "مقفل"}
+                {canCheckOut ? "تحقق الخادم عند المسح" : "مقفل"}
               </span>
             </div>
             <div className="flex items-center gap-2 text-lg font-black">تسجيل انصراف <span className="text-accent opacity-0 transition group-hover:opacity-100">←</span></div>
             <div className="text-xs text-muted-foreground mt-1 leading-5">
               {openSession
-                ? checkoutWindowExpired
-                  ? "انتهت مهلة الانصراف لهذه الفترة · راجع الإدارة"
-                  : period.end && now.getTime() < period.end.getTime()
-                    ? "سيُتحقق الخادم من سماح الانصراف المبكر أو الإذن المعتمد"
-                    : "امسح رمز QR؛ سيتحقق الخادم من الوقت والموقع والجهاز"
+                ? period.end && now.getTime() < period.end.getTime()
+                  ? "سيُتحقق الخادم من سماح الانصراف المبكر أو الإذن المعتمد"
+                  : "امسح رمز QR؛ سيتحقق الخادم من مهلة الانصراف والوقت والموقع والجهاز"
                 : checkOut
                   ? "تم تسجيل الانصراف لهذه الفترة"
                   : "يفتح بعد تسجيل الحضور"}
