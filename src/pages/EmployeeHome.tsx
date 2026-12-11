@@ -367,6 +367,13 @@ export default function EmployeeHome() {
         checkOut?.timestamp ?? now.toISOString(),
       )
     : 0;
+  const todayIso = damascusToday();
+  const systemTimeZone = getSystemTimeZone();
+  const periodStartDay = period.start
+    ? new Intl.DateTimeFormat("en-CA", { timeZone: systemTimeZone }).format(
+        period.start,
+      )
+    : "";
   const earlyCheckInMinutes =
     settings.allowEarlyCheckIn === true
       ? Math.min(180, Math.max(0, Math.floor(Number(settings.earlyCheckInGraceMinutes ?? 30) || 0)))
@@ -379,6 +386,7 @@ export default function EmployeeHome() {
     period.kind === "NOT_STARTED" &&
       period.start &&
       period.end &&
+      (emp?.scheduleType !== "ROTATION" || periodStartDay === todayIso) &&
       earlyCheckInOpensAt &&
       now >= earlyCheckInOpensAt &&
       now < period.start,
@@ -389,8 +397,6 @@ export default function EmployeeHome() {
   const dailyAttendanceClock = String(
     emp?.rotationDailyAttendanceTime || "12:00",
   );
-  const todayIso = damascusToday();
-  const systemTimeZone = getSystemTimeZone();
   const dailyAttendanceCheckpoint = useMemo(() => {
     const [hourText, minuteText] = dailyAttendanceClock.split(":");
     const hour = Number(hourText);
