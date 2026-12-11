@@ -422,12 +422,22 @@ export default function EmployeeHome() {
       return null;
     }
   }, [dailyAttendanceMode, dailyAttendanceClock, todayIso, systemTimeZone]);
-  const dailyAttendanceWorkDay = Boolean(
-    schedule.isWorkDay ||
-      (period.kind === "NOT_STARTED" &&
-        period.start &&
-        periodStartDay === todayIso),
-  );
+  const dailyAttendanceWorkDay = useMemo(() => {
+    if (!dailyAttendanceMode || !emp) return false;
+    try {
+      const endOfLocalDay = new Date(
+        zonedDateTimeToIso(todayIso, "23:59", systemTimeZone),
+      );
+      const dayPeriod = getEmployeeWorkPeriod(
+        emp,
+        endOfLocalDay,
+        systemTimeZone,
+      );
+      return dayPeriod.isWorkDay || dayPeriod.kind === "ROTATION";
+    } catch {
+      return false;
+    }
+  }, [dailyAttendanceMode, emp, todayIso, systemTimeZone]);
   const dailyAttendanceWindowOpen = Boolean(
     dailyAttendanceWorkDay &&
       dailyAttendanceCheckpoint &&
