@@ -29,6 +29,7 @@ import {
   type ProfessionalAttendanceReport,
 } from "@/lib/professionalAttendanceReport";
 import { downloadProfessionalAttendanceReport } from "@/lib/professionalReportExport";
+import { generateProfessionalReportPdf } from "@/lib/professionalPdf";
 import { downloadCSV } from "@/lib/csv";
 import {
   BarChart3,
@@ -37,6 +38,7 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  Printer,
   RefreshCw,
   TriangleAlert,
   Users,
@@ -317,6 +319,7 @@ export default function DailyAttendanceReports() {
   );
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const [pdfLoading, setPdfLoading] = useState(false);
   const detailRequestIdRef = useRef(0);
   const detailReturnFocusRef = useRef<HTMLElement | null>(null);
   const detailScrollYRef = useRef(0);
@@ -631,6 +634,45 @@ export default function DailyAttendanceReports() {
     window.requestAnimationFrame(() => window.print());
   };
 
+  const exportDailyPdf = async () => {
+    if (!report || report.days !== 1) return;
+    const printRoot = document.querySelector<HTMLElement>(
+      ".global-attendance-print",
+    );
+    if (!printRoot) {
+      setError("تعذر العثور على قالب التقرير اليومي لتصدير PDF.");
+      return;
+    }
+    setPdfLoading(true);
+    setError(null);
+    try {
+      const printStyle = Array.from(document.querySelectorAll("style")).find(
+        (style) => style.textContent?.includes(".global-attendance-print"),
+      );
+      const css = `${printStyle?.textContent || ""}
+        .global-attendance-print { display:block !important; visibility:visible !important; }
+        .global-attendance-print * { visibility:visible !important; }
+        .global-attendance-print-status { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+      `;
+      const filename = `HADIR-التقرير-اليومي-${report.from}.pdf`;
+      const blob = await generateProfessionalReportPdf(
+        printRoot.outerHTML,
+        css,
+        filename,
+      );
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر تصدير التقرير PDF.");
+    } finally {
+      setPdfLoading(false);
+    }
+  };
+
   const exportCsv = () => {
     if (!report) return;
 
@@ -679,9 +721,17 @@ export default function DailyAttendanceReports() {
             <Download className="ml-2 h-4 w-4" />
             CSV
           </Button>
-          <Button disabled={!report} onClick={printDailyReport}>
+          <Button disabled={!report || pdfLoading} onClick={printDailyReport}>
+            <Printer className="ml-2 h-4 w-4" />
+            طباعة
+          </Button>
+          <Button
+            variant="outline"
+            disabled={!report || report.days !== 1 || pdfLoading}
+            onClick={() => void exportDailyPdf()}
+          >
             <FileText className="ml-2 h-4 w-4" />
-            {report?.days === 1 ? "طباعة الخدمة / PDF" : "PDF / طباعة"}
+            {pdfLoading ? "جاري إنشاء PDF…" : "تصدير PDF"}
           </Button>
         </div>
       }
@@ -738,7 +788,7 @@ export default function DailyAttendanceReports() {
       }
     `}</style>
         {report?.days === 1 && (
-          <div className="global-attendance-print" dir="rtl">
+          <div className="global-attendance-print service-report" dir="rtl">
             <header className="global-attendance-print-header">
               {(() => {
                 const session = getManagerSession();
