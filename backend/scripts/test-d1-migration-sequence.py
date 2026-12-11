@@ -99,9 +99,9 @@ def main() -> None:
     require(not missing, f"Required migration sequence is incomplete: {missing}")
 
     tail = [name for name in names if re.match(r"^(003[6-9]|004[0-9]|005[01])_", name)]
-    require(tail == EXPECTED_TAIL, f"Unexpected 0036-0050 migration order: {tail}")
+    require(tail == EXPECTED_TAIL, f"Unexpected 0036-0051 migration order: {tail}")
     prefixes = [name[:4] for name in tail]
-    require(len(prefixes) == len(set(prefixes)), "Duplicate numeric prefixes exist in 0036-0046")
+    require(len(prefixes) == len(set(prefixes)), "Duplicate numeric prefixes exist in 0036-0051")
 
     legacy_prefixes: dict[str, list[str]] = {}
     for name in names:
