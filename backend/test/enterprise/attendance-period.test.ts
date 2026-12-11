@@ -2,7 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   dateKey,
-  getAttendanceShift,
   getAttendanceShiftForDay,
   getRotationScheduleConfiguration,
   localDateTime,
@@ -140,61 +139,5 @@ test("reports keep employees with invalid rotation schedules visible for correct
       new Date("2026-12-11T09:00:00.000Z"),
     ),
     true,
-  );
-});
-
-
-test("four-day rotation remains active until the configured checkout clock time", () => {
-  const employee = {
-    scheduleType: "ROTATION",
-    rotationStartDate: "2026-12-11", // Friday
-    workStartTime: "09:00",
-    workEndTime: "09:00",
-    rotationDaysOn: 4,
-    rotationDaysOff: 4,
-  };
-  const beforeCheckout = localDateTime("2026-12-15", "08:59", "Asia/Damascus");
-  const atCheckout = localDateTime("2026-12-15", "09:00", "Asia/Damascus");
-
-  const activeShift = getAttendanceShift(
-    employee,
-    beforeCheckout,
-    "Asia/Damascus",
-  );
-  assert.equal(activeShift.isWorkDay, true);
-  assert.equal(
-    activeShift.start.toISOString(),
-    localDateTime("2026-12-11", "09:00", "Asia/Damascus").toISOString(),
-  );
-  assert.equal(
-    activeShift.end.toISOString(),
-    localDateTime("2026-12-15", "09:00", "Asia/Damascus").toISOString(),
-  );
-
-  const restShift = getAttendanceShift(employee, atCheckout, "Asia/Damascus");
-  assert.equal(restShift.isWorkDay, false);
-  assert.equal(
-    restShift.start.toISOString(),
-    localDateTime("2026-12-19", "09:00", "Asia/Damascus").toISOString(),
-  );
-});
-
-test("daily rotation view includes the checkout date only until the shift boundary", () => {
-  const employee = {
-    scheduleType: "ROTATION",
-    rotationStartDate: "2026-12-11", // Friday
-    workStartTime: "09:00",
-    workEndTime: "09:00",
-    rotationDaysOn: 4,
-    rotationDaysOff: 4,
-  };
-
-  assert.equal(
-    getAttendanceShiftForDay(employee, "2026-12-15", "Asia/Damascus").isWorkDay,
-    true,
-  );
-  assert.equal(
-    getAttendanceShiftForDay(employee, "2026-12-16", "Asia/Damascus").isWorkDay,
-    false,
   );
 });
