@@ -15,25 +15,36 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKER_DEPLOY_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_TOKEN_SOURCE: ${{ secrets.CLOUDFLARE_WORKER_DEPLOY_TOKEN != '' && 'dedicated' || 'legacy' }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       JWT_SECRET: ${{ secrets.JWT_SECRET }}
       OWNER_RECOVERY_CODE: ${{ secrets.OWNER_RECOVERY_CODE }}
       VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
       VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
       VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
-      PRODUCTION_APP_ORIGIN: https://hadir-9rq.pages.dev
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
 
+      - name: Load canonical production origins
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE' >> "$GITHUB_ENV"
+          import { HADIR_PRODUCTION_APP_ORIGIN, HADIR_PRODUCTION_API_ORIGIN } from './shared/deployment-origins.mjs';
+          console.log('PRODUCTION_APP_ORIGIN=' + HADIR_PRODUCTION_APP_ORIGIN);
+          console.log('API_PRODUCTION_URL=' + HADIR_PRODUCTION_API_ORIGIN);
+          NODE
       - name: Validate Cloudflare credentials
         run: |
           set -euo pipefail
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
           test "${#CLOUDFLARE_API_TOKEN}" -ge 20
+          test "${#JWT_SECRET}" -ge 32
+          if [ "${#OWNER_RECOVERY_CODE}" -lt 20 ]; then echo "::warning::OWNER_RECOVERY_CODE is shorter than the recommended 20 characters; rotate it after confirming the owner recovery process."; fi
+          if [ "$CLOUDFLARE_TOKEN_SOURCE" = "legacy" ]; then echo "::warning::Using the legacy shared Cloudflare token. Configure CLOUDFLARE_WORKER_DEPLOY_TOKEN with least-privilege permissions."; fi
 
       - name: Install backend dependencies
         working-directory: backend
@@ -357,7 +368,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsS --retry 5 --retry-delay 3 https://hadir-api.abunizar963.workers.dev/api/health -o /tmp/health.json
+          curl -fsS --retry 5 --retry-delay 3 "$API_PRODUCTION_URL/api/health" -o /tmp/health.json
           cat /tmp/health.json
           python - /tmp/health.json <<'PY'
           import json,sys
@@ -370,7 +381,7 @@ jobs:
         run: |
           set -euo pipefail
           curl -fsS --retry 5 --retry-delay 3 \
-            "https://hadir-api.abunizar963.workers.dev/api/deployment/compatibility?release=$GITHUB_SHA" \
+            "$API_PRODUCTION_URL/api/deployment/compatibility?release=$GITHUB_SHA" \
             -o /tmp/api-compatibility.json
           python - /tmp/api-compatibility.json <<'PY'
           import json,sys
@@ -395,7 +406,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          headers="$(curl -sS --retry 5 --retry-delay 2 -D - -o /dev/null -X OPTIONS -H "Origin: $PRODUCTION_APP_ORIGIN" -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: authorization,content-type' https://hadir-api.abunizar963.workers.dev/api/auth/login)"
+          headers="$(curl -sS --retry 5 --retry-delay 2 -D - -o /dev/null -X OPTIONS -H "Origin: $PRODUCTION_APP_ORIGIN" -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: authorization,content-type' "$API_PRODUCTION_URL/api/auth/login")"
           printf '%s\n' "$headers"; normalized_headers="$(printf '%s\n' "$headers" | tr -d '\r')"
           printf '%s\n' "$normalized_headers" | grep -Fqi "access-control-allow-origin: $PRODUCTION_APP_ORIGIN"
           printf '%s\n' "$normalized_headers" | grep -Fqi 'access-control-allow-credentials: true'
@@ -404,7 +415,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          code="$(curl -sS -o /tmp/bootstrap.json -w '%{http_code}' https://hadir-api.abunizar963.workers.dev/api/bootstrap)"; cat /tmp/bootstrap.json
+          code="$(curl -sS -o /tmp/bootstrap.json -w '%{http_code}' "$API_PRODUCTION_URL/api/bootstrap")"; cat /tmp/bootstrap.json
           case "$code" in 200|401) exit 0;; *) echo "Unexpected /api/bootstrap status: $code"; exit 1;; esac
 
       - name: Verify previous-month archive lifecycle

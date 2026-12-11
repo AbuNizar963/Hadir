@@ -21,12 +21,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Checkout shared deployment configuration
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Load canonical production origins
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE' >> "$GITHUB_ENV"
+          import { HADIR_PRODUCTION_APP_ORIGIN, HADIR_PRODUCTION_API_ORIGIN } from './shared/deployment-origins.mjs';
+          console.log('PAGES_PRODUCTION_URL=' + HADIR_PRODUCTION_APP_ORIGIN);
+          console.log('API_PRODUCTION_URL=' + HADIR_PRODUCTION_API_ORIGIN);
+          NODE
       - name: Check production Pages routes
         shell: bash
         run: |
           set -euo pipefail
           for path in / /manager /weather /prayer; do
-            code="$(curl --silent --show-error --location --output /tmp/hadir-page.html --write-out '%{http_code}' --retry 3 --retry-all-errors --retry-delay 3 "https://hadir-9rq.pages.dev$path")"
+            code="$(curl --silent --show-error --location --output /tmp/hadir-page.html --write-out '%{http_code}' --retry 3 --retry-all-errors --retry-delay 3 "$PAGES_PRODUCTION_URL$path")"
             if [[ "$code" != "200" ]]; then
               echo "Pages route $path returned HTTP $code" >&2
               exit 1
@@ -45,7 +58,7 @@ jobs:
             --retry 4 --retry-all-errors --retry-delay 3 \
             --max-time 20 \
             --output /tmp/hadir-api-health.json \
-            https://hadir-api.abunizar963.workers.dev/api/health
+            "$API_PRODUCTION_URL/api/health"
           python3 - <<'PY'
           import json, pathlib
           payload = json.loads(pathlib.Path("/tmp/hadir-api-health.json").read_text())
@@ -62,7 +75,7 @@ jobs:
             --retry 3 --retry-all-errors --retry-delay 3 \
             --max-time 20 \
             --output /tmp/hadir-bootstrap-status.json \
-            https://hadir-api.abunizar963.workers.dev/api/bootstrap
+            "$API_PRODUCTION_URL/api/bootstrap"
           python3 - <<'PY'
           import json, pathlib
           payload = json.loads(pathlib.Path("/tmp/hadir-bootstrap-status.json").read_text())
@@ -70,6 +83,11 @@ jobs:
               raise SystemExit("Production owner account is not initialized; first-run bootstrap is still available.")
           print("Production owner account initialization: ok")
           PY
+
+      - name: Verify production API security boundaries
+        if: github.event_name != 'push'
+        shell: bash
+        run: node scripts/security-smoke.mjs
 
       - name: Open or update a monitoring issue on failure
         if: failure()

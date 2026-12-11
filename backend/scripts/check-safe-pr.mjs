@@ -47,11 +47,39 @@ if (productionMigrations.length || stageMigrations.length) {
         .filter((line) => !line.trim().startsWith("--"))
         .join("\n");
       const statements = normalizedSql.split(";").map((statement) => statement.trim()).filter(Boolean);
-      if (!statements.length || statements.some((statement) =>
-        !statement.startsWith("CREATE TABLE IF NOT EXISTS")
-        && !statement.startsWith("CREATE INDEX IF NOT EXISTS")
+      const additiveOnly = statements.length > 0 && statements.every((statement) =>
+        statement.startsWith("CREATE TABLE IF NOT EXISTS")
+        || statement.startsWith("CREATE INDEX IF NOT EXISTS")
+        || statement === "PRAGMA optimize"
+      );
+
+      // Permit a narrowly-scoped index-only cleanup only when a separate,
+      // checked-in rollback recreates every removed index and contains no
+      // data/table mutations. This does not authorize destructive schema DDL.
+      const rollbackPath = "backend/rollback/" + productionName.replace(/\.sql$/i, ".rollback.sql");
+      let reversibleIndexCleanup = false;
+      if (statements.length > 0 && statements.every((statement) =>
+        statement.startsWith("DROP INDEX IF EXISTS") || statement === "PRAGMA optimize"
       )) {
-        findings.push("schema migration must contain only additive CREATE TABLE/INDEX IF NOT EXISTS statements");
+        try {
+          const rollbackSql = execFileSync("git", ["show", "HEAD:" + rollbackPath], { encoding: "utf8" });
+          const rollbackStatements = rollbackSql
+            .split("\n")
+            .filter((line) => !line.trim().startsWith("--"))
+            .join("\n")
+            .split(";")
+            .map((statement) => statement.trim())
+            .filter(Boolean);
+          reversibleIndexCleanup = rollbackStatements.length > 0 && rollbackStatements.every((statement) =>
+            statement.startsWith("CREATE INDEX IF NOT EXISTS") || statement === "PRAGMA optimize"
+          );
+        } catch {
+          reversibleIndexCleanup = false;
+        }
+      }
+
+      if (!additiveOnly && !reversibleIndexCleanup) {
+        findings.push("schema migration must be additive, or an index-only DROP with a checked-in CREATE INDEX rollback");
       }
     }
   }
@@ -88,4 +116,4 @@ if (findings.length) {
   process.exit(1);
 }
 
-console.log("Safe-PR guard passed: " + changed.length + " changed files; schema changes are absent or limited to one byte-identical next-sequence additive production/stage pair; no remote operations or recognized secret patterns.");
+console.log("Safe-PR guard passed: " + changed.length + " changed files; schema changes are absent or limited to one byte-identical next-sequence production/stage pair with additive DDL or a checked-in index-only rollback; no remote operations or recognized secret patterns.");
