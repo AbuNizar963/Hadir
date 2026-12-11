@@ -1,4 +1,8 @@
-import { getConfiguredSystemTimeZone, isValidSystemTimeZone } from "./system-timezone";
+import {
+  DEFAULT_SYSTEM_TIME_ZONE,
+  getConfiguredSystemTimeZone,
+  isValidSystemTimeZone,
+} from "./system-timezone";
 
 type LeaveDb = { DB: D1Database; APP_TIMEZONE?: string };
 
@@ -317,7 +321,7 @@ async function rollover(
 export async function runScheduledLeaveBalances(env: LeaveDb, at = new Date()) {
   const fallbackTimezone = await getConfiguredSystemTimeZone(
     env.DB,
-    String(env.APP_TIMEZONE || "Asia/Damascus"),
+    String(env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE),
   );
   const fallbackPeriod = periodFor(at, fallbackTimezone);
   const employees = await env.DB
