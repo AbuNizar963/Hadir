@@ -1,4 +1,5 @@
 import { administratorCanAccessEmployee } from "./organizational-scope";
+import { applyMainLocationSettings } from "./main-location-settings";
 type Env = {
   DB: D1Database;
   PROFILE_IMAGES: R2Bucket;
@@ -286,10 +287,15 @@ async function readCompanySettings(env: Env, request?: Request) {
       // Keep the D1 value if R2 metadata cannot be read during this request.
     }
   }
+  const locationRows = locations.results || [];
+  const normalizedSettings = applyMainLocationSettings(
+    settings,
+    locationRows,
+  );
   return {
-    ...settings,
+    ...normalizedSettings,
     adminAccounts: admins.results || [],
-    locations: locations.results || [],
+    locations: locationRows,
   };
 }
 
