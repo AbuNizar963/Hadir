@@ -57,6 +57,9 @@ export default function HrLeaveReports() {
   const [leaveTypeId, setLeaveTypeId] = useState("");
   const [employees, setEmployees] = useState<Array<{ id: string; name: string; jobNumber?: string }>>([]);
   const [leaveTypes, setLeaveTypes] = useState<Array<{ id: string; name: string }>>([]);
+  const [leaveTypesStatus, setLeaveTypesStatus] = useState<
+    "loading" | "ready" | "error"
+  >("loading");
   const [tab, setTab] = useState<ReportTab>("requests");
   const [report, setReport] = useState<HrLeaveReport | null>(null);
   const [loading, setLoading] = useState(false);
@@ -89,8 +92,11 @@ export default function HrLeaveReports() {
           jobNumber: row.jobNumber ? String(row.jobNumber) : undefined,
         })));
         setLeaveTypes(leaveTypeRows.map((row) => ({ id: String(row.id), name: String(row.name || row.id) })));
+        setLeaveTypesStatus("ready");
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (active) setLeaveTypesStatus("error");
+      });
     return () => { active = false; };
   }, []);
 
@@ -223,6 +229,35 @@ export default function HrLeaveReports() {
         {error && (
           <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> <span>{error}</span>
+          </div>
+        )}
+
+        {leaveTypesStatus === "ready" && leaveTypes.length === 0 && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4"
+          >
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+            <div className="space-y-1">
+              <h2 className="font-bold">وحدة الإجازات غير مهيأة بعد</h2>
+              <p className="text-sm text-muted-foreground">
+                لا توجد أنواع إجازات مفعّلة في النظام؛ لذلك لن تظهر أنواع قابلة
+                للاختيار ولن تُنشأ أرصدة إجازات حتى تُعرّف الإدارة الأنواع
+                والاستحقاقات وسياسات الموافقة.
+              </p>
+              <p className="text-xs font-semibold text-amber-700">
+                لم يتم إنشاء أنواع أو أرصدة افتراضية؛ إعدادها يحتاج سياسة موارد بشرية معتمدة.
+              </p>
+            </div>
+          </div>
+        )}
+        {leaveTypesStatus === "error" && (
+          <div
+            role="alert"
+            className="rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive"
+          >
+            تعذر التحقق من إعداد أنواع الإجازات. أعد المحاولة قبل اعتبار الوحدة مهيأة.
           </div>
         )}
 
