@@ -867,7 +867,7 @@ export default function EmployeeHome() {
             <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
               <CountdownTile
                 label="بداية العمل"
-                target={period.start ?? nextWorkPeriod?.start ?? null}
+                target={period.start ?? null}
                 now={now}
               />
               <CountdownTile
