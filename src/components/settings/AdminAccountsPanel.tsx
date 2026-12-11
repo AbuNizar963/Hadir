@@ -1,3 +1,4 @@
+import { getBackendApiUrl } from "@/lib/apiUrl";
 import { useEffect, useState } from "react";
 import { getSettings, saveSettings } from "@/lib/storage";
 import { hash } from "@/lib/hash";
@@ -274,7 +275,7 @@ export default function AdminAccountsPanel() {
     try {
       const token = localStorage.getItem("hadir.api.token.admin") || "";
       const response = await fetch(
-        "https://hadir-api.abunizar963.workers.dev/api/auth/generate-owner-recovery",
+        getBackendApiUrl("/api/auth/generate-owner-recovery"),
         {
           method: "POST",
           headers: {
