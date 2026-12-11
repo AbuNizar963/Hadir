@@ -12,6 +12,7 @@ import {
   Trash2,
   Smartphone,
   RotateCcw,
+  AlertTriangle,
 } from "lucide-react";
 import ManagerLayout from "@/components/layout/ManagerLayout";
 import SmartEmployeeImport from "@/components/employees/SmartEmployeeImport";
@@ -32,6 +33,7 @@ import { getEmployees, saveEmployees, getSettings } from "@/lib/storage";
 import { generateId } from "@/lib/utils";
 import { hash } from "@/lib/hash";
 import type { Employee, EscapeEvent, Location, ScheduleType } from "@/types";
+import { summarizeEmployeeConfigurationHealth } from "@/lib/employeeConfigurationHealth";
 import {
   getSystemTimeZone,
   zonedDateTimeToIso,
@@ -1168,6 +1170,10 @@ export default function ManagerEmployees() {
       .filter((e) => escapeStatusFor(e.id) === "escaped")
       .map((e) => e.id),
   );
+  const configurationHealth = useMemo(
+    () => summarizeEmployeeConfigurationHealth(employees, locations.length),
+    [employees, locations.length],
+  );
   const stats = {
     total: employees.length,
     active: employees.filter(
@@ -1219,6 +1225,41 @@ export default function ManagerEmployees() {
             </div>
           </div>
         </section>
+        {configurationHealth.hasWarnings && (
+          <section
+            role="status"
+            aria-live="polite"
+            className="hud-card border-amber-500/30 bg-amber-500/5 p-4"
+          >
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+              <div className="min-w-0 space-y-2">
+                <h2 className="font-bold">إعدادات حضور تحتاج مراجعة</h2>
+                {configurationHealth.unassignedLocationCount > 0 && (
+                  <p className="text-sm text-muted-foreground">
+                    يوجد {configurationHealth.unassignedLocationCount} موظفاً نشطاً
+                    بلا موقع محدد.{" "}
+                    {configurationHealth.locationCount === 0
+                      ? "لا توجد مواقع مهيأة يمكن التحقق منها."
+                      : configurationHealth.locationAssignmentRisk
+                        ? `ومع وجود ${configurationHealth.locationCount} مواقع، يستخدم التحقق الجغرافي المقر الرئيسي افتراضياً عند غياب التعيين؛ راجع التوزيع قبل اعتماد المواقع المتعددة.`
+                        : "النظام يستخدم الموقع الافتراضي الوحيد عند غياب التعيين؛ تأكد من صحة ذلك."}
+                  </p>
+                )}
+                {configurationHealth.incompleteRotationScheduleCount > 0 && (
+                  <p className="text-sm text-muted-foreground">
+                    توجد {configurationHealth.incompleteRotationScheduleCount} مناوبات
+                    نشطة بلا وقت بداية صالح أو تاريخ بداية صحيح؛ لن يستطيع محرك
+                    الدوام احتسابها بصورة موثوقة قبل استكمال بياناتها.
+                  </p>
+                )}
+                <p className="text-xs font-semibold text-amber-700">
+                  هذه تنبيهات قراءة فقط؛ لم يتم تغيير مواقع الموظفين أو جداولهم تلقائياً.
+                </p>
+              </div>
+            </div>
+          </section>
+        )}
         {showImport && (
           <section className="hud-card p-5">
             <div className="mb-4">
