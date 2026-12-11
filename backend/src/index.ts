@@ -1523,10 +1523,16 @@ export default {
           const lifecycleTable = await env.DB.prepare(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='employee_lifecycle_events' LIMIT 1",
           ).first<{ name: string }>();
+          const employeeSchema = await env.DB.prepare(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='employees' LIMIT 1",
+          ).first<{ sql: string }>();
+          const archiveStatus = String(employeeSchema?.sql || "").includes("'inactive'")
+            ? "inactive"
+            : "suspended";
           const statements: D1PreparedStatement[] = [
             env.DB.prepare(
-              "UPDATE employees SET status='inactive',device_id=NULL,device_label=NULL WHERE id=?",
-            ).bind(employeeId),
+              "UPDATE employees SET status=?,device_id=NULL,device_label=NULL WHERE id=?",
+            ).bind(archiveStatus, employeeId),
             env.DB.prepare(
               "UPDATE auth_sessions SET revoked_at=? WHERE user_id=? AND user_type='employee' AND revoked_at IS NULL",
             ).bind(timestamp, employeeId),

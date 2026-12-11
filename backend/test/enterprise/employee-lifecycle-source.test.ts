@@ -78,7 +78,8 @@ test("employee deletion endpoint archives and revokes sessions without deleting 
   assert.ok(start >= 0 && deleteStart > start && nextRoute > deleteStart);
 
   const route = source.slice(deleteStart, nextRoute);
-  assert.match(route, /status='inactive'/);
+  assert.match(route, /archiveStatus/);
+  assert.match(route, /UPDATE employees SET status=\?/);
   assert.match(route, /UPDATE auth_sessions SET revoked_at=/);
   assert.match(route, /employee-archived/);
   assert.doesNotMatch(route, /DELETE FROM/i);
