@@ -1,9 +1,9 @@
 .employee-shell {
   --employee-menu-gap: 0.5rem;
-  --employee-topbar-h: 124px;
+  --employee-topbar-h: 132px;
 }
 
-.employee-shell .employee-menu-trigger {
+.employee-shell {\n  width: 100%;\n  min-width: 0;\n  overflow-x: clip;\n}\n\n.employee-shell main {\n  width: 100%;\n  min-width: 0;\n}\n\n.employee-shell .employee-menu-trigger {
   anchor-name: --hadir-employee-menu-trigger;
 }
 
@@ -92,4 +92,29 @@
   .employee-shell .employee-utility-menu {
     animation: none;
   }
+}
+
+
+/* Responsive viewport and safe-area handling for narrow phones and landscape. */
+@media (max-width: 380px) {
+  .employee-shell .employee-utility-menu {
+    left: max(8px, env(safe-area-inset-left)) !important;
+    width: calc(100vw - 16px);
+    max-width: calc(100vw - 16px);
+  }
+
+  .employee-shell main {
+    padding-inline: 0.75rem;
+  }
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .employee-shell .employee-utility-menu {
+    top: calc(env(safe-area-inset-top) + 8px) !important;
+    max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px);
+  }
+}
+
+@supports not (overflow: clip) {
+  .employee-shell { overflow-x: hidden; }
 }
