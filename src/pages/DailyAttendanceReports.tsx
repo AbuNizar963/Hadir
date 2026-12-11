@@ -113,7 +113,8 @@ const ATTENDANCE_STATUS_COLORS: Record<string, AttendanceStatusColor> = {
 };
 
 const attendanceStatusStyle = (status: string) => {
-  const colors = ATTENDANCE_STATUS_COLORS[status] || ATTENDANCE_STATUS_COLORS.INVALID;
+  const colors =
+    ATTENDANCE_STATUS_COLORS[status] || ATTENDANCE_STATUS_COLORS.INVALID;
   return {
     backgroundColor: colors.background,
     color: colors.foreground,
@@ -135,19 +136,19 @@ const attendanceStatusPrintCss = Object.entries(ATTENDANCE_STATUS_COLORS)
   .join("\n");
 
 const chartStatusColors: Record<string, string> = {
-  PRESENT: "hsl(var(--chart-present))",
-  CHECKOUT_ON_TIME: "hsl(var(--chart-checkout-on-time))",
-  LATE: "hsl(var(--chart-late))",
-  EARLY_LEAVE: "hsl(var(--chart-early-leave))",
-  MISSING_CHECKOUT: "hsl(var(--chart-missing-checkout))",
-  ABSENT: "hsl(var(--chart-absent))",
-  LEAVE: "hsl(var(--chart-leave))",
-  PERMISSION: "hsl(var(--chart-permission))",
-  REST: "hsl(var(--chart-rest))",
-  ESCAPED: "hsl(var(--chart-escaped))",
-  NOT_STARTED: "hsl(var(--chart-not-started))",
-  INVALID: "hsl(var(--chart-invalid))",
-  HOLIDAY: "hsl(var(--chart-holiday))",
+  PRESENT: ATTENDANCE_STATUS_COLORS.PRESENT.foreground,
+  CHECKOUT_ON_TIME: ATTENDANCE_STATUS_COLORS.CHECKOUT_ON_TIME.foreground,
+  LATE: ATTENDANCE_STATUS_COLORS.LATE.foreground,
+  EARLY_LEAVE: ATTENDANCE_STATUS_COLORS.EARLY_LEAVE.foreground,
+  MISSING_CHECKOUT: ATTENDANCE_STATUS_COLORS.MISSING_CHECKOUT.foreground,
+  ABSENT: ATTENDANCE_STATUS_COLORS.ABSENT.foreground,
+  LEAVE: ATTENDANCE_STATUS_COLORS.LEAVE.foreground,
+  PERMISSION: ATTENDANCE_STATUS_COLORS.PERMISSION.foreground,
+  REST: ATTENDANCE_STATUS_COLORS.REST.foreground,
+  ESCAPED: ATTENDANCE_STATUS_COLORS.ESCAPED.foreground,
+  NOT_STARTED: ATTENDANCE_STATUS_COLORS.NOT_STARTED.foreground,
+  INVALID: ATTENDANCE_STATUS_COLORS.INVALID.foreground,
+  HOLIDAY: ATTENDANCE_STATUS_COLORS.HOLIDAY.foreground,
 };
 
 const exceptionLabels: Record<string, string> = {
@@ -854,6 +855,7 @@ export default function DailyAttendanceReports() {
                     const ai = specialtyIndex(a),
                       bi = specialtyIndex(b);
                     return (
+                      a.attendanceDay.localeCompare(b.attendanceDay) ||
                       ai - bi ||
                       String(a.employeeName || "").localeCompare(
                         String(b.employeeName || ""),
@@ -920,7 +922,7 @@ export default function DailyAttendanceReports() {
             </table>
             <div className="global-attendance-print-summary">
               <span className="global-attendance-print-summary-item">
-                مجموع الموظفين: {[...rows].length}
+                مجموع الموظفين: {new Set(rows.map((row) => row.employeeId)).size}
               </span>
               <span className="global-attendance-print-summary-item">
                 الحضور:{" "}
