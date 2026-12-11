@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { findMissingFactRanges } from "../../src/professional-attendance-report-engine";
+import {
+  findMissingFactEmployeeDays,
+  findMissingFactRanges,
+} from "../../src/professional-attendance-report-engine";
 
 test("missing reporting facts are grouped into contiguous date ranges", () => {
   const rows = [
@@ -36,6 +39,48 @@ test("a supplied live snapshot excludes only its current day from fact backfill"
 
   assert.deepEqual(
     findMissingFactRanges("2026-12-09", "2026-12-11", rows, "2026-12-11"),
+    [{ from: "2026-12-09", to: "2026-12-09" }],
+  );
+});
+
+test("partial employee/day fact gaps are detected when the date has other facts", () => {
+  const expectedRows = [
+    { attendanceDay: "2026-12-09", employeeId: "employee-1" },
+    { attendanceDay: "2026-12-09", employeeId: "employee-2" },
+    { attendanceDay: "2026-12-10", employeeId: "employee-1" },
+  ];
+  const factRows = [
+    { attendanceDay: "2026-12-09", employeeId: "employee-1" },
+    { attendanceDay: "2026-12-10", employeeId: "employee-1" },
+  ];
+
+  assert.deepEqual(
+    findMissingFactEmployeeDays(expectedRows, factRows),
+    ["2026-12-09"],
+  );
+});
+
+test("employee/day completeness checks ignore only the supplied live day", () => {
+  const expectedRows = [
+    { attendanceDay: "2026-12-10", employeeId: "employee-1" },
+    { attendanceDay: "2026-12-11", employeeId: "employee-1" },
+  ];
+
+  assert.deepEqual(
+    findMissingFactEmployeeDays(expectedRows, [], "2026-12-11"),
+    ["2026-12-10"],
+  );
+});
+
+test("partial fact gaps force a rebuild even when the date has other facts", () => {
+  assert.deepEqual(
+    findMissingFactRanges(
+      "2026-12-09",
+      "2026-12-10",
+      [{ attendanceDay: "2026-12-09" }, { attendanceDay: "2026-12-10" }],
+      undefined,
+      ["2026-12-09"],
+    ),
     [{ from: "2026-12-09", to: "2026-12-09" }],
   );
 });
