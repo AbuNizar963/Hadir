@@ -17,8 +17,8 @@
 | حزم `firebase`, `firebase-admin`, `@firebase/*` في `package.json` (الويب والخلفية) | غير موجودة |
 | مراجع Firebase في الشيفرة | لا شيء عدا تعليق في `backend/src/enterprise/types.ts` يقول إن الوحدة خالية من استيرادات Cloudflare/Firebase لتكون قابلة للنقل |
 | `backend/wrangler.jsonc` | يثبت D1 (`DB`)، R2 (`PROFILE_IMAGES`, `REPORT_ARCHIVES`)، Durable Objects (`REALTIME`)، Workers AI (`AI`)، Browser Run (`BROWSER`)، Cron Triggers |
-| عنوان API | `https://hadir-api.abunizar963.workers.dev` |
-| قاعدة البيانات | D1 `Hadir` بترحيلات SQL في `backend/migrations/` |
+| عنوان API | مصدره `shared/deployment-origins.mjs`؛ المتصفح يستخدم وسيط Pages من نفس النطاق، والتطبيقات الأصلية يمكنها الاتصال بالـWorker مباشرة |
+| قاعدة البيانات | D1 `hadir` بترحيلات SQL في `backend/migrations/` |
 | تطبيق Flutter | يستدعي نفس Worker REST API؛ لا SDK سحابي آخر |
 
 ## تعادل المتطلبات
