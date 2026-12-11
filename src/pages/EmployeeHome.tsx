@@ -1,12 +1,14 @@
 import { getBackendApiUrl } from "@/lib/apiUrl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { CalendarClock, Clock3, LogIn, LogOut } from "lucide-react";
 import Brand from "@/components/Brand";
 import { currentSession } from "@/lib/auth";
 import { getSettings, type RequestType } from "@/lib/storage";
 import {
   backendEnabled,
   getBackendAttendance,
+  getBackendEmployeeAttendancePolicy,
   getBackendEmployeeProfile,
   getBackendLocations,
   getBackendRequests,
@@ -15,6 +17,7 @@ import {
 import {
   getEmployeeScheduleStatus,
   getActiveWorkPeriod,
+  getEmployeeWorkPeriod,
   getScheduleCountdown,
 } from "@/lib/schedule";
 import {
@@ -43,6 +46,7 @@ function periodRecords(
   start: Date | null,
   end: Date | null,
 ) {
+  if (!start || !Number.isFinite(start.getTime())) return [];
   return rows
     .filter((record) => {
       if (record.employeeId !== employeeId) return false;
@@ -50,9 +54,9 @@ function periodRecords(
       const timestamp = new Date(record.timestamp).getTime();
 
       return (
-        !start ||
-        (timestamp >= start.getTime() &&
-          (!end || timestamp <= end.getTime() + 60000))
+        Number.isFinite(timestamp) &&
+        timestamp >= start.getTime() &&
+        (!end || timestamp <= end.getTime() + 60000)
       );
     })
     .sort(
@@ -92,6 +96,71 @@ function countdownText(target: Date | null, now: Date) {
 
 function clockText(value: string | undefined, fallback = "غير محدد") {
   return /^\d{1,2}:\d{2}$/.test(String(value || "")) ? String(value) : fallback;
+}
+
+function findNextWorkPeriod(employee: Employee | null, now: Date) {
+  if (!employee) return null;
+  const timeZone = getSystemTimeZone();
+  if (String(employee.scheduleType ?? "ADMIN").toUpperCase() === "ROTATION") {
+    const startDay = String(employee.rotationStartDate || "").slice(0, 10);
+    const startTime = String(
+      employee.workStartTime || employee.rotationStartTime || "",
+    );
+    if (/^\d{4}-\d{2}-\d{2}$/.test(startDay) && /^\d{1,2}:[0-5]\d$/.test(startTime)) {
+      try {
+        const firstStart = new Date(
+          zonedDateTimeToIso(startDay, startTime, timeZone),
+        );
+        if (Number.isFinite(firstStart.getTime()) && firstStart > now) {
+          const firstPeriod = getEmployeeWorkPeriod(
+            employee,
+            new Date(firstStart.getTime() + 1000),
+            timeZone,
+          );
+          if (
+            firstPeriod.start &&
+            firstPeriod.end &&
+            firstPeriod.start.getTime() > now.getTime()
+          ) return firstPeriod;
+        }
+      } catch {
+        // Invalid or incomplete rotation data is shown as unavailable.
+      }
+    }
+  }
+  const todayKey = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+  const [year, month, day] = todayKey.split("-").map(Number);
+  for (let offset = 0; offset <= 70; offset += 1) {
+    const probeDate = new Date(Date.UTC(year, month - 1, day + offset));
+    const probeDay = [
+      probeDate.getUTCFullYear(),
+      String(probeDate.getUTCMonth() + 1).padStart(2, "0"),
+      String(probeDate.getUTCDate()).padStart(2, "0"),
+    ].join("-");
+    let probe: Date;
+    try {
+      probe = new Date(zonedDateTimeToIso(probeDay, "12:00", timeZone));
+    } catch {
+      continue;
+    }
+    if (!Number.isFinite(probe.getTime())) continue;
+    const candidate =
+      String(employee.scheduleType ?? "ADMIN").toUpperCase() === "ADMIN"
+        ? getActiveWorkPeriod(employee, probe, timeZone)
+        : getEmployeeWorkPeriod(employee, probe, timeZone);
+    if (
+      (candidate.isWorkDay || candidate.kind === "NOT_STARTED") &&
+      candidate.start &&
+      candidate.end &&
+      candidate.start.getTime() > now.getTime()
+    ) return candidate;
+  }
+  return null;
 }
 
 function damascusToday() {
@@ -169,6 +238,10 @@ export default function EmployeeHome() {
   const [avatarSrc, setAvatarSrc] = useState<string | null>(null);
   const [locations, setLocations] = useState<Location[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
+  const [attendancePolicy, setAttendancePolicy] = useState<{
+    allowEarlyCheckIn: boolean;
+    earlyCheckInGraceMinutes: number;
+  } | null>(null);
   const [requests, setRequests] = useState<EmployeeRequest[]>([]);
   const [escapeEvents, setEscapeEvents] = useState<EscapeEvent[]>([]);
   const [loading, setLoading] = useState(true);
@@ -236,11 +309,12 @@ export default function EmployeeHome() {
           setAvatarSrc(null);
         }
 
-        const [a, l, r, e] = await Promise.allSettled([
+        const [a, l, r, e, p] = await Promise.allSettled([
           getBackendAttendance(500),
           getBackendLocations(),
           getBackendRequests("employee"),
           loadEmployeeEscapeEvents(profile.id),
+          getBackendEmployeeAttendancePolicy(),
         ]);
 
         if (cancelled) return;
@@ -256,6 +330,9 @@ export default function EmployeeHome() {
         }
         if (e.status === "fulfilled" && Array.isArray(e.value)) {
           setEscapeEvents(e.value);
+        }
+        if (p.status === "fulfilled") {
+          setAttendancePolicy(p.value);
         }
       } catch (loadError) {
         if (!cancelled) {
@@ -301,11 +378,8 @@ export default function EmployeeHome() {
     [emp, now],
   );
   const period = useMemo(() => getActiveWorkPeriod(emp, now), [emp, now]);
+  const nextWorkPeriod = useMemo(() => findNextWorkPeriod(emp, now), [emp, now]);
   const countdown = useMemo(() => getScheduleCountdown(emp, now), [emp, now]);
-  const remaining = useMemo(
-    () => countdownText(countdown.target, now),
-    [countdown.target, now],
-  );
   const currentRecords = useMemo(
     () => periodRecords(attendance, emp?.id || "", period.start, period.end),
     [attendance, emp?.id, period.start, period.end],
@@ -348,12 +422,106 @@ export default function EmployeeHome() {
         checkOut?.timestamp ?? now.toISOString(),
       )
     : 0;
+  const todayIso = damascusToday();
+  const systemTimeZone = getSystemTimeZone();
+  const rotationDayPeriod = useMemo(() => {
+    if (emp?.scheduleType !== "ROTATION") return null;
+    try {
+      const endOfLocalDay = new Date(
+        zonedDateTimeToIso(todayIso, "23:59", systemTimeZone),
+      );
+      return getEmployeeWorkPeriod(emp, endOfLocalDay, systemTimeZone);
+    } catch {
+      return null;
+    }
+  }, [emp, todayIso, systemTimeZone]);
+  const earlyCheckInPeriod =
+    emp?.scheduleType === "ROTATION" &&
+    !period.start &&
+    rotationDayPeriod?.isWorkDay
+      ? rotationDayPeriod
+      : period;
+  const periodStartDay = earlyCheckInPeriod.start
+    ? new Intl.DateTimeFormat("en-CA", { timeZone: systemTimeZone }).format(
+        earlyCheckInPeriod.start,
+      )
+    : "";
+  const earlyCheckInMinutes =
+    attendancePolicy?.allowEarlyCheckIn === true
+      ? Math.min(
+          180,
+          Math.max(
+            0,
+            Math.floor(Number(attendancePolicy.earlyCheckInGraceMinutes) || 0),
+          ),
+        )
+      : 0;
+  const earlyCheckInOpensAt =
+    earlyCheckInPeriod.start && earlyCheckInMinutes > 0
+      ? new Date(earlyCheckInPeriod.start.getTime() - earlyCheckInMinutes * 60000)
+      : null;
+  const earlyCheckInWindowOpen = Boolean(
+    period.kind === "NOT_STARTED" &&
+      earlyCheckInPeriod.start &&
+      earlyCheckInPeriod.end &&
+      (emp?.scheduleType !== "ROTATION" || periodStartDay === todayIso) &&
+      earlyCheckInOpensAt &&
+      now >= earlyCheckInOpensAt &&
+      now < earlyCheckInPeriod.start,
+  );
+  const dailyAttendanceMode =
+    emp?.scheduleType === "ROTATION" &&
+    emp.rotationDailyAttendanceEnabled === true;
+  const dailyAttendanceClock = String(
+    emp?.rotationDailyAttendanceTime || "12:00",
+  );
+  const dailyAttendanceCheckpoint = useMemo(() => {
+    const [hourText, minuteText] = dailyAttendanceClock.split(":");
+    const hour = Number(hourText);
+    const minute = Number(minuteText);
+    if (
+      !dailyAttendanceMode ||
+      !/^\d{1,2}:[0-5]\d$/.test(dailyAttendanceClock) ||
+      !Number.isInteger(hour) ||
+      hour < 0 ||
+      hour > 23 ||
+      !Number.isInteger(minute)
+    )
+      return null;
+    try {
+      return new Date(
+        zonedDateTimeToIso(
+          todayIso,
+          `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`,
+          systemTimeZone,
+        ),
+      );
+    } catch {
+      return null;
+    }
+  }, [dailyAttendanceMode, dailyAttendanceClock, todayIso, systemTimeZone]);
+  // The central engine gates daily rotation attendance by its configured
+  // checkpoint and the local calendar day; it does not infer this from the
+  // current UI workday label.
+  const dailyAttendanceWindowOpen = Boolean(
+    dailyAttendanceMode &&
+      dailyAttendanceCheckpoint &&
+      now.getTime() >= dailyAttendanceCheckpoint.getTime(),
+  );
   const canCheckIn = Boolean(
     emp &&
-      schedule.isWorkDay &&
+      (dailyAttendanceMode
+        ? schedule.isWorkDay && dailyAttendanceWindowOpen
+        : (period.isWorkDay &&
+            period.end !== null &&
+            now.getTime() < period.end.getTime()) ||
+          earlyCheckInWindowOpen) &&
+      period.kind !== "INVALID" &&
       !openSession &&
       !currentRecords.some((record) => record.type === "check-in"),
   );
+  // Checkout permission also includes per-employee early-checkout policies
+  // and approved requests. Only the central engine has the complete decision.
   const canCheckOut = Boolean(emp && openSession);
   let late = 0;
   if (checkIn && period.start) {
@@ -389,7 +557,6 @@ export default function EmployeeHome() {
     period.start && period.end
       ? `${formatTime(period.start.toISOString())} → ${formatTime(period.end.toISOString())}`
       : `${rotationStartClock} → ${rotationEndClock}`;
-  const todayIso = damascusToday();
   const todayRequests = useMemo(
     () =>
       requests.filter((request) => {
@@ -621,14 +788,11 @@ export default function EmployeeHome() {
         </button>
       </Centered>
     );
-  const showCountdown =
-    countdown.kind !== "NONE" &&
-    Boolean(countdown.target) &&
-    Boolean(remaining);
   return (
     <div className="min-h-screen bg-background">
-      <main className="employee-home-page max-w-xl mx-auto px-4 sm:px-5 pb-16 space-y-4">
-        <section className="hud-card overflow-hidden p-5 sm:p-6">
+      <main className="employee-home-page max-w-3xl mx-auto px-4 sm:px-5 pb-16 space-y-5">
+        <section className="hud-card relative overflow-hidden p-5 sm:p-6 shadow-lg shadow-black/[0.04]">
+          <div className="pointer-events-none absolute -left-16 -top-20 h-48 w-48 rounded-full bg-primary/[0.07] blur-3xl" />
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
               <div className="h-14 w-14 rounded-2xl bg-primary/12 grid place-items-center border border-primary/25 shrink-0 overflow-hidden">
@@ -700,16 +864,28 @@ export default function EmployeeHome() {
                   `اليوم ${schedule.cycleDay ?? 1} من أيام العمل`
                 : schedule.label}
             </div>
-            {showCountdown && (
-              <div className="mt-4 rounded-xl bg-background/55 border border-border/40 p-3">
-                <div className="text-[10px] text-muted-foreground">
-                  {countdown.label}
-                </div>
-                <div className="mono text-2xl font-black tabular-nums tracking-wide mt-1">
-                  {remaining}
-                </div>
-              </div>
-            )}
+            <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <CountdownTile
+                label="بداية العمل"
+                target={period.start ?? null}
+                now={now}
+              />
+              <CountdownTile
+                label="نهاية العمل"
+                target={
+                  period.isWorkDay && period.end && period.end > now
+                    ? period.end
+                    : null
+                }
+                emptyLabel="لا يوجد دوام جارٍ"
+                now={now}
+              />
+              <CountdownTile
+                label="موعد العمل التالي"
+                target={nextWorkPeriod?.start ?? (countdown.kind === "NEXT_WORK_START" ? countdown.target : null)}
+                now={now}
+              />
+            </div>
           </div>
           {late > 0 && (
             <div className="mt-3 rounded-xl border border-[hsl(var(--warning))]/40 bg-[hsl(var(--warning))]/10 p-3 text-xs text-[hsl(var(--warning))]">
@@ -717,45 +893,73 @@ export default function EmployeeHome() {
             </div>
           )}
         </section>
-        <section className="grid grid-cols-2 gap-3">
+        <section className="grid grid-cols-1 sm:grid-cols-2 gap-3" aria-label="إجراءات الحضور والانصراف">
           <Link
             to="/employee/scan/check-in"
             aria-disabled={!canCheckIn}
-            className={`hud-card p-4 sm:p-5 transition-transform ${!canCheckIn ? "opacity-45 pointer-events-none" : "hover:-translate-y-0.5"}`}
+            tabIndex={canCheckIn ? 0 : -1}
+            onClick={(event) => { if (!canCheckIn) event.preventDefault(); }}
+            className={`group hud-card relative flex min-h-44 flex-col p-5 sm:p-6 transition-all duration-200 ${canCheckIn ? "border-primary/30 hover:-translate-y-1 hover:border-primary/60 hover:shadow-lg hover:shadow-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" : "pointer-events-none cursor-not-allowed opacity-60"}`}
           >
-            <div
-              className="h-14 w-14 sm:h-16 sm:w-16 rounded-2xl bg-primary/12 flex items-center justify-center text-primary mb-3 text-4xl sm:text-5xl font-black leading-none"
-              aria-hidden="true"
-            >
-              ↓
+            <div className="mb-4 flex items-center justify-between">
+              <span className={`grid h-14 w-14 place-items-center rounded-2xl border ${canCheckIn ? "border-primary/20 bg-primary/10 text-primary" : "border-border bg-secondary/70 text-muted-foreground"}`}>
+                <LogIn className="h-7 w-7" />
+              </span>
+              <span className={`rounded-full px-3 py-1 text-[11px] font-bold ${canCheckIn ? "bg-primary/10 text-primary" : "bg-secondary text-muted-foreground"}`}>
+                {canCheckIn ? "متاح الآن" : "غير متاح"}
+              </span>
             </div>
-            <div className="font-black">تسجيل حضور</div>
+            <div className="flex items-center gap-2 text-lg font-black">تسجيل حضور <span className="text-primary opacity-0 transition group-hover:opacity-100">←</span></div>
             <div className="text-xs text-muted-foreground mt-1 leading-5">
-              {!schedule.isWorkDay
-                ? "أنت في الراحة"
-                : openSession
-                  ? "الدوام جارٍ"
-                  : "مسح رمز QR"}
+              {openSession
+                ? "تم تسجيل حضورك · يمكنك الانصراف وفق الضوابط"
+                : dailyAttendanceMode && !schedule.isWorkDay
+                  ? "غير متاح خلال الراحة"
+                  : dailyAttendanceMode && !dailyAttendanceCheckpoint
+                    ? "وقت التسجيل اليومي غير صالح · راجع الإدارة"
+                  : dailyAttendanceMode && !dailyAttendanceWindowOpen
+                    ? `يفتح التسجيل اليومي الساعة ${dailyAttendanceClock}`
+                    : earlyCheckInWindowOpen
+                      ? "التسجيل المبكر متاح الآن · تحقق الخادم عند المسح"
+                      : canCheckIn
+                        ? "متاح الآن · مسح رمز QR"
+                        : period.kind === "INVALID"
+                          ? "الجدول غير صالح · راجع الإدارة"
+                          : period.kind === "NOT_STARTED" && !attendancePolicy
+                            ? "تعذر تحميل سياسة التسجيل المبكر من الخادم"
+                            : period.kind === "NOT_STARTED" && earlyCheckInOpensAt && now < earlyCheckInOpensAt
+                              ? `يفتح التسجيل المبكر خلال ${countdownText(earlyCheckInOpensAt, now)}`
+                              : period.kind === "NOT_STARTED"
+                                ? "يفتح التسجيل عند بداية الدوام"
+                                : !schedule.isWorkDay
+                                  ? "غير متاح خلال الراحة"
+                                  : "تم تسجيل الحضور لهذه الفترة"}
             </div>
           </Link>
           <Link
             to="/employee/scan/check-out"
             aria-disabled={!canCheckOut}
-            className={`hud-card p-4 sm:p-5 transition-transform ${!canCheckOut ? "opacity-45 pointer-events-none" : "hover:-translate-y-0.5"}`}
+            tabIndex={canCheckOut ? 0 : -1}
+            onClick={(event) => { if (!canCheckOut) event.preventDefault(); }}
+            className={`group hud-card relative flex min-h-44 flex-col p-5 sm:p-6 transition-all duration-200 ${canCheckOut ? "border-accent/30 hover:-translate-y-1 hover:border-accent/60 hover:shadow-lg hover:shadow-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent" : "pointer-events-none cursor-not-allowed opacity-60"}`}
           >
-            <div
-              className="h-14 w-14 sm:h-16 sm:w-16 rounded-2xl bg-accent/12 flex items-center justify-center text-accent mb-3 text-4xl sm:text-5xl font-black leading-none"
-              aria-hidden="true"
-            >
-              ↑
+            <div className="mb-4 flex items-center justify-between">
+              <span className={`grid h-14 w-14 place-items-center rounded-2xl border ${canCheckOut ? "border-accent/20 bg-accent/10 text-accent" : "border-border bg-secondary/70 text-muted-foreground"}`}>
+                <LogOut className="h-7 w-7" />
+              </span>
+              <span className={`rounded-full px-3 py-1 text-[11px] font-bold ${canCheckOut ? "bg-accent/10 text-accent" : "bg-secondary text-muted-foreground"}`}>
+                {canCheckOut ? "تحقق الخادم عند المسح" : "مقفل"}
+              </span>
             </div>
-            <div className="font-black">تسجيل انصراف</div>
+            <div className="flex items-center gap-2 text-lg font-black">تسجيل انصراف <span className="text-accent opacity-0 transition group-hover:opacity-100">←</span></div>
             <div className="text-xs text-muted-foreground mt-1 leading-5">
               {openSession
-                ? "إنهاء الدوام الآن"
+                ? period.end && now.getTime() < period.end.getTime()
+                  ? "سيُتحقق الخادم من سماح الانصراف المبكر أو الإذن المعتمد"
+                  : "امسح رمز QR؛ سيتحقق الخادم من مهلة الانصراف والوقت والموقع والجهاز"
                 : checkOut
-                  ? "تم تسجيل الانصراف"
-                  : "بعد تسجيل الحضور"}
+                  ? "تم تسجيل الانصراف لهذه الفترة"
+                  : "يفتح بعد تسجيل الحضور"}
             </div>
           </Link>
         </section>
@@ -1037,6 +1241,31 @@ function Row({ label, value }: { label: string; value: string }) {
     <div className="rounded-2xl bg-secondary/30 border border-border/30 p-3">
       <div className="text-[10px] text-muted-foreground">{label}</div>
       <div className="font-semibold mt-0.5 truncate">{value}</div>
+    </div>
+  );
+}
+
+function CountdownTile({ label, target, now, emptyLabel }: { label: string; target: Date | null; now: Date; emptyLabel?: string }) {
+  const value = countdownText(target, now);
+  const Icon = label === "بداية العمل" ? LogIn : label === "نهاية العمل" ? Clock3 : CalendarClock;
+  const isReady = Boolean(target && target.getTime() <= now.getTime());
+  return (
+    <div className="group relative min-w-0 overflow-hidden rounded-2xl border border-border/60 bg-background/75 p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-md">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2 text-xs font-bold text-muted-foreground">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+            <Icon className="h-4 w-4" />
+          </span>
+          <span className="truncate">{label}</span>
+        </div>
+        {target && <span className="h-2 w-2 rounded-full bg-primary/70" aria-label="موعد محدد" />}
+      </div>
+      <div className="mono mt-4 min-h-9 text-xl font-black tracking-tight tabular-nums text-foreground sm:text-2xl">
+        {value || (isReady ? (label === "بداية العمل" ? "بدأ العمل" : "حان الموعد") : emptyLabel || "—")}
+      </div>
+      <div className="mt-1 text-[11px] text-muted-foreground">
+        {target ? formatTime(target.toISOString()) : emptyLabel ? "تظهر عند بدء فترة العمل" : "لا تتوفر بيانات جدول معتمدة"}
+      </div>
     </div>
   );
 }

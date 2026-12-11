@@ -881,6 +881,43 @@ export default {
           );
         return json(employeeOut(row), 200, origin);
       }
+      if (
+        path === "/api/employee/attendance-policy" &&
+        req.method === "GET"
+      ) {
+        if (actor.role !== "staff")
+          return json({ error: "هذا المسار مخصص للموظفين" }, 403, origin);
+        const rows = await env.DB.prepare(
+          "SELECT key,value FROM settings WHERE key IN ('allowEarlyCheckIn','earlyCheckInGraceMinutes')",
+        ).all<{ key: string; value: string }>();
+        const values: Record<string, unknown> = {
+          allowEarlyCheckIn: false,
+          earlyCheckInGraceMinutes: 30,
+        };
+        for (const row of rows.results || []) {
+          try {
+            values[row.key] = JSON.parse(row.value);
+          } catch {
+            values[row.key] = row.value;
+          }
+        }
+        const allowEarlyCheckIn = values.allowEarlyCheckIn === true;
+        const graceMinutes = Math.min(
+          180,
+          Math.max(
+            0,
+            Math.floor(Number(values.earlyCheckInGraceMinutes) || 0),
+          ),
+        );
+        return json(
+          {
+            allowEarlyCheckIn,
+            earlyCheckInGraceMinutes: allowEarlyCheckIn ? graceMinutes : 0,
+          },
+          200,
+          origin,
+        );
+      }
       if (path === "/api/admins" && req.method === "GET") {
         if (!isAdmin(actor.role))
           return json({ error: "غير مصرح" }, 403, origin);

@@ -11,7 +11,6 @@ import {
   getBackendAttendance,
   getBackendEmployeeLocation,
   getBackendEmployeeProfile,
-  getBackendSettings,
   getBackendSystemTimeZone,
   getBackendRequests,
   backendEnabled,
@@ -91,22 +90,8 @@ export function todayRecords(employeeId: string): AttendanceRecord[] {
 export async function recordAttendance(
   args: RecordArgs,
 ): Promise<RecordResult> {
-  let settings = getSettings();
+  const settings = getSettings();
   let timeZone = getSystemTimeZone();
-  if (backendEnabled) {
-    try {
-      const cloud = await getBackendSettings();
-      settings = {
-        ...settings,
-        ...cloud,
-        adminAccounts: Array.isArray(cloud.adminAccounts)
-          ? cloud.adminAccounts
-          : settings.adminAccounts,
-      };
-    } catch (error) {
-      console.warn("تعذر تحميل إعدادات الحضور من Cloudflare D1:", error);
-    }
-  }
   if (backendEnabled) {
     try {
       const remote = await getBackendSystemTimeZone();
@@ -218,36 +203,41 @@ export async function recordAttendance(
   const currentPeriodLast = periodRecords[periodRecords.length - 1];
   const currentPeriodOpenSession = currentPeriodLast?.type === "check-in";
 
-  if (args.type === "check-in") {
-    const beforeStart = Boolean(
-      currentPeriod.start && now.getTime() < currentPeriod.start.getTime(),
-    );
-    const withinEarlyWindow = Boolean(
-      beforeStart &&
-        earlyWindowStart &&
-        now.getTime() >= earlyWindowStart.getTime(),
-    );
-    const earlyCheckInAllowed = Boolean(
-      currentPeriod.kind === "NOT_STARTED" &&
-        currentPeriod.start &&
-        currentPeriod.end &&
-        earlyCheckInEnabled &&
-        withinEarlyWindow,
-    );
-    if (
-      (!currentPeriod.isWorkDay && !earlyCheckInAllowed) ||
-      !currentPeriod.start ||
-      !currentPeriod.end
-    ) {
-      return {
-        ok: false,
-        reason: `لا يوجد دوام للموظف الآن: ${currentPeriod.label}${currentPeriod.detail ? ` · ${currentPeriod.detail}` : ""}`,
-      };
+  // In backend mode the central attendance engine owns schedule windows,
+  // daily-rotation checkpoints, duplicate protection, and checkout permissions.
+  // Keep these local guards only for the standalone/offline implementation.
+  if (!backendEnabled) {
+    if (args.type === "check-in") {
+      const beforeStart = Boolean(
+        currentPeriod.start && now.getTime() < currentPeriod.start.getTime(),
+      );
+      const withinEarlyWindow = Boolean(
+        beforeStart &&
+          earlyWindowStart &&
+          now.getTime() >= earlyWindowStart.getTime(),
+      );
+      const earlyCheckInAllowed = Boolean(
+        currentPeriod.kind === "NOT_STARTED" &&
+          currentPeriod.start &&
+          currentPeriod.end &&
+          earlyCheckInEnabled &&
+          withinEarlyWindow,
+      );
+      if (
+        (!currentPeriod.isWorkDay && !earlyCheckInAllowed) ||
+        !currentPeriod.start ||
+        !currentPeriod.end
+      ) {
+        return {
+          ok: false,
+          reason: `لا يوجد دوام للموظف الآن: ${currentPeriod.label}${currentPeriod.detail ? ` · ${currentPeriod.detail}` : ""}`,
+        };
+      }
+      if (periodRecords.some((r) => r.type === "check-in"))
+        return { ok: false, reason: "تم تسجيل الحضور مسبقًا لهذه الفترة" };
+    } else if (!currentPeriodOpenSession) {
+      return { ok: false, reason: "لا يمكن تسجيل الانصراف قبل تسجيل الحضور" };
     }
-    if (periodRecords.some((r) => r.type === "check-in"))
-      return { ok: false, reason: "تم تسجيل الحضور مسبقًا لهذه الفترة" };
-  } else if (!currentPeriodOpenSession) {
-    return { ok: false, reason: "لا يمكن تسجيل الانصراف قبل تسجيل الحضور" };
   }
 
   const deviceId = getDeviceId();
@@ -268,7 +258,12 @@ export async function recordAttendance(
 
   const submittedQr = args.qrCode.trim();
   const expectedQr = (settings.qrCode || "").trim();
-  if (!submittedQr || !expectedQr || submittedQr !== expectedQr)
+  // The central engine validates backend-mode QR codes against D1; employee
+  // sessions cannot read the admin-only settings endpoint.
+  if (
+    !submittedQr ||
+    (!backendEnabled && (!expectedQr || submittedQr !== expectedQr))
+  )
     return { ok: false, reason: "رمز QR غير صحيح أو لا يخص موقع العمل" };
   const mockCheck = await isLikelyMockedPosition(args.position);
   if (mockCheck.mocked)
@@ -360,7 +355,7 @@ export async function recordAttendance(
       timeNote = `تم تسجيل الحضور مبكرًا بمقدار ${formatMinutesToText(Math.abs(diff))}`;
     } else timeNote = "تم تسجيل الحضور ضمن الوقت المسموح";
   }
-  if (args.type === "check-out" && end) {
+  if (args.type === "check-out" && end && !backendEnabled) {
     const diff = Math.round((end.getTime() - now.getTime()) / 60000);
     if (diff > 0) {
       let approvedEarlyCheckout = false;
