@@ -370,7 +370,14 @@ export async function handleEmployeeAttendance(
     return json({ error: "إحداثيات GPS غير صالحة" }, 400, origin);
   const fresh = await employeeLocation(env.DB, actor.id);
   if (!fresh)
-    return json({ error: "لم يتم تعيين موقع عمل صالح لهذا الموظف؛ يرجى تحديد موقعه من إعدادات الموظفين" }, 409, origin);
+    return json(
+      {
+        error:
+          "لم يتم تعيين موقع عمل صالح لهذا الموظف؛ يرجى تحديد موقعه من إعدادات الموظفين",
+      },
+      409,
+      origin,
+    );
   const distance = distanceMeters(
     lat,
     lng,
