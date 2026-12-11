@@ -369,9 +369,26 @@ export default function EmployeeHome() {
     : 0;
   const todayIso = damascusToday();
   const systemTimeZone = getSystemTimeZone();
-  const periodStartDay = period.start
+  const rotationDayPeriod = useMemo(() => {
+    if (emp?.scheduleType !== "ROTATION") return null;
+    try {
+      const endOfLocalDay = new Date(
+        zonedDateTimeToIso(todayIso, "23:59", systemTimeZone),
+      );
+      return getEmployeeWorkPeriod(emp, endOfLocalDay, systemTimeZone);
+    } catch {
+      return null;
+    }
+  }, [emp, todayIso, systemTimeZone]);
+  const earlyCheckInPeriod =
+    emp?.scheduleType === "ROTATION" &&
+    !period.start &&
+    rotationDayPeriod?.isWorkDay
+      ? rotationDayPeriod
+      : period;
+  const periodStartDay = earlyCheckInPeriod.start
     ? new Intl.DateTimeFormat("en-CA", { timeZone: systemTimeZone }).format(
-        period.start,
+        earlyCheckInPeriod.start,
       )
     : "";
   const earlyCheckInMinutes =
@@ -379,13 +396,13 @@ export default function EmployeeHome() {
       ? Math.min(180, Math.max(0, Math.floor(Number(settings.earlyCheckInGraceMinutes ?? 30) || 0)))
       : 0;
   const earlyCheckInOpensAt =
-    period.start && earlyCheckInMinutes > 0
-      ? new Date(period.start.getTime() - earlyCheckInMinutes * 60000)
+    earlyCheckInPeriod.start && earlyCheckInMinutes > 0
+      ? new Date(earlyCheckInPeriod.start.getTime() - earlyCheckInMinutes * 60000)
       : null;
   const earlyCheckInWindowOpen = Boolean(
     period.kind === "NOT_STARTED" &&
-      period.start &&
-      period.end &&
+      earlyCheckInPeriod.start &&
+      earlyCheckInPeriod.end &&
       (emp?.scheduleType !== "ROTATION" || periodStartDay === todayIso) &&
       earlyCheckInOpensAt &&
       now >= earlyCheckInOpensAt &&
@@ -422,22 +439,11 @@ export default function EmployeeHome() {
       return null;
     }
   }, [dailyAttendanceMode, dailyAttendanceClock, todayIso, systemTimeZone]);
-  const dailyAttendanceWorkDay = useMemo(() => {
-    if (!dailyAttendanceMode || !emp) return false;
-    try {
-      const endOfLocalDay = new Date(
-        zonedDateTimeToIso(todayIso, "23:59", systemTimeZone),
-      );
-      const dayPeriod = getEmployeeWorkPeriod(
-        emp,
-        endOfLocalDay,
-        systemTimeZone,
-      );
-      return dayPeriod.isWorkDay || dayPeriod.kind === "ROTATION";
-    } catch {
-      return false;
-    }
-  }, [dailyAttendanceMode, emp, todayIso, systemTimeZone]);
+  const dailyAttendanceWorkDay = Boolean(
+    dailyAttendanceMode &&
+      rotationDayPeriod &&
+      (rotationDayPeriod.isWorkDay || rotationDayPeriod.kind === "ROTATION"),
+  );
   const dailyAttendanceWindowOpen = Boolean(
     dailyAttendanceWorkDay &&
       dailyAttendanceCheckpoint &&
