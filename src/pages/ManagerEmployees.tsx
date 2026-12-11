@@ -43,7 +43,7 @@ type FormState = {
   jobNumber: string;
   phone: string;
   pin: string;
-  status: "active" | "suspended";
+  status: Employee["status"];
   scheduleType: ScheduleType;
   workStartTime: string;
   workEndTime: string;
@@ -1421,8 +1421,7 @@ export default function ManagerEmployees() {
                 >
                   <option value="active">فعال</option>
                   <option value="suspended">موقوف</option>
-                <option value="inactive">مؤرشف / منتهي الخدمة</option>
-                <option value="inactive">مؤرشف / منتهي الخدمة</option>
+                  <option value="inactive">مؤرشف / منتهي الخدمة</option>
                 </select>
               </Field>
             </div>
@@ -1830,6 +1829,7 @@ export default function ManagerEmployees() {
                 <option value="all">كل الحالات</option>
                 <option value="active">فعال</option>
                 <option value="suspended">موقوف</option>
+                <option value="inactive">مؤرشف / منتهي الخدمة</option>
               </select>
               <select
                 className="input"
