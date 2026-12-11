@@ -305,7 +305,9 @@ test("employee location resolution never guesses among multiple workplaces", () 
   );
 });
 
-test("employee location resolution preserves main as the documented default and never chooses an arbitrary first row", () => {
+test(
+  "employee location resolution preserves main as the documented default and never chooses an arbitrary first row",
+  () => {
   assert.equal(
     resolveEmployeeAttendanceLocation(null, [{ id: "main" }, { id: "branch" }])?.id,
     "main",
@@ -314,7 +316,10 @@ test("employee location resolution preserves main as the documented default and 
     resolveEmployeeAttendanceLocation(null, [{ id: "branch" }, { id: "other" }]),
     null,
   );
-  assert.equal(resolveEmployeeAttendanceLocation(null, [{ id: "branch" }])?.id, "branch");
+  assert.equal(
+    resolveEmployeeAttendanceLocation(null, [{ id: "branch" }])?.id,
+    "branch",
+  );
   assert.equal(resolveEmployeeAttendanceLocation(null, []), null);
 });
 
@@ -355,9 +360,12 @@ test("challenge creation refuses to guess a workplace when multiple locations ex
   assert.equal(response.status, 409);
   const body = await response.json() as { error?: string };
   assert.match(body.error || "", /تعيين موقع عمل/);
-});
+  },
+);
 
-test("web client and Worker use the same documented workplace resolution contract", () => {
+test(
+  "web client and Worker use the same documented workplace resolution contract",
+  () => {
   const locations = [
     { id: "branch-2", name: "الفرع الثاني" },
     { id: "main", name: "المقر الرئيسي" },
