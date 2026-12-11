@@ -126,14 +126,31 @@ function findNextWorkPeriod(employee: Employee | null, now: Date) {
       }
     }
   }
+  const todayKey = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+  const [year, month, day] = todayKey.split("-").map(Number);
   for (let offset = 0; offset <= 70; offset += 1) {
-    const probe = new Date(now);
-    probe.setDate(probe.getDate() + offset);
-    probe.setHours(12, 0, 0, 0);
+    const probeDate = new Date(Date.UTC(year, month - 1, day + offset));
+    const probeDay = [
+      probeDate.getUTCFullYear(),
+      String(probeDate.getUTCMonth() + 1).padStart(2, "0"),
+      String(probeDate.getUTCDate()).padStart(2, "0"),
+    ].join("-");
+    let probe: Date;
+    try {
+      probe = new Date(zonedDateTimeToIso(probeDay, "12:00", timeZone));
+    } catch {
+      continue;
+    }
+    if (!Number.isFinite(probe.getTime())) continue;
     const candidate =
       String(employee.scheduleType ?? "ADMIN").toUpperCase() === "ADMIN"
-        ? getActiveWorkPeriod(employee, probe)
-        : getEmployeeWorkPeriod(employee, probe);
+        ? getActiveWorkPeriod(employee, probe, timeZone)
+        : getEmployeeWorkPeriod(employee, probe, timeZone);
     if (
       (candidate.isWorkDay || candidate.kind === "NOT_STARTED") &&
       candidate.start &&
@@ -479,7 +496,7 @@ export default function EmployeeHome() {
     emp &&
       (dailyAttendanceMode
         ? schedule.isWorkDay && dailyAttendanceWindowOpen
-        : period.kind === "WORK" || earlyCheckInWindowOpen) &&
+        : period.isWorkDay || earlyCheckInWindowOpen) &&
       period.kind !== "INVALID" &&
       !openSession &&
       !currentRecords.some((record) => record.type === "check-in"),
