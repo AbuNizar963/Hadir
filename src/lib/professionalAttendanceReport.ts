@@ -1,3 +1,4 @@
+import { getBackendApiUrl } from "@/lib/apiUrl";
 export type ProfessionalAttendanceStatus =
   | "PRESENT"
   | "LATE"
@@ -264,9 +265,7 @@ type AttendanceCenterResponse = {
   };
 };
 
-const API_URL = String(
-  import.meta.env.VITE_API_URL || "https://hadir-api.abunizar963.workers.dev",
-).replace(/\/$/, "");
+const API_URL = getBackendApiUrl();
 
 const adminHeaders = () => {
   const token =
