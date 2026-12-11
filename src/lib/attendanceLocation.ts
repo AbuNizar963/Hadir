@@ -2,7 +2,9 @@ export type EmployeeLocationReference = {
   id: string;
 };
 
-export function resolveEmployeeAttendanceLocation<T extends EmployeeLocationReference>(
+export function resolveEmployeeAttendanceLocation<
+  T extends EmployeeLocationReference,
+>(
   employeeLocationId: string | null | undefined,
   availableLocations: T[],
 ): T | null {
