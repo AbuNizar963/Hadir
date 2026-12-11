@@ -319,11 +319,17 @@ export function getAttendanceShiftForDay(
       );
     return { ...period, isWorkDay: cycleDay < on };
   }
-  const start = localDateTime(day, employee.workStartTime || "09:00", tz),
-    rawEnd = localDateTime(day, employee.workEndTime || "16:00", tz),
+  const startTime = String(employee.workStartTime || "").trim();
+  const endTime = String(employee.workEndTime || "").trim();
+  if (!validTime(startTime) || !validTime(endTime)) {
+    const invalidTime = localDateTime(day, "00:00", tz);
+    return { start: invalidTime, end: invalidTime, isWorkDay: false, kind: "ADMIN" };
+  }
+  const start = localDateTime(day, startTime, tz),
+    rawEnd = localDateTime(day, endTime, tz),
     end =
       rawEnd.getTime() <= start.getTime()
-        ? localDateTime(addDays(day, 1), employee.workEndTime || "16:00", tz)
+        ? localDateTime(addDays(day, 1), endTime, tz)
         : rawEnd;
   return {
     start,
