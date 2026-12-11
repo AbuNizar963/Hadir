@@ -1249,7 +1249,7 @@ export default function ManagerEmployees() {
                 {configurationHealth.incompleteRotationScheduleCount > 0 && (
                   <p className="text-sm text-muted-foreground">
                     توجد {configurationHealth.incompleteRotationScheduleCount} مناوبات
-                    نشطة بلا وقت بداية صالح أو تاريخ بداية صحيح؛ لن يستطيع محرك
+                    نشطة بلا وقت بداية أو نهاية صالح أو تاريخ بداية صحيح؛ لن يستطيع محرك
                     الدوام احتسابها بصورة موثوقة قبل استكمال بياناتها.
                   </p>
                 )}
