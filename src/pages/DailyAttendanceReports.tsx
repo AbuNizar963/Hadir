@@ -59,9 +59,16 @@ import {
 import type { Employee } from "@/types";
 
 import { getSystemTimeZone } from "@/lib/systemTimezone";
+import {
+  buildAttendanceStatusPrintCss,
+  getAttendanceDisplayStatus,
+  getAttendanceStatusForegroundMap,
+  getAttendanceStatusStyle,
+} from "@/lib/attendanceStatus";
 const labels: Record<string, string> = {
   PRESENT: "حضر في الموعد",
-  CHECKOUT_ON_TIME: "انصرف في الموعد",
+  CHECKOUT_ON_TIME: "انصرف فعلياً في الموعد",
+  SCHEDULED_CHECKOUT: "انصراف مجدول آلياً",
   LATE: "حضر بعد الموعد",
   EARLY_LEAVE: "انصرف قبل الموعد",
   ABSENT: "غائب",
@@ -75,81 +82,10 @@ const labels: Record<string, string> = {
   MISSING_CHECKOUT: "انصراف غير مسجل",
 };
 
-const reportStatus = (
-  row: Pick<
-    ProfessionalAttendanceRow,
-    "status" | "exceptionCode" | "checkOutAt" | "earlyLeaveMinutes" | "overtimeMinutes"
-  >,
-) => {
-  const baseStatus = row.exceptionCode === "MISSING_CHECKOUT" ? "MISSING_CHECKOUT" : row.status;
-  if (baseStatus === "MISSING_CHECKOUT") return "MISSING_CHECKOUT";
-  if (row.exceptionCode === "EARLY_LEAVE" || row.earlyLeaveMinutes > 0)
-    return "EARLY_LEAVE";
-  if (Boolean(row.checkOutAt) && row.overtimeMinutes <= 0)
-    return "CHECKOUT_ON_TIME";
-  return baseStatus;
-};
+const reportStatus = getAttendanceDisplayStatus;
 
-type AttendanceStatusColor = {
-  background: string;
-  foreground: string;
-  border: string;
-};
-
-const ATTENDANCE_STATUS_COLORS: Record<string, AttendanceStatusColor> = {
-  PRESENT: { background: "#d1fae5", foreground: "#047857", border: "#047857" },
-  CHECKOUT_ON_TIME: { background: "#5eead4", foreground: "#134e4a", border: "#0f766e" },
-  LATE: { background: "#fef3c7", foreground: "#b45309", border: "#b45309" },
-  EARLY_LEAVE: { background: "#ffedd5", foreground: "#c2410c", border: "#c2410c" },
-  ABSENT: { background: "#fee2e2", foreground: "#b91c1c", border: "#b91c1c" },
-  MISSING_CHECKOUT: { background: "#fee2e2", foreground: "#b91c1c", border: "#b91c1c" },
-  LEAVE: { background: "#1d4ed8", foreground: "#ffffff", border: "#1d4ed8" },
-  PERMISSION: { background: "#e0f2fe", foreground: "#0369a1", border: "#0369a1" },
-  ESCAPED: { background: "#7f1d1d", foreground: "#ffffff", border: "#7f1d1d" },
-  REST: { background: "#f1f5f9", foreground: "#475569", border: "#64748b" },
-  NOT_STARTED: { background: "#f1f5f9", foreground: "#64748b", border: "#94a3b8" },
-  HOLIDAY: { background: "#f3e8ff", foreground: "#7e22ce", border: "#7e22ce" },
-  INVALID: { background: "#e2e8f0", foreground: "#334155", border: "#64748b" },
-};
-
-const attendanceStatusStyle = (status: string) => {
-  const colors =
-    ATTENDANCE_STATUS_COLORS[status] || ATTENDANCE_STATUS_COLORS.INVALID;
-  return {
-    backgroundColor: colors.background,
-    color: colors.foreground,
-    borderColor: colors.border,
-  };
-};
-
-const attendanceStatusPrintCss = Object.entries(ATTENDANCE_STATUS_COLORS)
-  .map(([status, colors]) => {
-    const slug = status.toLowerCase().replace(/_/g, "-");
-    return `.global-attendance-print-status-${slug} {
-      background: ${colors.background} !important;
-      color: ${colors.foreground} !important;
-      border-color: ${colors.border} !important;
-      -webkit-print-color-adjust: exact !important;
-      print-color-adjust: exact !important;
-    }`;
-  })
-  .join("\n");
-
-const chartStatusColors: Record<string, string> = {
-  PRESENT: ATTENDANCE_STATUS_COLORS.PRESENT.foreground,
-  CHECKOUT_ON_TIME: ATTENDANCE_STATUS_COLORS.CHECKOUT_ON_TIME.foreground,
-  LATE: ATTENDANCE_STATUS_COLORS.LATE.foreground,
-  EARLY_LEAVE: ATTENDANCE_STATUS_COLORS.EARLY_LEAVE.foreground,
-  MISSING_CHECKOUT: ATTENDANCE_STATUS_COLORS.MISSING_CHECKOUT.foreground,
-  ABSENT: ATTENDANCE_STATUS_COLORS.ABSENT.foreground,
-  LEAVE: ATTENDANCE_STATUS_COLORS.LEAVE.foreground,
-  PERMISSION: ATTENDANCE_STATUS_COLORS.PERMISSION.foreground,
-  REST: ATTENDANCE_STATUS_COLORS.REST.foreground,
-  ESCAPED: ATTENDANCE_STATUS_COLORS.ESCAPED.foreground,
-  NOT_STARTED: ATTENDANCE_STATUS_COLORS.NOT_STARTED.foreground,
-  INVALID: ATTENDANCE_STATUS_COLORS.INVALID.foreground,
-  HOLIDAY: ATTENDANCE_STATUS_COLORS.HOLIDAY.foreground,
-};
+const attendanceStatusPrintCss = buildAttendanceStatusPrintCss();
+const chartStatusColors = getAttendanceStatusForegroundMap();
 
 const exceptionLabels: Record<string, string> = {
   MISSING_CHECKOUT: "انصراف غير مسجل",
@@ -1565,7 +1501,7 @@ export default function DailyAttendanceReports() {
                           <td className="p-3">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span
-                                className="attendance-status-badge inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold" style={attendanceStatusStyle(reportStatus(row))}
+                                className="attendance-status-badge inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold" style={getAttendanceStatusStyle(reportStatus(row))}
                               >
                                 {labels[reportStatus(row)] || reportStatus(row)}
                               </span>
@@ -1827,7 +1763,7 @@ export default function DailyAttendanceReports() {
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
                       <span
-                        className="attendance-status-badge inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold" style={attendanceStatusStyle(detail.fact.exceptionCode === "MISSING_CHECKOUT" ? "MISSING_CHECKOUT" : detail.fact.status)}
+                        className="attendance-status-badge inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold" style={getAttendanceStatusStyle(reportStatus(detail.fact))}
                       >
                         {labels[
                           detail.fact.exceptionCode === "MISSING_CHECKOUT"
