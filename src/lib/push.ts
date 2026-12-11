@@ -1,6 +1,5 @@
-const API_URL = String(
-  import.meta.env.VITE_API_URL || "https://hadir-api.abunizar963.workers.dev",
-).replace(/\/$/, "");
+import { getBackendApiUrl } from "@/lib/apiUrl";
+const API_URL = getBackendApiUrl();
 const VAPID_PUBLIC_KEY = String(
   import.meta.env.VITE_VAPID_PUBLIC_KEY || "",
 ).trim();
