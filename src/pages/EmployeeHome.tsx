@@ -706,19 +706,30 @@ export default function EmployeeHome() {
   const isEscaped = latestEscape?.status === "escaped";
   const activeHrLeaveRequest =
     hrLeaveRequests.find((request) => {
-      if (!["approved", "extended"].includes(String(request.status))) {
+      if (
+        !["approved", "extended", "partially_cancelled"].includes(
+          String(request.status),
+        )
+      ) {
         return false;
       }
 
       const start = Date.parse(String(request.start_at || ""));
-      const end = Date.parse(String(request.end_at || ""));
+      const effectiveEnd = Date.parse(
+        String(
+          request.effective_end_at ||
+            request.actual_return_at ||
+            request.end_at ||
+            "",
+        ),
+      );
 
       return (
         Number.isFinite(start) &&
-        Number.isFinite(end) &&
-        end > start &&
+        Number.isFinite(effectiveEnd) &&
+        effectiveEnd > start &&
         now.getTime() >= start &&
-        now.getTime() < end
+        now.getTime() < effectiveEnd
       );
     }) || null;
   const activeLeaveRequests = todayRequests.filter(
@@ -1018,12 +1029,22 @@ export default function EmployeeHome() {
               smartState = {
                 kind: "leave",
                 target: activeHrLeaveRequest
-                  ? new Date(activeHrLeaveRequest.end_at)
+                  ? new Date(
+                      activeHrLeaveRequest.effective_end_at ||
+                        activeHrLeaveRequest.actual_return_at ||
+                        activeHrLeaveRequest.end_at,
+                    )
                   : leaveReturnPeriod?.start ?? null,
                 badge: "في إجازة معتمدة",
                 title: "يبدأ دوامك بعد الإجازة في:",
                 helper: activeHrLeaveRequest
-                  ? `ينتهي طلب الإجازة المعتمد: ${formatDateTimeForEmployee(new Date(activeHrLeaveRequest.end_at))}`
+                  ? `ينتهي طلب الإجازة المعتمد: ${formatDateTimeForEmployee(
+                      new Date(
+                        activeHrLeaveRequest.effective_end_at ||
+                          activeHrLeaveRequest.actual_return_at ||
+                          activeHrLeaveRequest.end_at,
+                      ),
+                    )}`
                   : leaveReturnPeriod?.start
                     ? `موعد العودة للعمل: ${formatDateTimeForEmployee(leaveReturnPeriod.start)}`
                     : "موعد العودة غير متاح في الجدول الحالي",
