@@ -19,7 +19,6 @@ import {
   addDays,
   dayKey,
   isDateKey,
-  isValidTimeZone,
   localDateTimeToInstant,
   startOfLocalDay,
   endOfLocalDay,
@@ -42,6 +41,10 @@ import {
   buildShiftReport as buildShiftReportRows,
 } from "./reports";
 import {
+  DEFAULT_SYSTEM_TIME_ZONE,
+  getConfiguredSystemTimeZone,
+} from "../system-timezone";
+import {
   getEmployee,
   employeeStatusFromLifecycle,
   listEmployeeLifecycleEvents,
@@ -57,26 +60,11 @@ import {
 } from "./repository";
 
 export type EngineEnv = { DB: D1Database; APP_TIMEZONE?: string };
-const DEFAULT_TIME_ZONE = "Asia/Damascus";
-
 export async function systemTimeZone(env: EngineEnv): Promise<string> {
-  const row = await env.DB.prepare(
-    "SELECT value FROM settings WHERE key='timezone' LIMIT 1",
-  ).first<{
-    value: string;
-  }>();
-  if (row?.value) {
-    let value = row.value;
-    try {
-      value = JSON.parse(row.value);
-    } catch {
-      // Plain string values are supported by the legacy settings contract.
-    }
-    if (isValidTimeZone(value)) return value;
-  }
-  return isValidTimeZone(env.APP_TIMEZONE)
-    ? env.APP_TIMEZONE!
-    : DEFAULT_TIME_ZONE;
+  return getConfiguredSystemTimeZone(
+    env.DB,
+    env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
+  );
 }
 
 export async function timeZoneResolver(env: EngineEnv, fallback: string) {
