@@ -5,6 +5,7 @@ import {
   BarChart3,
   Bell,
   Bot,
+  CalendarDays,
   CheckCheck,
   ClipboardCheck,
   ClipboardList,
@@ -97,6 +98,12 @@ const NAV: ManagerNavItem[] = [
     to: "/manager/reports",
     label: "التقارير",
     icon: BarChart3,
+    editRoles: ["owner", "manager"],
+  },
+  {
+    to: "/manager/daily-roster",
+    label: "المناوبون يومياً",
+    icon: CalendarDays,
     editRoles: ["owner", "manager"],
   },
   {

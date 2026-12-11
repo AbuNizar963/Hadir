@@ -37,7 +37,6 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
-  Printer,
   RefreshCw,
   TriangleAlert,
   Users,
@@ -682,10 +681,6 @@ export default function GlobalAttendanceReports() {
           <Button disabled={!report} onClick={() => window.print()}>
             <FileText className="ml-2 h-4 w-4" />
             {report?.days === 1 ? "طباعة الخدمة / PDF" : "PDF / طباعة"}
-          </Button>
-          <Button variant="outline" onClick={printOfficialRoster}>
-            <Printer className="ml-2 h-4 w-4" />
-            جدول المناوبين اليومي / الشهري
           </Button>
         </div>
       }
