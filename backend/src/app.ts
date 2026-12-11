@@ -224,7 +224,7 @@ export default {
         return json(
           {
             ok: false,
-            apiVersion: "hadir-api-0042",
+            apiVersion: "hadir-api-0043",
             error: error instanceof Error ? error.message : String(error),
           },
           503,
