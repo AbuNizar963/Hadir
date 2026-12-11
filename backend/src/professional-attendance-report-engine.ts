@@ -24,6 +24,7 @@ type FactRow = {
   expectedMinutes: number | null;
   checkInAt: string | null;
   checkOutAt: string | null;
+  checkOutOrigin?: "ACTUAL" | "SCHEDULED_OR_DERIVED" | null;
   workedMinutes: number | null;
   lateMinutes: number;
   earlyLeaveMinutes: number;
@@ -72,6 +73,18 @@ const jsonArray = (value: string | null | undefined): string[] => {
     return [];
   }
 };
+
+export function classifyCheckOutOrigin(
+  checkOutAt: string | null | undefined,
+  events: Array<{ type?: unknown }>,
+): "ACTUAL" | "SCHEDULED_OR_DERIVED" | null {
+  if (!checkOutAt) return null;
+  return events.some(
+    (event) => String(event.type || "").trim().toLowerCase() === "check-out",
+  )
+    ? "ACTUAL"
+    : "SCHEDULED_OR_DERIVED";
+}
 
 const dateNumber = (day: string) =>
   Date.UTC(
@@ -408,6 +421,16 @@ async function loadFacts(
     f.expected_minutes AS expectedMinutes,
     f.check_in_at AS checkInAt,
     f.check_out_at AS checkOutAt,
+    CASE
+      WHEN f.check_out_at IS NULL THEN NULL
+      WHEN EXISTS (
+        SELECT 1
+        FROM json_each(f.attendance_event_ids_json) ids
+        JOIN attendance a ON a.id = ids.value
+        WHERE LOWER(COALESCE(a.type, '')) = 'check-out'
+      ) THEN 'ACTUAL'
+      ELSE 'SCHEDULED_OR_DERIVED'
+    END AS checkOutOrigin,
     f.worked_minutes AS workedMinutes,
     f.late_minutes AS lateMinutes,
     f.early_leave_minutes AS earlyLeaveMinutes,
@@ -456,6 +479,7 @@ function deriveNotes(
     | "scheduleType"
     | "checkInAt"
     | "checkOutAt"
+    | "checkOutOrigin"
     | "scheduledEnd"
     | "exceptionCode"
     | "lateMinutes"
@@ -473,6 +497,8 @@ function deriveNotes(
   if (row.status === "ESCAPED") return "تم رصد هروب؛ يتطلب مراجعة الإدارة";
   if (row.exceptionCode === "MISSING_CHECKOUT")
     return "سُجل الحضور ولم يُسجل الانصراف";
+  if (row.checkOutOrigin === "SCHEDULED_OR_DERIVED")
+    return "انصراف مجدول أو محسوب آلياً؛ لا يوجد حدث انصراف فعلي مسجل";
   if (row.status === "ABSENT") return "لم يسجل حضورًا ولم يوجد عذر معتمد";
   if (
     row.scheduleType === "ROTATION" &&
@@ -538,6 +564,7 @@ function toPublicRow(row: FactRow) {
     expectedMinutes: row.expectedMinutes,
     checkInAt: row.checkInAt,
     checkOutAt: row.checkOutAt,
+    checkOutOrigin: row.checkOutOrigin || null,
     workedMinutes: row.workedMinutes,
     lateMinutes: Number(row.lateMinutes || 0),
     earlyLeaveMinutes: Number(row.earlyLeaveMinutes || 0),
@@ -787,6 +814,7 @@ async function loadLiveTodayFacts(
         expectedMinutes,
         checkInAt,
         checkOutAt,
+        checkOutOrigin: classifyCheckOutOrigin(checkOutAt, events),
         workedMinutes,
         lateMinutes,
         earlyLeaveMinutes,
@@ -802,6 +830,7 @@ async function loadLiveTodayFacts(
           scheduleType: String(row.scheduleType || "ADMIN"),
           checkInAt,
           checkOutAt,
+          checkOutOrigin: classifyCheckOutOrigin(checkOutAt, events),
           scheduledEnd: expectedEnd,
           exceptionCode,
           lateMinutes,
