@@ -1,7 +1,7 @@
 import { getBackendApiUrl } from "@/lib/apiUrl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { LogOut } from "lucide-react";
+import { LogIn, LogOut } from "lucide-react";
 import Brand from "@/components/Brand";
 import { currentSession } from "@/lib/auth";
 import { getSettings, type RequestType } from "@/lib/storage";
@@ -63,6 +63,26 @@ function periodRecords(
       (a, b) =>
         new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
     );
+}
+
+function countdownText(target: Date | null, now: Date) {
+  if (!target) return "";
+
+  const remainingMilliseconds = target.getTime() - now.getTime();
+  if (remainingMilliseconds <= 0) return "";
+
+  const totalSeconds = Math.floor(remainingMilliseconds / 1000);
+  const days = Math.floor(totalSeconds / 86_400);
+  const hours = Math.floor((totalSeconds % 86_400) / 3_600);
+  const minutes = Math.floor((totalSeconds % 3_600) / 60);
+  const seconds = totalSeconds % 60;
+  const time = [
+    String(hours).padStart(2, "0"),
+    String(minutes).padStart(2, "0"),
+    String(seconds).padStart(2, "0"),
+  ].join(":");
+
+  return normalizeDigits(days > 0 ? `${days} يوم ${time}` : time);
 }
 
 function clockText(value: string | undefined, fallback = "غير محدد") {
@@ -1043,8 +1063,14 @@ export default function EmployeeHome() {
             to="/employee/scan/check-in"
             aria-disabled={!canCheckIn}
             tabIndex={canCheckIn ? 0 : -1}
-            onClick={(event) => { if (!canCheckIn) event.preventDefault(); }}
-            className={`group hud-card relative flex min-h-36 flex-col p-3 sm:min-h-40 sm:p-5 transition-all duration-200 ${canCheckIn ? "border-primary/30 hover:-translate-y-1 hover:border-primary/60 hover:shadow-lg hover:shadow-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" : "pointer-events-none cursor-not-allowed opacity-60"}`}
+            onClick={(event) => {
+              if (!canCheckIn) event.preventDefault();
+            }}
+            className={`group hud-card relative flex min-h-36 flex-col p-3 transition-all duration-200 sm:min-h-40 sm:p-5 ${
+              canCheckIn
+                ? "border-primary/30 hover:-translate-y-1 hover:border-primary/60 hover:shadow-lg hover:shadow-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                : "pointer-events-none cursor-not-allowed opacity-60"
+            }`}
           >
             <div className="mb-4 flex items-center justify-between">
               <span className={`grid h-14 w-14 place-items-center rounded-2xl border ${canCheckIn ? "border-primary/20 bg-primary/10 text-primary" : "border-border bg-secondary/70 text-muted-foreground"}`}>
@@ -1085,8 +1111,14 @@ export default function EmployeeHome() {
             to="/employee/scan/check-out"
             aria-disabled={!canCheckOut}
             tabIndex={canCheckOut ? 0 : -1}
-            onClick={(event) => { if (!canCheckOut) event.preventDefault(); }}
-            className={`group hud-card relative flex min-h-44 flex-col p-5 sm:p-6 transition-all duration-200 ${canCheckOut ? "border-accent/30 hover:-translate-y-1 hover:border-accent/60 hover:shadow-lg hover:shadow-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent" : "pointer-events-none cursor-not-allowed opacity-60"}`}
+            onClick={(event) => {
+              if (!canCheckOut) event.preventDefault();
+            }}
+            className={`group hud-card relative flex min-h-36 flex-col p-3 transition-all duration-200 sm:min-h-40 sm:p-5 ${
+              canCheckOut
+                ? "border-accent/30 hover:-translate-y-1 hover:border-accent/60 hover:shadow-lg hover:shadow-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                : "pointer-events-none cursor-not-allowed opacity-60"
+            }`}
           >
             <div className="mb-4 flex items-center justify-between">
               <span className={`grid h-14 w-14 place-items-center rounded-2xl border ${canCheckOut ? "border-accent/20 bg-accent/10 text-accent" : "border-border bg-secondary/70 text-muted-foreground"}`}>
