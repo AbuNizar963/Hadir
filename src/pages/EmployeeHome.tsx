@@ -230,6 +230,7 @@ type SmartCountdownState = {
 
 function formatDateTimeForEmployee(value: Date) {
   return value.toLocaleString("ar-EG", {
+    timeZone: getSystemTimeZone(),
     weekday: "long",
     day: "numeric",
     month: "long",
