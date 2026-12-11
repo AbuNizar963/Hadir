@@ -146,7 +146,7 @@ export async function enqueueMissingAttendanceFactRebuilds(
   for (const row of rows) {
     const attendanceDay = String(row.attendanceDay || "");
     const employeeId = String(row.employeeId || "");
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(attendanceDay) || !employeeId)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(attendanceDay) || !employeeId)
       continue;
     const now = new Date().toISOString();
     const key = `missing-fact:${employeeId}:${attendanceDay}`;
