@@ -98,6 +98,34 @@ function clockText(value: string | undefined, fallback = "غير محدد") {
 
 function findNextWorkPeriod(employee: Employee | null, now: Date) {
   if (!employee) return null;
+  const timeZone = getSystemTimeZone();
+  if (String(employee.scheduleType ?? "ADMIN").toUpperCase() === "ROTATION") {
+    const startDay = String(employee.rotationStartDate || "").slice(0, 10);
+    const startTime = String(
+      employee.workStartTime || employee.rotationStartTime || "",
+    );
+    if (/^\d{4}-\d{2}-\d{2}$/.test(startDay) && /^\d{1,2}:[0-5]\d$/.test(startTime)) {
+      try {
+        const firstStart = new Date(
+          zonedDateTimeToIso(startDay, startTime, timeZone),
+        );
+        if (Number.isFinite(firstStart.getTime()) && firstStart > now) {
+          const firstPeriod = getEmployeeWorkPeriod(
+            employee,
+            new Date(firstStart.getTime() + 1000),
+            timeZone,
+          );
+          if (
+            firstPeriod.start &&
+            firstPeriod.end &&
+            firstPeriod.start.getTime() > now.getTime()
+          ) return firstPeriod;
+        }
+      } catch {
+        // Invalid or incomplete rotation data is shown as unavailable.
+      }
+    }
+  }
   for (let offset = 0; offset <= 70; offset += 1) {
     const probe = new Date(now);
     probe.setDate(probe.getDate() + offset);
