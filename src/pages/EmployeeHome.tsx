@@ -11,6 +11,7 @@ import {
   getBackendEmployeeAttendancePolicy,
   getBackendEmployeeProfile,
   getBackendHrLeaveRequests,
+  type HrLeaveRequest,
   getBackendLocations,
   getBackendRequests,
   createBackendRequest,
@@ -31,7 +32,6 @@ import type {
   AttendanceRecord,
   Employee,
   EmployeeRequest,
-  HrLeaveRequest,
   EscapeEvent,
   Location,
 } from "@/types";
