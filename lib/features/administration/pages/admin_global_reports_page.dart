@@ -838,8 +838,8 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
                 ],
               ),
               if (rows.isEmpty) pw.Padding(padding: pw.EdgeInsets.only(top: 8 * PdfPageFormat.mm), child: text('لا يوجد مناوبون مسجلون لهذا اليوم.', size: 11)),
-              pw.Spacer(),
-              pw.Align(alignment: pw.Alignment.centerLeft, child: pw.Column(children: [text(signature, strong: true, size: 11), pw.SizedBox(height: 5 * PdfPageFormat.mm), text('رئيس القسم', strong: true, size: 11)])),
+              pw.SizedBox(height: 15 * PdfPageFormat.mm),
+              pw.Align(alignment: pw.Alignment.centerLeft, child: pw.Column(children: [text(signature, strong: true, size: 11), text('رئيس القسم', strong: true, size: 11), text(organization, strong: true, size: 11)])),
             ]),
           ),
         ));
