@@ -1,3 +1,4 @@
+import { getBackendApiUrl } from "@/lib/apiUrl";
 import { FormEvent, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import Brand from "@/components/Brand";
@@ -6,9 +7,7 @@ import { getDeviceLabel } from "@/lib/device";
 import { setSession } from "@/lib/storage";
 import type { Employee } from "@/types";
 
-const API_URL = String(
-  import.meta.env.VITE_API_URL || "https://hadir-api.abunizar963.workers.dev",
-).replace(/\/$/, "");
+const API_URL = getBackendApiUrl();
 
 const EMPLOYEE_PASSWORD_MIN_LENGTH = 4;
 const EMPLOYEE_PASSWORD_PATTERN = /^[A-Za-z0-9]+$/;
