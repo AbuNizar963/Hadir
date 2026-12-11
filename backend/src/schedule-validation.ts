@@ -27,6 +27,8 @@ function validCalendarDate(value: unknown): boolean {
 export function validateEmployeeSchedule(
   candidate: EmployeeScheduleCandidate,
 ): ScheduleValidationResult {
+  if (candidate.scheduleType === null || candidate.scheduleType === "")
+    return { ok: false, error: "نوع جدول الدوام غير صالح" };
   const type = String(candidate.scheduleType ?? "ADMIN").trim().toUpperCase();
   if (type !== "ADMIN" && type !== "ROTATION")
     return { ok: false, error: "نوع جدول الدوام غير صالح" };
