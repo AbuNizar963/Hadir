@@ -56,7 +56,7 @@ if (productionMigrations.length || stageMigrations.length) {
       // Permit a narrowly-scoped index-only cleanup only when a separate,
       // checked-in rollback recreates every removed index and contains no
       // data/table mutations. This does not authorize destructive schema DDL.
-      const rollbackPath = "backend/rollback/" + productionName.replace(/\\.sql$/i, ".rollback.sql");
+      const rollbackPath = "backend/rollback/" + productionName.replace(/\.sql$/i, ".rollback.sql");
       let reversibleIndexCleanup = false;
       if (statements.length > 0 && statements.every((statement) =>
         statement.startsWith("DROP INDEX IF EXISTS") || statement === "PRAGMA optimize"
