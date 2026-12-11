@@ -1,3 +1,4 @@
+import { getBackendApiUrl } from "@/lib/apiUrl";
 import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { currentSession } from "@/lib/auth";
@@ -5,9 +6,7 @@ import { setSession } from "@/lib/storage";
 import type { Employee } from "@/types";
 
 const EMPLOYEE_TOKEN_KEY = "hadir.api.token.employee";
-const API_URL = (
-  import.meta.env.VITE_API_URL || "https://hadir-api.abunizar963.workers.dev"
-).replace(/\/$/, "");
+const API_URL = getBackendApiUrl();
 
 type Props = { children: React.ReactNode };
 type RestoreResult = "restored" | "unauthorized" | "offline" | "missing";
