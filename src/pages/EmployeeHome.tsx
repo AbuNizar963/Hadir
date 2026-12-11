@@ -1,6 +1,7 @@
 import { getBackendApiUrl } from "@/lib/apiUrl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { CalendarClock, CheckCircle2, Clock3, LogIn, LogOut, ShieldCheck } from "lucide-react";
 import Brand from "@/components/Brand";
 import { currentSession } from "@/lib/auth";
 import { getSettings, type RequestType } from "@/lib/storage";
@@ -658,8 +659,9 @@ export default function EmployeeHome() {
     );
   return (
     <div className="min-h-screen bg-background">
-      <main className="employee-home-page max-w-xl mx-auto px-4 sm:px-5 pb-16 space-y-4">
-        <section className="hud-card overflow-hidden p-5 sm:p-6">
+      <main className="employee-home-page max-w-3xl mx-auto px-4 sm:px-5 pb-16 space-y-5">
+        <section className="hud-card relative overflow-hidden p-5 sm:p-6 shadow-lg shadow-black/[0.04]">
+          <div className="pointer-events-none absolute -left-16 -top-20 h-48 w-48 rounded-full bg-primary/[0.07] blur-3xl" />
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
               <div className="h-14 w-14 rounded-2xl bg-primary/12 grid place-items-center border border-primary/25 shrink-0 overflow-hidden">
@@ -731,7 +733,7 @@ export default function EmployeeHome() {
                   `اليوم ${schedule.cycleDay ?? 1} من أيام العمل`
                 : schedule.label}
             </div>
-            <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
               <CountdownTile
                 label="بداية العمل"
                 target={period.start && period.start > now ? period.start : nextWorkPeriod?.start ?? null}
@@ -755,19 +757,21 @@ export default function EmployeeHome() {
             </div>
           )}
         </section>
-        <section className="grid grid-cols-2 gap-3">
+        <section className="grid grid-cols-1 sm:grid-cols-2 gap-3" aria-label="إجراءات الحضور والانصراف">
           <Link
             to="/employee/scan/check-in"
             aria-disabled={!canCheckIn}
-            className={`hud-card p-4 sm:p-5 transition-transform ${!canCheckIn ? "opacity-45 pointer-events-none" : "hover:-translate-y-0.5"}`}
+            className={`group hud-card relative flex min-h-44 flex-col p-5 sm:p-6 transition-all duration-200 ${canCheckIn ? "border-primary/30 hover:-translate-y-1 hover:border-primary/60 hover:shadow-lg hover:shadow-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" : "cursor-not-allowed opacity-60"}`}
           >
-            <div
-              className="h-14 w-14 sm:h-16 sm:w-16 rounded-2xl bg-primary/12 flex items-center justify-center text-primary mb-3 text-4xl sm:text-5xl font-black leading-none"
-              aria-hidden="true"
-            >
-              ↓
+            <div className="mb-4 flex items-center justify-between">
+              <span className={`grid h-14 w-14 place-items-center rounded-2xl border ${canCheckIn ? "border-primary/20 bg-primary/10 text-primary" : "border-border bg-secondary/70 text-muted-foreground"}`}>
+                <LogIn className="h-7 w-7" />
+              </span>
+              <span className={`rounded-full px-3 py-1 text-[11px] font-bold ${canCheckIn ? "bg-primary/10 text-primary" : "bg-secondary text-muted-foreground"}`}>
+                {canCheckIn ? "متاح الآن" : "غير متاح"}
+              </span>
             </div>
-            <div className="font-black">تسجيل حضور</div>
+            <div className="flex items-center gap-2 text-lg font-black">تسجيل حضور <span className="text-primary opacity-0 transition group-hover:opacity-100">←</span></div>
             <div className="text-xs text-muted-foreground mt-1 leading-5">
               {openSession
                 ? "تم تسجيل حضورك · يمكنك الانصراف وفق الضوابط"
@@ -785,15 +789,17 @@ export default function EmployeeHome() {
           <Link
             to="/employee/scan/check-out"
             aria-disabled={!canCheckOut}
-            className={`hud-card p-4 sm:p-5 transition-transform ${!canCheckOut ? "opacity-45 pointer-events-none" : "hover:-translate-y-0.5"}`}
+            className={`group hud-card relative flex min-h-44 flex-col p-5 sm:p-6 transition-all duration-200 ${canCheckOut ? "border-accent/30 hover:-translate-y-1 hover:border-accent/60 hover:shadow-lg hover:shadow-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent" : "cursor-not-allowed opacity-60"}`}
           >
-            <div
-              className="h-14 w-14 sm:h-16 sm:w-16 rounded-2xl bg-accent/12 flex items-center justify-center text-accent mb-3 text-4xl sm:text-5xl font-black leading-none"
-              aria-hidden="true"
-            >
-              ↑
+            <div className="mb-4 flex items-center justify-between">
+              <span className={`grid h-14 w-14 place-items-center rounded-2xl border ${canCheckOut ? "border-accent/20 bg-accent/10 text-accent" : "border-border bg-secondary/70 text-muted-foreground"}`}>
+                <LogOut className="h-7 w-7" />
+              </span>
+              <span className={`rounded-full px-3 py-1 text-[11px] font-bold ${canCheckOut ? "bg-accent/10 text-accent" : "bg-secondary text-muted-foreground"}`}>
+                {canCheckOut ? "بانتظار تحقق الخادم" : "مقفل"}
+              </span>
             </div>
-            <div className="font-black">تسجيل انصراف</div>
+            <div className="flex items-center gap-2 text-lg font-black">تسجيل انصراف <span className="text-accent opacity-0 transition group-hover:opacity-100">←</span></div>
             <div className="text-xs text-muted-foreground mt-1 leading-5">
               {openSession
                 ? "متاح · امسح رمز QR لإثبات الانصراف"
@@ -1087,14 +1093,24 @@ function Row({ label, value }: { label: string; value: string }) {
 
 function CountdownTile({ label, target, now }: { label: string; target: Date | null; now: Date }) {
   const value = countdownText(target, now);
+  const Icon = label === "بداية العمل" ? LogIn : label === "نهاية العمل" ? Clock3 : CalendarClock;
+  const isReady = Boolean(target && target.getTime() <= now.getTime());
   return (
-    <div className="rounded-xl bg-background/55 border border-border/40 p-3 min-w-0">
-      <div className="text-[10px] text-muted-foreground">{label}</div>
-      <div className="mono text-lg font-black tabular-nums tracking-wide mt-1">
-        {value || (target ? "حان الموعد" : "غير محدد")}
+    <div className="group relative min-w-0 overflow-hidden rounded-2xl border border-border/60 bg-background/75 p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-md">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2 text-xs font-bold text-muted-foreground">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+            <Icon className="h-4 w-4" />
+          </span>
+          <span className="truncate">{label}</span>
+        </div>
+        {target && <span className="h-2 w-2 rounded-full bg-primary/70" aria-label="موعد محدد" />}
       </div>
-      <div className="text-[10px] text-muted-foreground mt-1">
-        {target ? formatTime(target.toISOString()) : "لا توجد بيانات جدول"}
+      <div className="mono mt-4 min-h-9 text-xl font-black tracking-tight tabular-nums text-foreground sm:text-2xl">
+        {value || (isReady ? "حان الموعد" : "—")}
+      </div>
+      <div className="mt-1 text-[11px] text-muted-foreground">
+        {target ? formatTime(target.toISOString()) : "لا تتوفر بيانات جدول معتمدة"}
       </div>
     </div>
   );
