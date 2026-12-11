@@ -359,7 +359,7 @@ export function getActiveWorkPeriod(
 ): WorkPeriod {
   const current = getEmployeeWorkPeriod(employee, target, timeZone);
   if (current.isWorkDay) return current;
-  if (String(employee?.scheduleType ?? "ADMIN").toUpperCase() === "ADMIN") {
+  if (employee && String(employee.scheduleType ?? "ADMIN").toUpperCase() === "ADMIN") {
     const previous = getPreviousAdminPeriodForTargetDay(employee, target, timeZone);
     if (
       previous?.start &&
