@@ -258,12 +258,6 @@ export function getAttendanceShift(
     )
       return { start, end, isWorkDay: true, kind: "ADMIN" };
   }
-  const startTime = String(employee.workStartTime || "").trim();
-  const endTime = String(employee.workEndTime || "").trim();
-  if (!validTime(startTime) || !validTime(endTime)) {
-    const invalidTime = localDateTime(today, "00:00", tz);
-    return { start: invalidTime, end: invalidTime, isWorkDay: false, kind: "ADMIN" };
-  }
   const start = localDateTime(today, startTime, tz),
     rawEnd = localDateTime(today, endTime, tz),
     end =
