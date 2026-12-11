@@ -1,41 +1,62 @@
-# Hadir + Cloudflare D1
+# Hadir on Cloudflare
 
-The application uses GitHub Pages for the UI and a Cloudflare Worker + D1 for durable multi-device data.
+The production application is hosted on Cloudflare Pages and uses a Cloudflare Worker + D1 database. GitHub Pages is not the production hosting platform.
 
-## D1
+## Production resources
 
-Database name: `Hadir`
+- Pages project: `hadir`
+- Pages production origin: `https://hadir-9rq.pages.dev`
+- Pages production branch: `main`
+- Worker: `hadir-api`
+- Worker API origin: `https://hadir-api.abunizar963.workers.dev`
+- D1 database: `hadir`
+- D1 binding: `DB`
+- Wrangler configuration: `backend/wrangler.jsonc`
+- Worker entry point: `src/attendance-challenge-gateway.ts` (relative to `backend/`)
 
-The Worker binding is already configured in `backend/wrangler.toml` with the D1 database ID supplied for this project.
+The canonical public origins are defined in `shared/deployment-origins.mjs`. Do not add separate copies of the production API URL to frontend source or workflows.
 
 ## GitHub Actions secrets
 
-Add these repository Actions secrets before enabling the deployment workflows:
+Required:
 
-- `CLOUDFLARE_API_TOKEN` — API token allowed to deploy Workers and manage the Worker secrets.
-- `CLOUDFLARE_ACCOUNT_ID` — Cloudflare account ID.
-- `HADIR_JWT_SECRET` — long random secret, at least 32 bytes.
-- `HADIR_OWNER_USERNAME` — initial owner username.
-- `HADIR_OWNER_PASSWORD` — initial owner password.
-- `VITE_API_URL` — the deployed Worker URL, for example `https://hadir-api.<your-subdomain>.workers.dev`.
+- `CLOUDFLARE_ACCOUNT_ID`
+- `CLOUDFLARE_API_TOKEN` (legacy shared token during the transition to dedicated least-privilege tokens)
+- `JWT_SECRET`
+- `OWNER_RECOVERY_CODE`
+- `VAPID_PUBLIC_KEY`
+- `VAPID_PRIVATE_KEY`
+- `VAPID_SUBJECT`
 
-Do not put any of these values in source files.
+Optional Worker secret:
+
+- `GEMINI_API_KEY`
+
+The current application does not consume `OWNER_USERNAME` or `OWNER_PASSWORD` Worker secrets. The owner account is stored in D1. Treat any such values already present on a deployed Worker as legacy until the active deployment has been checked; do not use them for bootstrap.
+
+## Dedicated Cloudflare tokens
+
+Create separate tokens and add these repository secrets:
+
+- `CLOUDFLARE_WORKER_DEPLOY_TOKEN`
+- `CLOUDFLARE_PAGES_DEPLOY_TOKEN`
+- `CLOUDFLARE_D1_MIGRATION_TOKEN`
+- `CLOUDFLARE_D1_BACKUP_TOKEN`
+
+Grant only the product permissions each workflow needs, scoped to the Hadir account and specific resources wherever Cloudflare supports resource-level scope. The workflows retain a temporary fallback to `CLOUDFLARE_API_TOKEN`; remove the legacy secret only after each dedicated token has passed its corresponding workflow.
+
+Do not grant DNS, Zone, User, or account-administration access to deployment tokens.
 
 ## Deployment order
 
-1. Push the backend workflow and let `Deploy Hadir API to Cloudflare Workers` finish.
-2. Open Cloudflare Workers and copy the public URL for `hadir-api`.
-3. Save that URL as the GitHub Actions secret `VITE_API_URL`.
-4. Run the Pages deployment workflow again.
+1. Review and merge code through a pull request after CI passes.
+2. Run the production D1 migration workflow only when a migration is pending, after reviewing its SQL and verified backup step.
+3. Run the API deployment workflow when a backend deployment is required.
+4. Run the Pages deployment workflow after API compatibility checks pass.
+5. Verify the production monitoring workflow and application behavior.
 
-## Data behavior
+Merging to `main` does not automatically publish production Pages or the API Worker; their deployment workflows are manual.
 
-D1 is the authoritative store for employees, attendance, requests, audit records, settings and locations. The browser may keep a local session/cache, but publishing a new GitHub version does not reset D1.
+## Data safety
 
-The Worker initializes missing tables with `CREATE TABLE IF NOT EXISTS`; it does not drop or reset existing tables.
-
-Employee authentication is device-aware: the first successful login can bind the device, and the API rejects a different device until management resets the device binding.
-
-## Security
-
-Passwords/PINs created through the API are derived server-side with PBKDF2-HMAC-SHA-256 and a random salt. JWT signing uses the Worker-only `JWT_SECRET`. Cloudflare credentials and application secrets must remain GitHub Actions/Cloudflare secrets.
+D1 is authoritative for employees, attendance, requests, audit records, settings, and locations. Publishing a new frontend build does not reset D1. Never use a destructive reset as a repair strategy. Use numbered migrations, verified backups, and isolated restore tests.
