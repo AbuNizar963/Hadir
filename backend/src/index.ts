@@ -1353,7 +1353,7 @@ export default {
           );
         const scheduleType = String(b.scheduleType || "ADMIN").trim().toUpperCase();
         const normalizeScheduleTime = (value: unknown): string | null => {
-          const match = /^(\\d{1,2}):([0-5]\\d)$/.exec(String(value ?? "").trim());
+          const match = /^(\d{1,2}):([0-5]\d)$/.exec(String(value ?? "").trim());
           if (!match) return null;
           const hour = Number(match[1]);
           if (!Number.isInteger(hour) || hour < 0 || hour > 23) return null;
@@ -1371,7 +1371,7 @@ export default {
           );
         const rotationStartDate = String(b.rotationStartDate || "").trim();
         if (scheduleType === "ROTATION") {
-          const parsedRotationDate = /^\\d{4}-\\d{2}-\\d{2}$/.test(rotationStartDate)
+          const parsedRotationDate = /^\d{4}-\d{2}-\d{2}$/.test(rotationStartDate)
             ? new Date(`${rotationStartDate}T00:00:00.000Z`)
             : null;
           if (!parsedRotationDate || !Number.isFinite(parsedRotationDate.getTime()) ||
