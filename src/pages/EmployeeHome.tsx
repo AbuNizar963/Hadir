@@ -1,3 +1,4 @@
+import { getBackendApiUrl } from "@/lib/apiUrl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import Brand from "@/components/Brand";
@@ -34,9 +35,7 @@ import {
   zonedDateTimeToIso,
 } from "@/lib/systemTimezone";
 const PROFILE_TIMEOUT_MS = 12000;
-const API_URL = String(
-  import.meta.env.VITE_API_URL || "https://hadir-api.abunizar963.workers.dev",
-).replace(/\/$/, "");
+const API_URL = getBackendApiUrl();
 
 function periodRecords(
   rows: AttendanceRecord[],
