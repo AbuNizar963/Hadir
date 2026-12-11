@@ -142,7 +142,10 @@ export function getEmployeeScheduleStatus(
   target: Date = new Date(),
   timeZone = getSystemTimeZone(),
 ): ScheduleStatus {
-  const period = getActiveWorkPeriod(employee, target, timeZone);
+  const period =
+    String(employee?.scheduleType ?? "ADMIN").toUpperCase() === "ADMIN"
+      ? getActiveWorkPeriod(employee, target, timeZone)
+      : getEmployeeWorkPeriod(employee, target, timeZone);
   if (!employee) return { isWorkDay: false, label: "غير محدد" };
   if (period.kind === "NOT_STARTED")
     return {
@@ -393,7 +396,10 @@ export function getScheduleCountdown(
   timeZone = getSystemTimeZone(),
 ): ScheduleCountdown {
   if (!employee) return { kind: "NONE", target: null, label: "" };
-  const period = getActiveWorkPeriod(employee, target, timeZone);
+  const period =
+    String(employee.scheduleType ?? "ADMIN").toUpperCase() === "ADMIN"
+      ? getActiveWorkPeriod(employee, target, timeZone)
+      : getEmployeeWorkPeriod(employee, target, timeZone);
   if (period.kind === "NOT_STARTED")
     return {
       kind: "NEXT_WORK_START",
