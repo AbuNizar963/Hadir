@@ -31,6 +31,8 @@ export async function onRequest(context: any): Promise<Response> {
   const init: RequestInit = { method: request.method, headers, redirect: "manual" };
   if (request.method !== "GET" && request.method !== "HEAD") init.body = request.body;
   const response = await fetch(target.toString(), init);
+  // Preserve the native 101 WebSocket response; wrapping it in a new Response is invalid.
+  if (response.status === 101) return response;
   const responseHeaders = new Headers(response.headers);
   for (const name of ["access-control-allow-origin", "access-control-allow-credentials", "access-control-allow-headers", "access-control-allow-methods"]) responseHeaders.delete(name);
   responseHeaders.set("cache-control", "no-store");
