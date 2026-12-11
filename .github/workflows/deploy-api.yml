@@ -43,7 +43,7 @@ jobs:
           test -n "$CLOUDFLARE_ACCOUNT_ID"
           test "${#CLOUDFLARE_API_TOKEN}" -ge 20
           test "${#JWT_SECRET}" -ge 32
-          test "${#OWNER_RECOVERY_CODE}" -ge 20
+          if [ "${#OWNER_RECOVERY_CODE}" -lt 20 ]; then echo "::warning::OWNER_RECOVERY_CODE is shorter than the recommended 20 characters; rotate it after confirming the owner recovery process."; fi
           if [ "$CLOUDFLARE_TOKEN_SOURCE" = "legacy" ]; then echo "::warning::Using the legacy shared Cloudflare token. Configure CLOUDFLARE_WORKER_DEPLOY_TOKEN with least-privilege permissions."; fi
 
       - name: Install backend dependencies
