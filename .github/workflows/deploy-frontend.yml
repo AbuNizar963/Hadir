@@ -1,6 +1,6 @@
 name: Deploy Hadir Frontend
 
-# Production frontend deployment is manual and main-only; merging to main does not publish Pages.
+# Cloudflare Pages auto-deploys main through its GitHub integration. This manual workflow provides a controlled alternate deploy and post-deploy verification.
 on:
   workflow_dispatch:
 
