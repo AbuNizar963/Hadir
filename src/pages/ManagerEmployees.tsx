@@ -97,7 +97,7 @@ const days = [
 ];
 const rotationDays = Array.from({ length: 31 }, (_, i) => i + 1);
 const isValidClockTime = (value: string) =>
-  /^(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(value.trim());
+  /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value.trim());
 function initials(name: string) {
   return (
     name
