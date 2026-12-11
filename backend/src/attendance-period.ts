@@ -311,7 +311,15 @@ export function getAttendanceShiftForDay(
         periodStartDay,
         tz,
       );
-    return { ...period, isWorkDay: cycleDay < on };
+    // Daily views should include any calendar day touched by the continuous
+    // rotation period. The final work day ends at the configured start time,
+    // not at midnight (e.g. Tuesday remains a work day until Tuesday 09:00).
+    const dayStart = localDateTime(day, "00:00", tz);
+    const nextDayStart = localDateTime(addDays(day, 1), "00:00", tz);
+    const overlapsDay =
+      period.start.getTime() < nextDayStart.getTime() &&
+      period.end.getTime() > dayStart.getTime();
+    return { ...period, isWorkDay: overlapsDay };
   }
   const startTime = String(employee.workStartTime || "").trim();
   const endTime = String(employee.workEndTime || "").trim();

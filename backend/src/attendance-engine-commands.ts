@@ -1,7 +1,6 @@
 import {
   dateKey,
   getAttendanceShift,
-  getAttendanceShiftForDay,
   localDateTime,
 } from "./attendance-period";
 import { handleDailyStatus } from "./attendance-engine";
@@ -76,7 +75,7 @@ function workDays(employee: any) {
 }
 function currentShift(employee: any, now: Date, timeZone = TZ) {
   if (String(employee.scheduleType || "").toUpperCase() === "ROTATION")
-    return getAttendanceShiftForDay(employee, dateKey(now, timeZone), timeZone);
+    return getAttendanceShift(employee, now, timeZone);
   const shift = getAttendanceShift(employee, now, timeZone);
   if (shift.kind === "ADMIN") {
     const weekday = new Intl.DateTimeFormat("en-US", {

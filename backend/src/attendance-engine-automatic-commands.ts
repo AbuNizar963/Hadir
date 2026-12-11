@@ -1,7 +1,5 @@
 import {
-  dateKey,
   getAttendanceShift,
-  getAttendanceShiftForDay,
 } from "./attendance-period";
 import { submitAttendanceThroughCentralEngine } from "./attendance-engine-central";
 import {
@@ -50,12 +48,8 @@ export function dateKeyLocal(date: Date, tz: string) {
 }
 
 export function operationalShift(employee: any, current: Date, tz: string) {
-  const day = dateKeyLocal(current, tz);
-
-  if (String(employee.scheduleType || "").toUpperCase() === "ROTATION") {
-    return getAttendanceShiftForDay(employee, day, tz);
-  }
-
+  // Use the exact instant so a rotation remains active until its
+  // configured checkout time on the final work day.
   return getAttendanceShift(employee, current, tz);
 }
 
