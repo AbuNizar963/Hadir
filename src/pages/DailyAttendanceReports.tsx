@@ -424,12 +424,20 @@ export default function DailyAttendanceReports() {
     () => report?.analytics.dailySeries || [],
     [report?.analytics.dailySeries],
   );
-  const rows = report?.rows || [];
+  const rows = useMemo(() => report?.rows || [], [report?.rows]);
   const employeeSummary = useMemo(
     () => report?.analytics.employeeSummaries || [],
     [report?.analytics.employeeSummaries],
   );
   const exceptions = report?.analytics.exceptions || [];
+  const statusCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const row of rows) {
+      const status = reportStatus(row);
+      counts[status] = (counts[status] || 0) + 1;
+    }
+    return counts;
+  }, [rows]);
 
   const printOfficialRoster = async () => {
     const month = window.prompt(
@@ -482,71 +490,44 @@ export default function DailyAttendanceReports() {
 
   const statusData = useMemo(
     () =>
-      report
-        ? [
-            {
-              name: labels.PRESENT,
-              value: report.summary.present,
-              color: chartStatusColors.PRESENT,
-            },
-            {
-              name: labels.LATE,
-              value: report.summary.late,
-              color: chartStatusColors.LATE,
-            },
-            {
-              name: labels.ABSENT,
-              value: report.summary.absent,
-              color: chartStatusColors.ABSENT,
-            },
-            {
-              name: labels.LEAVE,
-              value: report.summary.leave,
-              color: chartStatusColors.LEAVE,
-            },
-            {
-              name: labels.PERMISSION,
-              value: report.summary.permission,
-              color: chartStatusColors.PERMISSION,
-            },
-            {
-              name: labels.REST,
-              value: report.summary.rest,
-              color: chartStatusColors.REST,
-            },
-            {
-              name: labels.ESCAPED,
-              value: report.summary.escaped,
-              color: chartStatusColors.ESCAPED,
-            },
-            {
-              name: labels.NOT_STARTED,
-              value: report.summary.notStarted,
-              color: chartStatusColors.NOT_STARTED,
-            },
-            {
-              name: labels.INVALID,
-              value: report.summary.invalid,
-              color: chartStatusColors.INVALID,
-            },
-          ].filter((item) => item.value > 0)
-        : [],
-    [report],
+      Object.entries(statusCounts)
+        .filter(([, value]) => value > 0)
+        .map(([status, value]) => ({
+          name: labels[status] || status,
+          value,
+          color: chartStatusColors[status] || "hsl(var(--chart-invalid))",
+        })),
+    [statusCounts],
   );
 
-  const attendanceTrend = useMemo(
-    () =>
-      daily.map((day) => {
+  const attendanceTrend = useMemo(() => {
+    const byDay = new Map<string, { checkoutOnTime: number; earlyLeave: number }>();
+    for (const row of rows) {
+      const current = byDay.get(row.attendanceDay) || {
+        checkoutOnTime: 0,
+        earlyLeave: 0,
+      };
+      const status = reportStatus(row);
+      if (status === "CHECKOUT_ON_TIME") current.checkoutOnTime += 1;
+      if (status === "EARLY_LEAVE") current.earlyLeave += 1;
+      byDay.set(row.attendanceDay, current);
+    }
+
+    return daily.map((day) => {
+        const derived = byDay.get(day.attendanceDay) || {
+          checkoutOnTime: 0,
+          earlyLeave: 0,
+        };
         const scheduled = day.present + day.late + day.absent;
         const attended = day.present + day.late;
         return {
           ...day,
+          ...derived,
           attendanceRate: scheduled ? (attended / scheduled) * 100 : 0,
           punctualityRate: attended ? (day.present / attended) * 100 : 0,
         };
-      }),
-    [daily],
-  );
+      });
+  }, [daily, rows]);
 
   const statusChartData = useMemo(() => {
     const total = statusData.reduce((sum, item) => sum + item.value, 0);
@@ -1194,6 +1175,22 @@ export default function DailyAttendanceReports() {
                               name="حضور متأخر"
                               stackId="attendance"
                               fill="hsl(var(--chart-late))"
+                              barSize={22}
+                            />
+                            <Bar
+                              yAxisId="count"
+                              dataKey="checkoutOnTime"
+                              name="انصرف في الموعد"
+                              stackId="attendance"
+                              fill="hsl(var(--chart-checkout-on-time))"
+                              barSize={22}
+                            />
+                            <Bar
+                              yAxisId="count"
+                              dataKey="earlyLeave"
+                              name="انصرف قبل الموعد"
+                              stackId="attendance"
+                              fill="hsl(var(--chart-early-leave))"
                               barSize={22}
                             />
                             <Bar
