@@ -258,6 +258,8 @@ export async function recordAttendance(
 
   const submittedQr = args.qrCode.trim();
   const expectedQr = (settings.qrCode || "").trim();
+  // The central engine validates backend-mode QR codes against D1; employee
+  // sessions cannot read the admin-only settings endpoint.
   if (
     !submittedQr ||
     (!backendEnabled && (!expectedQr || submittedQr !== expectedQr))
