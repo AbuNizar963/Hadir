@@ -1401,8 +1401,8 @@ export default {
           if (!parsedRotationDate || !Number.isFinite(parsedRotationDate.getTime()) ||
               parsedRotationDate.toISOString().slice(0, 10) !== rotationStartDate)
             return json({ error: "يجب تحديد تاريخ بداية مناوبة صحيح بصيغة YYYY-MM-DD" }, 400, origin);
-          const onDays = Number(b.rotationDaysOn ?? 7);
-          const offDays = Number(b.rotationDaysOff ?? 7);
+          const onDays = Number(b.rotationDaysOn ?? 4);
+          const offDays = Number(b.rotationDaysOff ?? 4);
           if (!Number.isInteger(onDays) || onDays < 1 || onDays > 31 ||
               !Number.isInteger(offDays) || offDays < 0 || offDays > 31)
             return json({ error: "أيام العمل والراحة في المناوبة غير صحيحة" }, 400, origin);
@@ -1412,8 +1412,8 @@ export default {
           workStartTime,
           workEndTime,
           rotationStartDate,
-          rotationDaysOn: b.rotationDaysOn ?? 7,
-          rotationDaysOff: b.rotationDaysOff ?? 7,
+          rotationDaysOn: b.rotationDaysOn ?? 4,
+          rotationDaysOff: b.rotationDaysOff ?? 4,
           workDays: b.workDays ?? [],
         });
         if (!scheduleValidation.ok)
