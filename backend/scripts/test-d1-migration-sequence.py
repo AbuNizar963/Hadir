@@ -26,6 +26,7 @@ EXPECTED_TAIL = [
     "0048_attendance_derivative_rebuild_queue.sql",
     "0049_daily_roster_assignments.sql",
     "0050_employee_phone.sql",
+    "0051_remove_redundant_indexes.sql",
 ]
 
 
@@ -97,7 +98,7 @@ def main() -> None:
     missing = [name for name in EXPECTED_TAIL if name not in names]
     require(not missing, f"Required migration sequence is incomplete: {missing}")
 
-    tail = [name for name in names if re.match(r"^(003[6-9]|004[0-9]|0050)_", name)]
+    tail = [name for name in names if re.match(r"^(003[6-9]|004[0-9]|005[01])_", name)]
     require(tail == EXPECTED_TAIL, f"Unexpected 0036-0050 migration order: {tail}")
     prefixes = [name[:4] for name in tail]
     require(len(prefixes) == len(set(prefixes)), "Duplicate numeric prefixes exist in 0036-0046")
@@ -465,6 +466,110 @@ def main() -> None:
             print(
                 "0046 delegation history: row count/data, columns, indexes and active uniqueness OK."
             )
+            continue
+
+        if name == "0051_remove_redundant_indexes.sql":
+            # Seed the exact duplicate indexes observed in production, then
+            # verify forward migration, manual rollback, and forward re-apply.
+            duplicate_indexes = [
+                "CREATE INDEX IF NOT EXISTS idx_auth_sessions_active ON auth_sessions(token_hash, revoked_at)",
+                "CREATE INDEX IF NOT EXISTS idx_auth_sessions_revoked ON auth_sessions(token_hash, revoked_at)",
+                "CREATE INDEX IF NOT EXISTS idx_employees_device_fingerprint ON employees(device_fingerprint)",
+                "CREATE INDEX IF NOT EXISTS v1 ON violations(employee_id, occurred_at DESC)",
+                "CREATE INDEX IF NOT EXISTS idx_attendance_timestamp ON attendance(timestamp)",
+            ]
+            for statement in duplicate_indexes:
+                db.execute(statement)
+            db.executescript(sql)
+
+            removed = {
+                str(row[0])
+                for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='index'"
+                )
+            }
+            expected_removed = {
+                "idx_auth_sessions_active",
+                "idx_auth_sessions_revoked",
+                "idx_employees_device_fingerprint",
+                "v1",
+                "idx_attendance_timestamp",
+            }
+            require(
+                not (expected_removed & removed),
+                "0051 left redundant indexes behind: " + str(sorted(expected_removed & removed)),
+            )
+            kept = {
+                str(row[0])
+                for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='index'"
+                )
+            }
+            required_kept = {
+                "idx_employee_device_fingerprint",
+                "idx_violations_employee",
+                "idx_attendance_time",
+            }
+            require(
+                required_kept <= kept,
+                "0051 removed canonical indexes: " + str(sorted(required_kept - kept)),
+            )
+
+            violation_plan = " ".join(
+                str(row[3])
+                for row in db.execute(
+                    "EXPLAIN QUERY PLAN SELECT * FROM violations WHERE employee_id='synthetic' ORDER BY occurred_at DESC LIMIT 50"
+                )
+            )
+            require(
+                "idx_violations_employee" in violation_plan
+                and "TEMP B-TREE" not in violation_plan.upper(),
+                "0051 worsened the violations query plan: " + violation_plan,
+            )
+            attendance_plan = " ".join(
+                str(row[3])
+                for row in db.execute(
+                    "EXPLAIN QUERY PLAN SELECT * FROM attendance WHERE timestamp >= '2026-12-04' AND timestamp < '2026-12-05' ORDER BY timestamp DESC"
+                )
+            )
+            require(
+                "idx_attendance_time" in attendance_plan,
+                "0051 removed the canonical attendance timestamp access path: " + attendance_plan,
+            )
+
+            rollback_path = MIGRATIONS / "rollback" / "0051_restore_redundant_indexes.sql"
+            require(rollback_path.is_file(), "0051 manual rollback SQL is missing")
+            db.executescript(rollback_path.read_text(encoding="utf-8"))
+            restored = {
+                str(row[0])
+                for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='index'"
+                )
+            }
+            require(
+                expected_removed <= restored,
+                "0051 rollback did not restore every removed index: "
+                + str(sorted(expected_removed - restored)),
+            )
+            db.executescript(sql)
+            final_indexes = {
+                str(row[0])
+                for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='index'"
+                )
+            }
+            require(
+                not (expected_removed & final_indexes),
+                "0051 forward re-apply failed after rollback",
+            )
+
+            stage_cleanup = stage_dir / "0051_remove_redundant_indexes.sql"
+            require(stage_cleanup.is_file(), "Missing staged 0051 redundant-index migration")
+            require(
+                stage_cleanup.read_text(encoding="utf-8") == sql,
+                "0051 production/stage migrations differ",
+            )
+            print("0051 redundant indexes: query plans, rollback and re-apply OK.")
             continue
 
         try:
