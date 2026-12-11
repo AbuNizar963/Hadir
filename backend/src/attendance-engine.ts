@@ -247,10 +247,10 @@ function workDays(employee: EmployeeRow) {
             .map(Number),
         ),
       ];
-      if (values.length) return values;
+      return values;
     }
   } catch {}
-  return [0, 1, 2, 3, 4];
+  return [];
 }
 function rotationParams(employee: EmployeeRow, timeZone = TZ) {
   const configuration = getRotationScheduleConfiguration(employee);
@@ -427,12 +427,13 @@ function scheduleFor(
     const weekday = new Date(dayNumber(day) * DAY_MS).getUTCDay();
     if (!workDays(employee).includes(weekday))
       return { work: false, status: "REST" as const, start: null, end: null };
-    const start = localDateTimeUtc(
-      day,
-      employee.workStartTime || "09:00",
-      timeZone,
-    );
-    const endTime = employee.workEndTime || "16:00";
+    const startTime = String(employee.workStartTime || "").trim();
+    const endTime = String(employee.workEndTime || "").trim();
+    const validClockTime = (value: string) =>
+      /^(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(value);
+    if (!validClockTime(startTime) || !validClockTime(endTime))
+      return { work: false, status: "INVALID" as const, start: null, end: null };
+    const start = localDateTimeUtc(day, startTime, timeZone);
     const rawEnd = localDateTimeUtc(day, endTime, timeZone);
     const end =
       rawEnd.getTime() <= start.getTime()
