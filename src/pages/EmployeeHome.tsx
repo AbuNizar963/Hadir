@@ -348,9 +348,26 @@ export default function EmployeeHome() {
         checkOut?.timestamp ?? now.toISOString(),
       )
     : 0;
+  const earlyCheckInMinutes =
+    settings.allowEarlyCheckIn === true
+      ? Math.min(180, Math.max(0, Math.floor(Number(settings.earlyCheckInGraceMinutes ?? 30) || 0)))
+      : 0;
+  const earlyCheckInOpensAt =
+    period.start && earlyCheckInMinutes > 0
+      ? new Date(period.start.getTime() - earlyCheckInMinutes * 60000)
+      : null;
+  const earlyCheckInWindowOpen = Boolean(
+    period.kind === "NOT_STARTED" &&
+      period.start &&
+      period.end &&
+      earlyCheckInOpensAt &&
+      now >= earlyCheckInOpensAt &&
+      now < period.start,
+  );
   const canCheckIn = Boolean(
     emp &&
-      schedule.isWorkDay &&
+      (schedule.isWorkDay || earlyCheckInWindowOpen) &&
+      period.kind !== "INVALID" &&
       !openSession &&
       !currentRecords.some((record) => record.type === "check-in"),
   );
@@ -731,11 +748,17 @@ export default function EmployeeHome() {
             </div>
             <div className="font-black">تسجيل حضور</div>
             <div className="text-xs text-muted-foreground mt-1 leading-5">
-              {!schedule.isWorkDay
-                ? "أنت في الراحة"
-                : openSession
-                  ? "الدوام جارٍ"
-                  : "مسح رمز QR"}
+              {openSession
+                ? "تم تسجيل حضورك · يمكنك الانصراف وفق الضوابط"
+                : earlyCheckInWindowOpen
+                  ? "التسجيل المبكر متاح الآن"
+                  : canCheckIn
+                    ? "متاح الآن · مسح رمز QR"
+                    : period.kind === "INVALID"
+                      ? "الجدول غير صالح · راجع الإدارة"
+                      : !schedule.isWorkDay
+                        ? "غير متاح خلال الراحة"
+                        : "تم تسجيل الحضور لهذه الفترة"}
             </div>
           </Link>
           <Link
@@ -752,10 +775,10 @@ export default function EmployeeHome() {
             <div className="font-black">تسجيل انصراف</div>
             <div className="text-xs text-muted-foreground mt-1 leading-5">
               {openSession
-                ? "إنهاء الدوام الآن"
+                ? "متاح · امسح رمز QR لإثبات الانصراف"
                 : checkOut
-                  ? "تم تسجيل الانصراف"
-                  : "بعد تسجيل الحضور"}
+                  ? "تم تسجيل الانصراف لهذه الفترة"
+                  : "يفتح بعد تسجيل الحضور"}
             </div>
           </Link>
         </section>
