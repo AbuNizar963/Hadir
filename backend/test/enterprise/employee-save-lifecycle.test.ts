@@ -71,6 +71,42 @@ test("employee status updates atomically append suspend and resume lifecycle eve
   ).all<any>();
   assert.deepEqual(events.results.map((row: any) => row.eventType), ["SUSPEND", "RESUME"]);
   assert.ok(events.results.every((row: any) => String(row.reason).trim().length > 0));
+
+  const archived = await employeeSaveGateway.fetch(
+    new Request("https://hadir.test/api/employees/emp-1", {
+      method: "PATCH",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ status: "inactive" }),
+    }),
+    env as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(archived.status, 200);
+
+  const rehired = await employeeSaveGateway.fetch(
+    new Request("https://hadir.test/api/employees/emp-1", {
+      method: "PATCH",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        status: "active",
+        lifecycleReason: "إعادة الموظف إلى العمل بعد عودته",
+      }),
+    }),
+    env as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(rehired.status, 200);
+
+  const finalStatus = await d1.DB.prepare("SELECT status FROM employees WHERE id='emp-1'").first<any>();
+  assert.equal(finalStatus?.status, "active");
+  const finalEvents = await d1.DB.prepare(
+    "SELECT event_type AS eventType,reason FROM employee_lifecycle_events WHERE employee_id='emp-1' ORDER BY effective_date,created_at,id",
+  ).all<any>();
+  assert.deepEqual(
+    finalEvents.results.map((row: any) => row.eventType),
+    ["SUSPEND", "RESUME", "TERMINATE", "REHIRE"],
+  );
+  assert.ok(finalEvents.results.every((row: any) => String(row.reason).trim().length > 0));
 });
 
 test("employee schedule changes are effective-dated and preserve the previous assignment", async () => {
