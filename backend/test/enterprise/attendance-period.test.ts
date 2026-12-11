@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   dateKey,
   getAttendanceShiftForDay,
+  getAdministrativeWorkDays,
   getRotationScheduleConfiguration,
   localDateTime,
 } from "../../src/attendance-period";
@@ -169,4 +170,16 @@ test("administrative workday parsing does not turn malformed JSON into Sunday-Th
 
   assert.equal(shift.kind, "ADMIN");
   assert.equal(shift.isWorkDay, false);
+});
+
+test("backend consumers share strict administrative workday normalization", () => {
+  assert.deepEqual(
+    getAdministrativeWorkDays({ workDaysJson: "[0,1,1,6,8,-1]" }),
+    [0, 1, 6],
+  );
+  assert.deepEqual(getAdministrativeWorkDays({ workDaysJson: "[]" }), []);
+  assert.deepEqual(
+    getAdministrativeWorkDays({ workDaysJson: "{invalid" }),
+    [],
+  );
 });
