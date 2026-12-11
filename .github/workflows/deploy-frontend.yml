@@ -10,8 +10,6 @@ permissions:
 env:
   CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
   CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-  PAGES_PRODUCTION_URL: https://hadir-9rq.pages.dev
-  API_PRODUCTION_URL: https://hadir-api.abunizar963.workers.dev
   ANDROID_PACKAGE_NAME: com.hadir.attendance
   ANDROID_SHA256: B6:FD:CF:4A:7D:B7:E6:0D:9C:3A:90:AA:6B:98:5E:96:5C:F1:F5:C0:9A:E6:03:D6:75:AB:6C:1E:3C:C2:AF:A4
 
@@ -36,6 +34,14 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Load canonical production origins
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE' >> "$GITHUB_ENV"
+          import { HADIR_PRODUCTION_APP_ORIGIN, HADIR_PRODUCTION_API_ORIGIN } from './shared/deployment-origins.mjs';
+          console.log('PAGES_PRODUCTION_URL=' + HADIR_PRODUCTION_APP_ORIGIN);
+          console.log('API_PRODUCTION_URL=' + HADIR_PRODUCTION_API_ORIGIN);
+          NODE
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
