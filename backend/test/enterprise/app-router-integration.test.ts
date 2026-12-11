@@ -67,6 +67,79 @@ test("worker app dispatches authenticated HR leave routes instead of returning t
   assert.ok(Array.isArray(body));
 });
 
+test("GET settings uses the canonical main location instead of stale legacy settings", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec(`
+    CREATE TABLE IF NOT EXISTS locations (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      lat REAL NOT NULL,
+      lng REAL NOT NULL,
+      radius_meters REAL NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_type TEXT NOT NULL,
+      role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+  `);
+  d1.exec(
+    "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at) VALUES('geofence-owner','geofence-owner','hash','مالك الموقع','owner',1,'2026-01-01T00:00:00.000Z')",
+  );
+  d1.exec(
+    "INSERT INTO locations(id,name,lat,lng,radius_meters) VALUES('main','المقر الرئيسي',36.2223301,37.1183666,50)",
+  );
+  d1.exec(
+    "INSERT INTO settings(key,value) VALUES('workSiteLat','36.2223867'),('workSiteLng','37.1184232'),('radiusMeters','100'),('locations','[]')",
+  );
+
+  const token = "canonical-geofence-settings-token";
+  const hash = await tokenHash(token);
+  await d1.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind(
+    "geofence-session",
+    "geofence-owner",
+    "admin",
+    "owner",
+    hash,
+    "2026-01-01T00:00:00.000Z",
+    new Date().toISOString(),
+  ).run();
+
+  const response = await app.fetch(
+    new Request("https://hadir.local/api/settings", {
+      headers: { authorization: `Bearer ${token}` },
+    }),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(response.status, 200);
+  const settings = await response.json() as {
+    workSiteLat?: number;
+    workSiteLng?: number;
+    radiusMeters?: number;
+    locations?: Array<{ id: string; radiusMeters: number }>;
+  };
+  assert.equal(settings.workSiteLat, 36.2223301);
+  assert.equal(settings.workSiteLng, 37.1183666);
+  assert.equal(settings.radiusMeters, 50);
+  assert.deepEqual(settings.locations, [
+    {
+      id: "main",
+      name: "المقر الرئيسي",
+      lat: 36.2223301,
+      lng: 37.1183666,
+      radiusMeters: 50,
+    },
+  ]);
+});
+
 test("settings writes append immutable audit history and redact secret values", async () => {
   const { DB, d1 } = createTestDb();
   d1.exec(`
