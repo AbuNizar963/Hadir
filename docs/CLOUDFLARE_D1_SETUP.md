@@ -55,7 +55,7 @@ Do not grant DNS, Zone, User, or account-administration access to deployment tok
 4. Run the Pages deployment workflow after API compatibility checks pass.
 5. Verify the production monitoring workflow and application behavior.
 
-Merging to `main` does not automatically publish production Pages or the API Worker; their deployment workflows are manual.
+Merging to `main` automatically triggers the connected Cloudflare Pages production deployment. The API Worker deployment remains manual through its workflow, and production D1 migrations remain separately gated and manual.
 
 ## Data safety
 
