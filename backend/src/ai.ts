@@ -165,7 +165,7 @@ function employeeAnalytics(data: any, timeZone = DEFAULT_SYSTEM_TIME_ZONE) {
     const ts = new Date(a.timestamp);
     if (Number.isNaN(ts.getTime())) return false;
     const m = /^(\d{1,2}):(\d{2})/.exec(
-      String(employee.workStartTime || "08:00"),
+      String(employee.workStartTime || ""),
     );
     if (!m) return false;
     const scheduled = localDateTime(
@@ -456,7 +456,7 @@ function analytics(data: any, timeZone = DEFAULT_SYSTEM_TIME_ZONE) {
     row.records++;
     const e = employeeMap.get(id);
     const ts = hasCentralFacts ? new Date(a.checkInAt || "") : new Date(a.timestamp);
-    const m = /^(\d{1,2}):(\d{2})/.exec(String(e?.workStartTime || "08:00"));
+    const m = /^(\d{1,2}):(\d{2})/.exec(String(e?.workStartTime || ""));
     if (m && !Number.isNaN(ts.getTime())) {
       const scheduled = new Date(ts);
       scheduled.setHours(Number(m[1]), Number(m[2]), 0, 0);

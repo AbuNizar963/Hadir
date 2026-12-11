@@ -238,8 +238,8 @@ function scheduleSnapshot(employee: any, body: Record<string, any>) {
   const kind = String(body.scheduleType ?? employee.schedule_type ?? "ADMIN").toUpperCase() === "ROTATION"
     ? "ROTATION"
     : "FIXED";
-  const start = body.workStartTime ?? employee.work_start_time ?? "09:00";
-  const end = body.workEndTime ?? employee.work_end_time ?? "16:00";
+  const start = body.workStartTime ?? employee.work_start_time ?? null;
+  const end = body.workEndTime ?? employee.work_end_time ?? null;
   const snapshot: Record<string, unknown> = {
     kind,
     workDays: Array.isArray(body.workDays) ? body.workDays : jsonArray(employee.work_days_json),
@@ -329,26 +329,29 @@ async function saveEmployee(
     "workDays",
   ].some((key) => body[key] !== undefined);
 
-  if (scheduleChanged && nextScheduleType === "ROTATION") {
-    const startTime = Object.prototype.hasOwnProperty.call(
-      body,
-      "workStartTime",
-    )
+  if (scheduleChanged) {
+    const startTime = Object.prototype.hasOwnProperty.call(body, "workStartTime")
       ? body.workStartTime
       : current.work_start_time;
+    const endTime = Object.prototype.hasOwnProperty.call(body, "workEndTime")
+      ? body.workEndTime
+      : current.work_end_time;
+    if (!isValidClockTime(startTime) || !isValidClockTime(endTime)) {
+      return json(
+        { error: "لا يمكن حفظ جدول الموظف دون وقت بداية ونهاية صالحين بصيغة HH:MM" },
+        400,
+        o,
+      );
+    }
+  }
+
+  if (scheduleChanged && nextScheduleType === "ROTATION") {
     const rotationStartDate = Object.prototype.hasOwnProperty.call(
       body,
       "rotationStartDate",
     )
       ? body.rotationStartDate
       : current.rotation_start_date;
-    if (!isValidClockTime(startTime)) {
-      return json(
-        { error: "لا يمكن حفظ المناوبة دون وقت بداية صالح بصيغة HH:MM" },
-        400,
-        o,
-      );
-    }
     if (!isValidIsoDay(rotationStartDate)) {
       return json(
         { error: "لا يمكن حفظ المناوبة دون تاريخ بداية صالح بصيغة YYYY-MM-DD" },

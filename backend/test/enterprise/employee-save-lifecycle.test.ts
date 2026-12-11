@@ -171,10 +171,18 @@ test("rotation schedule updates reject missing or invalid start times and invali
   });
   assert.equal(invalidStart.status, 400);
 
+  const missingEnd = await request({
+    scheduleType: "ROTATION",
+    rotationStartDate: "2026-01-01",
+    workStartTime: "08:00",
+  });
+  assert.equal(missingEnd.status, 400);
+
   const invalidDate = await request({
     scheduleType: "ROTATION",
     rotationStartDate: "2026-02-30",
     workStartTime: "08:00",
+    workEndTime: "16:00",
   });
   assert.equal(invalidDate.status, 400);
 
@@ -187,10 +195,12 @@ test("rotation schedule updates reject missing or invalid start times and invali
   const normalized = await request({
     scheduleType: "ROTATION",
     workStartTime: "8:00",
+    workEndTime: "16:00",
   });
   assert.equal(normalized.status, 200);
   const saved = await d1.DB.prepare(
-    "SELECT work_start_time AS workStartTime FROM employees WHERE id='emp-rotation'",
+    "SELECT work_start_time AS workStartTime,work_end_time AS workEndTime FROM employees WHERE id='emp-rotation'",
   ).first<any>();
   assert.equal(saved?.workStartTime, "08:00");
+  assert.equal(saved?.workEndTime, "16:00");
 });

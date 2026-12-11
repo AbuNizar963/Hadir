@@ -28,11 +28,12 @@ test("attendance period honors an explicitly configured timezone", () => {
   );
 });
 
-test("rotation schedule configuration requires a real start date and valid start time", () => {
+test("rotation schedule configuration requires a real start date and valid start and end times", () => {
   const base = {
     scheduleType: "ROTATION",
     rotationStartDate: "2026-12-01",
     workStartTime: "08:00",
+    workEndTime: "16:00",
     rotationDaysOn: 7,
     rotationDaysOff: 7,
   };
@@ -47,6 +48,14 @@ test("rotation schedule configuration requires a real start date and valid start
     null,
   );
   assert.equal(
+    getRotationScheduleConfiguration({ ...base, workEndTime: null }),
+    null,
+  );
+  assert.equal(
+    getRotationScheduleConfiguration({ ...base, workEndTime: "25:00" }),
+    null,
+  );
+  assert.equal(
     getRotationScheduleConfiguration({ ...base, rotationStartDate: "2026-02-30" }),
     null,
   );
@@ -56,6 +65,7 @@ test("rotation schedule configuration rejects non-finite or out-of-range cycle v
   const base = {
     rotationStartDate: "2026-12-01",
     workStartTime: "08:00",
+    workEndTime: "16:00",
     rotationDaysOn: 7,
     rotationDaysOff: 7,
   };
@@ -92,6 +102,24 @@ test("daily rotation shift is invalid rather than inventing a 09:00 start when c
 
   assert.equal(shift.isWorkDay, false);
   assert.equal(shift.kind, "ROTATION");
+  assert.equal(shift.start.toISOString(), "2026-12-10T21:00:00.000Z");
+  assert.equal(shift.end.getTime(), shift.start.getTime());
+});
+
+
+test("daily administrative shift is invalid rather than inventing default hours", () => {
+  const shift = getAttendanceShiftForDay(
+    {
+      scheduleType: "ADMIN",
+      workStartTime: null,
+      workEndTime: null,
+      workDaysJson: "[0,1,2,3,4]",
+    },
+    "2026-12-11",
+  );
+
+  assert.equal(shift.isWorkDay, false);
+  assert.equal(shift.kind, "ADMIN");
   assert.equal(shift.start.toISOString(), "2026-12-10T21:00:00.000Z");
   assert.equal(shift.end.getTime(), shift.start.getTime());
 });

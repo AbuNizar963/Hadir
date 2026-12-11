@@ -25,6 +25,9 @@ export interface ScheduleCountdown {
 
 const DAY_MS = 86_400_000;
 const DEFAULT_ADMIN_DAYS = [0, 1, 2, 3, 4];
+function isValidClockTime(value: unknown): boolean {
+  return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(String(value ?? "").trim());
+}
 const DAY_NAMES = [
   "الأحد",
   "الاثنين",
@@ -201,6 +204,17 @@ export function getEmployeeWorkPeriod(
     };
   const scheduleType = String(employee.scheduleType ?? "ADMIN").toUpperCase();
   if (scheduleType === "ADMIN") {
+    const startTime = String(employee.workStartTime || "").trim();
+    const endTime = String(employee.workEndTime || "").trim();
+    if (!isValidClockTime(startTime) || !isValidClockTime(endTime))
+      return {
+        isWorkDay: false,
+        kind: "INVALID",
+        start: null,
+        end: null,
+        label: "أوقات الدوام غير مكتملة",
+        detail: "يجب تحديد وقت بداية ونهاية صالحين لهذا الموظف.",
+      };
     const day = dayKey(target, timeZone);
     const workDays = normalizeWorkDays(employee.workDays);
     const weekday = new Date(dayNumber(day) * DAY_MS).getUTCDay();
@@ -217,10 +231,9 @@ export function getEmployeeWorkPeriod(
       };
     const start = localDateTimeUtc(
       day,
-      employee.workStartTime || "09:00",
+      startTime,
       timeZone,
     );
-    const endTime = employee.workEndTime || "16:00";
     const rawEnd = localDateTimeUtc(day, endTime, timeZone);
     const end =
       rawEnd.getTime() <= start.getTime()
@@ -251,8 +264,8 @@ export function getEmployeeWorkPeriod(
       kind: "INVALID",
       start: null,
       end: null,
-      label: "تاريخ بداية العمل غير صالح",
-      detail: "حدد تاريخ أول يوم عمل.",
+      label: "إعدادات المناوبة غير مكتملة",
+      detail: "راجع تاريخ بداية المناوبة ووقتي بداية ونهاية الدوام وأيام الدورة.",
     };
   if (info.phase === "NOT_STARTED")
     return {
@@ -275,7 +288,7 @@ export function getEmployeeWorkPeriod(
   const periodStart = info.periodStart;
   const end = localDateTimeUtc(
     addLocalDaysToKey(dayKey(periodStart, timeZone), info.daysOn),
-    employee.workStartTime || employee.rotationStartTime || "09:00",
+    employee.workStartTime || employee.rotationStartTime || "",
     timeZone,
   );
   if (target.getTime() < periodStart.getTime())
@@ -342,7 +355,7 @@ export function getScheduleCountdown(
         dayKey(info.periodStart, timeZone),
         info.daysOn + info.daysOff,
       ),
-      employee.workStartTime || employee.rotationStartTime || "09:00",
+      employee.workStartTime || employee.rotationStartTime || "",
       timeZone,
     );
     return {
@@ -386,7 +399,8 @@ function getNextAdminWorkStart(
 ): Date | null {
   const days = normalizeWorkDays(employee.workDays);
   if (!days.length) return null;
-  const startTime = employee.workStartTime || "09:00";
+  const startTime = String(employee.workStartTime || "").trim();
+  if (!isValidClockTime(startTime)) return null;
   const today = dayKey(target, timeZone);
   for (let offset = 0; offset <= 7; offset++) {
     const candidateDay = addLocalDaysToKey(today, offset);
@@ -412,16 +426,18 @@ function getRotationInfo(
   phase: "WORK" | "OFF" | "NOT_STARTED";
 } | null {
   const startDay = String(employee.rotationStartDate || "").slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDay)) return null;
-  const daysOn = Math.max(1, Math.floor(employee.rotationDaysOn ?? 4));
-  const daysOff = Math.max(0, Math.floor(employee.rotationDaysOff ?? 4));
+  const startTime = String(employee.workStartTime || employee.rotationStartTime || "").trim();
+  const endTime = String(employee.workEndTime || employee.rotationEndTime || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDay) ||
+      !isValidClockTime(startTime) || !isValidClockTime(endTime)) return null;
+  const parsedDate = new Date(startDay + "T00:00:00.000Z");
+  if (!Number.isFinite(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== startDay) return null;
+  const daysOn = Math.floor(employee.rotationDaysOn ?? 4);
+  const daysOff = Math.floor(employee.rotationDaysOff ?? 4);
+  if (!Number.isInteger(daysOn) || daysOn < 1 || daysOn > 31 ||
+      !Number.isInteger(daysOff) || daysOff < 0 || daysOff > 31) return null;
   const cycleLength = daysOn + daysOff;
-  if (cycleLength <= 0) return null;
-  const firstStart = localDateTimeUtc(
-    startDay,
-    employee.workStartTime || employee.rotationStartTime || "09:00",
-    timeZone,
-  );
+  const firstStart = localDateTimeUtc(startDay, startTime, timeZone);
   if (target.getTime() < firstStart.getTime())
     return {
       firstStart,
@@ -447,11 +463,7 @@ function getRotationInfo(
   const cycleIndex = Math.floor(diff / cycleLength);
   const cycleDay = diff - cycleIndex * cycleLength;
   const periodStartDay = addLocalDaysToKey(startDay, cycleIndex * cycleLength);
-  const periodStart = localDateTimeUtc(
-    periodStartDay,
-    employee.workStartTime || employee.rotationStartTime || "09:00",
-    timeZone,
-  );
+  const periodStart = localDateTimeUtc(periodStartDay, startTime, timeZone);
   if (cycleDay < daysOn)
     return {
       firstStart,

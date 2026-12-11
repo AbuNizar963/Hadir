@@ -123,6 +123,7 @@ export function getRotationScheduleConfiguration(
 ): RotationScheduleConfiguration | null {
   const startDay = String(employee?.rotationStartDate || "").slice(0, 10);
   const startTime = String(employee?.workStartTime || "").trim();
+  const endTime = String(employee?.workEndTime || "").trim();
   const onValue = Number(employee?.rotationDaysOn ?? 4);
   const offValue = Number(employee?.rotationDaysOff ?? 4);
   const onDays = Math.floor(onValue);
@@ -136,6 +137,7 @@ export function getRotationScheduleConfiguration(
   if (
     !validDate ||
     !validTime(startTime) ||
+    !validTime(endTime) ||
     !Number.isFinite(onValue) ||
     !Number.isFinite(offValue) ||
     !Number.isInteger(onValue) ||
@@ -177,7 +179,7 @@ function rotationShiftForDay(
   periodStartDay: string,
   tz: string,
 ): AttendanceShift {
-  const time = employee.workStartTime || "09:00";
+  const time = String(employee.workStartTime || "").trim();
   const start = localDateTime(periodStartDay, time, tz);
   const on = Math.max(1, Math.floor(Number(employee.rotationDaysOn ?? 4)));
   const end = localDateTime(addDays(periodStartDay, on), time, tz);
@@ -236,14 +238,18 @@ export function getAttendanceShift(
       kind: "ROTATION",
     };
   }
+  const startTime = String(employee.workStartTime || "").trim();
+  const endTime = String(employee.workEndTime || "").trim();
+  if (!validTime(startTime) || !validTime(endTime))
+    return { start: instant, end: instant, isWorkDay: false, kind: "ADMIN" };
   const today = dateKey(instant, tz),
     yesterday = addDays(today, -1);
   for (const day of [today, yesterday]) {
-    const start = localDateTime(day, employee.workStartTime || "09:00", tz),
-      rawEnd = localDateTime(day, employee.workEndTime || "16:00", tz),
+    const start = localDateTime(day, startTime, tz),
+      rawEnd = localDateTime(day, endTime, tz),
       end =
         rawEnd.getTime() <= start.getTime()
-          ? localDateTime(addDays(day, 1), employee.workEndTime || "16:00", tz)
+          ? localDateTime(addDays(day, 1), endTime, tz)
           : rawEnd;
     if (
       workDays(employee).includes(parts(start, tz).weekday) &&
@@ -252,8 +258,7 @@ export function getAttendanceShift(
     )
       return { start, end, isWorkDay: true, kind: "ADMIN" };
   }
-  const start = localDateTime(today, employee.workStartTime || "09:00", tz),
-    endTime = employee.workEndTime || "16:00",
+  const start = localDateTime(today, startTime, tz),
     rawEnd = localDateTime(today, endTime, tz),
     end =
       rawEnd.getTime() <= start.getTime()
@@ -308,11 +313,17 @@ export function getAttendanceShiftForDay(
       );
     return { ...period, isWorkDay: cycleDay < on };
   }
-  const start = localDateTime(day, employee.workStartTime || "09:00", tz),
-    rawEnd = localDateTime(day, employee.workEndTime || "16:00", tz),
+  const startTime = String(employee.workStartTime || "").trim();
+  const endTime = String(employee.workEndTime || "").trim();
+  if (!validTime(startTime) || !validTime(endTime)) {
+    const invalidTime = localDateTime(day, "00:00", tz);
+    return { start: invalidTime, end: invalidTime, isWorkDay: false, kind: "ADMIN" };
+  }
+  const start = localDateTime(day, startTime, tz),
+    rawEnd = localDateTime(day, endTime, tz),
     end =
       rawEnd.getTime() <= start.getTime()
-        ? localDateTime(addDays(day, 1), employee.workEndTime || "16:00", tz)
+        ? localDateTime(addDays(day, 1), endTime, tz)
         : rawEnd;
   return {
     start,

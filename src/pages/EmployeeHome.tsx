@@ -90,7 +90,7 @@ function countdownText(target: Date | null, now: Date) {
   return normalizeDigits(text);
 }
 
-function clockText(value: string | undefined, fallback = "09:00") {
+function clockText(value: string | undefined, fallback = "غير محدد") {
   return /^\d{1,2}:\d{2}$/.test(String(value || "")) ? String(value) : fallback;
 }
 
@@ -374,11 +374,11 @@ export default function EmployeeHome() {
   const rotationOff = Math.max(0, Math.floor(emp?.rotationDaysOff ?? 4));
   const rotationStartClock = clockText(
     emp?.rotationStartTime || emp?.workStartTime,
-    "09:00",
+    "غير محدد",
   );
   const rotationEndClock = clockText(
     emp?.rotationEndTime || emp?.workEndTime,
-    "16:00",
+    "غير محدد",
   );
   const shiftDurationLabel = isRotation
     ? `${rotationOn} أيام عمل + ${rotationOff} أيام راحة`
