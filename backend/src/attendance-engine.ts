@@ -8,6 +8,7 @@ import {
   calculatePermissionShiftAdjustment,
   type ApprovedPermissionInterval,
 } from "./permission-intervals";
+import { getRotationScheduleConfiguration } from "./attendance-period";
 type Env = {
   DB: D1Database;
   APP_ORIGIN?: string;
@@ -252,15 +253,22 @@ function workDays(employee: EmployeeRow) {
   return [0, 1, 2, 3, 4];
 }
 function rotationParams(employee: EmployeeRow, timeZone = TZ) {
-  const startDay = String(employee.rotationStartDate || "").slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDay)) return null;
-  const startTime = employee.workStartTime || "09:00";
-  const firstStart = localDateTimeUtc(startDay, startTime, timeZone);
-  const on = Math.max(1, Math.floor(Number(employee.rotationDaysOn ?? 4))),
-    off = Math.max(0, Math.floor(Number(employee.rotationDaysOff ?? 4))),
-    cycle = on + off;
-  if (cycle <= 0) return null;
-  return { startDay, startTime, firstStart, on, cycle };
+  const configuration = getRotationScheduleConfiguration(employee);
+  if (!configuration) return null;
+
+  const firstStart = localDateTimeUtc(
+    configuration.startDay,
+    configuration.startTime,
+    timeZone,
+  );
+
+  return {
+    startDay: configuration.startDay,
+    startTime: configuration.startTime,
+    firstStart,
+    on: configuration.onDays,
+    cycle: configuration.cycleDays,
+  };
 }
 function rotationScheduleAt(
   employee: EmployeeRow,
