@@ -22,7 +22,8 @@ export function parseSystemTimeZoneSetting(
       // Older/manual settings may be stored as a raw string rather than JSON.
     }
   }
-  return isValidSystemTimeZone(candidate) ? candidate : fallback;
+  if (isValidSystemTimeZone(candidate)) return candidate;
+  return isValidSystemTimeZone(fallback) ? fallback : DEFAULT_SYSTEM_TIME_ZONE;
 }
 
 export async function getConfiguredSystemTimeZone(
