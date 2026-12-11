@@ -13,7 +13,7 @@ import {
 import { mirrorLegacyAttendanceEvent } from "./enterprise/mirror";
 
 type Env = { DB: D1Database; APP_TIMEZONE?: string };
-const TZ = "Asia/Damascus";
+const TZ = DEFAULT_SYSTEM_TIME_ZONE;
 const DEFAULT_EARLY_CHECK_IN_GRACE_MINUTES = 30;
 const DEFAULT_LATE_CHECKOUT_GRACE_MINUTES = 30;
 const MAX_POLICY_MINUTES = 180;

@@ -174,12 +174,7 @@ async function scheduledLeaveMinutes(
     .bind(employeeId)
     .first<any>();
   if (!employee) return 0;
-  const timezoneRow = await env.DB.prepare(
-    "SELECT value FROM settings WHERE key='timezone' LIMIT 1",
-  ).first<any>();
-  const timezone =
-    String(timezoneRow?.value || "Asia/Damascus").replace(/^\"|\"$/g, "") ||
-    "Asia/Damascus";
+  const timezone = await systemTimeZone(env);
   const holidayRow = await env.DB.prepare(
     "SELECT value FROM settings WHERE key='holidayCountry' LIMIT 1",
   ).first<any>();

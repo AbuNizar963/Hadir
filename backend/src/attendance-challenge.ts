@@ -1,3 +1,8 @@
+import {
+  DEFAULT_SYSTEM_TIME_ZONE,
+  getConfiguredSystemTimeZone,
+} from "./system-timezone";
+
 type ChallengeEnv = {
   DB: D1Database;
   APP_TIMEZONE?: string;
@@ -119,26 +124,6 @@ async function employeeLocation(db: D1Database, employeeId: string) {
     lng,
     radiusMeters,
   };
-}
-
-async function timezone(db: D1Database, configured?: string) {
-  let value = String(configured || "Asia/Damascus").trim() || "Asia/Damascus";
-  const setting = await db
-    .prepare("SELECT value FROM settings WHERE key='timezone' LIMIT 1")
-    .first<any>()
-    .catch(() => null);
-
-  try {
-    const parsed = JSON.parse(String(setting?.value || ""));
-    if (typeof parsed === "string" && parsed.trim()) {
-      value = parsed.trim();
-    }
-  } catch {
-    const fallback = String(setting?.value || "").trim();
-    if (fallback) value = fallback;
-  }
-
-  return value;
 }
 
 async function checkoutWindow(
@@ -310,7 +295,10 @@ export async function createAttendanceChallenge(
   }
 
   if (type === "check-out") {
-    const configuredTimezone = await timezone(env.DB, env.APP_TIMEZONE);
+    const configuredTimezone = await getConfiguredSystemTimeZone(
+      env.DB,
+      env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
+    );
     const window = await checkoutWindow(
       env.DB,
       String(actor.id),
@@ -495,7 +483,10 @@ export async function claimAttendanceChallenge(
   }
 
   if (String(challenge.type) === "check-out") {
-    const configuredTimezone = await timezone(db, env.APP_TIMEZONE);
+    const configuredTimezone = await getConfiguredSystemTimeZone(
+      db,
+      env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
+    );
     const window = await checkoutWindow(
       db,
       String(actor.id),

@@ -1,3 +1,5 @@
+import { DEFAULT_SYSTEM_TIME_ZONE } from "./system-timezone";
+
 export type AttendanceShift = {
   start: Date;
   end: Date;
@@ -5,7 +7,7 @@ export type AttendanceShift = {
   kind: "ADMIN" | "ROTATION";
 };
 const DAY_MS = 86_400_000;
-const DEFAULT_TZ = "Asia/Damascus";
+const DEFAULT_TZ = DEFAULT_SYSTEM_TIME_ZONE;
 const PARTS_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 function partsFormatter(timeZone: string) {
   let formatter = PARTS_FORMATTERS.get(timeZone);
