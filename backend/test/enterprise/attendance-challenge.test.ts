@@ -287,8 +287,8 @@ test("employee location resolution never guesses among multiple workplaces", () 
   ];
 
   assert.equal(
-    resolveEmployeeAttendanceLocation(null, locations),
-    null,
+    resolveEmployeeAttendanceLocation(null, locations)?.id,
+    "main",
   );
   assert.equal(
     resolveEmployeeAttendanceLocation("", locations),
@@ -304,11 +304,16 @@ test("employee location resolution never guesses among multiple workplaces", () 
   );
 });
 
-test("employee location resolution allows an unassigned employee only when exactly one workplace exists", () => {
+test("employee location resolution preserves main as the documented default and never chooses an arbitrary first row", () => {
   assert.equal(
-    resolveEmployeeAttendanceLocation(null, [{ id: "main" }])?.id,
+    resolveEmployeeAttendanceLocation(null, [{ id: "main" }, { id: "branch" }])?.id,
     "main",
   );
+  assert.equal(
+    resolveEmployeeAttendanceLocation(null, [{ id: "branch" }, { id: "other" }]),
+    null,
+  );
+  assert.equal(resolveEmployeeAttendanceLocation(null, [{ id: "branch" }])?.id, "branch");
   assert.equal(resolveEmployeeAttendanceLocation(null, []), null);
 });
 
