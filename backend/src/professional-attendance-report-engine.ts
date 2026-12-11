@@ -111,8 +111,10 @@ export function findMissingFactRanges(
   to: string,
   rows: Array<Pick<FactRow, "attendanceDay">>,
   skipDay?: string,
+  forceMissingDays: string[] = [],
 ): Array<{ from: string; to: string }> {
   const materializedDays = new Set(rows.map((row) => row.attendanceDay));
+  const forcedDays = new Set(forceMissingDays);
   const ranges: Array<{ from: string; to: string }> = [];
   let rangeStart: string | null = null;
   let previousMissingDay: string | null = null;
@@ -128,7 +130,9 @@ export function findMissingFactRanges(
   const dayCount = daysBetween(from, to);
   for (let offset = 0; offset < dayCount; offset += 1) {
     const day = addDays(from, offset);
-    const missing = day !== skipDay && !materializedDays.has(day);
+    const missing =
+      day !== skipDay &&
+      (!materializedDays.has(day) || forcedDays.has(day));
 
     if (!missing) {
       flushRange();
@@ -146,6 +150,30 @@ export function findMissingFactRanges(
 
   flushRange();
   return ranges;
+}
+
+/**
+ * Detect missing employee/day facts even when another employee already has
+ * a fact for the same date. Daily status is the expected-row source; facts
+ * are the materialized reporting projection.
+ */
+export function findMissingFactEmployeeDays(
+  expectedRows: Array<{ attendanceDay: string; employeeId: string }>,
+  factRows: Array<{ attendanceDay: string; employeeId: string }>,
+  skipDay?: string,
+): string[] {
+  const factKeys = new Set(
+    factRows.map((row) => `${row.attendanceDay}\u0000${row.employeeId}`),
+  );
+  const missingDays = new Set<string>();
+
+  for (const row of expectedRows) {
+    if (row.attendanceDay === skipDay) continue;
+    const key = `${row.attendanceDay}\u0000${row.employeeId}`;
+    if (!factKeys.has(key)) missingDays.add(row.attendanceDay);
+  }
+
+  return [...missingDays].sort();
 }
 
 function validatePeriod(from: string, to: string) {
@@ -831,10 +859,32 @@ export async function buildProfessionalAttendanceReport(
         .bind(from, to, timezone, PROFESSIONAL_FACT_CALCULATION_VERSION)
         .first<any>();
   if (staleFact) {
+    // Never delete the last known projection before its replacement has been
+    // built successfully. If rebuilding fails, the old facts remain intact
+    // and the report request fails rather than silently losing report data.
+    if (options.rebuildStaleFacts === false) {
+      throw new Error(
+        "توجد حقائق حضور قديمة؛ لا يمكن عرض التقرير مع تعطيل إعادة البناء",
+      );
+    }
+
+    await ensureProfessionalAttendanceFacts(
+      env,
+      from,
+      to,
+      actor,
+      employeeId,
+      timezone,
+      asOf,
+    );
+
+    // The rebuild upserts current facts first. Only after every requested day
+    // has completed successfully do we remove rows that are still stale
+    // (for example, facts for employees no longer eligible on those dates).
     const deleteQuery = env.DB.prepare(
       `DELETE FROM attendance_reporting_facts WHERE attendance_day>=? AND attendance_day<=? AND (COALESCE(timezone,'')<>? OR calculation_version<>?)${employeeFilter}`,
     );
-    if (employeeId)
+    if (employeeId) {
       await deleteQuery
         .bind(
           from,
@@ -844,29 +894,51 @@ export async function buildProfessionalAttendanceReport(
           employeeId,
         )
         .run();
-    else
+    } else {
       await deleteQuery
         .bind(from, to, timezone, PROFESSIONAL_FACT_CALCULATION_VERSION)
         .run();
-    if (options.rebuildStaleFacts !== false)
-      await ensureProfessionalAttendanceFacts(
-        env,
-        from,
-        to,
-        actor,
-        employeeId,
-        timezone,
-        asOf,
-      );
+    }
+
     sourceRows = await loadFacts(env, from, to, employeeId);
   }
 
   const currentDay = systemDay(asOf, timezone);
+  const skipCurrentDay =
+    options.liveStatusPayload !== undefined ? currentDay : undefined;
+  const expectedFactQuery = env.DB.prepare(
+    `SELECT
+      s.attendance_day AS attendanceDay,
+      s.employee_id AS employeeId
+     FROM daily_attendance_status s
+     LEFT JOIN attendance_reporting_facts f
+       ON f.attendance_day = s.attendance_day
+      AND f.employee_id = s.employee_id
+     WHERE s.attendance_day >= ?
+       AND s.attendance_day <= ?
+       AND f.employee_id IS NULL
+       ${employeeId ? "AND s.employee_id = ?" : ""}`,
+  );
+  const expectedFactResult = employeeId
+    ? await expectedFactQuery.bind(from, to, employeeId).all<{
+        attendanceDay: string;
+        employeeId: string;
+      }>()
+    : await expectedFactQuery.bind(from, to).all<{
+        attendanceDay: string;
+        employeeId: string;
+      }>();
+  const partialMissingDays = findMissingFactEmployeeDays(
+    expectedFactResult.results || [],
+    sourceRows,
+    skipCurrentDay,
+  );
   const missingFactRanges = findMissingFactRanges(
     from,
     to,
     sourceRows,
-    options.liveStatusPayload !== undefined ? currentDay : undefined,
+    skipCurrentDay,
+    partialMissingDays,
   );
 
   // Historical reports must not silently omit an entire date merely because
