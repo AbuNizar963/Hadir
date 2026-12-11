@@ -1,3 +1,4 @@
+import { validateEmployeeSchedule } from "./schedule-validation";
 import {
   administratorCanAccessEmployee,
   resolveOrganizationAssignment,
@@ -1041,6 +1042,29 @@ export default {
         if (!current) return json({ error: "الموظف غير موجود" }, 404, origin);
         if (!(await administratorCanAccessEmployee(env.DB, actor, id)))
           return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
+        const scheduleFieldsChanged = [
+          "scheduleType",
+          "rotationStartDate",
+          "rotationDaysOn",
+          "rotationDaysOff",
+          "workStartTime",
+          "workEndTime",
+          "workDays",
+        ].some((field) => b[field] !== undefined);
+        if (scheduleFieldsChanged) {
+          const validation = validateEmployeeSchedule({
+            scheduleType: b.scheduleType ?? current.schedule_type,
+            rotationStartDate: b.rotationStartDate ?? current.rotation_start_date,
+            rotationDaysOn: b.rotationDaysOn ?? current.rotation_days_on,
+            rotationDaysOff: b.rotationDaysOff ?? current.rotation_days_off,
+            workStartTime: b.workStartTime ?? current.work_start_time,
+            workEndTime: b.workEndTime ?? current.work_end_time,
+            workDays: b.workDays,
+            workDaysJson: current.work_days_json,
+          });
+          if (!validation.ok)
+            return json({ error: validation.error }, 400, origin);
+        }
         const scopeWasRequested =
           b.organizationId !== undefined ||
           b.branchId !== undefined ||
