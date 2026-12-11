@@ -30,7 +30,7 @@ function buildHrLeaveCompletionPredicate(
   return `(${alias}.status IN ('approved', 'extended', 'partially_cancelled')${returnedPredicate})`;
 }
 
-const TZ = "Asia/Damascus";
+const TZ = DEFAULT_SYSTEM_TIME_ZONE;
 const DAY_MS = 86400000;
 const TZ_PARTS_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 type Status =
