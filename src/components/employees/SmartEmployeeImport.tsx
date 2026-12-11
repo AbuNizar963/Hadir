@@ -279,6 +279,12 @@ function normalizeClockTime(value: unknown): string | null {
   if (!Number.isInteger(hour) || hour < 0 || hour > 23) return null;
   return `${String(hour).padStart(2, "0")}:${match[2]}`;
 }
+function isValidIsoDay(value: unknown): boolean {
+  const day = text(value);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const parsed = new Date(day + "T00:00:00.000Z");
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === day;
+}
 function parseDays(value: unknown) {
   const raw = text(value);
   if (!raw) return [0, 1, 2, 3, 4];
@@ -498,17 +504,27 @@ export default function SmartEmployeeImport({
           ? parseDays(row[mapping.workDays])
           : [0, 1, 2, 3, 4];
         const rotationDaysOn = mapping.rotationDaysOn
-          ? Math.max(1, Math.round(parseNumber(row[mapping.rotationDaysOn], 7)))
+          ? Math.round(parseNumber(row[mapping.rotationDaysOn], 7))
           : 7;
         const rotationDaysOff = mapping.rotationDaysOff
-          ? Math.max(
-              1,
-              Math.round(parseNumber(row[mapping.rotationDaysOff], 7)),
-            )
+          ? Math.round(parseNumber(row[mapping.rotationDaysOff], 7))
           : 7;
         const rotationStartDate = mapping.rotationStartDate
           ? text(row[mapping.rotationStartDate]) || null
           : null;
+        if (
+          scheduleType === "ROTATION" &&
+          (!isValidIsoDay(rotationStartDate) ||
+            !Number.isInteger(rotationDaysOn) ||
+            rotationDaysOn < 1 ||
+            rotationDaysOn > 31 ||
+            !Number.isInteger(rotationDaysOff) ||
+            rotationDaysOff < 0 ||
+            rotationDaysOff > 31)
+        ) {
+          invalid++;
+          continue;
+        }
         const importedLocationId = mapping.locationId
           ? text(row[mapping.locationId])
           : "";
