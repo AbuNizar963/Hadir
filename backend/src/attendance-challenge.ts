@@ -273,7 +273,11 @@ export async function createAttendanceChallenge(
   const location = await employeeLocation(env.DB, String(actor.id));
   if (!location) {
     return json(
-      { ok: false, error: "لم يتم تعيين موقع عمل صالح لهذا الموظف؛ يرجى تحديد موقعه من إعدادات الموظفين" },
+      {
+        ok: false,
+        error:
+          "لم يتم تعيين موقع عمل صالح لهذا الموظف؛ يرجى تحديد موقعه من إعدادات الموظفين",
+      },
       409,
       origin,
     );
