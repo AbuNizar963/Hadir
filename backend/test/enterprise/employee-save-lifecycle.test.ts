@@ -100,3 +100,87 @@ test("employee schedule changes are effective-dated and preserve the previous as
   assert.equal(JSON.parse(rows.results[1].schedule).segments[0].start, "08:00");
   assert.equal(JSON.parse(rows.results[1].schedule).rotation.onDays, 5);
 });
+
+
+test("rotation schedule updates reject missing or invalid start times and invalid dates", async () => {
+  const d1 = createTestDb();
+  d1.d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_type TEXT NOT NULL,
+      role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS employee_checkout_policies (
+      employee_id TEXT PRIMARY KEY,
+      early_checkout_minutes INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
+  `);
+  d1.d1.exec(
+    "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at) VALUES('owner-rotation','owner-rotation','x','مالك النظام','owner',1,'2026-01-01T00:00:00.000Z')",
+  );
+  d1.d1.exec(
+    "INSERT INTO employees(id,job_number,name,status,schedule_type,rotation_start_date,work_start_time,work_end_time,rotation_days_on,rotation_days_off) VALUES('emp-rotation','103','مناوبة الاختبار','active','ROTATION','2026-01-01',NULL,NULL,4,4)",
+  );
+  const token = "employee-rotation-validation-test-token";
+  const hash = await tokenHash(token);
+  await d1.DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind(
+    "session-rotation",
+    "owner-rotation",
+    "admin",
+    "owner",
+    hash,
+    "2026-01-01T00:00:00.000Z",
+    "2026-01-01T00:00:00.000Z",
+  ).run();
+
+  const env = { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" };
+  const request = (body: Record<string, unknown>) =>
+    employeeSaveGateway.fetch(
+      new Request("https://hadir.test/api/employees/emp-rotation", {
+        method: "PATCH",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      }),
+      env as any,
+      {} as ExecutionContext,
+    );
+
+  const missingStart = await request({
+    scheduleType: "ROTATION",
+    rotationStartDate: "2026-01-01",
+    rotationDaysOn: 4,
+    rotationDaysOff: 4,
+  });
+  assert.equal(missingStart.status, 400);
+
+  const invalidStart = await request({
+    scheduleType: "ROTATION",
+    rotationStartDate: "2026-01-01",
+    workStartTime: "25:90",
+  });
+  assert.equal(invalidStart.status, 400);
+
+  const invalidDate = await request({
+    scheduleType: "ROTATION",
+    rotationStartDate: "2026-02-30",
+    workStartTime: "08:00",
+  });
+  assert.equal(invalidDate.status, 400);
+
+  const unchanged = await d1.DB.prepare(
+    "SELECT work_start_time AS workStartTime,rotation_start_date AS rotationStartDate FROM employees WHERE id='emp-rotation'",
+  ).first<any>();
+  assert.equal(unchanged?.workStartTime, null);
+  assert.equal(unchanged?.rotationStartDate, "2026-01-01");
+});
