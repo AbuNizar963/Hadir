@@ -22,7 +22,10 @@ import {
   getConfiguredSystemTimeZone,
 } from "./system-timezone";
 import { runNotificationOutbox } from "./notification-outbox";
-import { enqueueMissingAttendanceFactRebuilds, processAttendanceDerivativeRebuildQueue } from "./attendance-engine-central";
+import {
+  enqueueMissingAttendanceFactRebuilds,
+  processAttendanceDerivativeRebuildQueue,
+} from "./attendance-engine-central";
 export { HadirRealtime };
 
 type Env = {
