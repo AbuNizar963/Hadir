@@ -470,11 +470,11 @@ function EmployeeCardBase({
             type="button"
             className="inline-flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-[9px] font-bold transition active:scale-95 disabled:opacity-50 border-destructive/20 bg-destructive/5 text-destructive hover:bg-destructive/10"
             onClick={() => onRemove(e)}
-            title="حذف"
-            aria-label="حذف"
+            title="أرشفة الموظف مع الاحتفاظ بسجله"
+            aria-label="أرشفة الموظف"
           >
             <Trash2 className="h-4 w-4" aria-hidden="true" />
-            <span>حذف</span>
+            <span>أرشفة</span>
           </button>
         )}
         {e.deviceId && (
@@ -1033,7 +1033,7 @@ export default function ManagerEmployees() {
     setError(null);
   };
   const remove = async (e: Employee) => {
-    if (!confirm(`حذف الموظف «${e.name}»؟`)) return;
+    if (!confirm(`أرشفة الموظف «${e.name}»؟ سيبقى سجله محفوظًا في دليل الموظفين والتقارير.`)) return;
     setError(null);
     try {
       if (backendEnabled) {
