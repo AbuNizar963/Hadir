@@ -222,6 +222,61 @@ test("worker app exposes the authenticated organization timezone to mobile clien
   assert.ok(Number.isFinite(Date.parse(body.serverNow ?? "")));
 });
 
+test("employee attendance policy exposes only authoritative early-check-in settings to staff", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec(`
+    CREATE TABLE auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_type TEXT NOT NULL,
+      role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+  `);
+  d1.exec(
+    "INSERT INTO employees(id,job_number,name,status) VALUES('policy-staff','3001','موظف الاختبار','active')",
+  );
+  d1.exec(
+    "INSERT INTO settings(key,value) VALUES('allowEarlyCheckIn','true'),('earlyCheckInGraceMinutes','45')",
+  );
+  const token = "employee-attendance-policy-token";
+  const now = new Date().toISOString();
+  await DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind(
+    "policy-session",
+    "policy-staff",
+    "employee",
+    "staff",
+    await tokenHash(token),
+    now,
+    now,
+  ).run();
+
+  const response = await app.fetch(
+    new Request("https://hadir.local/api/employee/attendance-policy", {
+      headers: { authorization: `Bearer ${token}` },
+    }),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    allowEarlyCheckIn: true,
+    earlyCheckInGraceMinutes: 45,
+  });
+
+  const unauthorized = await app.fetch(
+    new Request("https://hadir.local/api/employee/attendance-policy"),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(unauthorized.status, 403);
+});
+
 test("worker app exposes a public compatibility gate for ordered frontend deployment", async () => {
   const { DB } = createTestDb();
   const response = await app.fetch(
