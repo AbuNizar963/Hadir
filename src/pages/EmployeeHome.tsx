@@ -397,7 +397,7 @@ export default function EmployeeHome() {
     const minute = Number(minuteText);
     if (
       !dailyAttendanceMode ||
-      !/^\\d{1,2}:[0-5]\\d$/.test(dailyAttendanceClock) ||
+      !/^\d{1,2}:[0-5]\d$/.test(dailyAttendanceClock) ||
       !Number.isInteger(hour) ||
       hour < 0 ||
       hour > 23 ||
