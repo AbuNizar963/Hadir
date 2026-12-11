@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  classifyCheckOutOrigin,
   findMissingFactEmployeeDays,
   findMissingFactRanges,
 } from "../../src/professional-attendance-report-engine";
@@ -83,4 +84,21 @@ test("partial fact gaps force a rebuild even when the date has other facts", () 
     ),
     [{ from: "2026-12-09", to: "2026-12-09" }],
   );
+});
+
+test("checkout origin distinguishes a real checkout event from a derived time", () => {
+  assert.equal(
+    classifyCheckOutOrigin("2026-12-11T16:00:00.000Z", [
+      { type: "check-in" },
+      { type: "check-out" },
+    ]),
+    "ACTUAL",
+  );
+  assert.equal(
+    classifyCheckOutOrigin("2026-12-11T16:00:00.000Z", [
+      { type: "check-in" },
+    ]),
+    "SCHEDULED_OR_DERIVED",
+  );
+  assert.equal(classifyCheckOutOrigin(null, [{ type: "check-out" }]), null);
 });
