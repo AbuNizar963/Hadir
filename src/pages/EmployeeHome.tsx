@@ -8,6 +8,7 @@ import { getSettings, type RequestType } from "@/lib/storage";
 import {
   backendEnabled,
   getBackendAttendance,
+  getBackendEmployeeAttendancePolicy,
   getBackendEmployeeProfile,
   getBackendLocations,
   getBackendRequests,
@@ -236,6 +237,10 @@ export default function EmployeeHome() {
   const [avatarSrc, setAvatarSrc] = useState<string | null>(null);
   const [locations, setLocations] = useState<Location[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
+  const [attendancePolicy, setAttendancePolicy] = useState<{
+    allowEarlyCheckIn: boolean;
+    earlyCheckInGraceMinutes: number;
+  } | null>(null);
   const [requests, setRequests] = useState<EmployeeRequest[]>([]);
   const [escapeEvents, setEscapeEvents] = useState<EscapeEvent[]>([]);
   const [loading, setLoading] = useState(true);
@@ -303,11 +308,12 @@ export default function EmployeeHome() {
           setAvatarSrc(null);
         }
 
-        const [a, l, r, e] = await Promise.allSettled([
+        const [a, l, r, e, p] = await Promise.allSettled([
           getBackendAttendance(500),
           getBackendLocations(),
           getBackendRequests("employee"),
           loadEmployeeEscapeEvents(profile.id),
+          getBackendEmployeeAttendancePolicy(),
         ]);
 
         if (cancelled) return;
@@ -323,6 +329,9 @@ export default function EmployeeHome() {
         }
         if (e.status === "fulfilled" && Array.isArray(e.value)) {
           setEscapeEvents(e.value);
+        }
+        if (p.status === "fulfilled") {
+          setAttendancePolicy(p.value);
         }
       } catch (loadError) {
         if (!cancelled) {
@@ -437,8 +446,14 @@ export default function EmployeeHome() {
       )
     : "";
   const earlyCheckInMinutes =
-    settings.allowEarlyCheckIn === true
-      ? Math.min(180, Math.max(0, Math.floor(Number(settings.earlyCheckInGraceMinutes ?? 30) || 0)))
+    attendancePolicy?.allowEarlyCheckIn === true
+      ? Math.min(
+          180,
+          Math.max(
+            0,
+            Math.floor(Number(attendancePolicy.earlyCheckInGraceMinutes) || 0),
+          ),
+        )
       : 0;
   const earlyCheckInOpensAt =
     earlyCheckInPeriod.start && earlyCheckInMinutes > 0
@@ -901,14 +916,20 @@ export default function EmployeeHome() {
                   : dailyAttendanceMode && !dailyAttendanceWindowOpen
                     ? `يفتح التسجيل اليومي الساعة ${dailyAttendanceClock}`
                     : earlyCheckInWindowOpen
-                      ? "التسجيل المبكر متاح الآن"
+                      ? "التسجيل المبكر متاح الآن · تحقق الخادم عند المسح"
                       : canCheckIn
                         ? "متاح الآن · مسح رمز QR"
                         : period.kind === "INVALID"
                           ? "الجدول غير صالح · راجع الإدارة"
-                          : !schedule.isWorkDay
-                            ? "غير متاح خلال الراحة"
-                            : "تم تسجيل الحضور لهذه الفترة"}
+                          : period.kind === "NOT_STARTED" && !attendancePolicy
+                            ? "تعذر تحميل سياسة التسجيل المبكر من الخادم"
+                            : period.kind === "NOT_STARTED" && earlyCheckInOpensAt && now < earlyCheckInOpensAt
+                              ? `يفتح التسجيل المبكر خلال ${countdownText(earlyCheckInOpensAt, now)}`
+                              : period.kind === "NOT_STARTED"
+                                ? "يفتح التسجيل عند بداية الدوام"
+                                : !schedule.isWorkDay
+                                  ? "غير متاح خلال الراحة"
+                                  : "تم تسجيل الحضور لهذه الفترة"}
             </div>
           </Link>
           <Link
