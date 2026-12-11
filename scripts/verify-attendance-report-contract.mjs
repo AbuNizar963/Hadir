@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 const webReport = read("../src/pages/DailyAttendanceReports.tsx");
+const professionalReportPage = read("../src/pages/ProfessionalAttendanceReports.tsx");
 const reportClient = read("../src/lib/professionalAttendanceReport.ts");
 const workbookExport = read("../src/lib/professionalReportExport.ts");
 const attendanceCenter = read("../backend/src/attendance-center-api.ts");
@@ -34,6 +35,13 @@ const checks = [
       attendanceStatus.includes('foreground: "#1d4ed8"') &&
       attendanceStatus.includes('background: "#dcfce7"') &&
       webReport.includes("getAttendanceStatusStyle"),
+  ],
+  [
+    "Broken PDF export is removed from professional attendance reports while printing remains available",
+    !professionalReportPage.includes("sharePdf") &&
+      !professionalReportPage.includes("generateProfessionalReportPdf") &&
+      !professionalReportPage.includes("readyPdf") &&
+      professionalReportPage.includes("const printReport = () => window.print()"),
   ],
   [
     "Web exports the complete canonical report rows",
