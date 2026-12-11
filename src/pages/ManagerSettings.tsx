@@ -44,6 +44,42 @@ import {
   setSystemTimeZone,
 } from "@/lib/systemTimezone";
 
+function resolveMainLocationSettings(settings: Settings): Settings {
+  const mainLocation = (settings.locations || []).find(
+    (location) => String(location.id) === "main",
+  );
+  if (!mainLocation) return settings;
+
+  const lat = Number(mainLocation.lat);
+  const lng = Number(mainLocation.lng);
+  const radiusMeters = Number(mainLocation.radiusMeters);
+  const hasCoordinates =
+    mainLocation.lat !== null &&
+    mainLocation.lat !== undefined &&
+    mainLocation.lat !== "" &&
+    mainLocation.lng !== null &&
+    mainLocation.lng !== undefined &&
+    mainLocation.lng !== "" &&
+    Number.isFinite(lat) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    Number.isFinite(lng) &&
+    lng >= -180 &&
+    lng <= 180;
+  const hasRadius =
+    mainLocation.radiusMeters !== null &&
+    mainLocation.radiusMeters !== undefined &&
+    mainLocation.radiusMeters !== "" &&
+    Number.isFinite(radiusMeters) &&
+    radiusMeters > 0;
+
+  return {
+    ...settings,
+    ...(hasCoordinates ? { workSiteLat: lat, workSiteLng: lng } : {}),
+    ...(hasRadius ? { radiusMeters } : {}),
+  };
+}
+
 function Field({
   label,
   children,
@@ -362,7 +398,7 @@ export default function ManagerSettings() {
       try {
         const cloud = await getBackendSettings();
         if (cancelled) return;
-        const merged = {
+        const mergedSettings = {
           ...getSettings(),
           ...cloud,
           adminAccounts: Array.isArray(cloud.adminAccounts)
@@ -372,6 +408,7 @@ export default function ManagerSettings() {
             ? cloud.timezone
             : DEFAULT_SYSTEM_TIME_ZONE,
         } as Settings;
+        const merged = resolveMainLocationSettings(mergedSettings);
         if (!isValidSystemTimeZone(merged.timezone))
           merged.timezone = DEFAULT_SYSTEM_TIME_ZONE;
         setD1View({
