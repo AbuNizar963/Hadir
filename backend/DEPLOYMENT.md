@@ -41,7 +41,8 @@ Scope tokens to the Hadir account and the smallest supported resource scope. Do 
 
 ## Production deployment controls
 
-- API and Pages deployments are manual and main-only.
+- Cloudflare Pages is GitHub-connected and automatically deploys the production branch `main` after a merge. The `deploy-frontend.yml` workflow is a manual verification/alternate deployment path, not the only Pages deployment trigger.
+- The API Worker deployment remains manual through `deploy-api.yml`; D1 migrations remain manual through the protected migration workflow.
 - Workflow permissions are explicitly limited to `contents: read`; monitoring alone additionally receives `issues: write` to create/update a monitoring issue.
 - Production D1 migrations require the explicit `hadir` target confirmation and a separate approval input.
 - The migration workflow exports production D1 to the private EU R2 backup bucket, verifies the downloaded checksum, restores the dump into isolated SQLite, and runs integrity and foreign-key checks before applying migrations.
