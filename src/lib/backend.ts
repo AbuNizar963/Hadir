@@ -28,6 +28,9 @@ const configuredApiUrl = String(import.meta.env.VITE_API_URL || "")
   .replace(/\/$/, "");
 const API_URL = configuredApiUrl || CANONICAL_API_URL;
 export const backendEnabled = true;
+export function getBackendCompanyLogoUrl(): string {
+  return `${API_URL}/api/company/logo`;
+}
 export const MAX_AVATAR_BYTES = 10 * 1024 * 1024;
 export const MAX_STORED_AVATAR_BYTES = 100 * 1024;
 type RoleHint = "admin" | "employee";

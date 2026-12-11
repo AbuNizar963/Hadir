@@ -3,7 +3,8 @@ import ManagerLayout from "@/components/layout/ManagerLayout";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getEmployees, getSettings } from "@/lib/storage";
-import { getBackendDailyRoster, getBackendEmployees, saveBackendDailyRosterAssignment, type DailyRosterAssignment } from "@/lib/backend";
+import { getBackendCompanyLogoUrl, getBackendDailyRoster, getBackendEmployees, saveBackendDailyRosterAssignment, type DailyRosterAssignment } from "@/lib/backend";
+import { getEmployeeWorkPeriod } from "@/lib/schedule";
 import { CalendarDays, Printer, Save, UserPlus } from "lucide-react";
 import type { Employee } from "@/types";
 
@@ -13,6 +14,8 @@ const dateKey = `${monthKey}-${String(today.getDate()).padStart(2, "0")}`;
 
 type ColumnKey = "name" | "position" | "phone" | "notes";
 const columnLabels: Record<ColumnKey, string> = { name: "الاسم الثلاثي", position: "الصفة", phone: "رقم الهاتف", notes: "الملاحظات" };
+const WATHAEQI_WATERMARK_ROWS = 33;
+const WATHAEQI_WATERMARK_COLUMNS = 13;
 const DEFAULT_SIGNATORY_ROLE = String.fromCharCode(
   ...new Uint16Array([1585, 1574, 1610, 1587, 32, 1575, 1604, 1602, 1587, 1605]),
 );
@@ -24,7 +27,9 @@ export default function ManagerDailyRoster() {
   const [employees, setEmployees] = useState<Employee[]>(getEmployees());
   const [assignments, setAssignments] = useState<DailyRosterAssignment[]>([]);
   const [selectedEmployee, setSelectedEmployee] = useState("");
-  const [position, setPosition] = useState("مناوب");
+  const [position, setPosition] = useState("");
+  const [positionOptions, setPositionOptions] = useState<string[]>([]);
+  const [visiblePositions, setVisiblePositions] = useState<string[]>([]);
   const [phone, setPhone] = useState("");
   const [notes, setNotes] = useState("");
   const [title, setTitle] = useState("جدول بأسماء المناوبين");
@@ -34,7 +39,7 @@ export default function ManagerDailyRoster() {
   const [signatoryRole, setSignatoryRole] = useState(DEFAULT_SIGNATORY_ROLE);
   const [signatoryName, setSignatoryName] = useState("");
   const [watermarkText, setWatermarkText] = useState("وزارة الداخلية");
-  const [watermarkOpacity, setWatermarkOpacity] = useState(8);
+  const [watermarkOpacity, setWatermarkOpacity] = useState(12);
   const [watermarkScale, setWatermarkScale] = useState(100);
   const [showLogo, setShowLogo] = useState(true);
   const [showWatermarkText, setShowWatermarkText] = useState(true);
@@ -45,6 +50,11 @@ export default function ManagerDailyRoster() {
   const specialties = useMemo(() => Array.from(new Set(employees.flatMap((employee) => Array.isArray(employee.specialties) ? employee.specialties.map(String) : []))).sort((a, b) => a.localeCompare(b, "ar")), [employees]);
   const employeesForSpecialty = useMemo(() => employees.filter((employee) => !specialty || (Array.isArray(employee.specialties) && employee.specialties.map(String).includes(specialty))), [employees, specialty]);
   const dayAssignments = assignments.filter((item) => item.rosterDate === date);
+  const scheduledEmployees = useMemo(() => {
+    const target = new Date(`${date}T12:00:00`);
+    return employeesForSpecialty.filter((employee) => getEmployeeWorkPeriod(employee, target).isWorkDay);
+  }, [date, employeesForSpecialty]);
+  const availablePositions = useMemo(() => Array.from(new Set([...positionOptions, ...dayAssignments.map((item) => item.position).filter(Boolean), ...employeesForSpecialty.flatMap((employee) => employee.specialties || [])])).filter(Boolean), [positionOptions, dayAssignments, employeesForSpecialty]);
 
   const load = async () => {
     setLoading(true);
@@ -67,6 +77,8 @@ export default function ManagerDailyRoster() {
             watermarkScale?: number;
             showLogo?: boolean;
             showWatermarkText?: boolean;
+            positions?: string[];
+            visiblePositions?: string[];
           };
           if (config.title) setTitle(config.title);
           if (Array.isArray(config.columns) && config.columns.length) setColumns(config.columns);
@@ -79,6 +91,8 @@ export default function ManagerDailyRoster() {
           if (typeof config.watermarkScale === "number") setWatermarkScale(config.watermarkScale);
           if (typeof config.showLogo === "boolean") setShowLogo(config.showLogo);
           if (typeof config.showWatermarkText === "boolean") setShowWatermarkText(config.showWatermarkText);
+          if (Array.isArray(config.positions)) setPositionOptions(config.positions.map(String).filter(Boolean));
+          if (Array.isArray(config.visiblePositions)) setVisiblePositions(config.visiblePositions.map(String).filter(Boolean));
         } catch { /* keep local defaults */ }
       }
     } catch (error) {
@@ -98,6 +112,16 @@ export default function ManagerDailyRoster() {
     const employee = employees.find((item) => String(item.id) === selectedEmployee);
     if (employee) setPhone(String(employee.phone || ""));
   }, [selectedEmployee, employees]);
+  useEffect(() => {
+    if (!position) {
+      const first = availablePositions[0] || "مناوب";
+      setPosition(first);
+      return;
+    }
+    const assigned = dayAssignments.find((item) => item.position === position);
+    const candidate = assigned ? employeesForSpecialty.find((item) => String(item.id) === assigned.employeeId) : scheduledEmployees[0];
+    if (candidate && String(candidate.id) !== selectedEmployee) setSelectedEmployee(String(candidate.id));
+  }, [availablePositions, dayAssignments, employeesForSpecialty, position, scheduledEmployees, selectedEmployee]);
 
   const save = async () => {
     if (!date || !specialty || !selectedEmployee) {
@@ -107,7 +131,9 @@ export default function ManagerDailyRoster() {
     setSaving(true);
     setMessage("");
     try {
-      await saveBackendDailyRosterAssignment({ rosterDate: date, specialty, employeeId: selectedEmployee, position, phone, notes, sortOrder: dayAssignments.length, template: { title, columns, headerRight, headerLeft, signatoryRole, signatoryName, watermarkText, watermarkOpacity, watermarkScale, showLogo, showWatermarkText } });
+      const nextPositions = Array.from(new Set([...positionOptions, position].filter(Boolean)));
+      await saveBackendDailyRosterAssignment({ rosterDate: date, specialty, employeeId: selectedEmployee, position, phone, notes, sortOrder: dayAssignments.length, template: { title, columns, headerRight, headerLeft, signatoryRole, signatoryName, watermarkText, watermarkOpacity, watermarkScale, showLogo, showWatermarkText, positions: nextPositions, visiblePositions } });
+      setPositionOptions(nextPositions);
       setMessage("تم حفظ المناوب بنجاح.");
       await load();
     } catch (error) {
@@ -120,13 +146,20 @@ export default function ManagerDailyRoster() {
   const print = () => {
     const settings = getSettings() as unknown as Record<string, unknown>;
     const department = String(settings.departmentName || "قسم المناوبات");
-    const logo = String(settings.logoUrl || settings.brandLogo || "");
-    const watermark = watermarkText || String(settings.watermarkText || settings.brandName || "حاضر");
+    const logo = String(settings.brandLogo || getBackendCompanyLogoUrl());
+    const configuredRows = Array.isArray(settings.pageHeaderRows) ? settings.pageHeaderRows as Array<{ right?: string; left?: string }> : [];
+    const effectiveHeaderRight = configuredRows.length ? configuredRows.map((row) => String(row.right || "")).join("\n") : headerRight;
+    const effectiveHeaderLeft = configuredRows.length ? configuredRows.map((row) => String(row.left || "")).join("\n") : headerLeft;
+    const watermark = String(settings.watermarkText || watermarkText || settings.brandName || "حاضر");
+    const effectiveOpacity = Number(settings.watermarkOpacityPercent ?? watermarkOpacity);
+    const effectiveScale = Number(settings.watermarkScalePercent ?? watermarkScale);
+    const effectiveShowLogo = showLogo && settings.headerShowLogo !== false;
+    const effectiveLogoSize = Math.max(60, Math.min(240, Number(settings.headerLogoSize || 120)));
     const reference = String(settings.rosterReference || "بـــــلا");
     const headOfDepartment = DEFAULT_SIGNATORY_ROLE;
     const esc = (value: unknown) => String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-    const rightHeaderHtml = esc(headerRight).replace(/\n/g, "<br>");
-    const leftHeaderHtml = esc(headerLeft).replace(/\n/g, "<br>");
+    const rightHeaderHtml = esc(effectiveHeaderRight).replace(/\n/g, "<br>");
+    const leftHeaderHtml = esc(effectiveHeaderLeft).replace(/\n/g, "<br>");
     const signatureRole = signatoryRole || String(settings.rosterSignature || headOfDepartment);
     const signatureName = signatoryName || "";
     const year = Number(month.slice(0, 4));
@@ -134,11 +167,13 @@ export default function ManagerDailyRoster() {
     const daysInMonth = new Date(year, monthNumber, 0).getDate();
     const pages = Array.from({ length: daysInMonth }, (_, index) => {
       const day = `${year}-${String(monthNumber).padStart(2, "0")}-${String(index + 1).padStart(2, "0")}`;
-      const rows = assignments.filter((item) => item.rosterDate === day);
+      const rows = assignments.filter((item) => item.rosterDate === day && (!visiblePositions.length || visiblePositions.includes(item.position)));
       const cells = rows.map((row) => `<tr>${columns.map((column) => `<td>${esc(column === "name" ? row.employeeName || "—" : column === "position" ? row.position || "مناوب" : column === "phone" ? row.phone || "—" : row.notes || "—")}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="${columns.length}">لا يوجد مناوبون مسجلون لهذا اليوم.</td></tr>`;
-      return `<section class="page"><div class="watermark">${showWatermarkText ? `<div>${Array(7).fill(`<span>${esc(watermark)}</span>`).join("")}</div>` : ""}${showLogo && logo ? `<img src="${esc(logo)}" alt="">` : ""}</div><header><div class="head"><div>${rightHeaderHtml}<br>${esc(department)}</div>${showLogo && logo ? `<img src="${esc(logo)}" alt="الشعار">` : "<div></div>"}<div dir="ltr">${leftHeaderHtml}<br>${esc(department)}</div></div><div class="stars"><span></span><b>★ ★ ★</b><span></span></div><div class="meta"><span>الرقم: ${esc(reference)}</span><span>التاريخ: ${day}</span></div><h1>${esc(title)} في ${esc(department)}</h1></header><table><thead><tr>${columns.map((column) => `<th>${columnLabels[column]}</th>`).join("")}</tr></thead><tbody>${cells}</tbody></table><footer><strong>${esc(signatureRole)}</strong>${signatureName ? `<br>${esc(signatureName)}` : ""}</footer></section>`;
+      const watermarkRows = Array.from({ length: WATHAEQI_WATERMARK_ROWS }, (_, row) => `<div class="watermark-text-row${row % 2 ? " watermark-text-row-offset" : ""}">${Array.from({ length: WATHAEQI_WATERMARK_COLUMNS }, () => `<span>${esc(watermark)}</span>`).join("")}</div>`).join("");
+      const stars = `<svg class="stars-svg" viewBox="0 0 58 18" aria-hidden="true"><path d="M8.5 1.2 10.4 6l5.8.4-4.4 3.7 1.4 5.6-4.7-3-4.7 3 1.4-5.6L.8 6.4 6.6 6l1.9-4.8Z"/><path d="M29 1.2 30.9 6l5.8.4-4.4 3.7 1.4 5.6-4.7-3-4.7 3 1.4-5.6-4.4-3.7 5.8-.4L29 1.2Z"/><path d="M49.5 1.2 51.4 6l5.8.4-4.4 3.7 1.4 5.6-4.7-3-4.7 3 1.4-5.6-4.4-3.7 5.8-.4 1.9-4.8Z"/></svg>`;
+      return `<section class="page"><div class="page-watermark">${showWatermarkText ? `<div class="watermark-text-pattern">${watermarkRows}</div>` : ""}${effectiveShowLogo && logo ? `<img class="watermark-logo" src="${esc(logo)}" alt="">` : ""}</div><header class="letterhead"><div class="head"><div class="head-side ar">${rightHeaderHtml}<br>${esc(department)}</div>${effectiveShowLogo && logo ? `<img class="header-logo" src="${esc(logo)}" alt="الشعار الرسمي">` : `<div class="header-logo-placeholder"></div>`}<div class="head-side en" dir="ltr">${leftHeaderHtml}<br>${esc(department)}</div></div><div class="stars-divider"><span class="black-line"></span>${stars}<span class="green-line"></span></div><div class="meta"><span>الرقم: ${esc(reference)}</span><span>التاريخ: ${day}</span></div><h1>${esc(title)} في ${esc(department)}</h1></header><table><thead><tr>${columns.map((column) => `<th>${columnLabels[column]}</th>`).join("")}</tr></thead><tbody>${cells}</tbody></table><footer><strong>${esc(signatureRole)}</strong>${signatureName ? `<br>${esc(signatureName)}` : ""}</footer></section>`;
     }).join("");
-    const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${esc(title)} ${month}</title><style>@page{size:A4 portrait;margin:0}*{box-sizing:border-box}body{margin:0;background:#eef2f7;color:#111827;font-family:Cairo,Arial,sans-serif}.page{position:relative;overflow:hidden;width:210mm;height:297mm;padding:13mm 14mm;display:flex;flex-direction:column;background:#fff;page-break-after:always}.page:last-child{page-break-after:auto}.watermark{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;opacity:${Math.max(0, Math.min(60, watermarkOpacity)) / 100};pointer-events:none}.watermark img{width:${Math.max(40, Math.min(180, watermarkScale))}mm;height:${Math.max(40, Math.min(180, watermarkScale))}mm;object-fit:contain;filter:grayscale(1)}.watermark>div{position:absolute;inset:15mm;display:flex;flex-wrap:wrap;align-content:space-around;justify-content:space-around;gap:24mm 18mm;transform:rotate(-28deg);font-size:11px;color:#64748b}.watermark span{white-space:nowrap}.head,table,footer{position:relative;z-index:1}.head{display:grid;grid-template-columns:1fr 28mm 1fr;align-items:center;gap:6mm;font-size:11px;font-weight:800;line-height:1.65}.head img{width:26mm;height:26mm;object-fit:contain;margin:auto}.stars{display:flex;align-items:center;gap:4mm;margin:3mm 0 2mm}.stars span{height:1px;flex:1;background:linear-gradient(90deg,#111827 0 50%,#16824a 50%)}.stars b{color:#b91c2b;letter-spacing:1mm}.meta{display:flex;justify-content:space-between;font-size:11px;font-weight:700}.page h1{text-align:center;font-size:17px;margin:8mm 0 6mm}.page table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12px}.page th,.page td{border:1px solid #334155;padding:4mm 3mm;text-align:center;vertical-align:middle;overflow-wrap:anywhere}.page th{background:#e2e8f0;font-weight:900}.page footer{margin-top:auto;text-align:left;font-size:13px;font-weight:800}@media print{body{background:#fff}}</style></head><body>${pages}</body></html>`;
+    const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${esc(title)} ${month}</title><style>@page{size:A4 portrait;margin:0}*{box-sizing:border-box}body{margin:0;background:#eef2f7;color:#111827;font-family:Amiri,"Aref Ruqaa",Cairo,Arial,sans-serif}.page{position:relative;overflow:hidden;width:210mm;height:297mm;padding:5mm;display:flex;flex-direction:column;background:#fff;page-break-after:always;break-after:page}.page:last-child{page-break-after:auto}.page-watermark{position:absolute;inset:0;width:210mm;height:297mm;overflow:hidden;pointer-events:none;print-color-adjust:exact}.watermark-logo{position:absolute;z-index:1;top:50%;left:50%;width:93.75%;height:93.75%;transform:translate(-50%,-50%) scale(${Math.max(.4,Math.min(1.8,effectiveScale / 100))});object-fit:contain;opacity:${Math.max(0,Math.min(60,effectiveOpacity)) / 100};filter:none}.watermark-text-pattern{position:absolute;z-index:0;inset:2.4mm 3.2mm 3mm;display:flex;flex-direction:column;align-items:center;justify-content:space-between;overflow:hidden;opacity:${Math.max(0,Math.min(60,effectiveOpacity)) / 100};print-color-adjust:exact}.watermark-text-row{display:flex;flex:0 0 auto;width:max-content;gap:6.16mm;white-space:nowrap}.watermark-text-row-offset{transform:translateX(-10.3mm)}.watermark-text-pattern span{color:#73777d;text-align:center;font-family:"Aref Ruqaa",serif;font-size:11pt;font-weight:400;display:inline-block;transform:scale(${Math.max(.4,Math.min(1.8,effectiveScale / 100))});transform-origin:center;line-height:1;white-space:nowrap}.letterhead,table,footer{position:relative;z-index:2}.head{display:grid;grid-template-columns:minmax(0,1fr) ${Math.max(60, Math.min(240, effectiveLogoSize)) / 3.78}mm minmax(0,1fr);align-items:center;gap:4mm;min-height:${Math.max(60, Math.min(240, effectiveLogoSize)) / 3.78}mm;font-size:11pt;font-weight:800;line-height:1.65}.head-side.ar{text-align:right;direction:rtl}.head-side.en{text-align:left;direction:ltr}.header-logo{width:${Math.max(60, Math.min(240, effectiveLogoSize)) / 3.78}mm;height:${Math.max(60, Math.min(240, effectiveLogoSize)) / 3.78}mm;object-fit:contain;margin:auto}.header-logo-placeholder{width:${Math.max(60, Math.min(240, effectiveLogoSize)) / 3.78}mm;height:${Math.max(60, Math.min(240, effectiveLogoSize)) / 3.78}mm}.stars-divider{display:flex;align-items:center;gap:4mm;margin:3mm 0 2mm}.stars-divider span{height:0;flex:1;border-top:1px solid #111}.stars-divider .green-line{border-color:#16824a}.stars-svg{width:18mm;height:5.5mm;fill:#c91111;flex:0 0 18mm}.meta{display:flex;justify-content:space-between;font-size:11pt;font-weight:700;line-height:1.6}.page h1{text-align:center;font-size:17pt;margin:8mm 0 6mm}.page table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12pt}.page th,.page td{border:1px solid #334155;padding:4mm 3mm;text-align:center;vertical-align:middle;overflow-wrap:anywhere}.page th{background:#e2e8f0;font-weight:900}.page footer{margin-top:auto;text-align:left;font-size:13pt;font-weight:800;line-height:1.6}@media print{body{background:#fff}.page{margin:0}}</style></head><body>${pages}</body></html>`;
     const printUrl = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
     const popup = window.open(printUrl, "_blank", "width=900,height=1000");
     if (!popup) { URL.revokeObjectURL(printUrl); window.alert("اسمح بفتح النوافذ المنبثقة لطباعة الجدول."); return; }
@@ -163,7 +198,8 @@ export default function ManagerDailyRoster() {
       </CardContent></Card>
       <Card><CardHeader><CardTitle>تخصيص الأعمدة</CardTitle></CardHeader><CardContent className="flex flex-wrap gap-4">{(Object.keys(columnLabels) as ColumnKey[]).map((column) => <label key={column} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={columns.includes(column)} onChange={() => setColumns((current) => current.includes(column) ? current.filter((item) => item !== column) : [...current, column])} />{columnLabels[column]}</label>)}</CardContent></Card>
       <Card><CardHeader><CardTitle>إعدادات الوثيقة الرسمية</CardTitle><CardDescription>مطابقة لنمط Wathaeqi: رأس ثلاثي الأعمدة، علامة مائية قابلة للتحكم، وفاصل ثلاث نجوم وتوقيع مستقل.</CardDescription></CardHeader><CardContent className="grid gap-4 md:grid-cols-2"><label className="space-y-1 text-sm font-semibold">الرأس العربي<textarea className="input min-h-20 w-full" value={headerRight} onChange={(event) => setHeaderRight(event.target.value)} /></label><label className="space-y-1 text-sm font-semibold">الرأس الإنكليزي<textarea className="input min-h-20 w-full" dir="ltr" value={headerLeft} onChange={(event) => setHeaderLeft(event.target.value)} /></label><label className="space-y-1 text-sm font-semibold">صفة الموقّع<input className="input w-full" value={signatoryRole} onChange={(event) => setSignatoryRole(event.target.value)} /></label><label className="space-y-1 text-sm font-semibold">اسم الموقّع<input className="input w-full" value={signatoryName} onChange={(event) => setSignatoryName(event.target.value)} /></label><label className="space-y-1 text-sm font-semibold">نص العلامة المائية<input className="input w-full" value={watermarkText} onChange={(event) => setWatermarkText(event.target.value)} /></label><label className="space-y-1 text-sm font-semibold">شفافية العلامة المائية (%)<input type="number" min="0" max="60" className="input w-full" value={watermarkOpacity} onChange={(event) => setWatermarkOpacity(Number(event.target.value))} /></label><label className="space-y-1 text-sm font-semibold">حجم شعار العلامة المائية (%)<input type="number" min="40" max="180" className="input w-full" value={watermarkScale} onChange={(event) => setWatermarkScale(Number(event.target.value))} /></label><div className="flex flex-wrap items-center gap-5 pt-6 text-sm"><label className="flex items-center gap-2"><input type="checkbox" checked={showLogo} onChange={(event) => setShowLogo(event.target.checked)} />إظهار الشعار</label><label className="flex items-center gap-2"><input type="checkbox" checked={showWatermarkText} onChange={(event) => setShowWatermarkText(event.target.checked)} />إظهار النص المائي</label></div><p className="md:col-span-2 text-xs text-muted-foreground">يُحفظ هذا القالب عند الضغط على «حفظ المناوب» ويُطبّق على الاختصاص المحدد.</p></CardContent></Card>
-      <Card><CardHeader><CardTitle className="flex items-center gap-2"><UserPlus className="h-5 w-5 text-primary" />إضافة أو تعديل مناوب</CardTitle></CardHeader><CardContent className="grid gap-4 md:grid-cols-5"><label className="space-y-1 text-sm font-semibold md:col-span-2">الموظف<select className="input w-full" value={selectedEmployee} onChange={(event) => setSelectedEmployee(event.target.value)}><option value="">اختر الموظف</option>{employeesForSpecialty.map((employee) => <option key={String(employee.id)} value={String(employee.id)}>{employee.name}</option>)}</select></label><label className="space-y-1 text-sm font-semibold">الصفة<input className="input w-full" value={position} onChange={(event) => setPosition(event.target.value)} /></label><label className="space-y-1 text-sm font-semibold">الهاتف<input className="input w-full" value={phone} onChange={(event) => setPhone(event.target.value)} /></label><label className="space-y-1 text-sm font-semibold">الملاحظات<input className="input w-full" value={notes} onChange={(event) => setNotes(event.target.value)} /></label><Button className="md:col-span-5 md:w-fit" onClick={save} disabled={saving}><Save className="ml-2 h-4 w-4" />{saving ? "جاري الحفظ…" : "حفظ المناوب"}</Button></CardContent></Card>
+      <Card><CardHeader><CardTitle className="flex items-center gap-2"><UserPlus className="h-5 w-5 text-primary" />إضافة أو تعديل مناوب حسب الصفة</CardTitle><CardDescription>اختر الصفة؛ سيقترح النظام تلقائياً موظفاً يعمل فعلياً في هذا التاريخ وفق جدول دوامه الإداري أو التناوبي.</CardDescription></CardHeader><CardContent className="grid gap-4 md:grid-cols-5"><label className="space-y-1 text-sm font-semibold">الصفة<select className="input w-full" value={position} onChange={(event) => setPosition(event.target.value)}><option value="">اختر الصفة</option>{availablePositions.map((item) => <option key={item} value={item}>{item}</option>)}</select></label><label className="space-y-1 text-sm font-semibold md:col-span-2">الموظف المجدول فعلياً<select className="input w-full" value={selectedEmployee} onChange={(event) => setSelectedEmployee(event.target.value)}><option value="">اختر الموظف</option>{scheduledEmployees.map((employee) => <option key={String(employee.id)} value={String(employee.id)}>{employee.name} — {employee.jobNumber}</option>)}</select></label><label className="space-y-1 text-sm font-semibold">الهاتف<input className="input w-full" value={phone} onChange={(event) => setPhone(event.target.value)} /></label><label className="space-y-1 text-sm font-semibold">الملاحظات<input className="input w-full" value={notes} onChange={(event) => setNotes(event.target.value)} /></label><Button className="md:col-span-5 md:w-fit" onClick={save} disabled={saving}><Save className="ml-2 h-4 w-4" />{saving ? "جاري الحفظ…" : "حفظ المناوب"}</Button></CardContent></Card>
+      <Card><CardHeader><CardTitle>الصفات الظاهرة في التقرير</CardTitle><CardDescription>اتركها بدون تحديد لإظهار جميع الصفات المحفوظة، أو حدد صفات بعينها لتظهر في الطباعة.</CardDescription></CardHeader><CardContent className="flex flex-wrap gap-4">{availablePositions.map((item) => <label key={item} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!visiblePositions.length || visiblePositions.includes(item)} onChange={() => setVisiblePositions((current) => current.length ? current.includes(item) ? current.filter((value) => value !== item) : [...current, item] : availablePositions.filter((value) => value !== item))} />{item}</label>)}</CardContent></Card>
       {message && <div className="rounded-xl border border-primary/30 bg-primary/5 p-3 text-sm font-semibold">{message}</div>}
       <Card><CardHeader><CardTitle>مناوبو {date}</CardTitle><CardDescription>{loading ? "جاري التحميل…" : `عدد المناوبين: ${dayAssignments.length}`}</CardDescription></CardHeader><CardContent><div className="overflow-x-auto"><table className="w-full text-right text-sm"><thead><tr className="border-b"><th className="p-2">الاسم</th><th className="p-2">الاختصاص</th><th className="p-2">الصفة</th><th className="p-2">الهاتف</th><th className="p-2">الملاحظات</th></tr></thead><tbody>{dayAssignments.map((row) => <tr key={row.id} className="border-b"><td className="p-2">{row.employeeName || "—"}</td><td className="p-2">{row.specialty}</td><td className="p-2">{row.position || "مناوب"}</td><td className="p-2">{row.phone || "—"}</td><td className="p-2">{row.notes || "—"}</td></tr>)}{!dayAssignments.length && <tr><td colSpan={5} className="p-6 text-center text-muted-foreground">لا توجد مناوبات محفوظة لهذا اليوم.</td></tr>}</tbody></table></div></CardContent></Card>
     </div>
