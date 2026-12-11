@@ -754,7 +754,7 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
       final brandName = '${settings['brandName'] ?? settings['companyName'] ?? 'حاضر'}'.trim();
       final watermarkText = '${settings['watermarkText'] ?? brandName}'.trim();
       final organization = '${settings['organizationName'] ?? settings['organization'] ?? brandName}'.trim();
-      final department = '${settings['departmentName'] ?? settings['department'] ?? 'قسم المناوبات'}'.trim();
+      final department = '${settings['departmentName'] ?? settings['department'] ?? ''}'.trim();
       final reference = '${settings['rosterReference'] ?? 'بـــــلا'}'.trim();
       final signature = '${settings['rosterSignature'] ?? settings['managerName'] ?? 'رئيس القسم'}'.trim();
       final headerRows = _list(settings['pageHeaderRows']);
@@ -773,6 +773,21 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
         if (response.data != null && response.data!.isNotEmpty) logo = pw.MemoryImage(Uint8List.fromList(response.data!));
       }
       final assignments = _list(roster['assignments']);
+      final employeeRows = await api.employees();
+      final employeesById = <String, Map<String, dynamic>>{
+        for (final row in employeeRows.whereType<Map>()) '${row['id']}': Map<String, dynamic>.from(row),
+      };
+      String actualPosition(Map<String, dynamic> item) {
+        final employee = employeesById['${item['employeeId']}'];
+        final specialties = employee?['specialties'] is List
+            ? (employee!['specialties'] as List).map((value) => '$value').where((value) => value.trim().isNotEmpty).toList()
+            : <String>[];
+        final selectedSpecialty = '${item['specialty'] ?? ''}'.trim();
+        final matching = specialties.where((value) => value.trim() == selectedSpecialty);
+        if (matching.isNotEmpty) return matching.first;
+        final fallback = '${item['position'] ?? selectedSpecialty}'.trim();
+        return specialties.isNotEmpty ? specialties.first : (fallback.isEmpty ? 'مناوب' : fallback);
+      }
       final daysInMonth = DateTime(_from.year, _from.month + 1, 0).day;
       final pdf = pw.Document();
       pw.Widget text(String value, {bool strong = false, double size = 11}) => pw.Text(
@@ -798,11 +813,11 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
             textDirection: pw.TextDirection.rtl,
             child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
               pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.center, children: [
-                pw.Expanded(child: pw.Align(alignment: pw.Alignment.centerRight, child: text('$headerRight\n$department', strong: true, size: 10))),
+                pw.Expanded(child: pw.Align(alignment: pw.Alignment.centerRight, child: text(department.isEmpty ? headerRight : '$headerRight\n$department', strong: true, size: 10))),
                 pw.SizedBox(width: 6 * PdfPageFormat.mm),
                 if (showLogo && logo != null) pw.SizedBox(width: 32 * PdfPageFormat.mm, height: 32 * PdfPageFormat.mm, child: pw.Image(logo, fit: pw.BoxFit.contain)) else pw.SizedBox(width: 32 * PdfPageFormat.mm),
                 pw.SizedBox(width: 6 * PdfPageFormat.mm),
-                pw.Expanded(child: pw.Align(alignment: pw.Alignment.centerLeft, child: text('$headerLeft\n$department', strong: true, size: 10))),
+                pw.Expanded(child: pw.Align(alignment: pw.Alignment.centerLeft, child: text(department.isEmpty ? headerLeft : '$headerLeft\n$department', strong: true, size: 10))),
               ]),
               pw.SizedBox(height: 2 * PdfPageFormat.mm),
               pw.Row(children: [pw.Expanded(child: pw.Container(height: .25 * PdfPageFormat.mm, color: PdfColor.fromInt(0xff111827))), pw.Padding(padding: pw.EdgeInsets.symmetric(horizontal: 3 * PdfPageFormat.mm), child: text('★ ★ ★', strong: true, size: 10)), pw.Expanded(child: pw.Container(height: .25 * PdfPageFormat.mm, color: PdfColor.fromInt(0xff16824a)))]),
@@ -811,7 +826,7 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
               pw.Divider(color: PdfColor.fromInt(0xff111827)),
               pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [text('الرقم: $reference', strong: true, size: 10), text('التاريخ: $date', strong: true, size: 10)]),
               pw.SizedBox(height: 7 * PdfPageFormat.mm),
-              text('جدول بأسماء المناوبين في $department', strong: true, size: 14),
+              text(department.isEmpty ? 'جدول بأسماء المناوبين' : 'جدول بأسماء المناوبين في $department', strong: true, size: 14),
               if (specialty.isNotEmpty) pw.Padding(padding: pw.EdgeInsets.only(top: 2 * PdfPageFormat.mm), child: text('الاختصاص: $specialty', strong: true, size: 11)),
               pw.SizedBox(height: 6 * PdfPageFormat.mm),
               pw.Table(
@@ -819,7 +834,7 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
                 columnWidths: const {0: pw.FlexColumnWidth(2.2), 1: pw.FlexColumnWidth(1.8), 2: pw.FlexColumnWidth(1.4), 3: pw.FlexColumnWidth(2)},
                 children: [
                   pw.TableRow(children: [cell('الاسم الثلاثي', header: true), cell('الصفة', header: true), cell('رقم الهاتف', header: true), cell('ملاحظات', header: true)]),
-                  ...rows.map((item) => pw.TableRow(children: [cell('${item['employeeName'] ?? '—'}'), cell('${item['position'] ?? 'مناوب'}'), cell('${item['phone'] ?? '—'}'), cell('${item['notes'] ?? '—'}')]))
+                  ...rows.map((item) => pw.TableRow(children: [cell('${item['employeeName'] ?? '—'}'), cell(actualPosition(item)), cell('${item['phone'] ?? '—'}'), cell('${item['notes'] ?? '—'}')]))
                 ],
               ),
               if (rows.isEmpty) pw.Padding(padding: pw.EdgeInsets.only(top: 8 * PdfPageFormat.mm), child: text('لا يوجد مناوبون مسجلون لهذا اليوم.', size: 11)),
