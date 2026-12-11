@@ -54,6 +54,8 @@ jobs:
         run: node scripts/verify-api-origin-centralization.mjs
       - name: Test Pages API proxy origin guard
         run: node scripts/test-proxy-origin-guard.mjs
+      - name: Test production and local API origin resolution
+        run: node scripts/test-api-origin-resolution.mjs
       - name: Verify historical attendance data quality summaries
         run: bun run scripts/verify-attendance-data-quality.ts
       - name: Verify employee configuration health summaries
