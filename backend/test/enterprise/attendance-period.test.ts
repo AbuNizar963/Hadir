@@ -183,3 +183,14 @@ test("backend consumers share strict administrative workday normalization", () =
     [],
   );
 });
+
+test("administrative workday parser accepts API employee shape as well as database rows", () => {
+  assert.deepEqual(
+    getAdministrativeWorkDays({ workDays: [0, 1, 4] }),
+    [0, 1, 4],
+  );
+  assert.deepEqual(
+    getAdministrativeWorkDays({ workDays: [], workDaysJson: "[0,1,2]" }),
+    [],
+  );
+});
