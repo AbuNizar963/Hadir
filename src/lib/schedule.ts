@@ -24,7 +24,6 @@ export interface ScheduleCountdown {
 }
 
 const DAY_MS = 86_400_000;
-const DEFAULT_ADMIN_DAYS = [0, 1, 2, 3, 4];
 function isValidClockTime(value: unknown): boolean {
   return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(String(value ?? "").trim());
 }
@@ -143,7 +142,7 @@ export function getEmployeeScheduleStatus(
   target: Date = new Date(),
   timeZone = getSystemTimeZone(),
 ): ScheduleStatus {
-  const period = getEmployeeWorkPeriod(employee, target, timeZone);
+  const period = getActiveWorkPeriod(employee, target, timeZone);
   if (!employee) return { isWorkDay: false, label: "غير محدد" };
   if (period.kind === "NOT_STARTED")
     return {
@@ -174,8 +173,17 @@ export function getEmployeeScheduleStatus(
       cycleTotal: info.daysOn + info.daysOff,
     };
   }
-  if (period.kind === "OFF")
+  if (period.kind === "OFF") {
+    const previous = getPreviousAdminPeriodForTargetDay(employee, target, timeZone);
+    if (previous?.end && target.getTime() >= previous.end.getTime()) {
+      return {
+        isWorkDay: false,
+        label: "فترة راحة",
+        detail: "انتهى الدوام السابق · فترة الراحة مستمرة حتى منتصف الليل",
+      };
+    }
     return { isWorkDay: false, label: "إجازة أسبوعية", detail: period.detail };
+  }
   if (period.end && target.getTime() >= period.end.getTime()) {
     const next = getNextAdminWorkStart(employee, target, timeZone);
     return {
@@ -216,6 +224,20 @@ export function getEmployeeWorkPeriod(
         detail: "يجب تحديد وقت بداية ونهاية صالحين لهذا الموظف.",
       };
     const day = dayKey(target, timeZone);
+    if (
+      employee.workDays !== undefined &&
+      (!Array.isArray(employee.workDays) ||
+        employee.workDays.some((value) => !Number.isInteger(value) || value < 0 || value > 6))
+    ) {
+      return {
+        isWorkDay: false,
+        kind: "INVALID",
+        start: null,
+        end: null,
+        label: "أيام الدوام غير صالحة",
+        detail: "راجع أيام الدوام المحددة لهذا الموظف.",
+      };
+    }
     const workDays = normalizeWorkDays(employee.workDays);
     const weekday = new Date(dayNumber(day) * DAY_MS).getUTCDay();
     if (!workDays.includes(weekday))
@@ -310,6 +332,23 @@ export function getEmployeeWorkPeriod(
   };
 }
 
+function getPreviousAdminPeriodForTargetDay(
+  employee: Employee,
+  target: Date,
+  timeZone: string,
+): WorkPeriod | null {
+  const previousInstant = new Date(target.getTime() - DAY_MS);
+  const previous = getEmployeeWorkPeriod(employee, previousInstant, timeZone);
+  if (
+    (previous.kind !== "ADMIN" && previous.kind !== "NOT_STARTED") ||
+    !previous.start ||
+    !previous.end ||
+    dayKey(previous.end, timeZone) !== dayKey(target, timeZone)
+  )
+    return null;
+  return previous;
+}
+
 export function getActiveWorkPeriod(
   employee: Employee | null | undefined,
   target: Date = new Date(),
@@ -317,6 +356,22 @@ export function getActiveWorkPeriod(
 ): WorkPeriod {
   const current = getEmployeeWorkPeriod(employee, target, timeZone);
   if (current.isWorkDay) return current;
+  if (String(employee?.scheduleType ?? "ADMIN").toUpperCase() === "ADMIN") {
+    const previous = getPreviousAdminPeriodForTargetDay(employee, target, timeZone);
+    if (
+      previous?.start &&
+      previous.end &&
+      target.getTime() >= previous.start.getTime() &&
+      target.getTime() < previous.end.getTime()
+    ) {
+      return {
+        ...previous,
+        isWorkDay: true,
+        kind: "ADMIN",
+        label: "دوام إداري",
+      };
+    }
+  }
   if (employee?.scheduleType === "ROTATION" && employee.rotationStartDate) {
     const previous = new Date(target.getTime() - DAY_MS);
     const previousPeriod = getEmployeeWorkPeriod(employee, previous, timeZone);
@@ -338,7 +393,7 @@ export function getScheduleCountdown(
   timeZone = getSystemTimeZone(),
 ): ScheduleCountdown {
   if (!employee) return { kind: "NONE", target: null, label: "" };
-  const period = getEmployeeWorkPeriod(employee, target, timeZone);
+  const period = getActiveWorkPeriod(employee, target, timeZone);
   if (period.kind === "NOT_STARTED")
     return {
       kind: "NEXT_WORK_START",
@@ -347,6 +402,24 @@ export function getScheduleCountdown(
     };
   if (period.isWorkDay && period.end && period.end.getTime() > target.getTime())
     return { kind: "WORK_END", target: period.end, label: "ينتهي العمل خلال" };
+  if (
+    (employee.scheduleType ?? "ADMIN") === "ADMIN" &&
+    period.kind === "OFF"
+  ) {
+    const previous = getPreviousAdminPeriodForTargetDay(employee, target, timeZone);
+    if (previous?.end && target.getTime() >= previous.end.getTime()) {
+      const midnight = localDateTimeUtc(
+        addLocalDaysToKey(dayKey(target, timeZone), 1),
+        "00:00",
+        timeZone,
+      );
+      return {
+        kind: "REST_UNTIL_MIDNIGHT",
+        target: midnight,
+        label: "تنتهي فترة الراحة اليومية خلال",
+      };
+    }
+  }
   if (
     (employee.scheduleType ?? "ADMIN") === "ADMIN" &&
     period.kind === "ADMIN" &&
@@ -503,7 +576,7 @@ function getRotationInfo(
 }
 
 function normalizeWorkDays(days: number[] | undefined): number[] {
-  if (!Array.isArray(days)) return [...DEFAULT_ADMIN_DAYS];
+  if (!Array.isArray(days)) return [];
   return [
     ...new Set(
       days.filter((day) => Number.isInteger(day) && day >= 0 && day <= 6),
