@@ -159,7 +159,20 @@ export default function ManagerDailyRoster() {
     setNotes("");
   };
 
-  const print = () => {
+  const print = async () => {
+    const popup = window.open("", "_blank", "width=900,height=1000");
+    if (!popup) {
+      window.alert("اسمح بفتح النوافذ المنبثقة لطباعة الجدول.");
+      return;
+    }
+    popup.document.title = "جاري تجهيز تقرير المناوبين";
+    let assignmentsForPrint = assignments;
+    try {
+      const latest = await getBackendDailyRoster(month, specialty);
+      assignmentsForPrint = latest.assignments || [];
+    } catch {
+      // Keep the already loaded rows if the refresh is temporarily unavailable.
+    }
     const settings = getSettings() as unknown as Record<string, unknown>;
     const department = String(settings.departmentName || "").trim();
     const logo = String(settings.brandLogo || getBackendCompanyLogoUrl());
@@ -183,27 +196,30 @@ export default function ManagerDailyRoster() {
     const daysInMonth = new Date(year, monthNumber, 0).getDate();
     const pages = Array.from({ length: daysInMonth }, (_, index) => {
       const day = `${year}-${String(monthNumber).padStart(2, "0")}-${String(index + 1).padStart(2, "0")}`;
-      const rows = assignments.filter((item) => item.rosterDate === day && (!visiblePositions.length || visiblePositions.includes(item.position)));
+      const rows = assignmentsForPrint.filter((item) => item.rosterDate === day && (!visiblePositions.length || visiblePositions.includes(item.position)));
       const cells = rows.map((row) => `<tr>${columns.map((column) => `<td>${esc(column === "name" ? row.employeeName || "—" : column === "position" ? row.position || "مناوب" : column === "phone" ? row.phone || "—" : row.notes || "—")}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="${columns.length}">لا يوجد مناوبون مسجلون لهذا اليوم.</td></tr>`;
       const watermarkRows = Array.from({ length: WATHAEQI_WATERMARK_ROWS }, (_, row) => `<div class="watermark-text-row${row % 2 ? " watermark-text-row-offset" : ""}">${Array.from({ length: WATHAEQI_WATERMARK_COLUMNS }, () => `<span>${esc(watermark)}</span>`).join("")}</div>`).join("");
-      const stars = `<svg class="stars-svg" viewBox="0 0 58 18" aria-hidden="true"><path d="M8.5 1.2 10.4 6l5.8.4-4.4 3.7 1.4 5.6-4.7-3-4.7 3 1.4-5.6L.8 6.4 6.6 6l1.9-4.8Z"/><path d="M29 1.2 30.9 6l5.8.4-4.4 3.7 1.4 5.6-4.7-3-4.7 3 1.4-5.6-4.4-3.7 5.8-.4L29 1.2Z"/><path d="M49.5 1.2 51.4 6l5.8.4-4.4 3.7 1.4 5.6-4.7-3-4.7 3 1.4-5.6-4.4-3.7 5.8-.4 1.9-4.8Z"/></svg>`;
+      const stars = `<svg class="stars-svg" viewBox="0 0 58 18" role="img" aria-label="ثلاث نجوم" style="display:block;fill:#c91111;stroke:none"><path fill="#c91111" d="M8.5 1.2 10.4 6l5.8.4-4.4 3.7 1.4 5.6-4.7-3-4.7 3 1.4-5.6L.8 6.4 6.6 6l1.9-4.8Z"/><path fill="#c91111" d="M29 1.2 30.9 6l5.8.4-4.4 3.7 1.4 5.6-4.7-3-4.7 3 1.4-5.6-4.4-3.7 5.8-.4L29 1.2Z"/><path fill="#c91111" d="M49.5 1.2 51.4 6l5.8.4-4.4 3.7 1.4 5.6-4.7-3-4.7 3 1.4-5.6-4.4-3.7 5.8-.4 1.9-4.8Z"/></svg>`;
       const departmentSuffix = department ? `<br>${esc(department)}` : "";
       const titleSuffix = department ? ` في ${esc(department)}` : "";
       return `<section class="page"><div class="page-watermark">${showWatermarkText ? `<div class="watermark-text-pattern">${watermarkRows}</div>` : ""}${effectiveShowLogo && logo ? `<img class="watermark-logo" src="${esc(logo)}" alt="">` : ""}</div><header class="letterhead"><div class="head"><div class="head-side ar">${rightHeaderHtml}${departmentSuffix}</div>${effectiveShowLogo && logo ? `<img class="header-logo" src="${esc(logo)}" alt="الشعار الرسمي">` : `<div class="header-logo-placeholder"></div>`}<div class="head-side en" dir="ltr">${leftHeaderHtml}${departmentSuffix}</div></div><div class="stars-divider"><span class="black-line"></span>${stars}<span class="green-line"></span></div><div class="meta"><span>الرقم: ${esc(reference)}</span><span>التاريخ: ${day}</span></div><h1>${esc(title)}${titleSuffix}</h1></header><table><thead><tr>${columns.map((column) => `<th>${columnLabels[column]}</th>`).join("")}</tr></thead><tbody>${cells}</tbody></table><footer><strong>${esc(signatureRole)}</strong>${signatureName ? `<br>${esc(signatureName)}` : ""}</footer></section>`;
     }).join("");
     const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${esc(title)} ${month}</title><style>@font-face{font-family:Amiri;src:url('${window.location.origin}/fonts/amiri-regular.ttf') format('truetype');font-weight:400}@font-face{font-family:Amiri;src:url('${window.location.origin}/fonts/amiri-bold.ttf') format('truetype');font-weight:700}@font-face{font-family:'Aref Ruqaa';src:url('${window.location.origin}/fonts/ArefRuqaa-Regular.ttf') format('truetype');font-weight:400}@page{size:A4 portrait;margin:0}*{box-sizing:border-box}body{margin:0;background:#eef2f7;color:#111827;font-family:Amiri,"Aref Ruqaa",Cairo,Arial,sans-serif}.page{position:relative;overflow:hidden;width:210mm;height:297mm;padding:5mm;display:flex;flex-direction:column;background:#fff;page-break-after:always;break-after:page}.page:last-child{page-break-after:auto}.page-watermark{position:absolute;inset:0;width:210mm;height:297mm;overflow:hidden;pointer-events:none;print-color-adjust:exact}.watermark-logo{position:absolute;z-index:1;top:50%;left:50%;width:93.75%;height:93.75%;transform:translate(-50%,-50%) scale(${Math.max(.4,Math.min(1.8,effectiveScale / 100))});object-fit:contain;opacity:${Math.max(0,Math.min(60,effectiveOpacity)) / 100};filter:none}.watermark-text-pattern{position:absolute;z-index:0;inset:2.4mm 3.2mm 3mm;display:flex;flex-direction:column;align-items:center;justify-content:space-between;overflow:hidden;opacity:${Math.max(0,Math.min(60,effectiveOpacity)) / 100};print-color-adjust:exact}.watermark-text-row{display:flex;flex:0 0 auto;width:max-content;gap:6.16mm;white-space:nowrap}.watermark-text-row-offset{transform:translateX(-10.3mm)}.watermark-text-pattern span{color:#73777d;text-align:center;font-family:"Aref Ruqaa",serif;font-size:11pt;font-weight:400;display:inline-block;transform:scale(${Math.max(.4,Math.min(1.8,effectiveScale / 100))});transform-origin:center;line-height:1;white-space:nowrap}.letterhead,table,footer{position:relative;z-index:2}.head{display:grid;grid-template-columns:minmax(0,1fr) ${Math.max(60, Math.min(240, effectiveLogoSize)) / 3.78}mm minmax(0,1fr);align-items:center;gap:4mm;min-height:${Math.max(60, Math.min(240, effectiveLogoSize)) / 3.78}mm;font-size:11pt;font-weight:800;line-height:1.65}.head-side.ar{text-align:right;direction:rtl}.head-side.en{text-align:left;direction:ltr}.header-logo{width:${Math.max(60, Math.min(240, effectiveLogoSize)) / 3.78}mm;height:${Math.max(60, Math.min(240, effectiveLogoSize)) / 3.78}mm;object-fit:contain;margin:auto}.header-logo-placeholder{width:${Math.max(60, Math.min(240, effectiveLogoSize)) / 3.78}mm;height:${Math.max(60, Math.min(240, effectiveLogoSize)) / 3.78}mm}.stars-divider{display:flex;align-items:center;gap:.38rem;width:100%;min-height:.8rem;margin-top:.2rem;direction:ltr}.stars-divider span{height:.25rem;flex:1 1 0;clip-path:polygon(0 42%,100% 0,100% 100%,0 58%);background:#000}.stars-divider .green-line{background:#04993d;clip-path:polygon(0 0,100% 42%,100% 58%,0 100%)}.stars-svg{width:2.7rem;height:.82rem;flex:0 0 2.7rem;fill:#c91111;overflow:visible}.meta{display:flex;justify-content:space-between;font-size:11pt;font-weight:700;line-height:1.6}.page h1{text-align:center;font-size:17pt;margin:8mm 0 6mm}.page table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12pt}.page th,.page td{border:1px solid #334155;padding:4mm 3mm;text-align:center;vertical-align:middle;overflow-wrap:anywhere}.page th{background:#e2e8f0;font-weight:900}.page footer{margin-top:auto;text-align:left;font-size:13pt;font-weight:800;line-height:1.6}@media print{body{background:#fff}.page{margin:0}}</style></head><body>${pages}</body></html>`;
     const printUrl = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
-    const popup = window.open(printUrl, "_blank", "width=900,height=1000");
-    if (!popup) { URL.revokeObjectURL(printUrl); window.alert("اسمح بفتح النوافذ المنبثقة لطباعة الجدول."); return; }
     let printed = false;
-    const startPrint = () => {
+    const startPrint = async () => {
       if (printed) return;
       printed = true;
       popup.focus();
-      window.setTimeout(() => { popup.print(); URL.revokeObjectURL(printUrl); }, 300);
+      try {
+        await popup.document.fonts?.ready;
+        await Promise.all(Array.from(popup.document.images).map((image) => image.decode?.().catch(() => undefined)));
+      } catch { /* printing can continue with fallback fonts/images */ }
+      window.setTimeout(() => { popup.print(); URL.revokeObjectURL(printUrl); }, 500);
     };
+    popup.location.href = printUrl;
     popup.addEventListener("load", startPrint, { once: true });
-    window.setTimeout(startPrint, 1500);
+    window.setTimeout(() => { void startPrint(); }, 2500);
   };
 
   return <ManagerLayout title="المناوبون يومياً" subtitle="تخصيص جدول المناوبين اليومي وطباعته شهرياً" actions={<Button onClick={print}><Printer className="ml-2 h-4 w-4" />طباعة الشهر</Button>}>
