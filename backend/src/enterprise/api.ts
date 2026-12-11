@@ -39,6 +39,7 @@ import {
 import { evaluateEmployee, systemTimeZone, timeZoneResolver } from "./service";
 import { applyCorrections } from "./corrections";
 import { validateAttendancePolicy } from "./policies";
+import { DEFAULT_SYSTEM_TIME_ZONE } from "../system-timezone";
 import { listCorrections } from "./repository";
 import {
   administratorCanAccessEmployee,
@@ -880,7 +881,7 @@ export async function handleEnterpriseApi(
       );
     try {
       if (entity === "organization") {
-        const timezone = String(input.timezone || "Asia/Damascus").trim();
+        const timezone = String(input.timezone || DEFAULT_SYSTEM_TIME_ZONE).trim();
         if (!isValidTimeZone(timezone))
           return json({ error: "المنطقة الزمنية غير صالحة" }, 400, origin);
         await env.DB.prepare(
