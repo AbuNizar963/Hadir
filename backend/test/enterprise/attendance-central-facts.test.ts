@@ -93,15 +93,20 @@ test("missing daily-status facts are queued and rebuilt idempotently", async () 
       (id,job_number,name,status,location_id,schedule_type,work_start_time,work_end_time,work_days_json,created_at)
      VALUES ('emp-recovery','900','Recovery employee','active','main','ADMIN','08:00','17:00','[0,1,2,3,4]','2026-01-01T00:00:00.000Z')`,
   );
-  d1.DB.exec(
+  d1.db.exec(
     `INSERT INTO attendance
       (id,employee_id,job_number,employee_name,type,timestamp,lat,lng,distance_meters,device_id,ip,qr_code,location_id,challenge_id)
      VALUES ('attendance-recovery','emp-recovery','900','Recovery employee','check-in','${checkInAt}',0,0,0,'test-device','127.0.0.1','test','main',NULL)`,
   );
-  d1.DB.exec(
+  d1.db.exec(
     `INSERT INTO daily_attendance_status
       (attendance_day,employee_id,status,check_in_at,check_out_at,schedule_type,computed_at)
      VALUES ('${day}','emp-recovery','PRESENT','${checkInAt}',NULL,'ADMIN','${checkInAt}')`,
+  );
+  d1.db.exec(
+    `INSERT INTO daily_attendance_status
+      (attendance_day,employee_id,status,check_in_at,check_out_at,schedule_type,computed_at)
+     VALUES ('2026-12-11','emp-recovery','REST',NULL,NULL,'ADMIN','${checkInAt}')`,
   );
 
   const discovered = await enqueueMissingAttendanceFactRebuilds({ DB: DB as any }, 10);
