@@ -17,7 +17,10 @@ import { runScheduledLeaveBalances } from "./leave-balance-scheduler";
 import { completeExpiredHrLeaves } from "./hr-leave-completion";
 import { cleanupExpiredHrLeaveAttachments } from "./hr-leaves";
 import { reconcileLegacyAttendanceEvents } from "./attendance-mirror-reconciliation";
-import { getConfiguredSystemTimeZone } from "./system-timezone";
+import {
+  DEFAULT_SYSTEM_TIME_ZONE,
+  getConfiguredSystemTimeZone,
+} from "./system-timezone";
 import { runNotificationOutbox } from "./notification-outbox";
 import { processAttendanceDerivativeRebuildQueue } from "./attendance-engine-central";
 export { HadirRealtime };
@@ -188,7 +191,7 @@ export default {
           0,
           Math.floor(Number(body?.employeeCursor || 0)),
         );
-        const timezone = await getConfiguredSystemTimeZone(env.DB, String(env.APP_TIMEZONE || "Asia/Damascus"));
+        const timezone = await getConfiguredSystemTimeZone(env.DB, String(env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE));
         const now = new Date();
         const current = new Intl.DateTimeFormat("en-CA", {
           timeZone: timezone,
@@ -467,7 +470,7 @@ export default {
           .toUpperCase();
       }
       if (country) {
-        const timezone = await getConfiguredSystemTimeZone(env.DB, String(env.APP_TIMEZONE || "Asia/Damascus"));
+        const timezone = await getConfiguredSystemTimeZone(env.DB, String(env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE));
         const year = Number(
           new Intl.DateTimeFormat("en-US", {
             timeZone: timezone,
