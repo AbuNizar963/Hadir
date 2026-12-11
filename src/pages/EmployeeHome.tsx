@@ -1036,7 +1036,9 @@ export default function EmployeeHome() {
                     )
                   : leaveReturnPeriod?.start ?? null,
                 badge: "في إجازة معتمدة",
-                title: "يبدأ دوامك بعد الإجازة في:",
+                title: activeHrLeaveRequest
+                  ? "تنتهي الإجازة المعتمدة بعد:"
+                  : "يبدأ دوامك بعد الإجازة في:",
                 helper: activeHrLeaveRequest
                   ? `ينتهي طلب الإجازة المعتمد: ${formatDateTimeForEmployee(
                       new Date(
