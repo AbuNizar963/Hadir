@@ -1053,12 +1053,12 @@ export default {
         ].some((field) => b[field] !== undefined);
         if (scheduleFieldsChanged) {
           const validation = validateEmployeeSchedule({
-            scheduleType: b.scheduleType ?? current.schedule_type,
-            rotationStartDate: b.rotationStartDate ?? current.rotation_start_date,
-            rotationDaysOn: b.rotationDaysOn ?? current.rotation_days_on,
-            rotationDaysOff: b.rotationDaysOff ?? current.rotation_days_off,
-            workStartTime: b.workStartTime ?? current.work_start_time,
-            workEndTime: b.workEndTime ?? current.work_end_time,
+            scheduleType: b.scheduleType !== undefined ? b.scheduleType : current.schedule_type,
+            rotationStartDate: b.rotationStartDate !== undefined ? b.rotationStartDate : current.rotation_start_date,
+            rotationDaysOn: b.rotationDaysOn !== undefined ? b.rotationDaysOn : current.rotation_days_on,
+            rotationDaysOff: b.rotationDaysOff !== undefined ? b.rotationDaysOff : current.rotation_days_off,
+            workStartTime: b.workStartTime !== undefined ? b.workStartTime : current.work_start_time,
+            workEndTime: b.workEndTime !== undefined ? b.workEndTime : current.work_end_time,
             workDays: b.workDays,
             workDaysJson: current.work_days_json,
           });
