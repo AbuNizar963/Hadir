@@ -203,6 +203,28 @@ function employeeOut(row: any, policyMinutes = 0) {
   };
 }
 
+function normalizeClockTime(value: unknown): string | null {
+  const match = /^(\d{1,2}):([0-5]\d)$/.exec(String(value ?? "").trim());
+  if (!match) return null;
+  const hour = Number(match[1]);
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23) return null;
+  return `${String(hour).padStart(2, "0")}:${match[2]}`;
+}
+
+function isValidClockTime(value: unknown): boolean {
+  return normalizeClockTime(value) !== null;
+}
+
+function isValidIsoDay(value: unknown): boolean {
+  const day = String(value ?? "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const parsed = new Date(`${day}T00:00:00.000Z`);
+  return (
+    Number.isFinite(parsed.getTime()) &&
+    parsed.toISOString().slice(0, 10) === day
+  );
+}
+
 function jsonArray(value: unknown): unknown[] {
   try {
     const parsed = JSON.parse(String(value || "[]"));
@@ -255,6 +277,86 @@ async function saveEmployee(
   if (!current) return json({ error: "الموظف غير موجود" }, 404, o);
   if (!(await administratorCanAccessEmployee(env.DB, a, id)))
     return json({ error: "الموظف خارج نطاقك الإداري" }, 403, o);
+
+  const nextScheduleType = String(
+    body.scheduleType ?? current.schedule_type ?? "ADMIN",
+  )
+    .trim()
+    .toUpperCase();
+  if (
+    body.scheduleType !== undefined &&
+    !["ADMIN", "ROTATION"].includes(nextScheduleType)
+  ) {
+    return json({ error: "نوع جدول الدوام غير صالح" }, 400, o);
+  }
+
+  for (const key of ["workStartTime", "workEndTime"] as const) {
+    if (body[key] === undefined) continue;
+    const value =
+      body[key] === null || body[key] === ""
+        ? null
+        : String(body[key]).trim();
+    const normalizedTime = value ? normalizeClockTime(value) : null;
+    if (value && !normalizedTime) {
+      return json(
+        { error: key === "workStartTime" ? "وقت بداية الدوام غير صالح؛ استخدم HH:MM" : "وقت نهاية الدوام غير صالح؛ استخدم HH:MM" },
+        400,
+        o,
+      );
+    }
+    body[key] = normalizedTime;
+  }
+
+  if (body.rotationStartDate !== undefined) {
+    const value =
+      body.rotationStartDate === null || body.rotationStartDate === ""
+        ? null
+        : String(body.rotationStartDate).trim();
+    if (value && !isValidIsoDay(value)) {
+      return json({ error: "تاريخ بداية المناوبة غير صالح" }, 400, o);
+    }
+    body.rotationStartDate = value;
+  }
+
+  const scheduleChanged = [
+    "scheduleType",
+    "rotationStartDate",
+    "workStartTime",
+    "workEndTime",
+    "rotationDaysOn",
+    "rotationDaysOff",
+    "gracePeriodMinutes",
+    "workDays",
+  ].some((key) => body[key] !== undefined);
+
+  if (scheduleChanged && nextScheduleType === "ROTATION") {
+    const startTime = Object.prototype.hasOwnProperty.call(
+      body,
+      "workStartTime",
+    )
+      ? body.workStartTime
+      : current.work_start_time;
+    const rotationStartDate = Object.prototype.hasOwnProperty.call(
+      body,
+      "rotationStartDate",
+    )
+      ? body.rotationStartDate
+      : current.rotation_start_date;
+    if (!isValidClockTime(startTime)) {
+      return json(
+        { error: "لا يمكن حفظ المناوبة دون وقت بداية صالح بصيغة HH:MM" },
+        400,
+        o,
+      );
+    }
+    if (!isValidIsoDay(rotationStartDate)) {
+      return json(
+        { error: "لا يمكن حفظ المناوبة دون تاريخ بداية صالح بصيغة YYYY-MM-DD" },
+        400,
+        o,
+      );
+    }
+  }
 
   if (
     body.organizationId !== undefined ||
@@ -480,17 +582,6 @@ async function saveEmployee(
     return json({ ok: true, employee: employeeOut(current) }, 200, o);
 
   const timestamp = now();
-  const scheduleChanged = [
-    "scheduleType",
-    "rotationStartDate",
-    "workStartTime",
-    "workEndTime",
-    "rotationDaysOn",
-    "rotationDaysOff",
-    "gracePeriodMinutes",
-    "workDays",
-  ].some((key) => body[key] !== undefined);
-
   try {
     const statements: D1PreparedStatement[] = [];
     if (sets.length)
