@@ -1,3 +1,4 @@
+import { getBackendApiUrl } from "@/lib/apiUrl";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { currentSession } from "@/lib/auth";
@@ -17,9 +18,7 @@ import {
 } from "@/lib/localAI";
 import { getPrayerTimes, qiblaBearing } from "@/lib/prayerTimes";
 
-const API_URL = String(
-  import.meta.env.VITE_API_URL || "https://hadir-api.abunizar963.workers.dev",
-).replace(/\/$/, "");
+const API_URL = getBackendApiUrl();
 type Msg = {
   role: "user" | "assistant";
   text: string;
