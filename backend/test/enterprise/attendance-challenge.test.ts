@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { claimAttendanceChallenge } from "../../src/attendance-challenge";
 import { resolveEmployeeAttendanceLocation } from "../../src/attendance-location";
+import { resolveEmployeeAttendanceLocation as resolveWebEmployeeAttendanceLocation } from "../../../src/lib/attendanceLocation";
 import { createTestDb } from "./d1";
 
 function seedChallenge(
@@ -354,4 +355,24 @@ test("challenge creation refuses to guess a workplace when multiple locations ex
   assert.equal(response.status, 409);
   const body = await response.json() as { error?: string };
   assert.match(body.error || "", /تعيين موقع عمل/);
+});
+
+test("web client and Worker use the same documented workplace resolution contract", () => {
+  const locations = [
+    { id: "branch-2", name: "الفرع الثاني" },
+    { id: "main", name: "المقر الرئيسي" },
+  ];
+
+  assert.equal(
+    resolveWebEmployeeAttendanceLocation(null, locations)?.id,
+    resolveEmployeeAttendanceLocation(null, locations)?.id,
+  );
+  assert.equal(
+    resolveWebEmployeeAttendanceLocation("missing-location", locations),
+    null,
+  );
+  assert.equal(
+    resolveWebEmployeeAttendanceLocation("branch-2", locations)?.id,
+    "branch-2",
+  );
 });
