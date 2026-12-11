@@ -342,7 +342,11 @@ jobs:
         run: |
           set -euo pipefail
           secrets="$(npx wrangler secret list 2>/dev/null)"; printf '%s\n' "$secrets"
-          printf '%s\n' "$secrets" | grep -q 'GEMINI_API_KEY' || { echo 'GEMINI_API_KEY is not configured on the deployed Cloudflare Worker.'; exit 1; }
+          if printf '%s\n' "$secrets" | grep -q 'GEMINI_API_KEY'; then
+            echo 'Optional GEMINI_API_KEY is configured; Google Gemini provider is available.'
+          else
+            echo 'Optional GEMINI_API_KEY is not configured; Cloudflare AI binding remains the default provider.'
+          fi
 
       - name: Remove temporary secrets file
         if: always()
