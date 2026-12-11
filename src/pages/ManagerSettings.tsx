@@ -44,42 +44,6 @@ import {
   setSystemTimeZone,
 } from "@/lib/systemTimezone";
 
-function resolveMainLocationSettings(settings: Settings): Settings {
-  const mainLocation = (settings.locations || []).find(
-    (location) => String(location.id) === "main",
-  );
-  if (!mainLocation) return settings;
-
-  const lat = Number(mainLocation.lat);
-  const lng = Number(mainLocation.lng);
-  const radiusMeters = Number(mainLocation.radiusMeters);
-  const hasCoordinates =
-    mainLocation.lat !== null &&
-    mainLocation.lat !== undefined &&
-    String(mainLocation.lat).trim() !== "" &&
-    mainLocation.lng !== null &&
-    mainLocation.lng !== undefined &&
-    String(mainLocation.lng).trim() !== "" &&
-    Number.isFinite(lat) &&
-    lat >= -90 &&
-    lat <= 90 &&
-    Number.isFinite(lng) &&
-    lng >= -180 &&
-    lng <= 180;
-  const hasRadius =
-    mainLocation.radiusMeters !== null &&
-    mainLocation.radiusMeters !== undefined &&
-    String(mainLocation.radiusMeters).trim() !== "" &&
-    Number.isFinite(radiusMeters) &&
-    radiusMeters > 0;
-
-  return {
-    ...settings,
-    ...(hasCoordinates ? { workSiteLat: lat, workSiteLng: lng } : {}),
-    ...(hasRadius ? { radiusMeters } : {}),
-  };
-}
-
 function Field({
   label,
   children,
@@ -408,7 +372,7 @@ export default function ManagerSettings() {
             ? cloud.timezone
             : DEFAULT_SYSTEM_TIME_ZONE,
         } as Settings;
-        const merged = resolveMainLocationSettings(mergedSettings);
+        const merged = mergedSettings;
         if (!isValidSystemTimeZone(merged.timezone))
           merged.timezone = DEFAULT_SYSTEM_TIME_ZONE;
         setD1View({

@@ -5,7 +5,6 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const webReport = read("../src/pages/DailyAttendanceReports.tsx");
 const professionalReportPage = read("../src/pages/ProfessionalAttendanceReports.tsx");
 const managerDashboard = read("../src/pages/ManagerDashboard.tsx");
-const managerSettings = read("../src/pages/ManagerSettings.tsx");
 const reportClient = read("../src/lib/professionalAttendanceReport.ts");
 const workbookExport = read("../src/lib/professionalReportExport.ts");
 const attendanceCenter = read("../backend/src/attendance-center-api.ts");
@@ -54,11 +53,9 @@ const checks = [
       professionalReportPage.includes("const printReport = () => window.print()"),
   ],
   [
-    "Manager settings load canonical main-location coordinates and radius",
-    managerSettings.includes("resolveMainLocationSettings(mergedSettings)") &&
-      managerSettings.includes('String(location.id) === "main"') &&
-      managerSettings.includes("workSiteLat: lat") &&
-      managerSettings.includes("radiusMeters"),
+    "The central backend settings client normalizes the canonical main workplace",
+    backendClient.includes("normalizeMainLocationSettings(settings)") &&
+      backendClient.includes('from "@/lib/mainLocationSettings"'),
   ],
   [
     "Dashboard calendar labels do not rely on a fixed UTC offset",
