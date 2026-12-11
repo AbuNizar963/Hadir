@@ -203,8 +203,16 @@ function employeeOut(row: any, policyMinutes = 0) {
   };
 }
 
+function normalizeClockTime(value: unknown): string | null {
+  const match = /^(\d{1,2}):([0-5]\d)$/.exec(String(value ?? "").trim());
+  if (!match) return null;
+  const hour = Number(match[1]);
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23) return null;
+  return `${String(hour).padStart(2, "0")}:${match[2]}`;
+}
+
 function isValidClockTime(value: unknown): boolean {
-  return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(value ?? "").trim());
+  return normalizeClockTime(value) !== null;
 }
 
 function isValidIsoDay(value: unknown): boolean {
@@ -288,14 +296,15 @@ async function saveEmployee(
       body[key] === null || body[key] === ""
         ? null
         : String(body[key]).trim();
-    if (value && !isValidClockTime(value)) {
+    const normalizedTime = value ? normalizeClockTime(value) : null;
+    if (value && !normalizedTime) {
       return json(
         { error: key === "workStartTime" ? "وقت بداية الدوام غير صالح؛ استخدم HH:MM" : "وقت نهاية الدوام غير صالح؛ استخدم HH:MM" },
         400,
         o,
       );
     }
-    body[key] = value;
+    body[key] = normalizedTime;
   }
 
   if (body.rotationStartDate !== undefined) {
