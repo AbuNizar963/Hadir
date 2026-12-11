@@ -8,7 +8,7 @@ import {
   calculatePermissionShiftAdjustment,
   type ApprovedPermissionInterval,
 } from "./permission-intervals";
-import { getAdministrativeWorkDays, getRotationScheduleConfiguration } from "./attendance-period";
+import { getAdministrativeWorkDays, getRotationScheduleConfiguration, isAdministrativeWorkDaysConfigurationValid } from "./attendance-period";
 type Env = {
   DB: D1Database;
   APP_ORIGIN?: string;
@@ -409,7 +409,11 @@ function scheduleFor(
     const endTime = String(employee.workEndTime || "").trim();
     const validClockTime = (value: string) =>
       /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
-    if (!validClockTime(startTime) || !validClockTime(endTime))
+    if (
+      !validClockTime(startTime) ||
+      !validClockTime(endTime) ||
+      !isAdministrativeWorkDaysConfigurationValid(employee)
+    )
       return { work: false, status: "INVALID" as const, start: null, end: null };
     const weekday = new Date(dayNumber(day) * DAY_MS).getUTCDay();
     if (!getAdministrativeWorkDays(employee).includes(weekday))
