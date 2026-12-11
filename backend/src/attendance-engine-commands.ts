@@ -11,6 +11,7 @@ import {
   getConfiguredSystemTimeZone,
 } from "./system-timezone";
 import { mirrorLegacyAttendanceEvent } from "./enterprise/mirror";
+import { resolveEmployeeAttendanceLocation } from "./attendance-location";
 
 type Env = { DB: D1Database; APP_TIMEZONE?: string };
 const TZ = DEFAULT_SYSTEM_TIME_ZONE;
@@ -106,12 +107,10 @@ async function employeeLocation(db: D1Database, employeeId: string) {
     )
     .all<any>();
   const list = rows.results || [];
-  const selected =
-    (employee.locationId
-      ? list.find((x: any) => String(x.id) === String(employee.locationId))
-      : null) ||
-    list.find((x: any) => String(x.id) === "main") ||
-    list[0];
+  const selected = resolveEmployeeAttendanceLocation(
+    employee.locationId,
+    list,
+  );
   if (!selected) return null;
   const lat = coordinate(selected.lat),
     lng = coordinate(selected.lng),
