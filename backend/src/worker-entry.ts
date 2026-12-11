@@ -22,7 +22,10 @@ import {
   getConfiguredSystemTimeZone,
 } from "./system-timezone";
 import { runNotificationOutbox } from "./notification-outbox";
-import { processAttendanceDerivativeRebuildQueue } from "./attendance-engine-central";
+import {
+  enqueueMissingAttendanceFactRebuilds,
+  processAttendanceDerivativeRebuildQueue,
+} from "./attendance-engine-central";
 export { HadirRealtime };
 
 type Env = {
@@ -418,12 +421,17 @@ export default {
         ),
     );
 
-    // Retry failed central attendance projections in bounded, idempotent batches.
+    // Discover missing daily-status projections, enqueue them durably, then
+    // retry both central-event and legacy fact-only rebuilds in bounded batches.
     ctx.waitUntil(
-      processAttendanceDerivativeRebuildQueue(env, 10)
-        .then((result) => {
-          if (result.processed > 0)
-            console.log("[attendance-derivative-rebuild]", JSON.stringify(result));
+      enqueueMissingAttendanceFactRebuilds(env, 50)
+        .then(async (recovery) => {
+          const result = await processAttendanceDerivativeRebuildQueue(env, 10);
+          if (recovery.scanned > 0 || result.processed > 0)
+            console.log(
+              "[attendance-derivative-rebuild]",
+              JSON.stringify({ recovery, ...result }),
+            );
         })
         .catch((error) =>
           console.error("[attendance-derivative-rebuild] failed", error),
