@@ -716,13 +716,26 @@ export default function EmployeeHome() {
       return null;
     }
   }, [emp, activeLeaveEndDate, systemTimeZone]);
-  const activePermissionRequest = todayRequests.find((request) => {
-    if (String(request.type).toLowerCase() !== "permission") return false;
-    const start = Date.parse(String(request.startAt || ""));
-    const end = Date.parse(String(request.endAt || ""));
-    return Number.isFinite(start) && Number.isFinite(end) && end > start &&
-      now.getTime() >= start && now.getTime() < end;
-  }) || null;
+  const activePermissionRequest =
+    requests.find((request) => {
+      if (
+        String(request.type).toLowerCase() !== "permission" ||
+        !["approved", "confirmed"].includes(String(request.status))
+      ) {
+        return false;
+      }
+
+      const start = Date.parse(String(request.startAt || ""));
+      const end = Date.parse(String(request.endAt || ""));
+
+      return (
+        Number.isFinite(start) &&
+        Number.isFinite(end) &&
+        end > start &&
+        now.getTime() >= start &&
+        now.getTime() < end
+      );
+    }) || null;
   const activePermission = Boolean(activePermissionRequest);
 
   let attendanceStatus = "REST" as
