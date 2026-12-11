@@ -283,6 +283,10 @@ jobs:
             sleep 5
           done
 
+      - name: Verify production API security boundaries
+        shell: bash
+        run: node scripts/security-smoke.mjs
+
       - name: Deployment complete
         env:
           PROJECT_NAME: ${{ steps.pages-project.outputs.project_name }}
