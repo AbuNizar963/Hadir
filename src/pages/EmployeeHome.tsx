@@ -228,25 +228,121 @@ async function loadEmployeeEscapeEvents(
 }
 
 
-type SmartCountdownState = { kind: "next" | "off" | "active" | "leave" | "permission"; target: Date | null; badge: string; title: string; helper: string; tone: "blue" | "amber" | "green" | "purple" | "cyan" };
+type SmartCountdownState = {
+  kind: "next" | "off" | "active" | "leave" | "permission";
+  target: Date | null;
+  badge: string;
+  title: string;
+  helper: string;
+  tone: "blue" | "amber" | "green" | "purple" | "cyan";
+};
+
 function formatDateTimeForEmployee(value: Date) {
-  return value.toLocaleString("ar-EG", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+  return value.toLocaleString("ar-EG", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
-function SmartCountdownPanel({ state, now }: { state: SmartCountdownState; now: Date }) {
-  const remaining = state.target ? Math.max(0, Math.floor((state.target.getTime() - now.getTime()) / 1000)) : null;
-  const days = remaining === null ? 0 : Math.floor(remaining / 86400);
-  const hours = remaining === null ? 0 : Math.floor((remaining % 86400) / 3600);
-  const minutes = remaining === null ? 0 : Math.floor((remaining % 3600) / 60);
+
+function SmartCountdownPanel({
+  state,
+  now,
+}: {
+  state: SmartCountdownState;
+  now: Date;
+}) {
+  const remaining = state.target
+    ? Math.max(0, Math.floor((state.target.getTime() - now.getTime()) / 1000))
+    : null;
+  const days = remaining === null ? 0 : Math.floor(remaining / 86_400);
+  const hours =
+    remaining === null ? 0 : Math.floor((remaining % 86_400) / 3_600);
+  const minutes = remaining === null ? 0 : Math.floor((remaining % 3_600) / 60);
   const seconds = remaining === null ? 0 : remaining % 60;
   const dayMode = state.kind === "off" || state.kind === "leave";
-  const tones = { blue:"border-accent/30 bg-accent/10 text-accent", amber:"border-[hsl(var(--warning))]/30 bg-[hsl(var(--warning))]/10 text-[hsl(var(--warning))]", green:"border-primary/30 bg-primary/10 text-primary", purple:"border-[hsl(var(--chart-violet))]/30 bg-[hsl(var(--chart-violet))]/10 text-[hsl(var(--chart-violet))]", cyan:"border-accent/30 bg-accent/10 text-accent" };
-  const n = (v:number) => normalizeDigits(String(v).padStart(2,"0"));
-  return <div className="relative mt-5 overflow-hidden rounded-2xl border border-border/80 bg-card p-4 text-card-foreground shadow-sm sm:p-5">
-    <div className="pointer-events-none absolute -left-12 -top-16 h-36 w-36 rounded-full bg-primary/10 blur-3xl" />
-    <div className="relative flex items-start justify-between gap-3"><div className="min-w-0"><div className="text-xs text-muted-foreground">العداد الذكي الموحد</div><h2 className="mt-1 text-base font-extrabold text-card-foreground sm:text-lg">{state.title}</h2></div><span className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold ${tones[state.tone]}`}>{state.badge}</span></div>
-    <div className="relative mt-6 text-center">{remaining === null ? <div className="py-3 text-sm font-bold text-muted-foreground">موعد العودة غير متاح حالياً</div> : remaining === 0 ? <div className="py-3 text-xl font-black text-primary">حان الموعد</div> : <><div dir="ltr" className="flex items-center justify-center gap-2 font-mono text-4xl font-black tracking-wider text-foreground tabular-nums sm:text-5xl">{dayMode && <><span className="text-primary">{n(days)}</span><span className="text-xs text-muted-foreground">ي</span></>}<span>{n(hours)}</span><span className="text-muted-foreground">:</span><span>{n(minutes)}</span>{!dayMode && <><span className="text-muted-foreground">:</span><span className="text-primary">{n(seconds)}</span></>}</div><div className="mt-2 flex justify-center gap-6 text-[10px] text-muted-foreground">{dayMode && <span>يوم</span>}<span>ساعة</span><span>دقيقة</span>{!dayMode && <span>ثانية</span>}</div></>}</div>
-    <div className="relative mt-5 rounded-xl border border-border/70 bg-muted/60 px-3 py-3 text-center text-xs leading-6 text-foreground">{state.helper}</div>
-  </div>;
+
+  const tones: Record<SmartCountdownState["tone"], string> = {
+    blue: "border-accent/30 bg-accent/10 text-accent",
+    amber:
+      "border-[hsl(var(--warning))]/30 bg-[hsl(var(--warning))]/10 text-[hsl(var(--warning))]",
+    green: "border-primary/30 bg-primary/10 text-primary",
+    purple:
+      "border-[hsl(var(--chart-violet))]/30 bg-[hsl(var(--chart-violet))]/10 text-[hsl(var(--chart-violet))]",
+    cyan: "border-accent/30 bg-accent/10 text-accent",
+  };
+
+  const formatUnit = (value: number) =>
+    normalizeDigits(String(value).padStart(2, "0"));
+
+  return (
+    <div className="relative mt-5 overflow-hidden rounded-2xl border border-border/80 bg-card p-4 text-card-foreground shadow-sm sm:p-5">
+      <div className="pointer-events-none absolute -left-12 -top-16 h-36 w-36 rounded-full bg-primary/10 blur-3xl" />
+
+      <div className="relative flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-xs text-muted-foreground">
+            العداد الذكي الموحد
+          </div>
+          <h2 className="mt-1 text-base font-extrabold text-card-foreground sm:text-lg">
+            {state.title}
+          </h2>
+        </div>
+        <span
+          className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold ${tones[state.tone]}`}
+        >
+          {state.badge}
+        </span>
+      </div>
+
+      <div className="relative mt-6 text-center">
+        {remaining === null ? (
+          <div className="py-3 text-sm font-bold text-muted-foreground">
+            موعد العودة غير متاح حالياً
+          </div>
+        ) : remaining === 0 ? (
+          <div className="py-3 text-xl font-black text-primary">
+            حان الموعد
+          </div>
+        ) : (
+          <>
+            <div
+              dir="ltr"
+              className="flex items-center justify-center gap-2 font-mono text-4xl font-black tracking-wider text-foreground tabular-nums sm:text-5xl"
+            >
+              {dayMode && (
+                <>
+                  <span className="text-primary">{formatUnit(days)}</span>
+                  <span className="text-xs text-muted-foreground">ي</span>
+                </>
+              )}
+              <span>{formatUnit(hours)}</span>
+              <span className="text-muted-foreground">:</span>
+              <span>{formatUnit(minutes)}</span>
+              {!dayMode && (
+                <>
+                  <span className="text-muted-foreground">:</span>
+                  <span className="text-primary">{formatUnit(seconds)}</span>
+                </>
+              )}
+            </div>
+            <div className="mt-2 flex justify-center gap-6 text-[10px] text-muted-foreground">
+              {dayMode && <span>يوم</span>}
+              <span>ساعة</span>
+              <span>دقيقة</span>
+              {!dayMode && <span>ثانية</span>}
+            </div>
+          </>
+        )}
+      </div>
+
+      <div className="relative mt-5 rounded-xl border border-border/70 bg-muted/60 px-3 py-3 text-center text-xs leading-6 text-foreground">
+        {state.helper}
+      </div>
+    </div>
+  );
 }
 
 export default function EmployeeHome() {
@@ -885,15 +981,65 @@ export default function EmployeeHome() {
           </div>
           {(() => {
             const permissionEnd = activePermissionRequest?.endAt || null;
-            const smartState: SmartCountdownState = activeLeave
-              ? { kind:"leave", target:leaveReturnPeriod?.start ?? null, badge:"في إجازة معتمدة", title:"يبدأ دوامك بعد الإجازة في:", helper:leaveReturnPeriod?.start ? `موعد العودة للعمل: ${formatDateTimeForEmployee(leaveReturnPeriod.start)}` : "موعد العودة غير متاح في الجدول الحالي", tone:"purple" }
-              : activePermission
-                ? { kind:"permission", target:permissionEnd ? new Date(permissionEnd) : null, badge:"إذن رسمي • مغادرة", title:"متبقي على نهاية الإذن والعودة:", helper:permissionEnd ? `وقت العودة المقرر: ${formatTime(permissionEnd)}` : "موعد العودة غير متاح في بيانات الإذن", tone:"cyan" }
-                : openSession && period.end
-                  ? { kind:"active", target:period.end, badge:"دوام جارٍ • نشط", title:"ينتهي دوامك الحالي بعد:", helper:`تم تسجيل الحضور بنجاح · ينتهي الدوام الساعة ${formatTime(period.end.toISOString())}`, tone:"green" }
-                  : !schedule.isWorkDay
-                    ? { kind:"off", target:nextWorkPeriod?.start ?? null, badge:schedule.label, title:"يبدأ عملك القادم بعد:", helper:nextWorkPeriod?.start ? `يوم العمل القادم: ${formatDateTimeForEmployee(nextWorkPeriod.start)}` : schedule.detail || "لا يوجد موعد عمل قادم محدد في الجدول", tone:"amber" }
-                    : { kind:"next", target:nextWorkPeriod?.start ?? period.start, badge:"خارج الدوام", title:"موعد الدوام القادم بعد:", helper:nextWorkPeriod?.start ? `يبدأ الدوام القادم: ${formatDateTimeForEmployee(nextWorkPeriod.start)}` : period.start ? `يبدأ الدوام الساعة ${formatTime(period.start.toISOString())}` : "موعد بداية العمل حسب الجدول المعتمد", tone:"blue" };
+            let smartState: SmartCountdownState;
+
+            if (activeLeave) {
+              smartState = {
+                kind: "leave",
+                target: leaveReturnPeriod?.start ?? null,
+                badge: "في إجازة معتمدة",
+                title: "يبدأ دوامك بعد الإجازة في:",
+                helper: leaveReturnPeriod?.start
+                  ? `موعد العودة للعمل: ${formatDateTimeForEmployee(leaveReturnPeriod.start)}`
+                  : "موعد العودة غير متاح في الجدول الحالي",
+                tone: "purple",
+              };
+            } else if (activePermission) {
+              smartState = {
+                kind: "permission",
+                target: permissionEnd ? new Date(permissionEnd) : null,
+                badge: "إذن رسمي • مغادرة",
+                title: "متبقي على نهاية الإذن والعودة:",
+                helper: permissionEnd
+                  ? `وقت العودة المقرر: ${formatTime(permissionEnd)}`
+                  : "موعد العودة غير متاح في بيانات الإذن",
+                tone: "cyan",
+              };
+            } else if (openSession && period.end) {
+              smartState = {
+                kind: "active",
+                target: period.end,
+                badge: "دوام جارٍ • نشط",
+                title: "ينتهي دوامك الحالي بعد:",
+                helper: `تم تسجيل الحضور بنجاح · ينتهي الدوام الساعة ${formatTime(period.end.toISOString())}`,
+                tone: "green",
+              };
+            } else if (!schedule.isWorkDay) {
+              smartState = {
+                kind: "off",
+                target: nextWorkPeriod?.start ?? null,
+                badge: schedule.label,
+                title: "يبدأ عملك القادم بعد:",
+                helper: nextWorkPeriod?.start
+                  ? `يوم العمل القادم: ${formatDateTimeForEmployee(nextWorkPeriod.start)}`
+                  : schedule.detail || "لا يوجد موعد عمل قادم محدد في الجدول",
+                tone: "amber",
+              };
+            } else {
+              smartState = {
+                kind: "next",
+                target: nextWorkPeriod?.start ?? period.start,
+                badge: "خارج الدوام",
+                title: "موعد الدوام القادم بعد:",
+                helper: nextWorkPeriod?.start
+                  ? `يبدأ الدوام القادم: ${formatDateTimeForEmployee(nextWorkPeriod.start)}`
+                  : period.start
+                    ? `يبدأ الدوام الساعة ${formatTime(period.start.toISOString())}`
+                    : "موعد بداية العمل حسب الجدول المعتمد",
+                tone: "blue",
+              };
+            }
+
             return <SmartCountdownPanel state={smartState} now={now} />;
           })()}
           {late > 0 && (
