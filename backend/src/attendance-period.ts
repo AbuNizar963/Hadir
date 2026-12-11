@@ -103,8 +103,58 @@ export function localDateTime(
     );
   return after[0]?.candidate || candidates[0] || new Date(wallTime);
 }
-function validTime(value: unknown) {
-  return /^(\d{1,2}):(\d{2})$/.test(String(value || ""));
+function validTime(value: unknown): boolean {
+  const match = /^(\d{1,2}):([0-5]\d)$/.exec(String(value || "").trim());
+  if (!match) return false;
+  const hour = Number(match[1]);
+  return Number.isInteger(hour) && hour >= 0 && hour <= 23;
+}
+
+export type RotationScheduleConfiguration = {
+  startDay: string;
+  startTime: string;
+  onDays: number;
+  offDays: number;
+  cycleDays: number;
+};
+
+export function getRotationScheduleConfiguration(
+  employee: any,
+): RotationScheduleConfiguration | null {
+  const startDay = String(employee?.rotationStartDate || "").slice(0, 10);
+  const startTime = String(employee?.workStartTime || "").trim();
+  const onValue = Number(employee?.rotationDaysOn ?? 4);
+  const offValue = Number(employee?.rotationDaysOff ?? 4);
+  const onDays = Math.floor(onValue);
+  const offDays = Math.floor(offValue);
+  const parsedDate = Date.parse(startDay + "T00:00:00.000Z");
+  const validDate =
+    /^\d{4}-\d{2}-\d{2}$/.test(startDay) &&
+    Number.isFinite(parsedDate) &&
+    new Date(parsedDate).toISOString().slice(0, 10) === startDay;
+
+  if (
+    !validDate ||
+    !validTime(startTime) ||
+    !Number.isFinite(onValue) ||
+    !Number.isFinite(offValue) ||
+    !Number.isInteger(onValue) ||
+    !Number.isInteger(offValue) ||
+    onDays < 1 ||
+    onDays > 31 ||
+    offDays < 0 ||
+    offDays > 31
+  ) {
+    return null;
+  }
+
+  return {
+    startDay,
+    startTime,
+    onDays,
+    offDays,
+    cycleDays: onDays + offDays,
+  };
 }
 function workDays(employee: any) {
   try {
@@ -142,21 +192,17 @@ export function getAttendanceShift(
     .trim()
     .toUpperCase();
   if (kind === "ROTATION") {
-    const startDay = String(employee.rotationStartDate || "").slice(0, 10),
-      on = Math.max(1, Math.floor(Number(employee.rotationDaysOn ?? 4))),
-      off = Math.max(0, Math.floor(Number(employee.rotationDaysOff ?? 4)));
-    if (
-      !/^\d{4}-\d{2}-\d{2}$/.test(startDay) ||
-      !validTime(employee.workStartTime) ||
-      on + off <= 0
-    )
+    const configuration = getRotationScheduleConfiguration(employee);
+    if (!configuration)
       return {
         start: instant,
         end: instant,
         isWorkDay: false,
         kind: "ROTATION",
       };
-    const firstStart = localDateTime(startDay, employee.workStartTime, tz);
+
+    const { startDay, startTime, onDays: on, offDays: off } = configuration;
+    const firstStart = localDateTime(startDay, startTime, tz);
     if (instant.getTime() < firstStart.getTime())
       return {
         start: firstStart,
@@ -170,13 +216,17 @@ export function getAttendanceShift(
       cycleIndex = Math.floor(diff / cycle),
       cycleDay = diff - cycleIndex * cycle,
       periodStartDay = addDays(startDay, cycleIndex * cycle),
-      shift = rotationShiftForDay(employee, periodStartDay, tz);
+      shift = rotationShiftForDay(
+        { ...employee, workStartTime: startTime, rotationDaysOn: on },
+        periodStartDay,
+        tz,
+      );
     if (cycleDay < on) return shift;
     if (cycleDay === on && instant.getTime() < shift.end.getTime())
       return shift;
     const nextStart = localDateTime(
       addDays(periodStartDay, cycle),
-      employee.workStartTime,
+      startTime,
       tz,
     );
     return {
@@ -225,29 +275,37 @@ export function getAttendanceShiftForDay(
     .trim()
     .toUpperCase();
   if (kind === "ROTATION") {
-    const startDay = String(employee.rotationStartDate || "").slice(0, 10),
-      on = Math.max(1, Math.floor(Number(employee.rotationDaysOn ?? 4))),
-      off = Math.max(0, Math.floor(Number(employee.rotationDaysOff ?? 4)));
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(startDay) || on + off <= 0)
+    const configuration = getRotationScheduleConfiguration(employee);
+    if (!configuration) {
+      const invalidTime = localDateTime(day, "00:00", tz);
       return {
-        start: localDateTime(day, employee.workStartTime, tz),
-        end: localDateTime(day, employee.workEndTime, tz),
+        start: invalidTime,
+        end: invalidTime,
         isWorkDay: false,
         kind: "ROTATION",
       };
+    }
+
+    const { startDay, onDays: on, offDays: off, startTime } = configuration;
     const diff = Math.floor(dayNumber(day) - dayNumber(startDay));
-    if (diff < 0)
+    if (diff < 0) {
+      const notStarted = localDateTime(day, startTime, tz);
       return {
-        start: localDateTime(day, employee.workStartTime, tz),
-        end: localDateTime(day, employee.workEndTime, tz),
+        start: notStarted,
+        end: notStarted,
         isWorkDay: false,
         kind: "ROTATION",
       };
+    }
     const cycle = on + off,
       cycleIndex = Math.floor(diff / cycle),
       cycleDay = diff - cycleIndex * cycle,
       periodStartDay = addDays(startDay, cycleIndex * cycle),
-      period = rotationShiftForDay(employee, periodStartDay, tz);
+      period = rotationShiftForDay(
+        { ...employee, workStartTime: startTime, rotationDaysOn: on },
+        periodStartDay,
+        tz,
+      );
     return { ...period, isWorkDay: cycleDay < on };
   }
   const start = localDateTime(day, employee.workStartTime || "09:00", tz),
