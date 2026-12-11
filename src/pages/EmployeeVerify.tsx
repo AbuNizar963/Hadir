@@ -1,10 +1,9 @@
+import { getBackendApiUrl } from "@/lib/apiUrl";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { BadgeCheck, Building2, CircleAlert, LoaderCircle } from "lucide-react";
 
-const API_URL = String(
-  import.meta.env.VITE_API_URL || "https://hadir-api.abunizar963.workers.dev",
-).trim().replace(/\/$/, "");
+const API_URL = getBackendApiUrl();
 
 type Verification = {
   verified: boolean;
