@@ -36,6 +36,6 @@ export async function getConfiguredSystemTimeZone(
       .first<{ value: string }>();
     return parseSystemTimeZoneSetting(row?.value, fallback);
   } catch {
-    return fallback;
+    return parseSystemTimeZoneSetting(undefined, fallback);
   }
 }
