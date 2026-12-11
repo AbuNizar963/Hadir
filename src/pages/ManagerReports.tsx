@@ -41,7 +41,9 @@ import { getSystemTimeZone } from "@/lib/systemTimezone";
 type Mode = "daily" | "monthly" | "annual";
 type Status =
   | "present"
+  | "checkout_on_time"
   | "late"
+  | "early_leave"
   | "absent"
   | "permission"
   | "leave"
@@ -112,7 +114,9 @@ const days = [
 ];
 const labels: Record<Status, string> = {
   present: "حاضر",
+  checkout_on_time: "انصرف في الموعد",
   late: "حضور متأخر",
+  early_leave: "انصرف قبل الموعد",
   absent: "غائب",
   permission: "استئذان معتمد",
   leave: "إجازة معتمدة",
@@ -121,7 +125,9 @@ const labels: Record<Status, string> = {
 };
 const cls: Record<Status, string> = {
   present: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+  checkout_on_time: "bg-teal-500/15 text-teal-700 dark:text-teal-300",
   late: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+  early_leave: "bg-orange-500/15 text-orange-700 dark:text-orange-300",
   absent: "bg-red-500/15 text-red-700 dark:text-red-300",
   permission: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
   leave: "bg-violet-500/15 text-violet-700 dark:text-violet-300",
@@ -337,6 +343,8 @@ function calculateDetails(
       }
     }
     if (dailyStatus && serverStatus) st = serverStatus;
+    if (em > 0) st = "early_leave";
+    else if (cout && st === "present") st = "checkout_on_time";
     if (!w.isWorkDay && (cin || cout)) st = "present";
 
     const pendingCheckout =

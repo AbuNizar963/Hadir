@@ -155,9 +155,19 @@
     color: #047857 !important;
   }
 
+  .daily-print-status.checkout_on_time {
+    background: #ccfbf1 !important;
+    color: #0f766e !important;
+  }
+
   .daily-print-status.late {
     background: #fef3c7 !important;
     color: #b45309 !important;
+  }
+
+  .daily-print-status.early_leave {
+    background: #ffedd5 !important;
+    color: #c2410c !important;
   }
 
   .daily-print-status.absent {
