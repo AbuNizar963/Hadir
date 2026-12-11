@@ -128,7 +128,10 @@ export function getAttendanceDisplayStatus(
   )
     return "CHECKOUT_ON_TIME";
 
-  return baseStatus in ATTENDANCE_STATUS_COLORS
+  return Object.prototype.hasOwnProperty.call(
+    ATTENDANCE_STATUS_COLORS,
+    baseStatus,
+  )
     ? (baseStatus as AttendanceDisplayStatus)
     : "INVALID";
 }
