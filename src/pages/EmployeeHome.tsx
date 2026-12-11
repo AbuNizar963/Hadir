@@ -1,7 +1,7 @@
 import { getBackendApiUrl } from "@/lib/apiUrl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { CalendarClock, Clock3, LogIn, LogOut } from "lucide-react";
+import { LogIn, LogOut } from "lucide-react";
 import Brand from "@/components/Brand";
 import { currentSession } from "@/lib/auth";
 import { getSettings, type RequestType } from "@/lib/storage";
@@ -10,6 +10,8 @@ import {
   getBackendAttendance,
   getBackendEmployeeAttendancePolicy,
   getBackendEmployeeProfile,
+  getBackendHrLeaveRequests,
+  type HrLeaveRequest,
   getBackendLocations,
   getBackendRequests,
   createBackendRequest,
@@ -68,30 +70,21 @@ function periodRecords(
 function countdownText(target: Date | null, now: Date) {
   if (!target) return "";
 
-  const milliseconds = target.getTime() - now.getTime();
-  if (milliseconds <= 0) return "";
+  const remainingMilliseconds = target.getTime() - now.getTime();
+  if (remainingMilliseconds <= 0) return "";
 
-  const totalSeconds = Math.floor(milliseconds / 1000);
-  const days = Math.floor(totalSeconds / 86400);
-  const hours = Math.floor((totalSeconds % 86400) / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const totalSeconds = Math.floor(remainingMilliseconds / 1000);
+  const days = Math.floor(totalSeconds / 86_400);
+  const hours = Math.floor((totalSeconds % 86_400) / 3_600);
+  const minutes = Math.floor((totalSeconds % 3_600) / 60);
   const seconds = totalSeconds % 60;
+  const time = [
+    String(hours).padStart(2, "0"),
+    String(minutes).padStart(2, "0"),
+    String(seconds).padStart(2, "0"),
+  ].join(":");
 
-  const text =
-    days > 0
-      ? `${days} يوم ${String(hours).padStart(
-          2,
-          "0",
-        )}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(
-          2,
-          "0",
-        )}`
-      : `${String(hours).padStart(2, "0")}:${String(minutes).padStart(
-          2,
-          "0",
-        )}:${String(seconds).padStart(2, "0")}`;
-
-  return normalizeDigits(text);
+  return normalizeDigits(days > 0 ? `${days} يوم ${time}` : time);
 }
 
 function clockText(value: string | undefined, fallback = "غير محدد") {
@@ -227,6 +220,127 @@ async function loadEmployeeEscapeEvents(
   }
 }
 
+
+type SmartCountdownState = {
+  kind: "next" | "off" | "active" | "leave" | "permission" | "completed";
+  target: Date | null;
+  badge: string;
+  title: string;
+  helper: string;
+  tone: "blue" | "amber" | "green" | "purple" | "cyan";
+};
+
+function formatDateTimeForEmployee(value: Date) {
+  return value.toLocaleString("ar-EG", {
+    timeZone: getSystemTimeZone(),
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function SmartCountdownPanel({
+  state,
+  now,
+}: {
+  state: SmartCountdownState;
+  now: Date;
+}) {
+  const remaining = state.target
+    ? Math.max(0, Math.floor((state.target.getTime() - now.getTime()) / 1000))
+    : null;
+  const days = remaining === null ? 0 : Math.floor(remaining / 86_400);
+  const hours =
+    remaining === null ? 0 : Math.floor((remaining % 86_400) / 3_600);
+  const minutes = remaining === null ? 0 : Math.floor((remaining % 3_600) / 60);
+  const seconds = remaining === null ? 0 : remaining % 60;
+  const dayMode = state.kind === "off" || state.kind === "leave";
+
+  const tones: Record<SmartCountdownState["tone"], string> = {
+    blue: "border-accent/30 bg-accent/10 text-accent",
+    amber:
+      "border-[hsl(var(--warning))]/30 bg-[hsl(var(--warning))]/10 text-[hsl(var(--warning))]",
+    green: "border-primary/30 bg-primary/10 text-primary",
+    purple:
+      "border-[hsl(var(--chart-violet))]/30 bg-[hsl(var(--chart-violet))]/10 text-[hsl(var(--chart-violet))]",
+    cyan: "border-accent/30 bg-accent/10 text-accent",
+  };
+
+  const formatUnit = (value: number) =>
+    normalizeDigits(String(value).padStart(2, "0"));
+
+  return (
+    <div className="relative mt-5 overflow-hidden rounded-2xl border border-border/80 bg-card p-4 text-card-foreground shadow-sm sm:p-5">
+      <div className="pointer-events-none absolute -left-12 -top-16 h-36 w-36 rounded-full bg-primary/10 blur-3xl" />
+
+      <div className="relative flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-xs text-muted-foreground">
+            العداد الذكي الموحد
+          </div>
+          <h2 className="mt-1 text-base font-extrabold text-card-foreground sm:text-lg">
+            {state.title}
+          </h2>
+        </div>
+        <span
+          className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold ${tones[state.tone]}`}
+        >
+          {state.badge}
+        </span>
+      </div>
+
+      <div className="relative mt-6 text-center">
+        {remaining === null ? (
+          <div className="py-3 text-sm font-bold text-muted-foreground">
+            {state.kind === "completed"
+              ? state.helper
+              : "موعد العودة غير متاح حالياً"}
+          </div>
+        ) : remaining === 0 ? (
+          <div className="py-3 text-xl font-black text-primary">
+            حان الموعد
+          </div>
+        ) : (
+          <>
+            <div
+              dir="ltr"
+              className="flex items-center justify-center gap-2 font-mono text-4xl font-black tracking-wider text-foreground tabular-nums sm:text-5xl"
+            >
+              {dayMode && (
+                <>
+                  <span className="text-primary">{formatUnit(days)}</span>
+                  <span className="text-xs text-muted-foreground">ي</span>
+                </>
+              )}
+              <span>{formatUnit(hours)}</span>
+              <span className="text-muted-foreground">:</span>
+              <span>{formatUnit(minutes)}</span>
+              {!dayMode && (
+                <>
+                  <span className="text-muted-foreground">:</span>
+                  <span className="text-primary">{formatUnit(seconds)}</span>
+                </>
+              )}
+            </div>
+            <div className="mt-2 flex justify-center gap-6 text-[10px] text-muted-foreground">
+              {dayMode && <span>يوم</span>}
+              <span>ساعة</span>
+              <span>دقيقة</span>
+              {!dayMode && <span>ثانية</span>}
+            </div>
+          </>
+        )}
+      </div>
+
+      <div className="relative mt-5 rounded-xl border border-border/70 bg-muted/60 px-3 py-3 text-center text-xs leading-6 text-foreground">
+        {state.helper}
+      </div>
+    </div>
+  );
+}
+
 export default function EmployeeHome() {
   const nav = useNavigate();
   const session = currentSession();
@@ -243,6 +357,7 @@ export default function EmployeeHome() {
     earlyCheckInGraceMinutes: number;
   } | null>(null);
   const [requests, setRequests] = useState<EmployeeRequest[]>([]);
+  const [hrLeaveRequests, setHrLeaveRequests] = useState<HrLeaveRequest[]>([]);
   const [escapeEvents, setEscapeEvents] = useState<EscapeEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -309,12 +424,13 @@ export default function EmployeeHome() {
           setAvatarSrc(null);
         }
 
-        const [a, l, r, e, p] = await Promise.allSettled([
+        const [a, l, r, e, p, hrLeaves] = await Promise.allSettled([
           getBackendAttendance(500),
           getBackendLocations(),
           getBackendRequests("employee"),
           loadEmployeeEscapeEvents(profile.id),
           getBackendEmployeeAttendancePolicy(),
+          getBackendHrLeaveRequests(profile.id, "employee"),
         ]);
 
         if (cancelled) return;
@@ -333,6 +449,9 @@ export default function EmployeeHome() {
         }
         if (p.status === "fulfilled") {
           setAttendancePolicy(p.value);
+        }
+        if (hrLeaves.status === "fulfilled" && Array.isArray(hrLeaves.value)) {
+          setHrLeaveRequests(hrLeaves.value);
         }
       } catch (loadError) {
         if (!cancelled) {
@@ -585,12 +704,75 @@ export default function EmployeeHome() {
     [escapeEvents],
   );
   const isEscaped = latestEscape?.status === "escaped";
-  const activeLeave = todayRequests.some(
+  const activeHrLeaveRequest =
+    hrLeaveRequests.find((request) => {
+      if (
+        !["approved", "extended", "partially_cancelled"].includes(
+          String(request.status),
+        )
+      ) {
+        return false;
+      }
+
+      const start = Date.parse(String(request.start_at || ""));
+      const effectiveEnd = Date.parse(
+        String(
+          request.effective_end_at ||
+            request.actual_return_at ||
+            request.end_at ||
+            "",
+        ),
+      );
+
+      return (
+        Number.isFinite(start) &&
+        Number.isFinite(effectiveEnd) &&
+        effectiveEnd > start &&
+        now.getTime() >= start &&
+        now.getTime() < effectiveEnd
+      );
+    }) || null;
+  const activeLeaveRequests = todayRequests.filter(
     (request) => String(request.type).toLowerCase() === "leave",
   );
-  const activePermission = todayRequests.some(
-    (request) => String(request.type).toLowerCase() === "permission",
-  );
+  const activeLeave = activeLeaveRequests.length > 0 || Boolean(activeHrLeaveRequest);
+  const activeLeaveEndDates = activeLeaveRequests
+    .map((request) => String(request.endDate || request.startDate || "").slice(0, 10))
+    .filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(value))
+    .sort();
+  const activeLeaveEndDate = activeLeaveEndDates.pop() || null;
+  const leaveReturnPeriod = useMemo(() => {
+    if (!emp || !activeLeaveEndDate) return null;
+    try {
+      const afterLeave = new Date(
+        zonedDateTimeToIso(activeLeaveEndDate, "23:59", systemTimeZone),
+      );
+      return findNextWorkPeriod(emp, afterLeave);
+    } catch {
+      return null;
+    }
+  }, [emp, activeLeaveEndDate, systemTimeZone]);
+  const activePermissionRequest =
+    requests.find((request) => {
+      if (
+        String(request.type).toLowerCase() !== "permission" ||
+        !["approved", "confirmed"].includes(String(request.status))
+      ) {
+        return false;
+      }
+
+      const start = Date.parse(String(request.startAt || ""));
+      const end = Date.parse(String(request.endAt || ""));
+
+      return (
+        Number.isFinite(start) &&
+        Number.isFinite(end) &&
+        end > start &&
+        now.getTime() >= start &&
+        now.getTime() < end
+      );
+    }) || null;
+  const activePermission = Boolean(activePermissionRequest);
 
   let attendanceStatus = "REST" as
     | "PRESENT"
@@ -611,14 +793,14 @@ export default function EmployeeHome() {
     attendanceStatus = "LEAVE";
   } else if (activePermission) {
     attendanceStatus = "PERMISSION";
+  } else if (checkOut) {
+    attendanceStatus = "COMPLETED";
   } else if (
     period.kind === "ADMIN" &&
     period.end &&
     now.getTime() >= period.end.getTime()
   ) {
     attendanceStatus = "REST_AFTER_WORK";
-  } else if (checkOut) {
-    attendanceStatus = "COMPLETED";
   } else if (period.kind === "NOT_STARTED") {
     // Time-dependent state: this must be derived from `now`, not a stale API snapshot.
     attendanceStatus = "NOT_STARTED";
@@ -789,8 +971,8 @@ export default function EmployeeHome() {
       </Centered>
     );
   return (
-    <div className="min-h-screen bg-background">
-      <main className="employee-home-page max-w-3xl mx-auto px-4 sm:px-5 pb-16 space-y-5">
+    <div className="min-h-screen bg-background text-foreground">
+      <main className="employee-home-page max-w-3xl mx-auto px-3 sm:px-5 pb-16 pt-3 space-y-4">
         <section className="hud-card relative overflow-hidden p-5 sm:p-6 shadow-lg shadow-black/[0.04]">
           <div className="pointer-events-none absolute -left-16 -top-20 h-48 w-48 rounded-full bg-primary/[0.07] blur-3xl" />
           <div className="flex items-start justify-between gap-4">
@@ -839,67 +1021,121 @@ export default function EmployeeHome() {
               </div>
             </div>
           </div>
-          <div
-            className={`mt-5 rounded-2xl border p-4 ${activeStatus.tone === "danger" ? "border-destructive/40 bg-destructive/8" : activeStatus.tone === "warning" ? "border-[hsl(var(--warning))]/40 bg-[hsl(var(--warning))]/10" : activeStatus.tone === "primary" ? "border-primary/30 bg-primary/8" : "border-accent/30 bg-accent/8"}`}
-          >
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <div className="text-xs text-muted-foreground">حالة اليوم</div>
-                <div className="font-black text-lg mt-0.5">
-                  {activeStatus.label}
-                </div>
-              </div>
-              <span
-                className={`badge ${activeStatus.tone === "danger" ? "bg-destructive/15 text-destructive" : activeStatus.tone === "warning" ? "bg-[hsl(var(--warning))]/15 text-[hsl(var(--warning))]" : activeStatus.tone === "primary" ? "bg-primary/15 text-primary" : "bg-accent/15 text-accent"}`}
-              >
-                {activeStatus.label}
-              </span>
-            </div>
-            <div className="text-xs text-muted-foreground mt-1">
-              {activeStatus.detail}
-            </div>
-            <div className="text-[11px] text-muted-foreground mt-1">
-              {isRotation
-                ? schedule.detail ||
-                  `اليوم ${schedule.cycleDay ?? 1} من أيام العمل`
-                : schedule.label}
-            </div>
-            <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <CountdownTile
-                label="بداية العمل"
-                target={period.start ?? null}
-                now={now}
-              />
-              <CountdownTile
-                label="نهاية العمل"
-                target={
-                  period.isWorkDay && period.end && period.end > now
-                    ? period.end
-                    : null
-                }
-                emptyLabel="لا يوجد دوام جارٍ"
-                now={now}
-              />
-              <CountdownTile
-                label="موعد العمل التالي"
-                target={nextWorkPeriod?.start ?? (countdown.kind === "NEXT_WORK_START" ? countdown.target : null)}
-                now={now}
-              />
-            </div>
-          </div>
+          {(() => {
+            const permissionEnd = activePermissionRequest?.endAt || null;
+            let smartState: SmartCountdownState;
+
+            if (activeLeave) {
+              smartState = {
+                kind: "leave",
+                target: activeHrLeaveRequest
+                  ? new Date(
+                      activeHrLeaveRequest.effective_end_at ||
+                        activeHrLeaveRequest.actual_return_at ||
+                        activeHrLeaveRequest.end_at,
+                    )
+                  : leaveReturnPeriod?.start ?? null,
+                badge: "في إجازة معتمدة",
+                title: activeHrLeaveRequest
+                  ? "تنتهي الإجازة المعتمدة بعد:"
+                  : "يبدأ دوامك بعد الإجازة في:",
+                helper: activeHrLeaveRequest
+                  ? `ينتهي طلب الإجازة المعتمد: ${formatDateTimeForEmployee(
+                      new Date(
+                        activeHrLeaveRequest.effective_end_at ||
+                          activeHrLeaveRequest.actual_return_at ||
+                          activeHrLeaveRequest.end_at,
+                      ),
+                    )}`
+                  : leaveReturnPeriod?.start
+                    ? `موعد العودة للعمل: ${formatDateTimeForEmployee(leaveReturnPeriod.start)}`
+                    : "موعد العودة غير متاح في الجدول الحالي",
+                tone: "purple",
+              };
+            } else if (activePermission) {
+              smartState = {
+                kind: "permission",
+                target: permissionEnd ? new Date(permissionEnd) : null,
+                badge: "إذن رسمي • مغادرة",
+                title: "متبقي على نهاية الإذن والعودة:",
+                helper: permissionEnd
+                  ? `وقت العودة المقرر: ${formatTime(permissionEnd)}`
+                  : "موعد العودة غير متاح في بيانات الإذن",
+                tone: "cyan",
+              };
+            } else if (checkOut) {
+              smartState = {
+                kind: "completed",
+                target: null,
+                badge: "تم تسجيل الانصراف",
+                title: "اكتمل تسجيل دوامك اليوم",
+                helper: `وقت تسجيل الانصراف: ${formatTime(checkOut.timestamp)}`,
+                tone: "green",
+              };
+            } else if (
+              period.isWorkDay &&
+              period.start &&
+              period.end &&
+              now.getTime() >= period.start.getTime() &&
+              now.getTime() < period.end.getTime()
+            ) {
+              smartState = {
+                kind: "active",
+                target: period.end,
+                badge: openSession ? "دوام جارٍ • نشط" : "فترة العمل الحالية",
+                title: "تنتهي فترة العمل بعد:",
+                helper: openSession
+                  ? `تم تسجيل الحضور · ينتهي الدوام الساعة ${formatTime(period.end.toISOString())}`
+                  : "فترة العمل بدأت، لكن لم يُسجل حضورك بعد",
+                tone: openSession ? "green" : "amber",
+              };
+            } else if (!schedule.isWorkDay) {
+              smartState = {
+                kind: "off",
+                target: nextWorkPeriod?.start ?? null,
+                badge: schedule.label,
+                title: "يبدأ عملك القادم بعد:",
+                helper: nextWorkPeriod?.start
+                  ? `يوم العمل القادم: ${formatDateTimeForEmployee(nextWorkPeriod.start)}`
+                  : schedule.detail || "لا يوجد موعد عمل قادم محدد في الجدول",
+                tone: "amber",
+              };
+            } else {
+              smartState = {
+                kind: "next",
+                target: nextWorkPeriod?.start ?? period.start,
+                badge: "خارج الدوام",
+                title: "موعد الدوام القادم بعد:",
+                helper: nextWorkPeriod?.start
+                  ? `يبدأ الدوام القادم: ${formatDateTimeForEmployee(nextWorkPeriod.start)}`
+                  : period.start
+                    ? `يبدأ الدوام الساعة ${formatTime(period.start.toISOString())}`
+                    : "موعد بداية العمل حسب الجدول المعتمد",
+                tone: "blue",
+              };
+            }
+
+            return <SmartCountdownPanel state={smartState} now={now} />;
+          })()}
           {late > 0 && (
             <div className="mt-3 rounded-xl border border-[hsl(var(--warning))]/40 bg-[hsl(var(--warning))]/10 p-3 text-xs text-[hsl(var(--warning))]">
               تم رصد تأخر {normalizeDigits(String(late))} دقيقة عن بداية الفترة.
             </div>
           )}
         </section>
-        <section className="grid grid-cols-1 sm:grid-cols-2 gap-3" aria-label="إجراءات الحضور والانصراف">
+        <section className="grid grid-cols-2 gap-2 sm:gap-3" aria-label="إجراءات الحضور والانصراف">
           <Link
             to="/employee/scan/check-in"
             aria-disabled={!canCheckIn}
             tabIndex={canCheckIn ? 0 : -1}
-            onClick={(event) => { if (!canCheckIn) event.preventDefault(); }}
-            className={`group hud-card relative flex min-h-44 flex-col p-5 sm:p-6 transition-all duration-200 ${canCheckIn ? "border-primary/30 hover:-translate-y-1 hover:border-primary/60 hover:shadow-lg hover:shadow-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" : "pointer-events-none cursor-not-allowed opacity-60"}`}
+            onClick={(event) => {
+              if (!canCheckIn) event.preventDefault();
+            }}
+            className={`group hud-card relative flex min-h-36 flex-col p-3 transition-all duration-200 sm:min-h-40 sm:p-5 ${
+              canCheckIn
+                ? "border-primary/30 hover:-translate-y-1 hover:border-primary/60 hover:shadow-lg hover:shadow-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                : "pointer-events-none cursor-not-allowed opacity-60"
+            }`}
           >
             <div className="mb-4 flex items-center justify-between">
               <span className={`grid h-14 w-14 place-items-center rounded-2xl border ${canCheckIn ? "border-primary/20 bg-primary/10 text-primary" : "border-border bg-secondary/70 text-muted-foreground"}`}>
@@ -940,8 +1176,14 @@ export default function EmployeeHome() {
             to="/employee/scan/check-out"
             aria-disabled={!canCheckOut}
             tabIndex={canCheckOut ? 0 : -1}
-            onClick={(event) => { if (!canCheckOut) event.preventDefault(); }}
-            className={`group hud-card relative flex min-h-44 flex-col p-5 sm:p-6 transition-all duration-200 ${canCheckOut ? "border-accent/30 hover:-translate-y-1 hover:border-accent/60 hover:shadow-lg hover:shadow-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent" : "pointer-events-none cursor-not-allowed opacity-60"}`}
+            onClick={(event) => {
+              if (!canCheckOut) event.preventDefault();
+            }}
+            className={`group hud-card relative flex min-h-36 flex-col p-3 transition-all duration-200 sm:min-h-40 sm:p-5 ${
+              canCheckOut
+                ? "border-accent/30 hover:-translate-y-1 hover:border-accent/60 hover:shadow-lg hover:shadow-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                : "pointer-events-none cursor-not-allowed opacity-60"
+            }`}
           >
             <div className="mb-4 flex items-center justify-between">
               <span className={`grid h-14 w-14 place-items-center rounded-2xl border ${canCheckOut ? "border-accent/20 bg-accent/10 text-accent" : "border-border bg-secondary/70 text-muted-foreground"}`}>
@@ -963,7 +1205,7 @@ export default function EmployeeHome() {
             </div>
           </Link>
         </section>
-        <section className="hud-card p-5">
+        <section className="hud-card min-w-0 p-3 sm:p-5">
           <div className="flex items-center justify-between mb-3">
             <div>
               <div className="text-xs text-muted-foreground">ملخص اليوم</div>
@@ -1229,43 +1471,19 @@ function Centered({ children }: { children: React.ReactNode }) {
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="text-center rounded-2xl bg-secondary/40 border border-border/40 p-3">
+    <div className="min-w-0 rounded-2xl bg-secondary/40 border border-border/40 p-2 text-center sm:p-3">
       <div className="text-[10px] text-muted-foreground">{label}</div>
-      <div className="mono font-black mt-1 text-sm">{value}</div>
+      <div className="mono mt-1 break-words text-xs font-black tabular-nums sm:text-sm">{value}</div>
     </div>
   );
 }
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-2xl bg-secondary/30 border border-border/30 p-3">
+    <div className="min-w-0 rounded-2xl bg-secondary/30 border border-border/30 p-2 sm:p-3">
       <div className="text-[10px] text-muted-foreground">{label}</div>
-      <div className="font-semibold mt-0.5 truncate">{value}</div>
+      <div className="mt-0.5 break-words font-semibold leading-5">{value}</div>
     </div>
   );
 }
 
-function CountdownTile({ label, target, now, emptyLabel }: { label: string; target: Date | null; now: Date; emptyLabel?: string }) {
-  const value = countdownText(target, now);
-  const Icon = label === "بداية العمل" ? LogIn : label === "نهاية العمل" ? Clock3 : CalendarClock;
-  const isReady = Boolean(target && target.getTime() <= now.getTime());
-  return (
-    <div className="group relative min-w-0 overflow-hidden rounded-2xl border border-border/60 bg-background/75 p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-md">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2 text-xs font-bold text-muted-foreground">
-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-            <Icon className="h-4 w-4" />
-          </span>
-          <span className="truncate">{label}</span>
-        </div>
-        {target && <span className="h-2 w-2 rounded-full bg-primary/70" aria-label="موعد محدد" />}
-      </div>
-      <div className="mono mt-4 min-h-9 text-xl font-black tracking-tight tabular-nums text-foreground sm:text-2xl">
-        {value || (isReady ? (label === "بداية العمل" ? "بدأ العمل" : "حان الموعد") : emptyLabel || "—")}
-      </div>
-      <div className="mt-1 text-[11px] text-muted-foreground">
-        {target ? formatTime(target.toISOString()) : emptyLabel ? "تظهر عند بدء فترة العمل" : "لا تتوفر بيانات جدول معتمدة"}
-      </div>
-    </div>
-  );
-}

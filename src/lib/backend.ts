@@ -900,6 +900,7 @@ export type HrLeaveRequest = {
   approved_at?: string | null;
   completed_at?: string | null;
   actual_return_at?: string | null;
+  effective_end_at?: string | null;
 };
 export type HrLeaveAttachment = {
   id: string;
