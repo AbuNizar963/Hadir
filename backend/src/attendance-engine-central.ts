@@ -401,7 +401,8 @@ export async function submitAttendanceThroughCentralEngine(
   if (!location)
     return {
       response: null,
-      error: "لم يتم تعيين موقع عمل صالح لهذا الموظف؛ يرجى تحديد موقعه من إعدادات الموظفين",
+      error:
+        "لم يتم تعيين موقع عمل صالح لهذا الموظف؛ يرجى تحديد موقعه من إعدادات الموظفين",
     };
 
   const request = new Request("https://hadir.local/api/attendance", {
