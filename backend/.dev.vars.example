@@ -3,4 +3,4 @@
 # Never commit backend/.dev.vars.
 VAPID_PUBLIC_KEY="replace-with-vapid-public-key"
 VAPID_PRIVATE_KEY="replace-with-vapid-private-key"
-VAPID_SUBJECT="mailto:admin@abunizar963.github.io"
+VAPID_SUBJECT="mailto:replace-with-a-real-contact@example.com"
