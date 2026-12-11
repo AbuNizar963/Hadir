@@ -37,7 +37,10 @@ const EMPLOYEE_SESSION_KEY = "hadir.session";
 const MANAGER_SESSION_KEY = "hadir.manager_session";
 function createRequestId(): string {
   try {
-    return crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    return (
+      crypto.randomUUID?.() ||
+      `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    );
   } catch {
     return String(Date.now());
   }
@@ -216,15 +219,21 @@ async function request<T>(
     });
     const data: unknown = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const error = data as { error?: unknown; message?: unknown; requestId?: unknown };
-      const safeMessage = typeof error.error === "string"
-        ? error.error
-        : typeof error.message === "string"
-          ? error.message
-          : `فشل الاتصال بالخادم (${response.status})`;
-      const requestId = typeof error.requestId === "string"
-        ? error.requestId
-        : response.headers.get("x-request-id");
+      const error = data as {
+        error?: unknown;
+        message?: unknown;
+        requestId?: unknown;
+      };
+      const safeMessage =
+        typeof error.error === "string"
+          ? error.error
+          : typeof error.message === "string"
+            ? error.message
+            : `فشل الاتصال بالخادم (${response.status})`;
+      const requestId =
+        typeof error.requestId === "string"
+          ? error.requestId
+          : response.headers.get("x-request-id");
       const apiError = new Error(
         requestId ? `${safeMessage}\nرمز المتابعة: ${requestId}` : safeMessage,
       ) as Error & { status?: number; requestId?: string };
@@ -446,10 +455,7 @@ export async function getBackendAdmins() {
 
   return admins.map((admin) => ({
     ...admin,
-    active:
-      admin.active === true ||
-      admin.active === 1 ||
-      admin.active === "1",
+    active: admin.active === true || admin.active === 1 || admin.active === "1",
   }));
 }
 export async function createBackendAdmin(input: {
@@ -575,7 +581,9 @@ export async function replayPendingAttendance(
   const attempts = listPendingAttendanceAttempts(scope);
   if (!attempts.length) return summary;
 
-  summary.expired = attempts.filter((attempt) => attempt.status === "expired").length;
+  summary.expired = attempts.filter(
+    (attempt) => attempt.status === "expired",
+  ).length;
   summary.needsReview = attempts.filter(
     (attempt) => attempt.status === "needs-review",
   ).length;
@@ -585,7 +593,9 @@ export async function replayPendingAttendance(
     typeof navigator === "undefined" ||
     navigator.onLine === false
   ) {
-    summary.pending = attempts.filter((attempt) => attempt.status === "pending").length;
+    summary.pending = attempts.filter(
+      (attempt) => attempt.status === "pending",
+    ).length;
     return summary;
   }
 
@@ -596,7 +606,9 @@ export async function replayPendingAttendance(
     );
 
   if (!ownsActiveSession()) {
-    summary.pending = attempts.filter((attempt) => attempt.status === "pending").length;
+    summary.pending = attempts.filter(
+      (attempt) => attempt.status === "pending",
+    ).length;
     return summary;
   }
 
@@ -615,7 +627,11 @@ export async function replayPendingAttendance(
     }
 
     if (attempt.deviceId !== getDeviceId()) {
-      updatePendingAttendanceAttempt(scope, attempt.challengeId, "needs-review");
+      updatePendingAttendanceAttempt(
+        scope,
+        attempt.challengeId,
+        "needs-review",
+      );
       summary.needsReview += 1;
       continue;
     }
@@ -642,11 +658,16 @@ export async function replayPendingAttendance(
         removePendingAttendanceAttempt(scope, attempt.challengeId);
         summary.confirmed += 1;
       } else {
-        updatePendingAttendanceAttempt(scope, attempt.challengeId, "needs-review");
+        updatePendingAttendanceAttempt(
+          scope,
+          attempt.challengeId,
+          "needs-review",
+        );
         summary.needsReview += 1;
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error || "");
+      const message =
+        error instanceof Error ? error.message : String(error || "");
       const status = (error as Error & { status?: number }).status;
       if (isTransientNetworkError(error)) {
         summary.pending += 1;
@@ -673,7 +694,11 @@ export async function replayPendingAttendance(
         continue;
       }
 
-      updatePendingAttendanceAttempt(scope, attempt.challengeId, "needs-review");
+      updatePendingAttendanceAttempt(
+        scope,
+        attempt.challengeId,
+        "needs-review",
+      );
       summary.needsReview += 1;
     }
   }
@@ -687,7 +712,11 @@ export async function createBackendAttendance(
   const deviceId = record.deviceId?.trim() || getDeviceId();
   const payload = { ...record, deviceId };
   const submit = (value: typeof payload) =>
-    requestWithRetry<{ ok: boolean; record?: AttendanceRecord; replayed?: boolean }>(
+    requestWithRetry<{
+      ok: boolean;
+      record?: AttendanceRecord;
+      replayed?: boolean;
+    }>(
       "/api/attendance",
       {
         method: "POST",
@@ -739,20 +768,24 @@ export async function createBackendAttendance(
       } catch (submitError) {
         lastError = submitError;
         const message =
-          submitError instanceof Error ? submitError.message : String(submitError || "");
+          submitError instanceof Error
+            ? submitError.message
+            : String(submitError || "");
 
         if (!isTransientNetworkError(submitError)) {
-          const statusCode = (submitError as Error & { status?: number }).status;
+          const statusCode = (submitError as Error & { status?: number })
+            .status;
           if (pendingSaved && statusCode !== 401) {
-            const status = /انتهت صلاحية التحقق|رمز التحقق غير موجود أو انتهت صلاحيته/i.test(
-              message,
-            )
-              ? "expired"
-              : /غير مصرح|unauthorized|تسجيل الدخول|انتهت صلاحية الجلسة/i.test(
-                    message,
-                  )
-                ? "pending"
-                : "needs-review";
+            const status =
+              /انتهت صلاحية التحقق|رمز التحقق غير موجود أو انتهت صلاحيته/i.test(
+                message,
+              )
+                ? "expired"
+                : /غير مصرح|unauthorized|تسجيل الدخول|انتهت صلاحية الجلسة/i.test(
+                      message,
+                    )
+                  ? "pending"
+                  : "needs-review";
             if (status !== "pending") {
               updatePendingAttendanceAttempt(
                 employeeId,
@@ -860,14 +893,45 @@ export type HrLeaveAttachment = {
   expiresAt?: string | null;
 };
 export type BackendOrganizationalReference = {
-  organizations: Array<{ id: string; code: string; name: string; timezone: string; active: number }>;
-  branches: Array<{ id: string; organizationId: string; code: string; name: string; active: number }>;
-  departments: Array<{ id: string; organizationId: string; branchId: string | null; code: string; name: string; active: number }>;
-  policies: Array<{ id: string; organizationId: string; branchId: string | null; departmentId: string | null; version: string; effectiveFrom: string; active: number }>;
+  organizations: Array<{
+    id: string;
+    code: string;
+    name: string;
+    timezone: string;
+    active: number;
+  }>;
+  branches: Array<{
+    id: string;
+    organizationId: string;
+    code: string;
+    name: string;
+    active: number;
+  }>;
+  departments: Array<{
+    id: string;
+    organizationId: string;
+    branchId: string | null;
+    code: string;
+    name: string;
+    active: number;
+  }>;
+  policies: Array<{
+    id: string;
+    organizationId: string;
+    branchId: string | null;
+    departmentId: string | null;
+    version: string;
+    effectiveFrom: string;
+    active: number;
+  }>;
 };
 
 export async function getBackendOrganizationalReference() {
-  return request<BackendOrganizationalReference>("/api/organizational-reference", {}, "admin");
+  return request<BackendOrganizationalReference>(
+    "/api/organizational-reference",
+    {},
+    "admin",
+  );
 }
 
 export async function updateBackendOrganizationalReference(
@@ -875,7 +939,12 @@ export async function updateBackendOrganizationalReference(
   id: string,
   input: { name?: string; code?: string; timezone?: string; active?: boolean },
 ) {
-  return request<{ entity: string; id: string; updated: boolean; active: number }>(
+  return request<{
+    entity: string;
+    id: string;
+    updated: boolean;
+    active: number;
+  }>(
     `/api/organizational-reference/${entity}/${encodeURIComponent(id)}`,
     { method: "PATCH", body: JSON.stringify(input) },
     "admin",
@@ -924,11 +993,10 @@ export type BackendEnterprisePolicy = {
 
 export async function getBackendEnterprisePolicies(date?: string) {
   const query = date ? `?date=${encodeURIComponent(date)}` : "";
-  return request<{ policies: BackendEnterprisePolicy[]; effectiveDate: string | null }>(
-    `/api/enterprise/policies${query}`,
-    {},
-    "admin",
-  );
+  return request<{
+    policies: BackendEnterprisePolicy[];
+    effectiveDate: string | null;
+  }>(`/api/enterprise/policies${query}`, {}, "admin");
 }
 
 export async function createBackendEnterprisePolicy(input: {
@@ -941,10 +1009,67 @@ export async function createBackendEnterprisePolicy(input: {
   reason: string;
   policy: BackendAttendancePolicy;
 }) {
-  return request<BackendEnterprisePolicy>("/api/enterprise/policies", {
-    method: "POST",
-    body: JSON.stringify(input),
-  }, "admin");
+  return request<BackendEnterprisePolicy>(
+    "/api/enterprise/policies",
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+    "admin",
+  );
+}
+
+export type DailyRosterAssignment = {
+  id: string;
+  rosterDate: string;
+  specialty: string;
+  employeeId: string;
+  employeeName?: string | null;
+  jobNumber?: string | null;
+  position: string;
+  phone: string;
+  notes: string;
+  sortOrder: number;
+};
+
+export type DailyRosterTemplate = {
+  specialty: string;
+  configJson: string;
+  updatedAt?: string;
+};
+
+export async function getBackendDailyRoster(month: string, specialty = "") {
+  const query = new URLSearchParams({ month });
+  if (specialty) query.set("specialty", specialty);
+  return request<{
+    month: string;
+    assignments: DailyRosterAssignment[];
+    templates: DailyRosterTemplate[];
+  }>(`/api/enterprise/rosters/daily?${query.toString()}`, {}, "admin");
+}
+
+export async function saveBackendDailyRosterAssignment(input: {
+  id?: string;
+  rosterDate: string;
+  specialty: string;
+  employeeId: string;
+  position?: string;
+  phone?: string;
+  notes?: string;
+  sortOrder?: number;
+  template?: Record<string, unknown>;
+}) {
+  return request<{
+    ok: true;
+    id: string;
+    rosterDate: string;
+    specialty: string;
+    employeeId: string;
+  }>(
+    "/api/enterprise/rosters/daily",
+    { method: "PUT", body: JSON.stringify(input) },
+    "admin",
+  );
 }
 
 export type HrLeaveReport = {
@@ -987,7 +1112,11 @@ export async function getBackendHrLeaveReport(
   const query = new URLSearchParams({ from, to });
   if (employeeId) query.set("employeeId", employeeId);
   if (leaveTypeId) query.set("leaveTypeId", leaveTypeId);
-  return request<HrLeaveReport>(`/api/hr/reports/leave?${query.toString()}`, {}, "admin");
+  return request<HrLeaveReport>(
+    `/api/hr/reports/leave?${query.toString()}`,
+    {},
+    "admin",
+  );
 }
 
 export async function getBackendHrLeaveTypes(
@@ -996,12 +1125,27 @@ export async function getBackendHrLeaveTypes(
   return request<HrLeaveType[]>("/api/hr/leave-types", {}, roleHint);
 }
 export async function getBackendHrLeaveBalances(employeeId?: string) {
-  const query = employeeId ? `?employeeId=${encodeURIComponent(employeeId)}` : "";
-  return request<HrLeaveBalance[]>(`/api/hr/leave-balances${query}`, {}, "employee");
+  const query = employeeId
+    ? `?employeeId=${encodeURIComponent(employeeId)}`
+    : "";
+  return request<HrLeaveBalance[]>(
+    `/api/hr/leave-balances${query}`,
+    {},
+    "employee",
+  );
 }
-export async function getBackendHrLeaveRequests(employeeId?: string, roleHint: RoleHint = activeRole() || "employee") {
-  const query = employeeId ? `?employeeId=${encodeURIComponent(employeeId)}` : "";
-  return request<HrLeaveRequest[]>(`/api/hr/leave-requests${query}`, {}, roleHint);
+export async function getBackendHrLeaveRequests(
+  employeeId?: string,
+  roleHint: RoleHint = activeRole() || "employee",
+) {
+  const query = employeeId
+    ? `?employeeId=${encodeURIComponent(employeeId)}`
+    : "";
+  return request<HrLeaveRequest[]>(
+    `/api/hr/leave-requests${query}`,
+    {},
+    roleHint,
+  );
 }
 
 export async function getBackendHrLeaveAttachments(
@@ -1032,9 +1176,18 @@ export async function uploadBackendHrLeaveAttachment(
   };
   const contentType = file.type || fallbackTypes[extension] || "";
   if (!contentType) throw new Error("نوع الملف غير مدعوم.");
-  const uploadFile = file.type ? file : new File([file], file.name, { type: contentType });
+  const uploadFile = file.type
+    ? file
+    : new File([file], file.name, { type: contentType });
   form.set("file", uploadFile);
-  return requestWithRetry<{ ok: boolean; id: string; fileName: string; contentType: string; sizeBytes: number; sha256: string }>(
+  return requestWithRetry<{
+    ok: boolean;
+    id: string;
+    fileName: string;
+    contentType: string;
+    sizeBytes: number;
+    sha256: string;
+  }>(
     `/api/hr/leave-requests/${encodeURIComponent(requestId)}/attachments`,
     { method: "POST", body: form },
     1,
@@ -1059,7 +1212,11 @@ export async function downloadBackendHrLeaveAttachment(
   );
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    throw new Error(typeof data?.error === "string" ? data.error : `فشل تنزيل المرفق (${response.status})`);
+    throw new Error(
+      typeof data?.error === "string"
+        ? data.error
+        : `فشل تنزيل المرفق (${response.status})`,
+    );
   }
   return response.blob();
 }
@@ -1096,10 +1253,17 @@ export async function createBackendHrLeaveRequest(input: {
     "employee",
   );
 }
-export async function reviewBackendHrLeaveRequest(id: string, status: "approved" | "rejected", reason?: string) {
+export async function reviewBackendHrLeaveRequest(
+  id: string,
+  status: "approved" | "rejected",
+  reason?: string,
+) {
   return requestWithRetry<{ ok: boolean; status: string }>(
     `/api/hr/leave-requests/${encodeURIComponent(id)}`,
-    { method: "PATCH", body: JSON.stringify({ status, reason: reason?.trim() || undefined }) },
+    {
+      method: "PATCH",
+      body: JSON.stringify({ status, reason: reason?.trim() || undefined }),
+    },
     1,
     "admin",
   );
@@ -1133,7 +1297,8 @@ export async function manageBackendHrLeaveApproval(
   );
 }
 
-export type HrLeaveLifecycleAction = "edit" | "split" | "cancel" | "extend" | "early_return";
+export type HrLeaveLifecycleAction =
+  "edit" | "split" | "cancel" | "extend" | "early_return";
 export async function updateBackendHrLeaveLifecycle(input: {
   id: string;
   action: HrLeaveLifecycleAction;
@@ -1147,7 +1312,13 @@ export async function updateBackendHrLeaveLifecycle(input: {
   additionalMinutes?: number;
   reason?: string;
 }) {
-  return requestWithRetry<{ ok: boolean; id: string; status: string; restoredMinutes?: number; additionalMinutes?: number }>(
+  return requestWithRetry<{
+    ok: boolean;
+    id: string;
+    status: string;
+    restoredMinutes?: number;
+    additionalMinutes?: number;
+  }>(
     `/api/hr/leave-requests/${encodeURIComponent(input.id)}`,
     {
       method: "PATCH",
@@ -1438,13 +1609,20 @@ const RESET_IDEMPOTENCY_STORAGE_KEY = "hadir.pending_reset_idempotency";
 
 function readPendingResetIdempotencyKey(mode: BackendResetMode): string | null {
   try {
-    return sessionStorage.getItem(`${RESET_IDEMPOTENCY_STORAGE_KEY}.${mode}`) || pendingResetIdempotencyKeys.get(mode) || null;
+    return (
+      sessionStorage.getItem(`${RESET_IDEMPOTENCY_STORAGE_KEY}.${mode}`) ||
+      pendingResetIdempotencyKeys.get(mode) ||
+      null
+    );
   } catch {
     return pendingResetIdempotencyKeys.get(mode) || null;
   }
 }
 
-function writePendingResetIdempotencyKey(mode: BackendResetMode, value: string | null): void {
+function writePendingResetIdempotencyKey(
+  mode: BackendResetMode,
+  value: string | null,
+): void {
   if (value) pendingResetIdempotencyKeys.set(mode, value);
   else pendingResetIdempotencyKeys.delete(mode);
   try {
@@ -1460,36 +1638,38 @@ export async function resetBackendTestData(
   mode: BackendResetMode,
   confirmation: string,
 ) {
-  const idempotencyKey = readPendingResetIdempotencyKey(mode) || `reset-${crypto.randomUUID()}`;
+  const idempotencyKey =
+    readPendingResetIdempotencyKey(mode) || `reset-${crypto.randomUUID()}`;
   writePendingResetIdempotencyKey(mode, idempotencyKey);
   try {
     const result = await requestWithRetry<{
-    ok: boolean;
-    mode: BackendResetMode;
-    deleted: Record<string, number>;
-    r2Deleted: Record<string, number>;
-    preserved: string[];
-    warnings: string[];
-    message: string;
-    error?: string;
-    code?: string;
-    requestId?: string;
-    phase?: string;
-    outcome?: "success" | "failed" | "partial";
-  }>(
-    "/api/workforce/reset",
-    {
-      method: "POST",
-      body: JSON.stringify({ mode, confirmation }),
-      headers: { "x-idempotency-key": idempotencyKey },
-    },
-    1,
-    "admin",
+      ok: boolean;
+      mode: BackendResetMode;
+      deleted: Record<string, number>;
+      r2Deleted: Record<string, number>;
+      preserved: string[];
+      warnings: string[];
+      message: string;
+      error?: string;
+      code?: string;
+      requestId?: string;
+      phase?: string;
+      outcome?: "success" | "failed" | "partial";
+    }>(
+      "/api/workforce/reset",
+      {
+        method: "POST",
+        body: JSON.stringify({ mode, confirmation }),
+        headers: { "x-idempotency-key": idempotencyKey },
+      },
+      1,
+      "admin",
     );
     writePendingResetIdempotencyKey(mode, null);
     return result;
   } catch (error) {
-    if (!isTransientNetworkError(error)) writePendingResetIdempotencyKey(mode, null);
+    if (!isTransientNetworkError(error))
+      writePendingResetIdempotencyKey(mode, null);
     throw error;
   }
 }

@@ -168,6 +168,7 @@ function employeeOut(row: any, policyMinutes = 0) {
     id: String(row.id),
     jobNumber: String(row.job_number || ""),
     name: String(row.name || ""),
+    phone: String(row.phone || ""),
     pinHash: "",
     status: row.status,
     deviceId: row.device_id,
@@ -404,6 +405,10 @@ async function saveEmployee(
     values.push(
       JSON.stringify(Array.isArray(body.workDays) ? body.workDays : []),
     );
+  }
+  if (body.phone !== undefined) {
+    sets.push("phone=?");
+    values.push(String(body.phone || "").trim().slice(0, 32));
   }
   if (body.jobNumber !== undefined) {
     const job = String(body.jobNumber || "").trim();

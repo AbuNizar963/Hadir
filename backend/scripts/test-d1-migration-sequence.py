@@ -24,6 +24,8 @@ EXPECTED_TAIL = [
     "0046_hr_approval_delegation_history.sql",
     "0047_durable_notification_outbox.sql",
     "0048_attendance_derivative_rebuild_queue.sql",
+    "0049_daily_roster_assignments.sql",
+    "0050_employee_phone.sql",
 ]
 
 
@@ -95,8 +97,8 @@ def main() -> None:
     missing = [name for name in EXPECTED_TAIL if name not in names]
     require(not missing, f"Required migration sequence is incomplete: {missing}")
 
-    tail = [name for name in names if re.match(r"^(003[6-9]|004[0-8])_", name)]
-    require(tail == EXPECTED_TAIL, f"Unexpected 0036-0048 migration order: {tail}")
+    tail = [name for name in names if re.match(r"^(003[6-9]|004[0-9]|0050)_", name)]
+    require(tail == EXPECTED_TAIL, f"Unexpected 0036-0050 migration order: {tail}")
     prefixes = [name[:4] for name in tail]
     require(len(prefixes) == len(set(prefixes)), "Duplicate numeric prefixes exist in 0036-0046")
 
@@ -696,6 +698,8 @@ def main() -> None:
         expected_immutable_triggers <= trigger_names,
         f"Missing immutability triggers: {sorted(expected_immutable_triggers - trigger_names)}",
     )
+
+    require("phone" in table_columns(db, "employees"), "0050 did not add employees.phone")
 
     integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
     require(integrity == "ok", f"SQLite integrity_check failed: {integrity}")

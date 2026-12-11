@@ -38,6 +38,7 @@ import {
 type FormState = {
   name: string;
   jobNumber: string;
+  phone: string;
   pin: string;
   status: "active" | "suspended";
   scheduleType: ScheduleType;
@@ -61,6 +62,7 @@ type FormState = {
 const emptyForm: FormState = {
   name: "",
   jobNumber: "",
+  phone: "",
   pin: "",
   status: "active",
   scheduleType: "ADMIN",
@@ -105,6 +107,7 @@ function formFrom(e: Employee): FormState {
   return {
     name: e.name,
     jobNumber: e.jobNumber,
+    phone: e.phone || "",
     pin: "",
     status: e.status,
     scheduleType: e.scheduleType || "ADMIN",
@@ -837,6 +840,7 @@ export default function ManagerEmployees() {
     const name = form.name.trim();
     const jobNumber = form.jobNumber.trim();
     const pin = form.pin.trim();
+    const phone = form.phone.trim();
     if (!name || !jobNumber) {
       const message = "اسم الموظف والرقم الوظيفي مطلوبان.";
       setError(message);
@@ -871,6 +875,7 @@ export default function ManagerEmployees() {
       const payload: Record<string, unknown> = {
         name,
         jobNumber,
+        phone,
         status: form.status,
         scheduleType: form.scheduleType,
         workStartTime: form.workStartTime || null,
@@ -944,6 +949,7 @@ export default function ManagerEmployees() {
           id: generateId(),
           name,
           jobNumber,
+          phone,
           pinHash: hash(pin),
           status: form.status,
           deviceId: null,
@@ -1279,6 +1285,16 @@ export default function ManagerEmployees() {
                   placeholder="اكتب الاسم"
                   value={form.name}
                   onChange={(e) => setField("name", e.target.value)}
+                />
+              </Field>
+              <Field label="رقم الهاتف" hint="اختياري — يظهر في جدول المناوبين">
+                <input
+                  className="input mono w-full"
+                  type="tel"
+                  inputMode="tel"
+                  placeholder="مثال: 09xxxxxxxx"
+                  value={form.phone}
+                  onChange={(e) => setField("phone", e.target.value)}
                 />
               </Field>
               <Field label="الرقم الوظيفي">

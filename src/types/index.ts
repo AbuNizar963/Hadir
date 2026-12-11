@@ -42,6 +42,7 @@ export interface Employee {
   id: string;
   jobNumber: string;
   name: string;
+  phone?: string;
   pinHash: string;
   status: EmployeeStatus;
   deviceId: string | null;
