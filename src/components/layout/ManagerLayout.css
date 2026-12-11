@@ -361,8 +361,8 @@
 
 @media (max-height: 520px) and (orientation: landscape) {
   .manager-shell .manager-utility-menu {
-    top: calc(env(safe-area-inset-top) + 8px) !important;
-    max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px) !important;
+    top: calc(var(--hadir-manager-topbar-h, var(--manager-topbar-h)) + 8px) !important;
+    max-height: calc(100dvh - var(--hadir-manager-topbar-h, var(--manager-topbar-h)) - env(safe-area-inset-bottom) - 16px) !important;
   }
 
   .manager-shell .settings-detail-screen {
