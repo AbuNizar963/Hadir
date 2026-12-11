@@ -406,7 +406,7 @@ export default function EmployeeHome() {
       (emp?.scheduleType !== "ROTATION" || periodStartDay === todayIso) &&
       earlyCheckInOpensAt &&
       now >= earlyCheckInOpensAt &&
-      now < period.start,
+      now < earlyCheckInPeriod.start,
   );
   const dailyAttendanceMode =
     emp?.scheduleType === "ROTATION" &&
