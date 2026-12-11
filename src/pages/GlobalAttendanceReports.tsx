@@ -61,7 +61,9 @@ import type { Employee } from "@/types";
 import { getSystemTimeZone } from "@/lib/systemTimezone";
 const labels: Record<string, string> = {
   PRESENT: "حضر في الموعد",
+  CHECKOUT_ON_TIME: "انصرف في الموعد",
   LATE: "حضر بعد الموعد",
+  EARLY_LEAVE: "انصرف قبل الموعد",
   ABSENT: "غائب",
   LEAVE: "في إجازة",
   PERMISSION: "مأذون له",
@@ -74,15 +76,33 @@ const labels: Record<string, string> = {
 };
 
 const reportStatus = (
-  row: Pick<ProfessionalAttendanceRow, "status" | "exceptionCode">,
-) =>
-  row.exceptionCode === "MISSING_CHECKOUT" ? "MISSING_CHECKOUT" : row.status;
+  row: Pick<
+    ProfessionalAttendanceRow,
+    "status" | "exceptionCode" | "checkOutAt" | "earlyLeaveMinutes" | "overtimeMinutes"
+  >,
+) => {
+  const baseStatus = row.exceptionCode === "MISSING_CHECKOUT" ? "MISSING_CHECKOUT" : row.status;
+  if (baseStatus === "MISSING_CHECKOUT") return "MISSING_CHECKOUT";
+  if (row.exceptionCode === "EARLY_LEAVE" || row.earlyLeaveMinutes > 0)
+    return "EARLY_LEAVE";
+  if (
+    row.status === "PRESENT" &&
+    Boolean(row.checkOutAt) &&
+    row.overtimeMinutes <= 0
+  )
+    return "CHECKOUT_ON_TIME";
+  return baseStatus;
+};
 
 const statusBadgeClasses: Record<string, string> = {
   PRESENT:
     "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-200",
+  CHECKOUT_ON_TIME:
+    "bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-200",
   ABSENT: "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-200",
   LATE: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200",
+  EARLY_LEAVE:
+    "bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-200",
   PERMISSION: "bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-200",
   LEAVE: "bg-blue-700 text-white dark:bg-blue-800",
   ESCAPED: "bg-red-900 text-white dark:bg-red-950",
@@ -98,7 +118,9 @@ const statusBadgeClasses: Record<string, string> = {
 
 const chartStatusColors: Record<string, string> = {
   PRESENT: "hsl(var(--chart-present))",
+  CHECKOUT_ON_TIME: "hsl(var(--chart-checkout-on-time))",
   LATE: "hsl(var(--chart-late))",
+  EARLY_LEAVE: "hsl(var(--chart-early-leave))",
   ABSENT: "hsl(var(--chart-absent))",
   LEAVE: "hsl(var(--chart-leave))",
   PERMISSION: "hsl(var(--chart-permission))",
@@ -720,8 +742,10 @@ export default function GlobalAttendanceReports() {
         .global-attendance-print-center { text-align: center; }
         .global-attendance-print-status { display: inline-block; border-radius: 999px; padding: 1.2mm 3mm; font-weight: 800; white-space: nowrap; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         .global-attendance-print-status-present { background: #d1fae5 !important; color: #047857 !important; }
+        .global-attendance-print-status-checkout-on-time { background: #ccfbf1 !important; color: #0f766e !important; }
         .global-attendance-print-status-missing-checkout { background: #fee2e2 !important; color: #b91c1c !important; }
         .global-attendance-print-status-late { background: #fef3c7 !important; color: #b45309 !important; }
+        .global-attendance-print-status-early-leave { background: #ffedd5 !important; color: #c2410c !important; }
         .global-attendance-print-status-absent { background: #fee2e2 !important; color: #b91c1c !important; }
         .global-attendance-print-status-leave { background: #ede9fe !important; color: #6d28d9 !important; }
         .global-attendance-print-status-permission { background: #e0f2fe !important; color: #0369a1 !important; }
@@ -854,6 +878,10 @@ export default function GlobalAttendanceReports() {
                     const statusClass =
                       displayStatus === "MISSING_CHECKOUT"
                         ? "missing-checkout"
+                        : displayStatus === "CHECKOUT_ON_TIME"
+                          ? "checkout-on-time"
+                          : displayStatus === "EARLY_LEAVE"
+                            ? "early-leave"
                         : r.status === "PRESENT"
                           ? "present"
                           : r.status === "LATE"
