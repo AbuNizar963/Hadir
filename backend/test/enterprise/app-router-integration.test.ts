@@ -293,7 +293,7 @@ test("worker app exposes a public compatibility gate for ordered frontend deploy
   };
   assert.equal(body.ok, true);
   assert.deepEqual(body.missingSchema, []);
-  assert.equal(body.apiVersion, "hadir-api-0042");
+  assert.equal(body.apiVersion, "hadir-api-0043");
   assert.ok(body.capabilities?.includes("hr-leave-lifecycle-v2"));
   assert.ok(body.capabilities?.includes("enterprise-api-v1"));
   assert.ok(body.capabilities?.includes("attendance-challenge-idempotency-v1"));
@@ -301,6 +301,7 @@ test("worker app exposes a public compatibility gate for ordered frontend deploy
   assert.ok(body.capabilities?.includes("versioned-settings-audit-v1"));
   assert.ok(body.capabilities?.includes("request-review-audit-v1"));
   assert.ok(body.capabilities?.includes("permission-time-intervals-v1"));
+  assert.ok(body.capabilities?.includes("employee-attendance-policy-v1"));
 });
 
 test("worker compatibility gate blocks release when employee lifecycle immutability triggers are missing", async () => {
