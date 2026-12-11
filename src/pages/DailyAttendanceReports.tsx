@@ -29,7 +29,6 @@ import {
   type ProfessionalAttendanceReport,
 } from "@/lib/professionalAttendanceReport";
 import { downloadProfessionalAttendanceReport } from "@/lib/professionalReportExport";
-import { generateProfessionalReportPdf } from "@/lib/professionalPdf";
 import { downloadCSV } from "@/lib/csv";
 import {
   BarChart3,
@@ -37,7 +36,6 @@ import {
   Clock3,
   Download,
   FileSpreadsheet,
-  FileText,
   Printer,
   RefreshCw,
   TriangleAlert,
@@ -92,27 +90,40 @@ const reportStatus = (
   return baseStatus;
 };
 
-const statusBadgeClasses: Record<string, string> = {
-  PRESENT:
-    "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-200",
-  CHECKOUT_ON_TIME:
-    "bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-200",
-  ABSENT: "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-200",
-  LATE: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200",
-  EARLY_LEAVE:
-    "bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-200",
-  PERMISSION: "bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-200",
-  LEAVE: "bg-blue-700 text-white dark:bg-blue-800",
-  ESCAPED: "bg-red-900 text-white dark:bg-red-950",
-  REST: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200",
-  NOT_STARTED:
-    "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
-  HOLIDAY:
-    "bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-200",
-  INVALID: "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200",
-  MISSING_CHECKOUT:
-    "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-200",
+type AttendanceStatusColor = {
+  background: string;
+  foreground: string;
+  border: string;
 };
+
+const ATTENDANCE_STATUS_COLORS: Record<string, AttendanceStatusColor> = {
+  PRESENT: { background: "#d1fae5", foreground: "#047857", border: "#047857" },
+  CHECKOUT_ON_TIME: { background: "#ccfbf1", foreground: "#0f766e", border: "#0f766e" },
+  LATE: { background: "#fef3c7", foreground: "#b45309", border: "#b45309" },
+  EARLY_LEAVE: { background: "#ffedd5", foreground: "#c2410c", border: "#c2410c" },
+  ABSENT: { background: "#fee2e2", foreground: "#b91c1c", border: "#b91c1c" },
+  MISSING_CHECKOUT: { background: "#fee2e2", foreground: "#b91c1c", border: "#b91c1c" },
+  LEAVE: { background: "#1d4ed8", foreground: "#ffffff", border: "#1d4ed8" },
+  PERMISSION: { background: "#e0f2fe", foreground: "#0369a1", border: "#0369a1" },
+  ESCAPED: { background: "#7f1d1d", foreground: "#ffffff", border: "#7f1d1d" },
+  REST: { background: "#f1f5f9", foreground: "#475569", border: "#64748b" },
+  NOT_STARTED: { background: "#f1f5f9", foreground: "#64748b", border: "#94a3b8" },
+  HOLIDAY: { background: "#f3e8ff", foreground: "#7e22ce", border: "#7e22ce" },
+  INVALID: { background: "#e2e8f0", foreground: "#334155", border: "#64748b" },
+};
+
+const attendanceStatusPrintCss = Object.entries(ATTENDANCE_STATUS_COLORS)
+  .map(([status, colors]) => {
+    const slug = status.toLowerCase().replace(/_/g, "-");
+    return `.global-attendance-print-status-${slug} {
+      background: ${colors.background} !important;
+      color: ${colors.foreground} !important;
+      border-color: ${colors.border} !important;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }`;
+  })
+  .join("\\n");
 
 const chartStatusColors: Record<string, string> = {
   PRESENT: "hsl(var(--chart-present))",
@@ -319,7 +330,6 @@ export default function DailyAttendanceReports() {
   );
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
-  const [pdfLoading, setPdfLoading] = useState(false);
   const detailRequestIdRef = useRef(0);
   const detailReturnFocusRef = useRef<HTMLElement | null>(null);
   const detailScrollYRef = useRef(0);
@@ -626,51 +636,9 @@ export default function DailyAttendanceReports() {
   };
 
   const printDailyReport = () => {
-    if (!report || report.days !== 1) {
-      window.print();
-      return;
-    }
+    if (!report) return;
     setPrintGeneratedAt(new Date().toISOString());
     window.requestAnimationFrame(() => window.print());
-  };
-
-  const exportDailyPdf = async () => {
-    if (!report || report.days !== 1) return;
-    const printRoot = document.querySelector<HTMLElement>(
-      ".global-attendance-print",
-    );
-    if (!printRoot) {
-      setError("تعذر العثور على قالب التقرير اليومي لتصدير PDF.");
-      return;
-    }
-    setPdfLoading(true);
-    setError(null);
-    try {
-      const printStyle = Array.from(document.querySelectorAll("style")).find(
-        (style) => style.textContent?.includes(".global-attendance-print"),
-      );
-      const css = `${printStyle?.textContent || ""}
-        .global-attendance-print { display:block !important; visibility:visible !important; }
-        .global-attendance-print * { visibility:visible !important; }
-        .global-attendance-print-status { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-      `;
-      const filename = `HADIR-التقرير-اليومي-${report.from}.pdf`;
-      const blob = await generateProfessionalReportPdf(
-        printRoot.outerHTML,
-        css,
-        filename,
-      );
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = filename;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "تعذر تصدير التقرير PDF.");
-    } finally {
-      setPdfLoading(false);
-    }
   };
 
   const exportCsv = () => {
@@ -725,14 +693,6 @@ export default function DailyAttendanceReports() {
             <Printer className="ml-2 h-4 w-4" />
             طباعة
           </Button>
-          <Button
-            variant="outline"
-            disabled={!report || report.days !== 1 || pdfLoading}
-            onClick={() => void exportDailyPdf()}
-          >
-            <FileText className="ml-2 h-4 w-4" />
-            {pdfLoading ? "جاري إنشاء PDF…" : "تصدير PDF"}
-          </Button>
         </div>
       }
     >
@@ -760,7 +720,8 @@ export default function DailyAttendanceReports() {
         .global-attendance-print-table th, .global-attendance-print-table td { border: 0 !important; border-left: 0.25mm solid #111 !important; border-bottom: 0.25mm solid #111 !important; padding: 1.2mm 1mm; text-align: center !important; vertical-align: middle; overflow-wrap: anywhere; word-break: normal; box-sizing: border-box; }
         .global-attendance-print-table th:nth-child(1), .global-attendance-print-table td:nth-child(1), .global-attendance-print-table th:nth-child(5), .global-attendance-print-table td:nth-child(5), .global-attendance-print-table th:nth-child(6), .global-attendance-print-table td:nth-child(6) { width: 1%; white-space: nowrap; }
         .global-attendance-print-table th:nth-child(4), .global-attendance-print-table td:nth-child(4) { width: 1%; white-space: nowrap; }
-        .global-attendance-print-table th:nth-child(7), .global-attendance-print-table td:nth-child(7) { width: 35%; }
+        .global-attendance-print-table th:nth-child(7), .global-attendance-print-table td:nth-child(7) { width: 1%; white-space: nowrap; }
+        .global-attendance-print-table th:last-child, .global-attendance-print-table td:last-child { width: 30%; white-space: normal; }
         .global-attendance-print-table th:last-child, .global-attendance-print-table td:last-child { border-left: 0 !important; }
         .global-attendance-print-table thead tr:first-child th { border-top: 0 !important; }
         .global-attendance-print-table tbody tr:last-child td { border-bottom: 0 !important; }
@@ -769,25 +730,14 @@ export default function DailyAttendanceReports() {
         .global-attendance-print-table thead { display: table-header-group !important; }
         .global-attendance-print-table tr { break-inside: avoid !important; page-break-inside: avoid !important; }
         .global-attendance-print-center { text-align: center; }
+        .global-attendance-print-table, .global-attendance-print-table * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         .global-attendance-print-status { display: inline-block; border: 0.35mm solid currentColor; border-radius: 999px; padding: 1.2mm 3mm; font-weight: 800; white-space: nowrap; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-        .global-attendance-print-status-present { background: #d1fae5 !important; color: #047857 !important; }
-        .global-attendance-print-status-checkout-on-time { background: #ccfbf1 !important; color: #0f766e !important; border-color: #0f766e !important; }
-        .global-attendance-print-status-missing-checkout { background: #fee2e2 !important; color: #b91c1c !important; }
-        .global-attendance-print-status-late { background: #fef3c7 !important; color: #b45309 !important; }
-        .global-attendance-print-status-early-leave { background: #ffedd5 !important; color: #c2410c !important; }
-        .global-attendance-print-status-absent { background: #fee2e2 !important; color: #b91c1c !important; }
-        .global-attendance-print-status-leave { background: #ede9fe !important; color: #6d28d9 !important; }
-        .global-attendance-print-status-permission { background: #e0f2fe !important; color: #0369a1 !important; }
-        .global-attendance-print-status-escaped { background: #7f1d1d !important; color: #fff !important; }
-        .global-attendance-print-status-rest { background: #f1f5f9 !important; color: #475569 !important; }
-        .global-attendance-print-status-holiday { background: #f3e8ff !important; color: #7e22ce !important; }
-        .global-attendance-print-status-not-started { background: #f1f5f9 !important; color: #64748b !important; }
-        .global-attendance-print-status-invalid { background: #e2e8f0 !important; color: #334155 !important; }
+        ${attendanceStatusPrintCss}
         .global-attendance-print-summary { display: flex; align-items: center; justify-content: center; gap: 10mm; margin-top: 4mm; padding-top: 3mm; border-top: 0.5mm solid #111; font-size: 11pt; font-weight: 900; break-inside: avoid; page-break-inside: avoid; }
         .global-attendance-print-summary-item { white-space: nowrap; }
       }
     `}</style>
-        {report?.days === 1 && (
+        {report && (
           <div className="global-attendance-print service-report" dir="rtl">
             <header className="global-attendance-print-header">
               {(() => {
@@ -808,6 +758,7 @@ export default function DailyAttendanceReports() {
                   "غير محدد";
                 const qrValue = JSON.stringify({
                   reportDate: report.from,
+                  reportTo: report.to,
                   extractedAt: printGeneratedAt,
                   extractedAtDamascus: new Date(
                     printGeneratedAt,
@@ -849,11 +800,9 @@ export default function DailyAttendanceReports() {
                 {reportSettings.brandName || "HADIR"}
               </div>
               <div className="global-attendance-print-title">
-                سجل الحضور والانصراف ليوم{" "}
-                {(() => {
-                  const d = new Date(`${report.from}T12:00:00`);
-                  return `${["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"][d.getDay()]} ${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
-                })()}
+                {report.days === 1
+                  ? `سجل الحضور والانصراف ليوم ${new Date(`${report.from}T12:00:00`).toLocaleDateString("ar", { timeZone: getSystemTimeZone(), dateStyle: "full" })}`
+                  : `سجل الحضور والانصراف للفترة من ${report.from} إلى ${report.to}`}
               </div>
             </header>
             <table className="global-attendance-print-table">
@@ -865,6 +814,7 @@ export default function DailyAttendanceReports() {
                   <th>الحالة</th>
                   <th>الحضور</th>
                   <th>الانصراف</th>
+                  {report.days > 1 && <th>التاريخ</th>}
                   <th>ملاحظات</th>
                 </tr>
               </thead>
@@ -904,32 +854,7 @@ export default function DailyAttendanceReports() {
                   })
                   .map((r, i) => {
                     const displayStatus = reportStatus(r);
-                    const statusClass =
-                      displayStatus === "MISSING_CHECKOUT"
-                        ? "missing-checkout"
-                        : displayStatus === "CHECKOUT_ON_TIME"
-                          ? "checkout-on-time"
-                          : displayStatus === "EARLY_LEAVE"
-                            ? "early-leave"
-                        : r.status === "PRESENT"
-                          ? "present"
-                          : r.status === "LATE"
-                            ? "late"
-                            : r.status === "ABSENT"
-                              ? "absent"
-                              : r.status === "LEAVE"
-                                ? "leave"
-                                : r.status === "PERMISSION"
-                                  ? "permission"
-                                  : r.status === "ESCAPED"
-                                    ? "escaped"
-                                    : r.status === "REST"
-                                      ? "rest"
-                                      : r.status === "HOLIDAY"
-                                        ? "holiday"
-                                        : r.status === "NOT_STARTED"
-                                          ? "not-started"
-                                          : "invalid";
+                    const statusClass = displayStatus.toLowerCase().replace(/_/g, "-");
                     return (
                       <tr key={`${r.attendanceDay}-${r.employeeId}`}>
                         <td className="global-attendance-print-center">
@@ -968,6 +893,16 @@ export default function DailyAttendanceReports() {
                               })
                             : "—"}
                         </td>
+                        {report.days > 1 && (
+                          <td className="global-attendance-print-center">
+                            {new Date(`${r.attendanceDay}T12:00:00`).toLocaleDateString("ar", {
+                              timeZone: getSystemTimeZone(),
+                              day: "2-digit",
+                              month: "2-digit",
+                              year: "numeric",
+                            })}
+                          </td>
+                        )}
                         <td>{dailyPrintNote(r)}</td>
                       </tr>
                     );
@@ -1619,7 +1554,7 @@ export default function DailyAttendanceReports() {
                           <td className="p-3">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span
-                                className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold ${statusBadgeClasses[reportStatus(row)] || "bg-primary/10 text-primary"}`}
+                                className="attendance-status-badge inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold" style={ATTENDANCE_STATUS_COLORS[reportStatus(row)] || ATTENDANCE_STATUS_COLORS.INVALID}
                               >
                                 {labels[reportStatus(row)] || reportStatus(row)}
                               </span>
@@ -1881,7 +1816,7 @@ export default function DailyAttendanceReports() {
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
                       <span
-                        className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold ${statusBadgeClasses[detail.fact.exceptionCode === "MISSING_CHECKOUT" ? "MISSING_CHECKOUT" : detail.fact.status] || "bg-primary/10 text-primary"}`}
+                        className="attendance-status-badge inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold" style={ATTENDANCE_STATUS_COLORS[detail.fact.exceptionCode === "MISSING_CHECKOUT" ? "MISSING_CHECKOUT" : detail.fact.status] || ATTENDANCE_STATUS_COLORS.INVALID}
                       >
                         {labels[
                           detail.fact.exceptionCode === "MISSING_CHECKOUT"
