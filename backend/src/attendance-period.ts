@@ -138,6 +138,8 @@ export function getRotationScheduleConfiguration(
     !validTime(startTime) ||
     !Number.isFinite(onValue) ||
     !Number.isFinite(offValue) ||
+    !Number.isInteger(onValue) ||
+    !Number.isInteger(offValue) ||
     onDays < 1 ||
     onDays > 31 ||
     offDays < 0 ||
