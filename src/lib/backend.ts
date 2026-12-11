@@ -1,3 +1,4 @@
+import { getBackendApiUrl } from "@/lib/apiUrl";
 import type {
   AdminAccount,
   Employee,
@@ -22,15 +23,11 @@ import {
 import { compressProfileImageDataUrl } from "@/lib/imageCompression";
 import { employeeAvatarUrl } from "@/lib/avatarUrl";
 
-const CANONICAL_API_URL = "https://hadir-api.abunizar963.workers.dev";
-const configuredApiUrl = String(import.meta.env.VITE_API_URL || "")
-  .trim()
-  .replace(/\/$/, "");
-const API_URL = configuredApiUrl || CANONICAL_API_URL;
+const API_URL = getBackendApiUrl();
 export const backendEnabled = true;
 export function getBackendAssetUrl(path: string): string {
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  return `${API_URL}${normalizedPath}`;
+  return getBackendApiUrl(normalizedPath);
 }
 
 export function getBackendCompanyLogoUrl(): string {
