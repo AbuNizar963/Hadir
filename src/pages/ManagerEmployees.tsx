@@ -1,3 +1,4 @@
+import { getBackendApiUrl } from "@/lib/apiUrl";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
@@ -550,7 +551,7 @@ export default function ManagerEmployees() {
       if (backendEnabled) {
         try {
           const token = localStorage.getItem("hadir.api.token.admin") || "";
-          const api = String(import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+          const api = getBackendApiUrl();
           const ref = await fetch(`${api}/api/organizational-reference`, { headers: { Authorization: `Bearer ${token}` } });
           if (ref.ok) setOrgRefs(await ref.json());
         } catch { /* older deployments may not expose references yet */ }
@@ -562,10 +563,7 @@ export default function ManagerEmployees() {
       if (backendEnabled) {
         try {
           const token = localStorage.getItem("hadir.api.token.admin") || "";
-          const api = String(
-            import.meta.env.VITE_API_URL ||
-              "https://hadir-api.abunizar963.workers.dev",
-          ).replace(/\/$/, "");
+          const api = getBackendApiUrl();
           const response = await fetch(
             `${api}/api/manager/workforce-controls`,
             {
@@ -783,10 +781,7 @@ export default function ManagerEmployees() {
     setError(null);
     try {
       const token = localStorage.getItem("hadir.api.token.admin") || "";
-      const api = String(
-        import.meta.env.VITE_API_URL ||
-          "https://hadir-api.abunizar963.workers.dev",
-      ).replace(/\/$/, "");
+      const api = getBackendApiUrl();
       const response = await fetch(`${api}/api/requests`, {
         method: "POST",
         headers: {
@@ -1061,10 +1056,7 @@ export default function ManagerEmployees() {
     if (!confirm(`تسجيل انصراف مباشر للموظف «${e.name}»؟`)) return;
     try {
       const token = localStorage.getItem("hadir.api.token.admin") || "";
-      const api = String(
-        import.meta.env.VITE_API_URL ||
-          "https://hadir-api.abunizar963.workers.dev",
-      ).replace(/\/$/, "");
+      const api = getBackendApiUrl();
       const res = await fetch(`${api}/api/workforce/live`, {
         method: "POST",
         headers: {
@@ -1101,10 +1093,7 @@ export default function ManagerEmployees() {
     if (!isOwner) return;
     try {
       const token = localStorage.getItem("hadir.api.token.admin") || "";
-      const api = String(
-        import.meta.env.VITE_API_URL ||
-          "https://hadir-api.abunizar963.workers.dev",
-      ).replace(/\/$/, "");
+      const api = getBackendApiUrl();
       const res = await fetch(`${api}/api/workforce/live`, {
         method: "PATCH",
         headers: {
@@ -1136,10 +1125,7 @@ export default function ManagerEmployees() {
     if (!confirm(`تسجيل حضور مباشر للموظف «${e.name}» كمأمورية/مهمة؟`)) return;
     try {
       const token = localStorage.getItem("hadir.api.token.admin") || "";
-      const api = String(
-        import.meta.env.VITE_API_URL ||
-          "https://hadir-api.abunizar963.workers.dev",
-      ).replace(/\/$/, "");
+      const api = getBackendApiUrl();
       const res = await fetch(`${api}/api/manager/attendance`, {
         method: "POST",
         headers: {

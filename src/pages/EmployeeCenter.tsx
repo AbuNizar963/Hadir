@@ -27,16 +27,12 @@ import {
   downloadBackendHrLeaveAttachment,
   deleteBackendHrLeaveAttachment,
   getBackendSystemTimeZone,
+  getBackendAssetUrl,
   updateBackendHrLeaveLifecycle,
 } from "@/lib/backend";
 import { formatDurationMinutes, minutesBetween } from "@/lib/utils";
 import type { HrLeaveAttachment } from "@/lib/backend";
-
-const API_URL = String(
-  import.meta.env.VITE_API_URL || "https://hadir-api.abunizar963.workers.dev",
-)
-  .trim()
-  .replace(/\/$/, "");
+import { DEFAULT_SYSTEM_TIME_ZONE } from "@/lib/systemTimezone";
 const tabs = [
   ["card", "البطاقة", "بطاقتك الرقمية وQR", IdCard],
   ["overview", "نظرة عامة", "ملخص العمل والالتزام", ChartNoAxesCombined],
@@ -56,7 +52,9 @@ async function loadAvatarDataUrl(employeeId: string): Promise<string | null> {
   if (!employeeId) return null;
   try {
     const response = await fetch(
-      `${API_URL}/api/employees/${encodeURIComponent(employeeId)}/avatar`,
+      getBackendAssetUrl(
+        `/api/employees/${encodeURIComponent(employeeId)}/avatar`,
+      ),
       {
         headers: token ? { authorization: `Bearer ${token}` } : {},
         credentials: "include",
@@ -160,7 +158,7 @@ export default function EmployeeCenter() {
   const [leaveEnd, setLeaveEnd] = useState("");
   const [leaveStartTime, setLeaveStartTime] = useState("09:00");
   const [leaveEndTime, setLeaveEndTime] = useState("17:00");
-  const [leaveTimezone, setLeaveTimezone] = useState("Asia/Damascus");
+  const [leaveTimezone, setLeaveTimezone] = useState(DEFAULT_SYSTEM_TIME_ZONE);
   const [leaveTimezoneLoaded, setLeaveTimezoneLoaded] = useState(false);
   const [leaveReason, setLeaveReason] = useState("");
   const [leaveBusy, setLeaveBusy] = useState(false);

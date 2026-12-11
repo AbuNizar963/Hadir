@@ -1,6 +1,5 @@
-const API_URL = (
-  import.meta.env.VITE_API_URL || "https://hadir-api.abunizar963.workers.dev"
-).replace(/\/$/, "");
+import { getBackendApiUrl } from "@/lib/apiUrl";
+const API_URL = getBackendApiUrl();
 
 export async function revokeServerSession(token = ""): Promise<void> {
   const value = token.trim();

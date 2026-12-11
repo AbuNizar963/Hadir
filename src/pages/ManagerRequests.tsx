@@ -1,3 +1,4 @@
+import { getBackendApiUrl } from "@/lib/apiUrl";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import ManagerLayout from "@/components/layout/ManagerLayout";
 import {
@@ -18,9 +19,7 @@ import {
   syncNotificationsFromD1,
 } from "@/lib/notifications";
 
-const API_URL = String(
-  import.meta.env.VITE_API_URL || "https://hadir-api.abunizar963.workers.dev",
-).replace(/\/$/, "");
+const API_URL = getBackendApiUrl();
 
 const typeLabel = (type: string) => {
   switch (type) {

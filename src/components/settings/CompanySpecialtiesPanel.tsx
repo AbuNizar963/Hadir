@@ -1,3 +1,4 @@
+import { getBackendApiUrl } from "@/lib/apiUrl";
 import { useEffect, useState } from "react";
 import {
   BriefcaseBusiness,
@@ -18,7 +19,7 @@ import { compressProfileImageDataUrl } from "@/lib/imageCompression";
 
 const clean = (values: string[]) =>
   Array.from(new Set(values.map((v) => v.trim()).filter(Boolean)));
-const COMPANY_LOGO_API = `${String(import.meta.env.VITE_API_URL || "https://hadir-api.abunizar963.workers.dev").replace(/\/$/, "")}/api/company/logo`;
+const COMPANY_LOGO_API = getBackendApiUrl("/api/company/logo");
 
 function currentCompanyLogoUrl(
   value: string | null | undefined,

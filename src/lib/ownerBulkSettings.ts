@@ -1,8 +1,5 @@
-const API_URL = String(
-  import.meta.env.VITE_API_URL || "https://hadir-api.abunizar963.workers.dev",
-)
-  .trim()
-  .replace(/\/$/, "");
+import { getBackendApiUrl } from "@/lib/apiUrl";
+const API_URL = getBackendApiUrl();
 const ADMIN_TOKEN_KEY = "hadir.api.token.admin";
 type BulkResult = { ok: boolean; updated: number; message?: string };
 function authHeaders() {

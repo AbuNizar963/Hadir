@@ -1,3 +1,4 @@
+import { getBackendApiUrl } from "@/lib/apiUrl";
 export type NotificationType = "info" | "success" | "warning" | "error";
 
 export interface AppNotification {
@@ -14,9 +15,7 @@ const K_NOTIFICATIONS = "hadir.notifications";
 const EVT_CHANGED = "hadir:notifications-changed";
 const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const FALLBACK_REFRESH_MS = 120000;
-const API_URL = (
-  import.meta.env.VITE_API_URL || "https://hadir-api.abunizar963.workers.dev"
-).replace(/\/$/, "");
+const API_URL = getBackendApiUrl();
 const APP_BASE = String(import.meta.env.BASE_URL || "/").replace(/\/$/, "");
 const NOTIFICATION_ICON = `${APP_BASE}/pwa-192x192.png`;
 const ADMIN_TOKEN_KEY = "hadir.api.token.admin";

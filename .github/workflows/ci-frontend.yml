@@ -48,6 +48,8 @@ jobs:
         run: node scripts/verify-attendance-report-contract.mjs
       - name: Verify attendance status semantics and shared color palette
         run: bun run scripts/verify-attendance-status.ts
+      - name: Verify centralized frontend API origin
+        run: node scripts/verify-api-origin-centralization.mjs
       - name: Typecheck
         run: bun run typecheck
       - name: Lint

@@ -1,3 +1,4 @@
+import { getBackendApiUrl } from "@/lib/apiUrl";
 import { FormEvent, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import Brand from "@/components/Brand";
@@ -10,9 +11,7 @@ import {
 import { hydrateLocalData } from "@/lib/cloudDataSync";
 import { setManagerSession, setSession, saveEmployees } from "@/lib/storage";
 
-const API_URL = (
-  import.meta.env.VITE_API_URL || "https://hadir-api.abunizar963.workers.dev"
-).replace(/\/$/, "");
+const API_URL = getBackendApiUrl();
 
 export default function ManagerLogin() {
   const navigate = useNavigate();

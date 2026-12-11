@@ -1,4 +1,5 @@
-const API_URL = "https://hadir-api.abunizar963.workers.dev";
+import { getBackendApiUrl } from "@/lib/apiUrl";
+const API_URL = getBackendApiUrl();
 
 let installed = false;
 

@@ -1,8 +1,5 @@
-const CANONICAL_API_URL = "https://hadir-api.abunizar963.workers.dev";
-const API_URL =
-  String(import.meta.env.VITE_API_URL || "")
-    .trim()
-    .replace(/\/$/, "") || CANONICAL_API_URL;
+import { getBackendApiUrl } from "@/lib/apiUrl";
+const API_URL = getBackendApiUrl();
 const ADMIN_TOKEN_KEY = "hadir.api.token.admin";
 
 async function inlineCompanyLogo(html: string): Promise<string> {
