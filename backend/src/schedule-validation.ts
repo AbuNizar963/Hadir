@@ -14,12 +14,12 @@ export type ScheduleValidationResult =
   | { ok: false; error: string };
 
 function validClockTime(value: unknown): boolean {
-  return /^(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(String(value ?? "").trim());
+  return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(String(value ?? "").trim());
 }
 
 function validCalendarDate(value: unknown): boolean {
   const day = String(value ?? "").trim();
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(day)) return false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
   const parsed = new Date(`${day}T00:00:00.000Z`);
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === day;
 }
