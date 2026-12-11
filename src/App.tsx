@@ -43,8 +43,8 @@ const ManagerWorkforceControls = lazy(
 const ManagerRequests = lazy(() => import("@/pages/ManagerRequests"));
 const ManagerAudit = lazy(() => import("@/pages/ManagerAudit"));
 const ManagerSettings = lazy(() => import("@/pages/ManagerSettings"));
-const GlobalAttendanceReports = lazy(
-  () => import("@/pages/GlobalAttendanceReports"),
+const DailyAttendanceReports = lazy(
+  () => import("@/pages/DailyAttendanceReports"),
 );
 const ManagerDailyRoster = lazy(
   () => import("@/pages/ManagerDailyRoster"),
@@ -433,7 +433,7 @@ export default function App() {
             element={
               <ManagerOnly>
                 <RequireManagerRole roles={["owner", "manager"]}>
-                  <GlobalAttendanceReports />
+                  <DailyAttendanceReports />
                 </RequireManagerRole>
               </ManagerOnly>
             }

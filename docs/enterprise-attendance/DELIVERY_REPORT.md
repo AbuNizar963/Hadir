@@ -134,7 +134,7 @@ Firebase، وطُبّقت متطلبات الوثيقة على D1 (تفاصيل 
 | 4 | `cd backend && npm run check` (فرع Flutter) | wrangler 4 | **نجح** |
 | 5 | `dart test` في `tool/attendance_engine_verify` | Dart 3.14.2 | **24 نجحت / 0 فشل / 0 تخطٍ** |
 | 6 | `npm run typecheck` | tsc | **نجح بلا أخطاء** |
-| 7 | `npm run lint` | ESLint | **0 أخطاء**، تحذير قديم واحد في `GlobalAttendanceReports.tsx` (ليس من هذا العمل) |
+| 7 | `npm run lint` | ESLint | **0 أخطاء**، تحذير قديم واحد في `DailyAttendanceReports.tsx` (ليس من هذا العمل) |
 | 8 | `VITE_BASE_PATH=/ npm run build` | Vite 5 | **نجح**؛ تحذير حجم حزم فقط |
 | 9 | `node --import tsx scripts/generate-enterprise-fixtures.ts` | tsx | أعاد التوليد دون تغيير |
 
@@ -174,7 +174,7 @@ Firebase، وطُبّقت متطلبات الوثيقة على D1 (تفاصيل 
 
 - 15,805 بكسل مختلف (≈0.93%)، كلها داخل شريط التنقل (y 83–153) بسبب رابط «سجل الحركة».
 - **محتوى التقرير اليومي مطابق تماماً** (صفر فرق تحت y=180).
-- لم يُعدّل `GlobalAttendanceReports.tsx` ولا أنماط الطباعة/PDF.
+- لم يُعدّل `DailyAttendanceReports.tsx` ولا أنماط الطباعة/PDF.
 
 ---
 

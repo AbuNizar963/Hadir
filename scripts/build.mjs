@@ -45,12 +45,12 @@ if (existsSync(manifestUrl)) {
   writeFileSync(manifestUrl, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
 }
 
-const sourceHeaderScan = spawnSync("grep", ["-RIlE", "خدمة الدوام اليومية|settings\\.brandName", "src/pages/ManagerReports.tsx", "dist"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+const sourceHeaderScan = spawnSync("grep", ["-RIlE", "خدمة الدوام اليومية|settings\\.brandName", "src/pages/DailyAttendanceReports.tsx", "dist"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 if (sourceHeaderScan.status !== 0 || !sourceHeaderScan.stdout?.trim()) {
   throw new Error("Production build validation failed: canonical daily report branding was not found in source or dist.");
 }
 const shareMarkers = ["navigator.share", "html2canvas", "sharingPdf"];
-const shareScan = spawnSync("grep", ["-RIlE", shareMarkers.join("|"), "src/pages/ProfessionalAttendanceReports.tsx", "src/pages/ManagerReports.tsx", "dist"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+const shareScan = spawnSync("grep", ["-RIlE", shareMarkers.join("|"), "src/pages/ProfessionalAttendanceReports.tsx", "src/pages/DailyAttendanceReports.tsx", "dist"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 if (shareScan.status !== 0 || !shareScan.stdout?.trim()) {
   throw new Error("Production build validation failed: direct daily PDF sharing action was not found in dist.");
 }

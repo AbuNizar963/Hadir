@@ -300,7 +300,7 @@ function Kpi({
   );
 }
 
-export default function GlobalAttendanceReports() {
+export default function DailyAttendanceReports() {
   const today = damascusToday();
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);

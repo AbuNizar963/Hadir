@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 
-const webReport = read("../src/pages/GlobalAttendanceReports.tsx");
+const webReport = read("../src/pages/DailyAttendanceReports.tsx");
 const reportClient = read("../src/lib/professionalAttendanceReport.ts");
 const workbookExport = read("../src/lib/professionalReportExport.ts");
 const attendanceCenter = read("../backend/src/attendance-center-api.ts");
