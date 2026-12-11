@@ -327,7 +327,6 @@
   }
 }
 
-
 /* Keep the manager workspace inside the viewport on compact phones. */
 .manager-shell {
   width: 100%;
@@ -371,5 +370,7 @@
 }
 
 @supports not (overflow: clip) {
-  .manager-shell { overflow-x: hidden; }
+  .manager-shell {
+    overflow-x: hidden;
+  }
 }
