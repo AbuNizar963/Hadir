@@ -53,8 +53,9 @@ const checks = [
       professionalReportPage.includes("const printReport = () => window.print()"),
   ],
   [
-    "The central backend settings client normalizes the canonical main workplace",
-    backendClient.includes("normalizeMainLocationSettings(settings)") &&
+    "The central backend settings client loads authoritative locations before normalization",
+    backendClient.includes('getBackendLocations("admin")') &&
+      backendClient.includes("normalizeMainLocationSettings({ ...settings, locations })") &&
       backendClient.includes('from "@/lib/mainLocationSettings"'),
   ],
   [
