@@ -349,14 +349,9 @@ export default function ProfessionalAttendanceReports() {
             );
         }
       } else {
-        const url = URL.createObjectURL(readyPdf);
-        const anchor = document.createElement("a");
-        anchor.href = url;
-        anchor.download = readyPdf.name;
-        document.body.appendChild(anchor);
-        anchor.click();
-        anchor.remove();
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        window.alert(
+          "مشاركة ملفات PDF غير مدعومة على هذا الجهاز. يمكنك استخدام الطباعة أو تصدير Excel بدلاً من تنزيل ملف غير مضمون التنسيق.",
+        );
       }
       return;
     }
