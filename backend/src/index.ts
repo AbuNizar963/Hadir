@@ -1351,6 +1351,38 @@ export default {
             400,
             origin,
           );
+        const scheduleType = String(b.scheduleType || "ADMIN").trim().toUpperCase();
+        const normalizeScheduleTime = (value: unknown): string | null => {
+          const match = /^(\\d{1,2}):([0-5]\\d)$/.exec(String(value ?? "").trim());
+          if (!match) return null;
+          const hour = Number(match[1]);
+          if (!Number.isInteger(hour) || hour < 0 || hour > 23) return null;
+          return `${String(hour).padStart(2, "0")}:${match[2]}`;
+        };
+        const workStartTime = normalizeScheduleTime(b.workStartTime);
+        const workEndTime = normalizeScheduleTime(b.workEndTime);
+        if (!["ADMIN", "ROTATION"].includes(scheduleType))
+          return json({ error: "نوع جدول الدوام غير صالح" }, 400, origin);
+        if (!workStartTime || !workEndTime)
+          return json(
+            { error: "يجب تحديد وقت بداية ونهاية صحيحين لكل موظف بصيغة HH:MM" },
+            400,
+            origin,
+          );
+        const rotationStartDate = String(b.rotationStartDate || "").trim();
+        if (scheduleType === "ROTATION") {
+          const parsedRotationDate = /^\\d{4}-\\d{2}-\\d{2}$/.test(rotationStartDate)
+            ? new Date(`${rotationStartDate}T00:00:00.000Z`)
+            : null;
+          if (!parsedRotationDate || !Number.isFinite(parsedRotationDate.getTime()) ||
+              parsedRotationDate.toISOString().slice(0, 10) !== rotationStartDate)
+            return json({ error: "يجب تحديد تاريخ بداية مناوبة صحيح بصيغة YYYY-MM-DD" }, 400, origin);
+          const onDays = Number(b.rotationDaysOn ?? 7);
+          const offDays = Number(b.rotationDaysOff ?? 7);
+          if (!Number.isInteger(onDays) || onDays < 1 || onDays > 31 ||
+              !Number.isInteger(offDays) || offDays < 0 || offDays > 31)
+            return json({ error: "أيام العمل والراحة في المناوبة غير صحيحة" }, 400, origin);
+        }
         const assignment = await resolveOrganizationAssignment(env.DB, actor, {
           organizationId:
             actor.role === "owner"
@@ -1381,10 +1413,10 @@ export default {
               null,
               null,
               createdAt,
-              b.scheduleType || "ADMIN",
-              b.rotationStartDate || null,
-              b.workStartTime || null,
-              b.workEndTime || null,
+              scheduleType,
+              scheduleType === "ROTATION" ? rotationStartDate : null,
+              workStartTime,
+              workEndTime,
               Number(b.gracePeriodMinutes ?? 10),
               "staff",
               b.locationId || null,
