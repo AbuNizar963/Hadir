@@ -55,7 +55,7 @@ bunx wrangler secret put VAPID_SUBJECT
 
 ### 5. ملاحظات مهمة
 
-- يجب أن يعمل الموقع عبر HTTPS، وهو متحقق على GitHub Pages.
+- يجب أن يعمل الموقع عبر HTTPS، وهو متحقق على Cloudflare Pages.
 - يجب أن يبقى `VAPID_PUBLIC_KEY` و`VAPID_PRIVATE_KEY` زوجاً واحداً ثابتاً.
 - `VAPID_PRIVATE_KEY` سر إنتاجي؛ لا تسجله في logs ولا تضعه في ملفات المصدر.
 - إذا رفض المستخدم الإذن، لا يعاد إجباره تلقائياً؛ يمكنه تغيير إذن الإشعارات من إعدادات المتصفح.
