@@ -1,4 +1,6 @@
-const CANONICAL_API_URL = "https://hadir-api.abunizar963.workers.dev";
+import { HADIR_PRODUCTION_API_ORIGIN } from "../../shared/deployment-origins.mjs";
+
+const CANONICAL_API_URL = HADIR_PRODUCTION_API_ORIGIN;
 
 const configuredApiUrl = String(import.meta.env.VITE_API_URL || "")
   .trim()
