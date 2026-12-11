@@ -50,7 +50,7 @@ const NAV = [
 ];
 
 const utilityClass =
-  "group flex h-12 w-20 shrink-0 flex-col items-center justify-center rounded-xl border border-border/70 bg-background/70 text-foreground/85 transition hover:border-primary/40 hover:bg-primary/5 hover:text-primary";
+  "group flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl border border-border/70 bg-background/70 text-foreground/85 transition hover:border-primary/40 hover:bg-primary/5 hover:text-primary sm:w-20";
 
 const THEME_KEY = "hadir.theme";
 
@@ -478,25 +478,32 @@ export default function EmployeeLayout({
         </div>
       )}
 
-      <header className="employee-page-header mx-auto max-w-7xl border-b border-border/40 px-4 pb-5 pt-7 sm:px-6 lg:px-10">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            {title !== "لوحة الموظف" && (
-              <h1 className="mt-1 text-2xl font-extrabold tracking-tight sm:text-3xl">
-                {title}
-              </h1>
-            )}
-            {subtitle && (
-              <div className="page-subtitle mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
-                {subtitle}
-              </div>
-            )}
+      {(title !== "لوحة الموظف" || subtitle || actions) && (
+        <header className="employee-page-header mx-auto max-w-7xl border-b border-border/40 px-4 pb-5 pt-7 sm:px-6 lg:px-10">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              {title !== "لوحة الموظف" && (
+                <h1 className="mt-1 text-2xl font-extrabold tracking-tight sm:text-3xl">
+                  {title}
+                </h1>
+              )}
+              {subtitle && (
+                <div className="page-subtitle mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
+                  {subtitle}
+                </div>
+              )}
+            </div>
+            {actions}
           </div>
-          {actions}
-        </div>
-      </header>
+        </header>
+      )}
 
-      <main className="mx-auto w-full max-w-7xl px-4 pb-16 pt-5 sm:px-6 lg:px-10">
+      <main
+        className={cn(
+          "mx-auto w-full max-w-7xl px-4 pb-16 pt-5 sm:px-6 lg:px-10",
+          title === "لوحة الموظف" && "employee-layout-main--home",
+        )}
+      >
         {children}
       </main>
     </div>

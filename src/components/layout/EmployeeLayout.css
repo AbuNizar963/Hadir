@@ -130,3 +130,23 @@
     overflow-x: hidden;
   }
 }
+
+
+/* Compact employee dashboard frame: avoid the empty title rail and nested page gutters. */
+.employee-shell .employee-layout-main--home {
+  max-width: 72rem;
+  padding: 1.25rem clamp(0.75rem, 3.7vw, 1.75rem) 2rem !important;
+}
+
+.employee-shell .employee-layout-main--home > .employee-home-page {
+  width: 100%;
+  max-width: 48rem;
+  margin-inline: auto;
+  padding: 0;
+}
+
+@media (max-width: 639px) {
+  .employee-shell nav[aria-label="أدوات النظام"] > :is(button, a) > span:last-child {
+    display: none;
+  }
+}
