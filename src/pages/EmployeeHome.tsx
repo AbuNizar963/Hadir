@@ -607,12 +607,34 @@ export default function EmployeeHome() {
     [escapeEvents],
   );
   const isEscaped = latestEscape?.status === "escaped";
-  const activeLeave = todayRequests.some(
+  const activeLeaveRequests = todayRequests.filter(
     (request) => String(request.type).toLowerCase() === "leave",
   );
-  const activePermission = todayRequests.some(
-    (request) => String(request.type).toLowerCase() === "permission",
-  );
+  const activeLeave = activeLeaveRequests.length > 0;
+  const activeLeaveEndDate = activeLeaveRequests
+    .map((request) => String(request.endDate || request.startDate || "").slice(0, 10))
+    .filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(value))
+    .sort()
+    .at(-1) || null;
+  const leaveReturnPeriod = useMemo(() => {
+    if (!emp || !activeLeaveEndDate) return null;
+    try {
+      const afterLeave = new Date(
+        zonedDateTimeToIso(activeLeaveEndDate, "23:59", systemTimeZone),
+      );
+      return findNextWorkPeriod(emp, afterLeave);
+    } catch {
+      return null;
+    }
+  }, [emp, activeLeaveEndDate, systemTimeZone]);
+  const activePermissionRequest = todayRequests.find((request) => {
+    if (String(request.type).toLowerCase() !== "permission") return false;
+    const start = Date.parse(String(request.startAt || ""));
+    const end = Date.parse(String(request.endAt || ""));
+    return Number.isFinite(start) && Number.isFinite(end) && end > start &&
+      now.getTime() >= start && now.getTime() < end;
+  }) || null;
+  const activePermission = Boolean(activePermissionRequest);
 
   let attendanceStatus = "REST" as
     | "PRESENT"
@@ -862,12 +884,11 @@ export default function EmployeeHome() {
             </div>
           </div>
           {(() => {
-            const permissionRequest = todayRequests.find((request) => String(request.type).toLowerCase() === "permission");
-            const permissionEnd = (permissionRequest as EmployeeRequest & { endAt?: string })?.endAt;
+            const permissionEnd = activePermissionRequest?.endAt || null;
             const smartState: SmartCountdownState = activeLeave
-              ? { kind:"leave", target:nextWorkPeriod?.start ?? null, badge:"في إجازة معتمدة", title:"تنتهي الإجازة ويعود الدوام بعد:", helper:nextWorkPeriod?.start ? `تاريخ العودة للعمل: ${formatDateTimeForEmployee(nextWorkPeriod.start)}` : "أنت في إجازة معتمدة حالياً", tone:"purple" }
+              ? { kind:"leave", target:leaveReturnPeriod?.start ?? null, badge:"في إجازة معتمدة", title:"يبدأ دوامك بعد الإجازة في:", helper:leaveReturnPeriod?.start ? `موعد العودة للعمل: ${formatDateTimeForEmployee(leaveReturnPeriod.start)}` : "موعد العودة غير متاح في الجدول الحالي", tone:"purple" }
               : activePermission
-                ? { kind:"permission", target:permissionEnd && Number.isFinite(Date.parse(permissionEnd)) ? new Date(permissionEnd) : null, badge:"إذن رسمي • مغادرة", title:"متبقي على نهاية الإذن والعودة:", helper:permissionEnd ? `وقت العودة المقرر: ${formatTime(permissionEnd)}` : "العودة للدوام بعد انتهاء الإذن", tone:"cyan" }
+                ? { kind:"permission", target:permissionEnd ? new Date(permissionEnd) : null, badge:"إذن رسمي • مغادرة", title:"متبقي على نهاية الإذن والعودة:", helper:permissionEnd ? `وقت العودة المقرر: ${formatTime(permissionEnd)}` : "موعد العودة غير متاح في بيانات الإذن", tone:"cyan" }
                 : openSession && period.end
                   ? { kind:"active", target:period.end, badge:"دوام جارٍ • نشط", title:"ينتهي دوامك الحالي بعد:", helper:`تم تسجيل الحضور بنجاح · ينتهي الدوام الساعة ${formatTime(period.end.toISOString())}`, tone:"green" }
                   : !schedule.isWorkDay
