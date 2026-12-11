@@ -231,9 +231,9 @@ export async function handleEnterpriseApi(
       .bind(start, end, specialty, specialty)
       .all();
     const templates = await env.DB.prepare(
-      "SELECT specialty,config_json AS configJson,updated_at AS updatedAt FROM daily_roster_templates WHERE ?='' OR specialty=? ORDER BY specialty",
+      "SELECT specialty,config_json AS configJson,updated_at AS updatedAt FROM daily_roster_templates WHERE ?='' OR specialty=? OR specialty='__default__' ORDER BY CASE WHEN specialty=? THEN 0 WHEN specialty='__default__' THEN 1 ELSE 2 END,specialty",
     )
-      .bind(specialty, specialty)
+      .bind(specialty, specialty, specialty)
       .all();
     return json(
       {
@@ -253,29 +253,28 @@ export async function handleEnterpriseApi(
     const rosterDate = String(input.rosterDate || "").trim();
     const specialty = String(input.specialty || "").trim();
     const employeeId = String(input.employeeId || "").trim();
-    if (!specialty)
-      return json({ error: "التاريخ والاختصاص والمناوب مطلوبة" }, 400, origin);
     if (!employeeId && input.template && typeof input.template === "object") {
       const now = new Date().toISOString();
+      const templateSpecialty = specialty || "__default__";
       await env.DB.prepare(
         `INSERT INTO daily_roster_templates(id,specialty,config_json,updated_at,updated_by)
          VALUES(?,?,?,?,?) ON CONFLICT(specialty) DO UPDATE SET config_json=excluded.config_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by`,
       )
         .bind(
-          `template:${specialty}`,
-          specialty,
+          `template:${templateSpecialty}`,
+          templateSpecialty,
           JSON.stringify(input.template),
           now,
           currentActor.id,
         )
         .run();
       return json(
-        { ok: true, id: `template:${specialty}`, rosterDate, specialty, employeeId: "" },
+        { ok: true, id: `template:${templateSpecialty}`, rosterDate, specialty, employeeId: "" },
         200,
         origin,
       );
     }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(rosterDate) || !employeeId)
+    if (!specialty || !/^\d{4}-\d{2}-\d{2}$/.test(rosterDate) || !employeeId)
       return json({ error: "التاريخ والاختصاص والمناوب مطلوبة" }, 400, origin);
     if (!(await canAccessEmployee(env, currentActor, employeeId)))
       return json({ error: "لا يمكنك إسناد هذا الموظف" }, 403, origin);
