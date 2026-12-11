@@ -89,6 +89,9 @@ test("missing daily-status facts are queued and rebuilt idempotently", async () 
     "CREATE TABLE audit (id TEXT PRIMARY KEY, employee_id TEXT, timestamp TEXT)",
   );
   d1.db.exec(
+    "ALTER TABLE attendance_reporting_facts ADD COLUMN schedule_snapshot_json TEXT; ALTER TABLE attendance_reporting_facts ADD COLUMN data_quality_reason TEXT;",
+  );
+  d1.db.exec(
     `INSERT INTO employees
       (id,job_number,name,status,location_id,schedule_type,work_start_time,work_end_time,work_days_json,created_at)
      VALUES ('emp-recovery','900','Recovery employee','active','main','ADMIN','08:00','17:00','[0,1,2,3,4]','2026-01-01T00:00:00.000Z')`,
