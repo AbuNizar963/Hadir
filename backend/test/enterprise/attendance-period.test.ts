@@ -7,6 +7,7 @@ import {
   localDateTime,
 } from "../../src/attendance-period";
 import { DEFAULT_SYSTEM_TIME_ZONE } from "../../src/system-timezone";
+import { isRotationVisibleDay } from "../../src/attendance-engine";
 
 test("attendance period defaults to the canonical system timezone", () => {
   assert.equal(DEFAULT_SYSTEM_TIME_ZONE, "Asia/Damascus");
@@ -89,4 +90,22 @@ test("daily rotation shift is invalid rather than inventing a 09:00 start when c
   assert.equal(shift.kind, "ROTATION");
   assert.equal(shift.start.toISOString(), "2026-12-10T21:00:00.000Z");
   assert.equal(shift.end.getTime(), shift.start.getTime());
+});
+
+test("report visibility does not invent a 09:00 rotation start for incomplete employees", () => {
+  assert.equal(
+    isRotationVisibleDay(
+      {
+        scheduleType: "ROTATION",
+        rotationStartDate: "2026-12-01",
+        workStartTime: null,
+        rotationDaysOn: 7,
+        rotationDaysOff: 7,
+      } as any,
+      "2026-12-11",
+      "Asia/Damascus",
+      new Date("2026-12-11T09:00:00.000Z"),
+    ),
+    false,
+  );
 });
