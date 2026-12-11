@@ -790,11 +790,11 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
           build: (_) => pw.Directionality(
             textDirection: pw.TextDirection.rtl,
             child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
-              if (logo != null) pw.Center(child: pw.SizedBox(width: 24 * PdfPageFormat.mm, height: 24 * PdfPageFormat.mm, child: pw.Image(logo!, fit: pw.BoxFit.contain))),
+              if (logo != null) pw.Center(child: pw.SizedBox(width: 24 * PdfPageFormat.mm, height: 24 * PdfPageFormat.mm, child: pw.Image(logo, fit: pw.BoxFit.contain))),
               text('الجمهورية العربية السورية', strong: true, size: 13),
               text(organization, strong: true, size: 12),
               text(department, strong: true, size: 12),
-              if (logo != null) pw.Opacity(opacity: .075, child: pw.SizedBox(height: 18 * PdfPageFormat.mm, child: pw.Image(logo!, fit: pw.BoxFit.contain))),
+              if (logo != null) pw.Opacity(opacity: .075, child: pw.SizedBox(height: 18 * PdfPageFormat.mm, child: pw.Image(logo, fit: pw.BoxFit.contain))),
               pw.SizedBox(height: 2 * PdfPageFormat.mm),
               pw.Row(children: [pw.Expanded(child: pw.Container(height: .25 * PdfPageFormat.mm, color: PdfColor.fromInt(0xff111827))), pw.Padding(padding: pw.EdgeInsets.symmetric(horizontal: 3 * PdfPageFormat.mm), child: text('★ ★ ★', strong: true, size: 10)), pw.Expanded(child: pw.Container(height: .25 * PdfPageFormat.mm, color: PdfColor.fromInt(0xff16824a)))]),
               pw.SizedBox(height: 2 * PdfPageFormat.mm),
