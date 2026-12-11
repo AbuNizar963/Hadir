@@ -133,9 +133,12 @@ export async function enqueueMissingAttendanceFactRebuilds(
   const missing = await env.DB.prepare(
     `SELECT d.attendance_day AS attendanceDay,d.employee_id AS employeeId
      FROM daily_attendance_status d
+     INNER JOIN employees e ON e.id=d.employee_id
      LEFT JOIN attendance_reporting_facts f
        ON f.attendance_day=d.attendance_day AND f.employee_id=d.employee_id
      WHERE f.employee_id IS NULL
+       AND d.status NOT IN ('REST','OFF')
+       AND (e.status='active' OR d.check_in_at IS NOT NULL OR d.check_out_at IS NOT NULL)
      ORDER BY d.attendance_day ASC,d.employee_id ASC
      LIMIT ?`,
   )
