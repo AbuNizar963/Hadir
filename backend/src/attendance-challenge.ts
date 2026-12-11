@@ -2,6 +2,7 @@ import {
   DEFAULT_SYSTEM_TIME_ZONE,
   getConfiguredSystemTimeZone,
 } from "./system-timezone";
+import { resolveEmployeeAttendanceLocation } from "./attendance-location";
 
 type ChallengeEnv = {
   DB: D1Database;
@@ -94,14 +95,10 @@ async function employeeLocation(db: D1Database, employeeId: string) {
     .all<any>();
 
   const available = locations.results || [];
-  const selected =
-    (employee.locationId
-      ? available.find(
-          (item: any) => String(item.id) === String(employee.locationId),
-        )
-      : null) ||
-    available.find((item: any) => String(item.id) === "main") ||
-    available[0];
+  const selected = resolveEmployeeAttendanceLocation(
+    employee.locationId,
+    available,
+  );
 
   if (!selected) return null;
 
@@ -276,7 +273,11 @@ export async function createAttendanceChallenge(
   const location = await employeeLocation(env.DB, String(actor.id));
   if (!location) {
     return json(
-      { ok: false, error: "لا يوجد موقع عمل صالح محفوظ في D1" },
+      {
+        ok: false,
+        error:
+          "لم يتم تعيين موقع عمل صالح لهذا الموظف؛ يرجى تحديد موقعه من إعدادات الموظفين",
+      },
       409,
       origin,
     );

@@ -15,6 +15,7 @@ import {
   type EmployeeEvaluation,
 } from "./enterprise/service";
 import { dayKey } from "./enterprise/time";
+import { resolveEmployeeAttendanceLocation } from "./attendance-location";
 import type {
   EventProvenance,
   IngestEventInput,
@@ -390,14 +391,19 @@ export async function submitAttendanceThroughCentralEngine(
     .first<any>();
   if (!employee) return { response: null, error: "الموظف غير موجود أو موقوف" };
 
-  const location =
-    (await env.DB.prepare("SELECT id,lat,lng FROM locations WHERE id=? LIMIT 1")
-      .bind(employee.locationId || "main")
-      .first<any>()) ||
-    (await env.DB.prepare(
-      "SELECT id,lat,lng FROM locations ORDER BY name LIMIT 1",
-    ).first<any>());
-  if (!location) return { response: null, error: "لا يوجد موقع عمل محفوظ" };
+  const availableLocations = await env.DB.prepare(
+    "SELECT id,lat,lng FROM locations ORDER BY name",
+  ).all<any>();
+  const location = resolveEmployeeAttendanceLocation(
+    employee.locationId,
+    availableLocations.results || [],
+  );
+  if (!location)
+    return {
+      response: null,
+      error:
+        "لم يتم تعيين موقع عمل صالح لهذا الموظف؛ يرجى تحديد موقعه من إعدادات الموظفين",
+    };
 
   const request = new Request("https://hadir.local/api/attendance", {
     method: "POST",

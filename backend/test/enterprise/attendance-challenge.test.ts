@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { claimAttendanceChallenge } from "../../src/attendance-challenge";
+import { resolveEmployeeAttendanceLocation } from "../../src/attendance-location";
+import { resolveEmployeeAttendanceLocation as resolveWebEmployeeAttendanceLocation } from "../../../src/lib/attendanceLocation";
 import { createTestDb } from "./d1";
 
 function seedChallenge(
@@ -277,4 +279,107 @@ test("challenge creation accepts the registered device and returns a server coun
   assert.ok(body.challengeId);
   assert.ok(Number.isFinite(Date.parse(body.expiresAt ?? "")));
   assert.equal(body.expiresInSeconds, 60);
+});
+
+test("employee location resolution preserves the documented main workplace default", () => {
+  const locations = [
+    { id: "main", name: "المقر" },
+    { id: "branch-2", name: "الفرع الثاني" },
+  ];
+
+  assert.equal(
+    resolveEmployeeAttendanceLocation(null, locations)?.id,
+    "main",
+  );
+  assert.equal(
+    resolveEmployeeAttendanceLocation("", locations)?.id,
+    "main",
+  );
+  assert.equal(
+    resolveEmployeeAttendanceLocation("unknown", locations),
+    null,
+  );
+  assert.equal(
+    resolveEmployeeAttendanceLocation("branch-2", locations)?.id,
+    "branch-2",
+  );
+});
+
+test("employee location resolution never chooses an arbitrary first workplace", () => {
+  assert.equal(
+    resolveEmployeeAttendanceLocation(null, [
+      { id: "branch" },
+      { id: "other" },
+    ]),
+    null,
+  );
+  assert.equal(
+    resolveEmployeeAttendanceLocation(null, [{ id: "branch" }])?.id,
+    "branch",
+  );
+  assert.equal(resolveEmployeeAttendanceLocation(null, []), null);
+});
+
+test("challenge creation refuses an invalid workplace assignment", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec(
+    "CREATE TABLE locations(id TEXT PRIMARY KEY,name TEXT NOT NULL,lat REAL NOT NULL,lng REAL NOT NULL,radius_meters REAL NOT NULL)",
+  );
+  d1.db.prepare(
+    "INSERT INTO employees(id,job_number,name,status,location_id) VALUES(?,?,?,?,?)",
+  ).run("emp-1", "100", "أحمد", "active", "missing-location");
+  d1.db.prepare(
+    "INSERT INTO locations(id,name,lat,lng,radius_meters) VALUES(?,?,?,?,?)",
+  ).run("main", "المقر", 33.5, 36.2, 150);
+  d1.db.prepare(
+    "INSERT INTO locations(id,name,lat,lng,radius_meters) VALUES(?,?,?,?,?)",
+  ).run("branch-2", "الفرع الثاني", 33.6, 36.3, 150);
+
+  const { createAttendanceChallenge } = await import(
+    "../../src/attendance-challenge"
+  );
+  const response = await createAttendanceChallenge(
+    new Request("https://hadir.local/api/attendance/challenge", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-device-id": "device-1",
+      },
+      body: JSON.stringify({
+        type: "check-in",
+        qrCode: "qr-1",
+        lat: 33.5,
+        lng: 36.2,
+        deviceId: "device-1",
+      }),
+    }),
+    { DB: DB as any },
+    { id: "emp-1", role: "staff", deviceId: "device-1" },
+    "device-1",
+    "*",
+  );
+
+  assert.equal(response.status, 409);
+  const body = (await response.json()) as { error?: string };
+  assert.match(body.error || "", /تعيين موقع عمل/);
+});
+
+test("web client and Worker use the same documented workplace resolution contract", () => {
+  const locations = [
+    { id: "branch-2", name: "الفرع الثاني" },
+    { id: "main", name: "المقر الرئيسي" },
+  ];
+
+  assert.equal(
+    resolveWebEmployeeAttendanceLocation(null, locations)?.id,
+    resolveEmployeeAttendanceLocation(null, locations)?.id,
+  );
+  assert.equal(
+    resolveWebEmployeeAttendanceLocation("missing-location", locations),
+    null,
+  );
+  assert.equal(
+    resolveWebEmployeeAttendanceLocation("branch-2", locations)?.id,
+    "branch-2",
+  );
 });

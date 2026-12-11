@@ -22,6 +22,7 @@ import {
 } from "@/lib/attendancePendingStore";
 import { compressProfileImageDataUrl } from "@/lib/imageCompression";
 import { employeeAvatarUrl } from "@/lib/avatarUrl";
+import { resolveEmployeeAttendanceLocation } from "@/lib/attendanceLocation";
 
 const API_URL = getBackendApiUrl();
 export const backendEnabled = true;
@@ -1469,12 +1470,10 @@ export async function getBackendEmployeeLocation(): Promise<{
 }> {
   const employee = await getBackendEmployeeProfile();
   const locations = await getBackendLocations("employee");
-  const assigned = employee.locationId
-    ? locations.find((item) => String(item.id) === String(employee.locationId))
-    : undefined;
-  const main =
-    locations.find((item) => String(item.id) === "main") || locations[0];
-  const candidate = assigned || main;
+  const candidate = resolveEmployeeAttendanceLocation(
+    employee.locationId,
+    locations,
+  );
   if (!candidate) throw new Error("لا يوجد موقع عمل محفوظ في قاعدة بيانات D1.");
   const lat = Number(candidate.lat);
   const lng = Number(candidate.lng);

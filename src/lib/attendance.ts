@@ -18,6 +18,7 @@ import {
 } from "@/lib/backend";
 import { currentSession } from "@/lib/auth";
 import { getDeviceId, getClientIpPlaceholder } from "@/lib/device";
+import { resolveEmployeeAttendanceLocation } from "@/lib/attendanceLocation";
 import {
   haversineMeters,
   isValidGeoPosition,
@@ -294,13 +295,24 @@ export async function recordAttendance(
       };
     }
   } else {
-    const assigned = settings.locations?.find(
-      (location) => location.id === employee!.locationId,
+    const configuredLocations = settings.locations || [];
+    const assigned = resolveEmployeeAttendanceLocation(
+      employee.locationId,
+      configuredLocations,
     );
+
+    if (configuredLocations.length && !assigned) {
+      return {
+        ok: false,
+        reason:
+          "تعذر تحديد موقع عمل الموظف. يرجى مراجعة تعيين الموقع في لوحة الإدارة.",
+      };
+    }
+
     targetLat = Number(assigned?.lat ?? settings.workSiteLat);
     targetLng = Number(assigned?.lng ?? settings.workSiteLng);
     targetRadius = Number(assigned?.radiusMeters ?? settings.radiusMeters);
-    targetLocationId = String(assigned?.id ?? employee.locationId ?? "main");
+    targetLocationId = String(assigned?.id ?? "main");
   }
   if (
     !Number.isFinite(targetLat) ||
