@@ -46,6 +46,7 @@ function periodRecords(
   start: Date | null,
   end: Date | null,
 ) {
+  if (!start || !Number.isFinite(start.getTime())) return [];
   return rows
     .filter((record) => {
       if (record.employeeId !== employeeId) return false;
@@ -53,9 +54,9 @@ function periodRecords(
       const timestamp = new Date(record.timestamp).getTime();
 
       return (
-        !start ||
-        (timestamp >= start.getTime() &&
-          (!end || timestamp <= end.getTime() + 60000))
+        Number.isFinite(timestamp) &&
+        timestamp >= start.getTime() &&
+        (!end || timestamp <= end.getTime() + 60000)
       );
     })
     .sort(
