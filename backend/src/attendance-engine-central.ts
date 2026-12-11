@@ -123,6 +123,68 @@ async function refreshCentralDerivatives(
   );
 }
 
+export async function enqueueMissingAttendanceFactRebuilds(
+  env: Env,
+  limit = 50,
+) {
+  const boundedLimit = Math.max(1, Math.min(200, Math.floor(limit)));
+  const missing = await env.DB.prepare(
+    `SELECT d.attendance_day AS attendanceDay,d.employee_id AS employeeId
+     FROM daily_attendance_status d
+     LEFT JOIN attendance_reporting_facts f
+       ON f.attendance_day=d.attendance_day AND f.employee_id=d.employee_id
+     WHERE f.employee_id IS NULL
+     ORDER BY d.attendance_day ASC,d.employee_id ASC
+     LIMIT ?`,
+  )
+    .bind(boundedLimit)
+    .all<{ attendanceDay: string; employeeId: string }>();
+  const rows = missing.results || [];
+  let queued = 0;
+  for (const row of rows) {
+    const attendanceDay = String(row.attendanceDay || "");
+    const employeeId = String(row.employeeId || "");
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(attendanceDay) || !employeeId)
+      continue;
+    const now = new Date().toISOString();
+    const key = `missing-fact:${employeeId}:${attendanceDay}`;
+    const result = await env.DB.prepare(
+      `INSERT INTO attendance_derivative_rebuild_queue
+       (id,dedupe_key,event_id,employee_id,attendance_day,reason,actor_id,actor_name,actor_role,provenance_json,status,attempts,available_at,claimed_at,completed_at,last_error,created_at,updated_at)
+       VALUES(?,?,?,?,?,'missing-reporting-fact',NULL,NULL,NULL,'{}','PENDING',0,?,NULL,NULL,NULL,?,?)
+       ON CONFLICT(dedupe_key) DO UPDATE SET
+         status=CASE
+           WHEN attendance_derivative_rebuild_queue.status='RUNNING' THEN 'RUNNING'
+           WHEN attendance_derivative_rebuild_queue.status='FAILED'
+             AND attendance_derivative_rebuild_queue.available_at>excluded.available_at
+           THEN 'FAILED'
+           ELSE 'PENDING'
+         END,
+         available_at=CASE
+           WHEN attendance_derivative_rebuild_queue.status='RUNNING'
+             OR (attendance_derivative_rebuild_queue.status='FAILED'
+               AND attendance_derivative_rebuild_queue.available_at>excluded.available_at)
+           THEN attendance_derivative_rebuild_queue.available_at
+           ELSE excluded.available_at
+         END,
+         updated_at=excluded.updated_at`,
+    )
+      .bind(
+        crypto.randomUUID(),
+        key,
+        `fact:${employeeId}:${attendanceDay}`,
+        employeeId,
+        attendanceDay,
+        now,
+        now,
+        now,
+      )
+      .run();
+    queued += Number(result.meta?.changes || 0);
+  }
+  return { scanned: rows.length, queued };
+}
+
 export async function processAttendanceDerivativeRebuildQueue(
   env: Env,
   limit = 10,
@@ -150,38 +212,53 @@ export async function processAttendanceDerivativeRebuildQueue(
     if (Number(claim.meta?.changes || 0) !== 1) continue;
     processed += 1;
     try {
-      const event = await env.DB.prepare(
-        "SELECT * FROM raw_time_events WHERE event_id=? LIMIT 1",
-      )
-        .bind(row.event_id)
-        .first<any>();
-      if (!event) throw new Error("RAW_EVENT_NOT_FOUND");
-      const provenance = JSON.parse(row.provenance_json || "{}");
-      const actor: RebuildActor = {
-        id: row.actor_id || event.employee_id,
-        name: row.actor_name || row.actor_id || event.employee_id,
-        role: row.actor_role || "staff",
-      };
-      await refreshCentralDerivatives(
-        env,
-        {
-          eventId: event.event_id,
-          employeeId: event.employee_id,
-          type: event.event_type,
-          occurredAt: event.occurred_at,
-          serverReceivedAt: event.server_received_at,
-          timezone: event.timezone,
-          source: event.source,
-          provenance,
-          idempotencyKey: event.idempotency_key,
-          scheduleAssignmentId: event.schedule_assignment_id,
-          policyVersion: event.policy_version,
-          engineVersion: event.engine_version,
-          sequence: Number(event.sequence || 0),
-          createdAt: event.created_at,
-        },
-        actor,
-      );
+      if (row.reason === "missing-reporting-fact") {
+        const actor: RebuildActor = {
+          id: row.employee_id,
+          name: "attendance-fact-recovery",
+          role: "staff",
+        };
+        await materializeDay(env, row.attendance_day, actor, row.employee_id);
+        const fact = await env.DB.prepare(
+          "SELECT 1 AS present FROM attendance_reporting_facts WHERE attendance_day=? AND employee_id=? LIMIT 1",
+        )
+          .bind(row.attendance_day, row.employee_id)
+          .first<{ present: number }>();
+        if (!fact) throw new Error("ATTENDANCE_FACT_NOT_MATERIALIZED");
+      } else {
+        const event = await env.DB.prepare(
+          "SELECT * FROM raw_time_events WHERE event_id=? LIMIT 1",
+        )
+          .bind(row.event_id)
+          .first<any>();
+        if (!event) throw new Error("RAW_EVENT_NOT_FOUND");
+        const provenance = JSON.parse(row.provenance_json || "{}");
+        const actor: RebuildActor = {
+          id: row.actor_id || event.employee_id,
+          name: row.actor_name || row.actor_id || event.employee_id,
+          role: row.actor_role || "staff",
+        };
+        await refreshCentralDerivatives(
+          env,
+          {
+            eventId: event.event_id,
+            employeeId: event.employee_id,
+            type: event.event_type,
+            occurredAt: event.occurred_at,
+            serverReceivedAt: event.server_received_at,
+            timezone: event.timezone,
+            source: event.source,
+            provenance,
+            idempotencyKey: event.idempotency_key,
+            scheduleAssignmentId: event.schedule_assignment_id,
+            policyVersion: event.policy_version,
+            engineVersion: event.engine_version,
+            sequence: Number(event.sequence || 0),
+            createdAt: event.created_at,
+          },
+          actor,
+        );
+      }
       const completedAt = new Date().toISOString();
       await env.DB.prepare(
         "UPDATE attendance_derivative_rebuild_queue SET status='SUCCEEDED',completed_at=?,last_error=NULL,updated_at=? WHERE id=?",
