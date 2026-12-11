@@ -335,7 +335,7 @@ export default function ManagerSettings() {
   const isOwner =
     manager?.role === "owner" || manager?.accountId === "bootstrap";
   const extraLocations = (s.locations || []).filter(
-    (location) => String(location.name || "").trim() !== "المقر الرئيسي",
+    (location) => String(location.id) !== "main",
   );
   const [timezoneSearch, setTimezoneSearch] = useState("");
   const filteredTimeZones = SYSTEM_TIME_ZONES.filter((zone) =>
@@ -429,7 +429,23 @@ export default function ManagerSettings() {
     setSavingSettings(true);
     setError(null);
     setSaved(false);
-    const next = { ...s, timezone: s.timezone || DEFAULT_SYSTEM_TIME_ZONE };
+    const mainLocation = {
+      id: "main",
+      name: "المقر الرئيسي",
+      lat: Number(s.workSiteLat),
+      lng: Number(s.workSiteLng),
+      radiusMeters: Number(s.radiusMeters),
+    };
+    const next = {
+      ...s,
+      timezone: s.timezone || DEFAULT_SYSTEM_TIME_ZONE,
+      locations: [
+        ...(s.locations || []).filter(
+          (location) => String(location.id) !== "main",
+        ),
+        mainLocation,
+      ],
+    };
     try {
       if (!isValidSystemTimeZone(next.timezone)) {
         setError("المنطقة الزمنية المختارة غير صالحة.");
@@ -512,14 +528,9 @@ export default function ManagerSettings() {
         }
       }
       if (backendEnabled) {
-        await saveBackendLocation({
-          id: "main",
-          name: "المقر الرئيسي",
-          lat: Number(next.workSiteLat),
-          lng: Number(next.workSiteLng),
-          radiusMeters: Number(next.radiusMeters),
-        });
+        await saveBackendLocation(mainLocation);
         for (const location of next.locations || []) {
+          if (String(location.id) === "main") continue;
           if (
             ![location.lat, location.lng, location.radiusMeters].every(
               Number.isFinite,
