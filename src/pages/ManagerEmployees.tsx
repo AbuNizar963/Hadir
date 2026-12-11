@@ -303,7 +303,7 @@ function EmployeeCardBase({
           <span
             className={`rounded-full px-2 py-1 text-[10px] font-bold ${e.status === "active" ? "bg-primary/10 text-primary" : "bg-destructive/10 text-destructive"}`}
           >
-            {e.status === "active" ? "فعال" : "موقوف"}
+            {e.status === "active" ? "فعال" : e.status === "inactive" ? "مؤرشف" : "موقوف"}
           </span>
           {e.isVip && (
             <span className="rounded-full border border-amber-400/40 bg-amber-400/10 px-2 py-1 text-[10px] font-black text-amber-500">
@@ -339,7 +339,7 @@ function EmployeeCardBase({
             className={`mt-0.5 font-bold ${escapeStatus === "escaped" ? "text-destructive" : "text-primary"}`}
           >
             {escapeStatus === "escaped"
-              ? "هارب من العمل"
+              ? "هارب من العمل دون إذن"
               : escapeStatus === "returned"
                 ? "عاد للعمل"
                 : "طبيعي"}
@@ -531,7 +531,7 @@ export default function ManagerEmployees() {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<
-    "all" | "active" | "suspended"
+    "all" | "active" | "suspended" | "inactive"
   >("all");
   const [scheduleFilter, setScheduleFilter] = useState<
     "all" | "ADMIN" | "ROTATION"
@@ -1037,17 +1037,19 @@ export default function ManagerEmployees() {
     setError(null);
     try {
       if (backendEnabled) {
+        // The API archives the employee and retains the identity and history.
+        // Reload the authoritative directory so the archived employee remains visible.
         await deleteBackendEmployee(e.id);
-        setEmployees((prev) => prev.filter((item) => item.id !== e.id));
-        setEscapeEvents((prev) =>
-          prev.filter((item) => item.employeeId !== e.id),
-        );
+        await load(false);
       } else {
-        const nextEmployees = employees.filter((x) => x.id !== e.id);
+        // Keep a local directory tombstone instead of erasing the employee identity.
+        const nextEmployees = employees.map((item) =>
+          item.id === e.id ? { ...item, status: "inactive" as const } : item,
+        );
         saveEmployees(nextEmployees);
         setEmployees(nextEmployees);
       }
-      toast.success("تم حذف الموظف بنجاح");
+      toast.success("تمت أرشفة الموظف؛ بقي سجله محفوظاً في دليل الموظفين");
     } catch (err) {
       const message = err instanceof Error ? err.message : "تعذر حذف الموظف.";
       setError(message);
@@ -1380,6 +1382,7 @@ export default function ManagerEmployees() {
                 >
                   <option value="active">فعال</option>
                   <option value="suspended">موقوف</option>
+                <option value="inactive">مؤرشف / منتهي الخدمة</option>
                 </select>
               </Field>
             </div>
