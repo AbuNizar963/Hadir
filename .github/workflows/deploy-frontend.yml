@@ -9,7 +9,8 @@ permissions:
 
 env:
   CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_DEPLOY_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+  CLOUDFLARE_TOKEN_SOURCE: ${{ secrets.CLOUDFLARE_PAGES_DEPLOY_TOKEN != '' && 'dedicated' || 'legacy' }}
   ANDROID_PACKAGE_NAME: com.hadir.attendance
   ANDROID_SHA256: B6:FD:CF:4A:7D:B7:E6:0D:9C:3A:90:AA:6B:98:5E:96:5C:F1:F5:C0:9A:E6:03:D6:75:AB:6C:1E:3C:C2:AF:A4
 
@@ -68,6 +69,7 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
           test "${#CLOUDFLARE_API_TOKEN}" -ge 20
+          if [ "$CLOUDFLARE_TOKEN_SOURCE" = "legacy" ]; then echo "::warning::Using the legacy shared Cloudflare token. Configure CLOUDFLARE_PAGES_DEPLOY_TOKEN with Pages-only permissions."; fi
 
       - name: Resolve existing Cloudflare Pages project
         id: pages-project
