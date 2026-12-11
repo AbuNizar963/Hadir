@@ -16,6 +16,7 @@ const EVT_CHANGED = "hadir:notifications-changed";
 const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const FALLBACK_REFRESH_MS = 120000;
 const API_URL = getBackendApiUrl();
+const HAS_BACKEND = Boolean(API_URL);
 const APP_BASE = String(import.meta.env.BASE_URL || "/").replace(/\/$/, "");
 const NOTIFICATION_ICON = `${APP_BASE}/pwa-192x192.png`;
 const ADMIN_TOKEN_KEY = "hadir.api.token.admin";
@@ -276,22 +277,40 @@ export function getUnreadCount(userId?: string): number {
     .length;
 }
 
-export function markAsRead(id: string): void {
+async function requestMutation(
+  path: string,
+  method: "POST" | "DELETE",
+  body: Record<string, string> = {},
+): Promise<void> {
+  if (!HAS_BACKEND) {
+    return;
+  }
+
+  const response = await fetch(`${API_URL}${path}`, {
+    method,
+    headers: headers(),
+    credentials: "include",
+    body: JSON.stringify(body),
+  });
+
+  if (!response.ok) {
+    throw new Error(`تعذر حفظ حالة الإشعار (${response.status})`);
+  }
+}
+
+export async function markAsRead(id: string): Promise<void> {
+  await requestMutation("/api/notifications/read", "POST", { id });
+
   const list = readAll().map((notification) =>
     notification.id === id ? { ...notification, read: true } : notification,
   );
 
   writeAll(list);
-
-  void fetch(`${API_URL}/api/notifications/read`, {
-    method: "POST",
-    headers: headers(),
-    credentials: "include",
-    body: JSON.stringify({ id }),
-  }).catch(() => undefined);
 }
 
-export function markAllAsRead(userId?: string): void {
+export async function markAllAsRead(userId?: string): Promise<void> {
+  await requestMutation("/api/notifications/read", "POST");
+
   const list = readAll().map((notification) =>
     !userId || notification.userId === userId
       ? { ...notification, read: true }
@@ -299,39 +318,22 @@ export function markAllAsRead(userId?: string): void {
   );
 
   writeAll(list);
-
-  void fetch(`${API_URL}/api/notifications/read`, {
-    method: "POST",
-    headers: headers(),
-    credentials: "include",
-    body: "{}",
-  }).catch(() => undefined);
 }
 
-export function removeNotification(id: string): void {
+export async function removeNotification(id: string): Promise<void> {
+  await requestMutation("/api/notifications", "DELETE", { id });
+
   writeAll(readAll().filter((notification) => notification.id !== id));
-
-  void fetch(`${API_URL}/api/notifications`, {
-    method: "DELETE",
-    headers: headers(),
-    credentials: "include",
-    body: JSON.stringify({ id }),
-  }).catch(() => undefined);
 }
 
-export function clearNotifications(userId?: string): void {
+export async function clearNotifications(userId?: string): Promise<void> {
+  await requestMutation("/api/notifications", "DELETE");
+
   writeAll(
     userId
       ? readAll().filter((notification) => notification.userId !== userId)
       : [],
   );
-
-  void fetch(`${API_URL}/api/notifications`, {
-    method: "DELETE",
-    headers: headers(),
-    credentials: "include",
-    body: "{}",
-  }).catch(() => undefined);
 }
 
 export const NOTIFICATIONS_CHANGED_EVENT = EVT_CHANGED;

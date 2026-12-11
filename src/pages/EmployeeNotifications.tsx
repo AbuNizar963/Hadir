@@ -17,6 +17,7 @@ export default function EmployeeNotifications() {
   const userId = session?.employeeId || "";
   const [items, setItems] = useState<AppNotification[]>([]);
   const [loading, setLoading] = useState(true);
+  const [actionError, setActionError] = useState("");
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -91,20 +92,44 @@ export default function EmployeeNotifications() {
     [items],
   );
 
-  const readOne = (id: string): void => {
-    markAsRead(id);
-    setItems((current) =>
-      current.map((notification) =>
-        notification.id === id ? { ...notification, read: true } : notification,
-      ),
-    );
+  const readOne = async (id: string): Promise<void> => {
+    setActionError("");
+    try {
+      await markAsRead(id);
+      setItems((current) =>
+        current.map((notification) =>
+          notification.id === id
+            ? { ...notification, read: true }
+            : notification,
+        ),
+      );
+    } catch {
+      setActionError("تعذر حفظ التغيير. لم تتغير حالة الإشعار؛ أعد المحاولة.");
+    }
   };
 
-  const readAll = (): void => {
-    markAllAsRead(userId);
-    setItems((current) =>
-      current.map((notification) => ({ ...notification, read: true })),
-    );
+  const readAll = async (): Promise<void> => {
+    setActionError("");
+    try {
+      await markAllAsRead(userId);
+      setItems((current) =>
+        current.map((notification) => ({ ...notification, read: true })),
+      );
+    } catch {
+      setActionError("تعذر حفظ التغيير. لم تتغير حالة الإشعارات؛ أعد المحاولة.");
+    }
+  };
+
+  const removeOne = async (id: string): Promise<void> => {
+    setActionError("");
+    try {
+      await removeNotification(id);
+      setItems((current) =>
+        current.filter((notification) => notification.id !== id),
+      );
+    } catch {
+      setActionError("تعذر حذف الإشعار. لم يُحذف؛ أعد المحاولة.");
+    }
   };
 
   return (
@@ -146,6 +171,16 @@ export default function EmployeeNotifications() {
         </div>
       </section>
 
+      {actionError && (
+        <div
+          role="alert"
+          aria-live="polite"
+          className="rounded-xl border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
+        >
+          {actionError}
+        </div>
+      )}
+
       <section className="hud-card overflow-hidden">
         {loading && items.length === 0 ? (
           <div className="p-8 text-center text-sm text-muted-foreground">
@@ -182,14 +217,7 @@ export default function EmployeeNotifications() {
                     <div className="flex items-start justify-between gap-3">
                       <div className="font-bold">{notification.title}</div>
                       <button
-                        onClick={() => {
-                          removeNotification(notification.id);
-                          setItems((current) =>
-                            current.filter(
-                              (item) => item.id !== notification.id,
-                            ),
-                          );
-                        }}
+                        onClick={() => void removeOne(notification.id)}
                         className="text-muted-foreground hover:text-destructive"
                         title="حذف"
                       >

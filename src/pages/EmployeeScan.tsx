@@ -29,8 +29,9 @@ type ScannerControls = {
 const SUCCESS_REDIRECT_MS = 2200;
 
 export default function EmployeeScan() {
-  const { type } = useParams<{ type: "check-in" | "check-out" }>();
+  const { type } = useParams<{ type?: string }>();
   const navigate = useNavigate();
+  const isValidType = type === "check-in" || type === "check-out";
   const [session] = useState(() => currentSession());
   const [settings] = useState<Settings>(() => getSettings());
   const [step, setStep] = useState<ScanStep>("camera");
@@ -45,8 +46,7 @@ export default function EmployeeScan() {
   const mountedRef = useRef(true);
   const redirectTimerRef = useRef<number | null>(null);
 
-  const action = type === "check-out" ? "check-out" : "check-in";
-  const title = action === "check-out" ? "تسجيل الانصراف" : "تسجيل الحضور";
+  const action = isValidType ? type : null;
 
   const stopScanner = useCallback(() => {
     scannerControlsRef.current?.stop();
@@ -63,6 +63,8 @@ export default function EmployeeScan() {
 
   const verifyLocationAndSubmit = useCallback(
     async (scannedQr: string) => {
+      if (!isValidType || !action) return;
+
       if (!session) {
         setStep("error");
         setError("انتهت جلسة الموظف. يرجى تسجيل الدخول مرة أخرى.");
@@ -132,11 +134,11 @@ export default function EmployeeScan() {
         );
       }
     },
-    [action, navigate, session, stopScanner],
+    [action, isValidType, navigate, session, stopScanner],
   );
 
   const startScanner = useCallback(async () => {
-    if (!mountedRef.current || !videoRef.current) return;
+    if (!isValidType || !mountedRef.current || !videoRef.current) return;
 
     stopScanner();
     scanHandledRef.current = false;
@@ -203,11 +205,15 @@ export default function EmployeeScan() {
         "تعذر فتح الكاميرا. تأكد من منح صلاحية الكاميرا واستخدام اتصال HTTPS، ثم أعد المحاولة.",
       );
     }
-  }, [settings.qrCode, stopScanner, verifyLocationAndSubmit]);
+  }, [isValidType, settings.qrCode, stopScanner, verifyLocationAndSubmit]);
 
   useEffect(() => {
     mountedRef.current = true;
-    void startScanner();
+    if (isValidType) {
+      void startScanner();
+    } else {
+      stopScanner();
+    }
 
     return () => {
       mountedRef.current = false;
@@ -217,7 +223,7 @@ export default function EmployeeScan() {
         redirectTimerRef.current = null;
       }
     };
-  }, [startScanner, stopScanner]);
+  }, [isValidType, startScanner, stopScanner]);
 
   const retry = () => {
     setIsRetrying(true);
@@ -233,6 +239,29 @@ export default function EmployeeScan() {
     stopScanner();
     navigate("/employee");
   };
+
+  if (!isValidType) {
+    return (
+      <div className="scan-page w-full">
+        <div className="employee-scan-content w-full pb-10">
+          <StatusCard
+            icon="!"
+            title="مسار مسح غير صالح"
+            description="نوع العملية غير معروف. ارجع إلى الصفحة الرئيسية واختر تسجيل الحضور أو الانصراف من جديد."
+          />
+          <div className="mt-5 flex justify-center">
+            <button
+              type="button"
+              onClick={close}
+              className="btn-secondary px-6 py-3"
+            >
+              العودة للرئيسية
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="scan-page w-full">

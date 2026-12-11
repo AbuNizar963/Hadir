@@ -879,18 +879,20 @@ export default {
             404,
             origin,
           );
-        let organizationalNames = {
+        let profileNames = {
           organizationName: null as string | null,
           branchName: null as string | null,
           departmentName: null as string | null,
+          locationName: null as string | null,
         };
-        if (row.organization_id || row.branch_id || row.department_id) {
+        if (row.organization_id || row.branch_id || row.department_id || row.location_id) {
           try {
             const names = await env.DB.prepare(
               `SELECT
                 organization.name AS organizationName,
                 branch.name AS branchName,
-                department.name AS departmentName
+                department.name AS departmentName,
+                location.name AS locationName
               FROM employees AS employee
               LEFT JOIN organizations AS organization
                 ON organization.id = employee.organization_id AND organization.active = 1
@@ -898,23 +900,26 @@ export default {
                 ON branch.id = employee.branch_id AND branch.active = 1
               LEFT JOIN departments AS department
                 ON department.id = employee.department_id AND department.active = 1
+              LEFT JOIN locations AS location
+                ON location.id = employee.location_id
               WHERE employee.id=? LIMIT 1`,
             )
               .bind(actor.id)
               .first<any>();
-            organizationalNames = {
+            profileNames = {
               organizationName: names?.organizationName || null,
               branchName: names?.branchName || null,
               departmentName: names?.departmentName || null,
+              locationName: names?.locationName || null,
             };
           } catch (error) {
-            console.warn("employee-profile-organizational-names", error);
+            console.warn("employee-profile-identity-names", error);
           }
         }
         return json(
           {
             ...employeeOut(row),
-            ...organizationalNames,
+            ...profileNames,
           },
           200,
           origin,

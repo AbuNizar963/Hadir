@@ -61,11 +61,27 @@
   height: 2rem;
   flex: 0 0 2rem;
   place-items: center;
+  overflow: hidden;
   border-radius: 0.65rem;
   background: linear-gradient(145deg, #0f766e, #0e7490);
   color: #fff;
   font-size: 1rem;
   font-weight: 900;
+}
+
+.employee-digital-card__brand-mark img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 0.18rem;
+  background: #fff;
+}
+
+.employee-digital-card__brand-fallback {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
 }
 
 .employee-digital-card__brand-copy {
@@ -139,6 +155,48 @@
   font-size: 0.63rem;
   font-weight: 700;
   line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.employee-digital-card__details {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem 0.45rem;
+  direction: rtl;
+}
+
+.employee-digital-card__detail {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.08rem;
+  overflow: hidden;
+  border: 1px solid #dbe5eb;
+  border-radius: 0.5rem;
+  background: rgba(255, 255, 255, 0.72);
+  padding: 0.3rem 0.45rem;
+  text-align: right;
+}
+
+.employee-digital-card__detail--specialty {
+  grid-column: 1 / -1;
+}
+
+.employee-digital-card__detail span {
+  color: #647886;
+  font-size: 0.5rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.employee-digital-card__detail strong {
+  overflow: hidden;
+  color: #10212e;
+  font-size: 0.68rem;
+  font-weight: 900;
+  line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -238,10 +296,10 @@
     width: 54mm !important;
     height: 85.6mm !important;
     aspect-ratio: auto !important;
-    gap: 1.2mm !important;
+    gap: 0.8mm !important;
     border: 0.3mm solid #b7c8d2 !important;
     border-radius: 3mm !important;
-    padding: 4mm 3mm 2.4mm !important;
+    padding: 3.5mm 3mm 2mm !important;
     box-shadow: none !important;
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
@@ -254,10 +312,10 @@
   }
 
   .employee-digital-card__brand {
-    min-height: 8mm !important;
+    min-height: 7mm !important;
     gap: 1.4mm !important;
-    margin-top: 1mm !important;
-    padding-bottom: 1.2mm !important;
+    margin-top: 0.8mm !important;
+    padding-bottom: 0.8mm !important;
   }
 
   .employee-digital-card__brand-mark {
@@ -265,6 +323,14 @@
     height: 6mm !important;
     flex-basis: 6mm !important;
     border-radius: 1.5mm !important;
+    font-size: 3mm !important;
+  }
+
+  .employee-digital-card__brand-mark img {
+    padding: 0.4mm !important;
+  }
+
+  .employee-digital-card__brand-fallback {
     font-size: 3mm !important;
   }
 
@@ -277,16 +343,16 @@
   }
 
   .employee-digital-card__portrait {
-    width: 19mm !important;
-    height: 19mm !important;
-    flex-basis: 19mm !important;
+    width: 16.5mm !important;
+    height: 16.5mm !important;
+    flex-basis: 16.5mm !important;
     border-width: 0.8mm !important;
     border-radius: 3mm !important;
     font-size: 8mm !important;
   }
 
   .employee-digital-card__identity {
-    min-height: 9mm !important;
+    min-height: 7mm !important;
   }
 
   .employee-digital-card__identity h3 {
@@ -297,9 +363,27 @@
     font-size: 2mm !important;
   }
 
+  .employee-digital-card__details {
+    gap: 0.5mm 0.7mm !important;
+  }
+
+  .employee-digital-card__detail {
+    gap: 0.3mm !important;
+    border-radius: 1.2mm !important;
+    padding: 0.65mm 1mm !important;
+  }
+
+  .employee-digital-card__detail span {
+    font-size: 1.45mm !important;
+  }
+
+  .employee-digital-card__detail strong {
+    font-size: 1.9mm !important;
+  }
+
   .employee-digital-card__number {
     border-radius: 2mm !important;
-    padding: 1.5mm 2mm !important;
+    padding: 1mm 1.5mm !important;
   }
 
   .employee-digital-card__number span {
@@ -317,7 +401,7 @@
 
   .employee-digital-card__qr,
   .employee-digital-card__qr-unavailable {
-    width: 18mm !important;
-    height: 18mm !important;
+    width: 16mm !important;
+    height: 16mm !important;
   }
 }
