@@ -12,8 +12,8 @@ import ManagerLayout from "@/components/layout/ManagerLayout";
 import type { DailyStatusRow } from "@/lib/dailyStatus";
 import { getAttendanceCenter } from "@/lib/professionalAttendanceReport";
 import { todayKey } from "@/lib/utils";
-
 import { getSystemTimeZone } from "@/lib/systemTimezone";
+
 type Filter =
   | "all"
   | "present"
@@ -262,7 +262,7 @@ export default function ManagerDashboard() {
   ]);
 
   const displayDate = useMemo(
-    () => new Date(`${today}T12:00:00+03:00`),
+    () => new Date(`${today}T12:00:00.000Z`),
     [today],
   );
 
@@ -285,7 +285,7 @@ export default function ManagerDashboard() {
         weekday: "long",
         day: "2-digit",
         month: "long",
-        timeZone: getSystemTimeZone(),
+        timeZone: "UTC",
       })}
     >
       {error ? (

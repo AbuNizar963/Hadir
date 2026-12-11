@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 const webReport = read("../src/pages/DailyAttendanceReports.tsx");
+const managerDashboard = read("../src/pages/ManagerDashboard.tsx");
 const reportClient = read("../src/lib/professionalAttendanceReport.ts");
 const workbookExport = read("../src/lib/professionalReportExport.ts");
 const attendanceCenter = read("../backend/src/attendance-center-api.ts");
@@ -34,6 +35,12 @@ const checks = [
       attendanceStatus.includes('foreground: "#1d4ed8"') &&
       attendanceStatus.includes('background: "#dcfce7"') &&
       webReport.includes("getAttendanceStatusStyle"),
+  ],
+  [
+    "Dashboard calendar labels do not rely on a fixed UTC offset",
+    managerDashboard.includes('new Date(`${today}T12:00:00.000Z`)') &&
+      managerDashboard.includes('timeZone: "UTC"') &&
+      !managerDashboard.includes("+03:00"),
   ],
   [
     "Web exports the complete canonical report rows",
