@@ -241,11 +241,11 @@ function SmartCountdownPanel({ state, now }: { state: SmartCountdownState; now: 
   const dayMode = state.kind === "off" || state.kind === "leave";
   const tones = { blue:"border-sky-400/25 bg-sky-400/10 text-sky-300", amber:"border-amber-400/25 bg-amber-400/10 text-amber-300", green:"border-emerald-400/30 bg-emerald-400/10 text-emerald-300", purple:"border-violet-400/25 bg-violet-400/10 text-violet-300", cyan:"border-cyan-400/25 bg-cyan-400/10 text-cyan-300" };
   const n = (v:number) => normalizeDigits(String(v).padStart(2,"0"));
-  return <div className="relative mt-5 overflow-hidden rounded-2xl border border-slate-700/80 bg-[#0B131E] p-4 sm:p-5">
+  return <div className="relative mt-5 overflow-hidden rounded-2xl border border-border/80 bg-card p-4 text-card-foreground shadow-sm sm:p-5">
     <div className="pointer-events-none absolute -left-12 -top-16 h-36 w-36 rounded-full bg-emerald-500/10 blur-3xl" />
-    <div className="relative flex items-start justify-between gap-3"><div className="min-w-0"><div className="text-xs text-slate-400">العداد الذكي الموحد</div><h2 className="mt-1 text-base font-extrabold text-white sm:text-lg">{state.title}</h2></div><span className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold ${tones[state.tone]}`}>{state.badge}</span></div>
-    <div className="relative mt-6 text-center">{remaining === null ? <div className="py-3 text-sm font-bold text-slate-400">موعد العودة غير متاح حالياً</div> : remaining === 0 ? <div className="py-3 text-xl font-black text-emerald-300">حان الموعد</div> : <><div dir="ltr" className="flex items-center justify-center gap-2 font-mono text-4xl font-black tracking-wider text-white tabular-nums sm:text-5xl">{dayMode && <><span className="text-emerald-400">{n(days)}</span><span className="text-xs text-slate-500">ي</span></>}<span>{n(hours)}</span><span className="text-slate-600">:</span><span>{n(minutes)}</span>{!dayMode && <><span className="text-slate-600">:</span><span className="text-emerald-400">{n(seconds)}</span></>}</div><div className="mt-2 flex justify-center gap-6 text-[10px] text-slate-500">{dayMode && <span>يوم</span>}<span>ساعة</span><span>دقيقة</span>{!dayMode && <span>ثانية</span>}</div></>}</div>
-    <div className="relative mt-5 rounded-xl border border-slate-700/60 bg-[#121C2A] px-3 py-3 text-center text-xs leading-6 text-slate-300">{state.helper}</div>
+    <div className="relative flex items-start justify-between gap-3"><div className="min-w-0"><div className="text-xs text-muted-foreground">العداد الذكي الموحد</div><h2 className="mt-1 text-base font-extrabold text-card-foreground sm:text-lg">{state.title}</h2></div><span className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold ${tones[state.tone]}`}>{state.badge}</span></div>
+    <div className="relative mt-6 text-center">{remaining === null ? <div className="py-3 text-sm font-bold text-muted-foreground">موعد العودة غير متاح حالياً</div> : remaining === 0 ? <div className="py-3 text-xl font-black text-emerald-300">حان الموعد</div> : <><div dir="ltr" className="flex items-center justify-center gap-2 font-mono text-4xl font-black tracking-wider text-foreground tabular-nums sm:text-5xl">{dayMode && <><span className="text-emerald-400">{n(days)}</span><span className="text-xs text-muted-foreground">ي</span></>}<span>{n(hours)}</span><span className="text-muted-foreground">:</span><span>{n(minutes)}</span>{!dayMode && <><span className="text-slate-600">:</span><span className="text-emerald-400">{n(seconds)}</span></>}</div><div className="mt-2 flex justify-center gap-6 text-[10px] text-muted-foreground">{dayMode && <span>يوم</span>}<span>ساعة</span><span>دقيقة</span>{!dayMode && <span>ثانية</span>}</div></>}</div>
+    <div className="relative mt-5 rounded-xl border border-border/70 bg-muted/60 px-3 py-3 text-center text-xs leading-6 text-foreground">{state.helper}</div>
   </div>;
 }
 
@@ -811,7 +811,7 @@ export default function EmployeeHome() {
       </Centered>
     );
   return (
-    <div className="min-h-screen bg-[#090F16] text-slate-100">
+    <div className="min-h-screen bg-background text-foreground">
       <main className="employee-home-page max-w-3xl mx-auto px-3 sm:px-5 pb-16 pt-3 space-y-4">
         <section className="hud-card relative overflow-hidden p-5 sm:p-6 shadow-lg shadow-black/[0.04]">
           <div className="pointer-events-none absolute -left-16 -top-20 h-48 w-48 rounded-full bg-primary/[0.07] blur-3xl" />
