@@ -10,13 +10,27 @@ const reportEngine = read("../backend/src/professional-attendance-report-engine.
 const dailyStatus = read("../src/lib/dailyStatus.ts");
 const backendClient = read("../src/lib/backend.ts");
 const factBuilder = read("../backend/src/professional-attendance-fact-builder.ts");
+const attendanceStatus = read("../src/lib/attendanceStatus.ts");
+const reportApi = read("../backend/src/professional-attendance-report-api.ts");
 
 const checks = [
   [
-    "Web classifies missing checkout as a report exception",
-    webReport.includes(
-      'row.exceptionCode === "MISSING_CHECKOUT" ? "MISSING_CHECKOUT" : row.status',
-    ),
+    "Web classifies missing checkout through the shared attendance status contract",
+    webReport.includes("const reportStatus = getAttendanceDisplayStatus") &&
+      attendanceStatus.includes('exceptionCode === "MISSING_CHECKOUT"') &&
+      attendanceStatus.includes('return "MISSING_CHECKOUT"'),
+  ],
+  [
+    "Scheduled VIP checkout is never presented as an employee-recorded checkout",
+    attendanceStatus.includes('row.checkOutOrigin === "SCHEDULED_OR_DERIVED"') &&
+      attendanceStatus.includes('row.checkOutOrigin === "ACTUAL"') &&
+      reportApi.includes("checkOutOrigin"),
+  ],
+  [
+    "Attendance status colors are shared and cyan checkout is distinct from green presence",
+    attendanceStatus.includes('background: "#cffafe"') &&
+      attendanceStatus.includes('background: "#dcfce7"') &&
+      webReport.includes("getAttendanceStatusStyle"),
   ],
   [
     "Web exports the complete canonical report rows",

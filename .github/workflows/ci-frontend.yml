@@ -46,6 +46,8 @@ jobs:
         run: bun run test:attendance-pending-store
       - name: Verify canonical attendance report integrity
         run: node scripts/verify-attendance-report-contract.mjs
+      - name: Verify attendance status semantics and shared color palette
+        run: bun run scripts/verify-attendance-status.ts
       - name: Typecheck
         run: bun run typecheck
       - name: Lint
