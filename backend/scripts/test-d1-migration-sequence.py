@@ -471,6 +471,13 @@ def main() -> None:
         if name == "0051_remove_redundant_indexes.sql":
             # Seed the exact duplicate indexes observed in production, then
             # verify forward migration, manual rollback, and forward re-apply.
+            canonical_indexes = [
+                "CREATE INDEX IF NOT EXISTS idx_employee_device_fingerprint ON employees(device_fingerprint)",
+                "CREATE INDEX IF NOT EXISTS idx_violations_employee ON violations(employee_id, occurred_at DESC)",
+                "CREATE INDEX IF NOT EXISTS idx_attendance_time ON attendance(timestamp DESC)",
+            ]
+            for statement in canonical_indexes:
+                db.execute(statement)
             duplicate_indexes = [
                 "CREATE INDEX IF NOT EXISTS idx_auth_sessions_active ON auth_sessions(token_hash, revoked_at)",
                 "CREATE INDEX IF NOT EXISTS idx_auth_sessions_revoked ON auth_sessions(token_hash, revoked_at)",
