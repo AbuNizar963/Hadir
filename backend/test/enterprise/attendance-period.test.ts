@@ -1,6 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dateKey, localDateTime } from "../../src/attendance-period";
+import {
+  dateKey,
+  getAttendanceShiftForDay,
+  getRotationScheduleConfiguration,
+  localDateTime,
+} from "../../src/attendance-period";
 import { DEFAULT_SYSTEM_TIME_ZONE } from "../../src/system-timezone";
 
 test("attendance period defaults to the canonical system timezone", () => {
@@ -20,4 +25,68 @@ test("attendance period honors an explicitly configured timezone", () => {
     dateKey(new Date("2026-03-02T22:30:00.000Z"), "UTC"),
     "2026-03-02",
   );
+});
+
+test("rotation schedule configuration requires a real start date and valid start time", () => {
+  const base = {
+    scheduleType: "ROTATION",
+    rotationStartDate: "2026-12-01",
+    workStartTime: "08:00",
+    rotationDaysOn: 7,
+    rotationDaysOff: 7,
+  };
+
+  assert.ok(getRotationScheduleConfiguration(base));
+  assert.equal(
+    getRotationScheduleConfiguration({ ...base, workStartTime: null }),
+    null,
+  );
+  assert.equal(
+    getRotationScheduleConfiguration({ ...base, workStartTime: "25:00" }),
+    null,
+  );
+  assert.equal(
+    getRotationScheduleConfiguration({ ...base, rotationStartDate: "2026-02-30" }),
+    null,
+  );
+});
+
+test("rotation schedule configuration rejects non-finite or out-of-range cycle values", () => {
+  const base = {
+    rotationStartDate: "2026-12-01",
+    workStartTime: "08:00",
+    rotationDaysOn: 7,
+    rotationDaysOff: 7,
+  };
+
+  assert.equal(
+    getRotationScheduleConfiguration({ ...base, rotationDaysOn: Number.NaN }),
+    null,
+  );
+  assert.equal(
+    getRotationScheduleConfiguration({ ...base, rotationDaysOn: 0 }),
+    null,
+  );
+  assert.equal(
+    getRotationScheduleConfiguration({ ...base, rotationDaysOff: 32 }),
+    null,
+  );
+});
+
+test("daily rotation shift is invalid rather than inventing a 09:00 start when configuration is incomplete", () => {
+  const shift = getAttendanceShiftForDay(
+    {
+      scheduleType: "ROTATION",
+      rotationStartDate: "2026-12-01",
+      workStartTime: null,
+      rotationDaysOn: 7,
+      rotationDaysOff: 7,
+    },
+    "2026-12-11",
+  );
+
+  assert.equal(shift.isWorkDay, false);
+  assert.equal(shift.kind, "ROTATION");
+  assert.equal(shift.start.toISOString(), "2026-12-10T21:00:00.000Z");
+  assert.equal(shift.end.getTime(), shift.start.getTime());
 });
