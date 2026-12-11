@@ -63,24 +63,31 @@
 }
 
 .employee-attendance-action--check-in.is-available {
-  border-color: hsl(154 72% 45% / 0.7);
-  background: linear-gradient(145deg, #10b981, #07966d 76%, #08785e);
-  color: #f3fff9;
-  box-shadow: 0 14px 32px -18px hsl(154 84% 42% / 0.85), inset 0 1px 0 hsl(0 0% 100% / 0.18);
+  border-color: #86d7a2;
+  background: linear-gradient(145deg, #e4f9eb, #c9f0d5 76%, #b6e9c8);
+  color: #14532d;
+  box-shadow: 0 14px 32px -18px rgba(34, 197, 94, 0.38), inset 0 1px 0 #ffffff;
 }
 
-.employee-attendance-action--check-in.is-locked,
+.employee-attendance-action--check-in.is-locked {
+  border-color: #b8dfc2;
+  background: linear-gradient(145deg, #edf8f0, #deefe3);
+  color: #50705a;
+  box-shadow: inset 0 1px 0 #ffffff;
+}
+
 .employee-attendance-action--check-out.is-locked {
-  border-color: hsl(var(--border) / 0.82);
-  background: linear-gradient(145deg, hsl(216 27% 17%), hsl(220 31% 12%));
-  color: hsl(var(--foreground) / 0.8);
+  border-color: #c0d5f0;
+  background: linear-gradient(145deg, #eff5fd, #e0eafa);
+  color: #5e718c;
   box-shadow: inset 0 1px 0 hsl(var(--foreground) / 0.04);
 }
 
 .employee-attendance-action--check-out.is-available {
-  border-color: hsl(195 50% 44% / 0.55);
-  background: linear-gradient(145deg, hsl(216 27% 19%), hsl(220 31% 13%));
-  color: hsl(var(--foreground));
+  border-color: #9bc5f7;
+  background: linear-gradient(145deg, #eaf3ff, #d5e8ff 76%, #c4deff);
+  color: #1e3a8a;
+  box-shadow: 0 14px 32px -18px rgba(59, 130, 246, 0.38), inset 0 1px 0 #ffffff;
 }
 
 .employee-attendance-action[aria-disabled="true"] {

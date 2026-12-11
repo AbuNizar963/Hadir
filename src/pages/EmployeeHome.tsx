@@ -1,9 +1,11 @@
 import { getBackendApiUrl } from "@/lib/apiUrl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { LogIn, LogOut } from "lucide-react";
 import Brand from "@/components/Brand";
+import AttendanceActionIcon from "@/components/employee/AttendanceActionIcon";
 import { currentSession } from "@/lib/auth";
+import { getDailyStatus, type DailyStatusCode, type DailyStatusRow } from "@/lib/dailyStatus";
+import { getCountdownDisplayUnits } from "@/lib/countdownDisplay";
 import { getSettings, type RequestType } from "@/lib/storage";
 import {
   backendEnabled,
@@ -19,6 +21,7 @@ import {
 import {
   getEmployeeScheduleStatus,
   getActiveWorkPeriod,
+  getScheduleCountdown,
   getEmployeeWorkPeriod,
 } from "@/lib/schedule";
 import {
@@ -209,6 +212,8 @@ type SmartCountdownState = {
   tone: "blue" | "amber" | "green" | "purple" | "cyan";
 };
 
+type EmployeeDisplayStatus = DailyStatusCode | "REST_AFTER_WORK" | "COMPLETED";
+
 function formatDateTimeForEmployee(value: Date) {
   return value.toLocaleString("ar-EG", {
     timeZone: getSystemTimeZone(),
@@ -231,12 +236,8 @@ function SmartCountdownPanel({
     ? Math.max(0, Math.floor((state.target.getTime() - now.getTime()) / 1000))
     : null;
   const days = remaining === null ? 0 : Math.floor(remaining / 86_400);
-  const hours =
-    remaining === null ? 0 : Math.floor((remaining % 86_400) / 3_600);
-  const minutes = remaining === null ? 0 : Math.floor((remaining % 3_600) / 60);
-  const seconds = remaining === null ? 0 : remaining % 60;
-  const dayMode =
-    state.kind === "off" || state.kind === "leave" || (remaining !== null && days > 0);
+  const dayMode = remaining !== null && days > 0;
+  const units = getCountdownDisplayUnits(remaining ?? 0, dayMode);
 
   const tones: Record<SmartCountdownState["tone"], string> = {
     blue: "border-accent/30 bg-accent/10 text-accent",
@@ -257,9 +258,7 @@ function SmartCountdownPanel({
 
       <div className="relative flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="text-xs text-muted-foreground">
-            العداد الذكي الموحد
-          </div>
+          <div className="text-xs text-muted-foreground">متابعة الدوام</div>
           <h2 className="mt-1 text-base font-extrabold text-card-foreground sm:text-lg">
             {state.title}
           </h2>
@@ -276,41 +275,38 @@ function SmartCountdownPanel({
           <div className="py-3 text-sm font-bold text-muted-foreground">
             {state.kind === "completed"
               ? state.helper
-              : "موعد العودة غير متاح حالياً"}
+              : state.kind === "leave" || state.kind === "permission"
+                ? "موعد العودة غير متاح حاليًا"
+                : "موعد الدوام غير متاح حاليًا"}
           </div>
         ) : remaining === 0 ? (
           <div className="py-3 text-xl font-black text-primary">
             حان الموعد
           </div>
         ) : (
-          <>
-            <div
-              dir="ltr"
-              className="flex items-center justify-center gap-2 font-mono text-4xl font-black tracking-wider text-foreground tabular-nums sm:text-5xl"
-            >
-              {dayMode && (
-                <>
-                  <span className="text-primary">{formatUnit(days)}</span>
-                  <span className="text-xs text-muted-foreground">ي</span>
-                </>
-              )}
-              <span>{formatUnit(hours)}</span>
-              <span className="text-muted-foreground">:</span>
-              <span>{formatUnit(minutes)}</span>
-              {!dayMode && (
-                <>
-                  <span className="text-muted-foreground">:</span>
-                  <span className="text-primary">{formatUnit(seconds)}</span>
-                </>
-              )}
-            </div>
-            <div className="mt-2 flex justify-center gap-6 text-[10px] text-muted-foreground">
-              {dayMode && <span>يوم</span>}
-              <span>ساعة</span>
-              <span>دقيقة</span>
-              {!dayMode && <span>ثانية</span>}
-            </div>
-          </>
+          <div
+            dir="ltr"
+            className="flex items-start justify-center gap-1 font-mono text-4xl font-black tracking-wider text-foreground tabular-nums sm:text-5xl"
+            aria-label={units.map((unit) => `${unit.value} ${unit.label}`).join("، ")}
+          >
+            {units.map((unit, index) => (
+              <div key={unit.key} className="flex items-start">
+                {index > 0 && (
+                  <span className="px-0.5 pt-0.5 text-3xl text-muted-foreground sm:text-4xl">
+                    :
+                  </span>
+                )}
+                <div className="flex min-w-[3.2rem] flex-col items-center gap-0.5 sm:min-w-[3.8rem]">
+                  <span className={unit.key === "days" || unit.key === "seconds" ? "text-primary" : ""}>
+                    {formatUnit(unit.value)}
+                  </span>
+                  <span dir="rtl" className="font-sans text-[10px] font-semibold leading-none tracking-normal text-muted-foreground">
+                    {unit.label}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
         )}
       </div>
 
@@ -337,6 +333,7 @@ export default function EmployeeHome() {
     earlyCheckInGraceMinutes: number;
   } | null>(null);
   const [requests, setRequests] = useState<EmployeeRequest[]>([]);
+  const [dailyStatusRow, setDailyStatusRow] = useState<DailyStatusRow | null>(null);
   const [hrLeaveRequests, setHrLeaveRequests] = useState<HrLeaveRequest[]>([]);
   const [escapeEvents, setEscapeEvents] = useState<EscapeEvent[]>([]);
   const [loading, setLoading] = useState(true);
@@ -404,13 +401,14 @@ export default function EmployeeHome() {
           setAvatarSrc(null);
         }
 
-        const [a, l, r, e, p, hrLeaves] = await Promise.allSettled([
+        const [a, l, r, e, p, hrLeaves, dailyStatus] = await Promise.allSettled([
           getBackendAttendance(500),
           getBackendLocations(),
           getBackendRequests("employee"),
           loadEmployeeEscapeEvents(profile.id),
           getBackendEmployeeAttendancePolicy(),
           getBackendHrLeaveRequests(profile.id, "employee"),
+          getDailyStatus(damascusToday()),
         ]);
 
         if (cancelled) return;
@@ -432,6 +430,14 @@ export default function EmployeeHome() {
         }
         if (hrLeaves.status === "fulfilled" && Array.isArray(hrLeaves.value)) {
           setHrLeaveRequests(hrLeaves.value);
+        }
+        if (dailyStatus.status === "fulfilled") {
+          const currentRow = dailyStatus.value.employees.find(
+            (row) =>
+              row.employeeId === profile.id &&
+              row.attendanceDay === dailyStatus.value.attendanceDay,
+          );
+          setDailyStatusRow(currentRow || null);
         }
       } catch (loadError) {
         if (!cancelled) {
@@ -472,11 +478,22 @@ export default function EmployeeHome() {
   }, [avatarSrc]);
 
   const settings = getSettings();
+  const todayIso = damascusToday();
+  const systemTimeZone = getSystemTimeZone();
+  const currentDailyStatus =
+    dailyStatusRow?.attendanceDay === todayIso ? dailyStatusRow : null;
   const schedule = useMemo(
-    () => getEmployeeScheduleStatus(emp, now),
-    [emp, now],
+    () => getEmployeeScheduleStatus(emp, now, systemTimeZone),
+    [emp, now, systemTimeZone],
   );
-  const period = useMemo(() => getActiveWorkPeriod(emp, now), [emp, now]);
+  const period = useMemo(
+    () => getActiveWorkPeriod(emp, now, systemTimeZone),
+    [emp, now, systemTimeZone],
+  );
+  const scheduleCountdown = useMemo(
+    () => getScheduleCountdown(emp, now, systemTimeZone),
+    [emp, now, systemTimeZone],
+  );
   const nextWorkPeriod = useMemo(() => findNextWorkPeriod(emp, now), [emp, now]);
   const currentRecords = useMemo(
     () => periodRecords(attendance, emp?.id || "", period.start, period.end),
@@ -520,8 +537,6 @@ export default function EmployeeHome() {
         checkOut?.timestamp ?? now.toISOString(),
       )
     : 0;
-  const todayIso = damascusToday();
-  const systemTimeZone = getSystemTimeZone();
   const rotationDayPeriod = useMemo(() => {
     if (emp?.scheduleType !== "ROTATION") return null;
     try {
@@ -714,7 +729,10 @@ export default function EmployeeHome() {
   const activeLeaveRequests = todayRequests.filter(
     (request) => String(request.type).toLowerCase() === "leave",
   );
-  const activeLeave = activeLeaveRequests.length > 0 || Boolean(activeHrLeaveRequest);
+  const activeLeave =
+    activeLeaveRequests.length > 0 ||
+    Boolean(activeHrLeaveRequest) ||
+    currentDailyStatus?.status === "LEAVE";
   const activeLeaveEndDates = activeLeaveRequests
     .map((request) => String(request.endDate || request.startDate || "").slice(0, 10))
     .filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(value))
@@ -753,18 +771,7 @@ export default function EmployeeHome() {
     }) || null;
   const activePermission = Boolean(activePermissionRequest);
 
-  let attendanceStatus = "REST" as
-    | "PRESENT"
-    | "LATE"
-    | "ABSENT"
-    | "REST"
-    | "REST_AFTER_WORK"
-    | "LEAVE"
-    | "PERMISSION"
-    | "ESCAPED"
-    | "NOT_STARTED"
-    | "COMPLETED"
-    | "INVALID";
+  let attendanceStatus: EmployeeDisplayStatus = "REST";
 
   if (isEscaped) {
     attendanceStatus = "ESCAPED";
@@ -790,64 +797,90 @@ export default function EmployeeHome() {
     attendanceStatus = "INVALID";
   }
 
-  const statusMeta = {
+  const statusMeta: Record<
+    EmployeeDisplayStatus,
+    { label: string; detail: string; tone: string }
+  > = {
     ESCAPED: {
-      label: "هارب",
-      detail: "تم رصد هروب؛ يتطلب مراجعة الإدارة.",
+      label: "مغادرة غير مسجلة",
+      detail: "تحتاج حالة الانصراف إلى مراجعة الإدارة.",
       tone: "danger",
     },
     ABSENT: {
-      label: "غائب",
-      detail: "لم يسجل حضورًا ولم يوجد عذر معتمد.",
+      label: "لم يُسجّل الحضور",
+      detail: "لا يوجد تسجيل حضور أو عذر معتمد لهذا اليوم.",
       tone: "danger",
     },
     LEAVE: {
       label: "إجازة معتمدة",
-      detail: "لديك إجازة معتمدة لهذا اليوم.",
+      detail: "أنت في إجازة معتمدة اليوم.",
       tone: "accent",
     },
     PERMISSION: {
-      label: "استئذان معتمد",
-      detail: "لديك إذن معتمد لهذا اليوم.",
+      label: "إذن معتمد",
+      detail: "لديك إذن معتمد من الإدارة.",
       tone: "accent",
     },
     PRESENT: {
-      label: "حاضر",
-      detail: "أنت مسجل حضور الآن.",
+      label: "حضور مسجّل",
+      detail: "تم تسجيل حضورك لهذا اليوم.",
       tone: "primary",
     },
     LATE: {
-      label: "حضور متأخر",
+      label: "حضور مسجّل متأخرًا",
       detail: "تم تسجيل حضورك بعد بداية الدوام.",
       tone: "warning",
     },
     REST: {
-      label: "يوم راحة مجدول",
-      detail: "يوم راحة مجدول؛ لا يوجد دوام مقرر لهذا اليوم.",
+      label: "راحة مجدولة",
+      detail: "لا يوجد دوام مقرر لهذا اليوم.",
       tone: "accent",
     },
     REST_AFTER_WORK: {
-      label: "فترة راحة",
-      detail: "انتهى دوام اليوم؛ تبدأ دورة اليوم الجديد عند منتصف الليل.",
+      label: "انتهى دوام اليوم",
+      detail: "تبدأ الفترة التالية وفق جدول الدوام.",
       tone: "accent",
     },
     NOT_STARTED: {
-      label: "لم يحِن موعد الدوام",
-      detail: "لم يحِن موعد الدوام بعد.",
+      label: "قبل موعد الدوام",
+      detail: "لم يحن وقت بداية الدوام بعد.",
       tone: "secondary",
     },
     COMPLETED: {
-      label: "انتهى الدوام",
-      detail: "تم تسجيل انصرافك بنجاح، انتهى دوامك لهذا اليوم.",
+      label: "انصراف مسجّل",
+      detail: "اكتمل دوام اليوم وتم تسجيل الانصراف.",
       tone: "accent",
     },
     INVALID: {
-      label: "جدول غير صالح",
-      detail: "تعذر تحديد جدول الدوام المعتمد.",
+      label: "بيانات الدوام تحتاج تحديثًا",
+      detail: "تعذر تحديد جدول الدوام؛ يرجى مراجعة الإدارة.",
       tone: "danger",
     },
-  } as const;
-  const activeStatus = statusMeta[attendanceStatus];
+    HOLIDAY: {
+      label: "عطلة رسمية",
+      detail: "لا يوجد دوام مجدول خلال العطلة الرسمية.",
+      tone: "accent",
+    },
+  };
+  const visibleAttendanceStatus: EmployeeDisplayStatus =
+    isEscaped || currentDailyStatus?.status === "ESCAPED"
+      ? "ESCAPED"
+      : activeLeave
+        ? "LEAVE"
+        : activePermission
+          ? "PERMISSION"
+          : checkOut
+            ? "COMPLETED"
+            : currentDailyStatus?.status ?? attendanceStatus;
+  const activeStatus = statusMeta[visibleAttendanceStatus];
+  const scheduleBadge =
+    currentDailyStatus?.status === "HOLIDAY"
+      ? "عطلة رسمية"
+      : schedule.isWorkDay
+        ? "دوام مجدول"
+        : period.kind === "NOT_STARTED"
+          ? "موعد قادم اليوم"
+          : "راحة مجدولة";
   const isRangedRequest =
     requestType === "permission" || requestType === "leave";
   const sendRequest = async (e: React.FormEvent) => {
@@ -983,6 +1016,7 @@ export default function EmployeeHome() {
               <div className="mono text-xl font-black tabular-nums">
                 {normalizeDigits(
                   now.toLocaleTimeString("ar-EG", {
+                    timeZone: systemTimeZone,
                     hour: "2-digit",
                     minute: "2-digit",
                     hour12: false,
@@ -992,6 +1026,7 @@ export default function EmployeeHome() {
               <div className="text-[10px] text-muted-foreground mt-1">
                 {normalizeDigits(
                   now.toLocaleDateString("ar-EG", {
+                    timeZone: systemTimeZone,
                     weekday: "short",
                     day: "2-digit",
                     month: "short",
@@ -1014,10 +1049,10 @@ export default function EmployeeHome() {
                         activeHrLeaveRequest.end_at,
                     )
                   : leaveReturnPeriod?.start ?? null,
-                badge: "في إجازة معتمدة",
+                badge: "إجازة معتمدة",
                 title: activeHrLeaveRequest
                   ? "تنتهي الإجازة المعتمدة بعد:"
-                  : "يبدأ دوامك بعد الإجازة في:",
+                  : "موعد عودتك إلى الدوام:",
                 helper: activeHrLeaveRequest
                   ? `ينتهي طلب الإجازة المعتمد: ${formatDateTimeForEmployee(
                       new Date(
@@ -1035,23 +1070,44 @@ export default function EmployeeHome() {
               smartState = {
                 kind: "permission",
                 target: permissionEnd ? new Date(permissionEnd) : null,
-                badge: "إذن رسمي • مغادرة",
-                title: "متبقي على نهاية الإذن والعودة:",
+                badge: "إذن معتمد",
+                title: "ينتهي الإذن بعد:",
                 helper: permissionEnd
-                  ? `وقت العودة المقرر: ${formatTime(permissionEnd)}`
-                  : "موعد العودة غير متاح في بيانات الإذن",
+                  ? `موعد عودتك الساعة ${formatTime(permissionEnd)}`
+                  : "وقت نهاية الإذن غير متاح في بيانات الطلب",
                 tone: "cyan",
               };
             } else if (checkOut) {
               smartState = {
                 kind: "completed",
                 target: null,
-                badge: "تم تسجيل الانصراف",
-                title: "اكتمل تسجيل دوامك اليوم",
+                badge: "انصراف مسجّل",
+                title: "اكتمل دوام اليوم",
                 helper: `وقت تسجيل الانصراف: ${formatTime(checkOut.timestamp)}`,
                 tone: "green",
               };
+            } else if (currentDailyStatus?.status === "HOLIDAY") {
+              smartState = {
+                kind: "off",
+                target: nextWorkPeriod?.start ?? null,
+                badge: "عطلة رسمية",
+                title: "موعد الدوام القادم بعد:",
+                helper: nextWorkPeriod?.start
+                  ? `يبدأ دوامك التالي ${formatDateTimeForEmployee(nextWorkPeriod.start)}`
+                  : "لا يوجد موعد دوام قادم محدد في الجدول.",
+                tone: "blue",
+              };
+            } else if (period.kind === "NOT_STARTED" && period.start) {
+              smartState = {
+                kind: "next",
+                target: scheduleCountdown.target ?? period.start,
+                badge: "موعد الدوام",
+                title: "يبدأ دوامك بعد:",
+                helper: `موعد بداية الدوام: ${formatDateTimeForEmployee(scheduleCountdown.target ?? period.start)}`,
+                tone: "blue",
+              };
             } else if (
+              scheduleCountdown.kind === "WORK_END" &&
               period.isWorkDay &&
               period.start &&
               period.end &&
@@ -1060,36 +1116,52 @@ export default function EmployeeHome() {
             ) {
               smartState = {
                 kind: "active",
-                target: period.end,
-                badge: openSession ? "دوام جارٍ • نشط" : "فترة العمل الحالية",
-                title: "تنتهي فترة العمل بعد:",
+                target: scheduleCountdown.target ?? period.end,
+                badge: openSession ? "حضور مسجّل" : "الدوام جارٍ",
+                title: "ينتهي دوامك بعد:",
                 helper: openSession
-                  ? `تم تسجيل الحضور · ينتهي الدوام الساعة ${formatTime(period.end.toISOString())}`
-                  : "فترة العمل بدأت، لكن لم يُسجل حضورك بعد",
+                  ? `ينتهي دوامك الساعة ${formatTime(period.end.toISOString())}`
+                  : "بدأ موعد الدوام، لكن لم يُسجّل حضورك بعد.",
                 tone: openSession ? "green" : "amber",
+              };
+            } else if (scheduleCountdown.kind === "REST_UNTIL_MIDNIGHT") {
+              smartState = {
+                kind: "off",
+                target: scheduleCountdown.target,
+                badge: "راحة اليوم",
+                title: "تنتهي راحة اليوم بعد:",
+                helper: "يُحدَّث موعد الدوام التالي وفق الجدول المعتمد.",
+                tone: "amber",
               };
             } else if (!schedule.isWorkDay) {
               smartState = {
                 kind: "off",
-                target: nextWorkPeriod?.start ?? null,
-                badge: schedule.label,
-                title: "يبدأ عملك القادم بعد:",
-                helper: nextWorkPeriod?.start
-                  ? `يوم العمل القادم: ${formatDateTimeForEmployee(nextWorkPeriod.start)}`
-                  : schedule.detail || "لا يوجد موعد عمل قادم محدد في الجدول",
+                target: scheduleCountdown.target,
+                badge: "راحة مجدولة",
+                title: "موعد الدوام القادم بعد:",
+                helper: scheduleCountdown.target
+                  ? `يبدأ دوامك القادم ${formatDateTimeForEmployee(scheduleCountdown.target)}`
+                  : schedule.detail || "لا يوجد موعد دوام قادم في الجدول.",
+                tone: "amber",
+              };
+            } else if (period.kind === "INVALID" || scheduleCountdown.kind === "NONE") {
+              smartState = {
+                kind: "off",
+                target: null,
+                badge: "الجدول يحتاج مراجعة",
+                title: "تعذّر تحديد موعد الدوام",
+                helper: "يرجى مراجعة الإدارة لتحديث بيانات جدول الدوام.",
                 tone: "amber",
               };
             } else {
               smartState = {
                 kind: "next",
-                target: nextWorkPeriod?.start ?? period.start,
-                badge: "خارج الدوام",
-                title: "موعد الدوام القادم بعد:",
-                helper: nextWorkPeriod?.start
-                  ? `يبدأ الدوام القادم: ${formatDateTimeForEmployee(nextWorkPeriod.start)}`
-                  : period.start
-                    ? `يبدأ الدوام الساعة ${formatTime(period.start.toISOString())}`
-                    : "موعد بداية العمل حسب الجدول المعتمد",
+                target: scheduleCountdown.target ?? period.start,
+                badge: "موعد قادم",
+                title: "يبدأ دوامك بعد:",
+                helper: scheduleCountdown.target
+                  ? `موعد بداية الدوام: ${formatDateTimeForEmployee(scheduleCountdown.target)}`
+                  : "موعد بداية الدوام وفق الجدول المعتمد.",
                 tone: "blue",
               };
             }
@@ -1113,7 +1185,7 @@ export default function EmployeeHome() {
             className={`employee-attendance-action employee-attendance-action--check-in ${canCheckIn ? "is-available" : "is-locked"}`}
           >
             <span className="employee-attendance-action__icon" aria-hidden="true">
-              <LogIn className="h-5 w-5" />
+              <AttendanceActionIcon direction="in" />
             </span>
             <span className="employee-attendance-action__copy">
               <span className="employee-attendance-action__title">تسجيل الحضور</span>
@@ -1122,8 +1194,8 @@ export default function EmployeeHome() {
                 ? "تم تسجيل حضورك · يمكنك الانصراف وفق الضوابط"
                 : dailyAttendanceMode && !schedule.isWorkDay
                   ? "غير متاح خلال الراحة"
-                  : dailyAttendanceMode && !dailyAttendanceCheckpoint
-                    ? "وقت التسجيل اليومي غير صالح · راجع الإدارة"
+                : dailyAttendanceMode && !dailyAttendanceCheckpoint
+                  ? "تعذّر تحديد وقت التسجيل اليومي · راجع الإدارة"
                   : dailyAttendanceMode && !dailyAttendanceWindowOpen
                     ? `يفتح التسجيل اليومي الساعة ${dailyAttendanceClock}`
                     : earlyCheckInWindowOpen
@@ -1131,13 +1203,13 @@ export default function EmployeeHome() {
                       : canCheckIn
                         ? "متاح الآن · مسح رمز QR"
                         : period.kind === "INVALID"
-                          ? "الجدول غير صالح · راجع الإدارة"
+                          ? "تعذّر تحديد موعد الدوام · راجع الإدارة"
                           : period.kind === "NOT_STARTED" && !attendancePolicy
-                            ? "تعذر تحميل سياسة التسجيل المبكر من الخادم"
+                            ? "تعذّر تحديد موعد التسجيل المبكر · حاول لاحقًا"
                             : period.kind === "NOT_STARTED" && earlyCheckInOpensAt && now < earlyCheckInOpensAt
                               ? `يفتح التسجيل المبكر الساعة ${formatTime(earlyCheckInOpensAt.toISOString())}`
                               : period.kind === "NOT_STARTED"
-                                ? "يفتح التسجيل عند بداية الدوام"
+                                ? "يبدأ التسجيل عند بداية الدوام"
                                 : !schedule.isWorkDay
                                   ? "غير متاح خلال الراحة"
                                   : "تم تسجيل الحضور لهذه الفترة"}
@@ -1154,15 +1226,15 @@ export default function EmployeeHome() {
             className={`employee-attendance-action employee-attendance-action--check-out ${canCheckOut ? "is-available" : "is-locked"}`}
           >
             <span className="employee-attendance-action__icon" aria-hidden="true">
-              <LogOut className="h-5 w-5" />
+              <AttendanceActionIcon direction="out" />
             </span>
             <span className="employee-attendance-action__copy">
               <span className="employee-attendance-action__title">تسجيل الانصراف</span>
               <span className="employee-attendance-action__hint">
-              {openSession
-                ? period.end && now.getTime() < period.end.getTime()
-                  ? "يتحقق الخادم من سياسة الانصراف"
-                  : "امسح رمز QR؛ سيتحقق الخادم من مهلة الانصراف والوقت والموقع والجهاز"
+                {openSession
+                  ? period.end && now.getTime() < period.end.getTime()
+                  ? "وقت الانصراف يخضع لجدول الدوام"
+                  : "امسح رمز QR لتسجيل الانصراف والتحقق من الموقع"
                 : checkOut
                   ? "تم تسجيل الانصراف لهذه الفترة"
                   : "يفتح بعد تسجيل الحضور"}
@@ -1199,25 +1271,28 @@ export default function EmployeeHome() {
               <div className="text-xs text-muted-foreground">
                 معلومات الدوام
               </div>
-              <div className="font-black mt-0.5">حالتك الحالية</div>
+              <div className="font-black mt-0.5">حالة الدوام</div>
             </div>
             <span
-              className={`badge ${schedule.isWorkDay ? "bg-primary/15 text-primary" : "bg-accent/15 text-accent"}`}
+              className={`badge ${schedule.isWorkDay && currentDailyStatus?.status !== "HOLIDAY" ? "bg-primary/15 text-primary" : "bg-accent/15 text-accent"}`}
             >
-              {schedule.isWorkDay ? "يوم عمل" : "راحة"}
+              {scheduleBadge}
             </span>
           </div>
           <div className="grid grid-cols-2 gap-2 text-xs">
-            <Row label="نوع الدوام" value={isRotation ? "تناوبي" : "إداري"} />
-            <Row label="الفترة" value={shiftDurationLabel} />
+            <Row label="نوع الدوام" value={isRotation ? "دوام تناوبي" : "دوام ثابت"} />
+            <Row label="مدة الدوام" value={shiftDurationLabel} />
             <Row
-              label={isRotation ? "وقت العمل" : "الفترة"}
+              label="ساعات الدوام"
               value={shiftHoursLabel}
             />
-            <Row label="الحالة" value={activeStatus.label} />
+            <Row label="الحالة اليوم" value={activeStatus.label} />
             <Row label="الموقع" value={locationName} />
-            <Row label="الجهاز / الشبكة" value={emp.deviceLabel || "غير مرتبط"} />
+            <Row label="جهاز التسجيل" value={emp.deviceLabel || "غير مرتبط"} />
           </div>
+          <p className="mt-3 rounded-xl border border-border/60 bg-muted/40 px-3 py-2 text-xs leading-5 text-muted-foreground">
+            {activeStatus.detail}
+          </p>
         </section>
         <button
           onClick={openRequest}

@@ -8,12 +8,11 @@ import {
   CreditCard,
   IdCard,
   ListChecks,
-  QrCode,
   ShieldCheck,
   UserRound,
 } from "lucide-react";
-import { QRCodeSVG } from "qrcode.react";
 import { currentSession } from "@/lib/auth";
+import EmployeeDigitalCard from "@/components/employee/EmployeeDigitalCard";
 import {
   getBackendAttendance,
   getBackendEmployeeProfile,
@@ -405,11 +404,6 @@ export default function EmployeeCenter() {
     });
     return map;
   }, [attendance]);
-  const appBasePath = String(import.meta.env.BASE_URL || "/").replace(/\/$/, "");
-  const qrValue = employee
-    ? `${window.location.origin}${appBasePath}/employee/verify/${encodeURIComponent(employee.id)}`
-    : "";
-
   if (!session) return null;
   if (loading)
     return (
@@ -507,70 +501,15 @@ export default function EmployeeCenter() {
       </section>
 
       {tab === "card" && (
-        <section className="hud-card p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="text-xs text-muted-foreground">هوية الموظف</div>
-              <h2 className="font-black text-xl mt-1">بطاقتي الرقمية</h2>
-            </div>
-            <Link to="/employee/profile" className="btn-secondary text-xs">
-              <UserRound className="inline h-4 w-4 ml-1" /> الملف الشخصي
-            </Link>
-          </div>
-          <div className="mt-5 max-w-2xl rounded-3xl border border-primary/30 bg-primary/5 p-5 print:border-black">
-            <div className="flex items-center gap-4">
-              <div className="h-28 w-28 rounded-2xl overflow-hidden border bg-background grid place-items-center shrink-0">
-                {avatarUrl ? (
-                  <img
-                    src={avatarUrl}
-                    alt={employee.name}
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <span className="text-4xl font-black text-primary">
-                    {String(employee.name || "م").charAt(0)}
-                  </span>
-                )}
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">
-                  Hadir · بطاقة موظف
-                </div>
-                <div className="text-2xl font-black mt-1">{employee.name}</div>
-                <div className="text-sm text-muted-foreground mt-1">
-                  {employee.department || employee.role || "موظف"}
-                </div>
-                <div className="mono text-lg mt-2">{employee.jobNumber}</div>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-2 mt-5">
-              <Info
-                label="الحالة"
-                value={
-                  employee.status === "active" ? "نشط" : employee.status || "—"
-                }
-              />
-              <Info
-                label="نوع الدوام"
-                value={
-                  employee.scheduleType === "ROTATION" ? "تناوبي" : "اعتيادي"
-                }
-              />
-            </div>
-            <div className="mt-5 rounded-2xl border bg-background p-4 grid place-items-center">
-              <QRCodeSVG value={qrValue} size={170} includeMargin />
-              <div className="text-[10px] text-muted-foreground mt-2 flex items-center gap-1">
-                <QrCode className="h-3 w-3" /> امسح الرمز لفتح بطاقة التحقق
-              </div>
-            </div>
-            <button
-              onClick={() => window.print()}
-              className="btn-primary w-full mt-4"
-            >
-              طباعة البطاقة
-            </button>
-          </div>
-        </section>
+        <EmployeeDigitalCard
+          employeeId={employee.id}
+          name={employee.name}
+          jobNumber={employee.jobNumber}
+          organizationName={employee.organizationName}
+          branchName={employee.branchName}
+          departmentName={employee.departmentName || employee.department}
+          avatar={avatarUrl || employee.avatar || null}
+        />
       )}
 
       {tab === "overview" && (

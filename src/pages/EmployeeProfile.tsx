@@ -4,7 +4,6 @@ import { useNavigate } from "react-router-dom";
 import { currentSession } from "@/lib/auth";
 import { getBackendEmployeeProfile } from "@/lib/backend";
 import { compressProfileImageDataUrl } from "@/lib/imageCompression";
-import EmployeeDigitalCard from "@/components/employee/EmployeeDigitalCard";
 
 const API_URL = getBackendApiUrl();
 const deviceId = () => localStorage.getItem("hadir.device.id") || "";
@@ -323,11 +322,6 @@ export default function EmployeeProfile() {
             </div>
           </div>
         </section>
-        <EmployeeDigitalCard
-          name={name}
-          jobNumber={jobNumber}
-          avatar={avatar}
-        />
         <section className="hud-card p-5">
           <div className="flex items-center justify-between mb-4">
             <div>

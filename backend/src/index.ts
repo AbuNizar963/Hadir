@@ -879,7 +879,46 @@ export default {
             404,
             origin,
           );
-        return json(employeeOut(row), 200, origin);
+        let organizationalNames = {
+          organizationName: null as string | null,
+          branchName: null as string | null,
+          departmentName: null as string | null,
+        };
+        if (row.organization_id || row.branch_id || row.department_id) {
+          try {
+            const names = await env.DB.prepare(
+              `SELECT
+                organization.name AS organizationName,
+                branch.name AS branchName,
+                department.name AS departmentName
+              FROM employees AS employee
+              LEFT JOIN organizations AS organization
+                ON organization.id = employee.organization_id AND organization.active = 1
+              LEFT JOIN branches AS branch
+                ON branch.id = employee.branch_id AND branch.active = 1
+              LEFT JOIN departments AS department
+                ON department.id = employee.department_id AND department.active = 1
+              WHERE employee.id=? LIMIT 1`,
+            )
+              .bind(actor.id)
+              .first<any>();
+            organizationalNames = {
+              organizationName: names?.organizationName || null,
+              branchName: names?.branchName || null,
+              departmentName: names?.departmentName || null,
+            };
+          } catch (error) {
+            console.warn("employee-profile-organizational-names", error);
+          }
+        }
+        return json(
+          {
+            ...employeeOut(row),
+            ...organizationalNames,
+          },
+          200,
+          origin,
+        );
       }
       if (
         path === "/api/employee/attendance-policy" &&
