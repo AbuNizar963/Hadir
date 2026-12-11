@@ -4,6 +4,19 @@ import {
   HADIR_PRODUCTION_APP_ORIGIN,
 } from "../shared/deployment-origins.mjs";
 
+const pageResponse = await fetch(HADIR_PRODUCTION_APP_ORIGIN + "/", {
+  headers: { accept: "text/html" },
+});
+assert.equal(pageResponse.status, 200, "production Pages home route must return 200");
+for (const [header, expected] of [
+  ["x-content-type-options", "nosniff"],
+  ["x-frame-options", "DENY"],
+  ["referrer-policy", "strict-origin-when-cross-origin"],
+]) {
+  assert.equal(pageResponse.headers.get(header)?.toLowerCase(), expected.toLowerCase(), "missing or incorrect " + header);
+}
+assert.ok(pageResponse.headers.get("permissions-policy"), "Pages must publish a restrictive Permissions-Policy");
+
 const healthResponse = await fetch(HADIR_PRODUCTION_API_ORIGIN + "/api/health", {
   headers: { accept: "application/json" },
 });
