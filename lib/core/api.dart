@@ -668,6 +668,48 @@ class HadirApi {
     return _asMap(response.data);
   }
 
+  Future<Map<String, dynamic>> dailyRoster({
+    required String month,
+    String specialty = '',
+  }) async {
+    final response = await dio.get(
+      '/api/enterprise/rosters/daily',
+      queryParameters: {
+        'month': month,
+        if (specialty.trim().isNotEmpty) 'specialty': specialty.trim(),
+      },
+    );
+    return _asMap(response.data);
+  }
+
+  Future<Map<String, dynamic>> saveDailyRosterAssignment({
+    required String rosterDate,
+    required String specialty,
+    required String employeeId,
+    String? id,
+    String position = '',
+    String phone = '',
+    String notes = '',
+    int sortOrder = 0,
+    Map<String, dynamic>? template,
+  }) async {
+    final response = await dio.put(
+      '/api/enterprise/rosters/daily',
+      data: {
+        if (id != null && id.isNotEmpty) 'id': id,
+        'rosterDate': rosterDate,
+        'specialty': specialty,
+        'employeeId': employeeId,
+        'position': position,
+        'phone': phone,
+        'notes': notes,
+        'sortOrder': sortOrder,
+        if (template != null) 'template': template,
+      },
+    );
+    return _asMap(response.data);
+  }
+
   Future<List<dynamic>> archivedReports({int limit = 25}) async {
     final data = _asMap(
       (await dio.get(

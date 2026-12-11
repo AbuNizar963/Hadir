@@ -720,6 +720,112 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
     }
   }
 
+  Future<void> _printOfficialRoster() async {
+    final api = _api;
+    if (api == null) return;
+    final month = '${_from.year.toString().padLeft(4, '0')}-${_from.month.toString().padLeft(2, '0')}';
+    final specialtyController = TextEditingController();
+    final specialty = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('طباعة جدول المناوبين'),
+        content: TextField(
+          controller: specialtyController,
+          textDirection: TextDirection.rtl,
+          decoration: const InputDecoration(
+            labelText: 'الاختصاص (اختياري)',
+            hintText: 'اتركه فارغاً لطباعة جميع الاختصاصات',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, specialtyController.text.trim()), child: const Text('متابعة')),
+        ],
+      ),
+    );
+    specialtyController.dispose();
+    if (specialty == null) return;
+    setState(() => _exporting = true);
+    try {
+      final roster = await api.dailyRoster(month: month, specialty: specialty);
+      final settingsResponse = await api.settings();
+      final settings = _map(settingsResponse['settings'] ?? settingsResponse['data'] ?? settingsResponse);
+      final brandName = '${settings['brandName'] ?? settings['companyName'] ?? 'حاضر'}'.trim();
+      final watermarkText = '${settings['watermarkText'] ?? brandName}'.trim();
+      final organization = '${settings['organizationName'] ?? settings['organization'] ?? brandName}'.trim();
+      final department = '${settings['departmentName'] ?? settings['department'] ?? 'قسم المناوبات'}'.trim();
+      final reference = '${settings['rosterReference'] ?? 'بـــــلا'}'.trim();
+      final signature = '${settings['rosterSignature'] ?? settings['managerName'] ?? 'رئيس القسم'}'.trim();
+      final logoUrl = '${settings['brandLogo'] ?? ''}'.trim();
+      final regular = await PdfGoogleFonts.cairoRegular();
+      final bold = await PdfGoogleFonts.cairoBold();
+      pw.MemoryImage? logo;
+      if (logoUrl.isNotEmpty) {
+        final response = await api.dio.get<List<int>>(logoUrl, options: Options(responseType: ResponseType.bytes));
+        if (response.data != null && response.data!.isNotEmpty) logo = pw.MemoryImage(Uint8List.fromList(response.data!));
+      }
+      final assignments = _list(roster['assignments']);
+      final daysInMonth = DateTime(_from.year, _from.month + 1, 0).day;
+      final pdf = pw.Document();
+      pw.Widget text(String value, {bool strong = false, double size = 11}) => pw.Text(
+        value,
+        textDirection: pw.TextDirection.rtl,
+        textAlign: pw.TextAlign.center,
+        style: pw.TextStyle(font: strong ? bold : regular, fontSize: size),
+      );
+      pw.Widget cell(String value, {bool header = false}) => pw.Container(
+        alignment: pw.Alignment.center,
+        padding: pw.EdgeInsets.symmetric(horizontal: 2 * PdfPageFormat.mm, vertical: 2.4 * PdfPageFormat.mm),
+        color: header ? PdfColor.fromInt(0xffe2e8f0) : null,
+        child: text(value, strong: header, size: header ? 10 : 10),
+        decoration: pw.BoxDecoration(border: pw.Border.all(color: PdfColor.fromInt(0xff334155), width: .25 * PdfPageFormat.mm)),
+      );
+      for (var day = 1; day <= daysInMonth; day++) {
+        final date = '${_from.year.toString().padLeft(4, '0')}-${_from.month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
+        final rows = assignments.where((item) => '${item['rosterDate'] ?? ''}' == date).toList();
+        pdf.addPage(pw.Page(
+          pageFormat: PdfPageFormat.a4,
+          margin: pw.EdgeInsets.fromLTRB(12 * PdfPageFormat.mm, 10 * PdfPageFormat.mm, 12 * PdfPageFormat.mm, 12 * PdfPageFormat.mm),
+          build: (_) => pw.Directionality(
+            textDirection: pw.TextDirection.rtl,
+            child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+              if (logo != null) pw.Center(child: pw.SizedBox(width: 24 * PdfPageFormat.mm, height: 24 * PdfPageFormat.mm, child: pw.Image(logo!, fit: pw.BoxFit.contain))),
+              text('الجمهورية العربية السورية', strong: true, size: 13),
+              text(organization, strong: true, size: 12),
+              text(department, strong: true, size: 12),
+              if (logo != null) pw.Opacity(opacity: .075, child: pw.SizedBox(height: 18 * PdfPageFormat.mm, child: pw.Image(logo!, fit: pw.BoxFit.contain))),
+              pw.SizedBox(height: 2 * PdfPageFormat.mm),
+              pw.Row(children: [pw.Expanded(child: pw.Container(height: .25 * PdfPageFormat.mm, color: PdfColor.fromInt(0xff111827))), pw.Padding(padding: pw.EdgeInsets.symmetric(horizontal: 3 * PdfPageFormat.mm), child: text('★ ★ ★', strong: true, size: 10)), pw.Expanded(child: pw.Container(height: .25 * PdfPageFormat.mm, color: PdfColor.fromInt(0xff16824a)))]),
+              pw.SizedBox(height: 2 * PdfPageFormat.mm),
+              pw.Center(child: text('$brandName · $watermarkText', size: 8)),
+              pw.Divider(color: PdfColor.fromInt(0xff111827)),
+              pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [text('الرقم: $reference', strong: true, size: 10), text('التاريخ: $date', strong: true, size: 10)]),
+              pw.SizedBox(height: 7 * PdfPageFormat.mm),
+              text('جدول بأسماء المناوبين في $department', strong: true, size: 14),
+              if (specialty.isNotEmpty) pw.Padding(padding: pw.EdgeInsets.only(top: 2 * PdfPageFormat.mm), child: text('الاختصاص: $specialty', strong: true, size: 11)),
+              pw.SizedBox(height: 6 * PdfPageFormat.mm),
+              pw.Table(
+                border: pw.TableBorder.all(color: PdfColor.fromInt(0xff334155), width: .3 * PdfPageFormat.mm),
+                columnWidths: const {0: pw.FlexColumnWidth(2.2), 1: pw.FlexColumnWidth(1.8), 2: pw.FlexColumnWidth(1.4), 3: pw.FlexColumnWidth(2)},
+                children: [
+                  pw.TableRow(children: [cell('الاسم الثلاثي', header: true), cell('الصفة', header: true), cell('رقم الهاتف', header: true), cell('ملاحظات', header: true)]),
+                  ...rows.map((item) => pw.TableRow(children: [cell('${item['employeeName'] ?? '—'}'), cell('${item['position'] ?? 'مناوب'}'), cell('${item['phone'] ?? '—'}'), cell('${item['notes'] ?? '—'}')]))
+                ],
+              ),
+              if (rows.isEmpty) pw.Padding(padding: pw.EdgeInsets.only(top: 8 * PdfPageFormat.mm), child: text('لا يوجد مناوبون مسجلون لهذا اليوم.', size: 11)),
+              pw.Spacer(),
+              pw.Align(alignment: pw.Alignment.centerLeft, child: pw.Column(children: [text('رئيس القسم', strong: true, size: 11), pw.SizedBox(height: 5 * PdfPageFormat.mm), text(signature, strong: true, size: 11)])),
+            ]),
+          ),
+        ));
+      }
+      await Printing.layoutPdf(name: 'HADIR-roster-$month.pdf', onLayout: (_) => pdf.save());
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
   Future<void> _print() async {
     final rows = _allRows;
     final api = _api;
@@ -962,11 +1068,20 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
           actions: [
             IconButton(onPressed: _exporting || _allRows.isEmpty ? null : _print, tooltip: 'PDF / طباعة', icon: const Icon(Icons.print_outlined)),
             PopupMenuButton<String>(
-              enabled: !_exporting && _allRows.isNotEmpty,
-              onSelected: (value) => value == 'excel' ? _shareExcel() : _shareCsv(),
+              enabled: !_exporting,
+              onSelected: (value) {
+                if (value == 'excel') {
+                  _shareExcel();
+                } else if (value == 'csv') {
+                  _shareCsv();
+                } else {
+                  _printOfficialRoster();
+                }
+              },
               itemBuilder: (_) => const [
                 PopupMenuItem(value: 'excel', child: Text('تصدير Excel')),
                 PopupMenuItem(value: 'csv', child: Text('تصدير CSV')),
+                PopupMenuItem(value: 'roster', child: Text('طباعة جدول المناوبين الشهري')),
               ],
             ),
           ],

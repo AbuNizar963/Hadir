@@ -474,6 +474,7 @@ function employeeOut(r: any) {
     id: r.id,
     jobNumber: r.job_number,
     name: r.name,
+    phone: r.phone || "",
     pinHash: "",
     status: r.status,
     deviceId: r.device_id,
@@ -1144,6 +1145,7 @@ export default {
           rotationDaysOn: "rotation_days_on",
           rotationDaysOff: "rotation_days_off",
           avatar: "avatar",
+          phone: "phone",
         }))
           if (b[k] !== undefined) {
             sets.push(`${col}=?`);
@@ -1378,11 +1380,12 @@ export default {
           const createdAt = now();
           const statements: D1PreparedStatement[] = [
             env.DB.prepare(
-              "INSERT INTO employees(id,job_number,name,pin_hash,status,device_id,device_label,created_at,schedule_type,rotation_start_date,work_start_time,work_end_time,grace_period_minutes,role,location_id,organization_id,branch_id,department_id,rotation_days_on,rotation_days_off,rotation_daily_attendance_enabled,rotation_daily_attendance_time,rotation_daily_attendance_grace_minutes,early_checkout_grace_minutes,specialties_json,work_days_json,avatar) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              "INSERT INTO employees(id,job_number,name,phone,pin_hash,status,device_id,device_label,created_at,schedule_type,rotation_start_date,work_start_time,work_end_time,grace_period_minutes,role,location_id,organization_id,branch_id,department_id,rotation_days_on,rotation_days_off,rotation_daily_attendance_enabled,rotation_daily_attendance_time,rotation_daily_attendance_grace_minutes,early_checkout_grace_minutes,specialties_json,work_days_json,avatar) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             ).bind(
               employeeId,
               jobNumber,
               name,
+              String(b.phone || "").trim().slice(0, 32),
               await hashPassword(pin),
               "active",
               null,

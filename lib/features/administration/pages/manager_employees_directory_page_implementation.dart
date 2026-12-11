@@ -272,6 +272,7 @@ class _ManagerEmployeesDirectoryPageState extends State<ManagerEmployeesDirector
   Future<void> _edit(Map<String, dynamic> employee) async {
     final name = TextEditingController(text: '${employee['name'] ?? ''}');
     final job = TextEditingController(text: '${employee['jobNumber'] ?? ''}');
+    final phone = TextEditingController(text: '${employee['phone'] ?? ''}');
     final pin = TextEditingController();
     final grace = TextEditingController(text: '${employee['gracePeriodMinutes'] ?? 0}');
     final early = TextEditingController(text: '${employee['earlyCheckoutGraceMinutes'] ?? employee['earlyCheckoutMinutes'] ?? 0}');
@@ -302,6 +303,8 @@ class _ManagerEmployeesDirectoryPageState extends State<ManagerEmployeesDirector
                     _field(name, 'اسم الموظف', 'اكتب الاسم الكامل'),
                     const SizedBox(height: 8),
                     _field(job, 'الرقم الوظيفي', 'مثال: D718075'),
+                    const SizedBox(height: 8),
+                    _field(phone, 'رقم الهاتف', 'اختياري — يظهر في جدول المناوبين'),
                     const SizedBox(height: 8),
                     _field(pin, 'PIN جديد', 'اختياري', obscure: true),
                     const SizedBox(height: 8),
@@ -350,6 +353,7 @@ class _ManagerEmployeesDirectoryPageState extends State<ManagerEmployeesDirector
       final payload = <String, dynamic>{
         'name': name.text.trim(),
         'jobNumber': job.text.trim(),
+        'phone': phone.text.trim(),
         'status': employeeStatus,
         'scheduleType': kind,
         'workStartTime': start,
@@ -371,6 +375,7 @@ class _ManagerEmployeesDirectoryPageState extends State<ManagerEmployeesDirector
     }
     name.dispose();
     job.dispose();
+    phone.dispose();
     pin.dispose();
     grace.dispose();
     early.dispose();
@@ -476,14 +481,15 @@ class _ManagerEmployeesDirectoryPageState extends State<ManagerEmployeesDirector
   Future<void> _addEmployee() async {
     final name = TextEditingController();
     final job = TextEditingController();
+    final phone = TextEditingController();
     final pin = TextEditingController();
     final grace = TextEditingController();
     final early = TextEditingController();
     final specialties = TextEditingController(text: 'general');
-    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: const Text('إضافة موظف جديد', style: TextStyle(fontWeight: FontWeight.w900)), content: SingleChildScrollView(child: Column(children: [_field(name, 'اسم الموظف', 'اكتب الاسم الكامل'), const SizedBox(height: 8), _field(job, 'الرقم الوظيفي', 'مثال: D718075'), const SizedBox(height: 8), _field(pin, 'رمز PIN', '4 أحرف/أرقام على الأقل', obscure: true), const SizedBox(height: 8), _field(grace, 'سماح التأخير', 'دقائق', number: true), const SizedBox(height: 8), _field(early, 'سماح الانصراف المبكر', 'دقائق', number: true), const SizedBox(height: 8), _field(specialties, 'نوع العمل / التخصصات', 'general, technician')])), actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('إضافة الموظف'))])) ?? false;
+    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: const Text('إضافة موظف جديد', style: TextStyle(fontWeight: FontWeight.w900)), content: SingleChildScrollView(child: Column(children: [_field(name, 'اسم الموظف', 'اكتب الاسم الكامل'), const SizedBox(height: 8), _field(job, 'الرقم الوظيفي', 'مثال: D718075'), const SizedBox(height: 8), _field(phone, 'رقم الهاتف', 'اختياري — يظهر في جدول المناوبين'), const SizedBox(height: 8), _field(pin, 'رمز PIN', '4 أحرف/أرقام على الأقل', obscure: true), const SizedBox(height: 8), _field(grace, 'سماح التأخير', 'دقائق', number: true), const SizedBox(height: 8), _field(early, 'سماح الانصراف المبكر', 'دقائق', number: true), const SizedBox(height: 8), _field(specialties, 'نوع العمل / التخصصات', 'general, technician')])), actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('إضافة الموظف'))])) ?? false;
     if (ok && name.text.trim().isNotEmpty && job.text.trim().isNotEmpty && pin.text.trim().length >= 4) {
       try {
-        final response = await _dio.post('/api/employees', data: {'name': name.text.trim(), 'jobNumber': job.text.trim(), 'pin': pin.text.trim(), 'status': 'active', 'scheduleType': 'ADMIN', 'workStartTime': '08:00', 'workEndTime': '16:00', 'gracePeriodMinutes': int.tryParse(grace.text) ?? 0, 'workDays': [0, 1, 2, 3, 4], 'rotationDaysOn': 7, 'rotationDaysOff': 7, 'rotationStartDate': null, 'locationId': null, 'specialties': specialties.text.split(',').map((x) => x.trim()).where((x) => x.isNotEmpty).toList(), 'avatar': null});
+        final response = await _dio.post('/api/employees', data: {'name': name.text.trim(), 'jobNumber': job.text.trim(), 'phone': phone.text.trim(), 'pin': pin.text.trim(), 'status': 'active', 'scheduleType': 'ADMIN', 'workStartTime': '08:00', 'workEndTime': '16:00', 'gracePeriodMinutes': int.tryParse(grace.text) ?? 0, 'workDays': [0, 1, 2, 3, 4], 'rotationDaysOn': 7, 'rotationDaysOff': 7, 'rotationStartDate': null, 'locationId': null, 'specialties': specialties.text.split(',').map((x) => x.trim()).where((x) => x.isNotEmpty).toList(), 'avatar': null});
         final data = response.data;
         final created = data is Map ? data['employee'] : null;
         if (created is Map && '${created['id'] ?? ''}'.isNotEmpty) await _dio.put('/api/employees/${created['id']}/checkout-policy', data: {'earlyCheckoutMinutes': int.tryParse(early.text) ?? 0});
@@ -494,6 +500,7 @@ class _ManagerEmployeesDirectoryPageState extends State<ManagerEmployeesDirector
     }
     name.dispose();
     job.dispose();
+    phone.dispose();
     pin.dispose();
     grace.dispose();
     early.dispose();

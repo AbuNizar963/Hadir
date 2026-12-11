@@ -209,6 +209,100 @@ export async function handleEnterpriseApi(
       origin,
     );
 
+  // ---- daily official roster --------------------------------------------
+  // Separate from schedule_assignments: this is the signed printable roster
+  // for a calendar day and never rewrites historical attendance schedules.
+  if (path === "/api/enterprise/rosters/daily" && req.method === "GET") {
+    const month = String(url.searchParams.get("month") || "").trim();
+    const specialty = String(url.searchParams.get("specialty") || "").trim();
+    if (!/^\d{4}-\d{2}$/.test(month))
+      return json({ error: "الشهر غير صالح" }, 400, origin);
+    const result = await env.DB.prepare(
+      `SELECT r.id,r.roster_date AS rosterDate,r.specialty,r.employee_id AS employeeId,
+              r.position,r.phone,r.notes,r.sort_order AS sortOrder,
+              e.name AS employeeName,e.job_number AS jobNumber
+         FROM daily_roster_assignments r
+         LEFT JOIN employees e ON e.id=r.employee_id
+        WHERE r.roster_date>=? AND r.roster_date<=?
+          AND (?='' OR r.specialty=?)
+        ORDER BY r.roster_date,r.specialty,r.sort_order,r.created_at`,
+    )
+      .bind(`${month}-01`, `${month}-31`, specialty, specialty)
+      .all();
+    const templates = await env.DB.prepare(
+      "SELECT specialty,config_json AS configJson,updated_at AS updatedAt FROM daily_roster_templates WHERE ?='' OR specialty=? ORDER BY specialty",
+    )
+      .bind(specialty, specialty)
+      .all();
+    return json(
+      {
+        month,
+        assignments: result.results || [],
+        templates: templates.results || [],
+      },
+      200,
+      origin,
+    );
+  }
+
+  if (path === "/api/enterprise/rosters/daily" && req.method === "PUT") {
+    if (!canManage(currentActor))
+      return json({ error: "غير مصرح" }, 403, origin);
+    const input = await body(req);
+    const rosterDate = String(input.rosterDate || "").trim();
+    const specialty = String(input.specialty || "").trim();
+    const employeeId = String(input.employeeId || "").trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(rosterDate) || !specialty || !employeeId)
+      return json({ error: "التاريخ والاختصاص والمناوب مطلوبة" }, 400, origin);
+    if (!(await canAccessEmployee(env, currentActor, employeeId)))
+      return json({ error: "لا يمكنك إسناد هذا الموظف" }, 403, origin);
+    const employee = await env.DB.prepare("SELECT name,phone FROM employees WHERE id=? LIMIT 1").bind(employeeId).first<any>();
+    if (!employee) return json({ error: "الموظف غير موجود" }, 404, origin);
+    const now = new Date().toISOString();
+    const id = String(input.id || `${rosterDate}:${specialty}:${employeeId}`);
+    await env.DB.prepare(
+      `INSERT INTO daily_roster_assignments
+       (id,roster_date,specialty,employee_id,position,phone,notes,sort_order,created_at,created_by,updated_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?)
+       ON CONFLICT(roster_date,specialty,employee_id) DO UPDATE SET
+         position=excluded.position,phone=excluded.phone,notes=excluded.notes,
+         sort_order=excluded.sort_order,updated_at=excluded.updated_at`,
+    )
+      .bind(
+        id,
+        rosterDate,
+        specialty,
+        employeeId,
+        String(input.position || ""),
+        String(input.phone || employee.phone || "").trim().slice(0, 32),
+        String(input.notes || ""),
+        Number(input.sortOrder || 0),
+        now,
+        currentActor.id,
+        now,
+      )
+      .run();
+    if (input.template && typeof input.template === "object") {
+      await env.DB.prepare(
+        `INSERT INTO daily_roster_templates(id,specialty,config_json,updated_at,updated_by)
+         VALUES(?,?,?,?,?) ON CONFLICT(specialty) DO UPDATE SET config_json=excluded.config_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by`,
+      )
+        .bind(
+          `template:${specialty}`,
+          specialty,
+          JSON.stringify(input.template),
+          now,
+          currentActor.id,
+        )
+        .run();
+    }
+    return json(
+      { ok: true, id, rosterDate, specialty, employeeId },
+      200,
+      origin,
+    );
+  }
+
   // ---- raw events -------------------------------------------------------
   if (path === "/api/enterprise/events" && req.method === "POST") {
     const input = await body(req);
