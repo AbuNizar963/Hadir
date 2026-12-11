@@ -484,7 +484,7 @@ export default function EmployeeCenter() {
               />
               <Info
                 label="الدوام"
-                value={`${employee.workStartTime || "08:00"} → ${employee.workEndTime || "16:00"}`}
+                value={`${employee.workStartTime || "—"} → ${employee.workEndTime || "—"}`}
               />
             </div>
           </div>
