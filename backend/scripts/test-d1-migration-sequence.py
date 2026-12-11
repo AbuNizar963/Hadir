@@ -527,15 +527,11 @@ def main() -> None:
                 any(index["unique"] == 1 and index["columns"] == ["token_hash"] for index in auth_indexes.values()),
                 "0051 removed the UNIQUE token_hash access path",
             )
-            employee_plan = " ".join(
-                str(row[3])
-                for row in db.execute(
-                    "EXPLAIN QUERY PLAN SELECT id FROM employees WHERE device_fingerprint='synthetic' LIMIT 1"
-                )
-            )
+            employee_index = index_details(db, "employees").get("idx_employee_device_fingerprint")
             require(
-                "idx_employee_device_fingerprint" in employee_plan,
-                "0051 removed the canonical employee device-fingerprint access path: " + employee_plan,
+                employee_index is not None and employee_index["columns"] == ["device_fingerprint"],
+                "0051 removed or changed the canonical employee device-fingerprint index: "
+                + str(employee_index),
             )
 
             violation_plan = " ".join(
