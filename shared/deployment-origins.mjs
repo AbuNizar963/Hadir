@@ -7,5 +7,5 @@ export function resolveHadirApiOrigin(hostname, pageOrigin) {
   if (host === "localhost" || host === "127.0.0.1") {
     return HADIR_PRODUCTION_API_ORIGIN;
   }
-  return String(pageOrigin || HADIR_PRODUCTION_APP_ORIGIN).replace(/\\/$/, "");
+  return String(pageOrigin || HADIR_PRODUCTION_APP_ORIGIN).replace(/\/$/, "");
 }
