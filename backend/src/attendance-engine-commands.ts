@@ -2,6 +2,7 @@ import {
   dateKey,
   getAttendanceShift,
   getAttendanceShiftForDay,
+  getAdministrativeWorkDays,
   localDateTime,
 } from "./attendance-period";
 import { handleDailyStatus } from "./attendance-engine";
@@ -58,22 +59,6 @@ function distanceMeters(
     ).toFixed(2),
   );
 }
-function workDays(employee: any) {
-  try {
-    const parsed = JSON.parse(String(employee.workDaysJson || "[]"));
-    if (Array.isArray(parsed)) {
-      const values = [
-        ...new Set(
-          parsed
-            .map(Number)
-            .filter((n: number) => Number.isInteger(n) && n >= 0 && n <= 6),
-        ),
-      ];
-      return values;
-    }
-  } catch {}
-  return [];
-}
 function currentShift(employee: any, now: Date, timeZone = TZ) {
   if (String(employee.scheduleType || "").toUpperCase() === "ROTATION")
     return getAttendanceShiftForDay(employee, dateKey(now, timeZone), timeZone);
@@ -88,7 +73,7 @@ function currentShift(employee: any, now: Date, timeZone = TZ) {
       ...shift,
       isWorkDay:
         shift.isWorkDay &&
-        workDays(employee).includes(weekdays.indexOf(weekday)),
+        getAdministrativeWorkDays(employee).includes(weekdays.indexOf(weekday)),
     };
   }
   return shift;
