@@ -176,12 +176,16 @@ test("administrative workday parsing does not turn malformed JSON into Sunday-Th
 test("backend consumers share strict administrative workday normalization", () => {
   assert.deepEqual(
     getAdministrativeWorkDays({ workDaysJson: "[0,1,1,6,8,-1,null,\"2\"]" }),
-    [0, 1, 6],
+    [],
   );
   assert.deepEqual(getAdministrativeWorkDays({ workDaysJson: "[]" }), []);
   assert.deepEqual(
     getAdministrativeWorkDays({ workDaysJson: "{invalid" }),
     [],
+  );
+  assert.equal(
+    isAdministrativeWorkDaysConfigurationValid({ workDaysJson: "[0,1,1,6,8,-1,null,\"2\"]" }),
+    false,
   );
 });
 
