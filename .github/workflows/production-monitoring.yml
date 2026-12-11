@@ -84,6 +84,10 @@ jobs:
           print("Production owner account initialization: ok")
           PY
 
+      - name: Verify production API security boundaries
+        shell: bash
+        run: node scripts/security-smoke.mjs
+
       - name: Open or update a monitoring issue on failure
         if: failure()
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
