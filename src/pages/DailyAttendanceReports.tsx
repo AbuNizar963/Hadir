@@ -1,3 +1,5 @@
+import AttendanceDataQualityNotice from "@/components/reports/AttendanceDataQualityNotice";
+import { getAttendanceDataQualityLabel } from "@/lib/attendanceDataQuality";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ManagerLayout from "@/components/layout/ManagerLayout";
 import {
@@ -554,6 +556,7 @@ export default function DailyAttendanceReports() {
         date: row.attendanceDay,
         day: row.attendanceDay,
         status: labels[reportStatus(row)] || reportStatus(row),
+        dataQuality: getAttendanceDataQualityLabel(row.historicalDataQuality),
         checkIn: row.checkInAt || "—",
         checkOut: row.checkOutAt || "—",
         worked: fmt(row.workedMinutes || 0),
@@ -597,6 +600,7 @@ export default function DailyAttendanceReports() {
         "الموظف",
         "الرقم الوظيفي",
         "الحالة",
+        "جودة البيانات التاريخية",
         "الحضور",
         "الانصراف",
         "العمل",
@@ -610,6 +614,7 @@ export default function DailyAttendanceReports() {
         row.employeeName,
         row.jobNumber || "",
         labels[reportStatus(row)] || reportStatus(row),
+        getAttendanceDataQualityLabel(row.historicalDataQuality),
         row.checkInAt || "",
         row.checkOutAt || "",
         fmt(row.workedMinutes || 0),
@@ -947,6 +952,8 @@ export default function DailyAttendanceReports() {
             </CardContent>
           </Card>
         )}
+
+        {report && <AttendanceDataQualityNotice rows={rows} />}
 
         {loading && !report && (
           <Card>
