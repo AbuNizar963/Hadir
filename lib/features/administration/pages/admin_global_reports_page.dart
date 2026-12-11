@@ -751,12 +751,12 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
       final roster = await api.dailyRoster(month: month, specialty: specialty);
       final settingsResponse = await api.settings();
       final settings = _map(settingsResponse['settings'] ?? settingsResponse['data'] ?? settingsResponse);
-      final brandName = '${settings['brandName'] ?? settings['companyName'] ?? 'حاضر'}'.trim();
-      final watermarkText = '${settings['watermarkText'] ?? brandName}'.trim();
-      final organization = '${settings['organizationName'] ?? settings['organization'] ?? brandName}'.trim();
+      final watermarkText = '${settings['watermarkText'] ?? ''}'.trim();
+      final organization = '${settings['companyName'] ?? settings['organizationName'] ?? settings['organization'] ?? ''}'.trim();
       final department = '${settings['departmentName'] ?? settings['department'] ?? ''}'.trim();
       final reference = '${settings['rosterReference'] ?? 'بـــــلا'}'.trim();
       final signature = '${settings['rosterSignature'] ?? settings['managerName'] ?? 'رئيس القسم'}'.trim();
+      final signatureRole = '${settings['rosterSignatureRole'] ?? settings['signatoryRole'] ?? 'رئيس القسم'}'.trim();
       final headerRows = _list(settings['pageHeaderRows']);
       final headerRight = headerRows.isNotEmpty ? headerRows.map((row) => '${row['right'] ?? ''}').where((value) => value.trim().isNotEmpty).join('\n') : 'الجمهورية العربية السورية\nوزارة الداخلية';
       final headerLeft = headerRows.isNotEmpty ? headerRows.map((row) => '${row['left'] ?? ''}').where((value) => value.trim().isNotEmpty).join('\n') : 'Syrian Arab Republic\nMinistry of Interior';
@@ -822,7 +822,7 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
               pw.SizedBox(height: 2 * PdfPageFormat.mm),
               pw.Row(children: [pw.Expanded(child: pw.Container(height: .25 * PdfPageFormat.mm, color: PdfColor.fromInt(0xff111827))), pw.Padding(padding: pw.EdgeInsets.symmetric(horizontal: 3 * PdfPageFormat.mm), child: text('★ ★ ★', strong: true, size: 10)), pw.Expanded(child: pw.Container(height: .25 * PdfPageFormat.mm, color: PdfColor.fromInt(0xff16824a)))]),
               pw.SizedBox(height: 2 * PdfPageFormat.mm),
-              if (showWatermarkText) pw.Opacity(opacity: watermarkOpacity, child: pw.Center(child: text(List.filled(5, watermarkText).join('   '), size: 8))),
+              if (showWatermarkText && watermarkText.isNotEmpty) pw.Opacity(opacity: watermarkOpacity, child: pw.Center(child: text(List.filled(5, watermarkText).join('   '), size: 8))),
               pw.Divider(color: PdfColor.fromInt(0xff111827)),
               pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [text('الرقم: $reference', strong: true, size: 10), text('التاريخ: $date', strong: true, size: 10)]),
               pw.SizedBox(height: 7 * PdfPageFormat.mm),
@@ -839,7 +839,7 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
               ),
               if (rows.isEmpty) pw.Padding(padding: pw.EdgeInsets.only(top: 8 * PdfPageFormat.mm), child: text('لا يوجد مناوبون مسجلون لهذا اليوم.', size: 11)),
               pw.SizedBox(height: 15 * PdfPageFormat.mm),
-              pw.Align(alignment: pw.Alignment.centerLeft, child: pw.Column(children: [text(signature, strong: true, size: 11), text('رئيس القسم', strong: true, size: 11), text(organization, strong: true, size: 11)])),
+              pw.Align(alignment: pw.Alignment.centerLeft, child: pw.Column(children: [text(signature, strong: true, size: 11), text('$signatureRole${organization.isNotEmpty ? ' $organization' : ''}', strong: true, size: 11)])),
             ]),
           ),
         ));
