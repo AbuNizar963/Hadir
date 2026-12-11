@@ -512,6 +512,7 @@ const EmployeeCard = memo(
   (a, b) =>
     a.canManage === b.canManage &&
     a.escapeStatus === b.escapeStatus &&
+    a.onRestore === b.onRestore &&
     a.location?.name === b.location?.name &&
     a.e.id === b.e.id &&
     a.e.name === b.e.name &&
