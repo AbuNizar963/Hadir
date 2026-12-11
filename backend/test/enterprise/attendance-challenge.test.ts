@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { claimAttendanceChallenge } from "../../src/attendance-challenge";
+import { resolveEmployeeAttendanceLocation } from "../../src/attendance-location";
 import { createTestDb } from "./d1";
 
 function seedChallenge(
@@ -277,4 +278,36 @@ test("challenge creation accepts the registered device and returns a server coun
   assert.ok(body.challengeId);
   assert.ok(Number.isFinite(Date.parse(body.expiresAt ?? "")));
   assert.equal(body.expiresInSeconds, 60);
+});
+
+test("employee location resolution never guesses among multiple workplaces", () => {
+  const locations = [
+    { id: "main", name: "المقر" },
+    { id: "branch-2", name: "الفرع الثاني" },
+  ];
+
+  assert.equal(
+    resolveEmployeeAttendanceLocation(null, locations),
+    null,
+  );
+  assert.equal(
+    resolveEmployeeAttendanceLocation("", locations),
+    null,
+  );
+  assert.equal(
+    resolveEmployeeAttendanceLocation("unknown", locations),
+    null,
+  );
+  assert.equal(
+    resolveEmployeeAttendanceLocation("branch-2", locations)?.id,
+    "branch-2",
+  );
+});
+
+test("employee location resolution allows an unassigned employee only when exactly one workplace exists", () => {
+  assert.equal(
+    resolveEmployeeAttendanceLocation(null, [{ id: "main" }])?.id,
+    "main",
+  );
+  assert.equal(resolveEmployeeAttendanceLocation(null, []), null);
 });
