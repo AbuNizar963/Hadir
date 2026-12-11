@@ -258,11 +258,6 @@ export async function handleEnterpriseApi(
       if (!specialty || !/^\d{4}-\d{2}$/.test(month))
         return json({ error: "الشهر والاختصاص مطلوبان" }, 400, origin);
       const rows = input.assignments as Array<Record<string, unknown>>;
-      await env.DB.prepare(
-        "DELETE FROM daily_roster_assignments WHERE roster_date>=? AND roster_date<=? AND specialty=?",
-      )
-        .bind(`${month}-01`, `${month}-31`, specialty)
-        .run();
       let count = 0;
       for (const row of rows) {
         const rowDate = String(row.rosterDate || "").trim();
