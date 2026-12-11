@@ -52,6 +52,8 @@ jobs:
         run: node scripts/verify-api-origin-centralization.mjs
       - name: Verify historical attendance data quality summaries
         run: bun run scripts/verify-attendance-data-quality.ts
+      - name: Verify employee configuration health summaries
+        run: bun run scripts/verify-employee-configuration-health.ts
       - name: Typecheck
         run: bun run typecheck
       - name: Lint
