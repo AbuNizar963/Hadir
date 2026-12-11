@@ -121,43 +121,65 @@ export default function EmployeeProfile() {
   const [saving, setSaving] = useState(false);
   const [photoSaving, setPhotoSaving] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [profileStatus, setProfileStatus] = useState<"loading" | "active" | "inactive" | "suspended" | "unavailable">("loading");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [lastSync, setLastSync] = useState("");
   const [copied, setCopied] = useState(false);
   const loadProfile = async () => {
     setLoading(true);
+    setProfileStatus("loading");
+    setLastSync("");
     try {
       const profile = await getBackendEmployeeProfile();
       setName(profile.name);
       setJobNumber(profile.jobNumber || session?.jobNumber || "");
-      if (
-        typeof profile.avatar === "string" &&
-        profile.avatar.startsWith("data:image/")
-      )
-        setAvatar(profile.avatar);
-      else if (profile.id) {
-        const token = localStorage.getItem("hadir.api.token.employee") || "";
-        const response = await fetch(
-          `${API_URL}/api/employees/${encodeURIComponent(profile.id)}/avatar`,
-          {
-            headers: { authorization: `Bearer ${token}` },
-            credentials: "include",
-            cache: "no-store",
-          },
-        );
-        if (response.ok) setAvatar(await blobToDataUrl(await response.blob()));
-        else setAvatar(null);
-      } else setAvatar(null);
+      setProfileStatus(
+        profile.status === "active" ||
+          profile.status === "inactive" ||
+          profile.status === "suspended"
+          ? profile.status
+          : "unavailable",
+      );
+      try {
+        if (
+          typeof profile.avatar === "string" &&
+          profile.avatar.startsWith("data:image/")
+        )
+          setAvatar(profile.avatar);
+        else if (profile.id) {
+          const token = localStorage.getItem("hadir.api.token.employee") || "";
+          const response = await fetch(
+            `${API_URL}/api/employees/${encodeURIComponent(profile.id)}/avatar`,
+            {
+              headers: { authorization: `Bearer ${token}` },
+              credentials: "include",
+              cache: "no-store",
+            },
+          );
+          if (response.ok)
+            setAvatar(await blobToDataUrl(await response.blob()));
+          else setAvatar(null);
+        } else setAvatar(null);
+      } catch {
+        setAvatar(null);
+      }
       setLastSync(
         new Date().toLocaleTimeString("ar-EG", {
           hour: "2-digit",
           minute: "2-digit",
         }),
       );
+      return true;
     } catch {
       setName(session?.name || "");
       setJobNumber(session?.jobNumber || "");
+      setAvatar(null);
+      setProfileStatus("unavailable");
+      setLastSync("");
+      setMessage("");
+      setError("تعذر مزامنة بيانات الملف الشخصي. تحقق من الاتصال وأعد المحاولة.");
+      return false;
     } finally {
       setLoading(false);
     }
@@ -249,8 +271,7 @@ export default function EmployeeProfile() {
   const refresh = async () => {
     setError("");
     setMessage("");
-    await loadProfile();
-    setMessage("تم تحديث بيانات الملف الشخصي.");
+    if (await loadProfile()) setMessage("تم تحديث بيانات الملف الشخصي.");
   };
 
   return (
@@ -358,14 +379,33 @@ export default function EmployeeProfile() {
               <div className="text-[10px] text-muted-foreground">
                 حالة الحساب
               </div>
-              <div className="font-bold mt-1 text-primary">● نشط</div>
+              <div
+                className={`font-bold mt-1 ${
+                  profileStatus === "active"
+                    ? "text-primary"
+                    : profileStatus === "inactive" ||
+                        profileStatus === "suspended"
+                      ? "text-destructive"
+                      : "text-muted-foreground"
+                }`}
+              >
+                ● {profileStatus === "loading"
+                  ? "جاري التحميل…"
+                  : profileStatus === "active"
+                    ? "نشط"
+                    : profileStatus === "inactive"
+                      ? "غير نشط"
+                      : profileStatus === "suspended"
+                        ? "موقوف"
+                        : "غير متاحة"}
+              </div>
             </div>
             <div className="rounded-xl border border-border/50 bg-secondary/25 p-3">
               <div className="text-[10px] text-muted-foreground">
                 آخر مزامنة
               </div>
               <div className="font-bold mt-1">
-                {lastSync || "جاري التحميل…"}
+                {lastSync || (loading ? "جاري التحميل…" : "فشلت المزامنة")}
               </div>
             </div>
           </div>

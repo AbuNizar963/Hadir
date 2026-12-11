@@ -1,11 +1,16 @@
+import { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { employeeAvatarUrl } from "@/lib/avatarUrl";
+import { getBackendCompanyLogoUrl } from "@/lib/backend";
 import "./EmployeeDigitalCard.css";
 
 type Props = {
   employeeId?: string | null;
   name?: string;
   jobNumber?: string;
+  specialties?: string[] | null;
+  scheduleType?: string | null;
+  locationName?: string | null;
   organizationName?: string | null;
   branchName?: string | null;
   departmentName?: string | null;
@@ -16,14 +21,29 @@ export default function EmployeeDigitalCard({
   employeeId: employeeIdProp,
   name = "الموظف",
   jobNumber = "—",
+  specialties,
+  scheduleType,
+  locationName,
   organizationName,
   branchName,
   departmentName,
   avatar,
 }: Props) {
+  const [companyLogoUnavailable, setCompanyLogoUnavailable] = useState(false);
   const employeeId = String(employeeIdProp || "").trim();
   const avatarSrc = employeeAvatarUrl(avatar, employeeId);
+  const companyLogoUrl = getBackendCompanyLogoUrl();
   const institution = String(organizationName || "").trim() || "الجهة غير مسجلة";
+  const specialtyLabel = Array.isArray(specialties)
+    ? specialties.map((value) => String(value || "").trim()).filter(Boolean).join("، ") || "غير محدد"
+    : "غير محدد";
+  const scheduleKind = String(scheduleType || "").trim().toUpperCase();
+  const workTypeLabel = scheduleKind === "ROTATION"
+    ? "تناوبي"
+    : scheduleKind === "ADMIN"
+      ? "إداري"
+      : "غير محدد";
+  const locationLabel = String(locationName || "").trim() || "غير محدد";
   const employeeUnit = [branchName, departmentName]
     .map((value) => String(value || "").trim())
     .filter(Boolean)
@@ -58,7 +78,18 @@ export default function EmployeeDigitalCard({
             <span className="employee-digital-card__lanyard-hole" aria-hidden="true" />
 
             <header className="employee-digital-card__brand">
-              <span className="employee-digital-card__brand-mark" aria-hidden="true">ح</span>
+              <span className="employee-digital-card__brand-mark">
+                {!companyLogoUnavailable ? (
+                  <img
+                    src={companyLogoUrl}
+                    alt=""
+                    aria-hidden="true"
+                    onError={() => setCompanyLogoUnavailable(true)}
+                  />
+                ) : (
+                  <span className="employee-digital-card__brand-fallback" aria-hidden="true">ح</span>
+                )}
+              </span>
               <div className="employee-digital-card__brand-copy">
                 <strong>{institution}</strong>
                 <span>HADIR · بطاقة موظف</span>
@@ -76,6 +107,21 @@ export default function EmployeeDigitalCard({
             <div className="employee-digital-card__identity">
               <h3>{name || "الموظف"}</h3>
               <p>{employeeUnit || "موظف"}</p>
+            </div>
+
+            <div className="employee-digital-card__details" aria-label="تفاصيل العمل">
+              <div className="employee-digital-card__detail employee-digital-card__detail--specialty">
+                <span>الاختصاص</span>
+                <strong title={specialtyLabel}>{specialtyLabel}</strong>
+              </div>
+              <div className="employee-digital-card__detail">
+                <span>نوع العمل</span>
+                <strong>{workTypeLabel}</strong>
+              </div>
+              <div className="employee-digital-card__detail">
+                <span>الموقع</span>
+                <strong title={locationLabel}>{locationLabel}</strong>
+              </div>
             </div>
 
             <div className="employee-digital-card__number">

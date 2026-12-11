@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { currentSession } from "@/lib/auth";
 import { getBackendAttendance, getBackendRequests } from "@/lib/backend";
+import { formatDate, formatTime, todayKey } from "@/lib/utils";
+import { getSystemTimeZone } from "@/lib/systemTimezone";
 
 export default function EmployeeHistory() {
   const nav = useNavigate();
@@ -40,18 +42,27 @@ export default function EmployeeHistory() {
     };
   }, [session, nav]);
 
+  const systemTimeZone = getSystemTimeZone();
   const rows = useMemo(() => {
     const map = new Map<string, any>();
     for (const a of attendance) {
-      const day = String(a.timestamp).slice(0, 10);
-      const row = map.get(day) || { day, checkIn: null, checkOut: null };
+      const timestamp = String(a.timestamp ?? "");
+      const instant = new Date(timestamp);
+      if (!timestamp || Number.isNaN(instant.getTime())) continue;
+      const day = todayKey(instant, systemTimeZone);
+      const row = map.get(day) || {
+        day,
+        date: timestamp,
+        checkIn: null,
+        checkOut: null,
+      };
       if (a.type === "check-in" || a.type === "in") row.checkIn = a.timestamp;
       if (a.type === "check-out" || a.type === "out")
         row.checkOut = a.timestamp;
       map.set(day, row);
     }
     return [...map.values()].sort((a, b) => b.day.localeCompare(a.day));
-  }, [attendance]);
+  }, [attendance, systemTimeZone]);
 
   return (
     <div className="w-full space-y-4">
@@ -81,23 +92,17 @@ export default function EmployeeHistory() {
                       key={r.day}
                       className="rounded-xl border border-border p-3 grid grid-cols-3 gap-2 text-xs"
                     >
-                      <span>{r.day}</span>
+                      <span>{formatDate(r.date, systemTimeZone)}</span>
                       <span>
                         حضور:{" "}
                         {r.checkIn
-                          ? new Date(r.checkIn).toLocaleTimeString("ar-EG", {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })
+                          ? formatTime(r.checkIn, systemTimeZone)
                           : "—"}
                       </span>
                       <span>
                         انصراف:{" "}
                         {r.checkOut
-                          ? new Date(r.checkOut).toLocaleTimeString("ar-EG", {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })
+                          ? formatTime(r.checkOut, systemTimeZone)
                           : "—"}
                       </span>
                     </div>

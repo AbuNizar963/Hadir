@@ -31,13 +31,16 @@ import {
 } from "@/lib/backend";
 import { formatDurationMinutes, minutesBetween } from "@/lib/utils";
 import type { HrLeaveAttachment } from "@/lib/backend";
-import { DEFAULT_SYSTEM_TIME_ZONE } from "@/lib/systemTimezone";
+import {
+  getSystemTimeZone,
+  isValidSystemTimeZone,
+} from "@/lib/systemTimezone";
 const tabs = [
   ["card", "البطاقة", "بطاقتك الرقمية وQR", IdCard],
   ["overview", "نظرة عامة", "ملخص العمل والالتزام", ChartNoAxesCombined],
   ["calendar", "التقويم", "أيام الحضور والانصراف", CalendarDays],
   ["activity", "النشاط", "الخط الزمني للعمليات", Activity],
-  ["schedule", "الدوام", "المناوبة وأوقات العمل", CreditCard],
+  ["schedule", "العمل", "المناوبة وأوقات العمل", CreditCard],
   ["requests", "الطلبات", "الإجازات والاستئذانات", ListChecks],
   ["security", "الأمان", "الحساب والملف الشخصي", ShieldCheck],
 ] as const;
@@ -129,16 +132,56 @@ function zonedDateTimeParts(value: string, timezone: string) {
   };
 }
 
-const arTime = (v: string) =>
+function dateKeyInTimeZone(value: string | Date, timezone: string): string {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    })
+      .formatToParts(new Date(value))
+      .map((part) => [part.type, part.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+function zonedMonthStart(value: Date, timezone: string): Date {
+  return new Date(`${dateKeyInTimeZone(value, timezone).slice(0, 7)}-01T00:00:00.000Z`);
+}
+
+function calendarDateKey(value: Date): string {
+  return `${value.getUTCFullYear()}-${String(value.getUTCMonth() + 1).padStart(2, "0")}-${String(value.getUTCDate()).padStart(2, "0")}`;
+}
+
+function employeeWorkdayMinutes(employee: any): number | null {
+  const start = clockTimeMinutes(employee?.workStartTime);
+  const end = clockTimeMinutes(employee?.workEndTime);
+  if (start === null || end === null) return null;
+  const duration = end > start ? end - start : end - start + 24 * 60;
+  return duration > 0 ? duration : null;
+}
+
+function clockTimeMinutes(value: unknown): number | null {
+  const match = String(value || "").match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  return hours <= 23 && minutes <= 59 ? hours * 60 + minutes : null;
+}
+
+const arTime = (v: string, timezone: string) =>
   new Date(v).toLocaleTimeString("ar-EG", {
     hour: "2-digit",
     minute: "2-digit",
+    timeZone: timezone,
   });
-const arDate = (v: string) =>
+const arDate = (v: string, timezone: string) =>
   new Date(v).toLocaleDateString("ar-EG", {
     weekday: "short",
     day: "2-digit",
     month: "short",
+    timeZone: timezone,
   });
 
 export default function EmployeeCenter() {
@@ -157,14 +200,14 @@ export default function EmployeeCenter() {
   const [leaveEnd, setLeaveEnd] = useState("");
   const [leaveStartTime, setLeaveStartTime] = useState("09:00");
   const [leaveEndTime, setLeaveEndTime] = useState("17:00");
-  const [leaveTimezone, setLeaveTimezone] = useState(DEFAULT_SYSTEM_TIME_ZONE);
+  const [organizationTimeZone, setOrganizationTimeZone] = useState(getSystemTimeZone);
   const [leaveTimezoneLoaded, setLeaveTimezoneLoaded] = useState(false);
   const [leaveReason, setLeaveReason] = useState("");
   const [leaveBusy, setLeaveBusy] = useState(false);
   const [leaveError, setLeaveError] = useState("");
   const [tab, setTab] = useState<Tab>("card");
-  const [month, setMonth] = useState(
-    new Date(new Date().getFullYear(), new Date().getMonth(), 1),
+  const [month, setMonth] = useState(() =>
+    zonedMonthStart(new Date(), getSystemTimeZone()),
   );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -215,8 +258,12 @@ export default function EmployeeCenter() {
         }
         if (leaveBalancesResult.status === "fulfilled") setLeaveBalances(leaveBalancesResult.value || []);
         if (leaveRequestsResult.status === "fulfilled") setLeaveRequests(leaveRequestsResult.value || []);
-        if (timezoneResult.status === "fulfilled" && timezoneResult.value?.timezone) {
-          setLeaveTimezone(timezoneResult.value.timezone);
+        if (
+          timezoneResult.status === "fulfilled" &&
+          isValidSystemTimeZone(timezoneResult.value?.timezone)
+        ) {
+          setOrganizationTimeZone(timezoneResult.value.timezone);
+          setMonth(zonedMonthStart(new Date(), timezoneResult.value.timezone));
           setLeaveTimezoneLoaded(true);
         }
         const secondaryErrors = [attendanceResult, requestsResult, leaveTypesResult, leaveBalancesResult, leaveRequestsResult, timezoneResult].filter(
@@ -256,8 +303,8 @@ export default function EmployeeCenter() {
     let start: Date;
     let end: Date;
     try {
-      start = new Date(zonedDateTimeToIso(leaveStart, hourly ? leaveStartTime : "00:00", leaveTimezone));
-      end = new Date(zonedDateTimeToIso(leaveEnd, hourly ? leaveEndTime : "23:59", leaveTimezone));
+      start = new Date(zonedDateTimeToIso(leaveStart, hourly ? leaveStartTime : "00:00", organizationTimeZone));
+      end = new Date(zonedDateTimeToIso(leaveEnd, hourly ? leaveEndTime : "23:59", organizationTimeZone));
     } catch (error) {
       setLeaveError(error instanceof Error ? error.message : "تعذر تحويل وقت الإجازة.");
       return;
@@ -315,8 +362,8 @@ export default function EmployeeCenter() {
     }
     setEditingLeaveId(String(request.id));
     setLeaveTypeId(String(request.leave_type_id || ""));
-    const startParts = zonedDateTimeParts(start.toISOString(), leaveTimezone);
-    const endParts = zonedDateTimeParts(end.toISOString(), leaveTimezone);
+    const startParts = zonedDateTimeParts(start.toISOString(), organizationTimeZone);
+    const endParts = zonedDateTimeParts(end.toISOString(), organizationTimeZone);
     setLeaveStart(startParts.date);
     setLeaveEnd(endParts.date);
     setLeaveStartTime(startParts.time);
@@ -348,14 +395,14 @@ export default function EmployeeCenter() {
           new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
       )
       .forEach((a) => {
-        const day = String(a.timestamp).slice(0, 10);
+        const day = dateKeyInTimeZone(a.timestamp, organizationTimeZone);
         const row = map.get(day) || { day, in: null, out: null };
         if (a.type === "check-in" || a.type === "in") row.in = a.timestamp;
         if (a.type === "check-out" || a.type === "out") row.out = a.timestamp;
         map.set(day, row);
       });
     return [...map.values()].sort((a, b) => b.day.localeCompare(a.day));
-  }, [attendance]);
+  }, [attendance, organizationTimeZone]);
   const stats = useMemo(() => {
     const worked = pairs.reduce(
       (n, r) =>
@@ -365,15 +412,19 @@ export default function EmployeeCenter() {
     );
     const present = pairs.filter((r) => r.in).length;
     const complete = pairs.filter((r) => r.in && r.out).length;
-    const late = pairs.filter(
-      (r) =>
-        r.in &&
-        employee?.workStartTime &&
+    const scheduledStart = clockTimeMinutes(employee?.workStartTime);
+    const late = pairs.filter((r) => {
+      if (!r.in || scheduledStart === null) return false;
+      const checkInTime = clockTimeMinutes(
         new Date(r.in).toLocaleTimeString("en-GB", {
           hour: "2-digit",
           minute: "2-digit",
-        }) > String(employee.workStartTime),
-    ).length;
+          hourCycle: "h23",
+          timeZone: organizationTimeZone,
+        }),
+      );
+      return checkInTime !== null && checkInTime > scheduledStart;
+    }).length;
     return {
       worked,
       present,
@@ -389,21 +440,21 @@ export default function EmployeeCenter() {
           )
         : 0,
     };
-  }, [pairs, employee]);
+  }, [pairs, employee, organizationTimeZone]);
   const days = useMemo(() => {
-    const y = month.getFullYear(),
-      m = month.getMonth(),
-      count = new Date(y, m + 1, 0).getDate();
-    return Array.from({ length: count }, (_, i) => new Date(y, m, i + 1));
+    const y = month.getUTCFullYear(),
+      m = month.getUTCMonth(),
+      count = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    return Array.from({ length: count }, (_, i) => new Date(Date.UTC(y, m, i + 1)));
   }, [month]);
   const byDay = useMemo(() => {
     const map = new Map<string, any[]>();
     attendance.forEach((a) => {
-      const k = String(a.timestamp).slice(0, 10);
+      const k = dateKeyInTimeZone(a.timestamp, organizationTimeZone);
       map.set(k, [...(map.get(k) || []), a]);
     });
     return map;
-  }, [attendance]);
+  }, [attendance, organizationTimeZone]);
   if (!session) return null;
   if (loading)
     return (
@@ -477,7 +528,7 @@ export default function EmployeeCenter() {
                 }
               />
               <Info
-                label="الدوام"
+                label="العمل"
                 value={`${employee.workStartTime || "—"} → ${employee.workEndTime || "—"}`}
               />
             </div>
@@ -487,8 +538,10 @@ export default function EmployeeCenter() {
           <div className="flex min-w-max gap-2">
             {tabs.map(([id, title, desc, Icon]) => (
               <button
+                type="button"
                 key={id}
                 onClick={() => setTab(id)}
+                aria-pressed={tab === id}
                 title={desc}
                 className={`min-w-[92px] rounded-2xl border px-3 py-2.5 text-center transition ${tab === id ? "border-primary/40 bg-primary/10 text-primary shadow-sm" : "border-border/60 hover:border-primary/30 hover:bg-secondary"}`}
               >
@@ -505,6 +558,9 @@ export default function EmployeeCenter() {
           employeeId={employee.id}
           name={employee.name}
           jobNumber={employee.jobNumber}
+          specialties={employee.specialties}
+          scheduleType={employee.scheduleType}
+          locationName={employee.locationName}
           organizationName={employee.organizationName}
           branchName={employee.branchName}
           departmentName={employee.departmentName || employee.department}
@@ -539,8 +595,8 @@ export default function EmployeeCenter() {
                   <div>
                     <b>{r.day}</b>
                     <div className="text-muted-foreground mt-1">
-                      {r.in ? arTime(r.in) : "—"} →{" "}
-                      {r.out ? arTime(r.out) : "انصراف غير مسجل"}
+                      {r.in ? arTime(r.in, organizationTimeZone) : "—"} →{" "}
+                      {r.out ? arTime(r.out, organizationTimeZone) : "انصراف غير مسجل"}
                     </div>
                   </div>
                   <span className="badge">
@@ -563,6 +619,7 @@ export default function EmployeeCenter() {
                 {month.toLocaleDateString("ar-EG", {
                   month: "long",
                   year: "numeric",
+                  timeZone: "UTC",
                 })}
               </h2>
             </div>
@@ -571,7 +628,7 @@ export default function EmployeeCenter() {
                 className="btn-secondary text-xs"
                 onClick={() =>
                   setMonth(
-                    new Date(month.getFullYear(), month.getMonth() - 1, 1),
+                    new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() - 1, 1)),
                   )
                 }
               >
@@ -579,7 +636,7 @@ export default function EmployeeCenter() {
               </button>
               <button
                 className="btn-secondary text-xs"
-                onClick={() => setMonth(new Date())}
+                onClick={() => setMonth(zonedMonthStart(new Date(), organizationTimeZone))}
               >
                 اليوم
               </button>
@@ -587,7 +644,7 @@ export default function EmployeeCenter() {
                 className="btn-secondary text-xs"
                 onClick={() =>
                   setMonth(
-                    new Date(month.getFullYear(), month.getMonth() + 1, 1),
+                    new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 1)),
                   )
                 }
               >
@@ -604,11 +661,11 @@ export default function EmployeeCenter() {
                 {x}
               </div>
             ))}
-            {Array.from({ length: days[0].getDay() }).map((_, i) => (
+            {Array.from({ length: days[0].getUTCDay() }).map((_, i) => (
               <div key={`e${i}`} />
             ))}
             {days.map((d) => {
-              const k = d.toISOString().slice(0, 10),
+              const k = calendarDateKey(d),
                 rows = byDay.get(k) || [],
                 hasIn = rows.some(
                   (x) => x.type === "check-in" || x.type === "in",
@@ -622,7 +679,7 @@ export default function EmployeeCenter() {
                   onClick={() => setTab("activity")}
                   className={`min-h-20 rounded-xl border p-2 text-right ${hasIn && hasOut ? "bg-primary/10 border-primary/25" : hasIn ? "bg-accent/10 border-accent/25" : "border-border/50"}`}
                 >
-                  <div className="text-xs font-bold">{d.getDate()}</div>
+                  <div className="text-xs font-bold">{d.getUTCDate()}</div>
                   <div className="text-[9px] mt-2 text-muted-foreground">
                     {hasIn ? "حضور" : "—"}
                   </div>
@@ -664,11 +721,11 @@ export default function EmployeeCenter() {
                           : "تسجيل انصراف"}
                       </b>
                       <span className="mono text-xs">
-                        {arTime(a.timestamp)}
+                        {arTime(a.timestamp, organizationTimeZone)}
                       </span>
                     </div>
                     <div className="text-[10px] text-muted-foreground mt-1">
-                      {arDate(a.timestamp)} ·{" "}
+                      {arDate(a.timestamp, organizationTimeZone)} ·{" "}
                       {a.locationName || "الموقع المسجل"}
                     </div>
                   </div>
@@ -745,7 +802,22 @@ export default function EmployeeCenter() {
           <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
             {leaveBalances.map((balance) => {
               const type = leaveTypes.find((item) => String(item.id) === String(balance.leave_type_id));
-              return <div key={`${balance.leave_type_id}:${balance.period_start}`} className="rounded-2xl border border-border/60 p-3"><div className="text-[10px] text-muted-foreground">{type?.name || "رصيد إجازة"}</div><div className="mt-1 text-lg font-black">{Math.max(0, Math.round(Number(balance.closing_minutes || 0) / 480))}<span className="mr-1 text-xs font-normal text-muted-foreground">يوم</span></div></div>;
+              const closingMinutes = Number(balance.closing_minutes);
+              const safeMinutes = Number.isFinite(closingMinutes) ? Math.max(0, closingMinutes) : 0;
+              const workdayMinutes = employeeWorkdayMinutes(employee);
+              const amount =
+                type?.unit === "hour"
+                  ? safeMinutes / 60
+                  : type?.unit === "day" && workdayMinutes
+                    ? safeMinutes / workdayMinutes
+                    : safeMinutes;
+              const unitLabel =
+                type?.unit === "hour"
+                  ? "ساعة"
+                  : type?.unit === "day" && workdayMinutes
+                    ? "يوم"
+                    : "دقيقة";
+              return <div key={`${balance.leave_type_id}:${balance.period_start}`} className="rounded-2xl border border-border/60 p-3"><div className="text-[10px] text-muted-foreground">{type?.name || "رصيد إجازة"}</div><div className="mt-1 text-lg font-black">{Number(amount.toFixed(2)).toLocaleString("ar-EG", { maximumFractionDigits: 2 })}<span className="mr-1 text-xs font-normal text-muted-foreground">{unitLabel}</span></div></div>;
             })}
             {!leaveBalances.length && <div className="col-span-full rounded-xl border border-dashed p-3 text-center text-xs text-muted-foreground">لا يوجد رصيد إجازة مسجل بعد.</div>}
           </div>

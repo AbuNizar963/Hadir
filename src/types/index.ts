@@ -68,6 +68,7 @@ export interface Employee {
   organizationName?: string | null;
   branchName?: string | null;
   departmentName?: string | null;
+  locationName?: string | null;
   rotationDaysOn?: number;
   rotationDaysOff?: number;
   workDays?: number[];
