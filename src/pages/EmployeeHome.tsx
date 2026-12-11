@@ -430,6 +430,7 @@ export default function EmployeeHome() {
     | "LATE"
     | "ABSENT"
     | "REST"
+    | "REST_AFTER_WORK"
     | "LEAVE"
     | "PERMISSION"
     | "ESCAPED"
@@ -443,6 +444,12 @@ export default function EmployeeHome() {
     attendanceStatus = "LEAVE";
   } else if (activePermission) {
     attendanceStatus = "PERMISSION";
+  } else if (
+    period.kind === "ADMIN" &&
+    period.end &&
+    now.getTime() >= period.end.getTime()
+  ) {
+    attendanceStatus = "REST_AFTER_WORK";
   } else if (checkOut) {
     attendanceStatus = "COMPLETED";
   } else if (period.kind === "NOT_STARTED") {
@@ -489,6 +496,11 @@ export default function EmployeeHome() {
     REST: {
       label: "يوم راحة مجدول",
       detail: "يوم راحة مجدول؛ لا يوجد دوام مقرر لهذا اليوم.",
+      tone: "accent",
+    },
+    REST_AFTER_WORK: {
+      label: "فترة راحة",
+      detail: "انتهى دوام اليوم؛ تبدأ دورة اليوم الجديد عند منتصف الليل.",
       tone: "accent",
     },
     NOT_STARTED: {
@@ -691,9 +703,7 @@ export default function EmployeeHome() {
             {showCountdown && (
               <div className="mt-4 rounded-xl bg-background/55 border border-border/40 p-3">
                 <div className="text-[10px] text-muted-foreground">
-                  {schedule.isWorkDay
-                    ? "ينتهي العمل خلال"
-                    : "يبدأ العمل القادم خلال"}
+                  {countdown.label}
                 </div>
                 <div className="mono text-2xl font-black tabular-nums tracking-wide mt-1">
                   {remaining}

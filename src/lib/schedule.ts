@@ -18,7 +18,7 @@ export interface WorkPeriod {
   detail?: string;
 }
 export interface ScheduleCountdown {
-  kind: "WORK_END" | "NEXT_WORK_START" | "NONE";
+  kind: "WORK_END" | "REST_UNTIL_MIDNIGHT" | "NEXT_WORK_START" | "NONE";
   target: Date | null;
   label: string;
 }
@@ -347,6 +347,23 @@ export function getScheduleCountdown(
     };
   if (period.isWorkDay && period.end && period.end.getTime() > target.getTime())
     return { kind: "WORK_END", target: period.end, label: "ينتهي العمل خلال" };
+  if (
+    (employee.scheduleType ?? "ADMIN") === "ADMIN" &&
+    period.kind === "ADMIN" &&
+    period.end &&
+    target.getTime() >= period.end.getTime()
+  ) {
+    const midnight = localDateTimeUtc(
+      addLocalDaysToKey(dayKey(target, timeZone), 1),
+      "00:00",
+      timeZone,
+    );
+    return {
+      kind: "REST_UNTIL_MIDNIGHT",
+      target: midnight,
+      label: "تنتهي فترة الراحة اليومية خلال",
+    };
+  }
   if (employee.scheduleType === "ROTATION" && period.kind === "OFF") {
     const info = getRotationInfo(employee, target, timeZone);
     if (!info) return { kind: "NONE", target: null, label: "" };
