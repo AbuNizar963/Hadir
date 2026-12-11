@@ -757,7 +757,14 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
       final department = '${settings['departmentName'] ?? settings['department'] ?? 'قسم المناوبات'}'.trim();
       final reference = '${settings['rosterReference'] ?? 'بـــــلا'}'.trim();
       final signature = '${settings['rosterSignature'] ?? settings['managerName'] ?? 'رئيس القسم'}'.trim();
-      final logoUrl = '${settings['brandLogo'] ?? ''}'.trim();
+      final headerRows = _list(settings['pageHeaderRows']);
+      final headerRight = headerRows.isNotEmpty ? headerRows.map((row) => '${row['right'] ?? ''}').where((value) => value.trim().isNotEmpty).join('\n') : 'الجمهورية العربية السورية\nوزارة الداخلية';
+      final headerLeft = headerRows.isNotEmpty ? headerRows.map((row) => '${row['left'] ?? ''}').where((value) => value.trim().isNotEmpty).join('\n') : 'Syrian Arab Republic\nMinistry of Interior';
+      final logoUrl = '${settings['brandLogo'] ?? '${api.dio.options.baseUrl}/api/company/logo'}'.trim();
+      final watermarkOpacity = (double.tryParse('${settings['watermarkOpacityPercent'] ?? 12}') ?? 12) / 100;
+      final watermarkScale = (double.tryParse('${settings['watermarkScalePercent'] ?? 100}') ?? 100) / 100;
+      final showLogo = settings['headerShowLogo'] != false;
+      final showWatermarkText = settings['showMinistryWatermarkText'] != false;
       final regular = await PdfGoogleFonts.cairoRegular();
       final bold = await PdfGoogleFonts.cairoBold();
       pw.MemoryImage? logo;
@@ -790,15 +797,17 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
           build: (_) => pw.Directionality(
             textDirection: pw.TextDirection.rtl,
             child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
-              if (logo != null) pw.Center(child: pw.SizedBox(width: 24 * PdfPageFormat.mm, height: 24 * PdfPageFormat.mm, child: pw.Image(logo, fit: pw.BoxFit.contain))),
-              text('الجمهورية العربية السورية', strong: true, size: 13),
-              text(organization, strong: true, size: 12),
-              text(department, strong: true, size: 12),
-              if (logo != null) pw.Opacity(opacity: .075, child: pw.SizedBox(height: 18 * PdfPageFormat.mm, child: pw.Image(logo, fit: pw.BoxFit.contain))),
+              pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.center, children: [
+                pw.Expanded(child: pw.Align(alignment: pw.Alignment.centerRight, child: text('$headerRight\n$department', strong: true, size: 10))),
+                pw.SizedBox(width: 6 * PdfPageFormat.mm),
+                if (showLogo && logo != null) pw.SizedBox(width: 32 * PdfPageFormat.mm, height: 32 * PdfPageFormat.mm, child: pw.Image(logo, fit: pw.BoxFit.contain)) else pw.SizedBox(width: 32 * PdfPageFormat.mm),
+                pw.SizedBox(width: 6 * PdfPageFormat.mm),
+                pw.Expanded(child: pw.Align(alignment: pw.Alignment.centerLeft, child: text('$headerLeft\n$department', strong: true, size: 10))),
+              ]),
               pw.SizedBox(height: 2 * PdfPageFormat.mm),
               pw.Row(children: [pw.Expanded(child: pw.Container(height: .25 * PdfPageFormat.mm, color: PdfColor.fromInt(0xff111827))), pw.Padding(padding: pw.EdgeInsets.symmetric(horizontal: 3 * PdfPageFormat.mm), child: text('★ ★ ★', strong: true, size: 10)), pw.Expanded(child: pw.Container(height: .25 * PdfPageFormat.mm, color: PdfColor.fromInt(0xff16824a)))]),
               pw.SizedBox(height: 2 * PdfPageFormat.mm),
-              pw.Center(child: text('$brandName · $watermarkText', size: 8)),
+              if (showWatermarkText) pw.Opacity(opacity: watermarkOpacity, child: pw.Center(child: text(List.filled(5, watermarkText).join('   '), size: 8))),
               pw.Divider(color: PdfColor.fromInt(0xff111827)),
               pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [text('الرقم: $reference', strong: true, size: 10), text('التاريخ: $date', strong: true, size: 10)]),
               pw.SizedBox(height: 7 * PdfPageFormat.mm),
