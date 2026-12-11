@@ -56,10 +56,10 @@ function resolveMainLocationSettings(settings: Settings): Settings {
   const hasCoordinates =
     mainLocation.lat !== null &&
     mainLocation.lat !== undefined &&
-    mainLocation.lat !== "" &&
+    String(mainLocation.lat).trim() !== "" &&
     mainLocation.lng !== null &&
     mainLocation.lng !== undefined &&
-    mainLocation.lng !== "" &&
+    String(mainLocation.lng).trim() !== "" &&
     Number.isFinite(lat) &&
     lat >= -90 &&
     lat <= 90 &&
@@ -69,7 +69,7 @@ function resolveMainLocationSettings(settings: Settings): Settings {
   const hasRadius =
     mainLocation.radiusMeters !== null &&
     mainLocation.radiusMeters !== undefined &&
-    mainLocation.radiusMeters !== "" &&
+    String(mainLocation.radiusMeters).trim() !== "" &&
     Number.isFinite(radiusMeters) &&
     radiusMeters > 0;
 
