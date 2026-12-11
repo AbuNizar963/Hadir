@@ -24,8 +24,8 @@ function scheduleFields(employee: Employee) {
     scheduleType: rotation ? "ROTATION" : "ADMIN",
     rotationStartDate: rotation ? employee.rotationStartDate || null : null,
     // Preserve missing values; never invent a shift when synchronizing an employee.
-    workStartTime: employee.workStartTime || null,
-    workEndTime: employee.workEndTime || null,
+    workStartTime: employee.workStartTime || undefined,
+    workEndTime: employee.workEndTime || undefined,
     gracePeriodMinutes: employee.gracePeriodMinutes ?? 10,
     rotationDaysOn: rotation
       ? Math.max(1, Math.floor(employee.rotationDaysOn ?? 4))
