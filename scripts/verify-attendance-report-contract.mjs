@@ -37,10 +37,10 @@ const checks = [
       webReport.includes("getAttendanceStatusStyle"),
   ],
   [
-    "Broken PDF export is removed from professional attendance reports while printing remains available",
-    !professionalReportPage.includes("sharePdf") &&
-      !professionalReportPage.includes("generateProfessionalReportPdf") &&
-      !professionalReportPage.includes("readyPdf") &&
+    "PDF sharing remains available but no broken-format download fallback is exposed",
+    professionalReportPage.includes("const sharePdf = async () =>") &&
+      professionalReportPage.includes("generateProfessionalReportPdf") &&
+      !professionalReportPage.includes("anchor.download = readyPdf.name") &&
       professionalReportPage.includes("const printReport = () => window.print()"),
   ],
   [
