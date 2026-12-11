@@ -1,3 +1,4 @@
+import { getBackendApiUrl } from "@/lib/apiUrl";
 import { lazy, Suspense, useEffect, useState } from "react";
 import {
   BrowserRouter,
@@ -121,9 +122,7 @@ const EmployeeShell = ({ children }: { children: React.ReactNode }) => (
   </ProtectedEmployee>
 );
 const basename = import.meta.env.BASE_URL.replace(/\/$/, "") || undefined;
-const API_URL = String(
-  import.meta.env.VITE_API_URL || "https://hadir-api.abunizar963.workers.dev",
-).replace(/\/$/, "");
+const API_URL = getBackendApiUrl();
 
 type Role = "admin" | "employee";
 type User = AdminAccount | Employee;
