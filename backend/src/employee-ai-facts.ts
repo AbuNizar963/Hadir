@@ -207,7 +207,7 @@ export function employeeFactAnswer(
   const monthOuts = outs.filter((x: any) => day(x.timestamp).startsWith(month));
   const late = yearIns.filter((x: any) => {
     const ts = new Date(x.timestamp);
-    const m = /^(\d{1,2}):(\d{2})/.exec(String(e.workStartTime || "08:00"));
+    const m = /^(\d{1,2}):(\d{2})/.exec(String(e.workStartTime || ""));
     if (Number.isNaN(ts.getTime()) || !m) return false;
     const scheduled = localDateTime(
       day(x.timestamp),
