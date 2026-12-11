@@ -1075,6 +1075,26 @@ export async function saveBackendDailyRosterAssignment(input: {
   );
 }
 
+export async function saveBackendDailyRosterMonth(input: {
+  month: string;
+  specialty: string;
+  assignments: Array<{
+    rosterDate: string;
+    employeeId: string;
+    position?: string;
+    phone?: string;
+    notes?: string;
+    sortOrder?: number;
+  }>;
+  template?: Record<string, unknown>;
+}) {
+  return request<{ ok: true; month: string; specialty: string; count: number }>(
+    "/api/enterprise/rosters/daily",
+    { method: "PUT", body: JSON.stringify(input) },
+    "admin",
+  );
+}
+
 export type HrLeaveReport = {
   period: { from: string; to: string };
   generatedAt: string;

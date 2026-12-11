@@ -253,6 +253,61 @@ export async function handleEnterpriseApi(
     const rosterDate = String(input.rosterDate || "").trim();
     const specialty = String(input.specialty || "").trim();
     const employeeId = String(input.employeeId || "").trim();
+    if (input.month && Array.isArray(input.assignments)) {
+      const month = String(input.month).trim();
+      if (!specialty || !/^\d{4}-\d{2}$/.test(month))
+        return json({ error: "الشهر والاختصاص مطلوبان" }, 400, origin);
+      const rows = input.assignments as Array<Record<string, unknown>>;
+      await env.DB.prepare(
+        "DELETE FROM daily_roster_assignments WHERE roster_date>=? AND roster_date<=? AND specialty=?",
+      )
+        .bind(`${month}-01`, `${month}-31`, specialty)
+        .run();
+      let count = 0;
+      for (const row of rows) {
+        const rowDate = String(row.rosterDate || "").trim();
+        const rowEmployeeId = String(row.employeeId || "").trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(rowDate) || !rowEmployeeId) continue;
+        if (!(await canAccessEmployee(env, currentActor, rowEmployeeId)))
+          return json({ error: "لا يمكنك إسناد أحد الموظفين المحددين" }, 403, origin);
+        const employee = await env.DB.prepare("SELECT name,phone FROM employees WHERE id=? LIMIT 1").bind(rowEmployeeId).first<any>();
+        if (!employee) continue;
+        const now = new Date().toISOString();
+        await env.DB.prepare(
+          `INSERT INTO daily_roster_assignments
+           (id,roster_date,specialty,employee_id,position,phone,notes,sort_order,created_at,created_by,updated_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?)
+           ON CONFLICT(roster_date,specialty,employee_id) DO UPDATE SET
+             position=excluded.position,phone=excluded.phone,notes=excluded.notes,
+             sort_order=excluded.sort_order,updated_at=excluded.updated_at`,
+        )
+          .bind(
+            `${rowDate}:${specialty}:${rowEmployeeId}`,
+            rowDate,
+            specialty,
+            rowEmployeeId,
+            String(row.position || specialty),
+            String(row.phone || employee.phone || "").trim().slice(0, 32),
+            String(row.notes || ""),
+            Number(row.sortOrder || 0),
+            now,
+            currentActor.id,
+            now,
+          )
+          .run();
+        count += 1;
+      }
+      if (input.template && typeof input.template === "object") {
+        const now = new Date().toISOString();
+        await env.DB.prepare(
+          `INSERT INTO daily_roster_templates(id,specialty,config_json,updated_at,updated_by)
+           VALUES(?,?,?,?,?) ON CONFLICT(specialty) DO UPDATE SET config_json=excluded.config_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by`,
+        )
+          .bind(`template:${specialty}`, specialty, JSON.stringify(input.template), now, currentActor.id)
+          .run();
+      }
+      return json({ ok: true, month, specialty, count }, 200, origin);
+    }
     if (!employeeId && input.template && typeof input.template === "object") {
       const now = new Date().toISOString();
       const templateSpecialty = specialty || "__default__";
