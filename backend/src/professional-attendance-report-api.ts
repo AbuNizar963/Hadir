@@ -176,6 +176,13 @@ async function buildProfessionalAttendanceDrilldown(
       : sourceSet.size === 1
         ? Array.from(sourceSet)[0]
         : "MIXED";
+  const checkOutOrigin = fact.check_out_at
+    ? attendance.some(
+        (row) => String(row.type || "").trim().toLowerCase() === "check-out",
+      )
+      ? "ACTUAL"
+      : "SCHEDULED_OR_DERIVED"
+    : null;
 
   return {
     ok: true,
@@ -195,6 +202,7 @@ async function buildProfessionalAttendanceDrilldown(
       expectedMinutes: fact.expected_minutes,
       checkInAt: fact.check_in_at,
       checkOutAt: fact.check_out_at,
+      checkOutOrigin,
       workedMinutes: fact.worked_minutes,
       lateMinutes: fact.late_minutes,
       earlyLeaveMinutes: fact.early_leave_minutes,
