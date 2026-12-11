@@ -58,7 +58,7 @@ jobs:
             --retry 4 --retry-all-errors --retry-delay 3 \
             --max-time 20 \
             --output /tmp/hadir-api-health.json \
-            $API_PRODUCTION_URL/api/health
+            "$API_PRODUCTION_URL/api/health"
           python3 - <<'PY'
           import json, pathlib
           payload = json.loads(pathlib.Path("/tmp/hadir-api-health.json").read_text())
@@ -75,7 +75,7 @@ jobs:
             --retry 3 --retry-all-errors --retry-delay 3 \
             --max-time 20 \
             --output /tmp/hadir-bootstrap-status.json \
-            $API_PRODUCTION_URL/api/bootstrap
+            "$API_PRODUCTION_URL/api/bootstrap"
           python3 - <<'PY'
           import json, pathlib
           payload = json.loads(pathlib.Path("/tmp/hadir-bootstrap-status.json").read_text())
