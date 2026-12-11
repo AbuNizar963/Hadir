@@ -218,36 +218,41 @@ export async function recordAttendance(
   const currentPeriodLast = periodRecords[periodRecords.length - 1];
   const currentPeriodOpenSession = currentPeriodLast?.type === "check-in";
 
-  if (args.type === "check-in") {
-    const beforeStart = Boolean(
-      currentPeriod.start && now.getTime() < currentPeriod.start.getTime(),
-    );
-    const withinEarlyWindow = Boolean(
-      beforeStart &&
-        earlyWindowStart &&
-        now.getTime() >= earlyWindowStart.getTime(),
-    );
-    const earlyCheckInAllowed = Boolean(
-      currentPeriod.kind === "NOT_STARTED" &&
-        currentPeriod.start &&
-        currentPeriod.end &&
-        earlyCheckInEnabled &&
-        withinEarlyWindow,
-    );
-    if (
-      (!currentPeriod.isWorkDay && !earlyCheckInAllowed) ||
-      !currentPeriod.start ||
-      !currentPeriod.end
-    ) {
-      return {
-        ok: false,
-        reason: `لا يوجد دوام للموظف الآن: ${currentPeriod.label}${currentPeriod.detail ? ` · ${currentPeriod.detail}` : ""}`,
-      };
+  // In backend mode the central attendance engine owns schedule windows,
+  // daily-rotation checkpoints, duplicate protection, and checkout permissions.
+  // Keep these local guards only for the standalone/offline implementation.
+  if (!backendEnabled) {
+    if (args.type === "check-in") {
+      const beforeStart = Boolean(
+        currentPeriod.start && now.getTime() < currentPeriod.start.getTime(),
+      );
+      const withinEarlyWindow = Boolean(
+        beforeStart &&
+          earlyWindowStart &&
+          now.getTime() >= earlyWindowStart.getTime(),
+      );
+      const earlyCheckInAllowed = Boolean(
+        currentPeriod.kind === "NOT_STARTED" &&
+          currentPeriod.start &&
+          currentPeriod.end &&
+          earlyCheckInEnabled &&
+          withinEarlyWindow,
+      );
+      if (
+        (!currentPeriod.isWorkDay && !earlyCheckInAllowed) ||
+        !currentPeriod.start ||
+        !currentPeriod.end
+      ) {
+        return {
+          ok: false,
+          reason: `لا يوجد دوام للموظف الآن: ${currentPeriod.label}${currentPeriod.detail ? ` · ${currentPeriod.detail}` : ""}`,
+        };
+      }
+      if (periodRecords.some((r) => r.type === "check-in"))
+        return { ok: false, reason: "تم تسجيل الحضور مسبقًا لهذه الفترة" };
+    } else if (!currentPeriodOpenSession) {
+      return { ok: false, reason: "لا يمكن تسجيل الانصراف قبل تسجيل الحضور" };
     }
-    if (periodRecords.some((r) => r.type === "check-in"))
-      return { ok: false, reason: "تم تسجيل الحضور مسبقًا لهذه الفترة" };
-  } else if (!currentPeriodOpenSession) {
-    return { ok: false, reason: "لا يمكن تسجيل الانصراف قبل تسجيل الحضور" };
   }
 
   const deviceId = getDeviceId();
@@ -360,7 +365,7 @@ export async function recordAttendance(
       timeNote = `تم تسجيل الحضور مبكرًا بمقدار ${formatMinutesToText(Math.abs(diff))}`;
     } else timeNote = "تم تسجيل الحضور ضمن الوقت المسموح";
   }
-  if (args.type === "check-out" && end) {
+  if (args.type === "check-out" && end && !backendEnabled) {
     const diff = Math.round((end.getTime() - now.getTime()) / 60000);
     if (diff > 0) {
       let approvedEarlyCheckout = false;
