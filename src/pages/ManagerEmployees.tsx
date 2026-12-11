@@ -1238,9 +1238,12 @@ export default function ManagerEmployees() {
                 {configurationHealth.unassignedLocationCount > 0 && (
                   <p className="text-sm text-muted-foreground">
                     يوجد {configurationHealth.unassignedLocationCount} موظفاً نشطاً
-                    بلا موقع محدد. ومع وجود {configurationHealth.locationCount} مواقع،
-                    يستخدم التحقق الجغرافي المقر الرئيسي افتراضياً عند غياب تعيين
-                    الموقع؛ راجع التوزيع قبل اعتماد المواقع المتعددة.
+                    بلا موقع محدد.{" "}
+                    {configurationHealth.locationCount === 0
+                      ? "لا توجد مواقع مهيأة يمكن التحقق منها."
+                      : configurationHealth.locationAssignmentRisk
+                        ? `ومع وجود ${configurationHealth.locationCount} مواقع، يستخدم التحقق الجغرافي المقر الرئيسي افتراضياً عند غياب التعيين؛ راجع التوزيع قبل اعتماد المواقع المتعددة.`
+                        : "النظام يستخدم الموقع الافتراضي الوحيد عند غياب التعيين؛ تأكد من صحة ذلك."}
                   </p>
                 )}
                 {configurationHealth.incompleteRotationScheduleCount > 0 && (
