@@ -3,6 +3,7 @@ export type EmployeeConfigurationRow = {
   scheduleType?: string | null;
   locationId?: string | null;
   workStartTime?: string | null;
+  workEndTime?: string | null;
   rotationStartDate?: string | null;
 };
 
@@ -44,6 +45,7 @@ export function summarizeEmployeeConfigurationHealth(
       return false;
     return (
       !isValidClockTime(employee.workStartTime) ||
+      !isValidClockTime(employee.workEndTime) ||
       !isValidIsoDay(employee.rotationStartDate)
     );
   }).length;

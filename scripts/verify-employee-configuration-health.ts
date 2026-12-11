@@ -3,9 +3,10 @@ import { summarizeEmployeeConfigurationHealth } from "../src/lib/employeeConfigu
 
 const health = summarizeEmployeeConfigurationHealth(
   [
-    { status: "active", scheduleType: "ROTATION", workStartTime: null, rotationStartDate: "2026-01-01" },
-    { status: "active", scheduleType: "ROTATION", workStartTime: "25:00", rotationStartDate: "2026-01-01" },
-    { status: "active", scheduleType: "ROTATION", workStartTime: "08:00", rotationStartDate: "2026-02-30" },
+    { status: "active", scheduleType: "ROTATION", workStartTime: null, workEndTime: "16:00", rotationStartDate: "2026-01-01" },
+    { status: "active", scheduleType: "ROTATION", workStartTime: "25:00", workEndTime: "16:00", rotationStartDate: "2026-01-01" },
+    { status: "active", scheduleType: "ROTATION", workStartTime: "08:00", workEndTime: "16:00", rotationStartDate: "2026-02-30" },
+    { status: "active", scheduleType: "ROTATION", workStartTime: "08:00", workEndTime: null, rotationStartDate: "2026-01-01", locationId: "main" },
     { status: "active", scheduleType: "ADMIN", locationId: "main" },
     { status: "suspended", scheduleType: "ROTATION", workStartTime: null, rotationStartDate: null },
   ],
@@ -13,11 +14,11 @@ const health = summarizeEmployeeConfigurationHealth(
 );
 
 assert.deepEqual(health, {
-  activeEmployees: 4,
+  activeEmployees: 5,
   locationCount: 4,
   unassignedLocationCount: 3,
   locationAssignmentRisk: true,
-  incompleteRotationScheduleCount: 3,
+  incompleteRotationScheduleCount: 4,
   hasWarnings: true,
 });
 
@@ -29,3 +30,16 @@ assert.equal(singleLocation.unassignedLocationCount, 1);
 assert.equal(singleLocation.locationAssignmentRisk, false);
 
 console.log("Employee location and rotation configuration health verified.");
+
+const completeRotation = summarizeEmployeeConfigurationHealth(
+  [{
+    status: "active",
+    scheduleType: "ROTATION",
+    workStartTime: "08:00",
+    workEndTime: "16:00",
+    rotationStartDate: "2026-01-01",
+    locationId: "main",
+  }],
+  4,
+);
+assert.equal(completeRotation.incompleteRotationScheduleCount, 0);
