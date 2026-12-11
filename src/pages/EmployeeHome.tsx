@@ -45,8 +45,6 @@ function periodRecords(
   start: Date | null,
   end: Date | null,
 ) {
-  if (!start) return [];
-
   return rows
     .filter((record) => {
       if (record.employeeId !== employeeId) return false;
