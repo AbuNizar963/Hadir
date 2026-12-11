@@ -30,6 +30,7 @@ export type ProfessionalAttendanceRow = {
   expectedMinutes: number | null;
   checkInAt: string | null;
   checkOutAt: string | null;
+  checkOutOrigin: "ACTUAL" | "SCHEDULED_OR_DERIVED" | null;
   workedMinutes: number | null;
   lateMinutes: number;
   earlyLeaveMinutes: number;
@@ -179,6 +180,7 @@ export type ProfessionalAttendanceDrilldown = {
     expectedMinutes: number | null;
     checkInAt: string | null;
     checkOutAt: string | null;
+    checkOutOrigin: "ACTUAL" | "SCHEDULED_OR_DERIVED" | null;
     workedMinutes: number | null;
     lateMinutes: number;
     earlyLeaveMinutes: number;
