@@ -70,11 +70,17 @@ console.log("Attendance status semantics and shared color palette verified.");
 
 assert.equal(ATTENDANCE_STATUS_COLORS.PRESENT.foreground, "#166534");
 assert.equal(ATTENDANCE_STATUS_COLORS.CHECKOUT_ON_TIME.foreground, "#1d4ed8");
-assert.equal(ATTENDANCE_STATUS_COLORS.SCHEDULED_CHECKOUT.foreground, "#005f99");
+assert.equal(ATTENDANCE_STATUS_COLORS.SCHEDULED_CHECKOUT.foreground, "#3730a3");
 assert.equal(ATTENDANCE_STATUS_COLORS.CHECKOUT_ON_TIME.background, "#dbeafe");
-assert.equal(ATTENDANCE_STATUS_COLORS.SCHEDULED_CHECKOUT.background, "#e0f7ff");
+assert.equal(ATTENDANCE_STATUS_COLORS.SCHEDULED_CHECKOUT.background, "#e0e7ff");
 assert.notEqual(
   ATTENDANCE_STATUS_COLORS.CHECKOUT_ON_TIME.background,
   ATTENDANCE_STATUS_COLORS.SCHEDULED_CHECKOUT.background,
+);
+
+assert.equal(ATTENDANCE_STATUS_COLORS.SCHEDULED_CHECKOUT.border, "#6366f1");
+assert.notEqual(
+  ATTENDANCE_STATUS_COLORS.SCHEDULED_CHECKOUT.foreground,
+  ATTENDANCE_STATUS_COLORS.PRESENT.foreground,
 );
 
