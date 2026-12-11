@@ -112,6 +112,15 @@ const ATTENDANCE_STATUS_COLORS: Record<string, AttendanceStatusColor> = {
   INVALID: { background: "#e2e8f0", foreground: "#334155", border: "#64748b" },
 };
 
+const attendanceStatusStyle = (status: string) => {
+  const colors = ATTENDANCE_STATUS_COLORS[status] || ATTENDANCE_STATUS_COLORS.INVALID;
+  return {
+    backgroundColor: colors.background,
+    color: colors.foreground,
+    borderColor: colors.border,
+  };
+};
+
 const attendanceStatusPrintCss = Object.entries(ATTENDANCE_STATUS_COLORS)
   .map(([status, colors]) => {
     const slug = status.toLowerCase().replace(/_/g, "-");
@@ -123,7 +132,7 @@ const attendanceStatusPrintCss = Object.entries(ATTENDANCE_STATUS_COLORS)
       print-color-adjust: exact !important;
     }`;
   })
-  .join("\\n");
+  .join("\n");
 
 const chartStatusColors: Record<string, string> = {
   PRESENT: "hsl(var(--chart-present))",
@@ -689,7 +698,7 @@ export default function DailyAttendanceReports() {
             <Download className="ml-2 h-4 w-4" />
             CSV
           </Button>
-          <Button disabled={!report || pdfLoading} onClick={printDailyReport}>
+          <Button disabled={!report} onClick={printDailyReport}>
             <Printer className="ml-2 h-4 w-4" />
             طباعة
           </Button>
@@ -1554,7 +1563,7 @@ export default function DailyAttendanceReports() {
                           <td className="p-3">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span
-                                className="attendance-status-badge inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold" style={ATTENDANCE_STATUS_COLORS[reportStatus(row)] || ATTENDANCE_STATUS_COLORS.INVALID}
+                                className="attendance-status-badge inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold" style={attendanceStatusStyle(reportStatus(row))}
                               >
                                 {labels[reportStatus(row)] || reportStatus(row)}
                               </span>
@@ -1816,7 +1825,7 @@ export default function DailyAttendanceReports() {
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
                       <span
-                        className="attendance-status-badge inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold" style={ATTENDANCE_STATUS_COLORS[detail.fact.exceptionCode === "MISSING_CHECKOUT" ? "MISSING_CHECKOUT" : detail.fact.status] || ATTENDANCE_STATUS_COLORS.INVALID}
+                        className="attendance-status-badge inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold" style={attendanceStatusStyle(detail.fact.exceptionCode === "MISSING_CHECKOUT" ? "MISSING_CHECKOUT" : detail.fact.status)}
                       >
                         {labels[
                           detail.fact.exceptionCode === "MISSING_CHECKOUT"
