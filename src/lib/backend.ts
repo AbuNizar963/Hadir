@@ -1386,8 +1386,11 @@ export async function getBackendAudit(limit = 500) {
   );
 }
 export async function getBackendSettings() {
-  const settings = await request<Settings>("/api/settings", {}, "admin");
-  return normalizeMainLocationSettings(settings);
+  const [settings, locations] = await Promise.all([
+    request<Settings>("/api/settings", {}, "admin"),
+    getBackendLocations("admin"),
+  ]);
+  return normalizeMainLocationSettings({ ...settings, locations });
 }
 export async function getBackendSystemTimeZone() {
   return request<{ timezone: string }>("/api/system/timezone");

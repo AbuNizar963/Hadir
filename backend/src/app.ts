@@ -1,6 +1,7 @@
 import { handleEmployeeAttendance } from "./employee-attendance-gateway";
 import { handleEnterpriseApi } from "./enterprise/api";
 import { handleHrLeaveApi } from "./hr-leaves";
+import { applyMainLocationSettings } from "./main-location-settings";
 import { enqueueNotification } from "./notification-outbox";
 import {
   DEFAULT_SYSTEM_TIME_ZONE,
@@ -544,9 +545,12 @@ export default {
     if (path === "/api/settings" && req.method === "GET") {
       if (!actor || !["owner", "manager", "supervisor"].includes(actor.role))
         return json({ error: "غير مصرح" }, 403, origin);
-      const rows = await env.DB.prepare(
-        "SELECT key,value FROM settings ORDER BY key",
-      ).all<any>();
+      const [rows, locationResult] = await Promise.all([
+        env.DB.prepare("SELECT key,value FROM settings ORDER BY key").all<any>(),
+        env.DB.prepare(
+          "SELECT id,name,lat,lng,radius_meters AS radiusMeters FROM locations ORDER BY name",
+        ).all<any>(),
+      ]);
       const out: any = {};
       for (const r of rows.results || []) {
         try {
@@ -555,7 +559,12 @@ export default {
           out[r.key] = r.value;
         }
       }
-      return json(out, 200, origin);
+      const locations = locationResult.results || [];
+      const normalizedSettings = applyMainLocationSettings(
+        { ...out, locations },
+        locations,
+      );
+      return json(normalizedSettings, 200, origin);
     }
     if (path === "/api/settings" && req.method === "PUT") {
       if (!actor || !["owner", "manager"].includes(actor.role))
