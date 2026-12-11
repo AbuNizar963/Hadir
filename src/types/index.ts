@@ -1,4 +1,4 @@
-export type EmployeeStatus = "active" | "suspended";
+export type EmployeeStatus = "active" | "suspended" | "inactive";
 export type ScheduleType = "ADMIN" | "ROTATION";
 export type UserRole = "owner" | "admin" | "manager" | "supervisor" | "staff";
 export type RequestType = "permission" | "leave" | "checkout";

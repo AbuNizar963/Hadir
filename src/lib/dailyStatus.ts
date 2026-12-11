@@ -9,7 +9,8 @@ export type DailyStatusCode =
   | "PERMISSION"
   | "ESCAPED"
   | "NOT_STARTED"
-  | "INVALID";
+  | "INVALID"
+  | "HOLIDAY";
 
 export type DailyStatusRow = {
   attendanceDay: string;

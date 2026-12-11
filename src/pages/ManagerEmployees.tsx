@@ -43,7 +43,7 @@ type FormState = {
   jobNumber: string;
   phone: string;
   pin: string;
-  status: "active" | "suspended";
+  status: Employee["status"];
   scheduleType: ScheduleType;
   workStartTime: string;
   workEndTime: string;
@@ -216,6 +216,7 @@ function EmployeeCardBase({
   escapeStatus,
   onEdit,
   onRemove,
+  onRestore,
   onReset,
   onDirect,
   onCheckout,
@@ -231,6 +232,7 @@ function EmployeeCardBase({
   escapeStatus: "escaped" | "returned" | "none";
   onEdit: (e: Employee) => void;
   onRemove: (e: Employee) => void;
+  onRestore: (e: Employee) => void;
   onReset: (e: Employee) => void;
   onDirect: (e: Employee) => void;
   onCheckout: (e: Employee) => void;
@@ -303,7 +305,7 @@ function EmployeeCardBase({
           <span
             className={`rounded-full px-2 py-1 text-[10px] font-bold ${e.status === "active" ? "bg-primary/10 text-primary" : "bg-destructive/10 text-destructive"}`}
           >
-            {e.status === "active" ? "فعال" : "موقوف"}
+            {e.status === "active" ? "فعال" : e.status === "inactive" ? "مؤرشف" : "موقوف"}
           </span>
           {e.isVip && (
             <span className="rounded-full border border-amber-400/40 bg-amber-400/10 px-2 py-1 text-[10px] font-black text-amber-500">
@@ -339,7 +341,7 @@ function EmployeeCardBase({
             className={`mt-0.5 font-bold ${escapeStatus === "escaped" ? "text-destructive" : "text-primary"}`}
           >
             {escapeStatus === "escaped"
-              ? "هارب من العمل"
+              ? "هارب من العمل دون إذن"
               : escapeStatus === "returned"
                 ? "عاد للعمل"
                 : "طبيعي"}
@@ -453,6 +455,18 @@ function EmployeeCardBase({
             <span>عودة</span>
           </button>
         )}
+        {canManage && e.status !== "active" && (
+          <button
+            type="button"
+            className="inline-flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-[9px] font-bold transition active:scale-95 disabled:opacity-50 border-emerald-500/30 bg-emerald-500/5 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
+            onClick={() => onRestore(e)}
+            title="إعادة الموظف إلى العمل مع الاحتفاظ بسجله السابق"
+            aria-label="إعادة الموظف إلى العمل"
+          >
+            <RotateCcw className="h-4 w-4" aria-hidden="true" />
+            <span>إعادة للعمل</span>
+          </button>
+        )}
         {canManage && (
           <button
             type="button"
@@ -470,11 +484,11 @@ function EmployeeCardBase({
             type="button"
             className="inline-flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-[9px] font-bold transition active:scale-95 disabled:opacity-50 border-destructive/20 bg-destructive/5 text-destructive hover:bg-destructive/10"
             onClick={() => onRemove(e)}
-            title="حذف"
-            aria-label="حذف"
+            title="أرشفة الموظف مع الاحتفاظ بسجله"
+            aria-label="أرشفة الموظف"
           >
             <Trash2 className="h-4 w-4" aria-hidden="true" />
-            <span>حذف</span>
+            <span>أرشفة</span>
           </button>
         )}
         {e.deviceId && (
@@ -498,6 +512,7 @@ const EmployeeCard = memo(
   (a, b) =>
     a.canManage === b.canManage &&
     a.escapeStatus === b.escapeStatus &&
+    a.onRestore === b.onRestore &&
     a.location?.name === b.location?.name &&
     a.e.id === b.e.id &&
     a.e.name === b.e.name &&
@@ -531,7 +546,7 @@ export default function ManagerEmployees() {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<
-    "all" | "active" | "suspended"
+    "all" | "active" | "suspended" | "inactive"
   >("all");
   const [scheduleFilter, setScheduleFilter] = useState<
     "all" | "ADMIN" | "ROTATION"
@@ -1033,25 +1048,51 @@ export default function ManagerEmployees() {
     setError(null);
   };
   const remove = async (e: Employee) => {
-    if (!confirm(`حذف الموظف «${e.name}»؟`)) return;
+    if (!confirm(`أرشفة الموظف «${e.name}»؟ سيبقى سجله محفوظًا في دليل الموظفين والتقارير.`)) return;
     setError(null);
     try {
       if (backendEnabled) {
+        // The API archives the employee and retains the identity and history.
+        // Reload the authoritative directory so the archived employee remains visible.
         await deleteBackendEmployee(e.id);
-        setEmployees((prev) => prev.filter((item) => item.id !== e.id));
-        setEscapeEvents((prev) =>
-          prev.filter((item) => item.employeeId !== e.id),
-        );
+        await load(false);
       } else {
-        const nextEmployees = employees.filter((x) => x.id !== e.id);
+        // Keep a local directory tombstone instead of erasing the employee identity.
+        const nextEmployees = employees.map((item) =>
+          item.id === e.id ? { ...item, status: "inactive" as const } : item,
+        );
         saveEmployees(nextEmployees);
         setEmployees(nextEmployees);
       }
-      toast.success("تم حذف الموظف بنجاح");
+      toast.success("تمت أرشفة الموظف؛ بقي سجله محفوظاً في دليل الموظفين");
     } catch (err) {
       const message = err instanceof Error ? err.message : "تعذر حذف الموظف.";
       setError(message);
       toast.error("تعذر حذف الموظف", message);
+    }
+  };
+  const restoreEmployee = async (e: Employee) => {
+    if (!confirm(`إعادة الموظف «${e.name}» إلى العمل؟ سيُسجّل النظام حدث إعادة تعيين/مباشرة جديداً مع الاحتفاظ بكامل سجله السابق.`)) return;
+    setError(null);
+    try {
+      if (backendEnabled) {
+        await updateBackendEmployee(e.id, {
+          status: "active",
+          lifecycleReason: "إعادة الموظف إلى العمل بعد عودته",
+        });
+        await load(false);
+      } else {
+        const nextEmployees = employees.map((item) =>
+          item.id === e.id ? { ...item, status: "active" as const } : item,
+        );
+        saveEmployees(nextEmployees);
+        setEmployees(nextEmployees);
+      }
+      toast.success("تمت إعادة الموظف إلى العمل مع الاحتفاظ بسجله السابق");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "تعذرت إعادة الموظف إلى العمل.";
+      setError(message);
+      toast.error("تعذرت إعادة الموظف إلى العمل", message);
     }
   };
   const resetDevice = async (e: Employee) => {
@@ -1380,6 +1421,7 @@ export default function ManagerEmployees() {
                 >
                   <option value="active">فعال</option>
                   <option value="suspended">موقوف</option>
+                  <option value="inactive">مؤرشف / منتهي الخدمة</option>
                 </select>
               </Field>
             </div>
@@ -1787,6 +1829,7 @@ export default function ManagerEmployees() {
                 <option value="all">كل الحالات</option>
                 <option value="active">فعال</option>
                 <option value="suspended">موقوف</option>
+                <option value="inactive">مؤرشف / منتهي الخدمة</option>
               </select>
               <select
                 className="input"
@@ -1842,6 +1885,7 @@ export default function ManagerEmployees() {
                   escapeStatus={escapeStatusFor(e.id)}
                   onEdit={edit}
                   onRemove={remove}
+                  onRestore={restoreEmployee}
                   onReset={resetDevice}
                   onDirect={direct}
                   onEscape={(x) => void changeEscape(x, "escaped")}
