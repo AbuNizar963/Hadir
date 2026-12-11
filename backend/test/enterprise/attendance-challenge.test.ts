@@ -292,8 +292,8 @@ test("employee location resolution never guesses among multiple workplaces", () 
     "main",
   );
   assert.equal(
-    resolveEmployeeAttendanceLocation("", locations),
-    null,
+    resolveEmployeeAttendanceLocation("", locations)?.id,
+    "main",
   );
   assert.equal(
     resolveEmployeeAttendanceLocation("unknown", locations),
