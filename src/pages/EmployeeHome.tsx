@@ -227,6 +227,28 @@ async function loadEmployeeEscapeEvents(
   }
 }
 
+
+type SmartCountdownState = { kind: "next" | "off" | "active" | "leave" | "permission"; target: Date | null; badge: string; title: string; helper: string; tone: "blue" | "amber" | "green" | "purple" | "cyan" };
+function formatDateTimeForEmployee(value: Date) {
+  return value.toLocaleString("ar-EG", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+}
+function SmartCountdownPanel({ state, now }: { state: SmartCountdownState; now: Date }) {
+  const remaining = state.target ? Math.max(0, Math.floor((state.target.getTime() - now.getTime()) / 1000)) : null;
+  const days = remaining === null ? 0 : Math.floor(remaining / 86400);
+  const hours = remaining === null ? 0 : Math.floor((remaining % 86400) / 3600);
+  const minutes = remaining === null ? 0 : Math.floor((remaining % 3600) / 60);
+  const seconds = remaining === null ? 0 : remaining % 60;
+  const dayMode = state.kind === "off" || state.kind === "leave";
+  const tones = { blue:"border-sky-400/25 bg-sky-400/10 text-sky-300", amber:"border-amber-400/25 bg-amber-400/10 text-amber-300", green:"border-emerald-400/30 bg-emerald-400/10 text-emerald-300", purple:"border-violet-400/25 bg-violet-400/10 text-violet-300", cyan:"border-cyan-400/25 bg-cyan-400/10 text-cyan-300" };
+  const n = (v:number) => normalizeDigits(String(v).padStart(2,"0"));
+  return <div className="relative mt-5 overflow-hidden rounded-2xl border border-slate-700/80 bg-[#0B131E] p-4 sm:p-5">
+    <div className="pointer-events-none absolute -left-12 -top-16 h-36 w-36 rounded-full bg-emerald-500/10 blur-3xl" />
+    <div className="relative flex items-start justify-between gap-3"><div className="min-w-0"><div className="text-xs text-slate-400">العداد الذكي الموحد</div><h2 className="mt-1 text-base font-extrabold text-white sm:text-lg">{state.title}</h2></div><span className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold ${tones[state.tone]}`}>{state.badge}</span></div>
+    <div className="relative mt-6 text-center">{remaining === null ? <div className="py-3 text-sm font-bold text-slate-400">موعد العودة غير متاح حالياً</div> : remaining === 0 ? <div className="py-3 text-xl font-black text-emerald-300">حان الموعد</div> : <><div dir="ltr" className="flex items-center justify-center gap-2 font-mono text-4xl font-black tracking-wider text-white tabular-nums sm:text-5xl">{dayMode && <><span className="text-emerald-400">{n(days)}</span><span className="text-xs text-slate-500">ي</span></>}<span>{n(hours)}</span><span className="text-slate-600">:</span><span>{n(minutes)}</span>{!dayMode && <><span className="text-slate-600">:</span><span className="text-emerald-400">{n(seconds)}</span></>}</div><div className="mt-2 flex justify-center gap-6 text-[10px] text-slate-500">{dayMode && <span>يوم</span>}<span>ساعة</span><span>دقيقة</span>{!dayMode && <span>ثانية</span>}</div></>}</div>
+    <div className="relative mt-5 rounded-xl border border-slate-700/60 bg-[#121C2A] px-3 py-3 text-center text-xs leading-6 text-slate-300">{state.helper}</div>
+  </div>;
+}
+
 export default function EmployeeHome() {
   const nav = useNavigate();
   const session = currentSession();
@@ -789,8 +811,8 @@ export default function EmployeeHome() {
       </Centered>
     );
   return (
-    <div className="min-h-screen bg-background">
-      <main className="employee-home-page max-w-3xl mx-auto px-4 sm:px-5 pb-16 space-y-5">
+    <div className="min-h-screen bg-[#090F16] text-slate-100">
+      <main className="employee-home-page max-w-3xl mx-auto px-3 sm:px-5 pb-16 pt-3 space-y-4">
         <section className="hud-card relative overflow-hidden p-5 sm:p-6 shadow-lg shadow-black/[0.04]">
           <div className="pointer-events-none absolute -left-16 -top-20 h-48 w-48 rounded-full bg-primary/[0.07] blur-3xl" />
           <div className="flex items-start justify-between gap-4">
@@ -839,67 +861,33 @@ export default function EmployeeHome() {
               </div>
             </div>
           </div>
-          <div
-            className={`mt-5 rounded-2xl border p-4 ${activeStatus.tone === "danger" ? "border-destructive/40 bg-destructive/8" : activeStatus.tone === "warning" ? "border-[hsl(var(--warning))]/40 bg-[hsl(var(--warning))]/10" : activeStatus.tone === "primary" ? "border-primary/30 bg-primary/8" : "border-accent/30 bg-accent/8"}`}
-          >
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <div className="text-xs text-muted-foreground">حالة اليوم</div>
-                <div className="font-black text-lg mt-0.5">
-                  {activeStatus.label}
-                </div>
-              </div>
-              <span
-                className={`badge ${activeStatus.tone === "danger" ? "bg-destructive/15 text-destructive" : activeStatus.tone === "warning" ? "bg-[hsl(var(--warning))]/15 text-[hsl(var(--warning))]" : activeStatus.tone === "primary" ? "bg-primary/15 text-primary" : "bg-accent/15 text-accent"}`}
-              >
-                {activeStatus.label}
-              </span>
-            </div>
-            <div className="text-xs text-muted-foreground mt-1">
-              {activeStatus.detail}
-            </div>
-            <div className="text-[11px] text-muted-foreground mt-1">
-              {isRotation
-                ? schedule.detail ||
-                  `اليوم ${schedule.cycleDay ?? 1} من أيام العمل`
-                : schedule.label}
-            </div>
-            <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <CountdownTile
-                label="بداية العمل"
-                target={period.start ?? null}
-                now={now}
-              />
-              <CountdownTile
-                label="نهاية العمل"
-                target={
-                  period.isWorkDay && period.end && period.end > now
-                    ? period.end
-                    : null
-                }
-                emptyLabel="لا يوجد دوام جارٍ"
-                now={now}
-              />
-              <CountdownTile
-                label="موعد العمل التالي"
-                target={nextWorkPeriod?.start ?? (countdown.kind === "NEXT_WORK_START" ? countdown.target : null)}
-                now={now}
-              />
-            </div>
-          </div>
+          {(() => {
+            const permissionRequest = todayRequests.find((request) => String(request.type).toLowerCase() === "permission");
+            const permissionEnd = (permissionRequest as EmployeeRequest & { endAt?: string })?.endAt;
+            const smartState: SmartCountdownState = activeLeave
+              ? { kind:"leave", target:nextWorkPeriod?.start ?? null, badge:"في إجازة معتمدة", title:"تنتهي الإجازة ويعود الدوام بعد:", helper:nextWorkPeriod?.start ? `تاريخ العودة للعمل: ${formatDateTimeForEmployee(nextWorkPeriod.start)}` : "أنت في إجازة معتمدة حالياً", tone:"purple" }
+              : activePermission
+                ? { kind:"permission", target:permissionEnd && Number.isFinite(Date.parse(permissionEnd)) ? new Date(permissionEnd) : null, badge:"إذن رسمي • مغادرة", title:"متبقي على نهاية الإذن والعودة:", helper:permissionEnd ? `وقت العودة المقرر: ${formatTime(permissionEnd)}` : "العودة للدوام بعد انتهاء الإذن", tone:"cyan" }
+                : openSession && period.end
+                  ? { kind:"active", target:period.end, badge:"دوام جارٍ • نشط", title:"ينتهي دوامك الحالي بعد:", helper:`تم تسجيل الحضور بنجاح · ينتهي الدوام الساعة ${formatTime(period.end.toISOString())}`, tone:"green" }
+                  : !schedule.isWorkDay
+                    ? { kind:"off", target:nextWorkPeriod?.start ?? null, badge:schedule.label, title:"يبدأ عملك القادم بعد:", helper:nextWorkPeriod?.start ? `يوم العمل القادم: ${formatDateTimeForEmployee(nextWorkPeriod.start)}` : schedule.detail || "لا يوجد موعد عمل قادم محدد في الجدول", tone:"amber" }
+                    : { kind:"next", target:nextWorkPeriod?.start ?? period.start, badge:"خارج الدوام", title:"موعد الدوام القادم بعد:", helper:nextWorkPeriod?.start ? `يبدأ الدوام القادم: ${formatDateTimeForEmployee(nextWorkPeriod.start)}` : period.start ? `يبدأ الدوام الساعة ${formatTime(period.start.toISOString())}` : "موعد بداية العمل حسب الجدول المعتمد", tone:"blue" };
+            return <SmartCountdownPanel state={smartState} now={now} />;
+          })()}
           {late > 0 && (
             <div className="mt-3 rounded-xl border border-[hsl(var(--warning))]/40 bg-[hsl(var(--warning))]/10 p-3 text-xs text-[hsl(var(--warning))]">
               تم رصد تأخر {normalizeDigits(String(late))} دقيقة عن بداية الفترة.
             </div>
           )}
         </section>
-        <section className="grid grid-cols-1 sm:grid-cols-2 gap-3" aria-label="إجراءات الحضور والانصراف">
+        <section className="grid grid-cols-2 gap-2 sm:gap-3" aria-label="إجراءات الحضور والانصراف">
           <Link
             to="/employee/scan/check-in"
             aria-disabled={!canCheckIn}
             tabIndex={canCheckIn ? 0 : -1}
             onClick={(event) => { if (!canCheckIn) event.preventDefault(); }}
-            className={`group hud-card relative flex min-h-44 flex-col p-5 sm:p-6 transition-all duration-200 ${canCheckIn ? "border-primary/30 hover:-translate-y-1 hover:border-primary/60 hover:shadow-lg hover:shadow-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" : "pointer-events-none cursor-not-allowed opacity-60"}`}
+            className={`group hud-card relative flex min-h-36 flex-col p-3 sm:min-h-40 sm:p-5 transition-all duration-200 ${canCheckIn ? "border-primary/30 hover:-translate-y-1 hover:border-primary/60 hover:shadow-lg hover:shadow-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" : "pointer-events-none cursor-not-allowed opacity-60"}`}
           >
             <div className="mb-4 flex items-center justify-between">
               <span className={`grid h-14 w-14 place-items-center rounded-2xl border ${canCheckIn ? "border-primary/20 bg-primary/10 text-primary" : "border-border bg-secondary/70 text-muted-foreground"}`}>
