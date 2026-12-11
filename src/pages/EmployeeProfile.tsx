@@ -1,3 +1,4 @@
+import { getBackendApiUrl } from "@/lib/apiUrl";
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { currentSession } from "@/lib/auth";
@@ -5,9 +6,7 @@ import { getBackendEmployeeProfile } from "@/lib/backend";
 import { compressProfileImageDataUrl } from "@/lib/imageCompression";
 import EmployeeDigitalCard from "@/components/employee/EmployeeDigitalCard";
 
-const API_URL = String(
-  import.meta.env.VITE_API_URL || "https://hadir-api.abunizar963.workers.dev",
-).replace(/\/$/, "");
+const API_URL = getBackendApiUrl();
 const deviceId = () => localStorage.getItem("hadir.device.id") || "";
 const EMPLOYEE_PASSWORD_MIN_LENGTH = 4;
 const EMPLOYEE_PASSWORD_PATTERN = /^[A-Za-z0-9]+$/;
