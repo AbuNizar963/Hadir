@@ -481,29 +481,16 @@ function getRotationInfo(
   const cycleDay = diff - cycleIndex * cycleLength;
   const periodStartDay = addLocalDaysToKey(startDay, cycleIndex * cycleLength);
   const periodStart = localDateTimeUtc(periodStartDay, startTime, timeZone);
-  // The final calendar day of a rotation is still a work day until the
-  // configured start time is reached (for example, Friday 09:00 → Tuesday
-  // 09:00 for a four-day rotation). Do not switch to rest at midnight.
-  const periodEnd = localDateTimeUtc(
-    addLocalDaysToKey(periodStartDay, daysOn),
-    startTime,
-    timeZone,
-  );
-  if (
-    cycleDay < daysOn ||
-    (cycleDay === daysOn && target.getTime() < periodEnd.getTime())
-  ) {
-    const activeWorkDay = Math.min(cycleDay, daysOn - 1);
+  if (cycleDay < daysOn)
     return {
       firstStart,
       periodStart,
       daysOn,
       daysOff,
-      cycleDay: activeWorkDay,
-      workDay: activeWorkDay,
+      cycleDay,
+      workDay: cycleDay,
       phase: "WORK",
     };
-  }
   return {
     firstStart,
     periodStart,
