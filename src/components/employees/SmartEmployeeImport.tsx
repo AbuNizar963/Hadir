@@ -269,6 +269,16 @@ function parseStatus(value: unknown): "active" | "suspended" {
     ? "suspended"
     : "active";
 }
+function normalizeClockTime(value: unknown): string | null {
+  const raw = text(value).replace(/[٠-٩]/g, (digit) =>
+    String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)),
+  );
+  const match = /^(\\d{1,2}):([0-5]\\d)$/.exec(raw);
+  if (!match) return null;
+  const hour = Number(match[1]);
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23) return null;
+  return `${String(hour).padStart(2, "0")}:${match[2]}`;
+}
 function parseDays(value: unknown) {
   const raw = text(value);
   if (!raw) return [0, 1, 2, 3, 4];
@@ -469,11 +479,15 @@ export default function SmartEmployeeImport({
           ? parseStatus(row[mapping.status])
           : "active";
         const workStartTime = mapping.workStartTime
-          ? text(row[mapping.workStartTime]) || "08:00"
-          : "08:00";
+          ? normalizeClockTime(row[mapping.workStartTime])
+          : null;
         const workEndTime = mapping.workEndTime
-          ? text(row[mapping.workEndTime]) || "16:00"
-          : "16:00";
+          ? normalizeClockTime(row[mapping.workEndTime])
+          : null;
+        if (!workStartTime || !workEndTime) {
+          invalid++;
+          continue;
+        }
         const gracePeriodMinutes = mapping.gracePeriodMinutes
           ? Math.max(
               0,
