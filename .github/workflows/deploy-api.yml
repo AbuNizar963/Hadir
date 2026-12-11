@@ -415,7 +415,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          code="$(curl -sS -o /tmp/bootstrap.json -w '%{http_code}' https://hadir-api.abunizar963.workers.dev/api/bootstrap)"; cat /tmp/bootstrap.json
+          code="$(curl -sS -o /tmp/bootstrap.json -w '%{http_code}' $API_PRODUCTION_URL/api/bootstrap)"; cat /tmp/bootstrap.json
           case "$code" in 200|401) exit 0;; *) echo "Unexpected /api/bootstrap status: $code"; exit 1;; esac
 
       - name: Verify previous-month archive lifecycle
