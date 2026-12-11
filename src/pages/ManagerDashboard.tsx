@@ -22,7 +22,6 @@ type Filter =
   | "late"
   | "notStarted"
   | "rest"
-  | "notStarted"
   | "leave"
   | "permission"
   | "escaped";
@@ -33,6 +32,7 @@ type Tone =
   | "absent"
   | "late"
   | "rest"
+  | "notStarted"
   | "leave"
   | "permission"
   | "escaped";
@@ -494,7 +494,8 @@ function StatusShortcut({
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`hud-card flex min-h-[116px] items-center justify-between gap-3 p-4 text-center transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${style} ${
+      style={semanticStyle}
+      className={`hud-card flex min-h-[116px] items-center justify-between gap-3 p-4 text-center transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${tone === "all" ? "border-border bg-secondary/30 text-foreground" : ""} ${
         active ? "ring-2 ring-primary/40" : ""
       }`}
     >
