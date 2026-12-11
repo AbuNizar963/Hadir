@@ -2,7 +2,6 @@ import {
   dateKey,
   getAttendanceShift,
   getAttendanceShiftForDay,
-  getAdministrativeWorkDays,
   localDateTime,
 } from "./attendance-period";
 import { handleDailyStatus } from "./attendance-engine";
@@ -59,24 +58,15 @@ function distanceMeters(
     ).toFixed(2),
   );
 }
-function currentShift(employee: any, now: Date, timeZone = TZ) {
+export function currentShift(employee: any, now: Date, timeZone = TZ) {
   if (String(employee.scheduleType || "").toUpperCase() === "ROTATION")
     return getAttendanceShiftForDay(employee, dateKey(now, timeZone), timeZone);
-  const shift = getAttendanceShift(employee, now, timeZone);
-  if (shift.kind === "ADMIN") {
-    const weekday = new Intl.DateTimeFormat("en-US", {
-      timeZone: timeZone,
-      weekday: "short",
-    }).format(now);
-    const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    return {
-      ...shift,
-      isWorkDay:
-        shift.isWorkDay &&
-        getAdministrativeWorkDays(employee).includes(weekdays.indexOf(weekday)),
-    };
-  }
-  return shift;
+
+  // getAttendanceShift already resolves an active administrative shift from
+  // either the current local day or the previous local day. Its isWorkDay
+  // value is based on the shift's start day; rechecking today's weekday here
+  // incorrectly rejects overnight shifts after midnight.
+  return getAttendanceShift(employee, now, timeZone);
 }
 async function employeeLocation(db: D1Database, employeeId: string) {
   const employee = await db
