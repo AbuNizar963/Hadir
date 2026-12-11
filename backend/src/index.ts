@@ -1385,7 +1385,9 @@ export default {
               employeeId,
               jobNumber,
               name,
-              String(b.phone || "").trim().slice(0, 32),
+              String(b.phone || "")
+                .trim()
+                .slice(0, 32),
               await hashPassword(pin),
               "active",
               null,

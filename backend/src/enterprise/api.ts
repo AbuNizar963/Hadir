@@ -256,7 +256,11 @@ export async function handleEnterpriseApi(
       return json({ error: "التاريخ والاختصاص والمناوب مطلوبة" }, 400, origin);
     if (!(await canAccessEmployee(env, currentActor, employeeId)))
       return json({ error: "لا يمكنك إسناد هذا الموظف" }, 403, origin);
-    const employee = await env.DB.prepare("SELECT name,phone FROM employees WHERE id=? LIMIT 1").bind(employeeId).first<any>();
+    const employee = await env.DB.prepare(
+      "SELECT name,phone FROM employees WHERE id=? LIMIT 1",
+    )
+      .bind(employeeId)
+      .first<any>();
     if (!employee) return json({ error: "الموظف غير موجود" }, 404, origin);
     const now = new Date().toISOString();
     const id = String(input.id || `${rosterDate}:${specialty}:${employeeId}`);
@@ -274,7 +278,9 @@ export async function handleEnterpriseApi(
         specialty,
         employeeId,
         String(input.position || ""),
-        String(input.phone || employee.phone || "").trim().slice(0, 32),
+        String(input.phone || employee.phone || "")
+          .trim()
+          .slice(0, 32),
         String(input.notes || ""),
         Number(input.sortOrder || 0),
         now,
