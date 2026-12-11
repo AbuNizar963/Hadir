@@ -858,6 +858,18 @@ export default function ManagerEmployees() {
       toast.warning(message);
       return;
     }
+    if (form.scheduleType === "ROTATION") {
+      const parsedRotationDate = /^\d{4}-\d{2}-\d{2}$/.test(form.rotationStartDate)
+        ? new Date(form.rotationStartDate + "T00:00:00.000Z")
+        : null;
+      if (!parsedRotationDate || !Number.isFinite(parsedRotationDate.getTime()) ||
+          parsedRotationDate.toISOString().slice(0, 10) !== form.rotationStartDate) {
+        const message = "حدد تاريخ بداية صحيحاً للمناوبة قبل الحفظ.";
+        setError(message);
+        toast.warning(message);
+        return;
+      }
+    }
     if (form.scheduleType === "ADMIN" && !form.workDays.length) {
       const message = "اختر يوم دوام واحدًا على الأقل.";
       setError(message);
