@@ -24,6 +24,7 @@ type FactRow = {
   expectedMinutes: number | null;
   checkInAt: string | null;
   checkOutAt: string | null;
+  checkOutOrigin?: "ACTUAL" | "SCHEDULED_OR_DERIVED" | null;
   workedMinutes: number | null;
   lateMinutes: number;
   earlyLeaveMinutes: number;
@@ -73,6 +74,18 @@ const jsonArray = (value: string | null | undefined): string[] => {
   }
 };
 
+export function classifyCheckOutOrigin(
+  checkOutAt: string | null | undefined,
+  events: Array<{ type?: unknown }>,
+): "ACTUAL" | "SCHEDULED_OR_DERIVED" | null {
+  if (!checkOutAt) return null;
+  return events.some(
+    (event) => String(event.type || "").trim().toLowerCase() === "check-out",
+  )
+    ? "ACTUAL"
+    : "SCHEDULED_OR_DERIVED";
+}
+
 const dateNumber = (day: string) =>
   Date.UTC(
     Number(day.slice(0, 4)),
@@ -111,8 +124,10 @@ export function findMissingFactRanges(
   to: string,
   rows: Array<Pick<FactRow, "attendanceDay">>,
   skipDay?: string,
+  forceMissingDays: string[] = [],
 ): Array<{ from: string; to: string }> {
   const materializedDays = new Set(rows.map((row) => row.attendanceDay));
+  const forcedDays = new Set(forceMissingDays);
   const ranges: Array<{ from: string; to: string }> = [];
   let rangeStart: string | null = null;
   let previousMissingDay: string | null = null;
@@ -128,7 +143,9 @@ export function findMissingFactRanges(
   const dayCount = daysBetween(from, to);
   for (let offset = 0; offset < dayCount; offset += 1) {
     const day = addDays(from, offset);
-    const missing = day !== skipDay && !materializedDays.has(day);
+    const missing =
+      day !== skipDay &&
+      (!materializedDays.has(day) || forcedDays.has(day));
 
     if (!missing) {
       flushRange();
@@ -146,6 +163,30 @@ export function findMissingFactRanges(
 
   flushRange();
   return ranges;
+}
+
+/**
+ * Detect missing employee/day facts even when another employee already has
+ * a fact for the same date. Daily status is the expected-row source; facts
+ * are the materialized reporting projection.
+ */
+export function findMissingFactEmployeeDays(
+  expectedRows: Array<{ attendanceDay: string; employeeId: string }>,
+  factRows: Array<{ attendanceDay: string; employeeId: string }>,
+  skipDay?: string,
+): string[] {
+  const factKeys = new Set(
+    factRows.map((row) => `${row.attendanceDay}\u0000${row.employeeId}`),
+  );
+  const missingDays = new Set<string>();
+
+  for (const row of expectedRows) {
+    if (row.attendanceDay === skipDay) continue;
+    const key = `${row.attendanceDay}\u0000${row.employeeId}`;
+    if (!factKeys.has(key)) missingDays.add(row.attendanceDay);
+  }
+
+  return [...missingDays].sort();
 }
 
 function validatePeriod(from: string, to: string) {
@@ -380,6 +421,16 @@ async function loadFacts(
     f.expected_minutes AS expectedMinutes,
     f.check_in_at AS checkInAt,
     f.check_out_at AS checkOutAt,
+    CASE
+      WHEN f.check_out_at IS NULL THEN NULL
+      WHEN EXISTS (
+        SELECT 1
+        FROM json_each(f.attendance_event_ids_json) ids
+        JOIN attendance a ON a.id = ids.value
+        WHERE LOWER(COALESCE(a.type, '')) = 'check-out'
+      ) THEN 'ACTUAL'
+      ELSE 'SCHEDULED_OR_DERIVED'
+    END AS checkOutOrigin,
     f.worked_minutes AS workedMinutes,
     f.late_minutes AS lateMinutes,
     f.early_leave_minutes AS earlyLeaveMinutes,
@@ -428,6 +479,7 @@ function deriveNotes(
     | "scheduleType"
     | "checkInAt"
     | "checkOutAt"
+    | "checkOutOrigin"
     | "scheduledEnd"
     | "exceptionCode"
     | "lateMinutes"
@@ -445,6 +497,8 @@ function deriveNotes(
   if (row.status === "ESCAPED") return "تم رصد هروب؛ يتطلب مراجعة الإدارة";
   if (row.exceptionCode === "MISSING_CHECKOUT")
     return "سُجل الحضور ولم يُسجل الانصراف";
+  if (row.checkOutOrigin === "SCHEDULED_OR_DERIVED")
+    return "انصراف مجدول أو محسوب آلياً؛ لا يوجد حدث انصراف فعلي مسجل";
   if (row.status === "ABSENT") return "لم يسجل حضورًا ولم يوجد عذر معتمد";
   if (
     row.scheduleType === "ROTATION" &&
@@ -510,6 +564,7 @@ function toPublicRow(row: FactRow) {
     expectedMinutes: row.expectedMinutes,
     checkInAt: row.checkInAt,
     checkOutAt: row.checkOutAt,
+    checkOutOrigin: row.checkOutOrigin || null,
     workedMinutes: row.workedMinutes,
     lateMinutes: Number(row.lateMinutes || 0),
     earlyLeaveMinutes: Number(row.earlyLeaveMinutes || 0),
@@ -759,6 +814,7 @@ async function loadLiveTodayFacts(
         expectedMinutes,
         checkInAt,
         checkOutAt,
+        checkOutOrigin: classifyCheckOutOrigin(checkOutAt, events),
         workedMinutes,
         lateMinutes,
         earlyLeaveMinutes,
@@ -774,6 +830,7 @@ async function loadLiveTodayFacts(
           scheduleType: String(row.scheduleType || "ADMIN"),
           checkInAt,
           checkOutAt,
+          checkOutOrigin: classifyCheckOutOrigin(checkOutAt, events),
           scheduledEnd: expectedEnd,
           exceptionCode,
           lateMinutes,
@@ -831,10 +888,32 @@ export async function buildProfessionalAttendanceReport(
         .bind(from, to, timezone, PROFESSIONAL_FACT_CALCULATION_VERSION)
         .first<any>();
   if (staleFact) {
+    // Never delete the last known projection before its replacement has been
+    // built successfully. If rebuilding fails, the old facts remain intact
+    // and the report request fails rather than silently losing report data.
+    if (options.rebuildStaleFacts === false) {
+      throw new Error(
+        "توجد حقائق حضور قديمة؛ لا يمكن عرض التقرير مع تعطيل إعادة البناء",
+      );
+    }
+
+    await ensureProfessionalAttendanceFacts(
+      env,
+      from,
+      to,
+      actor,
+      employeeId,
+      timezone,
+      asOf,
+    );
+
+    // The rebuild upserts current facts first. Only after every requested day
+    // has completed successfully do we remove rows that are still stale
+    // (for example, facts for employees no longer eligible on those dates).
     const deleteQuery = env.DB.prepare(
       `DELETE FROM attendance_reporting_facts WHERE attendance_day>=? AND attendance_day<=? AND (COALESCE(timezone,'')<>? OR calculation_version<>?)${employeeFilter}`,
     );
-    if (employeeId)
+    if (employeeId) {
       await deleteQuery
         .bind(
           from,
@@ -844,29 +923,51 @@ export async function buildProfessionalAttendanceReport(
           employeeId,
         )
         .run();
-    else
+    } else {
       await deleteQuery
         .bind(from, to, timezone, PROFESSIONAL_FACT_CALCULATION_VERSION)
         .run();
-    if (options.rebuildStaleFacts !== false)
-      await ensureProfessionalAttendanceFacts(
-        env,
-        from,
-        to,
-        actor,
-        employeeId,
-        timezone,
-        asOf,
-      );
+    }
+
     sourceRows = await loadFacts(env, from, to, employeeId);
   }
 
   const currentDay = systemDay(asOf, timezone);
+  const skipCurrentDay =
+    options.liveStatusPayload !== undefined ? currentDay : undefined;
+  const expectedFactQuery = env.DB.prepare(
+    `SELECT
+      s.attendance_day AS attendanceDay,
+      s.employee_id AS employeeId
+     FROM daily_attendance_status s
+     LEFT JOIN attendance_reporting_facts f
+       ON f.attendance_day = s.attendance_day
+      AND f.employee_id = s.employee_id
+     WHERE s.attendance_day >= ?
+       AND s.attendance_day <= ?
+       AND f.employee_id IS NULL
+       ${employeeId ? "AND s.employee_id = ?" : ""}`,
+  );
+  const expectedFactResult = employeeId
+    ? await expectedFactQuery.bind(from, to, employeeId).all<{
+        attendanceDay: string;
+        employeeId: string;
+      }>()
+    : await expectedFactQuery.bind(from, to).all<{
+        attendanceDay: string;
+        employeeId: string;
+      }>();
+  const partialMissingDays = findMissingFactEmployeeDays(
+    expectedFactResult.results || [],
+    sourceRows,
+    skipCurrentDay,
+  );
   const missingFactRanges = findMissingFactRanges(
     from,
     to,
     sourceRows,
-    options.liveStatusPayload !== undefined ? currentDay : undefined,
+    skipCurrentDay,
+    partialMissingDays,
   );
 
   // Historical reports must not silently omit an entire date merely because
