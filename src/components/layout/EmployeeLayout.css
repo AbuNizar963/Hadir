@@ -105,7 +105,6 @@
   }
 }
 
-
 /* Responsive viewport and safe-area handling for narrow phones and landscape. */
 @media (max-width: 380px) {
   .employee-shell .employee-utility-menu {
@@ -127,5 +126,7 @@
 }
 
 @supports not (overflow: clip) {
-  .employee-shell { overflow-x: hidden; }
+  .employee-shell {
+    overflow-x: hidden;
+  }
 }
