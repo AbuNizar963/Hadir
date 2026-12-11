@@ -85,11 +85,7 @@ const reportStatus = (
   if (baseStatus === "MISSING_CHECKOUT") return "MISSING_CHECKOUT";
   if (row.exceptionCode === "EARLY_LEAVE" || row.earlyLeaveMinutes > 0)
     return "EARLY_LEAVE";
-  if (
-    row.status === "PRESENT" &&
-    Boolean(row.checkOutAt) &&
-    row.overtimeMinutes <= 0
-  )
+  if (Boolean(row.checkOutAt) && row.overtimeMinutes <= 0)
     return "CHECKOUT_ON_TIME";
   return baseStatus;
 };
