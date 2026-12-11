@@ -853,7 +853,12 @@ export default function EmployeeHome() {
               />
               <CountdownTile
                 label="نهاية العمل"
-                target={period.end && period.end > now ? period.end : nextWorkPeriod?.end ?? null}
+                target={
+                  period.isWorkDay && period.end && period.end > now
+                    ? period.end
+                    : null
+                }
+                emptyLabel="لا يوجد دوام جارٍ"
                 now={now}
               />
               <CountdownTile
@@ -1215,7 +1220,7 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
-function CountdownTile({ label, target, now }: { label: string; target: Date | null; now: Date }) {
+function CountdownTile({ label, target, now, emptyLabel }: { label: string; target: Date | null; now: Date; emptyLabel?: string }) {
   const value = countdownText(target, now);
   const Icon = label === "بداية العمل" ? LogIn : label === "نهاية العمل" ? Clock3 : CalendarClock;
   const isReady = Boolean(target && target.getTime() <= now.getTime());
@@ -1231,10 +1236,10 @@ function CountdownTile({ label, target, now }: { label: string; target: Date | n
         {target && <span className="h-2 w-2 rounded-full bg-primary/70" aria-label="موعد محدد" />}
       </div>
       <div className="mono mt-4 min-h-9 text-xl font-black tracking-tight tabular-nums text-foreground sm:text-2xl">
-        {value || (isReady ? (label === "بداية العمل" ? "بدأ العمل" : "حان الموعد") : "—")}
+        {value || (isReady ? (label === "بداية العمل" ? "بدأ العمل" : "حان الموعد") : emptyLabel || "—")}
       </div>
       <div className="mt-1 text-[11px] text-muted-foreground">
-        {target ? formatTime(target.toISOString()) : "لا تتوفر بيانات جدول معتمدة"}
+        {target ? formatTime(target.toISOString()) : emptyLabel ? "تظهر عند بدء فترة العمل" : "لا تتوفر بيانات جدول معتمدة"}
       </div>
     </div>
   );
