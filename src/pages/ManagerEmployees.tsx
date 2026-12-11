@@ -216,6 +216,7 @@ function EmployeeCardBase({
   escapeStatus,
   onEdit,
   onRemove,
+  onRestore,
   onReset,
   onDirect,
   onCheckout,
@@ -231,6 +232,7 @@ function EmployeeCardBase({
   escapeStatus: "escaped" | "returned" | "none";
   onEdit: (e: Employee) => void;
   onRemove: (e: Employee) => void;
+  onRestore: (e: Employee) => void;
   onReset: (e: Employee) => void;
   onDirect: (e: Employee) => void;
   onCheckout: (e: Employee) => void;
@@ -451,6 +453,18 @@ function EmployeeCardBase({
           >
             <RotateCcw className="h-4 w-4" aria-hidden="true" />
             <span>عودة</span>
+          </button>
+        )}
+        {canManage && e.status !== "active" && (
+          <button
+            type="button"
+            className="inline-flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-[9px] font-bold transition active:scale-95 disabled:opacity-50 border-emerald-500/30 bg-emerald-500/5 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
+            onClick={() => onRestore(e)}
+            title="إعادة الموظف إلى العمل مع الاحتفاظ بسجله السابق"
+            aria-label="إعادة الموظف إلى العمل"
+          >
+            <RotateCcw className="h-4 w-4" aria-hidden="true" />
+            <span>إعادة للعمل</span>
           </button>
         )}
         {canManage && (
@@ -1056,6 +1070,30 @@ export default function ManagerEmployees() {
       toast.error("تعذر حذف الموظف", message);
     }
   };
+  const restoreEmployee = async (e: Employee) => {
+    if (!confirm(`إعادة الموظف «${e.name}» إلى العمل؟ سيُسجّل النظام حدث إعادة تعيين/مباشرة جديداً مع الاحتفاظ بكامل سجله السابق.`)) return;
+    setError(null);
+    try {
+      if (backendEnabled) {
+        await updateBackendEmployee(e.id, {
+          status: "active",
+          lifecycleReason: "إعادة الموظف إلى العمل بعد عودته",
+        });
+        await load(false);
+      } else {
+        const nextEmployees = employees.map((item) =>
+          item.id === e.id ? { ...item, status: "active" as const } : item,
+        );
+        saveEmployees(nextEmployees);
+        setEmployees(nextEmployees);
+      }
+      toast.success("تمت إعادة الموظف إلى العمل مع الاحتفاظ بسجله السابق");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "تعذرت إعادة الموظف إلى العمل.";
+      setError(message);
+      toast.error("تعذرت إعادة الموظف إلى العمل", message);
+    }
+  };
   const resetDevice = async (e: Employee) => {
     if (!confirm(`إلغاء ربط جهاز «${e.name}»؟`)) return;
     try {
@@ -1382,6 +1420,7 @@ export default function ManagerEmployees() {
                 >
                   <option value="active">فعال</option>
                   <option value="suspended">موقوف</option>
+                <option value="inactive">مؤرشف / منتهي الخدمة</option>
                 <option value="inactive">مؤرشف / منتهي الخدمة</option>
                 </select>
               </Field>
@@ -1845,6 +1884,7 @@ export default function ManagerEmployees() {
                   escapeStatus={escapeStatusFor(e.id)}
                   onEdit={edit}
                   onRemove={remove}
+                  onRestore={restoreEmployee}
                   onReset={resetDevice}
                   onDirect={direct}
                   onEscape={(x) => void changeEscape(x, "escaped")}
