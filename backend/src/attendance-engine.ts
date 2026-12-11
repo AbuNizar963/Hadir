@@ -8,7 +8,7 @@ import {
   calculatePermissionShiftAdjustment,
   type ApprovedPermissionInterval,
 } from "./permission-intervals";
-import { getRotationScheduleConfiguration } from "./attendance-period";
+import { getAdministrativeWorkDays, getRotationScheduleConfiguration, isAdministrativeWorkDaysConfigurationValid } from "./attendance-period";
 type Env = {
   DB: D1Database;
   APP_ORIGIN?: string;
@@ -233,25 +233,6 @@ function localDateTimeUtc(
     );
   return after[0]?.candidate || candidates[0] || new Date(wallTime);
 }
-function workDays(employee: EmployeeRow) {
-  try {
-    const parsed = JSON.parse(employee.workDaysJson || "[]");
-    if (Array.isArray(parsed)) {
-      const values = [
-        ...new Set(
-          parsed
-            .filter(
-              (n: unknown) =>
-                Number.isInteger(n) && Number(n) >= 0 && Number(n) <= 6,
-            )
-            .map(Number),
-        ),
-      ];
-      if (values.length) return values;
-    }
-  } catch {}
-  return [0, 1, 2, 3, 4];
-}
 function rotationParams(employee: EmployeeRow, timeZone = TZ) {
   const configuration = getRotationScheduleConfiguration(employee);
   if (!configuration) return null;
@@ -424,15 +405,20 @@ function scheduleFor(
     .trim()
     .toUpperCase();
   if (kind !== "ROTATION") {
+    const startTime = String(employee.workStartTime || "").trim();
+    const endTime = String(employee.workEndTime || "").trim();
+    const validClockTime = (value: string) =>
+      /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+    if (
+      !validClockTime(startTime) ||
+      !validClockTime(endTime) ||
+      !isAdministrativeWorkDaysConfigurationValid(employee)
+    )
+      return { work: false, status: "INVALID" as const, start: null, end: null };
     const weekday = new Date(dayNumber(day) * DAY_MS).getUTCDay();
-    if (!workDays(employee).includes(weekday))
+    if (!getAdministrativeWorkDays(employee).includes(weekday))
       return { work: false, status: "REST" as const, start: null, end: null };
-    const start = localDateTimeUtc(
-      day,
-      employee.workStartTime || "09:00",
-      timeZone,
-    );
-    const endTime = employee.workEndTime || "16:00";
+    const start = localDateTimeUtc(day, startTime, timeZone);
     const rawEnd = localDateTimeUtc(day, endTime, timeZone);
     const end =
       rawEnd.getTime() <= start.getTime()

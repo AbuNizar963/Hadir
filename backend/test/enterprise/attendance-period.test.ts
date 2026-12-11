@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   dateKey,
   getAttendanceShiftForDay,
+  getAdministrativeWorkDays,
+  isAdministrativeWorkDaysConfigurationValid,
   getRotationScheduleConfiguration,
   localDateTime,
 } from "../../src/attendance-period";
@@ -140,4 +142,69 @@ test("reports keep employees with invalid rotation schedules visible for correct
     ),
     true,
   );
+});
+test("an explicitly empty administrative workweek remains a rest schedule", () => {
+  const shift = getAttendanceShiftForDay(
+    {
+      scheduleType: "ADMIN",
+      workStartTime: "08:00",
+      workEndTime: "17:00",
+      workDaysJson: "[]",
+    },
+    "2026-12-13",
+  );
+
+  assert.equal(shift.kind, "ADMIN");
+  assert.equal(shift.isWorkDay, false);
+});
+
+test("administrative workday parsing does not turn malformed JSON into Sunday-Thursday", () => {
+  const shift = getAttendanceShiftForDay(
+    {
+      scheduleType: "ADMIN",
+      workStartTime: "08:00",
+      workEndTime: "17:00",
+      workDaysJson: "{invalid",
+    },
+    "2026-12-13",
+  );
+
+  assert.equal(shift.kind, "ADMIN");
+  assert.equal(shift.isWorkDay, false);
+});
+
+test("backend consumers share strict administrative workday normalization", () => {
+  assert.deepEqual(
+    getAdministrativeWorkDays({ workDaysJson: "[0,1,1,6,8,-1,null,\"2\"]" }),
+    [],
+  );
+  assert.deepEqual(getAdministrativeWorkDays({ workDaysJson: "[]" }), []);
+  assert.deepEqual(
+    getAdministrativeWorkDays({ workDaysJson: "{invalid" }),
+    [],
+  );
+  assert.equal(
+    isAdministrativeWorkDaysConfigurationValid({ workDaysJson: "[0,1,1,6,8,-1,null,\"2\"]" }),
+    false,
+  );
+});
+
+test("administrative workday parser accepts API employee shape as well as database rows", () => {
+  assert.deepEqual(
+    getAdministrativeWorkDays({ workDays: [0, 1, 4] }),
+    [0, 1, 4],
+  );
+  assert.deepEqual(
+    getAdministrativeWorkDays({ workDays: [], workDaysJson: "[0,1,2]" }),
+    [],
+  );
+});
+
+
+test("administrative workday configuration distinguishes an empty week from corrupt data", () => {
+  assert.equal(isAdministrativeWorkDaysConfigurationValid({ workDaysJson: "[]" }), true);
+  assert.equal(isAdministrativeWorkDaysConfigurationValid({ workDaysJson: "{invalid" }), false);
+  assert.equal(isAdministrativeWorkDaysConfigurationValid({ workDaysJson: "[0,1,8]" }), false);
+  assert.equal(isAdministrativeWorkDaysConfigurationValid({ workDays: [] }), true);
+  assert.equal(isAdministrativeWorkDaysConfigurationValid({ workDays: [0, 1, "2"] }), false);
 });

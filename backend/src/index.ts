@@ -1,3 +1,4 @@
+import { validateEmployeeSchedule } from "./schedule-validation";
 import {
   administratorCanAccessEmployee,
   resolveOrganizationAssignment,
@@ -1041,6 +1042,29 @@ export default {
         if (!current) return json({ error: "الموظف غير موجود" }, 404, origin);
         if (!(await administratorCanAccessEmployee(env.DB, actor, id)))
           return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
+        const scheduleFieldsChanged = [
+          "scheduleType",
+          "rotationStartDate",
+          "rotationDaysOn",
+          "rotationDaysOff",
+          "workStartTime",
+          "workEndTime",
+          "workDays",
+        ].some((field) => b[field] !== undefined);
+        if (scheduleFieldsChanged) {
+          const validation = validateEmployeeSchedule({
+            scheduleType: b.scheduleType !== undefined ? b.scheduleType : current.schedule_type,
+            rotationStartDate: b.rotationStartDate !== undefined ? b.rotationStartDate : current.rotation_start_date,
+            rotationDaysOn: b.rotationDaysOn !== undefined ? b.rotationDaysOn : current.rotation_days_on,
+            rotationDaysOff: b.rotationDaysOff !== undefined ? b.rotationDaysOff : current.rotation_days_off,
+            workStartTime: b.workStartTime !== undefined ? b.workStartTime : current.work_start_time,
+            workEndTime: b.workEndTime !== undefined ? b.workEndTime : current.work_end_time,
+            workDays: b.workDays,
+            workDaysJson: current.work_days_json,
+          });
+          if (!validation.ok)
+            return json({ error: validation.error }, 400, origin);
+        }
         const scopeWasRequested =
           b.organizationId !== undefined ||
           b.branchId !== undefined ||
@@ -1377,12 +1401,23 @@ export default {
           if (!parsedRotationDate || !Number.isFinite(parsedRotationDate.getTime()) ||
               parsedRotationDate.toISOString().slice(0, 10) !== rotationStartDate)
             return json({ error: "يجب تحديد تاريخ بداية مناوبة صحيح بصيغة YYYY-MM-DD" }, 400, origin);
-          const onDays = Number(b.rotationDaysOn ?? 7);
-          const offDays = Number(b.rotationDaysOff ?? 7);
+          const onDays = Number(b.rotationDaysOn ?? 4);
+          const offDays = Number(b.rotationDaysOff ?? 4);
           if (!Number.isInteger(onDays) || onDays < 1 || onDays > 31 ||
               !Number.isInteger(offDays) || offDays < 0 || offDays > 31)
             return json({ error: "أيام العمل والراحة في المناوبة غير صحيحة" }, 400, origin);
         }
+        const scheduleValidation = validateEmployeeSchedule({
+          scheduleType,
+          workStartTime,
+          workEndTime,
+          rotationStartDate,
+          rotationDaysOn: b.rotationDaysOn ?? 4,
+          rotationDaysOff: b.rotationDaysOff ?? 4,
+          workDays: b.workDays ?? [],
+        });
+        if (!scheduleValidation.ok)
+          return json({ error: scheduleValidation.error }, 400, origin);
         const assignment = await resolveOrganizationAssignment(env.DB, actor, {
           organizationId:
             actor.role === "owner"

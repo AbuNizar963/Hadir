@@ -158,21 +158,31 @@ export function getRotationScheduleConfiguration(
     cycleDays: onDays + offDays,
   };
 }
-function workDays(employee: any) {
+function administrativeWorkDaysResult(employee: any): { valid: boolean; days: number[] } {
+  let source: unknown;
   try {
-    const parsed = JSON.parse(String(employee.workDaysJson || "[]"));
-    if (Array.isArray(parsed)) {
-      const values = [
-        ...new Set(
-          parsed
-            .map(Number)
-            .filter((n: number) => Number.isInteger(n) && n >= 0 && n <= 6),
-        ),
-      ];
-      if (values.length) return values;
-    }
-  } catch {}
-  return [0, 1, 2, 3, 4];
+    source = employee?.workDays !== undefined
+      ? employee.workDays
+      : JSON.parse(String(employee?.workDaysJson ?? "[]"));
+  } catch {
+    return { valid: false, days: [] };
+  }
+  if (
+    !Array.isArray(source) ||
+    source.some((day: unknown) =>
+      !Number.isInteger(day) || Number(day) < 0 || Number(day) > 6
+    )
+  ) return { valid: false, days: [] };
+  return {
+    valid: true,
+    days: [...new Set(source as number[])].sort((a, b) => a - b),
+  };
+}
+export function isAdministrativeWorkDaysConfigurationValid(employee: any): boolean {
+  return administrativeWorkDaysResult(employee).valid;
+}
+export function getAdministrativeWorkDays(employee: any): number[] {
+  return administrativeWorkDaysResult(employee).days;
 }
 function rotationShiftForDay(
   employee: any,
@@ -252,7 +262,7 @@ export function getAttendanceShift(
           ? localDateTime(addDays(day, 1), endTime, tz)
           : rawEnd;
     if (
-      workDays(employee).includes(parts(start, tz).weekday) &&
+      getAdministrativeWorkDays(employee).includes(parts(start, tz).weekday) &&
       instant.getTime() >= start.getTime() &&
       instant.getTime() <= end.getTime() + 60000
     )
@@ -267,7 +277,7 @@ export function getAttendanceShift(
   return {
     start,
     end,
-    isWorkDay: workDays(employee).includes(parts(start, tz).weekday),
+    isWorkDay: getAdministrativeWorkDays(employee).includes(parts(start, tz).weekday),
     kind: "ADMIN",
   };
 }
@@ -328,7 +338,7 @@ export function getAttendanceShiftForDay(
   return {
     start,
     end,
-    isWorkDay: workDays(employee).includes(parts(start, tz).weekday),
+    isWorkDay: getAdministrativeWorkDays(employee).includes(parts(start, tz).weekday),
     kind: "ADMIN",
   };
 }
