@@ -44,14 +44,14 @@ export const ATTENDANCE_STATUS_COLORS: Record<
     border: "#16a34a",
   },
   CHECKOUT_ON_TIME: {
-    background: "#cffafe",
-    foreground: "#0e7490",
-    border: "#0891b2",
+    background: "#dbeafe",
+    foreground: "#1d4ed8",
+    border: "#3b82f6",
   },
   SCHEDULED_CHECKOUT: {
-    background: "#ecfeff",
-    foreground: "#155e75",
-    border: "#06b6d4",
+    background: "#e0f7ff",
+    foreground: "#005f99",
+    border: "#00a6d6",
   },
   LATE: {
     background: "#fef3c7",
