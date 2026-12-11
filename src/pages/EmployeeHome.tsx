@@ -200,7 +200,7 @@ async function loadEmployeeEscapeEvents(
 
 
 type SmartCountdownState = {
-  kind: "next" | "off" | "active" | "leave" | "permission";
+  kind: "next" | "off" | "active" | "leave" | "permission" | "completed";
   target: Date | null;
   badge: string;
   title: string;
@@ -271,7 +271,9 @@ function SmartCountdownPanel({
       <div className="relative mt-6 text-center">
         {remaining === null ? (
           <div className="py-3 text-sm font-bold text-muted-foreground">
-            موعد العودة غير متاح حالياً
+            {state.kind === "completed"
+              ? state.helper
+              : "موعد العودة غير متاح حالياً"}
           </div>
         ) : remaining === 0 ? (
           <div className="py-3 text-xl font-black text-primary">
@@ -976,14 +978,31 @@ export default function EmployeeHome() {
                   : "موعد العودة غير متاح في بيانات الإذن",
                 tone: "cyan",
               };
-            } else if (openSession && period.end) {
+            } else if (checkOut) {
+              smartState = {
+                kind: "completed",
+                target: null,
+                badge: "تم تسجيل الانصراف",
+                title: "اكتمل تسجيل دوامك اليوم",
+                helper: `وقت تسجيل الانصراف: ${formatTime(checkOut.timestamp)}`,
+                tone: "green",
+              };
+            } else if (
+              period.isWorkDay &&
+              period.start &&
+              period.end &&
+              now.getTime() >= period.start.getTime() &&
+              now.getTime() < period.end.getTime()
+            ) {
               smartState = {
                 kind: "active",
                 target: period.end,
-                badge: "دوام جارٍ • نشط",
-                title: "ينتهي دوامك الحالي بعد:",
-                helper: `تم تسجيل الحضور بنجاح · ينتهي الدوام الساعة ${formatTime(period.end.toISOString())}`,
-                tone: "green",
+                badge: openSession ? "دوام جارٍ • نشط" : "فترة العمل الحالية",
+                title: "تنتهي فترة العمل بعد:",
+                helper: openSession
+                  ? `تم تسجيل الحضور · ينتهي الدوام الساعة ${formatTime(period.end.toISOString())}`
+                  : "فترة العمل بدأت، لكن لم يُسجل حضورك بعد",
+                tone: openSession ? "green" : "amber",
               };
             } else if (!schedule.isWorkDay) {
               smartState = {
