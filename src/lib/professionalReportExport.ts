@@ -43,6 +43,7 @@ export type ProfessionalReportDay = {
   late: number;
   early: number;
   detail: string;
+  dataQuality?: string;
 };
 export type ProfessionalReportChart = { label: string; value: number };
 type ExportArgs = {
@@ -334,6 +335,7 @@ export function downloadProfessionalAttendanceReport(args: ExportArgs) {
     "التاريخ",
     "اليوم",
     "الحالة",
+    "جودة البيانات التاريخية",
     "وقت الحضور",
     "وقت الانصراف",
     "مدة العمل",
@@ -354,6 +356,7 @@ export function downloadProfessionalAttendanceReport(args: ExportArgs) {
         r.date,
         r.day,
         r.status,
+        r.dataQuality || "غير مصنف",
         r.checkIn,
         r.checkOut,
         r.worked,
