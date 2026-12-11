@@ -288,7 +288,7 @@ export function getEmployeeWorkPeriod(
   const periodStart = info.periodStart;
   const end = localDateTimeUtc(
     addLocalDaysToKey(dayKey(periodStart, timeZone), info.daysOn),
-    startTime,
+    employee.workStartTime || employee.rotationStartTime || "",
     timeZone,
   );
   if (target.getTime() < periodStart.getTime())
