@@ -48,3 +48,29 @@ test("uses the persisted administrative workweek when a patch omits it", () => {
     { ok: true },
   );
 });
+ 
+test("rejects explicit null values instead of validating stale persisted values", () => {
+  assert.equal(
+    validateEmployeeSchedule({ ...admin, workStartTime: null }).ok,
+    false,
+  );
+  assert.equal(
+    validateEmployeeSchedule({ ...rotation, rotationStartDate: null }).ok,
+    false,
+  );
+  assert.equal(
+    validateEmployeeSchedule({ ...admin, scheduleType: null }).ok,
+    false,
+  );
+});
+
+test("rejects malformed persisted administrative workday JSON", () => {
+  assert.equal(
+    validateEmployeeSchedule({
+      ...admin,
+      workDays: undefined,
+      workDaysJson: "{invalid",
+    }).ok,
+    false,
+  );
+});
