@@ -17,6 +17,7 @@ import {
 import { getEmployees, saveEmployees } from "@/lib/storage";
 import { generateId } from "@/lib/utils";
 import { hash } from "@/lib/hash";
+import { resolveEmployeeAttendanceLocation } from "@/lib/attendanceLocation";
 import {
   XLSX as ExportXLSX,
   autoFitColumns,
@@ -438,9 +439,9 @@ export default function SmartEmployeeImport({
       );
       const locations = backendEnabled ? await getBackendLocations() : [];
       const defaultLocation =
-        locations.find((l) => l.id === "main")?.id ||
-        locations[0]?.id ||
-        "main";
+        locations.length > 0
+          ? resolveEmployeeAttendanceLocation(undefined, locations)?.id || ""
+          : "main";
       let added = 0,
         skipped = 0,
         invalid = 0;
@@ -494,9 +495,23 @@ export default function SmartEmployeeImport({
         const rotationStartDate = mapping.rotationStartDate
           ? text(row[mapping.rotationStartDate]) || null
           : null;
-        const locationId = mapping.locationId
-          ? text(row[mapping.locationId]) || defaultLocation
-          : defaultLocation;
+        const importedLocationId = mapping.locationId
+          ? text(row[mapping.locationId])
+          : "";
+        const resolvedLocation =
+          locations.length > 0
+            ? resolveEmployeeAttendanceLocation(
+                importedLocationId || undefined,
+                locations,
+              )
+            : !importedLocationId || importedLocationId === "main"
+              ? { id: "main" }
+              : null;
+        if (!resolvedLocation) {
+          invalid++;
+          continue;
+        }
+        const locationId = resolvedLocation.id || defaultLocation;
         const specialties = mapping.specialties
           ? parseSpecialties(row[mapping.specialties])
           : ["general"];
