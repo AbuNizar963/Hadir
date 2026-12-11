@@ -158,23 +158,31 @@ export function getRotationScheduleConfiguration(
     cycleDays: onDays + offDays,
   };
 }
-export function getAdministrativeWorkDays(employee: any): number[] {
+function administrativeWorkDaysResult(employee: any): { valid: boolean; days: number[] } {
+  let source: unknown;
   try {
-    const source = employee?.workDays !== undefined
+    source = employee?.workDays !== undefined
       ? employee.workDays
       : JSON.parse(String(employee?.workDaysJson ?? "[]"));
-    if (!Array.isArray(source)) return [];
-    return [
-      ...new Set(
-        source.filter(
-          (day: unknown) =>
-            Number.isInteger(day) && Number(day) >= 0 && Number(day) <= 6,
-        ).map(Number),
-      ),
-    ].sort((a, b) => a - b);
   } catch {
-    return [];
+    return { valid: false, days: [] };
   }
+  if (
+    !Array.isArray(source) ||
+    source.some((day: unknown) =>
+      !Number.isInteger(day) || Number(day) < 0 || Number(day) > 6
+    )
+  ) return { valid: false, days: [] };
+  return {
+    valid: true,
+    days: [...new Set(source as number[])].sort((a, b) => a - b),
+  };
+}
+export function isAdministrativeWorkDaysConfigurationValid(employee: any): boolean {
+  return administrativeWorkDaysResult(employee).valid;
+}
+export function getAdministrativeWorkDays(employee: any): number[] {
+  return administrativeWorkDaysResult(employee).days;
 }
 function rotationShiftForDay(
   employee: any,
