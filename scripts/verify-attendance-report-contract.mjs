@@ -30,9 +30,10 @@ const checks = [
       reportApi.includes("checkOutOrigin"),
   ],
   [
-    "Attendance status colors are shared and cyan checkout is distinct from green presence",
-    attendanceStatus.includes('background: "#e0f7ff"') &&
-      attendanceStatus.includes('foreground: "#005f99"') &&
+    "Attendance status colors are shared and indigo scheduled checkout is distinct from green presence",
+    attendanceStatus.includes('background: "#e0e7ff"') &&
+      attendanceStatus.includes('foreground: "#3730a3"') &&
+      attendanceStatus.includes('border: "#6366f1"') &&
       attendanceStatus.includes('background: "#dbeafe"') &&
       attendanceStatus.includes('foreground: "#1d4ed8"') &&
       attendanceStatus.includes('background: "#dcfce7"') &&
