@@ -611,11 +611,11 @@ export default function EmployeeHome() {
     (request) => String(request.type).toLowerCase() === "leave",
   );
   const activeLeave = activeLeaveRequests.length > 0;
-  const activeLeaveEndDate = activeLeaveRequests
+  const activeLeaveEndDates = activeLeaveRequests
     .map((request) => String(request.endDate || request.startDate || "").slice(0, 10))
     .filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(value))
-    .sort()
-    .at(-1) || null;
+    .sort();
+  const activeLeaveEndDate = activeLeaveEndDates.pop() || null;
   const leaveReturnPeriod = useMemo(() => {
     if (!emp || !activeLeaveEndDate) return null;
     try {
