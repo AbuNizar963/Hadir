@@ -19,6 +19,8 @@ for (const path of files) if (readFileSync(path, "utf8").includes(HADIR_PRODUCTI
 assert.deepEqual(violations, [], "API origin must exist only in shared/deployment-origins.mjs");
 const frontendResolver = readFileSync(join(root, "src/lib/apiUrl.ts"), "utf8");
 assert.ok(frontendResolver.includes("HADIR_PRODUCTION_API_ORIGIN"));
+assert.ok(frontendResolver.includes("resolveHadirApiOrigin"));
+assert.ok(frontendResolver.includes("window.location.origin"));
 assert.ok(frontendResolver.includes("VITE_API_URL"));
 const pagesProxy = readFileSync(join(root, "functions/api/[[path]].ts"), "utf8");
 assert.ok(pagesProxy.includes("HADIR_PRODUCTION_API_ORIGIN"));
