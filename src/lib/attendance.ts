@@ -11,7 +11,6 @@ import {
   getBackendAttendance,
   getBackendEmployeeLocation,
   getBackendEmployeeProfile,
-  getBackendSettings,
   getBackendSystemTimeZone,
   getBackendRequests,
   backendEnabled,
@@ -91,22 +90,8 @@ export function todayRecords(employeeId: string): AttendanceRecord[] {
 export async function recordAttendance(
   args: RecordArgs,
 ): Promise<RecordResult> {
-  let settings = getSettings();
+  const settings = getSettings();
   let timeZone = getSystemTimeZone();
-  if (backendEnabled) {
-    try {
-      const cloud = await getBackendSettings();
-      settings = {
-        ...settings,
-        ...cloud,
-        adminAccounts: Array.isArray(cloud.adminAccounts)
-          ? cloud.adminAccounts
-          : settings.adminAccounts,
-      };
-    } catch (error) {
-      console.warn("تعذر تحميل إعدادات الحضور من Cloudflare D1:", error);
-    }
-  }
   if (backendEnabled) {
     try {
       const remote = await getBackendSystemTimeZone();
@@ -273,7 +258,10 @@ export async function recordAttendance(
 
   const submittedQr = args.qrCode.trim();
   const expectedQr = (settings.qrCode || "").trim();
-  if (!submittedQr || !expectedQr || submittedQr !== expectedQr)
+  if (
+    !submittedQr ||
+    (!backendEnabled && (!expectedQr || submittedQr !== expectedQr))
+  )
     return { ok: false, reason: "رمز QR غير صحيح أو لا يخص موقع العمل" };
   const mockCheck = await isLikelyMockedPosition(args.position);
   if (mockCheck.mocked)
