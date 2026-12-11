@@ -424,15 +424,15 @@ function scheduleFor(
     .trim()
     .toUpperCase();
   if (kind !== "ROTATION") {
-    const weekday = new Date(dayNumber(day) * DAY_MS).getUTCDay();
-    if (!workDays(employee).includes(weekday))
-      return { work: false, status: "REST" as const, start: null, end: null };
     const startTime = String(employee.workStartTime || "").trim();
     const endTime = String(employee.workEndTime || "").trim();
     const validClockTime = (value: string) =>
-      /^(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(value);
+      /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
     if (!validClockTime(startTime) || !validClockTime(endTime))
       return { work: false, status: "INVALID" as const, start: null, end: null };
+    const weekday = new Date(dayNumber(day) * DAY_MS).getUTCDay();
+    if (!workDays(employee).includes(weekday))
+      return { work: false, status: "REST" as const, start: null, end: null };
     const start = localDateTimeUtc(day, startTime, timeZone);
     const rawEnd = localDateTimeUtc(day, endTime, timeZone);
     const end =
