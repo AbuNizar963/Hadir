@@ -141,3 +141,32 @@ test("reports keep employees with invalid rotation schedules visible for correct
     true,
   );
 });
+test("an explicitly empty administrative workweek remains a rest schedule", () => {
+  const shift = getAttendanceShiftForDay(
+    {
+      scheduleType: "ADMIN",
+      workStartTime: "08:00",
+      workEndTime: "17:00",
+      workDaysJson: "[]",
+    },
+    "2026-12-13",
+  );
+
+  assert.equal(shift.kind, "ADMIN");
+  assert.equal(shift.isWorkDay, false);
+});
+
+test("administrative workday parsing does not turn malformed JSON into Sunday-Thursday", () => {
+  const shift = getAttendanceShiftForDay(
+    {
+      scheduleType: "ADMIN",
+      workStartTime: "08:00",
+      workEndTime: "17:00",
+      workDaysJson: "{invalid",
+    },
+    "2026-12-13",
+  );
+
+  assert.equal(shift.kind, "ADMIN");
+  assert.equal(shift.isWorkDay, false);
+});
