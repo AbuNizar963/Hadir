@@ -444,14 +444,14 @@ export default function EmployeeHome() {
     attendanceStatus = "LEAVE";
   } else if (activePermission) {
     attendanceStatus = "PERMISSION";
-  } else if (checkOut) {
-    attendanceStatus = "COMPLETED";
   } else if (
     period.kind === "ADMIN" &&
     period.end &&
     now.getTime() >= period.end.getTime()
   ) {
     attendanceStatus = "REST_AFTER_WORK";
+  } else if (checkOut) {
+    attendanceStatus = "COMPLETED";
   } else if (period.kind === "NOT_STARTED") {
     // Time-dependent state: this must be derived from `now`, not a stale API snapshot.
     attendanceStatus = "NOT_STARTED";
