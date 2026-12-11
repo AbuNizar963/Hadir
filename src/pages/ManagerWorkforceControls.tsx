@@ -1,3 +1,4 @@
+import { getBackendApiUrl } from "@/lib/apiUrl";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import ManagerLayout from "@/components/layout/ManagerLayout";
 
@@ -22,9 +23,7 @@ type WorkforcePayload = {
   employees?: Employee[];
 };
 
-const API = String(
-  import.meta.env.VITE_API_URL || "https://hadir-api.abunizar963.workers.dev",
-).replace(/\/$/, "");
+const API = getBackendApiUrl();
 
 const token = () => localStorage.getItem("hadir.api.token.admin") || "";
 
