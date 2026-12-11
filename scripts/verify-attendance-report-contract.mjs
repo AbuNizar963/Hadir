@@ -36,6 +36,12 @@ const checks = [
       webReport.includes("getAttendanceStatusStyle"),
   ],
   [
+    "Dashboard calendar labels do not rely on a fixed UTC offset",
+    managerDashboard.includes('new Date(`${today}T12:00:00.000Z`)') &&
+      managerDashboard.includes('timeZone: "UTC"') &&
+      !managerDashboard.includes("+03:00"),
+  ],
+  [
     "Web exports the complete canonical report rows",
     webReport.includes("rows.map((row) => [") &&
       webReport.includes("downloadProfessionalAttendanceReport"),
