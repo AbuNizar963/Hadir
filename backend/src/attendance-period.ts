@@ -164,9 +164,10 @@ export function getAdministrativeWorkDays(employee: any): number[] {
     if (!Array.isArray(parsed)) return [];
     return [
       ...new Set(
-        parsed
-          .map(Number)
-          .filter((day: number) => Number.isInteger(day) && day >= 0 && day <= 6),
+        parsed.filter(
+          (day: unknown) =>
+            Number.isInteger(day) && Number(day) >= 0 && Number(day) <= 6,
+        ).map(Number),
       ),
     ].sort((a, b) => a - b);
   } catch {
