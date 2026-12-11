@@ -45,6 +45,8 @@ function periodRecords(
   start: Date | null,
   end: Date | null,
 ) {
+  if (!start) return [];
+
   return rows
     .filter((record) => {
       if (record.employeeId !== employeeId) return false;
@@ -478,7 +480,7 @@ export default function EmployeeHome() {
   const canCheckIn = Boolean(
     emp &&
       (dailyAttendanceMode
-        ? dailyAttendanceWindowOpen
+        ? schedule.isWorkDay && dailyAttendanceWindowOpen
         : schedule.isWorkDay || earlyCheckInWindowOpen) &&
       period.kind !== "INVALID" &&
       !openSession &&
@@ -872,8 +874,10 @@ export default function EmployeeHome() {
             <div className="text-xs text-muted-foreground mt-1 leading-5">
               {openSession
                 ? "تم تسجيل حضورك · يمكنك الانصراف وفق الضوابط"
-                : dailyAttendanceMode && !dailyAttendanceCheckpoint
-                  ? "وقت التسجيل اليومي غير صالح · راجع الإدارة"
+                : dailyAttendanceMode && !schedule.isWorkDay
+                  ? "غير متاح خلال الراحة"
+                  : dailyAttendanceMode && !dailyAttendanceCheckpoint
+                    ? "وقت التسجيل اليومي غير صالح · راجع الإدارة"
                   : dailyAttendanceMode && !dailyAttendanceWindowOpen
                     ? `يفتح التسجيل اليومي الساعة ${dailyAttendanceClock}`
                     : earlyCheckInWindowOpen
