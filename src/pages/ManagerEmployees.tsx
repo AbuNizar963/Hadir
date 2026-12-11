@@ -69,8 +69,8 @@ const emptyForm: FormState = {
   pin: "",
   status: "active",
   scheduleType: "ADMIN",
-  workStartTime: "08:00",
-  workEndTime: "16:00",
+  workStartTime: "",
+  workEndTime: "",
   grace: "",
   earlyCheckoutGrace: "",
   workDays: [0, 1, 2, 3, 4],
@@ -96,6 +96,8 @@ const days = [
   "السبت",
 ];
 const rotationDays = Array.from({ length: 31 }, (_, i) => i + 1);
+const isValidClockTime = (value: string) =>
+  /^(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(value.trim());
 function initials(name: string) {
   return (
     name
@@ -114,8 +116,8 @@ function formFrom(e: Employee): FormState {
     pin: "",
     status: e.status,
     scheduleType: e.scheduleType || "ADMIN",
-    workStartTime: e.workStartTime || "08:00",
-    workEndTime: e.workEndTime || "16:00",
+    workStartTime: e.workStartTime || "",
+    workEndTime: e.workEndTime || "",
     grace: e.gracePeriodMinutes == null ? "" : String(e.gracePeriodMinutes),
     earlyCheckoutGrace:
       e.earlyCheckoutGraceMinutes == null
@@ -850,6 +852,12 @@ export default function ManagerEmployees() {
       toast.warning(message);
       return;
     }
+    if (!isValidClockTime(form.workStartTime) || !isValidClockTime(form.workEndTime)) {
+      const message = "أدخل وقت بداية ونهاية صحيحين لكل موظف بصيغة 24 ساعة (HH:MM).";
+      setError(message);
+      toast.warning(message);
+      return;
+    }
     if (form.scheduleType === "ADMIN" && !form.workDays.length) {
       const message = "اختر يوم دوام واحدًا على الأقل.";
       setError(message);
@@ -1376,18 +1384,20 @@ export default function ManagerEmployees() {
                   <option value="ROTATION">تناوبي</option>
                 </select>
               </Field>
-              <Field label="بداية الدوام">
+              <Field label="بداية الدوام" hint="مطلوب ويُحدد بشكل مستقل لكل موظف.">
                 <input
                   className="input w-full"
                   type="time"
+                  required
                   value={form.workStartTime}
                   onChange={(e) => setField("workStartTime", e.target.value)}
                 />
               </Field>
-              <Field label="نهاية الدوام">
+              <Field label="نهاية الدوام" hint="مطلوب ويُحدد بشكل مستقل لكل موظف.">
                 <input
                   className="input w-full"
                   type="time"
+                  required
                   value={form.workEndTime}
                   onChange={(e) => setField("workEndTime", e.target.value)}
                 />
