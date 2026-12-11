@@ -3,7 +3,18 @@
   --employee-topbar-h: 132px;
 }
 
-.employee-shell {\n  width: 100%;\n  min-width: 0;\n  overflow-x: clip;\n}\n\n.employee-shell main {\n  width: 100%;\n  min-width: 0;\n}\n\n.employee-shell .employee-menu-trigger {
+.employee-shell {
+  width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.employee-shell main {
+  width: 100%;
+  min-width: 0;
+}
+
+.employee-shell .employee-menu-trigger {
   anchor-name: --hadir-employee-menu-trigger;
 }
 
