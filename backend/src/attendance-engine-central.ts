@@ -34,6 +34,8 @@ type RebuildRow = {
   id: string;
   event_id: string;
   employee_id: string;
+  attendance_day: string;
+  reason: string;
   actor_id: string | null;
   actor_name: string | null;
   actor_role: string | null;
