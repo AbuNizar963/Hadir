@@ -1,16 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import 'package:hadir/core/hadir_brand.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  GoogleFonts.config.allowRuntimeFetching = false;
 
   group('HadirBrand theme parity', () {
     test('light theme exposes readable light surfaces and controls', () {
-      final theme = HadirBrand.theme(brightness: Brightness.light);
+      final theme = HadirBrand.theme(brightness: Brightness.light, loadRemoteFonts: false);
 
       expect(theme.brightness, Brightness.light);
       expect(theme.scaffoldBackgroundColor, HadirBrand.lightBackground);
@@ -22,7 +20,7 @@ void main() {
     });
 
     test('dark theme exposes readable dark surfaces and controls', () {
-      final theme = HadirBrand.theme(brightness: Brightness.dark);
+      final theme = HadirBrand.theme(brightness: Brightness.dark, loadRemoteFonts: false);
 
       expect(theme.brightness, Brightness.dark);
       expect(theme.scaffoldBackgroundColor, HadirBrand.darkBackground);
@@ -42,7 +40,7 @@ void main() {
 
     test('both themes define accessible foreground and background pairs', () {
       for (final brightness in Brightness.values) {
-        final theme = HadirBrand.theme(brightness: brightness);
+        final theme = HadirBrand.theme(brightness: brightness, loadRemoteFonts: false);
         final scheme = theme.colorScheme;
 
         expect(
