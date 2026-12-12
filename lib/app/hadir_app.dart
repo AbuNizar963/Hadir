@@ -110,10 +110,7 @@ class _UpdaterBootstrapState extends State<_UpdaterBootstrap>
       final token = await session.token() ?? await session.adminToken();
       if (token == null || token.isEmpty) return;
       final clock = await HadirApi(token: token).systemClock();
-      HadirTime.configure(
-        clock['timezone']!,
-        serverNow: clock['serverNow'],
-      );
+      HadirTime.configure(clock['timezone']!, serverNow: clock['serverNow']);
     } catch (_) {
       // Keep the last valid organization timezone while the device is offline.
     }
@@ -250,8 +247,11 @@ class _UpdateDialogState extends State<_UpdateDialog> {
   Widget _progressView(BuildContext context) {
     final progress = _progress;
     final rawPercent = progress?.percent ?? 0;
-    final target = rawPercent < 0 ? null : (rawPercent.clamp(0, 100) / 100).toDouble();
-    final primary = Theme.of(context).colorScheme.primary;
+    final target = rawPercent < 0
+        ? null
+        : (rawPercent.clamp(0, 100) / 100).toDouble();
+    final colors = Theme.of(context).colorScheme;
+    final primary = colors.primary;
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -269,13 +269,20 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                 width: 42,
                 height: 42,
                 decoration: BoxDecoration(
-                  color: _completed ? primary.withValues(alpha: .14) : Colors.white,
+                  color: _completed
+                      ? primary.withValues(alpha: .14)
+                      : colors.surfaceContainerHighest,
                   shape: BoxShape.circle,
                 ),
                 child: AnimatedSwitcher(
                   duration: const Duration(milliseconds: 300),
                   child: _completed
-                      ? Icon(Icons.check_rounded, key: const ValueKey('done'), color: primary, size: 25)
+                      ? Icon(
+                          Icons.check_rounded,
+                          key: const ValueKey('done'),
+                          color: primary,
+                          size: 25,
+                        )
                       : SizedBox(
                           key: const ValueKey('loading'),
                           width: 20,
@@ -342,10 +349,14 @@ class _UpdateDialogState extends State<_UpdateDialog> {
             width: 42,
             height: 42,
             decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.primary.withValues(alpha: .10),
+              color: Theme.of(context).colorScheme.primary
+                  .withValues(alpha: .10),
               borderRadius: BorderRadius.circular(13),
             ),
-            child: Icon(Icons.system_update_rounded, color: Theme.of(context).colorScheme.primary),
+            child: Icon(
+              Icons.system_update_rounded,
+              color: Theme.of(context).colorScheme.primary,
+            ),
           ),
           const SizedBox(width: 10),
           Expanded(child: Text('تحديث حاضر ${widget.update.versionName}')),
@@ -356,10 +367,17 @@ class _UpdateDialogState extends State<_UpdateDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('يتوفر إصدار جديد من التطبيق لتحسين الأداء وإضافة التحسينات.'),
-            if (widget.update.releaseNotes.isNotEmpty && !_downloading && !_completed) ...[
+            const Text(
+              'يتوفر إصدار جديد من التطبيق لتحسين الأداء وإضافة التحسينات.',
+            ),
+            if (widget.update.releaseNotes.isNotEmpty &&
+                !_downloading &&
+                !_completed) ...[
               const SizedBox(height: 14),
-              const Text('ملاحظات الإصدار', style: TextStyle(fontWeight: FontWeight.w800)),
+              const Text(
+                'ملاحظات الإصدار',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
               const SizedBox(height: 6),
               Text(widget.update.releaseNotes),
             ],

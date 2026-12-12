@@ -5,14 +5,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/session.dart';
 
-const _brand = Color(0xFF0B6B5A);
-const _brandDark = Color(0xFF064B40);
-const _soft = Color(0xFFE8F5F0);
-const _canvas = Color(0xFFF5F8F7);
-const _ink = Color(0xFF142D27);
-const _muted = Color(0xFF72827D);
-const _line = Color(0xFFDCE6E2);
-
 class ServicesPage extends StatefulWidget {
   const ServicesPage({super.key, this.initialTab = 0});
   final int initialTab;
@@ -22,6 +14,14 @@ class ServicesPage extends StatefulWidget {
 }
 
 class _ServicesPageState extends State<ServicesPage> {
+  ColorScheme get _colors => Theme.of(context).colorScheme;
+  Color get _brand => _colors.primary;
+  Color get _brandDark => _colors.primary.withValues(alpha: .88);
+  Color get _soft => _colors.surfaceContainerHighest;
+  Color get _ink => _colors.onSurface;
+  Color get _muted => _colors.onSurfaceVariant;
+  Color get _line => _colors.outlineVariant;
+
   final _dio = Dio(
     BaseOptions(
       connectTimeout: const Duration(seconds: 15),
@@ -62,11 +62,14 @@ class _ServicesPageState extends State<ServicesPage> {
     if (permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
     }
-    if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
+    if (permission == LocationPermission.denied ||
+        permission == LocationPermission.deniedForever) {
       throw Exception('اسمح لتطبيق حاضر باستخدام الموقع.');
     }
     return Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(accuracy: LocationAccuracy.medium),
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.medium,
+      ),
     );
   }
 
@@ -141,13 +144,17 @@ class _ServicesPageState extends State<ServicesPage> {
         'https://hadir-api.abunizar963.workers.dev/api/ai',
         data: {'question': text},
         options: Options(
-          headers: token == null ? <String, dynamic>{} : {'Authorization': 'Bearer $token'},
+          headers: token == null
+              ? <String, dynamic>{}
+              : {'Authorization': 'Bearer $token'},
         ),
       );
       final data = Map<String, dynamic>.from(response.data as Map);
       if (mounted) {
         setState(() {
-          _messages.add('Hadir AI: ${data['text'] ?? 'تعذر الحصول على إجابة.'}');
+          _messages.add(
+            'Hadir AI: ${data['text'] ?? 'تعذر الحصول على إجابة.'}',
+          );
         });
       }
     } catch (_) {
@@ -175,40 +182,42 @@ class _ServicesPageState extends State<ServicesPage> {
   }
 
   ThemeData _theme() {
-    final scheme = ColorScheme.fromSeed(seedColor: _brand, brightness: Brightness.light);
-    return ThemeData(
+    final baseTheme = Theme.of(context);
+    final scheme = baseTheme.colorScheme;
+
+    return baseTheme.copyWith(
       useMaterial3: true,
-      colorScheme: scheme.copyWith(primary: _brand, onPrimary: Colors.white),
-      scaffoldBackgroundColor: _canvas,
-      appBarTheme: const AppBarTheme(
-        backgroundColor: _canvas,
-        foregroundColor: _ink,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: scheme.surface,
+      appBarTheme: baseTheme.appBarTheme.copyWith(
+        backgroundColor: scheme.surface,
+        foregroundColor: scheme.onSurface,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
       ),
-      cardTheme: CardThemeData(
-        color: Colors.white,
+      cardTheme: baseTheme.cardTheme.copyWith(
+        color: scheme.surfaceContainerLow,
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(24),
-          side: const BorderSide(color: _line),
+          side: BorderSide(color: scheme.outlineVariant),
         ),
       ),
-      inputDecorationTheme: InputDecorationTheme(
+      inputDecorationTheme: baseTheme.inputDecorationTheme.copyWith(
         filled: true,
-        fillColor: Colors.white,
+        fillColor: scheme.surfaceContainerHighest,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(18),
-          borderSide: const BorderSide(color: _line),
+          borderSide: BorderSide(color: scheme.outlineVariant),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(18),
-          borderSide: const BorderSide(color: _line),
+          borderSide: BorderSide(color: scheme.outlineVariant),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(18),
-          borderSide: const BorderSide(color: _brand, width: 1.5),
+          borderSide: BorderSide(color: scheme.primary, width: 1.5),
         ),
       ),
     );
@@ -220,7 +229,10 @@ class _ServicesPageState extends State<ServicesPage> {
         Container(
           width: 46,
           height: 46,
-          decoration: BoxDecoration(color: _soft, borderRadius: BorderRadius.circular(15)),
+          decoration: BoxDecoration(
+            color: _soft,
+            borderRadius: BorderRadius.circular(15),
+          ),
           child: Icon(icon, color: _brand),
         ),
         const SizedBox(width: 12),
@@ -228,9 +240,16 @@ class _ServicesPageState extends State<ServicesPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900, color: _ink)),
+              Text(
+                title,
+                style: TextStyle(
+                  fontSize: 23,
+                  fontWeight: FontWeight.w900,
+                  color: _ink,
+                ),
+              ),
               const SizedBox(height: 3),
-              Text(subtitle, style: const TextStyle(color: _muted, height: 1.4)),
+              Text(subtitle, style: TextStyle(color: _muted, height: 1.4)),
             ],
           ),
         ),
@@ -239,13 +258,19 @@ class _ServicesPageState extends State<ServicesPage> {
   }
 
   Widget _weatherView() {
-    final current = Map<String, dynamic>.from((_weather['current'] as Map?) ?? {});
+    final current = Map<String, dynamic>.from(
+      (_weather['current'] as Map?) ?? {},
+    );
     final daily = Map<String, dynamic>.from((_weather['daily'] as Map?) ?? {});
     final code = int.tryParse('${current['weather_code'] ?? 0}') ?? 0;
     final sunriseList = daily['sunrise'] as List?;
     final sunsetList = daily['sunset'] as List?;
-    final sunrise = sunriseList != null && sunriseList.isNotEmpty ? '${sunriseList.first}'.split('T').last : '—';
-    final sunset = sunsetList != null && sunsetList.isNotEmpty ? '${sunsetList.first}'.split('T').last : '—';
+    final sunrise = sunriseList != null && sunriseList.isNotEmpty
+        ? '${sunriseList.first}'.split('T').last
+        : '—';
+    final sunset = sunsetList != null && sunsetList.isNotEmpty
+        ? '${sunsetList.first}'.split('T').last
+        : '—';
 
     return RefreshIndicator(
       onRefresh: _loadLocationServices,
@@ -253,25 +278,55 @@ class _ServicesPageState extends State<ServicesPage> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 10, 20, 28),
         children: [
-          _sectionHeader('الطقس', 'بيانات حية حسب موقعك الحالي.', LucideIcons.cloudSun),
+          _sectionHeader(
+            'الطقس',
+            'بيانات حية حسب موقعك الحالي.',
+            LucideIcons.cloudSun,
+          ),
           const SizedBox(height: 18),
           Container(
             padding: const EdgeInsets.all(22),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(colors: [_brandDark, _brand]),
+              gradient: LinearGradient(colors: [_brandDark, _brand]),
               borderRadius: BorderRadius.circular(28),
-              boxShadow: [BoxShadow(color: _brand.withValues(alpha: .16), blurRadius: 28, offset: const Offset(0, 12))],
+              boxShadow: [
+                BoxShadow(
+                  color: _brand.withValues(alpha: .16),
+                  blurRadius: 28,
+                  offset: const Offset(0, 12),
+                ),
+              ],
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    const Expanded(child: Text('حالة الطقس الآن', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w700))),
+                    Expanded(
+                      child: Text(
+                        'حالة الطقس الآن',
+                        style: TextStyle(
+                          color: _colors.onPrimary.withValues(alpha: .72),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(color: Colors.white.withValues(alpha: .12), borderRadius: BorderRadius.circular(20)),
-                      child: Text(_weatherText(code), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _colors.onPrimary.withValues(alpha: .12),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        _weatherText(code),
+                        style: TextStyle(
+                          color: _colors.onPrimary,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -279,9 +334,26 @@ class _ServicesPageState extends State<ServicesPage> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Text('${current['temperature_2m'] ?? '—'}°', style: const TextStyle(color: Colors.white, fontSize: 54, height: .9, fontWeight: FontWeight.w900)),
+                    Text(
+                      '${current['temperature_2m'] ?? '—'}°',
+                      style: TextStyle(
+                        color: _colors.onPrimary,
+                        fontSize: 54,
+                        height: .9,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
                     const SizedBox(width: 10),
-                    const Padding(padding: EdgeInsets.only(bottom: 4), child: Text('الآن', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w700))),
+                    Padding(
+                      padding: EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        'الآن',
+                        style: TextStyle(
+                          color: _colors.onPrimary.withValues(alpha: .72),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 20),
@@ -289,9 +361,18 @@ class _ServicesPageState extends State<ServicesPage> {
                   spacing: 10,
                   runSpacing: 10,
                   children: [
-                    _darkMetric('المحسوسة', '${current['apparent_temperature'] ?? '—'}°'),
-                    _darkMetric('الرياح', '${current['wind_speed_10m'] ?? '—'} كم/س'),
-                    _darkMetric('الرطوبة', '${current['relative_humidity_2m'] ?? '—'}%'),
+                    _darkMetric(
+                      'المحسوسة',
+                      '${current['apparent_temperature'] ?? '—'}°',
+                    ),
+                    _darkMetric(
+                      'الرياح',
+                      '${current['wind_speed_10m'] ?? '—'} كم/س',
+                    ),
+                    _darkMetric(
+                      'الرطوبة',
+                      '${current['relative_humidity_2m'] ?? '—'}%',
+                    ),
                     _darkMetric('UV', '${current['uv_index'] ?? '—'}'),
                   ],
                 ),
@@ -301,13 +382,19 @@ class _ServicesPageState extends State<ServicesPage> {
           const SizedBox(height: 14),
           Row(
             children: [
-              Expanded(child: _infoCard(LucideIcons.sunrise, 'الشروق', sunrise)),
+              Expanded(
+                child: _infoCard(LucideIcons.sunrise, 'الشروق', sunrise),
+              ),
               const SizedBox(width: 12),
               Expanded(child: _infoCard(LucideIcons.sunset, 'الغروب', sunset)),
             ],
           ),
           const SizedBox(height: 14),
-          _infoCard(LucideIcons.gauge, 'الضغط الجوي', '${current['pressure_msl'] ?? '—'} hPa'),
+          _infoCard(
+            LucideIcons.gauge,
+            'الضغط الجوي',
+            '${current['pressure_msl'] ?? '—'} hPa',
+          ),
         ],
       ),
     );
@@ -316,13 +403,28 @@ class _ServicesPageState extends State<ServicesPage> {
   Widget _darkMetric(String label, String value) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-      decoration: BoxDecoration(color: Colors.white.withValues(alpha: .11), borderRadius: BorderRadius.circular(15)),
+      decoration: BoxDecoration(
+        color: _colors.onPrimary.withValues(alpha: .11),
+        borderRadius: BorderRadius.circular(15),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(color: Colors.white60, fontSize: 10)),
+          Text(
+            label,
+            style: TextStyle(
+              color: _colors.onPrimary.withValues(alpha: .62),
+              fontSize: 10,
+            ),
+          ),
           const SizedBox(height: 2),
-          Text(value, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+          Text(
+            value,
+            style: TextStyle(
+              color: _colors.onPrimary,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
         ],
       ),
     );
@@ -334,9 +436,29 @@ class _ServicesPageState extends State<ServicesPage> {
         padding: const EdgeInsets.all(16),
         child: Row(
           children: [
-            Container(width: 42, height: 42, decoration: BoxDecoration(color: _soft, borderRadius: BorderRadius.circular(14)), child: Icon(icon, color: _brand)),
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: _soft,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Icon(icon, color: _brand),
+            ),
             const SizedBox(width: 11),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: const TextStyle(fontSize: 11, color: _muted)), const SizedBox(height: 3), Text(value, style: const TextStyle(fontWeight: FontWeight.w900, color: _ink))])),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: TextStyle(fontSize: 11, color: _muted)),
+                  const SizedBox(height: 3),
+                  Text(
+                    value,
+                    style: TextStyle(fontWeight: FontWeight.w900, color: _ink),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -345,8 +467,22 @@ class _ServicesPageState extends State<ServicesPage> {
 
   Widget _prayerView() {
     final times = Map<String, dynamic>.from((_prayer['timings'] as Map?) ?? {});
-    const names = <String, String>{'Fajr': 'الفجر', 'Sunrise': 'الشروق', 'Dhuhr': 'الظهر', 'Asr': 'العصر', 'Maghrib': 'المغرب', 'Isha': 'العشاء'};
-    const icons = <String, IconData>{'Fajr': Icons.wb_twilight_rounded, 'Sunrise': Icons.wb_sunny_outlined, 'Dhuhr': Icons.wb_sunny_rounded, 'Asr': Icons.wb_sunny_rounded, 'Maghrib': Icons.wb_twilight_rounded, 'Isha': Icons.nightlight_round};
+    const names = <String, String>{
+      'Fajr': 'الفجر',
+      'Sunrise': 'الشروق',
+      'Dhuhr': 'الظهر',
+      'Asr': 'العصر',
+      'Maghrib': 'المغرب',
+      'Isha': 'العشاء',
+    };
+    const icons = <String, IconData>{
+      'Fajr': Icons.wb_twilight_rounded,
+      'Sunrise': Icons.wb_sunny_outlined,
+      'Dhuhr': Icons.wb_sunny_rounded,
+      'Asr': Icons.wb_sunny_rounded,
+      'Maghrib': Icons.wb_twilight_rounded,
+      'Isha': Icons.nightlight_round,
+    };
 
     return RefreshIndicator(
       onRefresh: _loadLocationServices,
@@ -354,17 +490,59 @@ class _ServicesPageState extends State<ServicesPage> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 10, 20, 28),
         children: [
-          _sectionHeader('مواقيت الصلاة', 'توقيت اليوم والقبلة حسب موقعك.', Icons.mosque_outlined),
+          _sectionHeader(
+            'مواقيت الصلاة',
+            'توقيت اليوم والقبلة حسب موقعك.',
+            Icons.mosque_outlined,
+          ),
           const SizedBox(height: 18),
           Container(
             padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(color: _brandDark, borderRadius: BorderRadius.circular(26)),
+            decoration: BoxDecoration(
+              color: _brandDark,
+              borderRadius: BorderRadius.circular(26),
+            ),
             child: Row(
               children: [
-                Container(width: 52, height: 52, decoration: BoxDecoration(color: Colors.white.withValues(alpha: .1), shape: BoxShape.circle), child: const Icon(Icons.explore_rounded, color: Colors.white)),
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    color: _colors.onPrimary.withValues(alpha: .1),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(Icons.explore_rounded, color: _colors.onPrimary),
+                ),
                 const SizedBox(width: 14),
-                const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('اتجاه القبلة', style: TextStyle(color: Colors.white70)), SizedBox(height: 3), Text('من الشمال', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700))])),
-                Text('${_qibla?.toStringAsFixed(1) ?? '—'}°', style: const TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w900)),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'اتجاه القبلة',
+                        style: TextStyle(
+                          color: _colors.onPrimary.withValues(alpha: .72),
+                        ),
+                      ),
+                      SizedBox(height: 3),
+                      Text(
+                        'من الشمال',
+                        style: TextStyle(
+                          color: _colors.onPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Text(
+                  '${_qibla?.toStringAsFixed(1) ?? '—'}°',
+                  style: TextStyle(
+                    color: _colors.onPrimary,
+                    fontSize: 23,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
               ],
             ),
           ),
@@ -375,13 +553,42 @@ class _ServicesPageState extends State<ServicesPage> {
               padding: const EdgeInsets.only(bottom: 10),
               child: Card(
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
                   child: Row(
                     children: [
-                      Container(width: 46, height: 46, decoration: BoxDecoration(color: _soft, borderRadius: BorderRadius.circular(15)), child: Icon(icons[entry.key] ?? Icons.access_time_rounded, color: _brand)),
+                      Container(
+                        width: 46,
+                        height: 46,
+                        decoration: BoxDecoration(
+                          color: _soft,
+                          borderRadius: BorderRadius.circular(15),
+                        ),
+                        child: Icon(
+                          icons[entry.key] ?? Icons.access_time_rounded,
+                          color: _brand,
+                        ),
+                      ),
                       const SizedBox(width: 13),
-                      Expanded(child: Text(entry.value, style: const TextStyle(fontWeight: FontWeight.w800, color: _ink))),
-                      Text(time, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: _ink)),
+                      Expanded(
+                        child: Text(
+                          entry.value,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: _ink,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        time,
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w900,
+                          color: _ink,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -398,7 +605,11 @@ class _ServicesPageState extends State<ServicesPage> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
-          child: _sectionHeader('Hadir AI', 'مساعدك الذكي لخدمات حاضر.', LucideIcons.sparkles),
+          child: _sectionHeader(
+            'Hadir AI',
+            'مساعدك الذكي لخدمات حاضر.',
+            LucideIcons.sparkles,
+          ),
         ),
         Expanded(
           child: _messages.isEmpty
@@ -408,10 +619,36 @@ class _ServicesPageState extends State<ServicesPage> {
                     Container(
                       padding: const EdgeInsets.all(22),
                       decoration: BoxDecoration(
-                        gradient: const LinearGradient(colors: [_brandDark, _brand]),
+                        gradient: LinearGradient(colors: [_brandDark, _brand]),
                         borderRadius: BorderRadius.circular(26),
                       ),
-                      child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 28), SizedBox(height: 16), Text('كيف يمكنني مساعدتك؟', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)), SizedBox(height: 8), Text('اسأل عن الحضور أو الإحصاءات أو الخدمات المتاحة لك.', style: TextStyle(color: Colors.white70, height: 1.5))]),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.auto_awesome_rounded,
+                            color: _colors.onPrimary,
+                            size: 28,
+                          ),
+                          SizedBox(height: 16),
+                          Text(
+                            'كيف يمكنني مساعدتك؟',
+                            style: TextStyle(
+                              color: _colors.onPrimary,
+                              fontSize: 22,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                          SizedBox(height: 8),
+                          Text(
+                            'اسأل عن الحضور أو الإحصاءات أو الخدمات المتاحة لك.',
+                            style: TextStyle(
+                              color: _colors.onPrimary.withValues(alpha: .72),
+                              height: 1.5,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                     const SizedBox(height: 14),
                     const _AiHint(text: 'ما هي حالة حضوري اليوم؟'),
@@ -425,17 +662,27 @@ class _ServicesPageState extends State<ServicesPage> {
                     final message = _messages[index];
                     final isUser = message.startsWith('أنت:');
                     return Align(
-                      alignment: isUser ? Alignment.centerLeft : Alignment.centerRight,
+                      alignment: isUser
+                          ? Alignment.centerLeft
+                          : Alignment.centerRight,
                       child: Container(
                         constraints: const BoxConstraints(maxWidth: 330),
                         margin: const EdgeInsets.only(bottom: 10),
                         padding: const EdgeInsets.all(15),
                         decoration: BoxDecoration(
-                          color: isUser ? Colors.white : _soft,
-                          borderRadius: BorderRadius.only(topLeft: const Radius.circular(20), topRight: const Radius.circular(20), bottomLeft: Radius.circular(isUser ? 5 : 20), bottomRight: Radius.circular(isUser ? 20 : 5)),
+                          color: isUser ? _colors.surfaceContainerLow : _soft,
+                          borderRadius: BorderRadius.only(
+                            topLeft: const Radius.circular(20),
+                            topRight: const Radius.circular(20),
+                            bottomLeft: Radius.circular(isUser ? 5 : 20),
+                            bottomRight: Radius.circular(isUser ? 20 : 5),
+                          ),
                           border: Border.all(color: _line),
                         ),
-                        child: Text(message, style: const TextStyle(height: 1.55, color: _ink)),
+                        child: Text(
+                          message,
+                          style: TextStyle(height: 1.55, color: _ink),
+                        ),
                       ),
                     );
                   },
@@ -447,9 +694,33 @@ class _ServicesPageState extends State<ServicesPage> {
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
             child: Row(
               children: [
-                Expanded(child: TextField(controller: _question, minLines: 1, maxLines: 4, textInputAction: TextInputAction.newline, decoration: const InputDecoration(hintText: 'اكتب سؤالك…', prefixIcon: Icon(Icons.chat_bubble_outline_rounded)))),
+                Expanded(
+                  child: TextField(
+                    controller: _question,
+                    minLines: 1,
+                    maxLines: 4,
+                    textInputAction: TextInputAction.newline,
+                    decoration: const InputDecoration(
+                      hintText: 'اكتب سؤالك…',
+                      prefixIcon: Icon(Icons.chat_bubble_outline_rounded),
+                    ),
+                  ),
+                ),
                 const SizedBox(width: 8),
-                SizedBox(width: 52, height: 52, child: IconButton.filled(onPressed: _aiBusy ? null : _askAi, icon: _aiBusy ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.arrow_upward_rounded))),
+                SizedBox(
+                  width: 52,
+                  height: 52,
+                  child: IconButton.filled(
+                    onPressed: _aiBusy ? null : _askAi,
+                    icon: _aiBusy
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Icon(Icons.arrow_upward_rounded),
+                  ),
+                ),
               ],
             ),
           ),
@@ -467,23 +738,44 @@ class _ServicesPageState extends State<ServicesPage> {
         textDirection: TextDirection.rtl,
         child: Scaffold(
           appBar: AppBar(
-            title: const Text('الخدمات', style: TextStyle(fontWeight: FontWeight.w900)),
-            actions: [IconButton(onPressed: _loadLocationServices, tooltip: 'تحديث', icon: const Icon(LucideIcons.refreshCw))],
+            title: Text(
+              'الخدمات',
+              style: TextStyle(fontWeight: FontWeight.w900),
+            ),
+            actions: [
+              IconButton(
+                onPressed: _loadLocationServices,
+                tooltip: 'تحديث',
+                icon: Icon(LucideIcons.refreshCw),
+              ),
+            ],
           ),
           body: _loading
               ? const _ServicesSkeleton()
               : _error != null
-                  ? _ErrorView(message: _error!, onRetry: _loadLocationServices)
-                  : views[_tab],
+              ? _ErrorView(message: _error!, onRetry: _loadLocationServices)
+              : views[_tab],
           bottomNavigationBar: NavigationBar(
-            backgroundColor: Colors.white,
+            backgroundColor: _colors.surface,
             indicatorColor: _soft,
             selectedIndex: _tab,
             onDestinationSelected: (value) => setState(() => _tab = value),
             destinations: const [
-              NavigationDestination(icon: Icon(LucideIcons.cloudSun), selectedIcon: Icon(LucideIcons.cloudSun), label: 'الطقس'),
-              NavigationDestination(icon: Icon(Icons.mosque_outlined), selectedIcon: Icon(Icons.mosque_rounded), label: 'الصلاة'),
-              NavigationDestination(icon: Icon(LucideIcons.sparkles), selectedIcon: Icon(LucideIcons.sparkles), label: 'Hadir AI'),
+              NavigationDestination(
+                icon: Icon(LucideIcons.cloudSun),
+                selectedIcon: Icon(LucideIcons.cloudSun),
+                label: 'الطقس',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.mosque_outlined),
+                selectedIcon: Icon(Icons.mosque_rounded),
+                label: 'الصلاة',
+              ),
+              NavigationDestination(
+                icon: Icon(LucideIcons.sparkles),
+                selectedIcon: Icon(LucideIcons.sparkles),
+                label: 'Hadir AI',
+              ),
             ],
           ),
         ),
@@ -494,15 +786,35 @@ class _ServicesPageState extends State<ServicesPage> {
 
 class _AiHint extends StatelessWidget {
   final String text;
+
   const _AiHint({required this.text});
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(15),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: _line)),
-      child: Row(children: [const Icon(LucideIcons.arrowLeft, size: 19, color: _brand), const SizedBox(width: 10), Expanded(child: Text(text, style: const TextStyle(fontWeight: FontWeight.w700, color: _ink)))]),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: colors.outlineVariant),
+      ),
+      child: Row(
+        children: [
+          Icon(LucideIcons.arrowLeft, size: 19, color: colors.primary),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: colors.onSurface,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -512,16 +824,62 @@ class _ServicesSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
-        Container(width: 150, height: 24, decoration: BoxDecoration(color: _line, borderRadius: BorderRadius.circular(8))),
+        Container(
+          width: 150,
+          height: 24,
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(8),
+          ),
+        ),
         const SizedBox(height: 9),
-        Container(width: 230, height: 14, decoration: BoxDecoration(color: _line, borderRadius: BorderRadius.circular(8))),
+        Container(
+          width: 230,
+          height: 14,
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(8),
+          ),
+        ),
         const SizedBox(height: 20),
-        Container(height: 280, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(28), border: Border.all(color: _line))),
+        Container(
+          height: 280,
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(28),
+            border: Border.all(color: colors.outlineVariant),
+          ),
+        ),
         const SizedBox(height: 14),
-        Row(children: [Expanded(child: Container(height: 90, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22), border: Border.all(color: _line)))), const SizedBox(width: 12), Expanded(child: Container(height: 90, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22), border: Border.all(color: _line))))]),
+        Row(
+          children: [
+            Expanded(
+              child: Container(
+                height: 90,
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: colors.outlineVariant),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Container(
+                height: 90,
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: colors.outlineVariant),
+                ),
+              ),
+            ),
+          ],
+        ),
       ],
     );
   }
@@ -530,23 +888,52 @@ class _ServicesSkeleton extends StatelessWidget {
 class _ErrorView extends StatelessWidget {
   final String message;
   final VoidCallback onRetry;
+
   const _ErrorView({required this.message, required this.onRetry});
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(28),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(width: 72, height: 72, decoration: BoxDecoration(color: _soft, borderRadius: BorderRadius.circular(24)), child: const Icon(Icons.location_off_rounded, color: _brand, size: 34)),
+            Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(
+                color: colors.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(24),
+              ),
+              child: Icon(
+                Icons.location_off_rounded,
+                color: colors.primary,
+                size: 34,
+              ),
+            ),
             const SizedBox(height: 16),
-            const Text('تعذر تحميل الخدمات', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: _ink)),
+            Text(
+              'تعذر تحميل الخدمات',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w900,
+                color: colors.onSurface,
+              ),
+            ),
             const SizedBox(height: 8),
-            Text(message, textAlign: TextAlign.center, style: const TextStyle(color: _muted, height: 1.5)),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: colors.onSurfaceVariant, height: 1.5),
+            ),
             const SizedBox(height: 18),
-            FilledButton.icon(onPressed: onRetry, icon: const Icon(LucideIcons.refreshCw), label: const Text('إعادة المحاولة')),
+            FilledButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(LucideIcons.refreshCw),
+              label: const Text('إعادة المحاولة'),
+            ),
           ],
         ),
       ),

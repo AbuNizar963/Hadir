@@ -3,7 +3,7 @@ name: Flutter App
 on:
   workflow_dispatch:
   push:
-    branches: [flutter-mobile-app, feature/enterprise-attendance-engine-flutter]
+    branches: [flutter-mobile-app, feature/enterprise-attendance-engine-flutter, feature/unified-theme-flutter]
     paths:
       - 'android/**'
       - 'ios/**'
@@ -394,3 +394,68 @@ jobs:
             *) echo "Refusing to persist formatting on untrusted branch: $target_branch"; exit 1 ;;
           esac
           git push origin "HEAD:${target_branch}"
+
+  persist-theme-formatting:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/unified-theme-flutter'
+    name: Persist formatting for unified theme sources
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout theme development branch
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+      - name: Set up Flutter for Dart formatting
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.2'
+          channel: stable
+          cache: true
+      - name: Format unified theme implementation and tests
+        run: |
+          dart format \
+            lib/features/employee/pages/attendance_page_implementation.dart \
+            lib/features/employee/pages/attendance_insights_page_implementation.dart \
+            lib/features/employee/pages/employee_center_page_implementation.dart \
+            lib/features/employee/pages/modern_home_page_implementation.dart \
+            lib/features/employee/pages/requests_page_implementation.dart \
+            lib/features/employee/pages/services_page_implementation.dart \
+            lib/app/hadir_app.dart \
+            lib/features/administration/attendance_report_presentation.dart \
+            lib/features/administration/pages/admin_global_reports_page.dart \
+            lib/features/administration/pages/admin_home_page_implementation.dart \
+            lib/features/administration/pages/admin_management_page_implementation.dart \
+            lib/features/administration/pages/admin_mobile_settings_reference_page.dart \
+            lib/features/administration/pages/enterprise_attendance_page.dart \
+            test/features/administration/attendance_report_presentation_test.dart
+      - name: Persist formatted theme sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=(
+            lib/features/employee/pages/attendance_page_implementation.dart
+            lib/features/employee/pages/attendance_insights_page_implementation.dart
+            lib/features/employee/pages/employee_center_page_implementation.dart
+            lib/features/employee/pages/modern_home_page_implementation.dart
+            lib/features/employee/pages/requests_page_implementation.dart
+            lib/features/employee/pages/services_page_implementation.dart
+            lib/app/hadir_app.dart
+            lib/features/administration/attendance_report_presentation.dart
+            lib/features/administration/pages/admin_global_reports_page.dart
+            lib/features/administration/pages/admin_home_page_implementation.dart
+            lib/features/administration/pages/admin_management_page_implementation.dart
+            lib/features/administration/pages/admin_mobile_settings_reference_page.dart
+            lib/features/administration/pages/enterprise_attendance_page.dart
+            test/features/administration/attendance_report_presentation_test.dart
+          )
+          if git diff --quiet -- "${files[@]}"; then
+            echo "Unified theme sources are already formatted."
+            exit 0
+          fi
+          git config user.name "HADIR Bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "${files[@]}"
+          git commit -m "style(flutter): format unified theme sources"
+          git push origin "HEAD:${GITHUB_REF_NAME}"

@@ -26,7 +26,11 @@ class AdminGlobalReportsPage extends StatefulWidget {
 class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
   HadirApi? _api;
   DateTime _from = DateTime(HadirTime.now().year, HadirTime.now().month, 1);
-  DateTime _to = DateTime(HadirTime.now().year, HadirTime.now().month, HadirTime.now().day);
+  DateTime _to = DateTime(
+    HadirTime.now().year,
+    HadirTime.now().month,
+    HadirTime.now().day,
+  );
   String _employeeId = '';
   String _status = 'ALL';
   bool _exceptionsOnly = false;
@@ -38,16 +42,22 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
   Map<String, dynamic> _report = <String, dynamic>{};
   Map<String, dynamic>? _detail;
 
-  String _date(DateTime value) => '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
+  String _date(DateTime value) =>
+      '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
 
-  Map<String, dynamic> _map(dynamic value) => value is Map ? Map<String, dynamic>.from(value) : <String, dynamic>{};
+  Map<String, dynamic> _map(dynamic value) =>
+      value is Map ? Map<String, dynamic>.from(value) : <String, dynamic>{};
 
   List<Map<String, dynamic>> _list(dynamic value) {
     if (value is! List) return <Map<String, dynamic>>[];
-    return value.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+    return value
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
   }
 
-  int _int(dynamic value) => value is num ? value.toInt() : int.tryParse('$value') ?? 0;
+  int _int(dynamic value) =>
+      value is num ? value.toInt() : int.tryParse('$value') ?? 0;
 
   String _minutes(dynamic value) {
     final minutes = _int(value) < 0 ? 0 : _int(value);
@@ -101,7 +111,8 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
 
   Map<String, dynamic> get _summary => _map(_report['summary']);
   Map<String, dynamic> get _analytics => _map(_report['analytics']);
-  List<Map<String, dynamic>> get _summaries => _list(_analytics['employeeSummaries']);
+  List<Map<String, dynamic>> get _summaries =>
+      _list(_analytics['employeeSummaries']);
   List<Map<String, dynamic>> get _exceptions => _list(_analytics['exceptions']);
 
   @override
@@ -113,7 +124,8 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
   Future<void> _initialize() async {
     try {
       final token = await HadirSession().adminToken();
-      if (token == null || token.isEmpty) throw StateError('انتهت جلسة الإدارة.');
+      if (token == null || token.isEmpty)
+        throw StateError('انتهت جلسة الإدارة.');
       final api = HadirApi(token: token);
       final response = await api.dio.get('/api/employees');
       final data = response.data;
@@ -175,7 +187,10 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
       _detail = null;
     });
     try {
-      final detail = await api.professionalAttendanceDrilldown(attendanceDay: day, employeeId: employeeId);
+      final detail = await api.professionalAttendanceDrilldown(
+        attendanceDay: day,
+        employeeId: employeeId,
+      );
       if (!mounted) return;
       setState(() {
         _detail = detail;
@@ -240,7 +255,10 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
             Icon(icon),
             const SizedBox(width: 12),
             Expanded(child: Text(title)),
-            Text('$value', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+            Text(
+              '$value',
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
+            ),
           ],
         ),
       ),
@@ -248,7 +266,12 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
   }
 
   Widget _filters() {
-    final employeeInitial = _employees.any((item) => '${item['id'] ?? item['employeeId'] ?? ''}' == _employeeId) ? _employeeId : '';
+    final employeeInitial =
+        _employees.any(
+          (item) => '${item['id'] ?? item['employeeId'] ?? ''}' == _employeeId,
+        )
+        ? _employeeId
+        : '';
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -259,11 +282,32 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                FilterChip(label: const Text('اليوم'), selected: false, onSelected: (_) => _setPeriod('today')),
-                FilterChip(label: const Text('هذا الأسبوع'), selected: false, onSelected: (_) => _setPeriod('week')),
-                FilterChip(label: const Text('هذا الشهر'), selected: false, onSelected: (_) => _setPeriod('month')),
-                FilterChip(label: const Text('هذه السنة'), selected: false, onSelected: (_) => _setPeriod('year')),
-                FilterChip(label: const Text('استثناءات فقط'), selected: _exceptionsOnly, onSelected: (value) => setState(() => _exceptionsOnly = value)),
+                FilterChip(
+                  label: const Text('اليوم'),
+                  selected: false,
+                  onSelected: (_) => _setPeriod('today'),
+                ),
+                FilterChip(
+                  label: const Text('هذا الأسبوع'),
+                  selected: false,
+                  onSelected: (_) => _setPeriod('week'),
+                ),
+                FilterChip(
+                  label: const Text('هذا الشهر'),
+                  selected: false,
+                  onSelected: (_) => _setPeriod('month'),
+                ),
+                FilterChip(
+                  label: const Text('هذه السنة'),
+                  selected: false,
+                  onSelected: (_) => _setPeriod('year'),
+                ),
+                FilterChip(
+                  label: const Text('استثناءات فقط'),
+                  selected: _exceptionsOnly,
+                  onSelected: (value) =>
+                      setState(() => _exceptionsOnly = value),
+                ),
               ],
             ),
             const SizedBox(height: 12),
@@ -271,18 +315,34 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
               spacing: 10,
               runSpacing: 10,
               children: [
-                OutlinedButton.icon(onPressed: () => _pickDate(true), icon: const Icon(Icons.date_range), label: Text('من ${_date(_from)}')),
-                OutlinedButton.icon(onPressed: () => _pickDate(false), icon: const Icon(Icons.event), label: Text('إلى ${_date(_to)}')),
+                OutlinedButton.icon(
+                  onPressed: () => _pickDate(true),
+                  icon: const Icon(Icons.date_range),
+                  label: Text('من ${_date(_from)}'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _pickDate(false),
+                  icon: const Icon(Icons.event),
+                  label: Text('إلى ${_date(_to)}'),
+                ),
                 SizedBox(
                   width: 280,
                   child: DropdownButtonFormField<String>(
                     initialValue: employeeInitial,
-                    decoration: const InputDecoration(labelText: 'الموظف', border: OutlineInputBorder()),
+                    decoration: const InputDecoration(
+                      labelText: 'الموظف',
+                      border: OutlineInputBorder(),
+                    ),
                     items: [
-                      const DropdownMenuItem(value: '', child: Text('كل الموظفين')),
+                      const DropdownMenuItem(
+                        value: '',
+                        child: Text('كل الموظفين'),
+                      ),
                       ..._employees.map((employee) {
-                        final id = '${employee['id'] ?? employee['employeeId'] ?? ''}';
-                        final name = '${employee['name'] ?? employee['employeeName'] ?? employee['fullName'] ?? id}';
+                        final id =
+                            '${employee['id'] ?? employee['employeeId'] ?? ''}';
+                        final name =
+                            '${employee['name'] ?? employee['employeeName'] ?? employee['fullName'] ?? id}';
                         return DropdownMenuItem(value: id, child: Text(name));
                       }),
                     ],
@@ -296,25 +356,48 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
                   width: 220,
                   child: DropdownButtonFormField<String>(
                     initialValue: _status,
-                    decoration: const InputDecoration(labelText: 'الحالة', border: OutlineInputBorder()),
+                    decoration: const InputDecoration(
+                      labelText: 'الحالة',
+                      border: OutlineInputBorder(),
+                    ),
                     items: const [
                       DropdownMenuItem(value: 'ALL', child: Text('كل الحالات')),
                       DropdownMenuItem(value: 'PRESENT', child: Text('حاضر')),
                       DropdownMenuItem(value: 'LATE', child: Text('متأخر')),
                       DropdownMenuItem(value: 'ABSENT', child: Text('غياب')),
                       DropdownMenuItem(value: 'LEAVE', child: Text('إجازة')),
-                      DropdownMenuItem(value: 'PERMISSION', child: Text('استئذان')),
+                      DropdownMenuItem(
+                        value: 'PERMISSION',
+                        child: Text('استئذان'),
+                      ),
                       DropdownMenuItem(value: 'REST', child: Text('راحة')),
                       DropdownMenuItem(value: 'ESCAPED', child: Text('هروب')),
-                       DropdownMenuItem(value: 'NOT_STARTED', child: Text('لم يبدأ')),
-                       DropdownMenuItem(value: 'MISSING_CHECKOUT', child: Text('انصراف معلق')),
-                       DropdownMenuItem(value: 'INVALID', child: Text('غير صالح')),
-                       DropdownMenuItem(value: 'HOLIDAY', child: Text('عطلة رسمية')),
+                      DropdownMenuItem(
+                        value: 'NOT_STARTED',
+                        child: Text('لم يبدأ'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'MISSING_CHECKOUT',
+                        child: Text('انصراف معلق'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'INVALID',
+                        child: Text('غير صالح'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'HOLIDAY',
+                        child: Text('عطلة رسمية'),
+                      ),
                     ],
-                    onChanged: (value) => setState(() => _status = value ?? 'ALL'),
+                    onChanged: (value) =>
+                        setState(() => _status = value ?? 'ALL'),
                   ),
                 ),
-                FilledButton.icon(onPressed: _loading ? null : _loadReport, icon: const Icon(Icons.refresh), label: const Text('تحديث')),
+                FilledButton.icon(
+                  onPressed: _loading ? null : _loadReport,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('تحديث'),
+                ),
               ],
             ),
           ],
@@ -333,11 +416,46 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
           spacing: 10,
           runSpacing: 10,
           children: [
-            SizedBox(width: 210, child: _kpi('الموظفون', _summary['employees'] ?? _summaries.length, Icons.people_alt_outlined)),
-            SizedBox(width: 210, child: _kpi('سجلات الموظف/اليوم', employeeDays, Icons.fact_check_outlined)),
-            SizedBox(width: 210, child: _kpi('ساعات العمل', _minutes(_summary['workedMinutes']), Icons.schedule_outlined)),
-            SizedBox(width: 210, child: _kpi('الاستثناءات', _exceptions.length, Icons.warning_amber_outlined)),
-            SizedBox(width: 210, child: _kpi('الدقائق المعفاة', _minutes(_summary['approvedExcusedMinutes']), Icons.event_available_outlined)),
+            SizedBox(
+              width: 210,
+              child: _kpi(
+                'الموظفون',
+                _summary['employees'] ?? _summaries.length,
+                Icons.people_alt_outlined,
+              ),
+            ),
+            SizedBox(
+              width: 210,
+              child: _kpi(
+                'سجلات الموظف/اليوم',
+                employeeDays,
+                Icons.fact_check_outlined,
+              ),
+            ),
+            SizedBox(
+              width: 210,
+              child: _kpi(
+                'ساعات العمل',
+                _minutes(_summary['workedMinutes']),
+                Icons.schedule_outlined,
+              ),
+            ),
+            SizedBox(
+              width: 210,
+              child: _kpi(
+                'الاستثناءات',
+                _exceptions.length,
+                Icons.warning_amber_outlined,
+              ),
+            ),
+            SizedBox(
+              width: 210,
+              child: _kpi(
+                'الدقائق المعفاة',
+                _minutes(_summary['approvedExcusedMinutes']),
+                Icons.event_available_outlined,
+              ),
+            ),
           ],
         ),
         if (daily.isNotEmpty) ...[
@@ -348,7 +466,10 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text('الاتجاه اليومي', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+                  const Text(
+                    'الاتجاه اليومي',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+                  ),
                   const SizedBox(height: 8),
                   ...daily.take(14).map((item) {
                     final present = _int(item['present']);
@@ -356,18 +477,30 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
                     final absent = _int(item['absent']);
                     final attended = present + late;
                     final scheduled = attended + absent;
-                    final attendanceRate = scheduled == 0 ? 0.0 : attended / scheduled * 100;
-                    final punctualityRate = attended == 0 ? 0.0 : present / attended * 100;
+                    final attendanceRate = scheduled == 0
+                        ? 0.0
+                        : attended / scheduled * 100;
+                    final punctualityRate = attended == 0
+                        ? 0.0
+                        : present / attended * 100;
                     return ListTile(
                       dense: true,
                       title: Text('${item['attendanceDay'] ?? '—'}'),
-                      subtitle: Text('حاضر: $present · متأخر: $late · غياب: $absent'),
+                      subtitle: Text(
+                        'حاضر: $present · متأخر: $late · غياب: $absent',
+                      ),
                       trailing: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          Text('${attendanceRate.toStringAsFixed(1)}% حضور', style: const TextStyle(fontWeight: FontWeight.w700)),
-                          Text('${punctualityRate.toStringAsFixed(1)}% انضباط', style: Theme.of(context).textTheme.bodySmall),
+                          Text(
+                            '${attendanceRate.toStringAsFixed(1)}% حضور',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          Text(
+                            '${punctualityRate.toStringAsFixed(1)}% انضباط',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
                         ],
                       ),
                     );
@@ -383,7 +516,12 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
 
   Widget _officialLog() {
     if (_rows.isEmpty) {
-      return const Card(child: Padding(padding: EdgeInsets.all(24), child: Center(child: Text('لا توجد بيانات مطابقة للفلاتر الحالية.'))));
+      return const Card(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Center(child: Text('لا توجد بيانات مطابقة للفلاتر الحالية.')),
+        ),
+      );
     }
     return Card(
       child: SingleChildScrollView(
@@ -402,48 +540,110 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
             DataColumn(label: Text('الإعفاء')),
             DataColumn(label: Text('تفاصيل')),
           ],
-          rows: _rows.map((row) => DataRow(cells: [
-                DataCell(Text('${row['attendanceDay'] ?? '—'}')),
-                DataCell(Text('${row['employeeName'] ?? row['employeeId'] ?? '—'}')),
-                DataCell(Text(_displayStatus(row))),
-                DataCell(Text(_note(row))),
-                DataCell(Text(_clock(row['checkInAt']))),
-                DataCell(Text(_clock(row['checkOutAt']))),
-                DataCell(Text(_minutes(row['workedMinutes']))),
-                DataCell(Text('${row['permissionMinutes'] ?? 0} د')),
-                DataCell(Text('${row['hourlyLeaveMinutes'] ?? 0} د')),
-                DataCell(Text('${row['approvedExcusedMinutes'] ?? 0} د')),
-                DataCell(IconButton(onPressed: () => _loadDetail(row), icon: const Icon(Icons.open_in_new))),
-              ])).toList(),
+          rows: _rows
+              .map(
+                (row) => DataRow(
+                  cells: [
+                    DataCell(Text('${row['attendanceDay'] ?? '—'}')),
+                    DataCell(
+                      Text(
+                        '${row['employeeName'] ?? row['employeeId'] ?? '—'}',
+                      ),
+                    ),
+                    DataCell(
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.circle,
+                            size: 8,
+                            color: attendanceReportStatusColor(context, row),
+                          ),
+                          const SizedBox(width: 7),
+                          Text(
+                            _displayStatus(row),
+                            style: TextStyle(
+                              color: attendanceReportStatusColor(context, row),
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    DataCell(Text(_note(row))),
+                    DataCell(Text(_clock(row['checkInAt']))),
+                    DataCell(Text(_clock(row['checkOutAt']))),
+                    DataCell(Text(_minutes(row['workedMinutes']))),
+                    DataCell(Text('${row['permissionMinutes'] ?? 0} د')),
+                    DataCell(Text('${row['hourlyLeaveMinutes'] ?? 0} د')),
+                    DataCell(Text('${row['approvedExcusedMinutes'] ?? 0} د')),
+                    DataCell(
+                      IconButton(
+                        onPressed: () => _loadDetail(row),
+                        icon: const Icon(Icons.open_in_new),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+              .toList(),
         ),
       ),
     );
   }
 
   Widget _employeesTab() {
-    if (_summaries.isEmpty) return const Card(child: Padding(padding: EdgeInsets.all(24), child: Text('لا توجد ملخصات موظفين.')));
+    if (_summaries.isEmpty)
+      return const Card(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text('لا توجد ملخصات موظفين.'),
+        ),
+      );
     return Card(
       child: Column(
-        children: _summaries.map((row) => ListTile(
-              title: Text('${row['employeeName'] ?? row['name'] ?? row['employeeId'] ?? '—'}'),
-              subtitle: Text(
-                'حضور: ${row['attendance'] ?? row['present'] ?? 0} · ساعات: ${_minutes(row['workedMinutes'] ?? 0)} · إذن: ${row['permissionMinutes'] ?? 0} د · إجازة ساعية: ${row['hourlyLeaveMinutes'] ?? 0} د',
+        children: _summaries
+            .map(
+              (row) => ListTile(
+                title: Text(
+                  '${row['employeeName'] ?? row['name'] ?? row['employeeId'] ?? '—'}',
+                ),
+                subtitle: Text(
+                  'حضور: ${row['attendance'] ?? row['present'] ?? 0} · ساعات: ${_minutes(row['workedMinutes'] ?? 0)} · إذن: ${row['permissionMinutes'] ?? 0} د · إجازة ساعية: ${row['hourlyLeaveMinutes'] ?? 0} د',
+                ),
+                trailing: Text('${row['lateMinutes'] ?? 0} د تأخر'),
               ),
-              trailing: Text('${row['lateMinutes'] ?? 0} د تأخر'),
-            )).toList(),
+            )
+            .toList(),
       ),
     );
   }
 
   Widget _exceptionsTab() {
-    if (_exceptions.isEmpty) return const Card(child: Padding(padding: EdgeInsets.all(24), child: Text('لا توجد استثناءات في الفترة المحددة.')));
+    if (_exceptions.isEmpty)
+      return const Card(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text('لا توجد استثناءات في الفترة المحددة.'),
+        ),
+      );
     return Card(
       child: Column(
-        children: _exceptions.map((row) => ListTile(
-              title: Text('${row['employeeName'] ?? row['employeeId'] ?? '—'}'),
-              subtitle: Text('${row['attendanceDay'] ?? row['date'] ?? '—'} · ${row['exceptionCode'] ?? row['code'] ?? 'استثناء'}'),
-              trailing: Text('${row['minutes'] ?? row['lateMinutes'] ?? 0} د'),
-            )).toList(),
+        children: _exceptions
+            .map(
+              (row) => ListTile(
+                title: Text(
+                  '${row['employeeName'] ?? row['employeeId'] ?? '—'}',
+                ),
+                subtitle: Text(
+                  '${row['attendanceDay'] ?? row['date'] ?? '—'} · ${row['exceptionCode'] ?? row['code'] ?? 'استثناء'}',
+                ),
+                trailing: Text(
+                  '${row['minutes'] ?? row['lateMinutes'] ?? 0} د',
+                ),
+              ),
+            )
+            .toList(),
       ),
     );
   }
@@ -458,21 +658,45 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('تفاصيل السجل', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+            const Text(
+              'تفاصيل السجل',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+            ),
             const SizedBox(height: 10),
-            Text('الحالة: ${_displayStatus(data)}'),
+            Row(
+              children: [
+                Icon(
+                  Icons.circle,
+                  size: 8,
+                  color: attendanceReportStatusColor(context, data),
+                ),
+                const SizedBox(width: 7),
+                Text(
+                  'الحالة: ${_displayStatus(data)}',
+                  style: TextStyle(
+                    color: attendanceReportStatusColor(context, data),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
             Text('ملاحظات: ${_note(data)}'),
             Text('الحضور: ${_clock(data['checkInAt'])}'),
             Text('الانصراف: ${_clock(data['checkOutAt'])}'),
             Text('الساعات: ${_minutes(data['workedMinutes'])}'),
             Text('الإذن: ${data['permissionMinutes'] ?? 0} د'),
             Text('الإجازة الساعية: ${data['hourlyLeaveMinutes'] ?? 0} د'),
-            Text('إجمالي الدقائق المعفاة: ${data['approvedExcusedMinutes'] ?? 0} د'),
+            Text(
+              'إجمالي الدقائق المعفاة: ${data['approvedExcusedMinutes'] ?? 0} د',
+            ),
             Text('التأخر: ${data['lateMinutes'] ?? 0} د'),
             Text('المبكر: ${data['earlyLeaveMinutes'] ?? 0} د'),
             Text('الإضافي: ${data['overtimeMinutes'] ?? 0} د'),
             const SizedBox(height: 10),
-            const Text('هذا العرض للقراءة والتدقيق فقط؛ مصدر البيانات هو محرك الحضور والتقارير المركزي.', style: TextStyle(fontWeight: FontWeight.w700)),
+            const Text(
+              'هذا العرض للقراءة والتدقيق فقط؛ مصدر البيانات هو محرك الحضور والتقارير المركزي.',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
           ],
         ),
       ),
@@ -487,52 +711,57 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
       final buffer = StringBuffer();
       String quote(dynamic value) =>
           '"${'${value ?? ''}'.replaceAll('"', '""')}"';
-      buffer.writeln([
-        'التاريخ',
-        'الموظف',
-        'الرقم الوظيفي',
-        'الحالة',
-        'الحضور',
-        'الانصراف',
-        'العمل',
-        'دقائق الإذن',
-        'دقائق الإجازة الساعية',
-        'إجمالي الدقائق المعفاة',
-        'التأخر',
-        'الانصراف المبكر',
-        'الإضافي',
-        'الملاحظات',
-      ].map(quote).join(','));
+      buffer.writeln(
+        [
+          'التاريخ',
+          'الموظف',
+          'الرقم الوظيفي',
+          'الحالة',
+          'الحضور',
+          'الانصراف',
+          'العمل',
+          'دقائق الإذن',
+          'دقائق الإجازة الساعية',
+          'إجمالي الدقائق المعفاة',
+          'التأخر',
+          'الانصراف المبكر',
+          'الإضافي',
+          'الملاحظات',
+        ].map(quote).join(','),
+      );
       for (final row in rows) {
-        buffer.writeln([
-          row['attendanceDay'],
-          row['employeeName'],
-          row['jobNumber'],
-          _displayStatus(row),
-          row['checkInAt'] ?? '',
-          row['checkOutAt'] ?? '',
-          _minutes(row['workedMinutes']),
-          row['permissionMinutes'] ?? 0,
-          row['hourlyLeaveMinutes'] ?? 0,
-          row['approvedExcusedMinutes'] ?? 0,
-          row['lateMinutes'] ?? 0,
-          row['earlyLeaveMinutes'] ?? 0,
-          row['overtimeMinutes'] ?? 0,
-          _rowNote(row),
-        ].map(quote).join(','));
+        buffer.writeln(
+          [
+            row['attendanceDay'],
+            row['employeeName'],
+            row['jobNumber'],
+            _displayStatus(row),
+            row['checkInAt'] ?? '',
+            row['checkOutAt'] ?? '',
+            _minutes(row['workedMinutes']),
+            row['permissionMinutes'] ?? 0,
+            row['hourlyLeaveMinutes'] ?? 0,
+            row['approvedExcusedMinutes'] ?? 0,
+            row['lateMinutes'] ?? 0,
+            row['earlyLeaveMinutes'] ?? 0,
+            row['overtimeMinutes'] ?? 0,
+            _rowNote(row),
+          ].map(quote).join(','),
+        );
       }
-      final fileName =
-          'HADIR-attendance-${_date(_from)}-${_date(_to)}.csv';
-      await SharePlus.instance.share(ShareParams(
-        files: [
-          XFile.fromData(
-            Uint8List.fromList(utf8.encode('\uFEFF${buffer.toString()}')),
-            mimeType: 'text/csv',
-            name: fileName,
-          ),
-        ],
-        text: 'تقرير حاضر ${_date(_from)} → ${_date(_to)}',
-      ));
+      final fileName = 'HADIR-attendance-${_date(_from)}-${_date(_to)}.csv';
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [
+            XFile.fromData(
+              Uint8List.fromList(utf8.encode('\uFEFF${buffer.toString()}')),
+              mimeType: 'text/csv',
+              name: fileName,
+            ),
+          ],
+          text: 'تقرير حاضر ${_date(_from)} → ${_date(_to)}',
+        ),
+      );
     } finally {
       if (mounted) setState(() => _exporting = false);
     }
@@ -558,11 +787,17 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
         final sheet = excel[name];
         sheet.isRTL = true;
         for (var rowIndex = 0; rowIndex < values.length; rowIndex++) {
-          for (var columnIndex = 0; columnIndex < values[rowIndex].length; columnIndex++) {
-            final cell = sheet.cell(CellIndex.indexByColumnRow(
-              columnIndex: columnIndex,
-              rowIndex: rowIndex,
-            ));
+          for (
+            var columnIndex = 0;
+            columnIndex < values[rowIndex].length;
+            columnIndex++
+          ) {
+            final cell = sheet.cell(
+              CellIndex.indexByColumnRow(
+                columnIndex: columnIndex,
+                rowIndex: rowIndex,
+              ),
+            );
             cell.value = TextCellValue(values[rowIndex][columnIndex]);
             if (rowIndex == 0 || rowIndex == 2) cell.cellStyle = headerStyle;
           }
@@ -582,24 +817,49 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
           ? 0.0
           : (totalPresent + totalLate) / attendanceDenominator;
       final days = _int(_report['days']);
-      final reportType = days == 1 ? 'يومي' : days <= 31 ? 'شهري' : 'سنوي';
+      final reportType = days == 1
+          ? 'يومي'
+          : days <= 31
+          ? 'شهري'
+          : 'سنوي';
       final period = '${_date(_from)} → ${_date(_to)}';
       final sourceLabel = _sourceLabel;
 
       writeSheet('لوحة التحكم', [
         ['HADIR / حاضر'],
         ['الفترة', period, 'نوع التقرير', reportType],
-        ['تاريخ إنشاء التقرير', '${_report['generatedAt'] ?? '—'}', 'عدد الموظفين', '${summaries.length}'],
+        [
+          'تاريخ إنشاء التقرير',
+          '${_report['generatedAt'] ?? '—'}',
+          'عدد الموظفين',
+          '${summaries.length}',
+        ],
         [],
         ['مؤشرات الأداء الرئيسية'],
-        ['نسبة الحضور', '${(attendanceRate * 100).toStringAsFixed(1)}%', 'أيام العمل المسجلة', '$totalWorkDays'],
+        [
+          'نسبة الحضور',
+          '${(attendanceRate * 100).toStringAsFixed(1)}%',
+          'أيام العمل المسجلة',
+          '$totalWorkDays',
+        ],
         ['حاضر', '$totalPresent', 'غياب', '$totalAbsent'],
         ['تأخر', '$totalLate', 'انصراف مبكر', '$totalEarly'],
         ['انصراف معلق', '$totalOpen', 'راحة/عطلة', '$totalOff'],
-        ['إذن معتمد (دقائق)', '${_sumRows(summaries, 'permissionMinutes')}', 'إجازة ساعية (دقائق)', '${_sumRows(summaries, 'hourlyLeaveMinutes')}'],
-        ['إجمالي الدقائق المعفاة', '${_sumRows(summaries, 'approvedExcusedMinutes')}'],
+        [
+          'إذن معتمد (دقائق)',
+          '${_sumRows(summaries, 'permissionMinutes')}',
+          'إجازة ساعية (دقائق)',
+          '${_sumRows(summaries, 'hourlyLeaveMinutes')}',
+        ],
+        [
+          'إجمالي الدقائق المعفاة',
+          '${_sumRows(summaries, 'approvedExcusedMinutes')}',
+        ],
         [],
-        ['ملاحظة تشغيلية', 'هذا الملف يمثل سجل الحضور اليومي للفترة المحددة، مع فصل أيام الغياب والراحة والعطلات.'],
+        [
+          'ملاحظة تشغيلية',
+          'هذا الملف يمثل سجل الحضور اليومي للفترة المحددة، مع فصل أيام الغياب والراحة والعطلات.',
+        ],
       ]);
 
       final employeeRows = summaries.map((employee) {
@@ -629,92 +889,159 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
       writeSheet('ملخص الموظفين', [
         ['HADIR · ملخص حضور الموظفين · $period'],
         [],
-        ['الموظف', 'الرقم الوظيفي', 'نوع العمل', 'أيام العمل', 'حاضر', 'غياب', 'انصراف مبكر', 'تأخر', 'انصراف معلق', 'راحة/عطلة', 'ساعات العمل', 'دقائق الإذن', 'دقائق الإجازة الساعية', 'إجمالي الدقائق المعفاة', 'نسبة الحضور'],
+        [
+          'الموظف',
+          'الرقم الوظيفي',
+          'نوع العمل',
+          'أيام العمل',
+          'حاضر',
+          'غياب',
+          'انصراف مبكر',
+          'تأخر',
+          'انصراف معلق',
+          'راحة/عطلة',
+          'ساعات العمل',
+          'دقائق الإذن',
+          'دقائق الإجازة الساعية',
+          'إجمالي الدقائق المعفاة',
+          'نسبة الحضور',
+        ],
         ...employeeRows,
       ]);
 
-      final detailRows = rows.map((row) => <String>[
-            '${row['employeeName'] ?? '—'}',
-            '${row['jobNumber'] ?? ''}',
-            'غير محدد',
-            sourceLabel(row['attendanceSource']),
-            '${row['attendanceDay'] ?? '—'}',
-            '${row['attendanceDay'] ?? '—'}',
-            _displayStatus(row),
-            '${row['checkInAt'] ?? '—'}',
-            '${row['checkOutAt'] ?? '—'}',
-            _minutes(row['workedMinutes']),
-            '${row['permissionMinutes'] ?? 0}',
-            '${row['hourlyLeaveMinutes'] ?? 0}',
-            '${row['approvedExcusedMinutes'] ?? 0}',
-            '${row['lateMinutes'] ?? 0}',
-            '${row['earlyLeaveMinutes'] ?? 0}',
-            _rowNote(row),
-          ]).toList();
+      final detailRows = rows
+          .map(
+            (row) => <String>[
+              '${row['employeeName'] ?? '—'}',
+              '${row['jobNumber'] ?? ''}',
+              'غير محدد',
+              sourceLabel(row['attendanceSource']),
+              '${row['attendanceDay'] ?? '—'}',
+              '${row['attendanceDay'] ?? '—'}',
+              _displayStatus(row),
+              '${row['checkInAt'] ?? '—'}',
+              '${row['checkOutAt'] ?? '—'}',
+              _minutes(row['workedMinutes']),
+              '${row['permissionMinutes'] ?? 0}',
+              '${row['hourlyLeaveMinutes'] ?? 0}',
+              '${row['approvedExcusedMinutes'] ?? 0}',
+              '${row['lateMinutes'] ?? 0}',
+              '${row['earlyLeaveMinutes'] ?? 0}',
+              _rowNote(row),
+            ],
+          )
+          .toList();
       writeSheet('السجل اليومي', [
         ['HADIR · السجل اليومي للحضور والانصراف · $period'],
         [],
-        ['الموظف', 'الرقم الوظيفي', 'نوع العمل', 'مصدر الحضور', 'التاريخ', 'اليوم', 'الحالة', 'وقت الحضور', 'وقت الانصراف', 'مدة العمل', 'دقائق الإذن', 'دقائق الإجازة الساعية', 'إجمالي الدقائق المعفاة', 'دقائق التأخر', 'دقائق الانصراف المبكر', 'تفصيل اليوم'],
+        [
+          'الموظف',
+          'الرقم الوظيفي',
+          'نوع العمل',
+          'مصدر الحضور',
+          'التاريخ',
+          'اليوم',
+          'الحالة',
+          'وقت الحضور',
+          'وقت الانصراف',
+          'مدة العمل',
+          'دقائق الإذن',
+          'دقائق الإجازة الساعية',
+          'إجمالي الدقائق المعفاة',
+          'دقائق التأخر',
+          'دقائق الانصراف المبكر',
+          'تفصيل اليوم',
+        ],
         ...detailRows,
       ]);
 
-      final absenceRows = rows.where((row) => '${row['status'] ?? ''}' == 'ABSENT').map((row) => <String>[
-            '${row['employeeName'] ?? '—'}',
-            '${row['jobNumber'] ?? ''}',
-            'غير محدد',
-            sourceLabel(row['attendanceSource']),
-            '${row['attendanceDay'] ?? '—'}',
-            '${row['attendanceDay'] ?? '—'}',
-            'غياب',
-            _exceptionLabel(row),
-          ]).toList();
+      final absenceRows = rows
+          .where((row) => '${row['status'] ?? ''}' == 'ABSENT')
+          .map(
+            (row) => <String>[
+              '${row['employeeName'] ?? '—'}',
+              '${row['jobNumber'] ?? ''}',
+              'غير محدد',
+              sourceLabel(row['attendanceSource']),
+              '${row['attendanceDay'] ?? '—'}',
+              '${row['attendanceDay'] ?? '—'}',
+              'غياب',
+              _exceptionLabel(row),
+            ],
+          )
+          .toList();
       writeSheet('أيام الغياب', [
         ['HADIR · سجل أيام الغياب · $period'],
         [],
-        ['الموظف', 'الرقم الوظيفي', 'نوع العمل', 'مصدر الحضور', 'تاريخ الغياب', 'اليوم', 'الحالة', 'سبب/تفصيل'],
+        [
+          'الموظف',
+          'الرقم الوظيفي',
+          'نوع العمل',
+          'مصدر الحضور',
+          'تاريخ الغياب',
+          'اليوم',
+          'الحالة',
+          'سبب/تفصيل',
+        ],
         ...absenceRows,
       ]);
 
-      final analysis = <MapEntry<String, int>>[
-        MapEntry('حاضر', _int(_summary['present'])),
-        MapEntry('متأخر', _int(_summary['late'])),
-        MapEntry('غياب', _int(_summary['absent'])),
-        MapEntry('إجازة', _int(_summary['leave'])),
-        MapEntry('استئذان', _int(_summary['permission'])),
-        MapEntry('راحة', _int(_summary['rest'])),
-        MapEntry('هروب', _int(_summary['escaped'])),
-        MapEntry('لم يبدأ', _int(_summary['notStarted'])),
-        MapEntry('غير صالح', _int(_summary['invalid'])),
-      ].where((item) => item.value > 0).toList()
-        ..sort((a, b) => b.value.compareTo(a.value));
-      final analysisTotal = analysis.fold<int>(0, (sum, item) => sum + item.value);
-      final maxStatus = analysis.fold<int>(1, (maxValue, item) => item.value > maxValue ? item.value : maxValue);
+      final analysis =
+          <MapEntry<String, int>>[
+              MapEntry('حاضر', _int(_summary['present'])),
+              MapEntry('متأخر', _int(_summary['late'])),
+              MapEntry('غياب', _int(_summary['absent'])),
+              MapEntry('إجازة', _int(_summary['leave'])),
+              MapEntry('استئذان', _int(_summary['permission'])),
+              MapEntry('راحة', _int(_summary['rest'])),
+              MapEntry('هروب', _int(_summary['escaped'])),
+              MapEntry('لم يبدأ', _int(_summary['notStarted'])),
+              MapEntry('غير صالح', _int(_summary['invalid'])),
+            ].where((item) => item.value > 0).toList()
+            ..sort((a, b) => b.value.compareTo(a.value));
+      final analysisTotal = analysis.fold<int>(
+        0,
+        (sum, item) => sum + item.value,
+      );
+      final maxStatus = analysis.fold<int>(
+        1,
+        (maxValue, item) => item.value > maxValue ? item.value : maxValue,
+      );
       writeSheet('التحليل التنفيذي', [
         ['HADIR · التحليل التنفيذي للحضور · $period'],
         [],
         ['الحالة', 'العدد', 'النسبة', 'المؤشر'],
-        ...analysis.map((item) => <String>[
-              item.key,
-              '${item.value}',
-              analysisTotal == 0 ? '0.0%' : '${(item.value / analysisTotal * 100).toStringAsFixed(1)}%',
-              List<String>.filled(((item.value / maxStatus * 45).round().clamp(0, 45)).toInt(), '█').join(),
-            ]),
+        ...analysis.map(
+          (item) => <String>[
+            item.key,
+            '${item.value}',
+            analysisTotal == 0
+                ? '0.0%'
+                : '${(item.value / analysisTotal * 100).toStringAsFixed(1)}%',
+            List<String>.filled(
+              ((item.value / maxStatus * 45).round().clamp(0, 45)).toInt(),
+              '█',
+            ).join(),
+          ],
+        ),
       ]);
 
       excel.setDefaultSheet('لوحة التحكم');
       final bytes = excel.encode();
       if (bytes == null) throw StateError('تعذر إنشاء ملف Excel.');
       final fileName = 'HADIR-attendance-${_date(_from)}-${_date(_to)}.xlsx';
-      await SharePlus.instance.share(ShareParams(
-        files: [
-          XFile.fromData(
-            Uint8List.fromList(bytes),
-            mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            name: fileName,
-          ),
-        ],
-        text: 'تقرير حاضر $period',
-      ));
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [
+            XFile.fromData(
+              Uint8List.fromList(bytes),
+              mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+              name: fileName,
+            ),
+          ],
+          text: 'تقرير حاضر $period',
+        ),
+      );
     } finally {
       if (mounted) setState(() => _exporting = false);
     }
@@ -723,7 +1050,8 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
   Future<void> _printOfficialRoster() async {
     final api = _api;
     if (api == null) return;
-    final month = '${_from.year.toString().padLeft(4, '0')}-${_from.month.toString().padLeft(2, '0')}';
+    final month =
+        '${_from.year.toString().padLeft(4, '0')}-${_from.month.toString().padLeft(2, '0')}';
     final specialtyController = TextEditingController();
     final specialty = await showDialog<String>(
       context: context,
@@ -739,8 +1067,15 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, specialtyController.text.trim()), child: const Text('متابعة')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, specialtyController.text.trim()),
+            child: const Text('متابعة'),
+          ),
         ],
       ),
     );
@@ -750,77 +1085,213 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
     try {
       final roster = await api.dailyRoster(month: month, specialty: specialty);
       final settingsResponse = await api.settings();
-      final settings = _map(settingsResponse['settings'] ?? settingsResponse['data'] ?? settingsResponse);
-      final brandName = '${settings['brandName'] ?? settings['companyName'] ?? 'حاضر'}'.trim();
+      final settings = _map(
+        settingsResponse['settings'] ??
+            settingsResponse['data'] ??
+            settingsResponse,
+      );
+      final brandName =
+          '${settings['brandName'] ?? settings['companyName'] ?? 'حاضر'}'
+              .trim();
       final watermarkText = '${settings['watermarkText'] ?? brandName}'.trim();
-      final organization = '${settings['organizationName'] ?? settings['organization'] ?? brandName}'.trim();
-      final department = '${settings['departmentName'] ?? settings['department'] ?? 'قسم المناوبات'}'.trim();
+      final organization =
+          '${settings['organizationName'] ?? settings['organization'] ?? brandName}'
+              .trim();
+      final department =
+          '${settings['departmentName'] ?? settings['department'] ?? 'قسم المناوبات'}'
+              .trim();
       final reference = '${settings['rosterReference'] ?? 'بـــــلا'}'.trim();
-      final signature = '${settings['rosterSignature'] ?? settings['managerName'] ?? 'رئيس القسم'}'.trim();
+      final signature =
+          '${settings['rosterSignature'] ?? settings['managerName'] ?? 'رئيس القسم'}'
+              .trim();
       final logoUrl = '${settings['brandLogo'] ?? ''}'.trim();
       final regular = await PdfGoogleFonts.cairoRegular();
       final bold = await PdfGoogleFonts.cairoBold();
       pw.MemoryImage? logo;
       if (logoUrl.isNotEmpty) {
-        final response = await api.dio.get<List<int>>(logoUrl, options: Options(responseType: ResponseType.bytes));
-        if (response.data != null && response.data!.isNotEmpty) logo = pw.MemoryImage(Uint8List.fromList(response.data!));
+        final response = await api.dio.get<List<int>>(
+          logoUrl,
+          options: Options(responseType: ResponseType.bytes),
+        );
+        if (response.data != null && response.data!.isNotEmpty)
+          logo = pw.MemoryImage(Uint8List.fromList(response.data!));
       }
       final assignments = _list(roster['assignments']);
       final daysInMonth = DateTime(_from.year, _from.month + 1, 0).day;
       final pdf = pw.Document();
-      pw.Widget text(String value, {bool strong = false, double size = 11}) => pw.Text(
-        value,
-        textDirection: pw.TextDirection.rtl,
-        textAlign: pw.TextAlign.center,
-        style: pw.TextStyle(font: strong ? bold : regular, fontSize: size),
-      );
+      pw.Widget text(String value, {bool strong = false, double size = 11}) =>
+          pw.Text(
+            value,
+            textDirection: pw.TextDirection.rtl,
+            textAlign: pw.TextAlign.center,
+            style: pw.TextStyle(font: strong ? bold : regular, fontSize: size),
+          );
       pw.Widget cell(String value, {bool header = false}) => pw.Container(
         alignment: pw.Alignment.center,
-        padding: pw.EdgeInsets.symmetric(horizontal: 2 * PdfPageFormat.mm, vertical: 2.4 * PdfPageFormat.mm),
+        padding: pw.EdgeInsets.symmetric(
+          horizontal: 2 * PdfPageFormat.mm,
+          vertical: 2.4 * PdfPageFormat.mm,
+        ),
         color: header ? PdfColor.fromInt(0xffe2e8f0) : null,
         child: text(value, strong: header, size: header ? 10 : 10),
-        decoration: pw.BoxDecoration(border: pw.Border.all(color: PdfColor.fromInt(0xff334155), width: .25 * PdfPageFormat.mm)),
+        decoration: pw.BoxDecoration(
+          border: pw.Border.all(
+            color: PdfColor.fromInt(0xff334155),
+            width: .25 * PdfPageFormat.mm,
+          ),
+        ),
       );
       for (var day = 1; day <= daysInMonth; day++) {
-        final date = '${_from.year.toString().padLeft(4, '0')}-${_from.month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
-        final rows = assignments.where((item) => '${item['rosterDate'] ?? ''}' == date).toList();
-        pdf.addPage(pw.Page(
-          pageFormat: PdfPageFormat.a4,
-          margin: pw.EdgeInsets.fromLTRB(12 * PdfPageFormat.mm, 10 * PdfPageFormat.mm, 12 * PdfPageFormat.mm, 12 * PdfPageFormat.mm),
-          build: (_) => pw.Directionality(
-            textDirection: pw.TextDirection.rtl,
-            child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
-              if (logo != null) pw.Center(child: pw.SizedBox(width: 24 * PdfPageFormat.mm, height: 24 * PdfPageFormat.mm, child: pw.Image(logo, fit: pw.BoxFit.contain))),
-              text('الجمهورية العربية السورية', strong: true, size: 13),
-              text(organization, strong: true, size: 12),
-              text(department, strong: true, size: 12),
-              if (logo != null) pw.Opacity(opacity: .075, child: pw.SizedBox(height: 18 * PdfPageFormat.mm, child: pw.Image(logo, fit: pw.BoxFit.contain))),
-              pw.SizedBox(height: 2 * PdfPageFormat.mm),
-              pw.Row(children: [pw.Expanded(child: pw.Container(height: .25 * PdfPageFormat.mm, color: PdfColor.fromInt(0xff111827))), pw.Padding(padding: pw.EdgeInsets.symmetric(horizontal: 3 * PdfPageFormat.mm), child: text('★ ★ ★', strong: true, size: 10)), pw.Expanded(child: pw.Container(height: .25 * PdfPageFormat.mm, color: PdfColor.fromInt(0xff16824a)))]),
-              pw.SizedBox(height: 2 * PdfPageFormat.mm),
-              pw.Center(child: text('$brandName · $watermarkText', size: 8)),
-              pw.Divider(color: PdfColor.fromInt(0xff111827)),
-              pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [text('الرقم: $reference', strong: true, size: 10), text('التاريخ: $date', strong: true, size: 10)]),
-              pw.SizedBox(height: 7 * PdfPageFormat.mm),
-              text('جدول بأسماء المناوبين في $department', strong: true, size: 14),
-              if (specialty.isNotEmpty) pw.Padding(padding: pw.EdgeInsets.only(top: 2 * PdfPageFormat.mm), child: text('الاختصاص: $specialty', strong: true, size: 11)),
-              pw.SizedBox(height: 6 * PdfPageFormat.mm),
-              pw.Table(
-                border: pw.TableBorder.all(color: PdfColor.fromInt(0xff334155), width: .3 * PdfPageFormat.mm),
-                columnWidths: const {0: pw.FlexColumnWidth(2.2), 1: pw.FlexColumnWidth(1.8), 2: pw.FlexColumnWidth(1.4), 3: pw.FlexColumnWidth(2)},
+        final date =
+            '${_from.year.toString().padLeft(4, '0')}-${_from.month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
+        final rows = assignments
+            .where((item) => '${item['rosterDate'] ?? ''}' == date)
+            .toList();
+        pdf.addPage(
+          pw.Page(
+            pageFormat: PdfPageFormat.a4,
+            margin: pw.EdgeInsets.fromLTRB(
+              12 * PdfPageFormat.mm,
+              10 * PdfPageFormat.mm,
+              12 * PdfPageFormat.mm,
+              12 * PdfPageFormat.mm,
+            ),
+            build: (_) => pw.Directionality(
+              textDirection: pw.TextDirection.rtl,
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.stretch,
                 children: [
-                  pw.TableRow(children: [cell('الاسم الثلاثي', header: true), cell('الصفة', header: true), cell('رقم الهاتف', header: true), cell('ملاحظات', header: true)]),
-                  ...rows.map((item) => pw.TableRow(children: [cell('${item['employeeName'] ?? '—'}'), cell('${item['position'] ?? 'مناوب'}'), cell('${item['phone'] ?? '—'}'), cell('${item['notes'] ?? '—'}')]))
+                  if (logo != null)
+                    pw.Center(
+                      child: pw.SizedBox(
+                        width: 24 * PdfPageFormat.mm,
+                        height: 24 * PdfPageFormat.mm,
+                        child: pw.Image(logo, fit: pw.BoxFit.contain),
+                      ),
+                    ),
+                  text('الجمهورية العربية السورية', strong: true, size: 13),
+                  text(organization, strong: true, size: 12),
+                  text(department, strong: true, size: 12),
+                  if (logo != null)
+                    pw.Opacity(
+                      opacity: .075,
+                      child: pw.SizedBox(
+                        height: 18 * PdfPageFormat.mm,
+                        child: pw.Image(logo, fit: pw.BoxFit.contain),
+                      ),
+                    ),
+                  pw.SizedBox(height: 2 * PdfPageFormat.mm),
+                  pw.Row(
+                    children: [
+                      pw.Expanded(
+                        child: pw.Container(
+                          height: .25 * PdfPageFormat.mm,
+                          color: PdfColor.fromInt(0xff111827),
+                        ),
+                      ),
+                      pw.Padding(
+                        padding: pw.EdgeInsets.symmetric(
+                          horizontal: 3 * PdfPageFormat.mm,
+                        ),
+                        child: text('★ ★ ★', strong: true, size: 10),
+                      ),
+                      pw.Expanded(
+                        child: pw.Container(
+                          height: .25 * PdfPageFormat.mm,
+                          color: PdfColor.fromInt(0xff16824a),
+                        ),
+                      ),
+                    ],
+                  ),
+                  pw.SizedBox(height: 2 * PdfPageFormat.mm),
+                  pw.Center(
+                    child: text('$brandName · $watermarkText', size: 8),
+                  ),
+                  pw.Divider(color: PdfColor.fromInt(0xff111827)),
+                  pw.Row(
+                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                    children: [
+                      text('الرقم: $reference', strong: true, size: 10),
+                      text('التاريخ: $date', strong: true, size: 10),
+                    ],
+                  ),
+                  pw.SizedBox(height: 7 * PdfPageFormat.mm),
+                  text(
+                    'جدول بأسماء المناوبين في $department',
+                    strong: true,
+                    size: 14,
+                  ),
+                  if (specialty.isNotEmpty)
+                    pw.Padding(
+                      padding: pw.EdgeInsets.only(top: 2 * PdfPageFormat.mm),
+                      child: text(
+                        'الاختصاص: $specialty',
+                        strong: true,
+                        size: 11,
+                      ),
+                    ),
+                  pw.SizedBox(height: 6 * PdfPageFormat.mm),
+                  pw.Table(
+                    border: pw.TableBorder.all(
+                      color: PdfColor.fromInt(0xff334155),
+                      width: .3 * PdfPageFormat.mm,
+                    ),
+                    columnWidths: const {
+                      0: pw.FlexColumnWidth(2.2),
+                      1: pw.FlexColumnWidth(1.8),
+                      2: pw.FlexColumnWidth(1.4),
+                      3: pw.FlexColumnWidth(2),
+                    },
+                    children: [
+                      pw.TableRow(
+                        children: [
+                          cell('الاسم الثلاثي', header: true),
+                          cell('الصفة', header: true),
+                          cell('رقم الهاتف', header: true),
+                          cell('ملاحظات', header: true),
+                        ],
+                      ),
+                      ...rows.map(
+                        (item) => pw.TableRow(
+                          children: [
+                            cell('${item['employeeName'] ?? '—'}'),
+                            cell('${item['position'] ?? 'مناوب'}'),
+                            cell('${item['phone'] ?? '—'}'),
+                            cell('${item['notes'] ?? '—'}'),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (rows.isEmpty)
+                    pw.Padding(
+                      padding: pw.EdgeInsets.only(top: 8 * PdfPageFormat.mm),
+                      child: text(
+                        'لا يوجد مناوبون مسجلون لهذا اليوم.',
+                        size: 11,
+                      ),
+                    ),
+                  pw.Spacer(),
+                  pw.Align(
+                    alignment: pw.Alignment.centerLeft,
+                    child: pw.Column(
+                      children: [
+                        text('رئيس القسم', strong: true, size: 11),
+                        pw.SizedBox(height: 5 * PdfPageFormat.mm),
+                        text(signature, strong: true, size: 11),
+                      ],
+                    ),
+                  ),
                 ],
               ),
-              if (rows.isEmpty) pw.Padding(padding: pw.EdgeInsets.only(top: 8 * PdfPageFormat.mm), child: text('لا يوجد مناوبون مسجلون لهذا اليوم.', size: 11)),
-              pw.Spacer(),
-              pw.Align(alignment: pw.Alignment.centerLeft, child: pw.Column(children: [text('رئيس القسم', strong: true, size: 11), pw.SizedBox(height: 5 * PdfPageFormat.mm), text(signature, strong: true, size: 11)])),
-            ]),
+            ),
           ),
-        ));
+        );
       }
-      await Printing.layoutPdf(name: 'HADIR-roster-$month.pdf', onLayout: (_) => pdf.save());
+      await Printing.layoutPdf(
+        name: 'HADIR-roster-$month.pdf',
+        onLayout: (_) => pdf.save(),
+      );
     } finally {
       if (mounted) setState(() => _exporting = false);
     }
@@ -834,10 +1305,13 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
     try {
       final settingsResponse = await api.settings();
       final settings = _map(
-        settingsResponse['settings'] ?? settingsResponse['data'] ?? settingsResponse,
+        settingsResponse['settings'] ??
+            settingsResponse['data'] ??
+            settingsResponse,
       );
-      final brandName = '${settings['brandName'] ?? settings['companyName'] ?? 'HADIR'}'
-          .trim();
+      final brandName =
+          '${settings['brandName'] ?? settings['companyName'] ?? 'HADIR'}'
+              .trim();
       final logoUrl = '${settings['brandLogo'] ?? ''}'.trim();
       final regular = await PdfGoogleFonts.cairoRegular();
       final bold = await PdfGoogleFonts.cairoBold();
@@ -883,7 +1357,8 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
               width: 0.25 * PdfPageFormat.mm,
             ),
           ),
-          child: child ??
+          child:
+              child ??
               pw.Text(
                 value,
                 textAlign: pw.TextAlign.center,
@@ -891,41 +1366,18 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
                 style: pw.TextStyle(
                   font: header || emphasize ? bold : regular,
                   fontSize: 10.5,
-                  color: PdfColor.fromInt(
-                    header ? 0xff0f172a : 0xff111827,
-                  ),
+                  color: PdfColor.fromInt(header ? 0xff0f172a : 0xff111827),
                 ),
               ),
         );
       }
 
       pw.Widget statusCell(Map<String, dynamic> row) {
-        final status = attendanceReportStatus(row);
-        final colors = switch (status) {
-          'PRESENT' => (0xffd1fae5, 0xff047857),
-          'LATE' => (0xfffef3c7, 0xffb45309),
-          'ABSENT' || 'ESCAPED' || 'INVALID' => (0xfffee2e2, 0xffb91c1c),
-          'EARLY' => (0xffffedd5, 0xffc2410c),
-          'PERMISSION' => (0xffe0f2fe, 0xff0369a1),
-          'LEAVE' => (0xffede9fe, 0xff6d28d9),
-          'REST' || 'HOLIDAY' || 'NOT_STARTED' => (0xffe2e8f0, 0xff475569),
-          'MISSING_CHECKOUT' => (0xfffef3c7, 0xffa16207),
-          _ => (0xffe2e8f0, 0xff475569),
-        };
+        final accent = attendanceReportStatusColor(context, row);
         return cell(
           '',
           child: pw.Container(
-            constraints: pw.BoxConstraints(
-              minWidth: 22 * PdfPageFormat.mm,
-            ),
-            padding: pw.EdgeInsets.symmetric(
-              horizontal: 2.2 * PdfPageFormat.mm,
-              vertical: 1 * PdfPageFormat.mm,
-            ),
-            decoration: pw.BoxDecoration(
-              color: PdfColor.fromInt(colors.$1),
-              borderRadius: pw.BorderRadius.circular(999),
-            ),
+            constraints: pw.BoxConstraints(minWidth: 22 * PdfPageFormat.mm),
             alignment: pw.Alignment.center,
             child: pw.Text(
               _displayStatus(row),
@@ -934,7 +1386,7 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
               style: pw.TextStyle(
                 font: bold,
                 fontSize: 10.5,
-                color: PdfColor.fromInt(colors.$2),
+                color: PdfColor.fromInt(accent.toARGB32()),
               ),
             ),
           ),
@@ -959,7 +1411,8 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
           final employeeId = '${row['employeeId'] ?? ''}';
           Map<String, dynamic>? employee;
           for (final candidate in _employees) {
-            if ('${candidate['id'] ?? candidate['employeeId'] ?? ''}' == employeeId) {
+            if ('${candidate['id'] ?? candidate['employeeId'] ?? ''}' ==
+                employeeId) {
               employee = candidate;
               break;
             }
@@ -971,7 +1424,10 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
             children: [
               cell('${index + 1}'),
               cell(specialty),
-              cell('${row['employeeName'] ?? row['name'] ?? '—'}', emphasize: true),
+              cell(
+                '${row['employeeName'] ?? row['name'] ?? '—'}',
+                emphasize: true,
+              ),
               statusCell(row),
               cell(_clock(row['checkInAt'])),
               cell(_clock(row['checkOutAt'])),
@@ -1056,17 +1512,35 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
       if (mounted) setState(() => _exporting = false);
     }
   }
+
   @override
   Widget build(BuildContext context) {
-    const tabs = <String>['نظرة تنفيذية', 'السجل الرسمي', 'الموظفون', 'الاستثناءات'];
-    final body = <Widget>[_overview(), _officialLog(), _employeesTab(), _exceptionsTab()][_tab];
+    const tabs = <String>[
+      'نظرة تنفيذية',
+      'السجل الرسمي',
+      'الموظفون',
+      'الاستثناءات',
+    ];
+    final body = <Widget>[
+      _overview(),
+      _officialLog(),
+      _employeesTab(),
+      _exceptionsTab(),
+    ][_tab];
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('مركز التقارير والحضور', style: TextStyle(fontWeight: FontWeight.w900)),
+          title: const Text(
+            'مركز التقارير والحضور',
+            style: TextStyle(fontWeight: FontWeight.w900),
+          ),
           actions: [
-            IconButton(onPressed: _exporting || _allRows.isEmpty ? null : _print, tooltip: 'PDF / طباعة', icon: const Icon(Icons.print_outlined)),
+            IconButton(
+              onPressed: _exporting || _allRows.isEmpty ? null : _print,
+              tooltip: 'PDF / طباعة',
+              icon: const Icon(Icons.print_outlined),
+            ),
             PopupMenuButton<String>(
               enabled: !_exporting,
               onSelected: (value) {
@@ -1081,7 +1555,10 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
               itemBuilder: (_) => const [
                 PopupMenuItem(value: 'excel', child: Text('تصدير Excel')),
                 PopupMenuItem(value: 'csv', child: Text('تصدير CSV')),
-                PopupMenuItem(value: 'roster', child: Text('طباعة جدول المناوبين الشهري')),
+                PopupMenuItem(
+                  value: 'roster',
+                  child: Text('طباعة جدول المناوبين الشهري'),
+                ),
               ],
             ),
           ],
@@ -1097,13 +1574,31 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _filters(),
-                      if (_error != null) Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Text(_error!, style: const TextStyle(fontWeight: FontWeight.w700))),
-                      if (_loading) const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator()),
+                      if (_error != null)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          child: Text(
+                            _error!,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      if (_loading)
+                        const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: LinearProgressIndicator(),
+                        ),
                       const SizedBox(height: 6),
                       SegmentedButton<int>(
-                        segments: [for (var index = 0; index < tabs.length; index++) ButtonSegment(value: index, label: Text(tabs[index]))],
+                        segments: [
+                          for (var index = 0; index < tabs.length; index++)
+                            ButtonSegment(
+                              value: index,
+                              label: Text(tabs[index]),
+                            ),
+                        ],
                         selected: {_tab},
-                        onSelectionChanged: (selection) => setState(() => _tab = selection.first),
+                        onSelectionChanged: (selection) =>
+                            setState(() => _tab = selection.first),
                       ),
                       const SizedBox(height: 14),
                       body,

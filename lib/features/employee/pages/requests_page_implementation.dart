@@ -19,11 +19,7 @@ timezone.Location _organizationTimezone(String name) {
   return timezone.getLocation(name);
 }
 
-String _zonedIso(
-  timezone.Location location,
-  DateTime date,
-  TimeOfDay time,
-) {
+String _zonedIso(timezone.Location location, DateTime date, TimeOfDay time) {
   return timezone.TZDateTime(
     location,
     date.year,
@@ -92,13 +88,16 @@ class _RequestsPageState extends State<RequestsPage> {
     }
   }
 
-  String label(String type) => const {
+  String label(String type) =>
+      const {
         'leave': 'إجازة',
         'permission': 'استئذان',
         'checkout': 'انصراف',
-      }[type] ?? type;
+      }[type] ??
+      type;
 
-  String status(String value) => const {
+  String status(String value) =>
+      const {
         'pending': 'قيد المراجعة',
         'approved': 'مقبول',
         'rejected': 'مرفوض',
@@ -107,18 +106,22 @@ class _RequestsPageState extends State<RequestsPage> {
         'extended': 'ممدد',
         'returned': 'معاد للتعديل',
         'completed': 'انتهت الإجازة',
-      }[value] ?? value;
+      }[value] ??
+      value;
 
   Color statusColor(BuildContext context, String value) {
     final scheme = Theme.of(context).colorScheme;
-    if (value == 'approved' || value == 'confirmed' || value == 'completed') return scheme.primary;
+    if (value == 'approved' || value == 'confirmed' || value == 'completed')
+      return scheme.primary;
     if (value == 'rejected' || value == 'cancelled') return HadirBrand.danger;
     return HadirBrand.warning;
   }
 
   IconData statusIcon(String value) {
-    if (value == 'approved' || value == 'confirmed' || value == 'completed') return Icons.check_circle_rounded;
-    if (value == 'rejected' || value == 'cancelled') return Icons.cancel_rounded;
+    if (value == 'approved' || value == 'confirmed' || value == 'completed')
+      return Icons.check_circle_rounded;
+    if (value == 'rejected' || value == 'cancelled')
+      return Icons.cancel_rounded;
     return Icons.schedule_rounded;
   }
 
@@ -129,15 +132,20 @@ class _RequestsPageState extends State<RequestsPage> {
       final state = row['completed_at'] != null
           ? 'completed'
           : rawState == 'returned' && row['actual_return_at'] != null
-              ? 'returned-early'
-              : rawState == 'returned'
-                  ? 'returned-for-edit'
-                  : rawState;
+          ? 'returned-early'
+          : rawState == 'returned'
+          ? 'returned-for-edit'
+          : rawState;
       if (_filter != 'all' && state != _filter) return false;
       if (q.isEmpty) return true;
       final haystack = [
-        row['type'], row['reason'], row['status'], row['employeeName'],
-        row['employeeId'], row['startDate'], row['endDate'],
+        row['type'],
+        row['reason'],
+        row['status'],
+        row['employeeName'],
+        row['employeeId'],
+        row['startDate'],
+        row['endDate'],
       ].map((e) => '$e').join(' ').toLowerCase();
       return haystack.contains(q);
     }).toList();
@@ -149,13 +157,24 @@ class _RequestsPageState extends State<RequestsPage> {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('الطلبات', style: TextStyle(fontWeight: FontWeight.w900)),
-          actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh_rounded))],
+          title: const Text(
+            'الطلبات',
+            style: TextStyle(fontWeight: FontWeight.w900),
+          ),
+          actions: [
+            IconButton(
+              onPressed: _load,
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+          ],
         ),
         floatingActionButton: FloatingActionButton.extended(
           onPressed: service == null ? null : _newRequest,
           icon: const Icon(Icons.add_rounded),
-          label: const Text('طلب جديد', style: TextStyle(fontWeight: FontWeight.w800)),
+          label: const Text(
+            'طلب جديد',
+            style: TextStyle(fontWeight: FontWeight.w800),
+          ),
         ),
         body: future == null
             ? const Center(child: CircularProgressIndicator())
@@ -173,7 +192,9 @@ class _RequestsPageState extends State<RequestsPage> {
                   }
                   final all = snapshot.data ?? <Map<String, dynamic>>[];
                   final rows = _visible(all);
-                  final pending = all.where((e) => e['status'] == 'pending').length;
+                  final pending = all
+                      .where((e) => e['status'] == 'pending')
+                      .length;
                   return RefreshIndicator(
                     onRefresh: _load,
                     child: ListView(
@@ -187,7 +208,10 @@ class _RequestsPageState extends State<RequestsPage> {
                         ],
                         if (_leaveBalances.isNotEmpty) ...[
                           const SizedBox(height: 14),
-                          _LeaveBalanceStrip(types: _leaveTypes, balances: _leaveBalances),
+                          _LeaveBalanceStrip(
+                            types: _leaveTypes,
+                            balances: _leaveBalances,
+                          ),
                         ],
                         const SizedBox(height: 14),
                         TextField(
@@ -270,7 +294,9 @@ class _RequestsPageState extends State<RequestsPage> {
       setState(() => _attachments[requestId] = rows);
     } catch (error) {
       if (!mounted) return;
-      setState(() => _attachmentErrors[requestId] = HadirApi.errorMessage(error));
+      setState(
+        () => _attachmentErrors[requestId] = HadirApi.errorMessage(error),
+      );
     } finally {
       if (mounted) setState(() => _loadingAttachments.remove(requestId));
     }
@@ -317,7 +343,9 @@ class _RequestsPageState extends State<RequestsPage> {
       _snack('تم رفع المرفق بنجاح.');
     } catch (error) {
       if (mounted) {
-        setState(() => _attachmentErrors[requestId] = HadirApi.errorMessage(error));
+        setState(
+          () => _attachmentErrors[requestId] = HadirApi.errorMessage(error),
+        );
       }
     } finally {
       if (mounted) setState(() => _loadingAttachments.remove(requestId));
@@ -360,7 +388,9 @@ class _RequestsPageState extends State<RequestsPage> {
       );
       if (!mounted) return;
       final rawName = attachment['fileName']?.toString() ?? 'leave-document';
-      final fileName = rawName.toLowerCase().endsWith('.pdf') ? rawName : '$rawName.pdf';
+      final fileName = rawName.toLowerCase().endsWith('.pdf')
+          ? rawName
+          : '$rawName.pdf';
       await showDialog<void>(
         context: context,
         builder: (dialogContext) => Dialog(
@@ -426,8 +456,14 @@ class _RequestsPageState extends State<RequestsPage> {
         title: const Text('حذف المرفق'),
         content: Text('هل تريد حذف «${attachment['fileName']}»؟'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('حذف')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('حذف'),
+          ),
         ],
       ),
     );
@@ -452,9 +488,10 @@ class _RequestsPageState extends State<RequestsPage> {
     final requestId = '${row['id']}';
     final state = row['completed_at'] != null
         ? 'completed'
-        : '${row['status'] ?? 'pending'}' == 'returned' && row['actual_return_at'] != null
-            ? 'returned-early'
-            : '${row['status'] ?? 'pending'}';
+        : '${row['status'] ?? 'pending'}' == 'returned' &&
+              row['actual_return_at'] != null
+        ? 'returned-early'
+        : '${row['status'] ?? 'pending'}';
     final stateLabel = state == 'returned-early' ? 'عاد مبكرًا' : status(state);
     final start = '${row['startDate'] ?? ''}';
     final end = '${row['endDate'] ?? ''}';
@@ -492,7 +529,11 @@ class _RequestsPageState extends State<RequestsPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if ('${row['reason'] ?? ''}'.isNotEmpty)
-                Text('${row['reason']}', maxLines: 2, overflow: TextOverflow.ellipsis),
+                Text(
+                  '${row['reason']}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
               const SizedBox(height: 7),
               Text(date, style: Theme.of(context).textTheme.bodySmall),
               if (row['type'] == 'permission' &&
@@ -519,7 +560,8 @@ class _RequestsPageState extends State<RequestsPage> {
                   ),
                 ),
               ],
-              if (row['type'] == 'hr-leave' && (state == 'approved' || state == 'extended')) ...[
+              if (row['type'] == 'hr-leave' &&
+                  (state == 'approved' || state == 'extended')) ...[
                 const SizedBox(height: 8),
                 const Text(
                   'لإلغاء الإجازة أو تمديدها أو تعديل موعد العودة، يرجى التواصل مع الإدارة.',
@@ -533,7 +575,10 @@ class _RequestsPageState extends State<RequestsPage> {
                   childrenPadding: const EdgeInsets.only(bottom: 8),
                   title: Text(
                     'المرفقات (${_attachments[requestId]?.length ?? 0})',
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                   onExpansionChanged: (expanded) {
                     if (expanded) _loadAttachments(requestId);
@@ -557,59 +602,91 @@ class _RequestsPageState extends State<RequestsPage> {
                     if (_attachmentErrors[requestId] != null)
                       Text(
                         _attachmentErrors[requestId]!,
-                        style: const TextStyle(color: Colors.red, fontSize: 12),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                          fontSize: 12,
+                        ),
                       ),
-                    ...(_attachments[requestId] ?? const <Map<String, dynamic>>[]).map((attachment) {
-                      final contentType = '${attachment['contentType'] ?? ''}';
-                      final isImage = contentType.startsWith('image/');
-                      final size = (attachment['sizeBytes'] as num?)?.toInt() ?? 0;
-                      final expiresAt = DateTime.tryParse(attachment['expiresAt']?.toString() ?? '');
-                      final expiryLabel = expiresAt == null ? '' : ' · تنتهي ${expiresAt.toLocal().toString().split(' ').first}';
-                      return ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(isImage ? Icons.image_outlined : Icons.description_outlined),
-                        title: Text(
-                          '${attachment['fileName'] ?? 'مرفق'}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text('${(size / 1024).ceil()} KB$expiryLabel'),
-                        trailing: Wrap(
-                          spacing: 0,
-                          children: [
-                            if (isImage)
-                              IconButton(
-                                tooltip: 'معاينة الصورة',
-                                onPressed: () => _previewLeaveImage(requestId, attachment),
-                                icon: const Icon(Icons.visibility_outlined),
-                              )
-                            else if (contentType == 'application/pdf')
-                              IconButton(
-                                tooltip: 'معاينة PDF',
-                                onPressed: () => _previewLeavePdf(requestId, attachment),
-                                icon: const Icon(Icons.picture_as_pdf_outlined),
-                              ),
-                            IconButton(
-                              tooltip: 'تنزيل',
-                              onPressed: () => _downloadLeaveAttachment(requestId, attachment),
-                              icon: const Icon(Icons.download_outlined),
+                    ...(_attachments[requestId] ??
+                            const <Map<String, dynamic>>[])
+                        .map((attachment) {
+                          final contentType =
+                              '${attachment['contentType'] ?? ''}';
+                          final isImage = contentType.startsWith('image/');
+                          final size =
+                              (attachment['sizeBytes'] as num?)?.toInt() ?? 0;
+                          final expiresAt = DateTime.tryParse(
+                            attachment['expiresAt']?.toString() ?? '',
+                          );
+                          final expiryLabel = expiresAt == null
+                              ? ''
+                              : ' · تنتهي ${expiresAt.toLocal().toString().split(' ').first}';
+                          return ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(
+                              isImage
+                                  ? Icons.image_outlined
+                                  : Icons.description_outlined,
                             ),
-                            IconButton(
-                              tooltip: 'حذف',
-                              onPressed: () => _deleteLeaveAttachment(requestId, attachment),
-                              icon: const Icon(Icons.delete_outline),
+                            title: Text(
+                              '${attachment['fileName'] ?? 'مرفق'}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                          ],
-                        ),
-                      );
-                    }),
+                            subtitle: Text(
+                              '${(size / 1024).ceil()} KB$expiryLabel',
+                            ),
+                            trailing: Wrap(
+                              spacing: 0,
+                              children: [
+                                if (isImage)
+                                  IconButton(
+                                    tooltip: 'معاينة الصورة',
+                                    onPressed: () => _previewLeaveImage(
+                                      requestId,
+                                      attachment,
+                                    ),
+                                    icon: const Icon(Icons.visibility_outlined),
+                                  )
+                                else if (contentType == 'application/pdf')
+                                  IconButton(
+                                    tooltip: 'معاينة PDF',
+                                    onPressed: () =>
+                                        _previewLeavePdf(requestId, attachment),
+                                    icon: const Icon(
+                                      Icons.picture_as_pdf_outlined,
+                                    ),
+                                  ),
+                                IconButton(
+                                  tooltip: 'تنزيل',
+                                  onPressed: () => _downloadLeaveAttachment(
+                                    requestId,
+                                    attachment,
+                                  ),
+                                  icon: const Icon(Icons.download_outlined),
+                                ),
+                                IconButton(
+                                  tooltip: 'حذف',
+                                  onPressed: () => _deleteLeaveAttachment(
+                                    requestId,
+                                    attachment,
+                                  ),
+                                  icon: const Icon(Icons.delete_outline),
+                                ),
+                              ],
+                            ),
+                          );
+                        }),
                     if (!_loadingAttachments.contains(requestId) &&
                         (_attachments[requestId]?.isEmpty ?? true) &&
                         _attachmentErrors[requestId] == null)
                       const Padding(
                         padding: EdgeInsets.all(8),
-                        child: Text('لا توجد مرفقات لهذا الطلب.', style: TextStyle(fontSize: 12)),
+                        child: Text(
+                          'لا توجد مرفقات لهذا الطلب.',
+                          style: TextStyle(fontSize: 12),
+                        ),
                       ),
                   ],
                 ),
@@ -620,7 +697,6 @@ class _RequestsPageState extends State<RequestsPage> {
       ),
     );
   }
-
 
   Future<void> _newRequest({Map<String, dynamic>? editing}) async {
     final current = service;
@@ -636,7 +712,9 @@ class _RequestsPageState extends State<RequestsPage> {
     String leaveTypeId = editing != null
         ? '${editing['leave_type_id'] ?? ''}'
         : (_leaveTypes.isEmpty ? '' : '${_leaveTypes.first['id'] ?? ''}');
-    final reason = TextEditingController(text: editing?['reason']?.toString() ?? '');
+    final reason = TextEditingController(
+      text: editing?['reason']?.toString() ?? '',
+    );
     final parsedStart = editing == null || editing['start_at'] == null
         ? null
         : DateTime.tryParse('${editing['start_at']}');
@@ -649,10 +727,20 @@ class _RequestsPageState extends State<RequestsPage> {
     final initialEnd = parsedEnd == null
         ? initialStart.add(const Duration(hours: 8))
         : timezone.TZDateTime.from(parsedEnd, location);
-    DateTime start = DateTime(initialStart.year, initialStart.month, initialStart.day);
+    DateTime start = DateTime(
+      initialStart.year,
+      initialStart.month,
+      initialStart.day,
+    );
     DateTime end = DateTime(initialEnd.year, initialEnd.month, initialEnd.day);
-    TimeOfDay startTime = TimeOfDay(hour: initialStart.hour, minute: initialStart.minute);
-    TimeOfDay endTime = TimeOfDay(hour: initialEnd.hour, minute: initialEnd.minute);
+    TimeOfDay startTime = TimeOfDay(
+      hour: initialStart.hour,
+      minute: initialStart.minute,
+    );
+    TimeOfDay endTime = TimeOfDay(
+      hour: initialEnd.hour,
+      minute: initialEnd.minute,
+    );
     if (!mounted) return;
     final submitted = await showModalBottomSheet<bool>(
       context: context,
@@ -660,7 +748,9 @@ class _RequestsPageState extends State<RequestsPage> {
       backgroundColor: Colors.transparent,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialog) => Padding(
-          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(dialogContext).bottom),
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(dialogContext).bottom,
+          ),
           child: Material(
             color: Theme.of(dialogContext).colorScheme.surface,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
@@ -669,9 +759,24 @@ class _RequestsPageState extends State<RequestsPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Center(child: Container(width: 42, height: 4, decoration: BoxDecoration(color: HadirBrand.border, borderRadius: BorderRadius.circular(4)))),
+                  Center(
+                    child: Container(
+                      width: 42,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: HadirBrand.border,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: 18),
-                  Text(editing == null ? 'إنشاء طلب' : 'تعديل طلب الإجازة المعاد', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+                  Text(
+                    editing == null ? 'إنشاء طلب' : 'تعديل طلب الإجازة المعاد',
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
                   const SizedBox(height: 6),
                   const Text('أدخل التفاصيل ثم أرسل الطلب للمراجعة.'),
                   const SizedBox(height: 18),
@@ -681,8 +786,14 @@ class _RequestsPageState extends State<RequestsPage> {
                       initialValue: value,
                       items: const [
                         DropdownMenuItem(value: 'leave', child: Text('إجازة')),
-                        DropdownMenuItem(value: 'permission', child: Text('استئذان')),
-                        DropdownMenuItem(value: 'checkout', child: Text('انصراف')),
+                        DropdownMenuItem(
+                          value: 'permission',
+                          child: Text('استئذان'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'checkout',
+                          child: Text('انصراف'),
+                        ),
                       ],
                       // A returned HR leave can only be edited as that same leave request.
                       // Do not let the edit form silently create a separate legacy request.
@@ -691,14 +802,23 @@ class _RequestsPageState extends State<RequestsPage> {
                               if (v != null) {
                                 type.value = v;
                                 if (v == 'permission') {
-                                  startTime = const TimeOfDay(hour: 9, minute: 0);
-                                  endTime = const TimeOfDay(hour: 10, minute: 0);
+                                  startTime = const TimeOfDay(
+                                    hour: 9,
+                                    minute: 0,
+                                  );
+                                  endTime = const TimeOfDay(
+                                    hour: 10,
+                                    minute: 0,
+                                  );
                                   setDialog(() {});
                                 }
                               }
                             }
                           : null,
-                      decoration: const InputDecoration(labelText: 'نوع الطلب', prefixIcon: Icon(Icons.category_outlined)),
+                      decoration: const InputDecoration(
+                        labelText: 'نوع الطلب',
+                        prefixIcon: Icon(Icons.category_outlined),
+                      ),
                     ),
                   ),
                   if (_leaveTypes.isNotEmpty) ...[
@@ -707,33 +827,77 @@ class _RequestsPageState extends State<RequestsPage> {
                       valueListenable: type,
                       builder: (_, value, __) => value != 'leave'
                           ? const SizedBox.shrink()
-                          : StatefulBuilder(builder: (_, setLeaveType) => DropdownButtonFormField<String>(
-                              initialValue: leaveTypeId.isEmpty ? null : leaveTypeId,
-                              items: _leaveTypes.map((row) => DropdownMenuItem<String>(value: '${row['id']}', child: Text('${row['name'] ?? 'إجازة'}'))).toList(),
-                              onChanged: (v) {
-                                if (v != null) {
-                                  setLeaveType(() => leaveTypeId = v);
-                                  setDialog(() {});
-                                }
-                              },
-                              decoration: const InputDecoration(labelText: 'سياسة الإجازة', prefixIcon: Icon(Icons.policy_outlined)),
-                            )),
+                          : StatefulBuilder(
+                              builder: (_, setLeaveType) =>
+                                  DropdownButtonFormField<String>(
+                                    initialValue: leaveTypeId.isEmpty
+                                        ? null
+                                        : leaveTypeId,
+                                    items: _leaveTypes
+                                        .map(
+                                          (row) => DropdownMenuItem<String>(
+                                            value: '${row['id']}',
+                                            child: Text(
+                                              '${row['name'] ?? 'إجازة'}',
+                                            ),
+                                          ),
+                                        )
+                                        .toList(),
+                                    onChanged: (v) {
+                                      if (v != null) {
+                                        setLeaveType(() => leaveTypeId = v);
+                                        setDialog(() {});
+                                      }
+                                    },
+                                    decoration: const InputDecoration(
+                                      labelText: 'سياسة الإجازة',
+                                      prefixIcon: Icon(Icons.policy_outlined),
+                                    ),
+                                  ),
+                            ),
                     ),
                   ],
                   const SizedBox(height: 12),
-                  Row(children: [
-                    Expanded(child: _dateButton(dialogContext, 'من', start, () async {
-                      final d = await showDatePicker(context: dialogContext, initialDate: start, firstDate: DateTime.now().subtract(const Duration(days: 365)), lastDate: DateTime.now().add(const Duration(days: 365)));
-                      if (!dialogContext.mounted) return;
-                      if (d != null) setDialog(() => start = d);
-                    })),
-                    const SizedBox(width: 10),
-                    Expanded(child: _dateButton(dialogContext, 'إلى', end, () async {
-                      final d = await showDatePicker(context: dialogContext, initialDate: end.isBefore(start) ? start : end, firstDate: start, lastDate: DateTime.now().add(const Duration(days: 365)));
-                      if (!dialogContext.mounted) return;
-                      if (d != null) setDialog(() => end = d);
-                    })),
-                  ]),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _dateButton(
+                          dialogContext,
+                          'من',
+                          start,
+                          () async {
+                            final d = await showDatePicker(
+                              context: dialogContext,
+                              initialDate: start,
+                              firstDate: DateTime.now().subtract(
+                                const Duration(days: 365),
+                              ),
+                              lastDate: DateTime.now().add(
+                                const Duration(days: 365),
+                              ),
+                            );
+                            if (!dialogContext.mounted) return;
+                            if (d != null) setDialog(() => start = d);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _dateButton(dialogContext, 'إلى', end, () async {
+                          final d = await showDatePicker(
+                            context: dialogContext,
+                            initialDate: end.isBefore(start) ? start : end,
+                            firstDate: start,
+                            lastDate: DateTime.now().add(
+                              const Duration(days: 365),
+                            ),
+                          );
+                          if (!dialogContext.mounted) return;
+                          if (d != null) setDialog(() => end = d);
+                        }),
+                      ),
+                    ],
+                  ),
                   ValueListenableBuilder<String>(
                     valueListenable: type,
                     builder: (_, requestType, __) {
@@ -750,42 +914,80 @@ class _RequestsPageState extends State<RequestsPage> {
                       }
                       return Padding(
                         padding: const EdgeInsets.only(top: 12),
-                        child: Row(children: [
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: () async {
-                                final picked = await showTimePicker(context: dialogContext, initialTime: startTime);
-                                if (dialogContext.mounted && picked != null) setDialog(() => startTime = picked);
-                              },
-                              icon: const Icon(Icons.login_rounded, size: 17),
-                              label: Text('من ${startTime.format(dialogContext)}'),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () async {
+                                  final picked = await showTimePicker(
+                                    context: dialogContext,
+                                    initialTime: startTime,
+                                  );
+                                  if (dialogContext.mounted && picked != null)
+                                    setDialog(() => startTime = picked);
+                                },
+                                icon: const Icon(Icons.login_rounded, size: 17),
+                                label: Text(
+                                  'من ${startTime.format(dialogContext)}',
+                                ),
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: () async {
-                                final picked = await showTimePicker(context: dialogContext, initialTime: endTime);
-                                if (dialogContext.mounted && picked != null) setDialog(() => endTime = picked);
-                              },
-                              icon: const Icon(Icons.logout_rounded, size: 17),
-                              label: Text('إلى ${endTime.format(dialogContext)}'),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () async {
+                                  final picked = await showTimePicker(
+                                    context: dialogContext,
+                                    initialTime: endTime,
+                                  );
+                                  if (dialogContext.mounted && picked != null)
+                                    setDialog(() => endTime = picked);
+                                },
+                                icon: const Icon(
+                                  Icons.logout_rounded,
+                                  size: 17,
+                                ),
+                                label: Text(
+                                  'إلى ${endTime.format(dialogContext)}',
+                                ),
+                              ),
                             ),
-                          ),
-                        ]),
+                          ],
+                        ),
                       );
                     },
                   ),
                   const SizedBox(height: 12),
                   Text(
                     'المنطقة الزمنية المعتمدة: ${location.name}. سيحتسب الخادم الفترة وفق الوردية وأيام العمل.',
-                    style: const TextStyle(fontSize: 12, color: HadirBrand.muted),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: HadirBrand.muted,
+                    ),
                   ),
                   const SizedBox(height: 12),
-                  TextField(controller: reason, maxLines: 4, decoration: const InputDecoration(labelText: 'السبب', prefixIcon: Icon(Icons.notes_rounded))),
+                  TextField(
+                    controller: reason,
+                    maxLines: 4,
+                    decoration: const InputDecoration(
+                      labelText: 'السبب',
+                      prefixIcon: Icon(Icons.notes_rounded),
+                    ),
+                  ),
                   const SizedBox(height: 18),
-                  FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text(editing == null ? 'إرسال الطلب' : 'حفظ التعديل وإعادة الإرسال', style: const TextStyle(fontWeight: FontWeight.w900))),
-                  TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('إلغاء')),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(dialogContext, true),
+                    child: Text(
+                      editing == null
+                          ? 'إرسال الطلب'
+                          : 'حفظ التعديل وإعادة الإرسال',
+                      style: const TextStyle(fontWeight: FontWeight.w900),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext, false),
+                    child: const Text('إلغاء'),
+                  ),
                 ],
               ),
             ),
@@ -799,10 +1001,12 @@ class _RequestsPageState extends State<RequestsPage> {
       } else if (end.isBefore(start)) {
         _snack('تاريخ النهاية غير صحيح.');
       } else {
-        String fmt(DateTime d) => '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+        String fmt(DateTime d) =>
+            '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
         try {
           if (type.value == 'leave') {
-            if (leaveTypeId.isEmpty) throw StateError('لا توجد سياسة إجازة متاحة لهذا الحساب.');
+            if (leaveTypeId.isEmpty)
+              throw StateError('لا توجد سياسة إجازة متاحة لهذا الحساب.');
             final selectedLeaveType = _leaveTypes.firstWhere(
               (row) => '${row['id']}' == leaveTypeId,
               orElse: () => const <String, dynamic>{},
@@ -819,7 +1023,9 @@ class _RequestsPageState extends State<RequestsPage> {
               hourly ? endTime : const TimeOfDay(hour: 23, minute: 59),
             );
             if (!DateTime.parse(endAt).isAfter(DateTime.parse(startAt))) {
-              throw StateError('وقت نهاية الإجازة يجب أن يكون بعد وقت بدايتها.');
+              throw StateError(
+                'وقت نهاية الإجازة يجب أن يكون بعد وقت بدايتها.',
+              );
             }
             if (editing != null) {
               await current.updateLeaveLifecycle(
@@ -861,7 +1067,10 @@ class _RequestsPageState extends State<RequestsPage> {
               endDate: fmt(end),
             );
           }
-          if (mounted) { _snack('تم إرسال الطلب بنجاح.'); await _load(); }
+          if (mounted) {
+            _snack('تم إرسال الطلب بنجاح.');
+            await _load();
+          }
         } catch (e) {
           _snack(HadirApi.errorMessage(e));
         }
@@ -891,8 +1100,20 @@ class _RequestsPageState extends State<RequestsPage> {
     }
   }
 
-  Widget _dateButton(BuildContext c, String title, DateTime date, VoidCallback onTap) => OutlinedButton.icon(onPressed: onTap, icon: const Icon(Icons.calendar_month_rounded, size: 18), label: Text('$title: ${date.year}/${date.month}/${date.day}'));
-  void _snack(String text) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text))); }
+  Widget _dateButton(
+    BuildContext c,
+    String title,
+    DateTime date,
+    VoidCallback onTap,
+  ) => OutlinedButton.icon(
+    onPressed: onTap,
+    icon: const Icon(Icons.calendar_month_rounded, size: 18),
+    label: Text('$title: ${date.year}/${date.month}/${date.day}'),
+  );
+  void _snack(String text) {
+    if (mounted)
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
 }
 
 class _SummaryStrip extends StatelessWidget {
@@ -900,11 +1121,25 @@ class _SummaryStrip extends StatelessWidget {
   final int pending;
   const _SummaryStrip({required this.total, required this.pending});
   @override
-  Widget build(BuildContext context) => Row(children: [
-        Expanded(child: _Metric(value: '$total', label: 'كل الطلبات', icon: Icons.list_alt_rounded)),
-        const SizedBox(width: 10),
-        Expanded(child: _Metric(value: '$pending', label: 'قيد المراجعة', icon: Icons.pending_actions_rounded)),
-      ]);
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(
+        child: _Metric(
+          value: '$total',
+          label: 'كل الطلبات',
+          icon: Icons.list_alt_rounded,
+        ),
+      ),
+      const SizedBox(width: 10),
+      Expanded(
+        child: _Metric(
+          value: '$pending',
+          label: 'قيد المراجعة',
+          icon: Icons.pending_actions_rounded,
+        ),
+      ),
+    ],
+  );
 }
 
 class _LeaveBalanceStrip extends StatelessWidget {
@@ -914,7 +1149,8 @@ class _LeaveBalanceStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    String nameFor(String id) => '${types.firstWhere((row) => '${row['id']}' == id, orElse: () => const <String, dynamic>{})['name'] ?? 'رصيد إجازة'}';
+    String nameFor(String id) =>
+        '${types.firstWhere((row) => '${row['id']}' == id, orElse: () => const <String, dynamic>{})['name'] ?? 'رصيد إجازة'}';
     return SizedBox(
       height: 86,
       child: ListView.separated(
@@ -927,11 +1163,26 @@ class _LeaveBalanceStrip extends StatelessWidget {
           return Card(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(nameFor('${row['leave_type_id'] ?? ''}'), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 4),
-                Text('${(minutes / 480).floor()} يوم متاح', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
-              ]),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    nameFor('${row['leave_type_id'] ?? ''}'),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${(minutes / 480).floor()} يوم متاح',
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ],
+              ),
             ),
           );
         },
@@ -944,7 +1195,22 @@ class _InlineError extends StatelessWidget {
   final String message;
   const _InlineError({required this.message});
   @override
-  Widget build(BuildContext context) => Card(color: Theme.of(context).colorScheme.errorContainer, child: Padding(padding: const EdgeInsets.all(12), child: Row(children: [Icon(Icons.error_outline_rounded, color: Theme.of(context).colorScheme.error), const SizedBox(width: 8), Expanded(child: Text(message))])));
+  Widget build(BuildContext context) => Card(
+    color: Theme.of(context).colorScheme.errorContainer,
+    child: Padding(
+      padding: const EdgeInsets.all(12),
+      child: Row(
+        children: [
+          Icon(
+            Icons.error_outline_rounded,
+            color: Theme.of(context).colorScheme.error,
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: Text(message)),
+        ],
+      ),
+    ),
+  );
 }
 
 class _Metric extends StatelessWidget {
@@ -953,7 +1219,30 @@ class _Metric extends StatelessWidget {
   final IconData icon;
   const _Metric({required this.value, required this.label, required this.icon});
   @override
-  Widget build(BuildContext context) => Card(child: Padding(padding: const EdgeInsets.all(14), child: Row(children: [Icon(icon, color: Theme.of(context).colorScheme.primary), const SizedBox(width: 10), Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(value, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900)), Text(label, style: Theme.of(context).textTheme.bodySmall)])])));
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Row(
+        children: [
+          Icon(icon, color: Theme.of(context).colorScheme.primary),
+          const SizedBox(width: 10),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 21,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              Text(label, style: Theme.of(context).textTheme.bodySmall),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _StatusPill extends StatelessWidget {
@@ -961,19 +1250,51 @@ class _StatusPill extends StatelessWidget {
   final Color color;
   const _StatusPill({required this.text, required this.color});
   @override
-  Widget build(BuildContext context) => Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5), decoration: BoxDecoration(color: color.withValues(alpha: .10), borderRadius: BorderRadius.circular(20)), child: Text(text, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w900)));
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: .10),
+      borderRadius: BorderRadius.circular(20),
+    ),
+    child: Text(
+      text,
+      style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w900),
+    ),
+  );
 }
 
 class _EmptyRequests extends StatelessWidget {
   const _EmptyRequests();
   @override
-  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.only(top: 70), child: Column(children: [Icon(Icons.inbox_rounded, size: 54, color: Theme.of(context).colorScheme.primary), const SizedBox(height: 14), const Text('لا توجد طلبات مطابقة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)), const SizedBox(height: 5), const Text('جرّب تغيير البحث أو الفلتر.') ]));
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 70),
+    child: Column(
+      children: [
+        Icon(
+          Icons.inbox_rounded,
+          size: 54,
+          color: Theme.of(context).colorScheme.primary,
+        ),
+        const SizedBox(height: 14),
+        const Text(
+          'لا توجد طلبات مطابقة',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+        ),
+        const SizedBox(height: 5),
+        const Text('جرّب تغيير البحث أو الفلتر.'),
+      ],
+    ),
+  );
 }
 
 class _RequestSkeleton extends StatelessWidget {
   const _RequestSkeleton();
   @override
-  Widget build(BuildContext context) => ListView.builder(padding: const EdgeInsets.all(18), itemCount: 5, itemBuilder: (_, __) => const Card(child: SizedBox(height: 105)));
+  Widget build(BuildContext context) => ListView.builder(
+    padding: const EdgeInsets.all(18),
+    itemCount: 5,
+    itemBuilder: (_, __) => const Card(child: SizedBox(height: 105)),
+  );
 }
 
 class _ErrorState extends StatelessWidget {
@@ -981,5 +1302,19 @@ class _ErrorState extends StatelessWidget {
   final VoidCallback onRetry;
   const _ErrorState({required this.message, required this.onRetry});
   @override
-  Widget build(BuildContext context) => Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.cloud_off_rounded, size: 48), const SizedBox(height: 12), Text(message, textAlign: TextAlign.center), const SizedBox(height: 14), FilledButton(onPressed: onRetry, child: const Text('إعادة المحاولة'))])));
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.cloud_off_rounded, size: 48),
+          const SizedBox(height: 12),
+          Text(message, textAlign: TextAlign.center),
+          const SizedBox(height: 14),
+          FilledButton(onPressed: onRetry, child: const Text('إعادة المحاولة')),
+        ],
+      ),
+    ),
+  );
 }

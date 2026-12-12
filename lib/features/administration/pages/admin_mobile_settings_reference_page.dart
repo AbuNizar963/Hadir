@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../core/api.dart';
-import '../../../core/hadir_brand.dart';
+import '../../../core/hadir_theme_controller.dart';
 import '../../../core/session.dart';
 
 enum SettingsRefView { home, identity, locations, security, diagnostics }
@@ -21,14 +21,15 @@ class AdminMobileSettingsReferencePage extends StatefulWidget {
 
 class _AdminMobileSettingsReferencePageState
     extends State<AdminMobileSettingsReferencePage> {
-  static const bg = HadirBrand.darkBackground;
-  static const card = HadirBrand.darkCard;
-  static const inner = HadirBrand.darkPanel;
-  static const green = HadirBrand.darkPrimary;
-  static const cyan = HadirBrand.darkAccent;
-  static const muted = HadirBrand.darkMuted;
-  static const line = HadirBrand.darkBorder;
-  static const red = HadirBrand.darkDanger;
+  ColorScheme get _colors => Theme.of(context).colorScheme;
+  Color get bg => Theme.of(context).scaffoldBackgroundColor;
+  Color get card => _colors.surface;
+  Color get inner => _colors.surfaceContainerHighest;
+  Color get green => _colors.primary;
+  Color get cyan => _colors.tertiary;
+  Color get muted => _colors.onSurfaceVariant;
+  Color get line => _colors.outlineVariant;
+  Color get red => _colors.error;
 
   final session = HadirSession();
   final ownerName = TextEditingController();
@@ -219,7 +220,7 @@ class _AdminMobileSettingsReferencePageState
         content: Text(
           message,
           style: TextStyle(
-            color: danger ? Colors.white : Colors.black,
+            color: danger ? _colors.onError : _colors.onPrimary,
             fontWeight: FontWeight.w800,
           ),
         ),
@@ -234,20 +235,20 @@ class _AdminMobileSettingsReferencePageState
         backgroundColor: inner,
         title: Text(
           title,
-          style: const TextStyle(
-            color: Colors.white,
+          style: TextStyle(
+            color: _colors.onSurface,
             fontWeight: FontWeight.w900,
           ),
         ),
-        content: Text(message, style: const TextStyle(color: muted)),
+        content: Text(message, style: TextStyle(color: muted)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('إلغاء'),
+            child: Text('إلغاء'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('متابعة'),
+            child: Text('متابعة'),
           ),
         ],
       ),
@@ -257,27 +258,27 @@ class _AdminMobileSettingsReferencePageState
 
   InputDecoration input(String hint) => InputDecoration(
     hintText: hint,
-    hintStyle: const TextStyle(color: muted),
+    hintStyle: TextStyle(color: muted),
     filled: true,
-    fillColor: const Color(0xFF070C16),
-    border: const OutlineInputBorder(
+    fillColor: inner.withValues(alpha: .55),
+    border: OutlineInputBorder(
       borderRadius: BorderRadius.all(Radius.circular(12)),
       borderSide: BorderSide(color: line),
     ),
-    enabledBorder: const OutlineInputBorder(
+    enabledBorder: OutlineInputBorder(
       borderRadius: BorderRadius.all(Radius.circular(12)),
       borderSide: BorderSide(color: line),
     ),
-    focusedBorder: const OutlineInputBorder(
+    focusedBorder: OutlineInputBorder(
       borderRadius: BorderRadius.all(Radius.circular(12)),
       borderSide: BorderSide(color: green),
     ),
   );
 
-  Widget eyebrow(String text, {Color color = green}) => Text(
+  Widget eyebrow(String text, {Color? color}) => Text(
     text,
     style: TextStyle(
-      color: color,
+      color: color ?? green,
       fontSize: 10,
       fontWeight: FontWeight.w900,
       letterSpacing: 1.2,
@@ -285,22 +286,25 @@ class _AdminMobileSettingsReferencePageState
     ),
   );
 
-  Widget iconBox(IconData icon, {Color color = green}) => Container(
-    width: 42,
-    height: 42,
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: .10),
-      borderRadius: BorderRadius.circular(13),
-    ),
-    child: Icon(icon, color: color, size: 21),
-  );
+  Widget iconBox(IconData icon, {Color? color}) {
+    final iconColor = color ?? green;
+    return Container(
+      width: 42,
+      height: 42,
+      decoration: BoxDecoration(
+        color: iconColor.withValues(alpha: .10),
+        borderRadius: BorderRadius.circular(13),
+      ),
+      child: Icon(icon, color: iconColor, size: 21),
+    );
+  }
 
-  Widget box(Widget child, {Color border = line}) => Container(
+  Widget box(Widget child, {Color? border}) => Container(
     padding: const EdgeInsets.all(15),
     decoration: BoxDecoration(
       color: card,
       borderRadius: BorderRadius.circular(22),
-      border: Border.all(color: border),
+      border: Border.all(color: border ?? line),
     ),
     child: child,
   );
@@ -309,10 +313,10 @@ class _AdminMobileSettingsReferencePageState
     String title,
     String subtitle,
     IconData icon, {
-    Color color = green,
+    Color? color,
   }) => Row(
     children: [
-      iconBox(icon, color: color),
+      iconBox(icon, color: color ?? green),
       const SizedBox(width: 9),
       Expanded(
         child: Column(
@@ -320,13 +324,13 @@ class _AdminMobileSettingsReferencePageState
           children: [
             Text(
               title,
-              style: const TextStyle(
-                color: Colors.white,
+              style: TextStyle(
+                color: _colors.onSurface,
                 fontSize: 14,
                 fontWeight: FontWeight.w900,
               ),
             ),
-            Text(subtitle, style: const TextStyle(color: muted, fontSize: 9.5)),
+            Text(subtitle, style: TextStyle(color: muted, fontSize: 9.5)),
           ],
         ),
       ),
@@ -337,7 +341,7 @@ class _AdminMobileSettingsReferencePageState
     children: [
       IconButton(
         onPressed: () => setState(() => view = SettingsRefView.home),
-        icon: const Icon(Icons.chevron_right_rounded, color: muted),
+        icon: Icon(Icons.chevron_right_rounded, color: muted),
       ),
       Expanded(
         child: Column(
@@ -345,13 +349,13 @@ class _AdminMobileSettingsReferencePageState
           children: [
             Text(
               title,
-              style: const TextStyle(
-                color: Colors.white,
+              style: TextStyle(
+                color: _colors.onSurface,
                 fontSize: 19,
                 fontWeight: FontWeight.w900,
               ),
             ),
-            Text(subtitle, style: const TextStyle(color: muted, fontSize: 10)),
+            Text(subtitle, style: TextStyle(color: muted, fontSize: 10)),
           ],
         ),
       ),
@@ -359,6 +363,77 @@ class _AdminMobileSettingsReferencePageState
       iconBox(icon),
     ],
   );
+
+  Widget _appearanceCard() {
+    final controller = HadirThemeController.instance;
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) {
+        final scheme = Theme.of(context).colorScheme;
+        return Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: scheme.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: scheme.outlineVariant),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.contrast_rounded, color: scheme.primary),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Text(
+                      'مظهر التطبيق',
+                      style: TextStyle(
+                        color: scheme.onSurface,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              SegmentedButton<ThemeMode>(
+                segments: const [
+                  ButtonSegment(
+                    value: ThemeMode.light,
+                    icon: Icon(Icons.light_mode_outlined),
+                    label: Text('فاتح'),
+                  ),
+                  ButtonSegment(
+                    value: ThemeMode.dark,
+                    icon: Icon(Icons.dark_mode_outlined),
+                    label: Text('داكن'),
+                  ),
+                  ButtonSegment(
+                    value: ThemeMode.system,
+                    icon: Icon(Icons.settings_brightness_outlined),
+                    label: Text('تلقائي'),
+                  ),
+                ],
+                selected: {controller.mode},
+                showSelectedIcon: false,
+                onSelectionChanged: (selection) {
+                  if (selection.isEmpty) return;
+                  controller.setMode(selection.first).catchError((_) {
+                    if (mounted) toast('تعذر حفظ إعداد المظهر', danger: true);
+                  });
+                },
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'يُطبّق الاختيار على واجهات التطبيق ويحفظ على هذا الجهاز.',
+                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 11),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 
   Widget _modernHome() {
     final scheme = Theme.of(context).colorScheme;
@@ -488,6 +563,8 @@ class _AdminMobileSettingsReferencePageState
           ),
         ),
         const SizedBox(height: 14),
+        _appearanceCard(),
+        const SizedBox(height: 14),
         Text(
           'تنظيم النظام',
           style: TextStyle(
@@ -525,7 +602,8 @@ class _AdminMobileSettingsReferencePageState
               const SizedBox(width: 9),
               Expanded(
                 child: Text(
-                  'تُحفظ التغييرات من زر الحفظ الثابت أسفل الشاشة. بعض الأقسام تحتوي على حفظ مستقل.',
+                  'تُحفظ التغييرات من زر الحفظ الثابت أسفل الشاشة. '
+                  'بعض الأقسام تحتوي على حفظ مستقل.',
                   style: TextStyle(
                     color: scheme.onSurfaceVariant,
                     fontSize: 10.5,
@@ -676,16 +754,16 @@ class _AdminMobileSettingsReferencePageState
           children: [
             eyebrow('HADIR · OWNER'),
             const SizedBox(height: 3),
-            const Text(
+            Text(
               'الإعدادات',
               textAlign: TextAlign.right,
               style: TextStyle(
-                color: Colors.white,
+                color: _colors.onSurface,
                 fontSize: 27,
                 fontWeight: FontWeight.w900,
               ),
             ),
-            const Text(
+            Text(
               'إدارة النظام والهوية والمواقع والحسابات والأمان',
               textAlign: TextAlign.right,
               style: TextStyle(color: muted, fontSize: 10.5),
@@ -749,7 +827,7 @@ class _AdminMobileSettingsReferencePageState
           height: 96,
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: const Color(0xFF1B2437),
+            color: _colors.surfaceContainerHighest,
             shape: BoxShape.circle,
             border: Border.all(color: green.withValues(alpha: .25), width: 2),
           ),
@@ -769,19 +847,19 @@ class _AdminMobileSettingsReferencePageState
         const SizedBox(height: 8),
         Text(
           '${settings['brandName'] ?? 'قسم شرطة الشهباء'}',
-          style: const TextStyle(
-            color: Colors.white,
+          style: TextStyle(
+            color: _colors.onSurface,
             fontSize: 20,
             fontWeight: FontWeight.w900,
           ),
         ),
-        const Text(
+        Text(
           'هوية الشركة · الإعدادات المركزية',
           style: TextStyle(color: muted, fontSize: 9.5),
         ),
         TextButton(
           onPressed: () => setState(() => view = SettingsRefView.identity),
-          child: const Text(
+          child: Text(
             'إدارة الهوية',
             style: TextStyle(
               color: red,
@@ -806,7 +884,7 @@ class _AdminMobileSettingsReferencePageState
     },
     child: Container(
       padding: const EdgeInsets.symmetric(vertical: 12),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: line)),
       ),
       child: Row(
@@ -819,20 +897,17 @@ class _AdminMobileSettingsReferencePageState
               children: [
                 Text(
                   title,
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: _colors.onSurface,
                     fontSize: 12.5,
                     fontWeight: FontWeight.w900,
                   ),
                 ),
-                Text(
-                  subtitle,
-                  style: const TextStyle(color: muted, fontSize: 9.5),
-                ),
+                Text(subtitle, style: TextStyle(color: muted, fontSize: 9.5)),
               ],
             ),
           ),
-          const Icon(Icons.chevron_left_rounded, color: muted),
+          Icon(Icons.chevron_left_rounded, color: muted),
         ],
       ),
     ),
@@ -880,7 +955,7 @@ class _AdminMobileSettingsReferencePageState
                               Text(
                                 'الشعار الرسمي',
                                 style: TextStyle(
-                                  color: Colors.white,
+                                  color: _colors.onSurface,
                                   fontSize: 13,
                                   fontWeight: FontWeight.w900,
                                 ),
@@ -902,7 +977,7 @@ class _AdminMobileSettingsReferencePageState
                           height: 72,
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF070C16),
+                            color: _colors.surfaceContainerHighest,
                             borderRadius: BorderRadius.circular(16),
                             border: Border.all(color: line),
                           ),
@@ -936,7 +1011,7 @@ class _AdminMobileSettingsReferencePageState
                             children: [
                               OutlinedButton.icon(
                                 onPressed: logoBusy ? null : pickCompanyLogo,
-                                icon: const Icon(
+                                icon: Icon(
                                   Icons.add_photo_alternate_outlined,
                                   size: 17,
                                 ),
@@ -953,14 +1028,11 @@ class _AdminMobileSettingsReferencePageState
                               if (pendingLogoPath != null)
                                 FilledButton.icon(
                                   onPressed: logoBusy ? null : saveCompanyLogo,
-                                  icon: const Icon(
-                                    Icons.check_rounded,
-                                    size: 17,
-                                  ),
-                                  label: const Text('حفظ الشعار'),
+                                  icon: Icon(Icons.check_rounded, size: 17),
+                                  label: Text('حفظ الشعار'),
                                   style: FilledButton.styleFrom(
                                     backgroundColor: green,
-                                    foregroundColor: Colors.black,
+                                    foregroundColor: _colors.onPrimary,
                                   ),
                                 ),
                               if (settings['brandLogo']
@@ -972,11 +1044,11 @@ class _AdminMobileSettingsReferencePageState
                                   onPressed: logoBusy
                                       ? null
                                       : removeCompanyLogo,
-                                  icon: const Icon(
+                                  icon: Icon(
                                     Icons.delete_outline_rounded,
                                     size: 17,
                                   ),
-                                  label: const Text('إزالة'),
+                                  label: Text('إزالة'),
                                   style: TextButton.styleFrom(
                                     foregroundColor: red,
                                   ),
@@ -987,7 +1059,7 @@ class _AdminMobileSettingsReferencePageState
                       ],
                     ),
                     if (pendingLogoPath != null)
-                      const Padding(
+                      Padding(
                         padding: EdgeInsets.only(top: 8),
                         child: Text(
                           'تم تجهيز صورة جديدة. اضغط «حفظ الشعار» لرفعها إلى R2.',
@@ -1004,7 +1076,7 @@ class _AdminMobileSettingsReferencePageState
                 onSave: (value) => save({'brandName': value}),
               ),
               const SizedBox(height: 10),
-              const Align(
+              Align(
                 alignment: Alignment.centerRight,
                 child: Text(
                   'تخصصات العمل',
@@ -1022,7 +1094,7 @@ class _AdminMobileSettingsReferencePageState
                     child: TextField(
                       controller: specialty,
                       textDirection: TextDirection.rtl,
-                      style: const TextStyle(color: Colors.white, fontSize: 11),
+                      style: TextStyle(color: _colors.onSurface, fontSize: 11),
                       decoration: input('إضافة تخصص جديد'),
                     ),
                   ),
@@ -1031,9 +1103,9 @@ class _AdminMobileSettingsReferencePageState
                     onPressed: addSpecialty,
                     style: FilledButton.styleFrom(
                       backgroundColor: green,
-                      foregroundColor: Colors.black,
+                      foregroundColor: _colors.onPrimary,
                     ),
-                    child: const Text('+ إضافة'),
+                    child: Text('+ إضافة'),
                   ),
                 ],
               ),
@@ -1053,24 +1125,20 @@ class _AdminMobileSettingsReferencePageState
                     children: [
                       IconButton(
                         onPressed: () => removeSpecialty(entry.value),
-                        icon: const Icon(
-                          Icons.delete_outline,
-                          color: red,
-                          size: 16,
-                        ),
+                        icon: Icon(Icons.delete_outline, color: red, size: 16),
                       ),
                       Expanded(
                         child: Text(
                           '${entry.key + 1}. ${entry.value}',
                           textAlign: TextAlign.right,
-                          style: const TextStyle(
-                            color: Colors.white,
+                          style: TextStyle(
+                            color: _colors.onSurface,
                             fontSize: 10.5,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
                       ),
-                      const Icon(
+                      Icon(
                         Icons.drag_indicator_rounded,
                         color: muted,
                         size: 15,
@@ -1104,9 +1172,9 @@ class _AdminMobileSettingsReferencePageState
                   onPressed: saveOwner,
                   style: FilledButton.styleFrom(
                     backgroundColor: green,
-                    foregroundColor: Colors.black,
+                    foregroundColor: _colors.onPrimary,
                   ),
-                  child: const Text('حفظ بيانات المالك'),
+                  child: Text('حفظ بيانات المالك'),
                 ),
               ),
             ],
@@ -1148,7 +1216,7 @@ class _AdminMobileSettingsReferencePageState
           child: TextField(
             controller: controller,
             textDirection: TextDirection.rtl,
-            style: const TextStyle(color: Colors.white, fontSize: 12),
+            style: TextStyle(color: _colors.onSurface, fontSize: 12),
             decoration: input(hint),
             onSubmitted: onSave,
           ),
@@ -1159,7 +1227,7 @@ class _AdminMobileSettingsReferencePageState
               final value = controller.text.trim();
               if (value.isNotEmpty) onSave(value);
             },
-            icon: const Icon(Icons.save_outlined, color: green, size: 19),
+            icon: Icon(Icons.save_outlined, color: green, size: 19),
           ),
       ],
     );
@@ -1173,7 +1241,7 @@ class _AdminMobileSettingsReferencePageState
     controller: controller,
     obscureText: obscure,
     textDirection: TextDirection.rtl,
-    style: const TextStyle(color: Colors.white, fontSize: 12),
+    style: TextStyle(color: _colors.onSurface, fontSize: 12),
     decoration: input(hint),
   );
 
@@ -1201,12 +1269,12 @@ class _AdminMobileSettingsReferencePageState
           alignment: Alignment.centerLeft,
           child: FilledButton.icon(
             onPressed: createAdmin,
-            icon: const Icon(Icons.add, size: 16),
-            label: const Text('إضافة حساب'),
+            icon: Icon(Icons.add, size: 16),
+            label: Text('إضافة حساب'),
           ),
         ),
         if (admins.isEmpty)
-          const Padding(
+          Padding(
             padding: EdgeInsets.all(12),
             child: Text(
               'لا توجد حسابات إضافية أو لم يتم تحميلها بعد.',
@@ -1240,9 +1308,10 @@ class _AdminMobileSettingsReferencePageState
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        '${account['name'] ?? account['username'] ?? 'حساب'} · ${account['role'] ?? 'manager'}',
-                        style: const TextStyle(
-                          color: Colors.white,
+                        '${account['name'] ?? account['username'] ?? 'حساب'} · '
+                        '${account['role'] ?? 'manager'}',
+                        style: TextStyle(
+                          color: _colors.onSurface,
                           fontSize: 10.5,
                           fontWeight: FontWeight.w800,
                         ),
@@ -1256,11 +1325,7 @@ class _AdminMobileSettingsReferencePageState
                     ),
                     IconButton(
                       onPressed: id.isEmpty ? null : () => deleteAdmin(id),
-                      icon: const Icon(
-                        Icons.delete_outline,
-                        color: red,
-                        size: 17,
-                      ),
+                      icon: Icon(Icons.delete_outline, color: red, size: 17),
                     ),
                   ],
                 ),
@@ -1308,25 +1373,25 @@ class _AdminMobileSettingsReferencePageState
         backgroundColor: inner,
         title: Text(
           hint,
-          style: const TextStyle(
-            color: Colors.white,
+          style: TextStyle(
+            color: _colors.onSurface,
             fontWeight: FontWeight.w900,
           ),
         ),
         content: TextField(
           controller: controller,
           textDirection: TextDirection.rtl,
-          style: const TextStyle(color: Colors.white),
+          style: TextStyle(color: _colors.onSurface),
           decoration: input(hint),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('إلغاء'),
+            child: Text('إلغاء'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, controller.text),
-            child: const Text('حفظ'),
+            child: Text('حفظ'),
           ),
         ],
       ),
@@ -1399,7 +1464,7 @@ class _AdminMobileSettingsReferencePageState
                     ),
                     child: Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.location_on_outlined,
                           color: green,
                           size: 18,
@@ -1411,25 +1476,24 @@ class _AdminMobileSettingsReferencePageState
                             children: [
                               Text(
                                 '${location['name'] ?? id}',
-                                style: const TextStyle(
-                                  color: Colors.white,
+                                style: TextStyle(
+                                  color: _colors.onSurface,
                                   fontSize: 10.5,
                                   fontWeight: FontWeight.w800,
                                 ),
                               ),
                               Text(
-                                '${location['lat'] ?? '—'} · ${location['lng'] ?? '—'} · ${location['radiusMeters'] ?? '—'} م',
-                                style: const TextStyle(
-                                  color: muted,
-                                  fontSize: 9,
-                                ),
+                                '${location['lat'] ?? '—'} · '
+                                '${location['lng'] ?? '—'} · '
+                                '${location['radiusMeters'] ?? '—'} م',
+                                style: TextStyle(color: muted, fontSize: 9),
                               ),
                             ],
                           ),
                         ),
                         IconButton(
                           onPressed: () => editLocation(location),
-                          icon: const Icon(
+                          icon: Icon(
                             Icons.edit_outlined,
                             color: cyan,
                             size: 17,
@@ -1438,7 +1502,7 @@ class _AdminMobileSettingsReferencePageState
                         if (id != 'main')
                           IconButton(
                             onPressed: () => deleteLocation(id),
-                            icon: const Icon(
+                            icon: Icon(
                               Icons.delete_outline,
                               color: red,
                               size: 17,
@@ -1456,14 +1520,14 @@ class _AdminMobileSettingsReferencePageState
                 clearLocation();
                 setState(() => addingLocation = true);
               },
-              icon: const Icon(Icons.add, color: green, size: 17),
-              label: const Text(
+              icon: Icon(Icons.add, color: green, size: 17),
+              label: Text(
                 'إضافة موقع عمل جديد',
                 style: TextStyle(color: green),
               ),
             ),
             if (addingLocation) ...[
-              const Divider(color: line, height: 20),
+              Divider(color: line, height: 20),
               fieldController('اسم الموقع', locationName),
               const SizedBox(height: 7),
               fieldController('خط العرض', locationLat),
@@ -1477,7 +1541,7 @@ class _AdminMobileSettingsReferencePageState
                   Expanded(
                     child: OutlinedButton(
                       onPressed: () => setState(() => addingLocation = false),
-                      child: const Text('إلغاء'),
+                      child: Text('إلغاء'),
                     ),
                   ),
                   const SizedBox(width: 7),
@@ -1486,9 +1550,9 @@ class _AdminMobileSettingsReferencePageState
                       onPressed: saveLocation,
                       style: FilledButton.styleFrom(
                         backgroundColor: green,
-                        foregroundColor: Colors.black,
+                        foregroundColor: _colors.onPrimary,
                       ),
-                      child: const Text('حفظ الموقع'),
+                      child: Text('حفظ الموقع'),
                     ),
                   ),
                 ],
@@ -1527,7 +1591,7 @@ class _AdminMobileSettingsReferencePageState
             const SizedBox(height: 7),
             Text(
               '${settings['qrCode'] ?? 'HADIR-SITE-01-STATIC'}',
-              style: const TextStyle(
+              style: TextStyle(
                 color: muted,
                 fontSize: 9,
                 fontFamily: 'monospace',
@@ -1542,8 +1606,8 @@ class _AdminMobileSettingsReferencePageState
                       'qrCode':
                           'HADIR-${DateTime.now().millisecondsSinceEpoch}',
                     }),
-                    icon: const Icon(Icons.qr_code_2, size: 16),
-                    label: const Text('توليد رمز جديد'),
+                    icon: Icon(Icons.qr_code_2, size: 16),
+                    label: Text('توليد رمز جديد'),
                   ),
                 ),
                 const SizedBox(width: 7),
@@ -1551,11 +1615,11 @@ class _AdminMobileSettingsReferencePageState
                   child: FilledButton.icon(
                     onPressed: () =>
                         toast('الرمز جاهز للطباعة أو المشاركة من الجهاز'),
-                    icon: const Icon(Icons.print_outlined, size: 16),
-                    label: const Text('طباعة الرمز'),
+                    icon: Icon(Icons.print_outlined, size: 16),
+                    label: Text('طباعة الرمز'),
                     style: FilledButton.styleFrom(
                       backgroundColor: cyan,
-                      foregroundColor: Colors.black,
+                      foregroundColor: _colors.onTertiary,
                     ),
                   ),
                 ),
@@ -1652,7 +1716,7 @@ class _AdminMobileSettingsReferencePageState
             DropdownButtonFormField<String>(
               initialValue: bulkAction.isEmpty ? null : bulkAction,
               dropdownColor: inner,
-              style: const TextStyle(color: Colors.white, fontSize: 11),
+              style: TextStyle(color: _colors.onSurface, fontSize: 11),
               decoration: input('اختيار إعداد'),
               items: const [
                 DropdownMenuItem(
@@ -1722,9 +1786,9 @@ class _AdminMobileSettingsReferencePageState
                 onPressed: runBulk,
                 style: FilledButton.styleFrom(
                   backgroundColor: green,
-                  foregroundColor: Colors.black,
+                  foregroundColor: _colors.onPrimary,
                 ),
-                child: const Text('تنفيذ العملية'),
+                child: Text('تنفيذ العملية'),
               ),
             ),
           ],
@@ -1737,7 +1801,7 @@ class _AdminMobileSettingsReferencePageState
     width: double.infinity,
     padding: const EdgeInsets.all(11),
     decoration: BoxDecoration(
-      color: const Color(0xFF0A111E),
+      color: _colors.surfaceContainerHighest,
       borderRadius: BorderRadius.circular(13),
       border: Border.all(color: green.withValues(alpha: .17)),
     ),
@@ -1746,8 +1810,8 @@ class _AdminMobileSettingsReferencePageState
       children: [
         Text(
           title,
-          style: const TextStyle(
-            color: Colors.white,
+          style: TextStyle(
+            color: _colors.onSurface,
             fontSize: 10.5,
             fontWeight: FontWeight.w800,
           ),
@@ -1755,7 +1819,7 @@ class _AdminMobileSettingsReferencePageState
         Text(
           subtitle,
           textAlign: TextAlign.right,
-          style: const TextStyle(color: muted, fontSize: 9.5),
+          style: TextStyle(color: muted, fontSize: 9.5),
         ),
       ],
     ),
@@ -1832,19 +1896,19 @@ class _AdminMobileSettingsReferencePageState
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: checkHealth,
-                    icon: const Icon(Icons.gps_fixed_outlined, size: 16),
-                    label: const Text('فتح سجل التشخيص'),
+                    icon: Icon(Icons.gps_fixed_outlined, size: 16),
+                    label: Text('فتح سجل التشخيص'),
                   ),
                 ),
                 const SizedBox(width: 7),
                 Expanded(
                   child: FilledButton.icon(
                     onPressed: checkHealth,
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('فحص النظام'),
+                    icon: Icon(Icons.refresh),
+                    label: Text('فحص النظام'),
                     style: FilledButton.styleFrom(
                       backgroundColor: green,
-                      foregroundColor: Colors.black,
+                      foregroundColor: _colors.onPrimary,
                     ),
                   ),
                 ),
@@ -1880,11 +1944,11 @@ class _AdminMobileSettingsReferencePageState
               alignment: Alignment.centerLeft,
               child: FilledButton.icon(
                 onPressed: resetData,
-                icon: const Icon(Icons.restart_alt, size: 16),
+                icon: Icon(Icons.restart_alt, size: 16),
                 label: Text(button),
                 style: FilledButton.styleFrom(
                   backgroundColor: red,
-                  foregroundColor: Colors.white,
+                  foregroundColor: _colors.onError,
                 ),
               ),
             ),
@@ -1903,20 +1967,20 @@ class _AdminMobileSettingsReferencePageState
         context: context,
         builder: (dialogContext) => AlertDialog(
           backgroundColor: inner,
-          title: const Text(
+          title: Text(
             'حالة الخادم',
-            style: TextStyle(color: Colors.white),
+            style: TextStyle(color: _colors.onSurface),
           ),
           content: Text(
             health.entries
                 .map((entry) => '${entry.key}: ${entry.value}')
                 .join('\n'),
-            style: const TextStyle(color: muted),
+            style: TextStyle(color: muted),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('إغلاق'),
+              child: Text('إغلاق'),
             ),
           ],
         ),
@@ -1973,7 +2037,7 @@ class _AdminMobileSettingsReferencePageState
         body: Stack(
           children: [
             if (loading)
-              const Center(child: CircularProgressIndicator(color: green))
+              Center(child: CircularProgressIndicator(color: green))
             else
               body,
             if (error != null && !loading)
@@ -1989,8 +2053,8 @@ class _AdminMobileSettingsReferencePageState
                     child: Text(
                       error!,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: _colors.onSurface,
                         fontSize: 9,
                         fontWeight: FontWeight.w700,
                       ),
@@ -2010,14 +2074,14 @@ class _AdminMobileSettingsReferencePageState
                     onPressed: busy ? null : () => save(settings),
                     style: FilledButton.styleFrom(
                       backgroundColor: cyan,
-                      foregroundColor: Colors.black,
+                      foregroundColor: _colors.onTertiary,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
                     ),
                     child: Text(
                       busy ? 'جارٍ الحفظ…' : 'حفظ الإعدادات',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w900,
                       ),

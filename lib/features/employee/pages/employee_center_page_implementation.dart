@@ -15,6 +15,8 @@ class EmployeeCenterPage extends StatefulWidget {
 }
 
 class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
+  ColorScheme get _colors => Theme.of(context).colorScheme;
+
   static const _webOrigin = 'https://hadir-9rq.pages.dev';
   final _session = HadirSession();
   Map<String, dynamic>? _device;
@@ -146,9 +148,9 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
   }
 
   int get _lateCount => _attendanceMaps.where((item) {
-        final type = _text(item['type'], '').toLowerCase();
-        return type.contains('late') || type.contains('متأخر');
-      }).length;
+    final type = _text(item['type'], '').toLowerCase();
+    return type.contains('late') || type.contains('متأخر');
+  }).length;
 
   int get _unreadNotifications =>
       _notificationMaps.where((item) => item['read'] != true).length;
@@ -171,7 +173,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('مركز الموظف'),
+          title: Text('مركز الموظف'),
           actions: [
             if (_unreadNotifications > 0)
               Padding(
@@ -180,13 +182,13 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: HadirBrand.soft,
+                    color: _colors.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(18),
                   ),
                   child: Text(
                     '$_unreadNotifications',
-                    style: const TextStyle(
-                      color: HadirBrand.primaryDark,
+                    style: TextStyle(
+                      color: _colors.primary,
                       fontWeight: FontWeight.w900,
                       fontSize: 11,
                     ),
@@ -196,7 +198,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
             IconButton(
               tooltip: 'تحديث',
               onPressed: _loading ? null : _load,
-              icon: const Icon(Icons.refresh_rounded),
+              icon: Icon(Icons.refresh_rounded),
             ),
             const SizedBox(width: 6),
           ],
@@ -205,7 +207,10 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
             child: SizedBox(
               height: 52,
               child: ListView.separated(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 7,
+                ),
                 scrollDirection: Axis.horizontal,
                 itemCount: _tabs.length,
                 separatorBuilder: (_, __) => const SizedBox(width: 7),
@@ -215,7 +220,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
           ),
         ),
         body: RefreshIndicator(
-          color: HadirBrand.primary,
+          color: _colors.primary,
           onRefresh: _load,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
@@ -224,10 +229,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
               _hero(),
               const SizedBox(height: 16),
               _tabContent(),
-              if (_error != null) ...[
-                const SizedBox(height: 12),
-                _errorCard(),
-              ],
+              if (_error != null) ...[const SizedBox(height: 12), _errorCard()],
             ],
           ),
         ),
@@ -248,7 +250,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
   Widget _tabChip(int index) {
     final selected = _tab == index;
     return Material(
-      color: selected ? HadirBrand.primary : Theme.of(context).cardColor,
+      color: selected ? _colors.primary : Theme.of(context).cardColor,
       borderRadius: BorderRadius.circular(22),
       child: InkWell(
         onTap: () => setState(() => _tab = index),
@@ -260,7 +262,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
               Icon(
                 _tabs[index].icon,
                 size: 17,
-                color: selected ? Colors.white : HadirBrand.muted,
+                color: selected ? _colors.onPrimary : _colors.onSurfaceVariant,
               ),
               const SizedBox(width: 6),
               Text(
@@ -268,7 +270,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w800,
-                  color: selected ? Colors.white : Theme.of(context).colorScheme.onSurface,
+                  color: selected ? _colors.onPrimary : _colors.onSurface,
                 ),
               ),
             ],
@@ -302,7 +304,10 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
     final name = _profileText('name', 'الموظف');
     final jobNumber = _profileText('jobNumber', '—');
     final status = _profileText('status', 'نشط');
-    final start = _profileText('workStartTime', _profileText('startTime', '08:00'));
+    final start = _profileText(
+      'workStartTime',
+      _profileText('startTime', '08:00'),
+    );
     final end = _profileText('workEndTime', _profileText('endTime', '16:00'));
     final active = status.toLowerCase() == 'active' || status == 'نشط';
     return Container(
@@ -312,7 +317,11 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
         borderRadius: BorderRadius.circular(HadirBrand.radiusXl),
         border: Border.all(color: Theme.of(context).dividerColor),
         boxShadow: const [
-          BoxShadow(color: Color(0x14000000), blurRadius: 22, offset: Offset(0, 8)),
+          BoxShadow(
+            color: Color(0x14000000),
+            blurRadius: 22,
+            offset: Offset(0, 8),
+          ),
         ],
       ),
       child: Column(
@@ -323,14 +332,20 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                 width: 80,
                 height: 80,
                 decoration: BoxDecoration(
-                  color: HadirBrand.soft,
+                  color: _colors.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(HadirBrand.radiusMd),
-                  border: Border.all(color: HadirBrand.primary.withValues(alpha: .25)),
+                  border: Border.all(
+                    color: _colors.primary.withValues(alpha: .25),
+                  ),
                 ),
                 alignment: Alignment.center,
                 child: Text(
                   name.characters.first,
-                  style: const TextStyle(color: HadirBrand.primaryDark, fontSize: 30, fontWeight: FontWeight.w900),
+                  style: TextStyle(
+                    color: _colors.primary,
+                    fontSize: 30,
+                    fontWeight: FontWeight.w900,
+                  ),
                 ),
               ),
               const SizedBox(width: 14),
@@ -338,17 +353,37 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('بطاقة الموظف الرقمية', style: TextStyle(fontSize: 12, color: HadirBrand.muted)),
+                    Text(
+                      'بطاقة الموظف الرقمية',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: _colors.onSurfaceVariant,
+                      ),
+                    ),
                     const SizedBox(height: 4),
-                    Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
                     const SizedBox(height: 5),
                     InkWell(
                       onTap: jobNumber == '—'
                           ? null
                           : () async {
-                              await Clipboard.setData(ClipboardData(text: jobNumber));
+                              await Clipboard.setData(
+                                ClipboardData(text: jobNumber),
+                              );
                               if (!mounted) return;
-                              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم نسخ الرقم الوظيفي')));
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('تم نسخ الرقم الوظيفي'),
+                                ),
+                              );
                             },
                       borderRadius: BorderRadius.circular(8),
                       child: Padding(
@@ -356,9 +391,19 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(jobNumber, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                            Text(
+                              jobNumber,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                             const SizedBox(width: 5),
-                            const Icon(Icons.copy_rounded, size: 14, color: HadirBrand.muted),
+                            Icon(
+                              Icons.copy_rounded,
+                              size: 14,
+                              color: _colors.onSurfaceVariant,
+                            ),
                           ],
                         ),
                       ),
@@ -385,16 +430,24 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
       decoration: BoxDecoration(
-        color: HadirBrand.soft,
+        color: _colors.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(HadirBrand.radiusMd),
-        border: Border.all(color: HadirBrand.border),
+        border: Border.all(color: _colors.outlineVariant),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 10, color: HadirBrand.muted)),
+          Text(
+            label,
+            style: TextStyle(fontSize: 10, color: _colors.onSurfaceVariant),
+          ),
           const SizedBox(height: 3),
-          Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+          ),
         ],
       ),
     );
@@ -402,12 +455,19 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
 
   Widget _identityTab() {
     final role = _profileText('role', _profileText('jobTitle', 'موظف'));
-    final department = _profileText('department', _profileText('departmentName', 'غير محدد'));
+    final department = _profileText(
+      'department',
+      _profileText('departmentName', 'غير محدد'),
+    );
     final statusRaw = _profileText('status', 'نشط');
     final status = statusRaw.toLowerCase() == 'active' ? 'نشط' : statusRaw;
     final jobNumber = _profileText('jobNumber', '—');
     final scheduleType = _profileText('scheduleType', 'ثابت');
-    final schedule = scheduleType.toLowerCase().contains('rotation') || scheduleType.contains('مناوب') ? 'تناوبي' : 'اعتيادي';
+    final schedule =
+        scheduleType.toLowerCase().contains('rotation') ||
+            scheduleType.contains('مناوب')
+        ? 'تناوبي'
+        : 'اعتيادي';
     final employeeId = _profileText('id', jobNumber);
     final verifyUrl = employeeId == '—' || employeeId.isEmpty
         ? ''
@@ -423,7 +483,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
           decoration: BoxDecoration(
             color: Theme.of(context).cardColor,
             borderRadius: BorderRadius.circular(HadirBrand.radiusXl),
-            border: Border.all(color: HadirBrand.primary.withValues(alpha: .30)),
+            border: Border.all(color: _colors.primary.withValues(alpha: .30)),
           ),
           child: Column(
             children: [
@@ -433,13 +493,17 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                     width: 92,
                     height: 92,
                     decoration: BoxDecoration(
-                      color: HadirBrand.soft,
+                      color: _colors.surfaceContainerHighest,
                       borderRadius: BorderRadius.circular(HadirBrand.radiusMd),
                     ),
                     alignment: Alignment.center,
                     child: Text(
                       _profileText('name', 'م').characters.first,
-                      style: const TextStyle(fontSize: 36, fontWeight: FontWeight.w900, color: HadirBrand.primary),
+                      style: TextStyle(
+                        fontSize: 36,
+                        fontWeight: FontWeight.w900,
+                        color: _colors.primary,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 14),
@@ -447,13 +511,42 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Hadir · بطاقة موظف', style: TextStyle(fontSize: 11, color: HadirBrand.muted)),
+                        Text(
+                          'Hadir · بطاقة موظف',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: _colors.onSurfaceVariant,
+                          ),
+                        ),
                         const SizedBox(height: 4),
-                        Text(_profileText('name', 'الموظف'), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+                        Text(
+                          _profileText('name', 'الموظف'),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
                         const SizedBox(height: 4),
-                        Text(department == 'غير محدد' ? role : department, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: HadirBrand.muted)),
+                        Text(
+                          department == 'غير محدد' ? role : department,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: _colors.onSurfaceVariant,
+                          ),
+                        ),
                         const SizedBox(height: 5),
-                        Text(jobNumber, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: .4)),
+                        Text(
+                          jobNumber,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: .4,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -475,16 +568,23 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                   decoration: BoxDecoration(
                     color: Theme.of(context).scaffoldBackgroundColor,
                     borderRadius: BorderRadius.circular(HadirBrand.radiusLg),
-                    border: Border.all(color: HadirBrand.border),
+                    border: Border.all(color: _colors.outlineVariant),
                   ),
                   child: Column(
                     children: [
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.qr_code_2_rounded, color: HadirBrand.primary, size: 21),
+                          Icon(
+                            Icons.qr_code_2_rounded,
+                            color: _colors.primary,
+                            size: 21,
+                          ),
                           const SizedBox(width: 7),
-                          Text('QR آمن', style: Theme.of(context).textTheme.titleSmall),
+                          Text(
+                            'QR آمن',
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
                         ],
                       ),
                       const SizedBox(height: 12),
@@ -494,11 +594,24 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                         size: 170,
                         gapless: true,
                         backgroundColor: Colors.white,
-                        eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: Colors.black),
-                        dataModuleStyle: const QrDataModuleStyle(dataModuleShape: QrDataModuleShape.square, color: Colors.black),
+                        eyeStyle: const QrEyeStyle(
+                          eyeShape: QrEyeShape.square,
+                          color: Colors.black,
+                        ),
+                        dataModuleStyle: const QrDataModuleStyle(
+                          dataModuleShape: QrDataModuleShape.square,
+                          color: Colors.black,
+                        ),
                       ),
                       const SizedBox(height: 10),
-                      const Text('امسح الرمز للتحقق من هوية الموظف', textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: HadirBrand.muted)),
+                      Text(
+                        'امسح الرمز للتحقق من هوية الموظف',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: _colors.onSurfaceVariant,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -524,23 +637,50 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
         const SizedBox(height: 10),
         Row(
           children: [
-            Expanded(child: _metricCard('أيام الحضور', '$_presentDays', Icons.event_available_outlined)),
+            Expanded(
+              child: _metricCard(
+                'أيام الحضور',
+                '$_presentDays',
+                Icons.event_available_outlined,
+              ),
+            ),
             const SizedBox(width: 10),
-            Expanded(child: _metricCard('أيام مكتملة', '${_attendanceMaps.where((x) => _type(x).contains('check-out')).length}', Icons.task_alt_outlined)),
+            Expanded(
+              child: _metricCard(
+                'أيام مكتملة',
+                '${_attendanceMaps.where((x) => _type(x).contains('check-out')).length}',
+                Icons.task_alt_outlined,
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 10),
         Row(
           children: [
-            Expanded(child: _metricCard('التأخير', '$_lateCount', Icons.schedule_outlined)),
+            Expanded(
+              child: _metricCard(
+                'التأخير',
+                '$_lateCount',
+                Icons.schedule_outlined,
+              ),
+            ),
             const SizedBox(width: 10),
-            Expanded(child: _metricCard('الطلبات', '${_requestMaps.length}', Icons.assignment_outlined)),
+            Expanded(
+              child: _metricCard(
+                'الطلبات',
+                '${_requestMaps.length}',
+                Icons.assignment_outlined,
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 14),
         _sectionTitle('آخر أيام العمل', 'أحدث عمليات الحضور المسجلة'),
         const SizedBox(height: 10),
-        if (_attendanceMaps.isEmpty) _emptyCard('لا توجد سجلات حضور متاحة حالياً.') else ..._attendanceMaps.take(8).map(_attendanceTile),
+        if (_attendanceMaps.isEmpty)
+          _emptyCard('لا توجد سجلات حضور متاحة حالياً.')
+        else
+          ..._attendanceMaps.take(8).map(_attendanceTile),
       ],
     );
   }
@@ -550,7 +690,8 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
     for (final item in _attendanceMaps) {
       final date = _date(item['timestamp'] ?? item['time']);
       if (date == null) continue;
-      final key = '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+      final key =
+          '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
       grouped.putIfAbsent(key, () => []).add(item);
     }
     final entries = grouped.entries.take(31).toList();
@@ -563,14 +704,27 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
         else
           ...entries.map((entry) {
             final date = DateTime.tryParse(entry.key);
-            final hasIn = entry.value.any((item) => _type(item).contains('check-in'));
-            final hasOut = entry.value.any((item) => _type(item).contains('check-out'));
+            final hasIn = entry.value.any(
+              (item) => _type(item).contains('check-in'),
+            );
+            final hasOut = entry.value.any(
+              (item) => _type(item).contains('check-out'),
+            );
             return _card([
               Row(
                 children: [
-                  const Icon(Icons.calendar_today_outlined, color: HadirBrand.primary, size: 21),
+                  Icon(
+                    Icons.calendar_today_outlined,
+                    color: _colors.primary,
+                    size: 21,
+                  ),
                   const SizedBox(width: 10),
-                  Expanded(child: Text(date == null ? entry.key : _dateText(date), style: Theme.of(context).textTheme.titleSmall)),
+                  Expanded(
+                    child: Text(
+                      date == null ? entry.key : _dateText(date),
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                  ),
                   _miniBadge(hasIn ? 'حضور' : '—', good: hasIn),
                   const SizedBox(width: 6),
                   _miniBadge(hasOut ? 'انصراف' : '—', good: hasOut),
@@ -588,19 +742,35 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
       children: [
         _sectionTitle('النشاط', 'الخط الزمني للعمليات'),
         const SizedBox(height: 10),
-        if (items.isEmpty) _emptyCard('لا توجد عمليات مسجلة بعد.') else ...items.map(_activityTile),
+        if (items.isEmpty)
+          _emptyCard('لا توجد عمليات مسجلة بعد.')
+        else
+          ...items.map(_activityTile),
         const SizedBox(height: 14),
-        _actionBanner(Icons.history_rounded, 'سجل العمل الكامل', 'فتح صفحة السجل المخصصة مع تفاصيل العمليات.', () => context.go('/history')),
+        _actionBanner(
+          Icons.history_rounded,
+          'سجل العمل الكامل',
+          'فتح صفحة السجل المخصصة مع تفاصيل العمليات.',
+          () => context.go('/history'),
+        ),
       ],
     );
   }
 
   Widget _scheduleTab() {
     final scheduleType = _profileText('scheduleType', 'ثابت');
-    final start = _profileText('workStartTime', _profileText('startTime', 'غير محدد'));
-    final end = _profileText('workEndTime', _profileText('endTime', 'غير محدد'));
+    final start = _profileText(
+      'workStartTime',
+      _profileText('startTime', 'غير محدد'),
+    );
+    final end = _profileText(
+      'workEndTime',
+      _profileText('endTime', 'غير محدد'),
+    );
     final workDays = _profile?['workDays'];
-    final days = workDays is List ? workDays.map((e) => '$e').join('، ') : _text(workDays, 'حسب الجدول');
+    final days = workDays is List
+        ? workDays.map((e) => '$e').join('، ')
+        : _text(workDays, 'حسب الجدول');
     final rotationOn = _profileText('rotationDaysOn', '—');
     final rotationOff = _profileText('rotationDaysOff', '—');
     return Column(
@@ -612,9 +782,18 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
           _identityRow(Icons.login_rounded, 'بداية العمل', start),
           _identityRow(Icons.logout_rounded, 'نهاية العمل', end),
           _identityRow(Icons.date_range_outlined, 'أيام العمل', days),
-          if (scheduleType.toLowerCase().contains('rotation') || scheduleType.contains('مناوب')) ...[
-            _identityRow(Icons.event_repeat_rounded, 'أيام العمل في الدورة', rotationOn),
-            _identityRow(Icons.event_busy_outlined, 'أيام الراحة في الدورة', rotationOff),
+          if (scheduleType.toLowerCase().contains('rotation') ||
+              scheduleType.contains('مناوب')) ...[
+            _identityRow(
+              Icons.event_repeat_rounded,
+              'أيام العمل في الدورة',
+              rotationOn,
+            ),
+            _identityRow(
+              Icons.event_busy_outlined,
+              'أيام الراحة في الدورة',
+              rotationOff,
+            ),
           ],
         ]),
       ],
@@ -627,9 +806,17 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
       children: [
         _sectionTitle('الطلبات', 'الإجازات والاستئذانات'),
         const SizedBox(height: 10),
-        if (items.isEmpty) _emptyCard('لا توجد طلبات مسجلة حالياً.') else ...items.map(_requestTile),
+        if (items.isEmpty)
+          _emptyCard('لا توجد طلبات مسجلة حالياً.')
+        else
+          ...items.map(_requestTile),
         const SizedBox(height: 12),
-        _actionBanner(Icons.add_task_rounded, 'إنشاء طلب', 'إرسال طلب إجازة أو استئذان من المسار الحالي.', () => context.go('/requests')),
+        _actionBanner(
+          Icons.add_task_rounded,
+          'إنشاء طلب',
+          'إرسال طلب إجازة أو استئذان من المسار الحالي.',
+          () => context.go('/requests'),
+        ),
       ],
     );
   }
@@ -647,37 +834,75 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
         const SizedBox(height: 12),
         _card([
           _identityRow(Icons.verified_user_outlined, 'حالة الحساب', status),
-          _identityRow(Icons.badge_outlined, 'الرقم الوظيفي', _profileText('jobNumber', '—'), copy: true),
+          _identityRow(
+            Icons.badge_outlined,
+            'الرقم الوظيفي',
+            _profileText('jobNumber', '—'),
+            copy: true,
+          ),
           _identityRow(Icons.phone_android_outlined, 'الجهاز', deviceLabel),
-          _identityRow(Icons.fingerprint_rounded, 'مفاتيح الدخول الآمن', passkeyCount == 0 ? 'غير مسجل' : '$passkeyCount'),
-          _identityRow(Icons.assignment_outlined, 'عدد الطلبات', '${_requestMaps.length}'),
+          _identityRow(
+            Icons.fingerprint_rounded,
+            'مفاتيح الدخول الآمن',
+            passkeyCount == 0 ? 'غير مسجل' : '$passkeyCount',
+          ),
+          _identityRow(
+            Icons.assignment_outlined,
+            'عدد الطلبات',
+            '${_requestMaps.length}',
+          ),
         ]),
         const SizedBox(height: 12),
-        _actionBanner(Icons.person_rounded, 'إدارة الملف الشخصي', 'فتح بيانات الحساب من الصفحة المخصصة.', () => context.go('/profile')),
+        _actionBanner(
+          Icons.person_rounded,
+          'إدارة الملف الشخصي',
+          'فتح بيانات الحساب من الصفحة المخصصة.',
+          () => context.go('/profile'),
+        ),
       ],
     );
   }
 
   Widget _deviceSecurityCard() {
     final bound = _device?['bound'] == true;
-    final title = _loading ? 'جارٍ التحقق من الجهاز…' : bound ? 'الجهاز مرتبط بالحساب' : 'لم يتم ربط الجهاز بعد';
+    final title = _loading
+        ? 'جارٍ التحقق من الجهاز…'
+        : bound
+        ? 'الجهاز مرتبط بالحساب'
+        : 'لم يتم ربط الجهاز بعد';
     return _card([
       Row(
         children: [
           Container(
             width: 46,
             height: 46,
-            decoration: const BoxDecoration(color: HadirBrand.soft, shape: BoxShape.circle),
-            child: Icon(bound ? Icons.verified_user_rounded : Icons.security_rounded, color: HadirBrand.primary, size: 23),
+            decoration: BoxDecoration(
+              color: _colors.surfaceContainerHighest,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              bound ? Icons.verified_user_rounded : Icons.security_rounded,
+              color: _colors.primary,
+              size: 23,
+            ),
           ),
           const SizedBox(width: 13),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('حماية الجهاز', style: Theme.of(context).textTheme.titleSmall),
+                Text(
+                  'حماية الجهاز',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
                 const SizedBox(height: 4),
-                Text(title, style: const TextStyle(fontSize: 12, color: HadirBrand.muted)),
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: _colors.onSurfaceVariant,
+                  ),
+                ),
               ],
             ),
           ),
@@ -700,9 +925,18 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(isIn ? 'تسجيل حضور' : 'تسجيل انصراف', style: Theme.of(context).textTheme.titleSmall),
+                Text(
+                  isIn ? 'تسجيل حضور' : 'تسجيل انصراف',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
                 const SizedBox(height: 3),
-                Text(_dateText(date), style: const TextStyle(fontSize: 11, color: HadirBrand.muted)),
+                Text(
+                  _dateText(date),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: _colors.onSurfaceVariant,
+                  ),
+                ),
               ],
             ),
           ),
@@ -715,9 +949,16 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
   Widget _activityTile(Map<String, dynamic> item) {
     final type = _type(item);
     final isIn = type.contains('check-in');
-    final label = isIn ? 'تسجيل حضور' : type.contains('check-out') ? 'تسجيل انصراف' : _text(item['type'], 'عملية');
+    final label = isIn
+        ? 'تسجيل حضور'
+        : type.contains('check-out')
+        ? 'تسجيل انصراف'
+        : _text(item['type'], 'عملية');
     final date = item['timestamp'] ?? item['time'];
-    final location = _text(item['locationName'] ?? item['location'], 'الموقع غير متوفر');
+    final location = _text(
+      item['locationName'] ?? item['location'],
+      'الموقع غير متوفر',
+    );
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: _card([
@@ -731,16 +972,32 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                 children: [
                   Text(label, style: Theme.of(context).textTheme.titleSmall),
                   const SizedBox(height: 3),
-                  Text(location, style: const TextStyle(fontSize: 11, color: HadirBrand.muted), overflow: TextOverflow.ellipsis),
+                  Text(
+                    location,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: _colors.onSurfaceVariant,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ],
               ),
             ),
             Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text(_timeText(date), style: Theme.of(context).textTheme.labelLarge),
+                Text(
+                  _timeText(date),
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
                 const SizedBox(height: 3),
-                Text(_dateText(date), style: const TextStyle(fontSize: 10, color: HadirBrand.muted)),
+                Text(
+                  _dateText(date),
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: _colors.onSurfaceVariant,
+                  ),
+                ),
               ],
             ),
           ],
@@ -767,7 +1024,15 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                 children: [
                   Text(type, style: Theme.of(context).textTheme.titleSmall),
                   const SizedBox(height: 3),
-                  Text(reason, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: HadirBrand.muted)),
+                  Text(
+                    reason,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: _colors.onSurfaceVariant,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -776,7 +1041,10 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
         ),
         if (created != null) ...[
           const SizedBox(height: 9),
-          Text('التاريخ: ${_dateText(created)}', style: const TextStyle(fontSize: 10.5, color: HadirBrand.muted)),
+          Text(
+            'التاريخ: ${_dateText(created)}',
+            style: TextStyle(fontSize: 10.5, color: _colors.onSurfaceVariant),
+          ),
         ],
       ]),
     );
@@ -788,7 +1056,10 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
       children: [
         Text(title, style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 3),
-        Text(subtitle, style: const TextStyle(fontSize: 12, color: HadirBrand.muted)),
+        Text(
+          subtitle,
+          style: TextStyle(fontSize: 12, color: _colors.onSurfaceVariant),
+        ),
       ],
     );
   }
@@ -813,22 +1084,47 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
         children: [
           _roundIcon(icon),
           const SizedBox(width: 10),
-          Expanded(child: Text(title, style: const TextStyle(fontSize: 11.5, color: HadirBrand.muted))),
-          Text(value, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
+          Expanded(
+            child: Text(
+              title,
+              style: TextStyle(fontSize: 11.5, color: _colors.onSurfaceVariant),
+            ),
+          ),
+          Text(
+            value,
+            style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900),
+          ),
         ],
       ),
     ]);
   }
 
-  Widget _identityRow(IconData icon, String title, String value, {bool copy = false}) {
+  Widget _identityRow(
+    IconData icon,
+    String title,
+    String value, {
+    bool copy = false,
+  }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         children: [
-          Icon(icon, color: HadirBrand.muted, size: 19),
+          Icon(icon, color: _colors.onSurfaceVariant, size: 19),
           const SizedBox(width: 10),
-          Expanded(child: Text(title, style: const TextStyle(fontSize: 11.5, color: HadirBrand.muted))),
-          Flexible(child: Text(value, textAlign: TextAlign.end, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.labelLarge)),
+          Expanded(
+            child: Text(
+              title,
+              style: TextStyle(fontSize: 11.5, color: _colors.onSurfaceVariant),
+            ),
+          ),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelLarge,
+            ),
+          ),
           if (copy) ...[
             const SizedBox(width: 4),
             IconButton(
@@ -837,9 +1133,11 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
               onPressed: () async {
                 await Clipboard.setData(ClipboardData(text: value));
                 if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم نسخ الرقم الوظيفي')));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('تم نسخ الرقم الوظيفي')),
+                );
               },
-              icon: const Icon(Icons.copy_rounded, size: 17),
+              icon: Icon(Icons.copy_rounded, size: 17),
             ),
           ],
         ],
@@ -851,8 +1149,11 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
     return Container(
       width: 42,
       height: 42,
-      decoration: const BoxDecoration(color: HadirBrand.soft, shape: BoxShape.circle),
-      child: Icon(icon, color: HadirBrand.primary, size: 21),
+      decoration: BoxDecoration(
+        color: _colors.surfaceContainerHighest,
+        shape: BoxShape.circle,
+      ),
+      child: Icon(icon, color: _colors.primary, size: 21),
     );
   }
 
@@ -860,12 +1161,16 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
       decoration: BoxDecoration(
-        color: bound ? HadirBrand.soft : const Color(0xFFFFF5E6),
+        color: _colors.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
         bound ? 'آمن' : 'مراجعة',
-        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: bound ? HadirBrand.primaryDark : HadirBrand.warning),
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w800,
+          color: bound ? _colors.primary : _colors.tertiary,
+        ),
       ),
     );
   }
@@ -874,16 +1179,30 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
       decoration: BoxDecoration(
-        color: good ? HadirBrand.soft : Theme.of(context).dividerColor.withValues(alpha: .35),
+        color: good
+            ? _colors.surfaceContainerHighest
+            : Theme.of(context).dividerColor.withValues(alpha: .35),
         borderRadius: BorderRadius.circular(16),
       ),
-      child: Text(text, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: good ? HadirBrand.primaryDark : HadirBrand.muted)),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w800,
+          color: good ? _colors.primary : _colors.onSurfaceVariant,
+        ),
+      ),
     );
   }
 
-  Widget _actionBanner(IconData icon, String title, String subtitle, VoidCallback onTap) {
+  Widget _actionBanner(
+    IconData icon,
+    String title,
+    String subtitle,
+    VoidCallback onTap,
+  ) {
     return Material(
-      color: HadirBrand.soft,
+      color: _colors.surfaceContainerHighest,
       borderRadius: BorderRadius.circular(HadirBrand.radiusMd),
       child: InkWell(
         onTap: onTap,
@@ -900,11 +1219,17 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                   children: [
                     Text(title, style: Theme.of(context).textTheme.titleSmall),
                     const SizedBox(height: 3),
-                    Text(subtitle, style: const TextStyle(fontSize: 11, color: HadirBrand.muted)),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: _colors.onSurfaceVariant,
+                      ),
+                    ),
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_left_rounded, color: HadirBrand.muted),
+              Icon(Icons.chevron_left_rounded, color: _colors.onSurfaceVariant),
             ],
           ),
         ),
@@ -916,18 +1241,22 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: HadirBrand.soft,
+        color: _colors.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(HadirBrand.radiusMd),
-        border: Border.all(color: HadirBrand.border),
+        border: Border.all(color: _colors.outlineVariant),
       ),
-      child: const Row(
+      child: Row(
         children: [
-          Icon(Icons.info_outline_rounded, color: HadirBrand.primary),
+          Icon(Icons.info_outline_rounded, color: _colors.primary),
           SizedBox(width: 10),
           Expanded(
             child: Text(
               'تأكد من تفعيل الموقع والسماح بالكاميرا عند تسجيل الحضور لضمان اكتمال التحقق.',
-              style: TextStyle(fontSize: 12, color: HadirBrand.text, fontWeight: FontWeight.w600),
+              style: TextStyle(
+                fontSize: 12,
+                color: _colors.onSurface,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],
@@ -937,9 +1266,13 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
 
   Widget _emptyCard(String message) {
     return _card([
-      const Icon(Icons.inbox_outlined, color: HadirBrand.muted, size: 28),
+      Icon(Icons.inbox_outlined, color: _colors.onSurfaceVariant, size: 28),
       const SizedBox(height: 8),
-      Text(message, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: HadirBrand.muted)),
+      Text(
+        message,
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 12, color: _colors.onSurfaceVariant),
+      ),
     ]);
   }
 
@@ -947,16 +1280,21 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF5F4),
+        color: _colors.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(HadirBrand.radiusMd),
-        border: Border.all(color: const Color(0xFFF0D8D5)),
+        border: Border.all(color: _colors.outlineVariant),
       ),
       child: Row(
         children: [
-          const Icon(Icons.error_outline_rounded, color: HadirBrand.danger),
+          Icon(Icons.error_outline_rounded, color: _colors.error),
           const SizedBox(width: 10),
-          Expanded(child: Text(_error!, style: const TextStyle(fontSize: 12, color: HadirBrand.text))),
-          TextButton(onPressed: _load, child: const Text('إعادة المحاولة')),
+          Expanded(
+            child: Text(
+              _error!,
+              style: TextStyle(fontSize: 12, color: _colors.onSurface),
+            ),
+          ),
+          TextButton(onPressed: _load, child: Text('إعادة المحاولة')),
         ],
       ),
     );

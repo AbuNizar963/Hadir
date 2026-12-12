@@ -5,6 +5,7 @@ import 'package:timezone/timezone.dart' as tz;
 import '../../../core/api.dart';
 import '../../../core/attendance_engine/api.dart';
 import '../../../core/session.dart';
+import '../attendance_report_presentation.dart';
 
 bool _enterpriseZonesReady = false;
 
@@ -12,7 +13,8 @@ class EnterpriseAttendancePage extends StatefulWidget {
   const EnterpriseAttendancePage({super.key});
 
   @override
-  State<EnterpriseAttendancePage> createState() => _EnterpriseAttendancePageState();
+  State<EnterpriseAttendancePage> createState() =>
+      _EnterpriseAttendancePageState();
 }
 
 class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
@@ -38,7 +40,10 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
       value is Map ? Map<String, dynamic>.from(value) : <String, dynamic>{};
 
   List<Map<String, dynamic>> _list(dynamic value) => value is List
-      ? value.whereType<Map>().map((row) => Map<String, dynamic>.from(row)).toList()
+      ? value
+            .whereType<Map>()
+            .map((row) => Map<String, dynamic>.from(row))
+            .toList()
       : <Map<String, dynamic>>[];
 
   int _int(dynamic value) =>
@@ -143,7 +148,9 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
       );
       final nextDay = dayStart.add(const Duration(days: 1));
       final overlappingShifts = _list(shifts['shifts']).where((row) {
-        final start = DateTime.tryParse(row['scheduledStart']?.toString() ?? '');
+        final start = DateTime.tryParse(
+          row['scheduledStart']?.toString() ?? '',
+        );
         final end = DateTime.tryParse(row['scheduledEnd']?.toString() ?? '');
         if (start == null || end == null) return false;
         final localStart = tz.TZDateTime.from(start, _location!);
@@ -182,22 +189,24 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
   }
 
   Widget _metric(String label, String key, IconData icon) => SizedBox(
-        width: 155,
-        child: Card(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              children: [
-                Icon(icon, size: 20, color: Theme.of(context).colorScheme.primary),
-                const SizedBox(width: 7),
-                Expanded(child: Text(label, style: const TextStyle(fontSize: 11))),
-                Text(_int(_counts[key]).toString(),
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
-              ],
+    width: 155,
+    child: Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            Icon(icon, size: 20, color: Theme.of(context).colorScheme.primary),
+            const SizedBox(width: 7),
+            Expanded(child: Text(label, style: const TextStyle(fontSize: 11))),
+            Text(
+              _int(_counts[key]).toString(),
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
             ),
-          ),
+          ],
         ),
-      );
+      ),
+    ),
+  );
 
   Widget _tabs() {
     const labels = ['حركة اليوم', 'حالة اليوم', 'المناوبات', 'الساعات'];
@@ -210,21 +219,25 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
-        children: List.generate(labels.length, (index) => Padding(
-          padding: const EdgeInsetsDirectional.only(end: 6),
-          child: ChoiceChip(
-            selected: _tab == index,
-            avatar: Icon(icons[index], size: 17),
-            label: Text(labels[index]),
-            onSelected: (_) => setState(() => _tab = index),
+        children: List.generate(
+          labels.length,
+          (index) => Padding(
+            padding: const EdgeInsetsDirectional.only(end: 6),
+            child: ChoiceChip(
+              selected: _tab == index,
+              avatar: Icon(icons[index], size: 17),
+              label: Text(labels[index]),
+              onSelected: (_) => setState(() => _tab = index),
+            ),
           ),
-        )),
+        ),
       ),
     );
   }
 
   Widget _activityView() {
-    if (_events.isEmpty) return const _EmptyState(message: 'لا توجد أحداث في هذا التاريخ.');
+    if (_events.isEmpty)
+      return const _EmptyState(message: 'لا توجد أحداث في هذا التاريخ.');
     return Column(
       children: _events.map((event) {
         final type = event['type']?.toString() ?? '';
@@ -238,23 +251,29 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
         final state = event['voided'] == true
             ? 'ملغى'
             : event['amended'] == true
-                ? 'مصحح'
-                : 'ساري';
+            ? 'مصحح'
+            : 'ساري';
         return Card(
           child: ListTile(
-            leading: Icon(type == 'CHECK_IN'
-                ? Icons.login
-                : type == 'CHECK_OUT'
-                    ? Icons.logout
-                    : Icons.more_time),
+            leading: Icon(
+              type == 'CHECK_IN'
+                  ? Icons.login
+                  : type == 'CHECK_OUT'
+                  ? Icons.logout
+                  : Icons.more_time,
+            ),
             title: Text(_employeeName(event['employeeId']?.toString() ?? '')),
-            subtitle: Text("$label · ${event['source']?.toString() ?? '—'} · ${event['deviceId']?.toString() ?? '—'}"),
+            subtitle: Text(
+              "$label · ${event['source']?.toString() ?? '—'} · ${event['deviceId']?.toString() ?? '—'}",
+            ),
             trailing: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text(event['localTime']?.toString() ?? _time(event['occurredAt']),
-                    style: const TextStyle(fontWeight: FontWeight.w900)),
+                Text(
+                  event['localTime']?.toString() ?? _time(event['occurredAt']),
+                  style: const TextStyle(fontWeight: FontWeight.w900),
+                ),
                 Text(state, style: const TextStyle(fontSize: 10)),
               ],
             ),
@@ -265,7 +284,8 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
   }
 
   Widget _statusView() {
-    if (_statusRows.isEmpty) return const _EmptyState(message: 'لا توجد حالات لهذا اليوم.');
+    if (_statusRows.isEmpty)
+      return const _EmptyState(message: 'لا توجد حالات لهذا اليوم.');
     return Column(
       children: _statusRows.map((row) {
         final minutes = _map(row['minutes']);
@@ -290,16 +310,40 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
               children: [
                 Row(
                   children: [
-                    Expanded(child: Text(
-                      row['employeeName']?.toString() ??
-                          row['employeeId']?.toString() ?? '',
-                      style: const TextStyle(fontWeight: FontWeight.w900),
-                    )),
-                    Chip(label: Text(label), visualDensity: VisualDensity.compact),
+                    Expanded(
+                      child: Text(
+                        row['employeeName']?.toString() ??
+                            row['employeeId']?.toString() ??
+                            '',
+                        style: const TextStyle(fontWeight: FontWeight.w900),
+                      ),
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.circle,
+                          size: 8,
+                          color: attendanceReportStatusColor(context, row),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          label,
+                          style: TextStyle(
+                            color: attendanceReportStatusColor(context, row),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
-                Text('المجدول: ${_time(row['scheduledStart'])} – ${_time(row['scheduledEnd'])}'),
-                Text('الفعلي: ${_time(row['actualStart'])} – ${_time(row['actualEnd'])}'),
+                Text(
+                  'المجدول: ${_time(row['scheduledStart'])} – ${_time(row['scheduledEnd'])}',
+                ),
+                Text(
+                  'الفعلي: ${_time(row['actualStart'])} – ${_time(row['actualEnd'])}',
+                ),
                 const SizedBox(height: 4),
                 Wrap(
                   spacing: 10,
@@ -317,11 +361,13 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
                   ],
                 ),
                 if (exceptions.isNotEmpty)
-                  Text('الاستثناءات: ${exceptions.map((item) => item.toString()).join('، ') }',
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                        fontSize: 11,
-                      )),
+                  Text(
+                    'الاستثناءات: ${exceptions.map((item) => item.toString()).join('، ')}',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                      fontSize: 11,
+                    ),
+                  ),
               ],
             ),
           ),
@@ -332,36 +378,55 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
 
   Widget _shiftView() {
     if (_employeeId.isEmpty) {
-      return const _EmptyState(message: 'اختر موظفاً لعرض المناوبات المرتبطة به.');
+      return const _EmptyState(
+        message: 'اختر موظفاً لعرض المناوبات المرتبطة به.',
+      );
     }
     if (_shiftRows.isEmpty) {
-      return const _EmptyState(message: 'لا توجد مناوبات لهذا الموظف في التاريخ المحدد.');
+      return const _EmptyState(
+        message: 'لا توجد مناوبات لهذا الموظف في التاريخ المحدد.',
+      );
     }
     return Column(
-      children: _shiftRows.map((row) => Card(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(row['status']?.toString() ?? '',
-                  style: const TextStyle(fontWeight: FontWeight.w900)),
-              Text('البداية المجدولة: ${_dateTime(row['scheduledStart'])}'),
-              Text('النهاية المجدولة: ${_dateTime(row['scheduledEnd'])}'),
-              Text('الدخول: ${_dateTime(row['actualStart'])}'),
-              Text('الخروج: ${_dateTime(row['actualEnd'])}'),
-              Text('أيام المناوبة: ${_list(row['calendarDays']).map((item) => item.toString()).join('، ')}'),
-              Text('الاستراحة: ${_int(row['breakMinutes'])} د (مدفوعة ${_int(row['paidBreakMinutes'])}، غير مدفوعة ${_int(row['unpaidBreakMinutes'])})'),
-              Text('العمل الفعلي: ${_minutes(row['workedMinutes'])}'),
-            ],
-          ),
-        ),
-      )).toList(),
+      children: _shiftRows
+          .map(
+            (row) => Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      row['status']?.toString() ?? '',
+                      style: const TextStyle(fontWeight: FontWeight.w900),
+                    ),
+                    Text(
+                      'البداية المجدولة: ${_dateTime(row['scheduledStart'])}',
+                    ),
+                    Text('النهاية المجدولة: ${_dateTime(row['scheduledEnd'])}'),
+                    Text('الدخول: ${_dateTime(row['actualStart'])}'),
+                    Text('الخروج: ${_dateTime(row['actualEnd'])}'),
+                    Text(
+                      'أيام المناوبة: ${_list(row['calendarDays']).map((item) => item.toString()).join('، ')}',
+                    ),
+                    Text(
+                      'الاستراحة: ${_int(row['breakMinutes'])} د (مدفوعة ${_int(row['paidBreakMinutes'])}، غير مدفوعة ${_int(row['unpaidBreakMinutes'])})',
+                    ),
+                    Text('العمل الفعلي: ${_minutes(row['workedMinutes'])}'),
+                  ],
+                ),
+              ),
+            ),
+          )
+          .toList(),
     );
   }
 
   Widget _hoursView() {
-    if (_hourRows.isEmpty) return const _EmptyState(message: 'لا توجد بيانات ساعات في الفترة المحددة.');
+    if (_hourRows.isEmpty)
+      return const _EmptyState(
+        message: 'لا توجد بيانات ساعات في الفترة المحددة.',
+      );
     return Column(
       children: _hourRows.map((row) {
         final minutes = _map(row['minutes']);
@@ -371,9 +436,13 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(_employeeName(row['employeeId']?.toString() ?? ''),
-                    style: const TextStyle(fontWeight: FontWeight.w900)),
-                Text("التاريخ: ${row['attendanceDay']?.toString() ?? '—'} · المناوبات: ${_int(row['shifts'])}"),
+                Text(
+                  _employeeName(row['employeeId']?.toString() ?? ''),
+                  style: const TextStyle(fontWeight: FontWeight.w900),
+                ),
+                Text(
+                  "التاريخ: ${row['attendanceDay']?.toString() ?? '—'} · المناوبات: ${_int(row['shifts'])}",
+                ),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 10,
@@ -415,8 +484,13 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Text('محرك الحضور المؤسسي',
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                      const Text(
+                        'محرك الحضور المؤسسي',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
                       const SizedBox(height: 5),
                       const Text(
                         'يعرض الأحداث الفعلية ويربط المناوبات العابرة لمنتصف الليل دون تغيير التقرير اليومي المعتمد.',
@@ -454,10 +528,14 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
                             child: Text('كل الموظفين'),
                           ),
                           ..._employees.map((employee) {
-                            final id = (employee['id'] ??
-                                employee['employeeId'] ?? '').toString();
-                            final name = (employee['name'] ??
-                                employee['employeeName'] ?? id).toString();
+                            final id =
+                                (employee['id'] ?? employee['employeeId'] ?? '')
+                                    .toString();
+                            final name =
+                                (employee['name'] ??
+                                        employee['employeeName'] ??
+                                        id)
+                                    .toString();
                             return DropdownMenuItem(
                               value: id,
                               child: Text(name),
@@ -470,8 +548,10 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
                         },
                       ),
                       const SizedBox(height: 8),
-                      Text('المنطقة الزمنية المعتمدة: $_timezone',
-                          style: Theme.of(context).textTheme.bodySmall),
+                      Text(
+                        'المنطقة الزمنية المعتمدة: $_timezone',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                     ],
                   ),
                 ),
@@ -518,11 +598,9 @@ class _EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Card(
-        child: Padding(
-          padding: const EdgeInsets.all(22),
-          child: Center(
-            child: Text(message, textAlign: TextAlign.center),
-          ),
-        ),
-      );
+    child: Padding(
+      padding: const EdgeInsets.all(22),
+      child: Center(child: Text(message, textAlign: TextAlign.center)),
+    ),
+  );
 }
