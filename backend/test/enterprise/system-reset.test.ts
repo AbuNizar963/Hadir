@@ -495,3 +495,30 @@ test("Cloudflare internal tables are excluded before foreign-key metadata inspec
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM _cf_KV").get()?.n, 1);
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM attendance").get()?.n, 0);
 });
+
+test("operational reset preserves employee schedules, roster policy and immutable audit evidence", () => {
+  const preservedTables = [
+    "schedule_assignments",
+    "daily_roster_assignments",
+    "daily_roster_templates",
+    "hr_leave_types",
+    "hr_leave_balances",
+    "hr_leave_approval_delegations",
+    "hr_leave_approval_escalations",
+    "audit",
+    "employee_device_events",
+    "event_corrections",
+    "escape_events",
+    "timezone_history",
+    "raw_time_events",
+    "attendance_evaluations",
+    "employee_lifecycle_events",
+  ];
+  const operations = buildResetPlan(
+    preservedTables,
+    "operational",
+    "owner-1",
+    { organization_id: null, branch_id: null, department_id: null },
+  );
+  assert.deepEqual(operations, []);
+});
