@@ -118,7 +118,7 @@ function defaultColumns(columns: RosterTemplate["columns"]): Array<keyof typeof 
   const configured = Array.isArray(columns)
     ? columns.filter((column): column is keyof typeof COLUMN_LABELS => allowed.has(column))
     : [];
-  const baseColumns = configured.length ? configured : ["name", "position"];
+  const baseColumns: Array<keyof typeof COLUMN_LABELS> = configured.length ? configured : ["name", "position"];
   return Array.from(new Set([...baseColumns, "phone", "notes"]));
 }
 
