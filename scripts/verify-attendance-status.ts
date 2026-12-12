@@ -3,6 +3,7 @@ import {
   ATTENDANCE_STATUS_COLORS,
   getAttendanceDisplayStatus,
   getAttendanceStatusForegroundMap,
+  buildAttendanceStatusPrintCss,
 } from "../src/lib/attendanceStatus";
 
 assert.equal(
@@ -65,6 +66,12 @@ assert.equal(
   getAttendanceStatusForegroundMap().SCHEDULED_CHECKOUT,
   "var(--attendance-status-scheduled-checkout)",
 );
+const attendancePrintCss = buildAttendanceStatusPrintCss();
+assert.match(
+  attendancePrintCss,
+  /global-attendance-print-status-scheduled-checkout[\\s\\S]*color: #3730a3 !important;/,
+);
+assert.doesNotMatch(attendancePrintCss, /background:|border-color:/);
 
 assert.equal(ATTENDANCE_STATUS_COLORS.PRESENT.foreground, "#166534");
 assert.equal(ATTENDANCE_STATUS_COLORS.CHECKOUT_ON_TIME.foreground, "#1d4ed8");
