@@ -491,7 +491,7 @@ class _EmployeeProfileReferencePageV2State
             child: FilledButton(
                 onPressed: _saving ? null : _savePassword,
                 child: _saving
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 18,
                         height: 18,
                         child: CircularProgressIndicator(
