@@ -12,6 +12,7 @@ class AdminOperationsPage extends StatefulWidget {
 }
 
 class _AdminOperationsPageState extends State<AdminOperationsPage> {
+  ColorScheme get _colors => Theme.of(context).colorScheme;
   static const _baseUrl = 'https://hadir-api.abunizar963.workers.dev';
   final _session = HadirSession();
   late final Dio _dio;
@@ -181,8 +182,8 @@ class _AdminOperationsPageState extends State<AdminOperationsPage> {
               return Card(
                 child: ListTile(
                   leading: CircleAvatar(
-                    backgroundColor: HadirBrand.soft,
-                    foregroundColor: HadirBrand.primary,
+                    backgroundColor: _colors.surfaceContainerHighest,
+                    foregroundColor: _colors.primary,
                     child: Text(initial),
                   ),
                   title: Text(name, style: const TextStyle(fontWeight: FontWeight.w800)),
@@ -194,7 +195,7 @@ class _AdminOperationsPageState extends State<AdminOperationsPage> {
                       if (e['isVip'] == true)
                         const Text('★ VIP', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900)),
                       Text(e['autoCheckIn'] == true ? 'تلقائي ✓' : 'يدوي', style: const TextStyle(fontSize: 10)),
-                      Text(active ? 'فعال' : 'غير فعال', style: TextStyle(fontSize: 9, color: active ? HadirBrand.primary : HadirBrand.muted)),
+                      Text(active ? 'فعال' : 'غير فعال', style: TextStyle(fontSize: 9, color: active ? _colors.primary : _colors.onSurfaceVariant)),
                     ],
                   ),
                 ),
@@ -263,16 +264,16 @@ class _AdminOperationsPageState extends State<AdminOperationsPage> {
           gradient: const LinearGradient(
             begin: Alignment.topRight,
             end: Alignment.bottomLeft,
-            colors: [HadirBrand.primary, HadirBrand.primaryDark],
+            colors: [_colors.primary, _colors.primaryContainer],
           ),
           borderRadius: BorderRadius.circular(HadirBrand.radiusXl),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)),
+            Text(title, style: const TextStyle(color: _colors.onPrimary, fontSize: 21, fontWeight: FontWeight.w900)),
             const SizedBox(height: 6),
-            Text(subtitle, style: const TextStyle(color: Colors.white70, height: 1.45, fontSize: 12)),
+            Text(subtitle, style: const TextStyle(color: _colors.onPrimary.withValues(alpha: .72), height: 1.45, fontSize: 12)),
           ],
         ),
       );
@@ -285,16 +286,16 @@ class _AdminOperationsPageState extends State<AdminOperationsPage> {
               Container(
                 width: 40,
                 height: 40,
-                decoration: BoxDecoration(color: HadirBrand.soft, borderRadius: BorderRadius.circular(HadirBrand.radiusSm)),
-                child: Icon(icon, color: HadirBrand.primary),
+                decoration: BoxDecoration(color: _colors.surfaceContainerHighest, borderRadius: BorderRadius.circular(HadirBrand.radiusSm)),
+                child: Icon(icon, color: _colors.primary),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: const TextStyle(fontSize: 10, color: HadirBrand.muted)),
-                    Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: HadirBrand.text)),
+                    Text(title, style: TextStyle(fontSize: 10, color: _colors.onSurfaceVariant)),
+                    Text(value, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: _colors.onSurface)),
                   ],
                 ),
               ),
@@ -313,7 +314,7 @@ class _Empty extends StatelessWidget {
         child: Padding(
           padding: EdgeInsets.all(24),
           child: Center(
-            child: Text('لا توجد بيانات مطابقة.', style: TextStyle(color: HadirBrand.muted)),
+            child: Text('لا توجد بيانات مطابقة.', style: TextStyle(color: _colors.onSurfaceVariant)),
           ),
         ),
       );
