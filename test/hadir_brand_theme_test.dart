@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 import 'package:hadir/core/hadir_brand.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  GoogleFonts.config.allowRuntimeFetching = false;
+
   group('HadirBrand theme parity', () {
     test('light theme exposes readable light surfaces and controls', () {
       final theme = HadirBrand.theme(brightness: Brightness.light);
