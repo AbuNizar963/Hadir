@@ -187,7 +187,6 @@ export default function ManagerDailyRoster() {
   const [monthlyEmployeeIds, setMonthlyEmployeeIds] = useState<string[]>([]);
   const [selectedEmployee, setSelectedEmployee] = useState("");
   const [assignmentSpecialty, setAssignmentSpecialty] = useState("");
-  const [position, setPosition] = useState("");
   const [notes, setNotes] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -272,24 +271,22 @@ export default function ManagerDailyRoster() {
   );
   const availablePositions = useMemo(
     () => Array.from(new Set(calculatedAssignments
-      .map((assignment) => String(assignment.position || assignment.specialty || "").trim())
+      .map((assignment) => String(assignment.specialty || "").trim())
       .concat(employeesForSpecialties.flatMap((employee) => Array.isArray(employee.specialties) ? employee.specialties.map(String) : []))
       .filter(Boolean))).sort((left, right) => left.localeCompare(right, "ar")),
     [calculatedAssignments, employeesForSpecialties],
   );
   const visibleAssignments = useMemo(
     () => calculatedAssignments.filter((assignment) => !template.visiblePositions.length
-      || template.visiblePositions.includes(String(assignment.position || assignment.specialty || ""))),
+      || template.visiblePositions.includes(String(assignment.specialty || ""))),
     [calculatedAssignments, template.visiblePositions],
   );
   const monthSummary = useMemo(() => {
-    const summary = new Map<string, { name: string; position: string; specialty: string; days: Set<string> }>();
+    const summary = new Map<string, { name: string; specialty: string; days: Set<string> }>();
     visibleAssignments.forEach((assignment) => {
-      const rowPosition = String(assignment.position || assignment.specialty || "مناوب");
-      const key = `${assignment.employeeId}:${assignment.specialty}:${rowPosition}`;
+      const key = `${assignment.employeeId}:${assignment.specialty}`;
       const row = summary.get(key) || {
         name: assignment.employeeName || "اسم غير متاح",
-        position: rowPosition,
         specialty: assignment.specialty,
         days: new Set<string>(),
       };
@@ -350,7 +347,6 @@ export default function ManagerDailyRoster() {
     setMonthlyEmployeeIds(employeesForSpecialties.map((employee) => String(employee.id)));
     setSelectedEmployee((current) => employeesForSpecialties.some((employee) => String(employee.id) === current) ? current : "");
     setAssignmentSpecialty((current) => selectedSpecialties.includes(current) ? current : selectedSpecialties[0] || "");
-    setPosition(selectedSpecialties[0] || "");
     setNotes("");
   }, [selectedSpecialties, employeesForSpecialties, editingId]);
 
@@ -358,7 +354,6 @@ export default function ManagerDailyRoster() {
     setEditingId(null);
     setSelectedEmployee("");
     setAssignmentSpecialty(selectedSpecialties[0] || "");
-    setPosition(selectedSpecialties[0] || "");
     setNotes("");
   };
 
@@ -367,7 +362,6 @@ export default function ManagerDailyRoster() {
     setEditingId(assignment.id || null);
     setSelectedEmployee(assignment.employeeId);
     setAssignmentSpecialty(assignment.specialty);
-    setPosition(assignment.position || assignment.specialty);
     setNotes(assignment.notes || "");
     setNotice("");
     setError("");
@@ -411,7 +405,7 @@ export default function ManagerDailyRoster() {
         rosterDate: date,
         specialty: assignmentSpecialty,
         employeeId: selectedEmployee,
-        position: position.trim() || assignmentSpecialty,
+        position: assignmentSpecialty,
         notes: notes.trim(),
         sortOrder: editingId
           ? assignments.find((item) => item.id === editingId)?.sortOrder || 0
@@ -476,8 +470,8 @@ export default function ManagerDailyRoster() {
         month,
         specialty: selectedSpecialties.length === 1 ? selectedSpecialties[0] : "",
         specialties: selectedSpecialties,
-        assignments: assignmentsForDocument.map(({ rosterDate, specialty: rowSpecialty, employeeId, position: rowPosition, notes: rowNotes, sortOrder }) => ({
-          rosterDate, specialty: rowSpecialty, employeeId, position: rowPosition, notes: rowNotes, sortOrder,
+        assignments: assignmentsForDocument.map(({ rosterDate, specialty: rowSpecialty, employeeId, notes: rowNotes, sortOrder }) => ({
+          rosterDate, specialty: rowSpecialty, employeeId, position: rowSpecialty, notes: rowNotes, sortOrder,
         })),
         dailyPages: true,
         template: { ...template, dailyPages: true },
@@ -678,7 +672,7 @@ export default function ManagerDailyRoster() {
                 <article key={assignment.id || `${assignment.rosterDate}:${assignment.specialty}:${assignment.employeeId}`} className="grid gap-3 rounded-xl border bg-card p-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] md:items-center">
                   <div className="min-w-0">
                     <p className="truncate font-bold">{assignment.employeeName || "اسم غير متاح"}</p>
-                    <p className="mt-1 text-sm text-muted-foreground">{assignment.position && assignment.position !== assignment.specialty ? `${assignment.position} · ${assignment.specialty}` : assignment.specialty}{assignment.jobNumber ? ` · ${assignment.jobNumber}` : ""}</p>
+                    <p className="mt-1 text-sm text-muted-foreground">{assignment.specialty}{assignment.jobNumber ? ` · ${assignment.jobNumber}` : ""}</p>
                   </div>
                   <div className="min-w-0 text-sm text-muted-foreground">
                     <p className="truncate">{assignment.phone || "لا يوجد رقم هاتف"}</p>
@@ -727,7 +721,6 @@ export default function ManagerDailyRoster() {
                     }).map((item) => <option key={item} value={item}>{item}</option>)}
                   </select>
                 </label>
-                <label className="space-y-1.5 text-sm font-semibold">الصفة<input className="input w-full" value={position} onChange={(event) => setPosition(event.target.value)} maxLength={120} /></label>
                 <label className="space-y-1.5 text-sm font-semibold">ملاحظات<input className="input w-full" value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={1000} placeholder="اختياري" /></label>
               </div>
               <div className="flex flex-wrap items-center justify-end gap-2">
@@ -792,7 +785,7 @@ export default function ManagerDailyRoster() {
                 </fieldset>
                 {availablePositions.length > 0 && (
                   <fieldset className="space-y-2">
-                    <legend className="text-sm font-semibold">تصفية الصفات في الوثيقة</legend>
+                    <legend className="text-sm font-semibold">تصفية الاختصاصات في الوثيقة</legend>
                     <p className="text-xs text-muted-foreground">اترك الاختيارات فارغة لإظهار جميع الصفات.</p>
                     <div className="flex flex-wrap gap-x-5 gap-y-2">
                       {availablePositions.map((item) => {
@@ -829,7 +822,7 @@ export default function ManagerDailyRoster() {
                 <div className="overflow-x-auto rounded-lg border">
                   <table className="w-full min-w-[520px] text-right text-sm">
                     <thead className="bg-muted/60"><tr><th className="p-3">الموظف</th><th className="p-3">الصفة</th><th className="p-3">الأيام</th></tr></thead>
-                  <tbody>{monthSummary.map((row) => <tr key={`${row.name}-${row.specialty}-${row.position}`} className="border-t"><td className="p-3 font-medium">{row.name}</td><td className="p-3">{row.position && row.position !== row.specialty ? `${row.position} · ${row.specialty}` : row.specialty}</td><td className="p-3 font-bold">{row.count}</td></tr>)}</tbody>
+                  <tbody>{monthSummary.map((row) => <tr key={`${row.name}-${row.specialty}-${row.position}`} className="border-t"><td className="p-3 font-medium">{row.name}</td><td className="p-3">{row.specialty}</td><td className="p-3 font-bold">{row.count}</td></tr>)}</tbody>
                   </table>
                 </div>
               )}
