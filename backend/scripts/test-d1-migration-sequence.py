@@ -62,6 +62,11 @@ def verify_worker_deployment_migration_gate() -> None:
         "0051 outside the Worker runtime gate; "
         f"configured={configured}, required={required}",
     )
+    require(
+        "Require the main branch for production API deployment" in workflow
+        and 'GITHUB_REF != "refs/heads/main"' in workflow,
+        "production API deployment must be restricted to the main branch",
+    )
 
 
 def table_columns(db: sqlite3.Connection, table: str) -> list[str]:
