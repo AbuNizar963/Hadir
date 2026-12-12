@@ -347,7 +347,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
                   const SizedBox(height: 4),
                   Text(
                     '$total سجل • $success نجاح • $rejected رفض',
-                    style: TextStyle(color: Colors.white70),
+                    style: TextStyle(color: _colors.onPrimary.withValues(alpha: .72)),
                   ),
                 ],
               ),
