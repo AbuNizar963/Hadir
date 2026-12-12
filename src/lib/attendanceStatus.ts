@@ -140,10 +140,10 @@ export function getAttendanceStatusStyle(status: string) {
   const colors =
     ATTENDANCE_STATUS_COLORS[status as AttendanceDisplayStatus] ||
     ATTENDANCE_STATUS_COLORS.INVALID;
+  // Status colour is an accent for text and icons only. Surfaces stay neutral
+  // so dense dashboards and report tables remain calm in both themes.
   return {
-    backgroundColor: colors.background,
     color: colors.foreground,
-    borderColor: colors.border,
   };
 }
 
