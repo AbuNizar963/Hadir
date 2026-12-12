@@ -368,7 +368,7 @@ function EmployeeCardBase({
               autoCheckOut: enabled,
             });
           }}
-          className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-black transition ${e.isVip ? "border-amber-400/50 bg-amber-400/10 text-amber-500" : "border-border/70 bg-secondary/40 text-muted-foreground hover:bg-secondary"}`}
+          className={`inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/70 bg-secondary/40 px-2.5 text-[11px] font-black transition ${e.isVip ? "text-amber-600 dark:text-amber-300" : "text-muted-foreground hover:bg-secondary"}`}
           title={
             e.isVip
               ? "VIP: التحضير والانصراف التلقائيان مفعّلان"
