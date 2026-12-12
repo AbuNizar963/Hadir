@@ -948,7 +948,7 @@ class _AdminMobileSettingsReferencePageState
                       children: [
                         iconBox(Icons.image_outlined),
                         const SizedBox(width: 9),
-                        const Expanded(
+                        Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
