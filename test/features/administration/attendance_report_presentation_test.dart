@@ -4,30 +4,42 @@ import 'package:hadir/features/administration/attendance_report_presentation.dar
 
 void main() {
   group('attendance report presentation', () {
-    testWidgets('uses semantic report colours as status accents', (tester) async {
-      late Color present;
-      late Color lateArrival;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Builder(
-            builder: (context) {
-              present = attendanceReportStatusColor(
-                context,
-                <String, dynamic>{'status': 'PRESENT'},
-              );
-              lateArrival = attendanceReportStatusColor(
-                context,
-                <String, dynamic>{'status': 'LATE'},
-              );
-              return const SizedBox.shrink();
-            },
+    testWidgets('uses report semantic accents with light and dark contrast', (tester) async {
+      Future<(Color, Color)> readColours(ThemeData theme) async {
+        late Color present;
+        late Color lateArrival;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: Builder(
+              builder: (context) {
+                present = attendanceReportStatusColor(
+                  context,
+                  <String, dynamic>{'status': 'PRESENT'},
+                );
+                lateArrival = attendanceReportStatusColor(
+                  context,
+                  <String, dynamic>{'status': 'LATE'},
+                );
+                return const SizedBox.shrink();
+              },
+            ),
           ),
-        ),
-      );
+        );
+        return (present, lateArrival);
+      }
 
-      expect(present, const Color(0xFF166534));
-      expect(lateArrival, const Color(0xFF92400E));
-      expect(present, isNot(lateArrival));
+      final light = await readColours(ThemeData.light());
+      expect(light.$1, const Color(0xFF166534));
+      expect(light.$2, const Color(0xFF92400E));
+      expect(light.$1, isNot(light.$2));
+
+      final dark = await readColours(ThemeData.dark());
+      expect(dark.$1, const Color(0xFF86EFAC));
+      expect(dark.$2, const Color(0xFFFCD34D));
+      expect(dark.$1, isNot(dark.$2));
+      expect(dark.$1, isNot(light.$1));
+      expect(dark.$2, isNot(light.$2));
     });
 
     test('treats a missing checkout as its own report status', () {
