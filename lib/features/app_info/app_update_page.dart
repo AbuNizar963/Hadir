@@ -351,7 +351,7 @@ class _AppUpdatePageState extends State<AppUpdatePage> {
                           ? null
                           : _checkForUpdate,
                       icon: _checking
-                          ? const SizedBox.square(
+                          ? SizedBox.square(
                               dimension: 17,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
