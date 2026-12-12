@@ -9,25 +9,23 @@ function mockDb(options: {
 } = {}) {
   return {
     prepare(sql: string) {
-      return {
-        bind() {
-          return {
-            async all() {
-              if (sql.includes("FROM settings")) return { results: options.settings || [] };
-              if (sql.includes("FROM requests")) return { results: options.requests || [] };
-              return { results: [] };
-            },
-            async first() {
-              if (sql.includes("employee_checkout_policies")) {
-                return options.earlyCheckoutMinutes == null
-                  ? null
-                  : { earlyCheckoutMinutes: options.earlyCheckoutMinutes };
-              }
-              return null;
-            },
-          };
+      const statement = {
+        bind() { return statement; },
+        async all() {
+          if (sql.includes("FROM settings")) return { results: options.settings || [] };
+          if (sql.includes("FROM requests")) return { results: options.requests || [] };
+          return { results: [] };
+        },
+        async first() {
+          if (sql.includes("employee_checkout_policies")) {
+            return options.earlyCheckoutMinutes == null
+              ? null
+              : { earlyCheckoutMinutes: options.earlyCheckoutMinutes };
+          }
+          return null;
         },
       };
+      return statement;
     },
   } as any;
 }
