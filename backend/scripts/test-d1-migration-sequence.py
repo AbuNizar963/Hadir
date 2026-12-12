@@ -64,7 +64,7 @@ def verify_worker_deployment_migration_gate() -> None:
     )
     require(
         "Require the main branch for production API deployment" in workflow
-        and 'GITHUB_REF != "refs/heads/main"' in workflow,
+        and 'if [ "$GITHUB_REF" != "refs/heads/main" ]; then' in workflow,
         "production API deployment must be restricted to the main branch",
     )
 
