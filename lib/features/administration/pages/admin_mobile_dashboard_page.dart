@@ -7,6 +7,7 @@ import '../../../core/api.dart';
 import '../../../core/hadir_brand.dart';
 import '../../../core/hadir_time.dart';
 import '../../../core/session.dart';
+import '../attendance_report_presentation.dart';
 
 class AdminMobileDashboardPage extends StatefulWidget {
   const AdminMobileDashboardPage({super.key});
@@ -211,74 +212,31 @@ class _AdminMobileDashboardPageState extends State<AdminMobileDashboardPage> {
       case 'INVALID':
         return 'جدول غير صالح';
       case 'OPEN':
-        return 'دوام مفتوح';
+        return 'انصراف معلق';
       default:
         return 'غير محدد';
     }
   }
 
-  Color _statusColor(Map<String, dynamic> row) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    switch ('${row['status'] ?? ''}'.toUpperCase()) {
-      case 'PRESENT':
-        return dark ? HadirBrand.darkStatusPresent : HadirBrand.lightStatusPresent;
-      case 'LATE':
-        return dark ? HadirBrand.darkStatusLate : HadirBrand.lightStatusLate;
-      case 'ABSENT':
-      case 'ESCAPED':
-        return dark ? HadirBrand.darkStatusAbsent : HadirBrand.lightStatusAbsent;
-      case 'LEAVE':
-        return dark ? HadirBrand.darkStatusLeave : HadirBrand.lightStatusLeave;
-      case 'PERMISSION':
-        return dark
-            ? HadirBrand.darkStatusPermission
-            : HadirBrand.lightStatusPermission;
-      case 'REST':
-      case 'HOLIDAY':
-        return dark ? HadirBrand.darkStatusRest : HadirBrand.lightStatusRest;
-      case 'NOT_STARTED':
-        return dark
-            ? HadirBrand.darkStatusNotStarted
-            : HadirBrand.lightStatusNotStarted;
-      default:
-        return _muted;
-    }
-  }
+  Color _statusColor(Map<String, dynamic> row) =>
+      attendanceReportStatusColor(context, row);
 
   Color _statusCardColor(_StatusCardData card) {
-    switch (card.filter) {
-      case 'present':
-        return Theme.of(context).brightness == Brightness.dark
-            ? HadirBrand.darkStatusPresent
-            : HadirBrand.lightStatusPresent;
-      case 'late':
-        return Theme.of(context).brightness == Brightness.dark
-            ? HadirBrand.darkStatusLate
-            : HadirBrand.lightStatusLate;
-      case 'absent':
-      case 'escaped':
-        return Theme.of(context).brightness == Brightness.dark
-            ? HadirBrand.darkStatusAbsent
-            : HadirBrand.lightStatusAbsent;
-      case 'leave':
-        return Theme.of(context).brightness == Brightness.dark
-            ? HadirBrand.darkStatusLeave
-            : HadirBrand.lightStatusLeave;
-      case 'permission':
-        return Theme.of(context).brightness == Brightness.dark
-            ? HadirBrand.darkStatusPermission
-            : HadirBrand.lightStatusPermission;
-      case 'rest':
-        return Theme.of(context).brightness == Brightness.dark
-            ? HadirBrand.darkStatusRest
-            : HadirBrand.lightStatusRest;
-      case 'notStarted':
-        return Theme.of(context).brightness == Brightness.dark
-            ? HadirBrand.darkStatusNotStarted
-            : HadirBrand.lightStatusNotStarted;
-      default:
-        return _primary;
-    }
+    final status = switch (card.filter) {
+      'present' => 'PRESENT',
+      'late' => 'LATE',
+      'absent' || 'escaped' => 'ABSENT',
+      'leave' => 'LEAVE',
+      'permission' => 'PERMISSION',
+      'rest' => 'REST',
+      'notStarted' => 'NOT_STARTED',
+      _ => null,
+    };
+    if (status == null) return _primary;
+    return attendanceReportStatusColor(
+      context,
+      <String, dynamic>{'status': status},
+    );
   }
 
   @override
@@ -415,12 +373,11 @@ class _AdminMobileDashboardPageState extends State<AdminMobileDashboardPage> {
           child: Container(
             padding: const EdgeInsets.all(13),
             decoration: BoxDecoration(
-              color: Color.alphaBlend(
-                  color.withValues(alpha: active ? .08 : .025), _surface),
+              color: _surface,
               borderRadius: BorderRadius.circular(22),
               border: Border.all(
-                color: color.withValues(alpha: active ? .65 : .48),
-                width: active ? 1.8 : 1.25,
+                color: _border,
+                width: active ? 1.6 : 1,
               ),
             ),
             child: Column(
@@ -442,7 +399,7 @@ class _AdminMobileDashboardPageState extends State<AdminMobileDashboardPage> {
                       width: 40,
                       height: 40,
                       decoration: BoxDecoration(
-                        color: color.withValues(alpha: .10),
+                        color: Theme.of(context).colorScheme.surfaceContainerHighest,
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Icon(card.icon, color: color, size: 20),
@@ -589,9 +546,9 @@ class _AdminMobileDashboardPageState extends State<AdminMobileDashboardPage> {
       margin: const EdgeInsets.only(top: 7),
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: .06),
+        color: _surface,
         borderRadius: BorderRadius.circular(13),
-        border: Border.all(color: color.withValues(alpha: .20)),
+        border: Border.all(color: _border),
       ),
       child: Row(
         children: [
@@ -620,7 +577,7 @@ class _AdminMobileDashboardPageState extends State<AdminMobileDashboardPage> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
             decoration: BoxDecoration(
-              color: _surface.withValues(alpha: .75),
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
               borderRadius: BorderRadius.circular(20),
             ),
             child: Text(
