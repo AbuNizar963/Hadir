@@ -602,7 +602,8 @@ class _AdminMobileSettingsReferencePageState
               const SizedBox(width: 9),
               Expanded(
                 child: Text(
-                  'تُحفظ التغييرات من زر الحفظ الثابت أسفل الشاشة. بعض الأقسام تحتوي على حفظ مستقل.',
+                  'تُحفظ التغييرات من زر الحفظ الثابت أسفل الشاشة. '
+                  'بعض الأقسام تحتوي على حفظ مستقل.',
                   style: TextStyle(
                     color: scheme.onSurfaceVariant,
                     fontSize: 10.5,
@@ -1317,7 +1318,8 @@ class _AdminMobileSettingsReferencePageState
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        '${account['name'] ?? account['username'] ?? 'حساب'} · ${account['role'] ?? 'manager'}',
+                        '${account['name'] ?? account['username'] ?? 'حساب'} · '
+                        '${account['role'] ?? 'manager'}',
                         style: TextStyle(
                           color: _colors.onSurface,
                           fontSize: 10.5,
@@ -1495,7 +1497,9 @@ class _AdminMobileSettingsReferencePageState
                                 ),
                               ),
                               Text(
-                                '${location['lat'] ?? '—'} · ${location['lng'] ?? '—'} · ${location['radiusMeters'] ?? '—'} م',
+                                '${location['lat'] ?? '—'} · '
+                                '${location['lng'] ?? '—'} · '
+                                '${location['radiusMeters'] ?? '—'} م',
                                 style: TextStyle(
                                   color: muted,
                                   fontSize: 9,
