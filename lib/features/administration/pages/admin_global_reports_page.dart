@@ -919,31 +919,12 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
       }
 
       pw.Widget statusCell(Map<String, dynamic> row) {
-        final status = attendanceReportStatus(row);
-        final colors = switch (status) {
-          'PRESENT' => (0xffd1fae5, 0xff047857),
-          'LATE' => (0xfffef3c7, 0xffb45309),
-          'ABSENT' || 'ESCAPED' || 'INVALID' => (0xfffee2e2, 0xffb91c1c),
-          'EARLY' => (0xffffedd5, 0xffc2410c),
-          'PERMISSION' => (0xffe0f2fe, 0xff0369a1),
-          'LEAVE' => (0xffede9fe, 0xff6d28d9),
-          'REST' || 'HOLIDAY' || 'NOT_STARTED' => (0xffe2e8f0, 0xff475569),
-          'MISSING_CHECKOUT' => (0xfffef3c7, 0xffa16207),
-          _ => (0xffe2e8f0, 0xff475569),
-        };
+        final accent = attendanceReportStatusColor(context, row);
         return cell(
           '',
           child: pw.Container(
             constraints: pw.BoxConstraints(
               minWidth: 22 * PdfPageFormat.mm,
-            ),
-            padding: pw.EdgeInsets.symmetric(
-              horizontal: 2.2 * PdfPageFormat.mm,
-              vertical: 1 * PdfPageFormat.mm,
-            ),
-            decoration: pw.BoxDecoration(
-              color: PdfColor.fromInt(colors.$1),
-              borderRadius: pw.BorderRadius.circular(999),
             ),
             alignment: pw.Alignment.center,
             child: pw.Text(
@@ -953,7 +934,7 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
               style: pw.TextStyle(
                 font: bold,
                 fontSize: 10.5,
-                color: PdfColor.fromInt(colors.$2),
+                color: PdfColor.fromInt(accent.value),
               ),
             ),
           ),
