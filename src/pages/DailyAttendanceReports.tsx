@@ -1042,13 +1042,13 @@ export default function DailyAttendanceReports() {
                           >
                             <CartesianGrid
                               vertical={false}
-                              stroke="#e2e8f0"
+                              stroke="hsl(var(--border))"
                               strokeDasharray="3 3"
                             />
                             <XAxis
                               dataKey="attendanceDay"
                               tickFormatter={formatChartDate}
-                              tick={{ fontSize: 11, fill: "#64748b" }}
+                              tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
                               axisLine={false}
                               tickLine={false}
                               minTickGap={16}
@@ -1056,7 +1056,7 @@ export default function DailyAttendanceReports() {
                             <YAxis
                               yAxisId="count"
                               allowDecimals={false}
-                              tick={{ fontSize: 11, fill: "#64748b" }}
+                              tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
                               axisLine={false}
                               tickLine={false}
                               width={34}
@@ -1068,7 +1068,7 @@ export default function DailyAttendanceReports() {
                               tickFormatter={(value) =>
                                 `${Math.round(Number(value))}%`
                               }
-                              tick={{ fontSize: 11, fill: "#64748b" }}
+                              tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
                               axisLine={false}
                               tickLine={false}
                               width={42}
@@ -1203,13 +1203,13 @@ export default function DailyAttendanceReports() {
                           >
                             <CartesianGrid
                               horizontal={false}
-                              stroke="#e2e8f0"
+                              stroke="hsl(var(--border))"
                               strokeDasharray="3 3"
                             />
                             <XAxis
                               type="number"
                               allowDecimals={false}
-                              tick={{ fontSize: 11, fill: "#64748b" }}
+                              tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
                               axisLine={false}
                               tickLine={false}
                             />
@@ -1217,7 +1217,7 @@ export default function DailyAttendanceReports() {
                               type="category"
                               dataKey="name"
                               width={98}
-                              tick={{ fontSize: 11, fill: "#475569" }}
+                              tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
                               axisLine={false}
                               tickLine={false}
                               interval={0}
@@ -1279,19 +1279,19 @@ export default function DailyAttendanceReports() {
                           >
                             <CartesianGrid
                               vertical={false}
-                              stroke="#e2e8f0"
+                              stroke="hsl(var(--border))"
                               strokeDasharray="3 3"
                             />
                             <XAxis
                               dataKey="attendanceDay"
                               tickFormatter={formatChartDate}
-                              tick={{ fontSize: 11, fill: "#64748b" }}
+                              tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
                               axisLine={false}
                               tickLine={false}
                               minTickGap={16}
                             />
                             <YAxis
-                              tick={{ fontSize: 11, fill: "#64748b" }}
+                              tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
                               tickFormatter={(value) =>
                                 `${Math.round(Number(value) / 60)}س`
                               }
@@ -1371,13 +1371,13 @@ export default function DailyAttendanceReports() {
                           >
                             <CartesianGrid
                               horizontal={false}
-                              stroke="#e2e8f0"
+                              stroke="hsl(var(--border))"
                               strokeDasharray="3 3"
                             />
                             <XAxis
                               type="number"
                               allowDecimals={false}
-                              tick={{ fontSize: 11, fill: "#64748b" }}
+                              tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
                               axisLine={false}
                               tickLine={false}
                             />
@@ -1385,7 +1385,7 @@ export default function DailyAttendanceReports() {
                               type="category"
                               dataKey="name"
                               width={150}
-                              tick={{ fontSize: 11, fill: "#475569" }}
+                              tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
                               axisLine={false}
                               tickLine={false}
                               interval={0}
@@ -1412,7 +1412,7 @@ export default function DailyAttendanceReports() {
                               <LabelList
                                 dataKey="value"
                                 position="right"
-                                fill="#475569"
+                                fill="hsl(var(--muted-foreground))"
                                 fontSize={11}
                               />
                             </Bar>
