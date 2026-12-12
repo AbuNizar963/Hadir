@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { buildDailyRosterDocument } from "./dailyRosterDocument.ts";
+
+const emptyRoster = {
+  month: "2026-12",
+  specialty: "تمريض، طوارئ",
+  dailyPages: true,
+  assignments: [],
+  documentNumber: "HADIR-DYR-00000031",
+  issuedAt: "2026-12-01T08:00:00.000Z",
+  template: {
+    dailyPages: true,
+    watermark: true,
+    watermarkText: "وزارة الداخلية",
+    watermarkOpacity: 12,
+    watermarkScale: 100,
+    showWatermarkText: true,
+    showLogo: true,
+    recipient: "إلى مدير الإدارة",
+    signerName: "اسم مقترح",
+    signerTitle: "صفة مقترحة",
+  },
+  branding: {
+    brandName: "Hadir",
+    timezone: "Asia/Riyadh",
+    brandLogo: "data:image/png;base64,iVBORw0KGgo=",
+  },
+};
+
+test("daily roster HTML creates one A4 page for every day of a 31-day month", () => {
+  const built = buildDailyRosterDocument(emptyRoster);
+  const pageCount = (built.html.match(/class="service-report daily-page/g) || []).length;
+  assert.equal(pageCount, 31);
+  assert.equal((built.html.match(/لا توجد مناوبات مسجلة لهذا اليوم/g) || []).length, 31);
+  for (let day = 1; day <= 31; day += 1) {
+    const key = `2026-12-${String(day).padStart(2, "0")}`;
+    assert.equal((built.html.match(new RegExp(key, "g")) || []).length, 1, key);
+  }
+  assert.match(built.css, /@page\{size:A4 portrait/);
+});
+
+test("daily roster watermark is repeated as a 33 by 13 background grid behind page content", () => {
+  const built = buildDailyRosterDocument(emptyRoster);
+  assert.equal((built.html.match(/class="watermark-grid"/g) || []).length, 31);
+  assert.equal((built.html.match(/class="watermark-row/g) || []).length, 31 * 33);
+  assert.equal((built.css.match(/font-family:ArefRuqaa,serif/g) || []).length, 1);
+  assert.match(built.html, /class="watermark-logo"/);
+  assert.match(built.html, /class="daily-content"/);
+  assert.match(built.css, /grid-template-columns:repeat\(13/);
+  assert.match(built.css, /grid-template-rows:repeat\(33/);
+  assert.match(built.css, /\.daily-page \.watermark-logo\{position:absolute/);
+});
