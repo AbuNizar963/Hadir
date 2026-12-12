@@ -557,7 +557,10 @@ class _RequestsPageState extends State<RequestsPage> {
                     if (_attachmentErrors[requestId] != null)
                       Text(
                         _attachmentErrors[requestId]!,
-                        style: const TextStyle(color: Colors.red, fontSize: 12),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                          fontSize: 12,
+                        ),
                       ),
                     ...(_attachments[requestId] ?? const <Map<String, dynamic>>[]).map((attachment) {
                       final contentType = '${attachment['contentType'] ?? ''}';
