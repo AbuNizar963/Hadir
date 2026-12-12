@@ -338,7 +338,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                 alignment: Alignment.center,
                 child: Text(
                   name.characters.first,
-                  style: const TextStyle(color: _colors.primary, fontSize: 30, fontWeight: FontWeight.w900),
+                  style: TextStyle(color: _colors.primary, fontSize: 30, fontWeight: FontWeight.w900),
                 ),
               ),
               const SizedBox(width: 14),
@@ -346,9 +346,9 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('بطاقة الموظف الرقمية', style: TextStyle(fontSize: 12, color: _colors.onSurfaceVariant)),
+                    Text('بطاقة الموظف الرقمية', style: TextStyle(fontSize: 12, color: _colors.onSurfaceVariant)),
                     const SizedBox(height: 4),
-                    Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+                    Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
                     const SizedBox(height: 5),
                     InkWell(
                       onTap: jobNumber == '—'
@@ -364,9 +364,9 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(jobNumber, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                            Text(jobNumber, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
                             const SizedBox(width: 5),
-                            const Icon(Icons.copy_rounded, size: 14, color: _colors.onSurfaceVariant),
+                            Icon(Icons.copy_rounded, size: 14, color: _colors.onSurfaceVariant),
                           ],
                         ),
                       ),
@@ -400,9 +400,9 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 10, color: _colors.onSurfaceVariant)),
+          Text(label, style: TextStyle(fontSize: 10, color: _colors.onSurfaceVariant)),
           const SizedBox(height: 3),
-          Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+          Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
         ],
       ),
     );
@@ -447,7 +447,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                     alignment: Alignment.center,
                     child: Text(
                       _profileText('name', 'م').characters.first,
-                      style: const TextStyle(fontSize: 36, fontWeight: FontWeight.w900, color: _colors.primary),
+                      style: TextStyle(fontSize: 36, fontWeight: FontWeight.w900, color: _colors.primary),
                     ),
                   ),
                   const SizedBox(width: 14),
@@ -455,13 +455,13 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Hadir · بطاقة موظف', style: TextStyle(fontSize: 11, color: _colors.onSurfaceVariant)),
+                        Text('Hadir · بطاقة موظف', style: TextStyle(fontSize: 11, color: _colors.onSurfaceVariant)),
                         const SizedBox(height: 4),
-                        Text(_profileText('name', 'الموظف'), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+                        Text(_profileText('name', 'الموظف'), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
                         const SizedBox(height: 4),
-                        Text(department == 'غير محدد' ? role : department, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: _colors.onSurfaceVariant)),
+                        Text(department == 'غير محدد' ? role : department, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: _colors.onSurfaceVariant)),
                         const SizedBox(height: 5),
-                        Text(jobNumber, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: .4)),
+                        Text(jobNumber, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: .4)),
                       ],
                     ),
                   ),
@@ -490,7 +490,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.qr_code_2_rounded, color: _colors.primary, size: 21),
+                          Icon(Icons.qr_code_2_rounded, color: _colors.primary, size: 21),
                           const SizedBox(width: 7),
                           Text('QR آمن', style: Theme.of(context).textTheme.titleSmall),
                         ],
@@ -506,7 +506,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                         dataModuleStyle: const QrDataModuleStyle(dataModuleShape: QrDataModuleShape.square, color: Colors.black),
                       ),
                       const SizedBox(height: 10),
-                      const Text('امسح الرمز للتحقق من هوية الموظف', textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: _colors.onSurfaceVariant)),
+                      Text('امسح الرمز للتحقق من هوية الموظف', textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: _colors.onSurfaceVariant)),
                     ],
                   ),
                 ),
@@ -576,7 +576,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
             return _card([
               Row(
                 children: [
-                  const Icon(Icons.calendar_today_outlined, color: _colors.primary, size: 21),
+                  Icon(Icons.calendar_today_outlined, color: _colors.primary, size: 21),
                   const SizedBox(width: 10),
                   Expanded(child: Text(date == null ? entry.key : _dateText(date), style: Theme.of(context).textTheme.titleSmall)),
                   _miniBadge(hasIn ? 'حضور' : '—', good: hasIn),
@@ -685,7 +685,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
               children: [
                 Text('حماية الجهاز', style: Theme.of(context).textTheme.titleSmall),
                 const SizedBox(height: 4),
-                Text(title, style: const TextStyle(fontSize: 12, color: _colors.onSurfaceVariant)),
+                Text(title, style: TextStyle(fontSize: 12, color: _colors.onSurfaceVariant)),
               ],
             ),
           ),
@@ -710,7 +710,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
               children: [
                 Text(isIn ? 'تسجيل حضور' : 'تسجيل انصراف', style: Theme.of(context).textTheme.titleSmall),
                 const SizedBox(height: 3),
-                Text(_dateText(date), style: const TextStyle(fontSize: 11, color: _colors.onSurfaceVariant)),
+                Text(_dateText(date), style: TextStyle(fontSize: 11, color: _colors.onSurfaceVariant)),
               ],
             ),
           ),
@@ -739,7 +739,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                 children: [
                   Text(label, style: Theme.of(context).textTheme.titleSmall),
                   const SizedBox(height: 3),
-                  Text(location, style: const TextStyle(fontSize: 11, color: _colors.onSurfaceVariant), overflow: TextOverflow.ellipsis),
+                  Text(location, style: TextStyle(fontSize: 11, color: _colors.onSurfaceVariant), overflow: TextOverflow.ellipsis),
                 ],
               ),
             ),
@@ -748,7 +748,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
               children: [
                 Text(_timeText(date), style: Theme.of(context).textTheme.labelLarge),
                 const SizedBox(height: 3),
-                Text(_dateText(date), style: const TextStyle(fontSize: 10, color: _colors.onSurfaceVariant)),
+                Text(_dateText(date), style: TextStyle(fontSize: 10, color: _colors.onSurfaceVariant)),
               ],
             ),
           ],
@@ -775,7 +775,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                 children: [
                   Text(type, style: Theme.of(context).textTheme.titleSmall),
                   const SizedBox(height: 3),
-                  Text(reason, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: _colors.onSurfaceVariant)),
+                  Text(reason, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: _colors.onSurfaceVariant)),
                 ],
               ),
             ),
@@ -784,7 +784,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
         ),
         if (created != null) ...[
           const SizedBox(height: 9),
-          Text('التاريخ: ${_dateText(created)}', style: const TextStyle(fontSize: 10.5, color: _colors.onSurfaceVariant)),
+          Text('التاريخ: ${_dateText(created)}', style: TextStyle(fontSize: 10.5, color: _colors.onSurfaceVariant)),
         ],
       ]),
     );
@@ -796,7 +796,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
       children: [
         Text(title, style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 3),
-        Text(subtitle, style: const TextStyle(fontSize: 12, color: _colors.onSurfaceVariant)),
+        Text(subtitle, style: TextStyle(fontSize: 12, color: _colors.onSurfaceVariant)),
       ],
     );
   }
@@ -821,8 +821,8 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
         children: [
           _roundIcon(icon),
           const SizedBox(width: 10),
-          Expanded(child: Text(title, style: const TextStyle(fontSize: 11.5, color: _colors.onSurfaceVariant))),
-          Text(value, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
+          Expanded(child: Text(title, style: TextStyle(fontSize: 11.5, color: _colors.onSurfaceVariant))),
+          Text(value, style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
         ],
       ),
     ]);
@@ -835,7 +835,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
         children: [
           Icon(icon, color: _colors.onSurfaceVariant, size: 19),
           const SizedBox(width: 10),
-          Expanded(child: Text(title, style: const TextStyle(fontSize: 11.5, color: _colors.onSurfaceVariant))),
+          Expanded(child: Text(title, style: TextStyle(fontSize: 11.5, color: _colors.onSurfaceVariant))),
           Flexible(child: Text(value, textAlign: TextAlign.end, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.labelLarge)),
           if (copy) ...[
             const SizedBox(width: 4),
@@ -847,7 +847,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                 if (!mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم نسخ الرقم الوظيفي')));
               },
-              icon: const Icon(Icons.copy_rounded, size: 17),
+              icon: Icon(Icons.copy_rounded, size: 17),
             ),
           ],
         ],
@@ -859,7 +859,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
     return Container(
       width: 42,
       height: 42,
-      decoration: const BoxDecoration(color: _colors.surfaceContainerHighest, shape: BoxShape.circle),
+      decoration: BoxDecoration(color: _colors.surfaceContainerHighest, shape: BoxShape.circle),
       child: Icon(icon, color: _colors.primary, size: 21),
     );
   }
@@ -908,11 +908,11 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                   children: [
                     Text(title, style: Theme.of(context).textTheme.titleSmall),
                     const SizedBox(height: 3),
-                    Text(subtitle, style: const TextStyle(fontSize: 11, color: _colors.onSurfaceVariant)),
+                    Text(subtitle, style: TextStyle(fontSize: 11, color: _colors.onSurfaceVariant)),
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_left_rounded, color: _colors.onSurfaceVariant),
+              Icon(Icons.chevron_left_rounded, color: _colors.onSurfaceVariant),
             ],
           ),
         ),
@@ -945,9 +945,9 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
 
   Widget _emptyCard(String message) {
     return _card([
-      const Icon(Icons.inbox_outlined, color: _colors.onSurfaceVariant, size: 28),
+      Icon(Icons.inbox_outlined, color: _colors.onSurfaceVariant, size: 28),
       const SizedBox(height: 8),
-      Text(message, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: _colors.onSurfaceVariant)),
+      Text(message, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: _colors.onSurfaceVariant)),
     ]);
   }
 
@@ -961,10 +961,10 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
       ),
       child: Row(
         children: [
-          const Icon(Icons.error_outline_rounded, color: _colors.error),
+          Icon(Icons.error_outline_rounded, color: _colors.error),
           const SizedBox(width: 10),
-          Expanded(child: Text(_error!, style: const TextStyle(fontSize: 12, color: _colors.onSurface))),
-          TextButton(onPressed: _load, child: const Text('إعادة المحاولة')),
+          Expanded(child: Text(_error!, style: TextStyle(fontSize: 12, color: _colors.onSurface))),
+          TextButton(onPressed: _load, child: Text('إعادة المحاولة')),
         ],
       ),
     );
