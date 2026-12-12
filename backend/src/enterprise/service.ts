@@ -622,6 +622,12 @@ export async function buildHoursReportForRange(
   toDay: string,
   employeeIds?: string[],
 ) {
+  const resetCutoff = await env.DB.prepare(
+    "SELECT value FROM settings WHERE key='operational.reset_from_day' LIMIT 1",
+  ).first<{ value: string }>();
+  const operationalStart = String(resetCutoff?.value || "").slice(0, 10);
+  if (operationalStart && toDay < operationalStart) return buildHoursReport([]);
+  if (operationalStart && fromDay < operationalStart) fromDay = operationalStart;
   const evaluations = await listEvaluations(env.DB, {
     fromDay,
     toDay,
