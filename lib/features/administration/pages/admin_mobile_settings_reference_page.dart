@@ -7,6 +7,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../core/api.dart';
 import '../../../core/hadir_brand.dart';
+import '../../../core/hadir_theme_controller.dart';
 import '../../../core/session.dart';
 
 enum SettingsRefView { home, identity, locations, security, diagnostics }
@@ -363,6 +364,77 @@ class _AdminMobileSettingsReferencePageState
     ],
   );
 
+  Widget _appearanceCard() {
+    final controller = HadirThemeController.instance;
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) {
+        final scheme = Theme.of(context).colorScheme;
+        return Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: scheme.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: scheme.outlineVariant),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.contrast_rounded, color: scheme.primary),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Text(
+                      'مظهر التطبيق',
+                      style: TextStyle(
+                        color: scheme.onSurface,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              SegmentedButton<ThemeMode>(
+                segments: const [
+                  ButtonSegment(
+                    value: ThemeMode.light,
+                    icon: Icon(Icons.light_mode_outlined),
+                    label: Text('فاتح'),
+                  ),
+                  ButtonSegment(
+                    value: ThemeMode.dark,
+                    icon: Icon(Icons.dark_mode_outlined),
+                    label: Text('داكن'),
+                  ),
+                  ButtonSegment(
+                    value: ThemeMode.system,
+                    icon: Icon(Icons.settings_brightness_outlined),
+                    label: Text('تلقائي'),
+                  ),
+                ],
+                selected: {controller.mode},
+                showSelectedIcon: false,
+                onSelectionChanged: (selection) {
+                  if (selection.isEmpty) return;
+                  controller.setMode(selection.first).catchError((_) {
+                    if (mounted) toast('تعذر حفظ إعداد المظهر', danger: true);
+                  });
+                },
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'يُطبّق الاختيار على واجهات التطبيق ويحفظ على هذا الجهاز.',
+                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 11),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   Widget _modernHome() {
     final scheme = Theme.of(context).colorScheme;
     final brandName = '${settings['brandName'] ?? 'HADIR'}'.trim();
@@ -490,6 +562,8 @@ class _AdminMobileSettingsReferencePageState
             ],
           ),
         ),
+        const SizedBox(height: 14),
+        _appearanceCard(),
         const SizedBox(height: 14),
         Text(
           'تنظيم النظام',
