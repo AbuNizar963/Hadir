@@ -928,7 +928,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
         borderRadius: BorderRadius.circular(HadirBrand.radiusMd),
         border: Border.all(color: _colors.outlineVariant),
       ),
-      child: const Row(
+      child: Row(
         children: [
           Icon(Icons.info_outline_rounded, color: _colors.primary),
           SizedBox(width: 10),
