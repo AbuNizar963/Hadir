@@ -24,6 +24,15 @@ jobs:
       VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
       VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
     steps:
+      - name: Require the main branch for production API deployment
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Production API deployment is restricted to the main branch."
+            exit 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
@@ -177,6 +186,10 @@ jobs:
               "0044_attendance_excused_minutes.sql",
               "0045_hr_request_event_immutability.sql",
               "0046_hr_approval_delegation_history.sql",
+              "0047_durable_notification_outbox.sql",
+              "0048_attendance_derivative_rebuild_queue.sql",
+              "0049_daily_roster_assignments.sql",
+              "0050_employee_phone.sql",
           ]
           missing = [name for name in expected if name not in applied]
           if missing:
