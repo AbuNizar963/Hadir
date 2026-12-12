@@ -78,7 +78,10 @@ Color attendanceReportStatusColor(
   Map<String, dynamic> row,
 ) {
   final status = attendanceReportStatus(row);
-  const palette = <String, Color>{
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+  // Preserve the report's semantic hues while increasing luminance in dark
+  // mode. Only the status label/icon uses this accent; surfaces stay neutral.
+  const lightPalette = <String, Color>{
     'PRESENT': Color(0xFF166534),
     'CHECKOUT_ON_TIME': Color(0xFF1D4ED8),
     'SCHEDULED_CHECKOUT': Color(0xFF3730A3),
@@ -89,10 +92,27 @@ Color attendanceReportStatusColor(
     'LEAVE': Color(0xFF1E40AF),
     'PERMISSION': Color(0xFF075985),
     'ESCAPED': Color(0xFFB91C1C),
-    'REST': Color(0xFF64748B),
+    'REST': Color(0xFF475569),
     'NOT_STARTED': Color(0xFF64748B),
     'HOLIDAY': Color(0xFF6B21A8),
     'INVALID': Color(0xFF475569),
   };
+  const darkPalette = <String, Color>{
+    'PRESENT': Color(0xFF86EFAC),
+    'CHECKOUT_ON_TIME': Color(0xFF93C5FD),
+    'SCHEDULED_CHECKOUT': Color(0xFFA5B4FC),
+    'LATE': Color(0xFFFCD34D),
+    'EARLY_LEAVE': Color(0xFFFDBA74),
+    'ABSENT': Color(0xFFFCA5A5),
+    'MISSING_CHECKOUT': Color(0xFFFCA5A5),
+    'LEAVE': Color(0xFF93C5FD),
+    'PERMISSION': Color(0xFF7DD3FC),
+    'ESCAPED': Color(0xFFFCA5A5),
+    'REST': Color(0xFFCBD5E1),
+    'NOT_STARTED': Color(0xFFCBD5E1),
+    'HOLIDAY': Color(0xFFD8B4FE),
+    'INVALID': Color(0xFFCBD5E1),
+  };
+  final palette = isDark ? darkPalette : lightPalette;
   return palette[status] ?? Theme.of(context).colorScheme.onSurfaceVariant;
 }
