@@ -6,18 +6,8 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' as intl;
 
 import '../../../core/api.dart';
-import '../../../core/hadir_brand.dart';
 import '../../../core/hadir_time.dart';
 import '../../../core/session.dart';
-
-const _brand = HadirBrand.lightPrimary;
-const _brandDark = HadirBrand.lightPrimary;
-const _brandSoft = HadirBrand.lightPanel;
-const _canvas = HadirBrand.lightBackground;
-const _ink = HadirBrand.lightText;
-const _muted = HadirBrand.lightMuted;
-const _line = HadirBrand.lightBorder;
-const _danger = HadirBrand.lightDanger;
 
 class ModernHomePage extends StatefulWidget {
   const ModernHomePage({super.key});
@@ -27,6 +17,15 @@ class ModernHomePage extends StatefulWidget {
 }
 
 class _ModernHomePageState extends State<ModernHomePage> {
+  ColorScheme get _colors => Theme.of(context).colorScheme;
+  Color get _brand => _colors.primary;
+  Color get _brandSoft => _colors.surfaceContainerHighest;
+  Color get _canvas => _colors.surface;
+  Color get _ink => _colors.onSurface;
+  Color get _muted => _colors.onSurfaceVariant;
+  Color get _line => _colors.outlineVariant;
+  Color get _danger => _colors.error;
+
   final _session = HadirSession();
   Timer? _clockTimer;
   String _name = 'الموظف';
@@ -239,14 +238,14 @@ class _ModernHomePageState extends State<ModernHomePage> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text('مرحباً $firstName',
-                              style: const TextStyle(
+                              style: TextStyle(
                                   color: _ink,
                                   fontSize: 18,
                                   fontWeight: FontWeight.w900)),
                           const SizedBox(height: 2),
                           Text(
                               intl.DateFormat('EEEE، d MMMM', 'ar').format(now),
-                              style: const TextStyle(
+                              style: TextStyle(
                                   color: _muted, fontSize: 10.5)),
                         ],
                       ),
@@ -276,7 +275,7 @@ class _ModernHomePageState extends State<ModernHomePage> {
                     _sectionHeader('آخر الحركات',
                         action: TextButton(
                             onPressed: () => context.push('/history'),
-                            child: const Text('عرض الكل'))),
+                            child: Text('عرض الكل'))),
                     const SizedBox(height: 8),
                     _recentActivity(),
                     const SizedBox(height: 14),
@@ -315,16 +314,16 @@ class _ModernHomePageState extends State<ModernHomePage> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-          color: Colors.white,
+          color: _colors.onSurface,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: _line)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(children: [
-            const Icon(Icons.access_time_rounded, color: _ink, size: 20),
+            Icon(Icons.access_time_rounded, color: _ink, size: 20),
             const SizedBox(width: 8),
-            const Expanded(
+            Expanded(
                 child: Text('ساعة الدوام',
                     style: TextStyle(
                         color: _ink,
@@ -335,7 +334,7 @@ class _ModernHomePageState extends State<ModernHomePage> {
           const SizedBox(height: 15),
           Text(_trackedHours,
               textAlign: TextAlign.center,
-              style: const TextStyle(
+              style: TextStyle(
                   color: _ink,
                   fontSize: 32,
                   height: 1,
@@ -344,21 +343,21 @@ class _ModernHomePageState extends State<ModernHomePage> {
           const SizedBox(height: 8),
           Text(active ? 'الوقت المتتبع اليوم' : 'إجمالي الوقت المتتبع اليوم',
               textAlign: TextAlign.center,
-              style: const TextStyle(
+              style: TextStyle(
                   color: _muted, fontSize: 10.5, fontWeight: FontWeight.w600)),
           const SizedBox(height: 12),
           if (_lastActivityTime != null)
             Text(
                 '${active ? 'آخر دخول' : 'آخر حركة'} · ${intl.DateFormat('HH:mm', 'ar').format(_lastActivityTime!)}',
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: _muted, fontSize: 10)),
+                style: TextStyle(color: _muted, fontSize: 10)),
           const SizedBox(height: 14),
           Text(
               active
                   ? 'يمكنك تسجيل الانصراف عند انتهاء دوامك.'
                   : 'استخدم الموقع والجهاز وQR لإكمال عملية التحقق.',
               textAlign: TextAlign.center,
-              style: const TextStyle(color: _muted, fontSize: 11, height: 1.4)),
+              style: TextStyle(color: _muted, fontSize: 11, height: 1.4)),
           const SizedBox(height: 16),
           SizedBox(
             height: 52,
@@ -367,14 +366,14 @@ class _ModernHomePageState extends State<ModernHomePage> {
                   '/attendance?type=${active ? 'check-out' : 'check-in'}'),
               style: FilledButton.styleFrom(
                   backgroundColor: _brand,
-                  foregroundColor: Colors.white,
+                  foregroundColor: _colors.onPrimary,
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14))),
               icon: Icon(
                   active ? Icons.logout_rounded : Icons.play_arrow_rounded,
                   size: 22),
               label: Text(active ? 'تسجيل الانصراف' : 'تسجيل الحضور',
-                  style: const TextStyle(fontWeight: FontWeight.w900)),
+                  style: TextStyle(fontWeight: FontWeight.w900)),
             ),
           ),
         ],
@@ -402,7 +401,7 @@ class _ModernHomePageState extends State<ModernHomePage> {
     return Container(
       padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
-          color: Colors.white,
+          color: _colors.onSurface,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: _line)),
       child: Row(children: [
@@ -412,9 +411,9 @@ class _ModernHomePageState extends State<ModernHomePage> {
             decoration: BoxDecoration(
                 color: _brandSoft, borderRadius: BorderRadius.circular(13)),
             child:
-                const Icon(Icons.schedule_outlined, color: _brand, size: 21)),
+                Icon(Icons.schedule_outlined, color: _brand, size: 21)),
         const SizedBox(width: 12),
-        const Expanded(
+        Expanded(
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('جدول العمل',
@@ -424,7 +423,7 @@ class _ModernHomePageState extends State<ModernHomePage> {
           Text('يتم تحديد الجدول والحالة من نظام الدوام المركزي.',
               style: TextStyle(color: _muted, fontSize: 10.5))
         ])),
-        const Icon(Icons.chevron_left_rounded, color: _muted),
+        Icon(Icons.chevron_left_rounded, color: _muted),
       ]),
     );
   }
@@ -460,7 +459,7 @@ class _ModernHomePageState extends State<ModernHomePage> {
   Widget _sectionHeader(String title, {Widget? action}) => Row(children: [
         Expanded(
             child: Text(title,
-                style: const TextStyle(
+                style: TextStyle(
                     color: _ink, fontSize: 15, fontWeight: FontWeight.w900))),
         if (action != null) action
       ]);
@@ -499,7 +498,7 @@ class _ModernHomePageState extends State<ModernHomePage> {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       decoration: BoxDecoration(
-          color: Colors.white,
+          color: _colors.onSurface,
           borderRadius: BorderRadius.circular(17),
           border: Border.all(color: _line)),
       child: Row(children: [
@@ -507,7 +506,7 @@ class _ModernHomePageState extends State<ModernHomePage> {
             width: 40,
             height: 40,
             decoration: BoxDecoration(
-                color: checkout ? const Color(0xFFFFEFED) : _brandSoft,
+                color: _brandSoft,
                 borderRadius: BorderRadius.circular(12)),
             child: Icon(checkout ? Icons.logout_rounded : Icons.login_rounded,
                 color: checkout ? _danger : _brand, size: 20)),
@@ -516,18 +515,18 @@ class _ModernHomePageState extends State<ModernHomePage> {
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(checkout ? 'تسجيل الانصراف' : 'تسجيل الحضور',
-              style: const TextStyle(
+              style: TextStyle(
                   color: _ink, fontSize: 12.5, fontWeight: FontWeight.w900)),
           const SizedBox(height: 3),
           Text(
               time == null
                   ? 'وقت غير معروف'
                   : intl.DateFormat('EEEE · HH:mm', 'ar').format(time),
-              style: const TextStyle(color: _muted, fontSize: 10))
+              style: TextStyle(color: _muted, fontSize: 10))
         ])),
         if (distance != null)
           Text('${distance.toStringAsFixed(0)} م',
-              style: const TextStyle(
+              style: TextStyle(
                   color: _muted, fontSize: 9.5, fontWeight: FontWeight.w800)),
       ]),
     );
@@ -535,12 +534,12 @@ class _ModernHomePageState extends State<ModernHomePage> {
 
   Widget _errorCard() =>
       _emptyCard(_error ?? 'تعذر تحميل البيانات.', Icons.cloud_off_rounded,
-          action: TextButton(onPressed: _load, child: const Text('إعادة')));
+          action: TextButton(onPressed: _load, child: Text('إعادة')));
 
   Widget _emptyCard(String text, IconData icon, {Widget? action}) => Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-            color: Colors.white,
+            color: _colors.onSurface,
             borderRadius: BorderRadius.circular(17),
             border: Border.all(color: _line)),
         child: Row(children: [
@@ -548,7 +547,7 @@ class _ModernHomePageState extends State<ModernHomePage> {
           const SizedBox(width: 10),
           Expanded(
               child: Text(text,
-                  style: const TextStyle(color: _muted, fontSize: 11))),
+                  style: TextStyle(color: _muted, fontSize: 11))),
           if (action != null) action
         ]),
       );
@@ -557,14 +556,14 @@ class _ModernHomePageState extends State<ModernHomePage> {
         padding: const EdgeInsets.all(13),
         decoration: BoxDecoration(
             color: _brandSoft, borderRadius: BorderRadius.circular(17)),
-        child: const Row(children: [
+        child: Row(children: [
           Icon(Icons.verified_user_outlined, color: _brand, size: 20),
           SizedBox(width: 9),
           Expanded(
               child: Text(
                   'الحضور في HADIR يعتمد على التحقق من الموقع والجهاز ورمز QR قبل اعتماد الحركة.',
                   style: TextStyle(
-                      color: _brandDark,
+                      color: _colors.onSurface,
                       fontSize: 10,
                       height: 1.45,
                       fontWeight: FontWeight.w600)))
@@ -573,7 +572,7 @@ class _ModernHomePageState extends State<ModernHomePage> {
 
   Widget _bottomNavigation(BuildContext context) => NavigationBar(
         height: 70,
-        backgroundColor: Colors.white,
+        backgroundColor: _colors.surface,
         surfaceTintColor: Colors.transparent,
         elevation: 6,
         selectedIndex: 0,
@@ -609,7 +608,7 @@ class _HeaderButton extends StatelessWidget {
   const _HeaderButton({required this.icon, required this.onTap});
   @override
   Widget build(BuildContext context) => Material(
-      color: Colors.white,
+      color: _colors.onSurface,
       shape: const CircleBorder(),
       child: InkWell(
           onTap: onTap,
@@ -645,7 +644,7 @@ class _FilterPill extends StatelessWidget {
   Widget build(BuildContext context) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-          color: Colors.white,
+          color: _colors.onSurface,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: _line)),
       child: Row(children: [
@@ -653,9 +652,9 @@ class _FilterPill extends StatelessWidget {
         const SizedBox(width: 8),
         Expanded(
             child: Text(label,
-                style: const TextStyle(color: _muted, fontSize: 9.5))),
+                style: TextStyle(color: _muted, fontSize: 9.5))),
         Text(value,
-            style: const TextStyle(
+            style: TextStyle(
                 color: _ink, fontSize: 10.5, fontWeight: FontWeight.w900))
       ]));
 }
@@ -668,7 +667,7 @@ class _StatusPill extends StatelessWidget {
   Widget build(BuildContext context) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
-          color: active ? _brandSoft : const Color(0xFFF0F2F1),
+          color: _brandSoft,
           borderRadius: BorderRadius.circular(20)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         Container(
@@ -695,7 +694,7 @@ class _MetricCard extends StatelessWidget {
   Widget build(BuildContext context) => Container(
       padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
-          color: Colors.white,
+          color: _colors.onSurface,
           borderRadius: BorderRadius.circular(18),
           border: Border.all(color: _line)),
       child: Row(children: [
@@ -712,10 +711,10 @@ class _MetricCard extends StatelessWidget {
           Text(title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: _muted, fontSize: 9.5)),
+              style: TextStyle(color: _muted, fontSize: 9.5)),
           const SizedBox(height: 3),
           Text(value,
-              style: const TextStyle(
+              style: TextStyle(
                   color: _ink, fontSize: 15, fontWeight: FontWeight.w900))
         ]))
       ]));
@@ -729,7 +728,7 @@ class _ActionCard extends StatelessWidget {
       {required this.icon, required this.label, required this.onTap});
   @override
   Widget build(BuildContext context) => Material(
-      color: Colors.white,
+      color: _colors.onSurface,
       borderRadius: BorderRadius.circular(17),
       child: InkWell(
           onTap: onTap,
@@ -745,7 +744,7 @@ class _ActionCard extends StatelessWidget {
                 Text(label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                         color: _ink,
                         fontSize: 9.5,
                         fontWeight: FontWeight.w900))
@@ -758,7 +757,7 @@ class _ActivitySkeleton extends StatelessWidget {
   Widget build(BuildContext context) => Container(
       height: 64,
       decoration: BoxDecoration(
-          color: Colors.white,
+          color: _colors.onSurface,
           borderRadius: BorderRadius.circular(17),
           border: Border.all(color: _line)));
 }
