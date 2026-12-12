@@ -351,11 +351,11 @@ class _AppUpdatePageState extends State<AppUpdatePage> {
                           ? null
                           : _checkForUpdate,
                       icon: _checking
-                          ? const SizedBox.square(
+                          ? SizedBox.square(
                               dimension: 17,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                color: Colors.white,
+                                color: scheme.onPrimary,
                               ),
                             )
                           : const Icon(Icons.manage_search_rounded),

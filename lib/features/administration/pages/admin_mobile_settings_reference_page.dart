@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../core/api.dart';
-import '../../../core/hadir_brand.dart';
+import '../../../core/hadir_theme_controller.dart';
 import '../../../core/session.dart';
 
 enum SettingsRefView { home, identity, locations, security, diagnostics }
@@ -21,14 +21,15 @@ class AdminMobileSettingsReferencePage extends StatefulWidget {
 
 class _AdminMobileSettingsReferencePageState
     extends State<AdminMobileSettingsReferencePage> {
-  static const bg = HadirBrand.darkBackground;
-  static const card = HadirBrand.darkCard;
-  static const inner = HadirBrand.darkPanel;
-  static const green = HadirBrand.darkPrimary;
-  static const cyan = HadirBrand.darkAccent;
-  static const muted = HadirBrand.darkMuted;
-  static const line = HadirBrand.darkBorder;
-  static const red = HadirBrand.darkDanger;
+  ColorScheme get _colors => Theme.of(context).colorScheme;
+  Color get bg => Theme.of(context).scaffoldBackgroundColor;
+  Color get card => _colors.surface;
+  Color get inner => _colors.surfaceContainerHighest;
+  Color get green => _colors.primary;
+  Color get cyan => _colors.tertiary;
+  Color get muted => _colors.onSurfaceVariant;
+  Color get line => _colors.outlineVariant;
+  Color get red => _colors.error;
 
   final session = HadirSession();
   final ownerName = TextEditingController();
@@ -219,7 +220,7 @@ class _AdminMobileSettingsReferencePageState
         content: Text(
           message,
           style: TextStyle(
-            color: danger ? Colors.white : Colors.black,
+            color: danger ? _colors.onError : _colors.onPrimary,
             fontWeight: FontWeight.w800,
           ),
         ),
@@ -234,20 +235,20 @@ class _AdminMobileSettingsReferencePageState
         backgroundColor: inner,
         title: Text(
           title,
-          style: const TextStyle(
-            color: Colors.white,
+          style: TextStyle(
+            color: _colors.onSurface,
             fontWeight: FontWeight.w900,
           ),
         ),
-        content: Text(message, style: const TextStyle(color: muted)),
+        content: Text(message, style: TextStyle(color: muted)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('إلغاء'),
+            child: Text('إلغاء'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('متابعة'),
+            child: Text('متابعة'),
           ),
         ],
       ),
@@ -256,152 +257,224 @@ class _AdminMobileSettingsReferencePageState
   }
 
   InputDecoration input(String hint) => InputDecoration(
-    hintText: hint,
-    hintStyle: const TextStyle(color: muted),
-    filled: true,
-    fillColor: const Color(0xFF070C16),
-    border: const OutlineInputBorder(
-      borderRadius: BorderRadius.all(Radius.circular(12)),
-      borderSide: BorderSide(color: line),
-    ),
-    enabledBorder: const OutlineInputBorder(
-      borderRadius: BorderRadius.all(Radius.circular(12)),
-      borderSide: BorderSide(color: line),
-    ),
-    focusedBorder: const OutlineInputBorder(
-      borderRadius: BorderRadius.all(Radius.circular(12)),
-      borderSide: BorderSide(color: green),
-    ),
-  );
+        hintText: hint,
+        hintStyle: TextStyle(color: muted),
+        filled: true,
+        fillColor: inner.withValues(alpha: .55),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.all(Radius.circular(12)),
+          borderSide: BorderSide(color: line),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.all(Radius.circular(12)),
+          borderSide: BorderSide(color: line),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.all(Radius.circular(12)),
+          borderSide: BorderSide(color: green),
+        ),
+      );
 
-  Widget eyebrow(String text, {Color color = green}) => Text(
-    text,
-    style: TextStyle(
-      color: color,
-      fontSize: 10,
-      fontWeight: FontWeight.w900,
-      letterSpacing: 1.2,
-      fontFamily: 'monospace',
-    ),
-  );
+  Widget eyebrow(String text, {Color? color}) => Text(
+        text,
+        style: TextStyle(
+          color: color ?? green,
+          fontSize: 10,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 1.2,
+          fontFamily: 'monospace',
+        ),
+      );
 
-  Widget iconBox(IconData icon, {Color color = green}) => Container(
-    width: 42,
-    height: 42,
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: .10),
-      borderRadius: BorderRadius.circular(13),
-    ),
-    child: Icon(icon, color: color, size: 21),
-  );
+  Widget iconBox(IconData icon, {Color? color}) {
+    final iconColor = color ?? green;
+    return Container(
+      width: 42,
+      height: 42,
+      decoration: BoxDecoration(
+        color: iconColor.withValues(alpha: .10),
+        borderRadius: BorderRadius.circular(13),
+      ),
+      child: Icon(icon, color: iconColor, size: 21),
+    );
+  }
 
-  Widget box(Widget child, {Color border = line}) => Container(
-    padding: const EdgeInsets.all(15),
-    decoration: BoxDecoration(
-      color: card,
-      borderRadius: BorderRadius.circular(22),
-      border: Border.all(color: border),
-    ),
-    child: child,
-  );
+  Widget box(Widget child, {Color? border}) => Container(
+        padding: const EdgeInsets.all(15),
+        decoration: BoxDecoration(
+          color: card,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: border ?? line),
+        ),
+        child: child,
+      );
 
   Widget sectionHead(
     String title,
     String subtitle,
     IconData icon, {
-    Color color = green,
-  }) => Row(
-    children: [
-      iconBox(icon, color: color),
-      const SizedBox(width: 9),
-      Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 14,
-                fontWeight: FontWeight.w900,
-              ),
+    Color? color,
+  }) =>
+      Row(
+        children: [
+          iconBox(icon, color: color ?? green),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: _colors.onSurface,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                Text(subtitle, style: TextStyle(color: muted, fontSize: 9.5)),
+              ],
             ),
-            Text(subtitle, style: const TextStyle(color: muted, fontSize: 9.5)),
-          ],
-        ),
-      ),
-    ],
-  );
+          ),
+        ],
+      );
 
   Widget pageHeader(String title, String subtitle, IconData icon) => Row(
-    children: [
-      IconButton(
-        onPressed: () => setState(() => view = SettingsRefView.home),
-        icon: const Icon(Icons.chevron_right_rounded, color: muted),
-      ),
-      Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Text(
-              title,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 19,
-                fontWeight: FontWeight.w900,
-              ),
+        children: [
+          IconButton(
+            onPressed: () => setState(() => view = SettingsRefView.home),
+            icon: Icon(Icons.chevron_right_rounded, color: muted),
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: _colors.onSurface,
+                    fontSize: 19,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                Text(subtitle, style: TextStyle(color: muted, fontSize: 10)),
+              ],
             ),
-            Text(subtitle, style: const TextStyle(color: muted, fontSize: 10)),
-          ],
-        ),
-      ),
-      const SizedBox(width: 9),
-      iconBox(icon),
-    ],
-  );
+          ),
+          const SizedBox(width: 9),
+          iconBox(icon),
+        ],
+      );
+
+  Widget _appearanceCard() {
+    final controller = HadirThemeController.instance;
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) {
+        final scheme = Theme.of(context).colorScheme;
+        return Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: scheme.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: scheme.outlineVariant),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.contrast_rounded, color: scheme.primary),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Text(
+                      'مظهر التطبيق',
+                      style: TextStyle(
+                        color: scheme.onSurface,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              SegmentedButton<ThemeMode>(
+                segments: const [
+                  ButtonSegment(
+                    value: ThemeMode.light,
+                    icon: Icon(Icons.light_mode_outlined),
+                    label: Text('فاتح'),
+                  ),
+                  ButtonSegment(
+                    value: ThemeMode.dark,
+                    icon: Icon(Icons.dark_mode_outlined),
+                    label: Text('داكن'),
+                  ),
+                  ButtonSegment(
+                    value: ThemeMode.system,
+                    icon: Icon(Icons.settings_brightness_outlined),
+                    label: Text('تلقائي'),
+                  ),
+                ],
+                selected: {controller.mode},
+                showSelectedIcon: false,
+                onSelectionChanged: (selection) {
+                  if (selection.isEmpty) return;
+                  controller.setMode(selection.first).catchError((_) {
+                    if (mounted) toast('تعذر حفظ إعداد المظهر', danger: true);
+                  });
+                },
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'يُطبّق الاختيار على واجهات التطبيق ويحفظ على هذا الجهاز.',
+                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 11),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 
   Widget _modernHome() {
     final scheme = Theme.of(context).colorScheme;
     final brandName = '${settings['brandName'] ?? 'HADIR'}'.trim();
-    final categories =
-        <
-          ({
-            String code,
-            String title,
-            String subtitle,
-            IconData icon,
-            SettingsRefView target,
-          })
-        >[
-          (
-            code: '01',
-            title: 'الملف الشخصي للشركة',
-            subtitle: 'الهوية والتخصصات والمنطقة الزمنية والعطل',
-            icon: Icons.business_outlined,
-            target: SettingsRefView.identity,
-          ),
-          (
-            code: '02',
-            title: 'مواقع الدوام',
-            subtitle: 'المقر والفروع ونطاق GPS ورموز QR',
-            icon: Icons.location_on_outlined,
-            target: SettingsRefView.locations,
-          ),
-          (
-            code: '03',
-            title: 'إدارة الموظفين',
-            subtitle: 'الصلاحيات والسياسات والعمليات الجماعية',
-            icon: Icons.groups_outlined,
-            target: SettingsRefView.security,
-          ),
-          (
-            code: '05',
-            title: 'صيانة النظام',
-            subtitle: 'التشخيص وإعادة التهيئة وحالة الخادم',
-            icon: Icons.health_and_safety_outlined,
-            target: SettingsRefView.diagnostics,
-          ),
-        ];
+    final categories = <({
+      String code,
+      String title,
+      String subtitle,
+      IconData icon,
+      SettingsRefView target,
+    })>[
+      (
+        code: '01',
+        title: 'الملف الشخصي للشركة',
+        subtitle: 'الهوية والتخصصات والمنطقة الزمنية والعطل',
+        icon: Icons.business_outlined,
+        target: SettingsRefView.identity,
+      ),
+      (
+        code: '02',
+        title: 'مواقع الدوام',
+        subtitle: 'المقر والفروع ونطاق GPS ورموز QR',
+        icon: Icons.location_on_outlined,
+        target: SettingsRefView.locations,
+      ),
+      (
+        code: '03',
+        title: 'إدارة الموظفين',
+        subtitle: 'الصلاحيات والسياسات والعمليات الجماعية',
+        icon: Icons.groups_outlined,
+        target: SettingsRefView.security,
+      ),
+      (
+        code: '05',
+        title: 'صيانة النظام',
+        subtitle: 'التشخيص وإعادة التهيئة وحالة الخادم',
+        icon: Icons.health_and_safety_outlined,
+        target: SettingsRefView.diagnostics,
+      ),
+    ];
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 92),
       children: [
@@ -426,8 +499,7 @@ class _AdminMobileSettingsReferencePageState
                 ),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(10),
-                  child:
-                      (settings['brandLogo']?.toString().trim().isNotEmpty ??
+                  child: (settings['brandLogo']?.toString().trim().isNotEmpty ??
                           false)
                       ? Image.network(
                           settings['brandLogo'].toString(),
@@ -488,6 +560,8 @@ class _AdminMobileSettingsReferencePageState
           ),
         ),
         const SizedBox(height: 14),
+        _appearanceCard(),
+        const SizedBox(height: 14),
         Text(
           'تنظيم النظام',
           style: TextStyle(
@@ -525,7 +599,8 @@ class _AdminMobileSettingsReferencePageState
               const SizedBox(width: 9),
               Expanded(
                 child: Text(
-                  'تُحفظ التغييرات من زر الحفظ الثابت أسفل الشاشة. بعض الأقسام تحتوي على حفظ مستقل.',
+                  'تُحفظ التغييرات من زر الحفظ الثابت أسفل الشاشة. '
+                  'بعض الأقسام تحتوي على حفظ مستقل.',
                   style: TextStyle(
                     color: scheme.onSurfaceVariant,
                     fontSize: 10.5,
@@ -605,8 +680,7 @@ class _AdminMobileSettingsReferencePageState
       String subtitle,
       IconData icon,
       SettingsRefView target,
-    })
-    category,
+    }) category,
     ColorScheme scheme,
   ) {
     return InkWell(
@@ -668,175 +742,175 @@ class _AdminMobileSettingsReferencePageState
   }
 
   Widget home() => ListView(
-    padding: const EdgeInsets.fromLTRB(18, 15, 18, 86),
-    children: [
-      box(
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        padding: const EdgeInsets.fromLTRB(18, 15, 18, 86),
+        children: [
+          box(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                eyebrow('HADIR · OWNER'),
+                const SizedBox(height: 3),
+                Text(
+                  'الإعدادات',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    color: _colors.onSurface,
+                    fontSize: 27,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                Text(
+                  'إدارة النظام والهوية والمواقع والحسابات والأمان',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(color: muted, fontSize: 10.5),
+                ),
+                const SizedBox(height: 15),
+                brand(),
+              ],
+            ),
+            border: green.withValues(alpha: .22),
+          ),
+          const SizedBox(height: 10),
+          box(
+            Column(
+              children: [
+                sectionHead(
+                  'الإعدادات',
+                  'اختر القسم المطلوب لفتح صفحته',
+                  Icons.settings_outlined,
+                ),
+                homeRow(
+                  'الهوية والحسابات',
+                  'هوية الشركة وحسابات الإدارة',
+                  Icons.person_outline_rounded,
+                  SettingsRefView.identity,
+                ),
+                homeRow(
+                  'المواقع و QR',
+                  'مواقع العمل ورموز الحضور',
+                  Icons.location_on_outlined,
+                  SettingsRefView.locations,
+                ),
+                homeRow(
+                  'الأمان والصلاحيات',
+                  'الحسابات والعمليات الجماعية',
+                  Icons.person_add_alt_1_outlined,
+                  SettingsRefView.security,
+                ),
+                homeRow(
+                  'التشخيص وإعادة التهيئة',
+                  'التشخيص وإعادة ضبط البيانات',
+                  Icons.gps_fixed_outlined,
+                  SettingsRefView.diagnostics,
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+
+  Widget brand() => Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: inner,
+          borderRadius: BorderRadius.circular(21),
+          border: Border.all(color: green.withValues(alpha: .18)),
+        ),
+        child: Column(
           children: [
-            eyebrow('HADIR · OWNER'),
-            const SizedBox(height: 3),
-            const Text(
-              'الإعدادات',
-              textAlign: TextAlign.right,
+            Container(
+              width: 96,
+              height: 96,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: _colors.surfaceContainerHighest,
+                shape: BoxShape.circle,
+                border:
+                    Border.all(color: green.withValues(alpha: .25), width: 2),
+              ),
+              child: ClipOval(
+                child: (settings['brandLogo']?.toString().trim().isNotEmpty ??
+                        false)
+                    ? Image.network(
+                        settings['brandLogo'].toString(),
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, __, ___) => Image.asset(
+                          'assets/branding/hadir_logo_transparent.png',
+                        ),
+                      )
+                    : Image.asset('assets/branding/hadir_logo_transparent.png'),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '${settings['brandName'] ?? 'قسم شرطة الشهباء'}',
               style: TextStyle(
-                color: Colors.white,
-                fontSize: 27,
+                color: _colors.onSurface,
+                fontSize: 20,
                 fontWeight: FontWeight.w900,
               ),
             ),
-            const Text(
-              'إدارة النظام والهوية والمواقع والحسابات والأمان',
-              textAlign: TextAlign.right,
-              style: TextStyle(color: muted, fontSize: 10.5),
+            Text(
+              'هوية الشركة · الإعدادات المركزية',
+              style: TextStyle(color: muted, fontSize: 9.5),
             ),
-            const SizedBox(height: 15),
-            brand(),
-          ],
-        ),
-        border: green.withValues(alpha: .22),
-      ),
-      const SizedBox(height: 10),
-      box(
-        Column(
-          children: [
-            sectionHead(
-              'الإعدادات',
-              'اختر القسم المطلوب لفتح صفحته',
-              Icons.settings_outlined,
-            ),
-            homeRow(
-              'الهوية والحسابات',
-              'هوية الشركة وحسابات الإدارة',
-              Icons.person_outline_rounded,
-              SettingsRefView.identity,
-            ),
-            homeRow(
-              'المواقع و QR',
-              'مواقع العمل ورموز الحضور',
-              Icons.location_on_outlined,
-              SettingsRefView.locations,
-            ),
-            homeRow(
-              'الأمان والصلاحيات',
-              'الحسابات والعمليات الجماعية',
-              Icons.person_add_alt_1_outlined,
-              SettingsRefView.security,
-            ),
-            homeRow(
-              'التشخيص وإعادة التهيئة',
-              'التشخيص وإعادة ضبط البيانات',
-              Icons.gps_fixed_outlined,
-              SettingsRefView.diagnostics,
+            TextButton(
+              onPressed: () => setState(() => view = SettingsRefView.identity),
+              child: Text(
+                'إدارة الهوية',
+                style: TextStyle(
+                  color: red,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
             ),
           ],
         ),
-      ),
-    ],
-  );
-
-  Widget brand() => Container(
-    padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(
-      color: inner,
-      borderRadius: BorderRadius.circular(21),
-      border: Border.all(color: green.withValues(alpha: .18)),
-    ),
-    child: Column(
-      children: [
-        Container(
-          width: 96,
-          height: 96,
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0xFF1B2437),
-            shape: BoxShape.circle,
-            border: Border.all(color: green.withValues(alpha: .25), width: 2),
-          ),
-          child: ClipOval(
-            child:
-                (settings['brandLogo']?.toString().trim().isNotEmpty ?? false)
-                ? Image.network(
-                    settings['brandLogo'].toString(),
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, __, ___) => Image.asset(
-                      'assets/branding/hadir_logo_transparent.png',
-                    ),
-                  )
-                : Image.asset('assets/branding/hadir_logo_transparent.png'),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          '${settings['brandName'] ?? 'قسم شرطة الشهباء'}',
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 20,
-            fontWeight: FontWeight.w900,
-          ),
-        ),
-        const Text(
-          'هوية الشركة · الإعدادات المركزية',
-          style: TextStyle(color: muted, fontSize: 9.5),
-        ),
-        TextButton(
-          onPressed: () => setState(() => view = SettingsRefView.identity),
-          child: const Text(
-            'إدارة الهوية',
-            style: TextStyle(
-              color: red,
-              fontSize: 10,
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
+      );
 
   Widget homeRow(
     String title,
     String subtitle,
     IconData icon,
     SettingsRefView target,
-  ) => InkWell(
-    onTap: () {
-      setState(() => view = target);
-      if (target == SettingsRefView.identity) load(withAdmins: true);
-    },
-    child: Container(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: line)),
-      ),
-      child: Row(
-        children: [
-          iconBox(icon),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                Text(
-                  subtitle,
-                  style: const TextStyle(color: muted, fontSize: 9.5),
-                ),
-              ],
-            ),
+  ) =>
+      InkWell(
+        onTap: () {
+          setState(() => view = target);
+          if (target == SettingsRefView.identity) load(withAdmins: true);
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: line)),
           ),
-          const Icon(Icons.chevron_left_rounded, color: muted),
-        ],
-      ),
-    ),
-  );
+          child: Row(
+            children: [
+              iconBox(icon),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        color: _colors.onSurface,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    Text(subtitle,
+                        style: TextStyle(color: muted, fontSize: 9.5)),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_left_rounded, color: muted),
+            ],
+          ),
+        ),
+      );
 
   Widget identity() {
     final specialtyItems = specialties();
@@ -873,14 +947,14 @@ class _AdminMobileSettingsReferencePageState
                       children: [
                         iconBox(Icons.image_outlined),
                         const SizedBox(width: 9),
-                        const Expanded(
+                        Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
                                 'الشعار الرسمي',
                                 style: TextStyle(
-                                  color: Colors.white,
+                                  color: _colors.onSurface,
                                   fontSize: 13,
                                   fontWeight: FontWeight.w900,
                                 ),
@@ -902,7 +976,7 @@ class _AdminMobileSettingsReferencePageState
                           height: 72,
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF070C16),
+                            color: _colors.surfaceContainerHighest,
                             borderRadius: BorderRadius.circular(16),
                             border: Border.all(color: line),
                           ),
@@ -912,21 +986,20 @@ class _AdminMobileSettingsReferencePageState
                                   fit: BoxFit.contain,
                                 )
                               : ((settings['brandLogo']
-                                            ?.toString()
-                                            .trim()
-                                            .isNotEmpty ??
-                                        false)
-                                    ? Image.network(
-                                        settings['brandLogo'].toString(),
-                                        fit: BoxFit.contain,
-                                        errorBuilder: (_, __, ___) =>
-                                            Image.asset(
-                                              'assets/branding/hadir_logo_transparent.png',
-                                            ),
-                                      )
-                                    : Image.asset(
+                                          ?.toString()
+                                          .trim()
+                                          .isNotEmpty ??
+                                      false)
+                                  ? Image.network(
+                                      settings['brandLogo'].toString(),
+                                      fit: BoxFit.contain,
+                                      errorBuilder: (_, __, ___) => Image.asset(
                                         'assets/branding/hadir_logo_transparent.png',
-                                      )),
+                                      ),
+                                    )
+                                  : Image.asset(
+                                      'assets/branding/hadir_logo_transparent.png',
+                                    )),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
@@ -936,7 +1009,7 @@ class _AdminMobileSettingsReferencePageState
                             children: [
                               OutlinedButton.icon(
                                 onPressed: logoBusy ? null : pickCompanyLogo,
-                                icon: const Icon(
+                                icon: Icon(
                                   Icons.add_photo_alternate_outlined,
                                   size: 17,
                                 ),
@@ -953,14 +1026,11 @@ class _AdminMobileSettingsReferencePageState
                               if (pendingLogoPath != null)
                                 FilledButton.icon(
                                   onPressed: logoBusy ? null : saveCompanyLogo,
-                                  icon: const Icon(
-                                    Icons.check_rounded,
-                                    size: 17,
-                                  ),
-                                  label: const Text('حفظ الشعار'),
+                                  icon: Icon(Icons.check_rounded, size: 17),
+                                  label: Text('حفظ الشعار'),
                                   style: FilledButton.styleFrom(
                                     backgroundColor: green,
-                                    foregroundColor: Colors.black,
+                                    foregroundColor: _colors.onPrimary,
                                   ),
                                 ),
                               if (settings['brandLogo']
@@ -969,14 +1039,13 @@ class _AdminMobileSettingsReferencePageState
                                       .isNotEmpty ??
                                   false)
                                 TextButton.icon(
-                                  onPressed: logoBusy
-                                      ? null
-                                      : removeCompanyLogo,
-                                  icon: const Icon(
+                                  onPressed:
+                                      logoBusy ? null : removeCompanyLogo,
+                                  icon: Icon(
                                     Icons.delete_outline_rounded,
                                     size: 17,
                                   ),
-                                  label: const Text('إزالة'),
+                                  label: Text('إزالة'),
                                   style: TextButton.styleFrom(
                                     foregroundColor: red,
                                   ),
@@ -987,7 +1056,7 @@ class _AdminMobileSettingsReferencePageState
                       ],
                     ),
                     if (pendingLogoPath != null)
-                      const Padding(
+                      Padding(
                         padding: EdgeInsets.only(top: 8),
                         child: Text(
                           'تم تجهيز صورة جديدة. اضغط «حفظ الشعار» لرفعها إلى R2.',
@@ -1004,7 +1073,7 @@ class _AdminMobileSettingsReferencePageState
                 onSave: (value) => save({'brandName': value}),
               ),
               const SizedBox(height: 10),
-              const Align(
+              Align(
                 alignment: Alignment.centerRight,
                 child: Text(
                   'تخصصات العمل',
@@ -1022,7 +1091,7 @@ class _AdminMobileSettingsReferencePageState
                     child: TextField(
                       controller: specialty,
                       textDirection: TextDirection.rtl,
-                      style: const TextStyle(color: Colors.white, fontSize: 11),
+                      style: TextStyle(color: _colors.onSurface, fontSize: 11),
                       decoration: input('إضافة تخصص جديد'),
                     ),
                   ),
@@ -1031,9 +1100,9 @@ class _AdminMobileSettingsReferencePageState
                     onPressed: addSpecialty,
                     style: FilledButton.styleFrom(
                       backgroundColor: green,
-                      foregroundColor: Colors.black,
+                      foregroundColor: _colors.onPrimary,
                     ),
-                    child: const Text('+ إضافة'),
+                    child: Text('+ إضافة'),
                   ),
                 ],
               ),
@@ -1053,24 +1122,20 @@ class _AdminMobileSettingsReferencePageState
                     children: [
                       IconButton(
                         onPressed: () => removeSpecialty(entry.value),
-                        icon: const Icon(
-                          Icons.delete_outline,
-                          color: red,
-                          size: 16,
-                        ),
+                        icon: Icon(Icons.delete_outline, color: red, size: 16),
                       ),
                       Expanded(
                         child: Text(
                           '${entry.key + 1}. ${entry.value}',
                           textAlign: TextAlign.right,
-                          style: const TextStyle(
-                            color: Colors.white,
+                          style: TextStyle(
+                            color: _colors.onSurface,
                             fontSize: 10.5,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
                       ),
-                      const Icon(
+                      Icon(
                         Icons.drag_indicator_rounded,
                         color: muted,
                         size: 15,
@@ -1104,9 +1169,9 @@ class _AdminMobileSettingsReferencePageState
                   onPressed: saveOwner,
                   style: FilledButton.styleFrom(
                     backgroundColor: green,
-                    foregroundColor: Colors.black,
+                    foregroundColor: _colors.onPrimary,
                   ),
-                  child: const Text('حفظ بيانات المالك'),
+                  child: Text('حفظ بيانات المالك'),
                 ),
               ),
             ],
@@ -1148,7 +1213,7 @@ class _AdminMobileSettingsReferencePageState
           child: TextField(
             controller: controller,
             textDirection: TextDirection.rtl,
-            style: const TextStyle(color: Colors.white, fontSize: 12),
+            style: TextStyle(color: _colors.onSurface, fontSize: 12),
             decoration: input(hint),
             onSubmitted: onSave,
           ),
@@ -1159,7 +1224,7 @@ class _AdminMobileSettingsReferencePageState
               final value = controller.text.trim();
               if (value.isNotEmpty) onSave(value);
             },
-            icon: const Icon(Icons.save_outlined, color: green, size: 19),
+            icon: Icon(Icons.save_outlined, color: green, size: 19),
           ),
       ],
     );
@@ -1169,13 +1234,14 @@ class _AdminMobileSettingsReferencePageState
     String hint,
     TextEditingController controller, {
     bool obscure = false,
-  }) => TextField(
-    controller: controller,
-    obscureText: obscure,
-    textDirection: TextDirection.rtl,
-    style: const TextStyle(color: Colors.white, fontSize: 12),
-    decoration: input(hint),
-  );
+  }) =>
+      TextField(
+        controller: controller,
+        obscureText: obscure,
+        textDirection: TextDirection.rtl,
+        style: TextStyle(color: _colors.onSurface, fontSize: 12),
+        decoration: input(hint),
+      );
 
   Future<void> saveOwner() async {
     final patch = <String, dynamic>{
@@ -1189,87 +1255,86 @@ class _AdminMobileSettingsReferencePageState
   }
 
   Widget accounts() => box(
-    Column(
-      children: [
-        sectionHead(
-          'حسابات المدراء والمشرفين',
-          'إدارة حسابات الإدارة والصلاحيات',
-          Icons.admin_panel_settings_outlined,
-        ),
-        const SizedBox(height: 7),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: FilledButton.icon(
-            onPressed: createAdmin,
-            icon: const Icon(Icons.add, size: 16),
-            label: const Text('إضافة حساب'),
-          ),
-        ),
-        if (admins.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(12),
-            child: Text(
-              'لا توجد حسابات إضافية أو لم يتم تحميلها بعد.',
-              style: TextStyle(color: muted, fontSize: 9.5),
+        Column(
+          children: [
+            sectionHead(
+              'حسابات المدراء والمشرفين',
+              'إدارة حسابات الإدارة والصلاحيات',
+              Icons.admin_panel_settings_outlined,
             ),
-          ),
-        for (final raw in admins)
-          Builder(
-            builder: (context) {
-              final account = raw is Map
-                  ? Map<String, dynamic>.from(raw)
-                  : <String, dynamic>{};
-              final active = account['active'] != false;
-              final id = '${account['id'] ?? ''}';
-              return Container(
-                margin: const EdgeInsets.only(top: 5),
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                decoration: BoxDecoration(
-                  color: inner,
-                  borderRadius: BorderRadius.circular(10),
+            const SizedBox(height: 7),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FilledButton.icon(
+                onPressed: createAdmin,
+                icon: Icon(Icons.add, size: 16),
+                label: Text('إضافة حساب'),
+              ),
+            ),
+            if (admins.isEmpty)
+              Padding(
+                padding: EdgeInsets.all(12),
+                child: Text(
+                  'لا توجد حسابات إضافية أو لم يتم تحميلها بعد.',
+                  style: TextStyle(color: muted, fontSize: 9.5),
                 ),
-                child: Row(
-                  children: [
-                    Icon(
-                      active
-                          ? Icons.check_circle_outline
-                          : Icons.block_outlined,
-                      color: active ? green : red,
-                      size: 16,
+              ),
+            for (final raw in admins)
+              Builder(
+                builder: (context) {
+                  final account = raw is Map
+                      ? Map<String, dynamic>.from(raw)
+                      : <String, dynamic>{};
+                  final active = account['active'] != false;
+                  final id = '${account['id'] ?? ''}';
+                  return Container(
+                    margin: const EdgeInsets.only(top: 5),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: inner,
+                      borderRadius: BorderRadius.circular(10),
                     ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        '${account['name'] ?? account['username'] ?? 'حساب'} · ${account['role'] ?? 'manager'}',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
+                    child: Row(
+                      children: [
+                        Icon(
+                          active
+                              ? Icons.check_circle_outline
+                              : Icons.block_outlined,
+                          color: active ? green : red,
+                          size: 16,
                         ),
-                      ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            '${account['name'] ?? account['username'] ?? 'حساب'} · '
+                            '${account['role'] ?? 'manager'}',
+                            style: TextStyle(
+                              color: _colors.onSurface,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        Switch(
+                          value: active,
+                          onChanged: id.isEmpty
+                              ? null
+                              : (value) => toggleAdmin(id, value),
+                        ),
+                        IconButton(
+                          onPressed: id.isEmpty ? null : () => deleteAdmin(id),
+                          icon:
+                              Icon(Icons.delete_outline, color: red, size: 17),
+                        ),
+                      ],
                     ),
-                    Switch(
-                      value: active,
-                      onChanged: id.isEmpty
-                          ? null
-                          : (value) => toggleAdmin(id, value),
-                    ),
-                    IconButton(
-                      onPressed: id.isEmpty ? null : () => deleteAdmin(id),
-                      icon: const Icon(
-                        Icons.delete_outline,
-                        color: red,
-                        size: 17,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-      ],
-    ),
-  );
+                  );
+                },
+              ),
+          ],
+        ),
+      );
 
   Future<void> createAdmin() async {
     final name = await prompt('اسم المدير أو المشرف');
@@ -1308,25 +1373,25 @@ class _AdminMobileSettingsReferencePageState
         backgroundColor: inner,
         title: Text(
           hint,
-          style: const TextStyle(
-            color: Colors.white,
+          style: TextStyle(
+            color: _colors.onSurface,
             fontWeight: FontWeight.w900,
           ),
         ),
         content: TextField(
           controller: controller,
           textDirection: TextDirection.rtl,
-          style: const TextStyle(color: Colors.white),
+          style: TextStyle(color: _colors.onSurface),
           decoration: input(hint),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('إلغاء'),
+            child: Text('إلغاء'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, controller.text),
-            child: const Text('حفظ'),
+            child: Text('حفظ'),
           ),
         ],
       ),
@@ -1363,209 +1428,209 @@ class _AdminMobileSettingsReferencePageState
   }
 
   Widget locationsView() => ListView(
-    padding: const EdgeInsets.fromLTRB(18, 10, 18, 86),
-    children: [
-      pageHeader(
-        'المواقع و QR',
-        'مواقع العمل ورموز الحضور',
-        Icons.location_on_outlined,
-      ),
-      const SizedBox(height: 9),
-      box(
-        Column(
-          children: [
-            sectionHead(
-              'مواقع العمل',
-              'إدارة مواقع العمل في القائمة المستقلة',
-              Icons.location_on_outlined,
-            ),
-            const SizedBox(height: 7),
-            for (final raw in locations)
-              Builder(
-                builder: (context) {
-                  final location = raw is Map
-                      ? Map<String, dynamic>.from(raw)
-                      : <String, dynamic>{};
-                  final id = '${location['id'] ?? ''}';
-                  return Container(
-                    margin: const EdgeInsets.only(top: 5),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: inner,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.location_on_outlined,
-                          color: green,
-                          size: 18,
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${location['name'] ?? id}',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              Text(
-                                '${location['lat'] ?? '—'} · ${location['lng'] ?? '—'} · ${location['radiusMeters'] ?? '—'} م',
-                                style: const TextStyle(
-                                  color: muted,
-                                  fontSize: 9,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () => editLocation(location),
-                          icon: const Icon(
-                            Icons.edit_outlined,
-                            color: cyan,
-                            size: 17,
-                          ),
-                        ),
-                        if (id != 'main')
-                          IconButton(
-                            onPressed: () => deleteLocation(id),
-                            icon: const Icon(
-                              Icons.delete_outline,
-                              color: red,
-                              size: 17,
-                            ),
-                          ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            const SizedBox(height: 7),
-            OutlinedButton.icon(
-              onPressed: () {
-                editingLocation = null;
-                clearLocation();
-                setState(() => addingLocation = true);
-              },
-              icon: const Icon(Icons.add, color: green, size: 17),
-              label: const Text(
-                'إضافة موقع عمل جديد',
-                style: TextStyle(color: green),
-              ),
-            ),
-            if (addingLocation) ...[
-              const Divider(color: line, height: 20),
-              fieldController('اسم الموقع', locationName),
-              const SizedBox(height: 7),
-              fieldController('خط العرض', locationLat),
-              const SizedBox(height: 7),
-              fieldController('خط الطول', locationLng),
-              const SizedBox(height: 7),
-              fieldController('النطاق بالمتر', locationRadius),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => setState(() => addingLocation = false),
-                      child: const Text('إلغاء'),
-                    ),
-                  ),
-                  const SizedBox(width: 7),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: saveLocation,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: green,
-                        foregroundColor: Colors.black,
-                      ),
-                      child: const Text('حفظ الموقع'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ],
-        ),
-      ),
-      const SizedBox(height: 9),
-      box(
-        Column(
-          children: [
-            sectionHead(
-              'رمز QR',
-              'الرمز المستخدم للتحقق من الحضور والانصراف',
-              Icons.qr_code_2_rounded,
-              color: cyan,
-            ),
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerRight,
-              child: eyebrow('QR ACCESS · 04', color: cyan),
-            ),
-            const SizedBox(height: 6),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: QrImageView(
-                data: '${settings['qrCode'] ?? 'HADIR-SITE-01-STATIC'}',
-                size: 220,
-              ),
-            ),
-            const SizedBox(height: 7),
-            Text(
-              '${settings['qrCode'] ?? 'HADIR-SITE-01-STATIC'}',
-              style: const TextStyle(
-                color: muted,
-                fontSize: 9,
-                fontFamily: 'monospace',
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
+        padding: const EdgeInsets.fromLTRB(18, 10, 18, 86),
+        children: [
+          pageHeader(
+            'المواقع و QR',
+            'مواقع العمل ورموز الحضور',
+            Icons.location_on_outlined,
+          ),
+          const SizedBox(height: 9),
+          box(
+            Column(
               children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => save({
-                      'qrCode':
-                          'HADIR-${DateTime.now().millisecondsSinceEpoch}',
-                    }),
-                    icon: const Icon(Icons.qr_code_2, size: 16),
-                    label: const Text('توليد رمز جديد'),
+                sectionHead(
+                  'مواقع العمل',
+                  'إدارة مواقع العمل في القائمة المستقلة',
+                  Icons.location_on_outlined,
+                ),
+                const SizedBox(height: 7),
+                for (final raw in locations)
+                  Builder(
+                    builder: (context) {
+                      final location = raw is Map
+                          ? Map<String, dynamic>.from(raw)
+                          : <String, dynamic>{};
+                      final id = '${location['id'] ?? ''}';
+                      return Container(
+                        margin: const EdgeInsets.only(top: 5),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: inner,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.location_on_outlined,
+                              color: green,
+                              size: 18,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${location['name'] ?? id}',
+                                    style: TextStyle(
+                                      color: _colors.onSurface,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${location['lat'] ?? '—'} · '
+                                    '${location['lng'] ?? '—'} · '
+                                    '${location['radiusMeters'] ?? '—'} م',
+                                    style: TextStyle(color: muted, fontSize: 9),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: () => editLocation(location),
+                              icon: Icon(
+                                Icons.edit_outlined,
+                                color: cyan,
+                                size: 17,
+                              ),
+                            ),
+                            if (id != 'main')
+                              IconButton(
+                                onPressed: () => deleteLocation(id),
+                                icon: Icon(
+                                  Icons.delete_outline,
+                                  color: red,
+                                  size: 17,
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                const SizedBox(height: 7),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    editingLocation = null;
+                    clearLocation();
+                    setState(() => addingLocation = true);
+                  },
+                  icon: Icon(Icons.add, color: green, size: 17),
+                  label: Text(
+                    'إضافة موقع عمل جديد',
+                    style: TextStyle(color: green),
                   ),
                 ),
-                const SizedBox(width: 7),
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: () =>
-                        toast('الرمز جاهز للطباعة أو المشاركة من الجهاز'),
-                    icon: const Icon(Icons.print_outlined, size: 16),
-                    label: const Text('طباعة الرمز'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: cyan,
-                      foregroundColor: Colors.black,
-                    ),
+                if (addingLocation) ...[
+                  Divider(color: line, height: 20),
+                  fieldController('اسم الموقع', locationName),
+                  const SizedBox(height: 7),
+                  fieldController('خط العرض', locationLat),
+                  const SizedBox(height: 7),
+                  fieldController('خط الطول', locationLng),
+                  const SizedBox(height: 7),
+                  fieldController('النطاق بالمتر', locationRadius),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () =>
+                              setState(() => addingLocation = false),
+                          child: Text('إلغاء'),
+                        ),
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: saveLocation,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: green,
+                            foregroundColor: _colors.onPrimary,
+                          ),
+                          child: Text('حفظ الموقع'),
+                        ),
+                      ),
+                    ],
                   ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 9),
+          box(
+            Column(
+              children: [
+                sectionHead(
+                  'رمز QR',
+                  'الرمز المستخدم للتحقق من الحضور والانصراف',
+                  Icons.qr_code_2_rounded,
+                  color: cyan,
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: eyebrow('QR ACCESS · 04', color: cyan),
+                ),
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: QrImageView(
+                    data: '${settings['qrCode'] ?? 'HADIR-SITE-01-STATIC'}',
+                    size: 220,
+                  ),
+                ),
+                const SizedBox(height: 7),
+                Text(
+                  '${settings['qrCode'] ?? 'HADIR-SITE-01-STATIC'}',
+                  style: TextStyle(
+                    color: muted,
+                    fontSize: 9,
+                    fontFamily: 'monospace',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => save({
+                          'qrCode':
+                              'HADIR-${DateTime.now().millisecondsSinceEpoch}',
+                        }),
+                        icon: Icon(Icons.qr_code_2, size: 16),
+                        label: Text('توليد رمز جديد'),
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: () =>
+                            toast('الرمز جاهز للطباعة أو المشاركة من الجهاز'),
+                        icon: Icon(Icons.print_outlined, size: 16),
+                        label: Text('طباعة الرمز'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: cyan,
+                          foregroundColor: _colors.onTertiary,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
-          ],
-        ),
-      ),
-    ],
-  );
+          ),
+        ],
+      );
 
   void clearLocation() {
     locationName.clear();
@@ -1632,134 +1697,136 @@ class _AdminMobileSettingsReferencePageState
   }
 
   Widget security() => ListView(
-    padding: const EdgeInsets.fromLTRB(18, 10, 18, 86),
-    children: [
-      pageHeader(
-        'الأمان والصلاحيات',
-        'حساب المالك والعمليات الجماعية للموظفين',
-        Icons.shield_outlined,
-      ),
-      const SizedBox(height: 9),
-      box(
-        Column(
-          children: [
-            sectionHead(
-              'إدارة الموظفين دفعة واحدة',
-              'عمليات جماعية متاحة للمالك فقط',
-              Icons.manage_accounts_outlined,
-            ),
-            const SizedBox(height: 10),
-            DropdownButtonFormField<String>(
-              initialValue: bulkAction.isEmpty ? null : bulkAction,
-              dropdownColor: inner,
-              style: const TextStyle(color: Colors.white, fontSize: 11),
-              decoration: input('اختيار إعداد'),
-              items: const [
-                DropdownMenuItem(
-                  value: 'password',
-                  child: Text('تغيير كلمة مرور جميع الموظفين'),
+        padding: const EdgeInsets.fromLTRB(18, 10, 18, 86),
+        children: [
+          pageHeader(
+            'الأمان والصلاحيات',
+            'حساب المالك والعمليات الجماعية للموظفين',
+            Icons.shield_outlined,
+          ),
+          const SizedBox(height: 9),
+          box(
+            Column(
+              children: [
+                sectionHead(
+                  'إدارة الموظفين دفعة واحدة',
+                  'عمليات جماعية متاحة للمالك فقط',
+                  Icons.manage_accounts_outlined,
                 ),
-                DropdownMenuItem(
-                  value: 'avatar',
-                  child: Text('تغيير الصورة الشخصية للجميع'),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: bulkAction.isEmpty ? null : bulkAction,
+                  dropdownColor: inner,
+                  style: TextStyle(color: _colors.onSurface, fontSize: 11),
+                  decoration: input('اختيار إعداد'),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'password',
+                      child: Text('تغيير كلمة مرور جميع الموظفين'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'avatar',
+                      child: Text('تغيير الصورة الشخصية للجميع'),
+                    ),
+                    DropdownMenuItem(
+                        value: 'grace', child: Text('مهلة التأخر')),
+                    DropdownMenuItem(
+                      value: 'earlyCheckout',
+                      child: Text('مهلة الانصراف المبكر'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'adminWorkHours',
+                      child: Text('أوقات دوام الموظفين الإداريين'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'rotationWorkHours',
+                      child: Text('أوقات دوام الموظفين التناوبيين'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'rotationDays',
+                      child: Text('أيام التناوب للموظفين التناوبيين'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'unlinkDevices',
+                      child: Text('فك ربط جميع الأجهزة'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'revokeSessions',
+                      child: Text('تسجيل خروج جميع الموظفين'),
+                    ),
+                  ],
+                  onChanged: (value) =>
+                      setState(() => bulkAction = value ?? ''),
                 ),
-                DropdownMenuItem(value: 'grace', child: Text('مهلة التأخر')),
-                DropdownMenuItem(
-                  value: 'earlyCheckout',
-                  child: Text('مهلة الانصراف المبكر'),
-                ),
-                DropdownMenuItem(
-                  value: 'adminWorkHours',
-                  child: Text('أوقات دوام الموظفين الإداريين'),
-                ),
-                DropdownMenuItem(
-                  value: 'rotationWorkHours',
-                  child: Text('أوقات دوام الموظفين التناوبيين'),
-                ),
-                DropdownMenuItem(
-                  value: 'rotationDays',
-                  child: Text('أيام التناوب للموظفين التناوبيين'),
-                ),
-                DropdownMenuItem(
-                  value: 'unlinkDevices',
-                  child: Text('فك ربط جميع الأجهزة'),
-                ),
-                DropdownMenuItem(
-                  value: 'revokeSessions',
-                  child: Text('تسجيل خروج جميع الموظفين'),
+                const SizedBox(height: 8),
+                if (bulkAction == 'grace' || bulkAction == 'earlyCheckout')
+                  fieldController('عدد الدقائق', bulkMinutes),
+                if (bulkAction == 'adminWorkHours' ||
+                    bulkAction == 'rotationWorkHours')
+                  info(
+                    '08:00 → 16:00',
+                    'وقت البداية والنهاية يطبقان حسب نوع الدوام.',
+                  ),
+                if (bulkAction == 'rotationDays')
+                  info(
+                    '4 أيام مناوبة + 4 أيام راحة',
+                    'دورة التناوب للموظفين التناوبيين.',
+                  ),
+                if (bulkAction == 'avatar')
+                  info(
+                    'الصورة الموحدة',
+                    'رفع الصورة الموحدة يتم من واجهة الموظفين الذكية.',
+                  ),
+                if (bulkAction == 'password')
+                  info(
+                    'كلمة مرور جديدة',
+                    'سيتم إلغاء الجلسات الحالية بعد التطبيق.',
+                  ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: FilledButton(
+                    onPressed: runBulk,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: green,
+                      foregroundColor: _colors.onPrimary,
+                    ),
+                    child: Text('تنفيذ العملية'),
+                  ),
                 ),
               ],
-              onChanged: (value) => setState(() => bulkAction = value ?? ''),
             ),
-            const SizedBox(height: 8),
-            if (bulkAction == 'grace' || bulkAction == 'earlyCheckout')
-              fieldController('عدد الدقائق', bulkMinutes),
-            if (bulkAction == 'adminWorkHours' ||
-                bulkAction == 'rotationWorkHours')
-              info(
-                '08:00 → 16:00',
-                'وقت البداية والنهاية يطبقان حسب نوع الدوام.',
+          ),
+        ],
+      );
+
+  Widget info(String title, String subtitle) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(11),
+        decoration: BoxDecoration(
+          color: _colors.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(color: green.withValues(alpha: .17)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Text(
+              title,
+              style: TextStyle(
+                color: _colors.onSurface,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w800,
               ),
-            if (bulkAction == 'rotationDays')
-              info(
-                '4 أيام مناوبة + 4 أيام راحة',
-                'دورة التناوب للموظفين التناوبيين.',
-              ),
-            if (bulkAction == 'avatar')
-              info(
-                'الصورة الموحدة',
-                'رفع الصورة الموحدة يتم من واجهة الموظفين الذكية.',
-              ),
-            if (bulkAction == 'password')
-              info(
-                'كلمة مرور جديدة',
-                'سيتم إلغاء الجلسات الحالية بعد التطبيق.',
-              ),
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: FilledButton(
-                onPressed: runBulk,
-                style: FilledButton.styleFrom(
-                  backgroundColor: green,
-                  foregroundColor: Colors.black,
-                ),
-                child: const Text('تنفيذ العملية'),
-              ),
+            ),
+            Text(
+              subtitle,
+              textAlign: TextAlign.right,
+              style: TextStyle(color: muted, fontSize: 9.5),
             ),
           ],
         ),
-      ),
-    ],
-  );
-
-  Widget info(String title, String subtitle) => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.all(11),
-    decoration: BoxDecoration(
-      color: const Color(0xFF0A111E),
-      borderRadius: BorderRadius.circular(13),
-      border: Border.all(color: green.withValues(alpha: .17)),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Text(
-          title,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 10.5,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        Text(
-          subtitle,
-          textAlign: TextAlign.right,
-          style: const TextStyle(color: muted, fontSize: 9.5),
-        ),
-      ],
-    ),
-  );
+      );
 
   Future<void> runBulk() async {
     if (bulkAction.isEmpty) {
@@ -1810,65 +1877,65 @@ class _AdminMobileSettingsReferencePageState
   }
 
   Widget diagnostics() => ListView(
-    padding: const EdgeInsets.fromLTRB(18, 10, 18, 86),
-    children: [
-      pageHeader(
-        'التشخيص وإعادة التهيئة',
-        'مراجعة صحة النظام وإجراءات المالك',
-        Icons.gps_fixed_outlined,
-      ),
-      const SizedBox(height: 9),
-      box(
-        Column(
-          children: [
-            sectionHead(
-              'تشخيص النظام',
-              'SYSTEM HEALTH · 07',
-              Icons.gps_fixed_outlined,
-            ),
-            const SizedBox(height: 10),
-            Row(
+        padding: const EdgeInsets.fromLTRB(18, 10, 18, 86),
+        children: [
+          pageHeader(
+            'التشخيص وإعادة التهيئة',
+            'مراجعة صحة النظام وإجراءات المالك',
+            Icons.gps_fixed_outlined,
+          ),
+          const SizedBox(height: 9),
+          box(
+            Column(
               children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: checkHealth,
-                    icon: const Icon(Icons.gps_fixed_outlined, size: 16),
-                    label: const Text('فتح سجل التشخيص'),
-                  ),
+                sectionHead(
+                  'تشخيص النظام',
+                  'SYSTEM HEALTH · 07',
+                  Icons.gps_fixed_outlined,
                 ),
-                const SizedBox(width: 7),
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: checkHealth,
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('فحص النظام'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: green,
-                      foregroundColor: Colors.black,
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: checkHealth,
+                        icon: Icon(Icons.gps_fixed_outlined, size: 16),
+                        label: Text('فتح سجل التشخيص'),
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: checkHealth,
+                        icon: Icon(Icons.refresh),
+                        label: Text('فحص النظام'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: green,
+                          foregroundColor: _colors.onPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
-          ],
-        ),
-      ),
-      const SizedBox(height: 9),
-      danger(
-        'DANGER ZONE · 08',
-        'إعادة تهيئة النظام',
-        'إجراء مسؤول للمالك لإعادة بيانات التشغيل والاختبار.',
-        'إعادة تهيئة النظام',
-      ),
-      const SizedBox(height: 9),
-      danger(
-        'LOCAL RESET · 09',
-        'إعادة تعيين البيانات',
-        'إعادة تعيين بيانات النظام المحلية بعد التأكيد.',
-        'إعادة تعيين البيانات',
-      ),
-    ],
-  );
+          ),
+          const SizedBox(height: 9),
+          danger(
+            'DANGER ZONE · 08',
+            'إعادة تهيئة النظام',
+            'إجراء مسؤول للمالك لإعادة بيانات التشغيل والاختبار.',
+            'إعادة تهيئة النظام',
+          ),
+          const SizedBox(height: 9),
+          danger(
+            'LOCAL RESET · 09',
+            'إعادة تعيين البيانات',
+            'إعادة تعيين بيانات النظام المحلية بعد التأكيد.',
+            'إعادة تعيين البيانات',
+          ),
+        ],
+      );
 
   Widget danger(String code, String title, String subtitle, String button) =>
       box(
@@ -1880,11 +1947,11 @@ class _AdminMobileSettingsReferencePageState
               alignment: Alignment.centerLeft,
               child: FilledButton.icon(
                 onPressed: resetData,
-                icon: const Icon(Icons.restart_alt, size: 16),
+                icon: Icon(Icons.restart_alt, size: 16),
                 label: Text(button),
                 style: FilledButton.styleFrom(
                   backgroundColor: red,
-                  foregroundColor: Colors.white,
+                  foregroundColor: _colors.onError,
                 ),
               ),
             ),
@@ -1903,20 +1970,20 @@ class _AdminMobileSettingsReferencePageState
         context: context,
         builder: (dialogContext) => AlertDialog(
           backgroundColor: inner,
-          title: const Text(
+          title: Text(
             'حالة الخادم',
-            style: TextStyle(color: Colors.white),
+            style: TextStyle(color: _colors.onSurface),
           ),
           content: Text(
             health.entries
                 .map((entry) => '${entry.key}: ${entry.value}')
                 .join('\n'),
-            style: const TextStyle(color: muted),
+            style: TextStyle(color: muted),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('إغلاق'),
+              child: Text('إغلاق'),
             ),
           ],
         ),
@@ -1973,7 +2040,7 @@ class _AdminMobileSettingsReferencePageState
         body: Stack(
           children: [
             if (loading)
-              const Center(child: CircularProgressIndicator(color: green))
+              Center(child: CircularProgressIndicator(color: green))
             else
               body,
             if (error != null && !loading)
@@ -1989,8 +2056,8 @@ class _AdminMobileSettingsReferencePageState
                     child: Text(
                       error!,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: _colors.onSurface,
                         fontSize: 9,
                         fontWeight: FontWeight.w700,
                       ),
@@ -2010,14 +2077,14 @@ class _AdminMobileSettingsReferencePageState
                     onPressed: busy ? null : () => save(settings),
                     style: FilledButton.styleFrom(
                       backgroundColor: cyan,
-                      foregroundColor: Colors.black,
+                      foregroundColor: _colors.onTertiary,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
                     ),
                     child: Text(
                       busy ? 'جارٍ الحفظ…' : 'حفظ الإعدادات',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w900,
                       ),

@@ -609,13 +609,11 @@ class _SwipeBackPageState extends State<SwipeBackPage> {
   @override
   Widget build(BuildContext context) {
     final path = GoRouterState.of(context).uri.path;
-    final isAdminArea =
-        path == '/admin' ||
+    final isAdminArea = path == '/admin' ||
         path.startsWith('/admin/') ||
         path == '/manager' ||
         path.startsWith('/manager/');
-    final isEmployeeArea =
-        path == '/home' ||
+    final isEmployeeArea = path == '/home' ||
         path == '/employee' ||
         path == '/center' ||
         path == '/employee/center' ||
@@ -654,11 +652,12 @@ class _NotFoundPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: const Color(0xFFF4F7F6),
-        body: SafeArea(
+    final colors = Theme.of(context).colorScheme;
+    return Scaffold(
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      body: Directionality(
+        textDirection: TextDirection.rtl,
+        child: SafeArea(
           child: Center(
             child: Padding(
               padding: const EdgeInsets.all(20),
@@ -666,31 +665,31 @@ class _NotFoundPage extends StatelessWidget {
                 constraints: const BoxConstraints(maxWidth: 420),
                 padding: const EdgeInsets.all(30),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: colors.surface,
                   borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: const Color(0xFFDCE6E2)),
-                  boxShadow: const [
+                  border: Border.all(color: colors.outlineVariant),
+                  boxShadow: [
                     BoxShadow(
-                      color: Color(0x0D142D27),
+                      color: colors.shadow.withValues(alpha: .08),
                       blurRadius: 24,
-                      offset: Offset(0, 10),
+                      offset: const Offset(0, 10),
                     ),
                   ],
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.error_outline_rounded,
-                      color: Color(0xFF0B6B5A),
+                      color: colors.primary,
                       size: 40,
                     ),
                     const SizedBox(height: 12),
-                    const Text(
+                    Text(
                       'الصفحة غير موجودة',
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        color: Color(0xFF142D27),
+                        color: colors.onSurface,
                         fontSize: 27,
                         fontWeight: FontWeight.w900,
                       ),

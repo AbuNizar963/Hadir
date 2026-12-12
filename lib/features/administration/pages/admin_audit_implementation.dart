@@ -16,6 +16,7 @@ class AdminAuditPage extends StatefulWidget {
 }
 
 class _AdminAuditPageState extends State<AdminAuditPage> {
+  ColorScheme get _colors => Theme.of(context).colorScheme;
   final _session = HadirSession();
   final _search = TextEditingController();
   List<Map<String, dynamic>> _rows = [];
@@ -226,7 +227,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text(
+          title: Text(
             'سجل التدقيق',
             style: TextStyle(fontWeight: FontWeight.w900),
           ),
@@ -234,7 +235,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
             IconButton(
               onPressed: _loading ? null : _load,
               tooltip: 'تحديث',
-              icon: const Icon(Icons.refresh_rounded),
+              icon: Icon(Icons.refresh_rounded),
             ),
             PopupMenuButton<String>(
               enabled: rows.isNotEmpty && !_exporting,
@@ -270,7 +271,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
                       height: 22,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Icon(Icons.ios_share_rounded),
+                  : Icon(Icons.ios_share_rounded),
             ),
           ],
         ),
@@ -285,7 +286,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
               _filters(),
               const SizedBox(height: 14),
               if (_loading)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.all(32),
                   child: Center(child: CircularProgressIndicator()),
                 ),
@@ -293,8 +294,8 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
               if (!_loading && _error == null && rows.isEmpty) _empty(),
               if (!_loading && _error == null)
                 ...rows.asMap().entries.map(
-                  (entry) => _rowCard(entry.key + 1, entry.value),
-                ),
+                      (entry) => _rowCard(entry.key + 1, entry.value),
+                    ),
             ],
           ),
         ),
@@ -305,15 +306,15 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
   Widget _hero(int total, int success, int rejected) => Container(
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
+          gradient: LinearGradient(
             begin: Alignment.topRight,
             end: Alignment.bottomLeft,
-            colors: [HadirBrand.primaryDark, HadirBrand.primary],
+            colors: [_colors.primary, _colors.primaryContainer],
           ),
           borderRadius: BorderRadius.circular(HadirBrand.radiusLg),
           boxShadow: [
             BoxShadow(
-              color: HadirBrand.primary.withValues(alpha: .16),
+              color: _colors.primary.withValues(alpha: .16),
               blurRadius: 24,
               offset: const Offset(0, 10),
             ),
@@ -325,20 +326,20 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
               width: 48,
               height: 48,
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: .12),
+                color: _colors.onPrimary.withValues(alpha: .12),
                 borderRadius: BorderRadius.circular(15),
               ),
-              child: const Icon(Icons.fact_check_outlined, color: Colors.white),
+              child: Icon(Icons.fact_check_outlined, color: _colors.onPrimary),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                  Text(
                     'سجل العمليات',
                     style: TextStyle(
-                      color: Colors.white,
+                      color: _colors.onPrimary,
                       fontSize: 18,
                       fontWeight: FontWeight.w900,
                     ),
@@ -346,7 +347,8 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
                   const SizedBox(height: 4),
                   Text(
                     '$total سجل • $success نجاح • $rejected رفض',
-                    style: const TextStyle(color: Colors.white70),
+                    style: TextStyle(
+                        color: _colors.onPrimary.withValues(alpha: .72)),
                   ),
                 ],
               ),
@@ -435,16 +437,16 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
               children: [
                 Text(
                   '#$number',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontWeight: FontWeight.w900,
-                    color: HadirBrand.muted,
+                    color: _colors.onSurfaceVariant,
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     '${row['actorName'] ?? 'غير معروف'}',
-                    style: const TextStyle(fontWeight: FontWeight.w900),
+                    style: TextStyle(fontWeight: FontWeight.w900),
                   ),
                 ),
                 _badge(ok),
@@ -453,8 +455,8 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
             const SizedBox(height: 7),
             Text(
               '${row['jobNumber'] ?? '—'}  •  ${_actions[row['action']] ?? row['action'] ?? 'عملية غير معروفة'}',
-              style: const TextStyle(
-                color: HadirBrand.muted,
+              style: TextStyle(
+                color: _colors.onSurfaceVariant,
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
               ),
@@ -462,11 +464,11 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
             const SizedBox(height: 6),
             Text(
               _date(row['timestamp']),
-              style: const TextStyle(fontSize: 11, color: HadirBrand.muted),
+              style: TextStyle(fontSize: 11, color: _colors.onSurfaceVariant),
             ),
             if ('${row['reason'] ?? ''}'.isNotEmpty) ...[
               const SizedBox(height: 8),
-              Text('${row['reason']}', style: const TextStyle(height: 1.35)),
+              Text('${row['reason']}', style: TextStyle(height: 1.35)),
             ],
             const SizedBox(height: 8),
             Wrap(
@@ -499,14 +501,13 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
   Widget _badge(bool ok) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
         decoration: BoxDecoration(
-          color: (ok ? HadirBrand.primary : HadirBrand.danger)
-              .withValues(alpha: .1),
+          color: (ok ? _colors.primary : _colors.error).withValues(alpha: .1),
           borderRadius: BorderRadius.circular(99),
         ),
         child: Text(
           ok ? 'نجاح' : 'رفض',
           style: TextStyle(
-            color: ok ? HadirBrand.primary : HadirBrand.danger,
+            color: ok ? _colors.primary : _colors.error,
             fontWeight: FontWeight.w900,
             fontSize: 11,
           ),
@@ -516,22 +517,22 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
   Widget _meta(IconData icon, String text) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         decoration: BoxDecoration(
-          color: HadirBrand.panel,
+          color: _colors.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 14, color: HadirBrand.muted),
+            Icon(icon, size: 14, color: _colors.onSurfaceVariant),
             const SizedBox(width: 5),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 210),
               child: Text(
                 text,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 10,
-                  color: HadirBrand.muted,
+                  color: _colors.onSurfaceVariant,
                 ),
               ),
             ),
@@ -544,9 +545,9 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
           padding: const EdgeInsets.all(18),
           child: Column(
             children: [
-              const Icon(
+              Icon(
                 Icons.error_outline_rounded,
-                color: HadirBrand.danger,
+                color: _colors.error,
                 size: 34,
               ),
               const SizedBox(height: 8),
@@ -554,8 +555,8 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
               const SizedBox(height: 10),
               FilledButton.icon(
                 onPressed: _load,
-                icon: const Icon(Icons.refresh_rounded),
-                label: const Text('إعادة المحاولة'),
+                icon: Icon(Icons.refresh_rounded),
+                label: Text('إعادة المحاولة'),
               ),
             ],
           ),
@@ -563,14 +564,14 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
       );
 
   Widget _empty() {
-    return const Card(
+    return Card(
       child: Padding(
         padding: EdgeInsets.all(30),
         child: Center(
           child: Text(
             'لا توجد سجلات مطابقة للفلاتر الحالية.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: HadirBrand.muted),
+            style: TextStyle(color: _colors.onSurfaceVariant),
           ),
         ),
       ),

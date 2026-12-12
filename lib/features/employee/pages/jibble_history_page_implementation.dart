@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' as intl;
 
 import '../../../core/api.dart';
-import '../../../core/hadir_brand.dart';
 import '../../../core/hadir_time.dart';
 import '../../../core/session.dart';
 
@@ -27,7 +26,11 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
   }
 
   Future<void> _load() async {
-    if (mounted) setState(() { _loading = true; _error = null; });
+    if (mounted)
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
     try {
       final api = HadirApi(token: await _session.token());
       // The employee attendance endpoint returns only the current shift for
@@ -53,7 +56,8 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
     final now = HadirTime.now();
     final records = _records.where((raw) {
       final date = HadirTime.fromTimestamp(_date(raw));
-      if (date == null || date.year != now.year || date.month != now.month) return false;
+      if (date == null || date.year != now.year || date.month != now.month)
+        return false;
       return _viewMode == 1 || date.day == now.day;
     }).toList();
     records.sort((a, b) {
@@ -69,7 +73,7 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: RefreshIndicator(
-        color: HadirBrand.primary,
+        color: Theme.of(context).colorScheme.primary,
         onRefresh: _load,
         child: _body(),
       ),
@@ -111,12 +115,17 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
         const SizedBox(height: 18),
         Text(
           _viewMode == 0 ? 'اليوم' : 'هذا الشهر',
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900),
+          style: Theme.of(context)
+              .textTheme
+              .titleMedium
+              ?.copyWith(fontWeight: FontWeight.w900),
         ),
         const SizedBox(height: 10),
         if (visible.isEmpty)
           _message(
-            _viewMode == 0 ? 'لا توجد حركات حضور اليوم.' : 'لا توجد حركات حضور هذا الشهر.',
+            _viewMode == 0
+                ? 'لا توجد حركات حضور اليوم.'
+                : 'لا توجد حركات حضور هذا الشهر.',
             Icons.event_available_rounded,
           ),
         ...visible.map(_recordTile),
@@ -151,9 +160,13 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
         duration: const Duration(milliseconds: 180),
         padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
-          color: selected ? scheme.primary.withValues(alpha: .12) : Colors.transparent,
+          color: selected
+              ? scheme.primary.withValues(alpha: .12)
+              : Colors.transparent,
           borderRadius: BorderRadius.circular(11),
-          border: selected ? Border.all(color: scheme.primary.withValues(alpha: .25)) : null,
+          border: selected
+              ? Border.all(color: scheme.primary.withValues(alpha: .25))
+              : null,
         ),
         child: Text(
           label,
@@ -176,7 +189,10 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
     }).length;
     final today = _records.where((raw) {
       final date = HadirTime.fromTimestamp(_date(raw));
-      return date != null && date.year == now.year && date.month == now.month && date.day == now.day;
+      return date != null &&
+          date.year == now.year &&
+          date.month == now.month &&
+          date.day == now.day;
     }).length;
     final scheme = Theme.of(context).colorScheme;
     return Container(
@@ -185,21 +201,31 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
         gradient: LinearGradient(
           begin: Alignment.topRight,
           end: Alignment.bottomLeft,
-          colors: [scheme.primary, HadirBrand.primaryDark],
+          colors: [scheme.primary, scheme.primary.withValues(alpha: .84)],
         ),
         borderRadius: BorderRadius.circular(24),
         boxShadow: [
-          BoxShadow(color: scheme.primary.withValues(alpha: .18), blurRadius: 24, offset: const Offset(0, 10)),
+          BoxShadow(
+              color: scheme.primary.withValues(alpha: .18),
+              blurRadius: 24,
+              offset: const Offset(0, 10)),
         ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(children: [
-            const Icon(Icons.calendar_month_rounded, color: Colors.white, size: 20),
+            Icon(Icons.calendar_month_rounded,
+                color: scheme.onPrimary, size: 20),
             const SizedBox(width: 8),
-            const Expanded(child: Text('ملخص الدوام', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900))),
-            Text(intl.DateFormat('MMMM yyyy', 'ar').format(now), style: const TextStyle(color: Colors.white70, fontSize: 10.5)),
+            Expanded(
+                child: Text('ملخص الدوام',
+                    style: TextStyle(
+                        color: scheme.onPrimary, fontWeight: FontWeight.w900))),
+            Text(intl.DateFormat('MMMM yyyy', 'ar').format(now),
+                style: TextStyle(
+                    color: scheme.onPrimary.withValues(alpha: .72),
+                    fontSize: 10.5)),
           ]),
           const SizedBox(height: 16),
           Row(children: [
@@ -212,15 +238,37 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
     );
   }
 
-  Widget _metric(String label, String value) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-    decoration: BoxDecoration(color: Colors.white.withValues(alpha: .12), borderRadius: BorderRadius.circular(16)),
-    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(value, style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)),
-      const SizedBox(height: 2),
-      Text(label, style: const TextStyle(color: Colors.white70, fontSize: 9.5)),
-    ]),
-  );
+  Widget _metric(String label, String value) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      decoration: BoxDecoration(
+        color: colors.onPrimary.withValues(alpha: .12),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            value,
+            style: TextStyle(
+              color: colors.onPrimary,
+              fontSize: 21,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            style: TextStyle(
+              color: colors.onPrimary.withValues(alpha: .72),
+              fontSize: 9.5,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _recordTile(dynamic raw) {
     final item = Map<String, dynamic>.from(raw as Map);
@@ -241,19 +289,39 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
           width: 44,
           height: 44,
           decoration: BoxDecoration(
-            color: checkout ? scheme.error.withValues(alpha: .10) : scheme.primary.withValues(alpha: .10),
+            color: checkout
+                ? scheme.error.withValues(alpha: .10)
+                : scheme.primary.withValues(alpha: .10),
             borderRadius: BorderRadius.circular(14),
           ),
-          child: Icon(checkout ? Icons.logout_rounded : Icons.login_rounded, color: checkout ? scheme.error : scheme.primary, size: 21),
+          child: Icon(checkout ? Icons.logout_rounded : Icons.login_rounded,
+              color: checkout ? scheme.error : scheme.primary, size: 21),
         ),
         const SizedBox(width: 11),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(checkout ? 'تسجيل الانصراف' : 'تسجيل الحضور', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w900)),
+        Expanded(
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(checkout ? 'تسجيل الانصراف' : 'تسجيل الحضور',
+              style: Theme.of(context)
+                  .textTheme
+                  .titleSmall
+                  ?.copyWith(fontWeight: FontWeight.w900)),
           const SizedBox(height: 3),
-          Text(date == null ? 'وقت غير متوفر' : intl.DateFormat('EEEE، d MMMM • HH:mm', 'ar').format(date), style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 10.5)),
+          Text(
+              date == null
+                  ? 'وقت غير متوفر'
+                  : intl.DateFormat('EEEE، d MMMM • HH:mm', 'ar').format(date),
+              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 10.5)),
           if (distance != null) ...[
             const SizedBox(height: 5),
-            Row(children: [Icon(Icons.near_me_outlined, color: scheme.onSurfaceVariant, size: 12), const SizedBox(width: 4), Text('${distance.toStringAsFixed(0)} م من الموقع', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 9.5))]),
+            Row(children: [
+              Icon(Icons.near_me_outlined,
+                  color: scheme.onSurfaceVariant, size: 12),
+              const SizedBox(width: 4),
+              Text('${distance.toStringAsFixed(0)} م من الموقع',
+                  style:
+                      TextStyle(color: scheme.onSurfaceVariant, fontSize: 9.5))
+            ]),
           ],
         ])),
       ]),
@@ -278,11 +346,18 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
         Container(
           width: 50,
           height: 50,
-          decoration: BoxDecoration(color: scheme.primary.withValues(alpha: .10), borderRadius: BorderRadius.circular(16)),
+          decoration: BoxDecoration(
+              color: scheme.primary.withValues(alpha: .10),
+              borderRadius: BorderRadius.circular(16)),
           child: Icon(icon, color: scheme.primary),
         ),
         const SizedBox(height: 12),
-        Text(text, textAlign: TextAlign.center, style: TextStyle(color: scheme.onSurface, fontWeight: FontWeight.w700, height: 1.45)),
+        Text(text,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+                color: scheme.onSurface,
+                fontWeight: FontWeight.w700,
+                height: 1.45)),
       ]),
     );
   }

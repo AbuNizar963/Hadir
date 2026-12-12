@@ -12,6 +12,7 @@ class AdminOperationsPage extends StatefulWidget {
 }
 
 class _AdminOperationsPageState extends State<AdminOperationsPage> {
+  ColorScheme get _colors => Theme.of(context).colorScheme;
   static const _baseUrl = 'https://hadir-api.abunizar963.workers.dev';
   final _session = HadirSession();
   late final Dio _dio;
@@ -43,7 +44,8 @@ class _AdminOperationsPageState extends State<AdminOperationsPage> {
     });
     try {
       final token = await _session.adminToken();
-      if (token == null || token.isEmpty) throw Exception('انتهت جلسة الإدارة.');
+      if (token == null || token.isEmpty)
+        throw Exception('انتهت جلسة الإدارة.');
       _dio.options.headers['Authorization'] = 'Bearer $token';
       final results = await Future.wait<Response<dynamic>>([
         _dio.get('/api/workforce/live'),
@@ -52,11 +54,12 @@ class _AdminOperationsPageState extends State<AdminOperationsPage> {
       ]);
       if (!mounted) return;
       final workforceData = results[0].data;
-      final workforce = workforceData is Map && workforceData['employees'] is List
-          ? List<dynamic>.from(workforceData['employees'] as List)
-          : workforceData is List
-              ? List<dynamic>.from(workforceData)
-              : <dynamic>[];
+      final workforce =
+          workforceData is Map && workforceData['employees'] is List
+              ? List<dynamic>.from(workforceData['employees'] as List)
+              : workforceData is List
+                  ? List<dynamic>.from(workforceData)
+                  : <dynamic>[];
       final notifications = results[1].data is List
           ? List<dynamic>.from(results[1].data as List)
           : <dynamic>[];
@@ -84,8 +87,11 @@ class _AdminOperationsPageState extends State<AdminOperationsPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('عمليات الإدارة', style: TextStyle(fontWeight: FontWeight.w900)),
-        actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh_rounded))],
+        title: const Text('عمليات الإدارة',
+            style: TextStyle(fontWeight: FontWeight.w900)),
+        actions: [
+          IconButton(onPressed: _load, icon: const Icon(Icons.refresh_rounded))
+        ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
@@ -100,22 +106,31 @@ class _AdminOperationsPageState extends State<AdminOperationsPage> {
                         const SizedBox(height: 12),
                         Text(_error!, textAlign: TextAlign.center),
                         const SizedBox(height: 12),
-                        FilledButton(onPressed: _load, child: const Text('إعادة المحاولة')),
+                        FilledButton(
+                            onPressed: _load,
+                            child: const Text('إعادة المحاولة')),
                       ],
                     ),
                   ),
                 )
               : IndexedStack(
                   index: _tab,
-                  children: [_workforceView(), _notificationsView(), _locationsView()],
+                  children: [
+                    _workforceView(),
+                    _notificationsView(),
+                    _locationsView()
+                  ],
                 ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
         onDestinationSelected: (value) => setState(() => _tab = value),
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.groups_rounded), label: 'القوى العاملة'),
-          NavigationDestination(icon: Icon(Icons.notifications_none_rounded), label: 'الإشعارات'),
-          NavigationDestination(icon: Icon(Icons.location_on_outlined), label: 'المواقع'),
+          NavigationDestination(
+              icon: Icon(Icons.groups_rounded), label: 'القوى العاملة'),
+          NavigationDestination(
+              icon: Icon(Icons.notifications_none_rounded), label: 'الإشعارات'),
+          NavigationDestination(
+              icon: Icon(Icons.location_on_outlined), label: 'المواقع'),
         ],
       ),
     );
@@ -136,21 +151,28 @@ class _AdminOperationsPageState extends State<AdminOperationsPage> {
       ].whereType<Object>().join(' ').toLowerCase();
       return haystack.contains(normalizedQuery);
     }).toList();
-    final activeCount = _workforce.where((e) => e is Map && '${e['status'] ?? 'active'}' == 'active').length;
-    final vipCount = _workforce.where((e) => e is Map && e['isVip'] == true).length;
+    final activeCount = _workforce
+        .where((e) => e is Map && '${e['status'] ?? 'active'}' == 'active')
+        .length;
+    final vipCount =
+        _workforce.where((e) => e is Map && e['isVip'] == true).length;
 
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
         padding: const EdgeInsets.all(18),
         children: [
-          _hero('التحكم بالقوى العاملة', 'المناوبات، VIP، التحضير والانصراف التلقائي من بيانات الخادم.'),
+          _hero('التحكم بالقوى العاملة',
+              'المناوبات، VIP، التحضير والانصراف التلقائي من بيانات الخادم.'),
           const SizedBox(height: 14),
           Row(
             children: [
-              Expanded(child: _metricCard('الموظفون الفعالون', '$activeCount', Icons.groups_rounded)),
+              Expanded(
+                  child: _metricCard('الموظفون الفعالون', '$activeCount',
+                      Icons.groups_rounded)),
               const SizedBox(width: 10),
-              Expanded(child: _metricCard('VIP', '$vipCount', Icons.star_rounded)),
+              Expanded(
+                  child: _metricCard('VIP', '$vipCount', Icons.star_rounded)),
             ],
           ),
           const SizedBox(height: 12),
@@ -177,24 +199,35 @@ class _AdminOperationsPageState extends State<AdminOperationsPage> {
               final e = Map<String, dynamic>.from(raw as Map);
               final active = '${e['status'] ?? 'active'}' == 'active';
               final name = '${e['name'] ?? 'موظف'}';
-              final initial = name.trim().isEmpty ? 'م' : name.trim().characters.first;
+              final initial =
+                  name.trim().isEmpty ? 'م' : name.trim().characters.first;
               return Card(
                 child: ListTile(
                   leading: CircleAvatar(
-                    backgroundColor: HadirBrand.soft,
-                    foregroundColor: HadirBrand.primary,
+                    backgroundColor: _colors.surfaceContainerHighest,
+                    foregroundColor: _colors.primary,
                     child: Text(initial),
                   ),
-                  title: Text(name, style: const TextStyle(fontWeight: FontWeight.w800)),
-                  subtitle: Text('${e['jobNumber'] ?? '—'} · ${e['scheduleType'] ?? 'ADMIN'}'),
+                  title: Text(name,
+                      style: const TextStyle(fontWeight: FontWeight.w800)),
+                  subtitle: Text(
+                      '${e['jobNumber'] ?? '—'} · ${e['scheduleType'] ?? 'ADMIN'}'),
                   trailing: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       if (e['isVip'] == true)
-                        const Text('★ VIP', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900)),
-                      Text(e['autoCheckIn'] == true ? 'تلقائي ✓' : 'يدوي', style: const TextStyle(fontSize: 10)),
-                      Text(active ? 'فعال' : 'غير فعال', style: TextStyle(fontSize: 9, color: active ? HadirBrand.primary : HadirBrand.muted)),
+                        const Text('★ VIP',
+                            style: TextStyle(
+                                fontSize: 10, fontWeight: FontWeight.w900)),
+                      Text(e['autoCheckIn'] == true ? 'تلقائي ✓' : 'يدوي',
+                          style: const TextStyle(fontSize: 10)),
+                      Text(active ? 'فعال' : 'غير فعال',
+                          style: TextStyle(
+                              fontSize: 9,
+                              color: active
+                                  ? _colors.primary
+                                  : _colors.onSurfaceVariant)),
                     ],
                   ),
                 ),
@@ -206,7 +239,8 @@ class _AdminOperationsPageState extends State<AdminOperationsPage> {
   }
 
   Widget _notificationsView() {
-    final unread = _notifications.where((e) => e is Map && e['readAt'] == null).length;
+    final unread =
+        _notifications.where((e) => e is Map && e['readAt'] == null).length;
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
@@ -219,14 +253,19 @@ class _AdminOperationsPageState extends State<AdminOperationsPage> {
             final unreadItem = n['readAt'] == null;
             return Card(
               child: ListTile(
-                leading: Icon(unreadItem ? Icons.mark_email_unread_rounded : Icons.mark_email_read_outlined),
-                title: Text('${n['title'] ?? 'إشعار'}', style: const TextStyle(fontWeight: FontWeight.w800)),
-                subtitle: Text('${n['message'] ?? n['body'] ?? ''}\n${n['createdAt'] ?? ''}'),
+                leading: Icon(unreadItem
+                    ? Icons.mark_email_unread_rounded
+                    : Icons.mark_email_read_outlined),
+                title: Text('${n['title'] ?? 'إشعار'}',
+                    style: const TextStyle(fontWeight: FontWeight.w800)),
+                subtitle: Text(
+                    '${n['message'] ?? n['body'] ?? ''}\n${n['createdAt'] ?? ''}'),
                 isThreeLine: true,
               ),
             );
           }),
-          if (_notifications.isEmpty) const _Empty(text: 'لا توجد إشعارات حالياً.'),
+          if (_notifications.isEmpty)
+            const _Empty(text: 'لا توجد إشعارات حالياً.'),
         ],
       ),
     );
@@ -238,15 +277,18 @@ class _AdminOperationsPageState extends State<AdminOperationsPage> {
       child: ListView(
         padding: const EdgeInsets.all(18),
         children: [
-          _hero('مواقع العمل', '${_locations.length} موقعًا متاحًا للحساب الإداري.'),
+          _hero('مواقع العمل',
+              '${_locations.length} موقعًا متاحًا للحساب الإداري.'),
           const SizedBox(height: 12),
           ..._locations.map((raw) {
             final l = Map<String, dynamic>.from(raw as Map);
             return Card(
               child: ListTile(
                 leading: const Icon(Icons.location_on_rounded),
-                title: Text('${l['name'] ?? l['title'] ?? 'موقع عمل'}', style: const TextStyle(fontWeight: FontWeight.w800)),
-                subtitle: Text('lat: ${l['lat'] ?? l['latitude'] ?? '—'} · lng: ${l['lng'] ?? l['longitude'] ?? '—'}\nالنطاق: ${l['radiusMeters'] ?? l['radius'] ?? '—'} م'),
+                title: Text('${l['name'] ?? l['title'] ?? 'موقع عمل'}',
+                    style: const TextStyle(fontWeight: FontWeight.w800)),
+                subtitle: Text(
+                    'lat: ${l['lat'] ?? l['latitude'] ?? '—'} · lng: ${l['lng'] ?? l['longitude'] ?? '—'}\nالنطاق: ${l['radiusMeters'] ?? l['radius'] ?? '—'} م'),
                 isThreeLine: true,
               ),
             );
@@ -260,19 +302,27 @@ class _AdminOperationsPageState extends State<AdminOperationsPage> {
   Widget _hero(String title, String subtitle) => Container(
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
+          gradient: LinearGradient(
             begin: Alignment.topRight,
             end: Alignment.bottomLeft,
-            colors: [HadirBrand.primary, HadirBrand.primaryDark],
+            colors: [_colors.primary, _colors.primaryContainer],
           ),
           borderRadius: BorderRadius.circular(HadirBrand.radiusXl),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)),
+            Text(title,
+                style: TextStyle(
+                    color: _colors.onPrimary,
+                    fontSize: 21,
+                    fontWeight: FontWeight.w900)),
             const SizedBox(height: 6),
-            Text(subtitle, style: const TextStyle(color: Colors.white70, height: 1.45, fontSize: 12)),
+            Text(subtitle,
+                style: TextStyle(
+                    color: _colors.onPrimary.withValues(alpha: .72),
+                    height: 1.45,
+                    fontSize: 12)),
           ],
         ),
       );
@@ -285,16 +335,24 @@ class _AdminOperationsPageState extends State<AdminOperationsPage> {
               Container(
                 width: 40,
                 height: 40,
-                decoration: BoxDecoration(color: HadirBrand.soft, borderRadius: BorderRadius.circular(HadirBrand.radiusSm)),
-                child: Icon(icon, color: HadirBrand.primary),
+                decoration: BoxDecoration(
+                    color: _colors.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(HadirBrand.radiusSm)),
+                child: Icon(icon, color: _colors.primary),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: const TextStyle(fontSize: 10, color: HadirBrand.muted)),
-                    Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: HadirBrand.text)),
+                    Text(title,
+                        style: TextStyle(
+                            fontSize: 10, color: _colors.onSurfaceVariant)),
+                    Text(value,
+                        style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w900,
+                            color: _colors.onSurface)),
                   ],
                 ),
               ),
@@ -309,12 +367,18 @@ class _Empty extends StatelessWidget {
   const _Empty({required this.text});
 
   @override
-  Widget build(BuildContext context) => const Card(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Center(
-            child: Text('لا توجد بيانات مطابقة.', style: TextStyle(color: HadirBrand.muted)),
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Center(
+          child: Text(
+            text,
+            style: TextStyle(color: colors.onSurfaceVariant),
           ),
         ),
-      );
+      ),
+    );
+  }
 }
