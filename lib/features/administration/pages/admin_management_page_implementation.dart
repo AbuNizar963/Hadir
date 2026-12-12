@@ -129,10 +129,11 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
     return result;
   }
 
-  List<Map<String, dynamic>> _asObjectList(dynamic data) => _asList(data)
-      .whereType<Map>()
-      .map((raw) => Map<String, dynamic>.from(raw))
-      .toList();
+  List<Map<String, dynamic>> _asObjectList(dynamic data) =>
+      _asList(data)
+          .whereType<Map>()
+          .map((raw) => Map<String, dynamic>.from(raw))
+          .toList();
 
   List<Map<String, dynamic>> _asLocations(dynamic data) => _asObjectList(data);
 
@@ -289,28 +290,28 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
   }
 
   List<DropdownMenuItem<String>> _timeItems() => [
-        for (var h = 0; h < 24; h++)
-          for (var m in const [0, 30])
-            DropdownMenuItem(
-              value:
-                  '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}',
-              child: Text(
-                '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}',
-              ),
-            ),
-      ];
+    for (var h = 0; h < 24; h++)
+      for (var m in const [0, 30])
+        DropdownMenuItem(
+          value:
+              '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}',
+          child: Text(
+            '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}',
+          ),
+        ),
+  ];
 
   List<DropdownMenuItem<String>> _locationItems() => [
-        const DropdownMenuItem<String>(value: '', child: Text('المقر الرئيسي')),
-        ..._locations
-            .where((l) => '${l['name'] ?? ''}'.trim() != 'المقر الرئيسي')
-            .map(
-              (l) => DropdownMenuItem<String>(
-                value: '${l['id'] ?? ''}',
-                child: Text('${l['name'] ?? 'موقع'}'),
-              ),
-            ),
-      ];
+    const DropdownMenuItem<String>(value: '', child: Text('المقر الرئيسي')),
+    ..._locations
+        .where((l) => '${l['name'] ?? ''}'.trim() != 'المقر الرئيسي')
+        .map(
+          (l) => DropdownMenuItem<String>(
+            value: '${l['id'] ?? ''}',
+            child: Text('${l['name'] ?? 'موقع'}'),
+          ),
+        ),
+  ];
 
   Future<void> _editEmployee(Map<String, dynamic> source) async {
     final employee = _employeeWithControls(Map<String, dynamic>.from(source));
@@ -447,8 +448,8 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
                           child: DropdownButtonFormField<String>(
                             initialValue:
                                 _timeItems().any((i) => i.value == startTime)
-                                    ? startTime
-                                    : '08:00',
+                                ? startTime
+                                : '08:00',
                             decoration: const InputDecoration(
                               labelText: 'بداية الدوام',
                             ),
@@ -463,8 +464,8 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
                           child: DropdownButtonFormField<String>(
                             initialValue:
                                 _timeItems().any((i) => i.value == endTime)
-                                    ? endTime
-                                    : '16:00',
+                                ? endTime
+                                : '16:00',
                             decoration: const InputDecoration(
                               labelText: 'نهاية الدوام',
                             ),
@@ -479,8 +480,8 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
                     DropdownButtonFormField<String>(
                       initialValue:
                           _locationItems().any((i) => i.value == locationId)
-                              ? locationId
-                              : '',
+                          ? locationId
+                          : '',
                       decoration: const InputDecoration(
                         labelText: 'موقع العمل',
                       ),
@@ -490,9 +491,10 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
                     ),
                     const SizedBox(height: 8),
                     DropdownButtonFormField<String>(
-                      initialValue: _organizations.any(
-                        (x) => '${x['id']}' == organizationId,
-                      )
+                      initialValue:
+                          _organizations.any(
+                            (x) => '${x['id']}' == organizationId,
+                          )
                           ? organizationId
                           : '',
                       decoration: const InputDecoration(labelText: 'المؤسسة'),
@@ -516,12 +518,13 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
                     ),
                     const SizedBox(height: 8),
                     DropdownButtonFormField<String>(
-                      initialValue: _branches.any(
-                        (x) =>
-                            '${x['id']}' == branchId &&
-                            (organizationId.isEmpty ||
-                                '${x['organizationId']}' == organizationId),
-                      )
+                      initialValue:
+                          _branches.any(
+                            (x) =>
+                                '${x['id']}' == branchId &&
+                                (organizationId.isEmpty ||
+                                    '${x['organizationId']}' == organizationId),
+                          )
                           ? branchId
                           : '',
                       decoration: const InputDecoration(labelText: 'الفرع'),
@@ -552,14 +555,16 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
                     ),
                     const SizedBox(height: 8),
                     DropdownButtonFormField<String>(
-                      initialValue: _departments.any(
-                        (x) =>
-                            '${x['id']}' == departmentId &&
-                            (organizationId.isEmpty ||
-                                '${x['organizationId']}' == organizationId) &&
-                            (branchId.isEmpty ||
-                                '${x['branchId']}' == branchId),
-                      )
+                      initialValue:
+                          _departments.any(
+                            (x) =>
+                                '${x['id']}' == departmentId &&
+                                (organizationId.isEmpty ||
+                                    '${x['organizationId']}' ==
+                                        organizationId) &&
+                                (branchId.isEmpty ||
+                                    '${x['branchId']}' == branchId),
+                          )
                           ? departmentId
                           : '',
                       decoration: const InputDecoration(labelText: 'القسم'),
@@ -715,7 +720,8 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
                 onPressed: () {
                   if (name.text.trim().isEmpty ||
                       job.text.trim().isEmpty ||
-                      (scheduleType == 'ADMIN' && workDays.isEmpty)) return;
+                      (scheduleType == 'ADMIN' && workDays.isEmpty))
+                    return;
                   Navigator.of(dialogContext).pop(true);
                 },
                 icon: const Icon(Icons.save_rounded),
@@ -755,8 +761,8 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
       await _dio.put(
         '/api/employees/$id/checkout-policy',
         data: {
-          'earlyCheckoutMinutes':
-              (int.tryParse(earlyCheckout.text.trim()) ?? 0).clamp(0, 1440),
+          'earlyCheckoutMinutes': (int.tryParse(earlyCheckout.text.trim()) ?? 0)
+              .clamp(0, 1440),
         },
       );
       await _load();
@@ -1049,7 +1055,8 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
                   if (name.text.trim().isEmpty ||
                       job.text.trim().isEmpty ||
                       pin.text.trim().length < 4 ||
-                      (scheduleType == 'ADMIN' && workDays.isEmpty)) return;
+                      (scheduleType == 'ADMIN' && workDays.isEmpty))
+                    return;
                   Navigator.of(dialogContext).pop(true);
                 },
                 icon: const Icon(Icons.person_add_alt_1),
@@ -1119,8 +1126,8 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
         username = TextEditingController(),
         password = TextEditingController();
     var role = 'manager';
-    var organizationId = _organizations
-            .any((row) => '${row['id']}' == 'org-default')
+    var organizationId =
+        _organizations.any((row) => '${row['id']}' == 'org-default')
         ? 'org-default'
         : (_organizations.isNotEmpty ? '${_organizations.first['id']}' : '');
     var branchId = '';
@@ -1170,9 +1177,10 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
                       onChanged: (v) => setDialogState(() => role = v ?? role),
                     ),
                     DropdownButtonFormField<String>(
-                      initialValue: _organizations.any(
-                        (row) => '${row['id']}' == organizationId,
-                      )
+                      initialValue:
+                          _organizations.any(
+                            (row) => '${row['id']}' == organizationId,
+                          )
                           ? organizationId
                           : null,
                       decoration: const InputDecoration(labelText: 'المؤسسة'),
@@ -1197,12 +1205,14 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
                       }),
                     ),
                     DropdownButtonFormField<String>(
-                      initialValue: _branches.any(
-                        (row) =>
-                            '${row['id']}' == branchId &&
-                            (organizationId.isEmpty ||
-                                '${row['organizationId']}' == organizationId),
-                      )
+                      initialValue:
+                          _branches.any(
+                            (row) =>
+                                '${row['id']}' == branchId &&
+                                (organizationId.isEmpty ||
+                                    '${row['organizationId']}' ==
+                                        organizationId),
+                          )
                           ? branchId
                           : '',
                       decoration: const InputDecoration(labelText: 'الفرع'),
@@ -1232,13 +1242,14 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
                       }),
                     ),
                     DropdownButtonFormField<String>(
-                      initialValue: _departments.any(
-                        (row) =>
-                            '${row['id']}' == departmentId &&
-                            '${row['organizationId']}' == organizationId &&
-                            (branchId.isEmpty ||
-                                '${row['branchId']}' == branchId),
-                      )
+                      initialValue:
+                          _departments.any(
+                            (row) =>
+                                '${row['id']}' == departmentId &&
+                                '${row['organizationId']}' == organizationId &&
+                                (branchId.isEmpty ||
+                                    '${row['branchId']}' == branchId),
+                          )
                           ? departmentId
                           : '',
                       decoration: const InputDecoration(labelText: 'القسم'),
@@ -1504,40 +1515,38 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
   Widget _card(Widget child) =>
       Card(margin: const EdgeInsets.only(bottom: 10), child: child);
   Widget _metric(String label, String value, IconData icon) => Expanded(
-        child: Card(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 13),
-            child: Column(
-              children: [
-                Icon(icon, color: HadirBrand.primary),
-                const SizedBox(height: 6),
-                Text(
-                  value,
-                  style: const TextStyle(
-                      fontSize: 20, fontWeight: FontWeight.w900),
-                ),
-                Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 10),
-                ),
-              ],
+    child: Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 13),
+        child: Column(
+          children: [
+            Icon(icon, color: HadirBrand.primary),
+            const SizedBox(height: 6),
+            Text(
+              value,
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
             ),
-          ),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 10),
+            ),
+          ],
         ),
-      );
+      ),
+    ),
+  );
   Widget _searchBox({
     required String hint,
     required ValueChanged<String> onChanged,
-  }) =>
-      TextField(
-        onChanged: onChanged,
-        decoration: InputDecoration(
-          prefixIcon: const Icon(Icons.search_rounded),
-          hintText: hint,
-          isDense: true,
-        ),
-      );
+  }) => TextField(
+    onChanged: onChanged,
+    decoration: InputDecoration(
+      prefixIcon: const Icon(Icons.search_rounded),
+      hintText: hint,
+      isDense: true,
+    ),
+  );
   Map<String, dynamic> _employeeWithControls(Map<String, dynamic> employee) {
     final id = '${employee['id'] ?? ''}';
     final controls = _workforceControls[id];
@@ -1545,19 +1554,17 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
   }
 
   Widget _infoPill(String label, String value) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-        decoration: BoxDecoration(
-          color: Theme.of(context)
-              .colorScheme
-              .surfaceContainerHighest
-              .withValues(alpha: .45),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Text(
-          '$label: $value',
-          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700),
-        ),
-      );
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.surfaceContainerHighest
+          .withValues(alpha: .45),
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Text(
+      '$label: $value',
+      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700),
+    ),
+  );
   Widget _smallAction(String label, IconData icon, VoidCallback onTap) =>
       Padding(
         padding: const EdgeInsets.only(left: 6),
@@ -1579,12 +1586,11 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
     String value,
     String current,
     ValueChanged<String> onSelected,
-  ) =>
-      ChoiceChip(
-        label: Text(label),
-        selected: current == value,
-        onSelected: (_) => onSelected(value),
-      );
+  ) => ChoiceChip(
+    label: Text(label),
+    selected: current == value,
+    onSelected: (_) => onSelected(value),
+  );
 
   Widget _employeesView() {
     final filtered = _employees.where((raw) {
@@ -1757,11 +1763,11 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
             final stateLabel = isEscaped
                 ? 'هارب'
                 : status.toLowerCase() == 'active'
-                    ? (hasDevice ? 'فعال ومرتبط' : 'فعال وغير مرتبط')
-                    : status.toLowerCase() == 'suspended' ||
-                            status.toLowerCase() == 'inactive'
-                        ? 'موقوف'
-                        : status;
+                ? (hasDevice ? 'فعال ومرتبط' : 'فعال وغير مرتبط')
+                : status.toLowerCase() == 'suspended' ||
+                      status.toLowerCase() == 'inactive'
+                ? 'موقوف'
+                : status;
             final location = _locations
                 .where(
                   (l) =>
@@ -2087,10 +2093,12 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
               (raw['action'] == 'check-in' || raw['action'] == 'check-out'),
         )
         .toList();
-    final checkIns =
-            successful.where((r) => (r as Map)['action'] == 'check-in').length,
-        checkOuts =
-            successful.where((r) => (r as Map)['action'] == 'check-out').length;
+    final checkIns = successful
+            .where((r) => (r as Map)['action'] == 'check-in')
+            .length,
+        checkOuts = successful
+            .where((r) => (r as Map)['action'] == 'check-out')
+            .length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -2349,17 +2357,17 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
   }
 
   Widget _empty(String message) => Card(
-        child: Padding(
-          padding: const EdgeInsets.all(28),
-          child: Column(
-            children: [
-              const Icon(Icons.inbox_outlined, size: 42),
-              const SizedBox(height: 10),
-              Text(message, textAlign: TextAlign.center),
-            ],
-          ),
-        ),
-      );
+    child: Padding(
+      padding: const EdgeInsets.all(28),
+      child: Column(
+        children: [
+          const Icon(Icons.inbox_outlined, size: 42),
+          const SizedBox(height: 10),
+          Text(message, textAlign: TextAlign.center),
+        ],
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -2401,51 +2409,51 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.cloud_off_rounded, size: 48),
-                        const SizedBox(height: 12),
-                        Text(_error!, textAlign: TextAlign.center),
-                        const SizedBox(height: 12),
-                        FilledButton(
-                          onPressed: _load,
-                          child: const Text('إعادة المحاولة'),
-                        ),
-                      ],
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.cloud_off_rounded, size: 48),
+                    const SizedBox(height: 12),
+                    Text(_error!, textAlign: TextAlign.center),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: _load,
+                      child: const Text('إعادة المحاولة'),
                     ),
-                  ),
-                )
-              : RefreshIndicator(
-                  onRefresh: _load,
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-                    children: [
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: List.generate(
-                            labels.length,
-                            (index) => Padding(
-                              padding: const EdgeInsets.only(left: 8),
-                              child: ChoiceChip(
-                                selected: _tab == index,
-                                avatar: Icon(icons[index], size: 17),
-                                label: Text(labels[index]),
-                                onSelected: (_) => setState(() => _tab = index),
-                              ),
-                            ),
+                  ],
+                ),
+              ),
+            )
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                children: [
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: List.generate(
+                        labels.length,
+                        (index) => Padding(
+                          padding: const EdgeInsets.only(left: 8),
+                          child: ChoiceChip(
+                            selected: _tab == index,
+                            avatar: Icon(icons[index], size: 17),
+                            label: Text(labels[index]),
+                            onSelected: (_) => setState(() => _tab = index),
                           ),
                         ),
                       ),
-                      const SizedBox(height: 18),
-                      views[_tab],
-                    ],
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 18),
+                  views[_tab],
+                ],
+              ),
+            ),
     );
   }
 }
