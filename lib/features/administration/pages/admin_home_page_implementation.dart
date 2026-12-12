@@ -331,7 +331,7 @@ class _AdminFeature extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(color: scheme.surface.withValues(alpha: .80), borderRadius: BorderRadius.circular(16), border: Border.all(color: scheme.outline.withValues(alpha: .70))),
-      child: ListTile(onTap: onTap, contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4), leading: Container(width: 45, height: 45, decoration: BoxDecoration(color: _adminSoft.withValues(alpha: .72), borderRadius: BorderRadius.circular(14)), child: Icon(icon, color: scheme.primary)), title: Text(title, style: TextStyle(fontWeight: FontWeight.w800, color: scheme.onSurface, fontSize: 14)), subtitle: Text(subtitle, style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant)), trailing: Icon(Icons.chevron_left_rounded, color: scheme.onSurfaceVariant)),
+      child: ListTile(onTap: onTap, contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4), leading: Container(width: 45, height: 45, decoration: BoxDecoration(color: scheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(14)), child: Icon(icon, color: scheme.primary)), title: Text(title, style: TextStyle(fontWeight: FontWeight.w800, color: scheme.onSurface, fontSize: 14)), subtitle: Text(subtitle, style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant)), trailing: Icon(Icons.chevron_left_rounded, color: scheme.onSurfaceVariant)),
     );
   }
 }
