@@ -1082,7 +1082,14 @@ export async function getBackendDailyRoster(month: string, specialty = "") {
 
 export async function issueBackendDailyRosterDocument(input: {
   month: string;
-  specialty: string;
+  specialty?: string;
+  specialties?: string[];
+  assignments?: Array<{
+    rosterDate: string;
+    specialty?: string;
+    employeeId: string;
+  }>;
+  dailyPages?: boolean;
   template: Record<string, unknown>;
   branding: Record<string, unknown>;
 }) {
@@ -1119,9 +1126,11 @@ export async function saveBackendDailyRosterAssignment(input: {
 
 export async function saveBackendDailyRosterMonth(input: {
   month: string;
-  specialty: string;
+  specialty?: string;
+  specialties?: string[];
   assignments: Array<{
     rosterDate: string;
+    specialty?: string;
     employeeId: string;
     position?: string;
     phone?: string;

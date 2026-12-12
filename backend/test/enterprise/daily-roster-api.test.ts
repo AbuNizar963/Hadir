@@ -15,11 +15,19 @@ function jsonRequest(url: string, method: "GET" | "POST" | "PUT", body?: unknown
   });
 }
 
+function ensureEmployeePhone(d1: ReturnType<typeof createTestDb>["d1"]) {
+  const columns = d1.db.prepare("PRAGMA table_info(employees)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "phone"))
+    d1.exec("ALTER TABLE employees ADD COLUMN phone TEXT");
+}
+
 function seedEmployee(d1: ReturnType<typeof createTestDb>["d1"]) {
+  ensureEmployeePhone(d1);
   d1.exec(
     `INSERT INTO employees(id,job_number,name,status,organization_id,branch_id,department_id)
      VALUES('employee-1','1001','موظف الاختبار','active','org-1','branch-1','dept-1')`,
   );
+  d1.exec("UPDATE employees SET phone='0501234567' WHERE id='employee-1'");
 }
 
 function seedAssignment(d1: ReturnType<typeof createTestDb>["d1"]) {
@@ -54,6 +62,7 @@ test("daily roster API denies staff reads and writes", async () => {
 
 test("daily roster read is filtered to the manager's organization scope", async () => {
   const { DB, d1 } = createTestDb();
+  ensureEmployeePhone(d1);
   d1.exec(`
     INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,branch_id,department_id,created_at)
       VALUES('manager-1','manager-1','hash','Manager','manager',1,'org-1','branch-1',NULL,'2026-12-01');
@@ -129,7 +138,8 @@ test("issued roster snapshots get unique database-bound serials and remain retri
 });
 
 test("an empty or invalid daily roster cannot be issued", async () => {
-  const { DB } = createTestDb();
+  const { DB, d1 } = createTestDb();
+  ensureEmployeePhone(d1);
   const endpoint = "https://hadir.test/api/enterprise/rosters/daily/documents";
   const empty = await handleEnterpriseApi(
     jsonRequest(endpoint, "POST", { month: "2026-12", specialty: "تمريض" }),
@@ -174,7 +184,7 @@ test("an existing daily roster assignment can be edited but not pointed to a mis
     .first<any>();
   assert.equal(updated?.roster_date, "2026-12-02");
   assert.equal(updated?.position, "محقق");
-  assert.equal(updated?.phone, "0999111111");
+  assert.equal(updated?.phone, "0501234567");
   assert.equal(updated?.notes, "تعديل اختباري");
 
   const missingEmployee = await handleEnterpriseApi(
@@ -189,4 +199,266 @@ test("an existing daily roster assignment can be edited but not pointed to a mis
     origin,
   );
   assert.equal(missingEmployee?.status, 404);
+});
+
+test("monthly save accepts dated rows across specialties and uses the employee phone, while retaining legacy specialty payloads", async () => {
+  const { DB, d1 } = createTestDb();
+  seedEmployee(d1);
+  const endpoint = "https://hadir.test/api/enterprise/rosters/daily";
+  const saved = await handleEnterpriseApi(
+    jsonRequest(endpoint, "PUT", {
+      month: "2026-12",
+      specialties: ["تمريض", "طوارئ"],
+      assignments: [
+        { rosterDate: "2026-12-02", specialty: "تمريض", employeeId: "employee-1", phone: "0999000000" },
+        { rosterDate: "2026-12-18", specialty: "طوارئ", employeeId: "employee-1", phone: "0999111111" },
+      ],
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(saved?.status, 200);
+  assert.equal(((await saved!.json()) as any).count, 2);
+  const rows = d1.db.prepare(
+    "SELECT roster_date,specialty,phone FROM daily_roster_assignments ORDER BY roster_date",
+  ).all() as Array<{ roster_date: string; specialty: string; phone: string }>;
+  assert.deepEqual(rows.map((row) => ({ ...row })), [
+    { roster_date: "2026-12-02", specialty: "تمريض", phone: "0501234567" },
+    { roster_date: "2026-12-18", specialty: "طوارئ", phone: "0501234567" },
+  ]);
+
+  const legacy = await handleEnterpriseApi(
+    jsonRequest(endpoint, "PUT", {
+      month: "2026-12",
+      specialty: "تمريض",
+      assignments: [{ rosterDate: "2026-12-25", employeeId: "employee-1", phone: "0111111111" }],
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(legacy?.status, 200);
+  const legacyRow = d1.db.prepare(
+    "SELECT specialty,phone FROM daily_roster_assignments WHERE roster_date='2026-12-25'",
+  ).get() as { specialty: string; phone: string };
+  assert.deepEqual({ ...legacyRow }, { specialty: "تمريض", phone: "0501234567" });
+
+  const read = await handleEnterpriseApi(
+    new Request("https://hadir.test/api/enterprise/rosters/daily?month=2026-12"),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  const assignments = ((await read!.json()) as any).assignments;
+  assert.equal(assignments[0].employeeName, "موظف الاختبار");
+  assert.equal(assignments[0].jobNumber, "1001");
+  assert.equal(assignments[0].phone, "0501234567");
+});
+
+test("monthly save validates actual dates, month membership, specialties, and duplicate rows before writing", async () => {
+  const { DB, d1 } = createTestDb();
+  seedEmployee(d1);
+  const endpoint = "https://hadir.test/api/enterprise/rosters/daily";
+  const invalidRows = [
+    { rosterDate: "2026-02-29", specialty: "تمريض", employeeId: "employee-1" },
+    { rosterDate: "2026-12-32", specialty: "تمريض", employeeId: "employee-1" },
+    { rosterDate: "2027-01-01", specialty: "تمريض", employeeId: "employee-1" },
+    { rosterDate: "2026-12-03", specialty: "طوارئ", employeeId: "employee-1" },
+  ];
+  for (const assignment of invalidRows) {
+    const response = await handleEnterpriseApi(
+      jsonRequest(endpoint, "PUT", {
+        month: "2026-12",
+        specialties: ["تمريض"],
+        assignments: [assignment],
+      }),
+      { DB: DB as any },
+      owner,
+      origin,
+    );
+    assert.equal(response?.status, 400);
+  }
+  const duplicate = await handleEnterpriseApi(
+    jsonRequest(endpoint, "PUT", {
+      month: "2026-12",
+      specialties: ["تمريض"],
+      assignments: [
+        { rosterDate: "2026-12-03", specialty: "تمريض", employeeId: "employee-1" },
+        { rosterDate: "2026-12-03", specialty: "تمريض", employeeId: "employee-1" },
+      ],
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(duplicate?.status, 409);
+  assert.equal(d1.db.prepare("SELECT COUNT(*) AS count FROM daily_roster_assignments").get()?.count, 0);
+});
+
+test("single-day save accepts only a real date, and update preserves specialty and rejects duplicates", async () => {
+  const { DB, d1 } = createTestDb();
+  seedEmployee(d1);
+  seedAssignment(d1);
+  d1.exec(
+    `INSERT INTO daily_roster_assignments
+      (id,roster_date,specialty,employee_id,position,phone,notes,sort_order,created_at,created_by,updated_at)
+     VALUES('duplicate','2026-12-02','تمريض','employee-1','','','',0,'2026-12-01','owner-1','2026-12-01')`,
+  );
+  const endpoint = "https://hadir.test/api/enterprise/rosters/daily";
+  const invalid = await handleEnterpriseApi(
+    jsonRequest(endpoint, "PUT", { rosterDate: "2026-02-29", specialty: "تمريض", employeeId: "employee-1" }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(invalid?.status, 400);
+  const oneDay = await handleEnterpriseApi(
+    jsonRequest(endpoint, "PUT", { rosterDate: "2026-12-20", specialty: "تمريض", employeeId: "employee-1", phone: "0999000000" }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(oneDay?.status, 200);
+  const oneDayRow = d1.db.prepare(
+    "SELECT roster_date,specialty,phone FROM daily_roster_assignments WHERE roster_date='2026-12-20'",
+  ).get() as { roster_date: string; specialty: string; phone: string };
+  assert.deepEqual({ ...oneDayRow }, { roster_date: "2026-12-20", specialty: "تمريض", phone: "0501234567" });
+  const duplicate = await handleEnterpriseApi(
+    jsonRequest(endpoint, "PUT", {
+      id: "2026-12-01:تمريض:employee-1",
+      rosterDate: "2026-12-02",
+      specialty: "طوارئ",
+      employeeId: "employee-1",
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(duplicate?.status, 409);
+  const updated = await handleEnterpriseApi(
+    jsonRequest(endpoint, "PUT", {
+      id: "2026-12-01:تمريض:employee-1",
+      rosterDate: "2026-12-03",
+      specialty: "طوارئ",
+      employeeId: "employee-1",
+      phone: "0999000000",
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(updated?.status, 200);
+  const record = d1.db.prepare(
+    "SELECT roster_date,specialty,phone FROM daily_roster_assignments WHERE id='2026-12-01:تمريض:employee-1'",
+  ).get() as { roster_date: string; specialty: string; phone: string };
+  assert.deepEqual({ ...record }, { roster_date: "2026-12-03", specialty: "تمريض", phone: "0501234567" });
+});
+
+test("monthly and single-row saves deny employees outside the manager's scope", async () => {
+  const { DB, d1 } = createTestDb();
+  ensureEmployeePhone(d1);
+  d1.exec(`
+    INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,branch_id,department_id,created_at)
+      VALUES('manager-1','manager-1','hash','Manager','manager',1,'org-1','branch-1',NULL,'2026-12-01');
+    INSERT INTO employees(id,job_number,name,status,organization_id,branch_id,department_id,phone)
+      VALUES('employee-out','9009','خارج النطاق','active','org-2','branch-2',NULL,'0555000000');
+  `);
+  const endpoint = "https://hadir.test/api/enterprise/rosters/daily";
+  const monthSave = await handleEnterpriseApi(
+    jsonRequest(endpoint, "PUT", {
+      month: "2026-12",
+      specialty: "تمريض",
+      assignments: [{ rosterDate: "2026-12-04", employeeId: "employee-out" }],
+    }),
+    { DB: DB as any },
+    manager,
+    origin,
+  );
+  assert.equal(monthSave?.status, 403);
+  const singleSave = await handleEnterpriseApi(
+    jsonRequest(endpoint, "PUT", {
+      rosterDate: "2026-12-04",
+      specialty: "تمريض",
+      employeeId: "employee-out",
+    }),
+    { DB: DB as any },
+    manager,
+    origin,
+  );
+  assert.equal(singleSave?.status, 403);
+  assert.equal(d1.db.prepare("SELECT COUNT(*) AS count FROM daily_roster_assignments").get()?.count, 0);
+});
+
+test("dailyPages issuance stores an independent page for every month date, including empty days and empty rosters", async () => {
+  const { DB, d1 } = createTestDb();
+  seedEmployee(d1);
+  const save = await handleEnterpriseApi(
+    jsonRequest("https://hadir.test/api/enterprise/rosters/daily", "PUT", {
+      month: "2026-12",
+      specialties: ["تمريض", "طوارئ"],
+      assignments: [
+        { rosterDate: "2026-12-02", specialty: "تمريض", employeeId: "employee-1" },
+        { rosterDate: "2026-12-18", specialty: "طوارئ", employeeId: "employee-1" },
+      ],
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(save?.status, 200);
+  const endpoint = "https://hadir.test/api/enterprise/rosters/daily/documents";
+  const issue = await handleEnterpriseApi(
+    jsonRequest(endpoint, "POST", {
+      month: "2026-12",
+      specialties: ["تمريض", "طوارئ"],
+      dailyPages: true,
+      assignments: [
+        { rosterDate: "2026-12-02", specialty: "تمريض", employeeId: "employee-1" },
+        { rosterDate: "2026-12-18", specialty: "طوارئ", employeeId: "employee-1" },
+      ],
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(issue?.status, 201);
+  const document = ((await issue!.json()) as any).document;
+  const snapshot = JSON.parse(document.snapshotJson);
+  assert.equal(snapshot.dailyPages, true);
+  assert.deepEqual(snapshot.specialties, ["تمريض", "طوارئ"]);
+  assert.equal(snapshot.assignments.length, 2);
+  assert.equal(snapshot.pages.length, 31);
+  assert.equal(snapshot.pages[0].rosterDate, "2026-12-01");
+  assert.equal(snapshot.pages[0].assignments.length, 0);
+  assert.equal(snapshot.pages[1].assignments[0].specialty, "تمريض");
+  assert.equal(snapshot.pages[17].assignments[0].specialty, "طوارئ");
+
+  const emptyIssue = await handleEnterpriseApi(
+    jsonRequest(endpoint, "POST", { month: "2026-11", dailyPages: true }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(emptyIssue?.status, 201);
+  const emptySnapshot = JSON.parse(((await emptyIssue!.json()) as any).document.snapshotJson);
+  assert.equal(emptySnapshot.assignments.length, 0);
+  assert.equal(emptySnapshot.pages.length, 30);
+});
+
+test("document issue reports migration 0052 when its document table is absent", async () => {
+  const { DB, d1 } = createTestDb();
+  ensureEmployeePhone(d1);
+  d1.exec("DROP TABLE daily_roster_documents");
+  const response = await handleEnterpriseApi(
+    jsonRequest("https://hadir.test/api/enterprise/rosters/daily/documents", "POST", {
+      month: "2026-12",
+      dailyPages: true,
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(response?.status, 503);
+  assert.match(String(((await response!.json()) as any).error), /0052/);
 });
