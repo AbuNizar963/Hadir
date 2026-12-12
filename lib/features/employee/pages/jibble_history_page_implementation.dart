@@ -195,10 +195,10 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(children: [
-            const Icon(Icons.calendar_month_rounded, color: scheme.onPrimary, size: 20),
+            Icon(Icons.calendar_month_rounded, color: scheme.onPrimary, size: 20),
             const SizedBox(width: 8),
             Expanded(child: Text('ملخص الدوام', style: TextStyle(color: scheme.onPrimary, fontWeight: FontWeight.w900))),
-            Text(intl.DateFormat('MMMM yyyy', 'ar').format(now), style: const TextStyle(color: scheme.onPrimary.withValues(alpha: .72), fontSize: 10.5)),
+            Text(intl.DateFormat('MMMM yyyy', 'ar').format(now), style: TextStyle(color: scheme.onPrimary.withValues(alpha: .72), fontSize: 10.5)),
           ]),
           const SizedBox(height: 16),
           Row(children: [
