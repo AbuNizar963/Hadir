@@ -16,12 +16,6 @@ class EmployeeCenterPage extends StatefulWidget {
 
 class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
   ColorScheme get _colors => Theme.of(context).colorScheme;
-  Color get _statusPresent => Theme.of(context).brightness == Brightness.dark
-      ? HadirBrand.darkStatusPresent
-      : HadirBrand.lightStatusPresent;
-  Color get _statusLate => Theme.of(context).brightness == Brightness.dark
-      ? HadirBrand.darkStatusLate
-      : HadirBrand.lightStatusLate;
 
   static const _webOrigin = 'https://hadir-9rq.pages.dev';
   final _session = HadirSession();
