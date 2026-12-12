@@ -731,7 +731,11 @@ class _AttendancePageState extends State<AttendancePage>
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.shield_outlined, color: _colors.onPrimary, size: 19),
+                    Icon(
+                      Icons.shield_outlined,
+                      color: _colors.onPrimary,
+                      size: 19,
+                    ),
                     SizedBox(width: 9),
                     Expanded(
                       child: Text(
