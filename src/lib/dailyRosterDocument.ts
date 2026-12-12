@@ -13,7 +13,7 @@ export type DailyRosterDocumentSnapshot = {
 
 type RosterTemplate = {
   title?: string;
-  columns?: Array<"name" | "position">;
+  columns?: Array<"name" | "position" | "phone" | "notes">;
   headerRight?: string;
   headerLeft?: string;
   dailyPages?: boolean;
@@ -57,6 +57,8 @@ export type BuiltDailyRosterDocument = {
 const COLUMN_LABELS = {
   name: "اسم الموظف",
   position: "الاختصاص",
+  phone: "رقم الهاتف",
+  notes: "ملاحظات",
 } as const;
 
 function escapeHtml(value: unknown): string {
@@ -116,7 +118,7 @@ function defaultColumns(columns: RosterTemplate["columns"]): Array<keyof typeof 
   const configured = Array.isArray(columns)
     ? columns.filter((column): column is keyof typeof COLUMN_LABELS => allowed.has(column))
     : [];
-  return configured.length ? configured : ["name", "position"];
+  return Array.from(new Set([...configured, "phone", "notes"]));
 }
 
 function monthDateKeys(month: string): string[] {
@@ -169,7 +171,8 @@ export function buildDailyRosterDocument(
     const valueFor = (column: keyof typeof COLUMN_LABELS) => {
       if (column === "name") return row.employeeName || "—";
       if (column === "position") return rosterPosition(row);
-      return "—";
+      if (column === "phone") return row.phone || "—";
+      return row.notes || "—";
     };
     return `<tr><td class="row-number">${index + 1}</td><td class="date-cell"><strong>${escapeHtml(formatDate(row.rosterDate, timezone))}</strong><br><span>${escapeHtml(row.rosterDate)}</span></td>${columns.map((column) => `<td>${escapeLines(valueFor(column))}</td>`).join("")}</tr>`;
   }).join("");
@@ -198,7 +201,8 @@ export function buildDailyRosterDocument(
       const valueFor = (column: keyof typeof COLUMN_LABELS) => {
         if (column === "name") return row.employeeName || "—";
         if (column === "position") return rosterPosition(row);
-        return "—";
+        if (column === "phone") return row.phone || "—";
+        return row.notes || "—";
       };
       return `<tr><td class="row-number">${index + 1}</td>${columns.map((column) => `<td>${escapeLines(valueFor(column))}</td>`).join("")}</tr>`;
     }).join("");
