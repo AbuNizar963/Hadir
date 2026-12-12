@@ -950,7 +950,7 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
               style: pw.TextStyle(
                 font: bold,
                 fontSize: 10.5,
-                color: PdfColor.fromInt(accent.value),
+                color: PdfColor.fromInt(accent.toARGB32()),
               ),
             ),
           ),
