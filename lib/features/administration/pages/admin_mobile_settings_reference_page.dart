@@ -21,14 +21,14 @@ class AdminMobileSettingsReferencePage extends StatefulWidget {
 
 class _AdminMobileSettingsReferencePageState
     extends State<AdminMobileSettingsReferencePage> {
-  static const bg = HadirBrand.darkBackground;
-  static const card = HadirBrand.darkCard;
-  static const inner = HadirBrand.darkPanel;
-  static const green = HadirBrand.darkPrimary;
-  static const cyan = HadirBrand.darkAccent;
-  static const muted = HadirBrand.darkMuted;
-  static const line = HadirBrand.darkBorder;
-  static const red = HadirBrand.darkDanger;
+  Color get bg => Theme.of(context).scaffoldBackgroundColor;
+  Color get card => Theme.of(context).colorScheme.surface;
+  Color get inner => Theme.of(context).colorScheme.surfaceContainerHighest;
+  Color get green => Theme.of(context).colorScheme.primary;
+  Color get cyan => Theme.of(context).colorScheme.tertiary;
+  Color get muted => Theme.of(context).colorScheme.onSurfaceVariant;
+  Color get line => Theme.of(context).colorScheme.outlineVariant;
+  Color get red => Theme.of(context).colorScheme.error;
 
   final session = HadirSession();
   final ownerName = TextEditingController();
@@ -239,7 +239,7 @@ class _AdminMobileSettingsReferencePageState
             fontWeight: FontWeight.w900,
           ),
         ),
-        content: Text(message, style: const TextStyle(color: muted)),
+        content: Text(message, style: TextStyle(color: muted)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -257,27 +257,27 @@ class _AdminMobileSettingsReferencePageState
 
   InputDecoration input(String hint) => InputDecoration(
     hintText: hint,
-    hintStyle: const TextStyle(color: muted),
+    hintStyle: TextStyle(color: muted),
     filled: true,
-    fillColor: const Color(0xFF070C16),
-    border: const OutlineInputBorder(
+    fillColor: inner.withValues(alpha: .55),
+    border: OutlineInputBorder(
       borderRadius: BorderRadius.all(Radius.circular(12)),
       borderSide: BorderSide(color: line),
     ),
-    enabledBorder: const OutlineInputBorder(
+    enabledBorder: OutlineInputBorder(
       borderRadius: BorderRadius.all(Radius.circular(12)),
       borderSide: BorderSide(color: line),
     ),
-    focusedBorder: const OutlineInputBorder(
+    focusedBorder: OutlineInputBorder(
       borderRadius: BorderRadius.all(Radius.circular(12)),
       borderSide: BorderSide(color: green),
     ),
   );
 
-  Widget eyebrow(String text, {Color color = green}) => Text(
+  Widget eyebrow(String text, {Color? color}) => Text(
     text,
     style: TextStyle(
-      color: color,
+      color: color ?? green,
       fontSize: 10,
       fontWeight: FontWeight.w900,
       letterSpacing: 1.2,
@@ -285,7 +285,7 @@ class _AdminMobileSettingsReferencePageState
     ),
   );
 
-  Widget iconBox(IconData icon, {Color color = green}) => Container(
+  Widget iconBox(IconData icon, {Color? color}) => Container(
     width: 42,
     height: 42,
     decoration: BoxDecoration(
@@ -295,12 +295,12 @@ class _AdminMobileSettingsReferencePageState
     child: Icon(icon, color: color, size: 21),
   );
 
-  Widget box(Widget child, {Color border = line}) => Container(
+  Widget box(Widget child, {Color? border}) => Container(
     padding: const EdgeInsets.all(15),
     decoration: BoxDecoration(
       color: card,
       borderRadius: BorderRadius.circular(22),
-      border: Border.all(color: border),
+      border: Border.all(color: border ?? line),
     ),
     child: child,
   );
@@ -309,10 +309,10 @@ class _AdminMobileSettingsReferencePageState
     String title,
     String subtitle,
     IconData icon, {
-    Color color = green,
+    Color? color,
   }) => Row(
     children: [
-      iconBox(icon, color: color),
+      iconBox(icon, color: color ?? green),
       const SizedBox(width: 9),
       Expanded(
         child: Column(
@@ -337,7 +337,7 @@ class _AdminMobileSettingsReferencePageState
     children: [
       IconButton(
         onPressed: () => setState(() => view = SettingsRefView.home),
-        icon: const Icon(Icons.chevron_right_rounded, color: muted),
+        icon: Icon(Icons.chevron_right_rounded, color: muted),
       ),
       Expanded(
         child: Column(
@@ -832,7 +832,7 @@ class _AdminMobileSettingsReferencePageState
               ],
             ),
           ),
-          const Icon(Icons.chevron_left_rounded, color: muted),
+          Icon(Icons.chevron_left_rounded, color: muted),
         ],
       ),
     ),
@@ -1159,7 +1159,7 @@ class _AdminMobileSettingsReferencePageState
               final value = controller.text.trim();
               if (value.isNotEmpty) onSave(value);
             },
-            icon: const Icon(Icons.save_outlined, color: green, size: 19),
+            icon: Icon(Icons.save_outlined, color: green, size: 19),
           ),
       ],
     );
@@ -1456,14 +1456,14 @@ class _AdminMobileSettingsReferencePageState
                 clearLocation();
                 setState(() => addingLocation = true);
               },
-              icon: const Icon(Icons.add, color: green, size: 17),
+              icon: Icon(Icons.add, color: green, size: 17),
               label: const Text(
                 'إضافة موقع عمل جديد',
                 style: TextStyle(color: green),
               ),
             ),
             if (addingLocation) ...[
-              const Divider(color: line, height: 20),
+              Divider(color: line, height: 20),
               fieldController('اسم الموقع', locationName),
               const SizedBox(height: 7),
               fieldController('خط العرض', locationLat),
@@ -1911,7 +1911,7 @@ class _AdminMobileSettingsReferencePageState
             health.entries
                 .map((entry) => '${entry.key}: ${entry.value}')
                 .join('\n'),
-            style: const TextStyle(color: muted),
+            style: TextStyle(color: muted),
           ),
           actions: [
             TextButton(
@@ -1973,7 +1973,7 @@ class _AdminMobileSettingsReferencePageState
         body: Stack(
           children: [
             if (loading)
-              const Center(child: CircularProgressIndicator(color: green))
+              Center(child: CircularProgressIndicator(color: green))
             else
               body,
             if (error != null && !loading)
