@@ -60,10 +60,14 @@ type Theme = "light" | "dark" | "system";
 function readTheme(): Theme {
   if (typeof window === "undefined") return "system";
 
-  const value = localStorage.getItem(THEME_KEY);
-  return value === "light" || value === "dark" || value === "system"
-    ? value
-    : "system";
+  try {
+    const value = window.localStorage.getItem(THEME_KEY);
+    return value === "light" || value === "dark" || value === "system"
+      ? value
+      : "system";
+  } catch {
+    return "system";
+  }
 }
 
 async function loadEmployeeUnreadCount(employeeId: string) {
