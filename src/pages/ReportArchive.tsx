@@ -262,7 +262,7 @@ export default function ReportArchive() {
         )}
 
         {refreshingArchive && archiveProgress && (
-          <Card className="border-primary/30 bg-primary/5">
+          <Card className="border-border/70 bg-card/70">
             <CardContent className="flex items-center gap-3 p-4 text-sm font-semibold text-primary">
               <RefreshCw className="h-4 w-4 animate-spin" />
               <span>{archiveProgress}</span>
