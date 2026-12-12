@@ -355,7 +355,7 @@ class _AppUpdatePageState extends State<AppUpdatePage> {
                               dimension: 17,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                color: Colors.white,
+                                color: scheme.onPrimary,
                               ),
                             )
                           : const Icon(Icons.manage_search_rounded),
