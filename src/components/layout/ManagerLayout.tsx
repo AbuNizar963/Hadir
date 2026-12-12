@@ -47,6 +47,7 @@ import {
   type DiagnosticEntry,
 } from "@/lib/systemDiagnostics";
 import { setSystemTimeZone } from "@/lib/systemTimezone";
+import { applyTheme } from "@/lib/theme";
 
 const THEME_KEY = "hadir.theme";
 
@@ -162,21 +163,6 @@ function readTheme(): "light" | "dark" | "system" {
   } catch {
     return "system";
   }
-}
-
-function applyTheme(theme: "light" | "dark" | "system") {
-  if (typeof document === "undefined") return;
-
-  const dark =
-    theme === "dark" ||
-    (theme === "system" &&
-      window.matchMedia("(prefers-color-scheme: dark)").matches);
-
-  document.documentElement.classList.toggle("dark", dark);
-  document.documentElement.style.colorScheme = dark ? "dark" : "light";
-  document
-    .querySelector<HTMLMetaElement>('meta[name="theme-color"]')
-    ?.setAttribute("content", dark ? "#0b0f14" : "#f9fafb");
 }
 
 export default function ManagerLayout({
