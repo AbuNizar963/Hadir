@@ -85,7 +85,7 @@ export const ATTENDANCE_STATUS_COLORS: Record<
   },
   ESCAPED: {
     background: "#7f1d1d",
-    foreground: "#ffffff",
+    foreground: "#b91c1c",
     border: "#7f1d1d",
   },
   REST: {
