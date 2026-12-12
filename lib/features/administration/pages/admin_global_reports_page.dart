@@ -405,7 +405,26 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
           rows: _rows.map((row) => DataRow(cells: [
                 DataCell(Text('${row['attendanceDay'] ?? '—'}')),
                 DataCell(Text('${row['employeeName'] ?? row['employeeId'] ?? '—'}')),
-                DataCell(Text(_displayStatus(row))),
+                DataCell(
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.circle,
+                        size: 8,
+                        color: attendanceReportStatusColor(context, row),
+                      ),
+                      const SizedBox(width: 7),
+                      Text(
+                        _displayStatus(row),
+                        style: TextStyle(
+                          color: attendanceReportStatusColor(context, row),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
                 DataCell(Text(_note(row))),
                 DataCell(Text(_clock(row['checkInAt']))),
                 DataCell(Text(_clock(row['checkOutAt']))),
