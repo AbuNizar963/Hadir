@@ -74,7 +74,7 @@ const monthKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart
 const dateKey = `${monthKey}-${String(today.getDate()).padStart(2, "0")}`;
 const columnLabels: Record<ColumnKey, string> = {
   name: "اسم الموظف",
-  position: "الصفة / الاختصاص",
+  position: "الاختصاص",
 };
 const defaultTemplate: RosterTemplate = {
   title: "جدول المناوبات اليومية",
