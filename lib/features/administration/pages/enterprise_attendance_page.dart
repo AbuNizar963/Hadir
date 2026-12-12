@@ -5,6 +5,7 @@ import 'package:timezone/timezone.dart' as tz;
 import '../../../core/api.dart';
 import '../../../core/attendance_engine/api.dart';
 import '../../../core/session.dart';
+import '../attendance_report_presentation.dart';
 
 bool _enterpriseZonesReady = false;
 
@@ -295,7 +296,24 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
                           row['employeeId']?.toString() ?? '',
                       style: const TextStyle(fontWeight: FontWeight.w900),
                     )),
-                    Chip(label: Text(label), visualDensity: VisualDensity.compact),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.circle,
+                          size: 8,
+                          color: attendanceReportStatusColor(context, row),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          label,
+                          style: TextStyle(
+                            color: attendanceReportStatusColor(context, row),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
                 Text('المجدول: ${_time(row['scheduledStart'])} – ${_time(row['scheduledEnd'])}'),
