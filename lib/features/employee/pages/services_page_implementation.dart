@@ -186,7 +186,6 @@ class _ServicesPageState extends State<ServicesPage> {
     final scheme = baseTheme.colorScheme;
 
     return baseTheme.copyWith(
-      useMaterial3: true,
       colorScheme: scheme,
       scaffoldBackgroundColor: scheme.surface,
       appBarTheme: baseTheme.appBarTheme.copyWith(
