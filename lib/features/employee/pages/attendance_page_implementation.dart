@@ -436,11 +436,11 @@ class _AttendancePageState extends State<AttendancePage>
               ),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(17),
-                borderSide: const BorderSide(color: _line),
+                borderSide: BorderSide(color: scheme.outlineVariant),
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(17),
-                borderSide: const BorderSide(color: _brand, width: 1.4),
+                borderSide: BorderSide(color: scheme.primary, width: 1.4),
               ),
               labelStyle: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
               prefixIconColor: scheme.onSurfaceVariant,
