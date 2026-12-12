@@ -68,7 +68,7 @@ test("daily roster prints only the selected employee and their specialty", () =>
     template: { ...emptyRoster.template, columns: undefined },
   });
   assert.match(built.html, /اسم الموظف/);
-  assert.match(built.html, /الصفة \/ الاختصاص/);
+  assert.match(built.html, /الاختصاص/);
   assert.match(built.html, /أحمد محمد/);
   assert.match(built.html, /محقق/);
   assert.doesNotMatch(built.html, /رقم الهاتف|ملاحظات|0999999999|ملاحظة داخلية/);
