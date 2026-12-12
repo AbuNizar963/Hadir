@@ -211,7 +211,7 @@ class _AdminMobileDashboardPageState extends State<AdminMobileDashboardPage> {
       case 'INVALID':
         return 'جدول غير صالح';
       case 'OPEN':
-        return 'دوام مفتوح';
+        return 'انصراف معلق';
       default:
         return 'غير محدد';
     }
