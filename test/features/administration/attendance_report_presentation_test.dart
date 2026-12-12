@@ -1,8 +1,35 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hadir/features/administration/attendance_report_presentation.dart';
 
 void main() {
   group('attendance report presentation', () {
+    testWidgets('uses semantic report colours as status accents', (tester) async {
+      late Color present;
+      late Color lateArrival;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) {
+              present = attendanceReportStatusColor(
+                context,
+                <String, dynamic>{'status': 'PRESENT'},
+              );
+              lateArrival = attendanceReportStatusColor(
+                context,
+                <String, dynamic>{'status': 'LATE'},
+              );
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+
+      expect(present, const Color(0xFF166534));
+      expect(lateArrival, const Color(0xFF92400E));
+      expect(present, isNot(lateArrival));
+    });
+
     test('treats a missing checkout as its own report status', () {
       final row = <String, dynamic>{
         'status': 'PRESENT',
