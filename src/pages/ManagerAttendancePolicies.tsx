@@ -230,7 +230,7 @@ export default function ManagerAttendancePolicies() {
     <ManagerLayout title="سياسات الحضور المؤسسية" subtitle="إدارة نسخ سياسات الحضور بسريان مؤرخ على مستوى المؤسسة أو الفرع أو القسم">
       <div className="space-y-5" dir="rtl">
         {error && <div role="alert" className="flex items-start gap-2 rounded-lg border border-border/70 bg-card p-3 text-sm text-destructive"><AlertTriangle className="mt-0.5 h-4 w-4" />{error}</div>}
-        {success && <div role="status" className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3 text-sm">{success}</div>}
+        {success && <div role="status" className="rounded-lg border border-border/70 bg-card p-3 text-sm text-emerald-700 dark:text-emerald-300">{success}</div>}
 
         <Card>
           <CardHeader><CardTitle className="flex items-center gap-2"><ShieldCheck className="h-5 w-5" /> إنشاء نسخة سياسة جديدة</CardTitle></CardHeader>
