@@ -4,7 +4,9 @@ import 'package:hadir/features/administration/attendance_report_presentation.dar
 
 void main() {
   group('attendance report presentation', () {
-    testWidgets('uses report semantic accents with light and dark contrast', (tester) async {
+    testWidgets(
+      'uses report semantic accents with light and dark contrast',
+      (tester) async {
       Future<(Color, Color)> readColours(ThemeData theme) async {
         late Color present;
         late Color lateArrival;
@@ -69,8 +71,8 @@ void main() {
         attendanceReportNote(<String, dynamic>{'status': 'ESCAPED'}),
         'هرب من العمل',
       );
-    });
-
+      },
+    );
 
     test('maps attendance sources to the same labels as the web report', () {
       expect(attendanceReportSourceLabel('AUTOMATIC_VIP'), 'تلقائي VIP');
