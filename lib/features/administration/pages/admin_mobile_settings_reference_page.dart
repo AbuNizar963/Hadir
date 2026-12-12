@@ -285,15 +285,18 @@ class _AdminMobileSettingsReferencePageState
     ),
   );
 
-  Widget iconBox(IconData icon, {Color? color}) => Container(
-    width: 42,
-    height: 42,
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: .10),
-      borderRadius: BorderRadius.circular(13),
-    ),
-    child: Icon(icon, color: color, size: 21),
-  );
+  Widget iconBox(IconData icon, {Color? color}) {
+    final iconColor = color ?? green;
+    return Container(
+      width: 42,
+      height: 42,
+      decoration: BoxDecoration(
+        color: iconColor.withValues(alpha: .10),
+        borderRadius: BorderRadius.circular(13),
+      ),
+      child: Icon(icon, color: iconColor, size: 21),
+    );
+  }
 
   Widget box(Widget child, {Color? border}) => Container(
     padding: const EdgeInsets.all(15),
