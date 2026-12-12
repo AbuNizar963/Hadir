@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { currentSession } from "@/lib/auth";
 import { backendLogout, getBackendSystemTimeZone } from "@/lib/backend";
 import { setSystemTimeZone } from "@/lib/systemTimezone";
+import { applyTheme } from "@/lib/theme";
 import { getNotifications, syncNotificationsFromD1 } from "@/lib/notifications";
 import "./EmployeeLayout.css";
 
@@ -59,25 +60,14 @@ type Theme = "light" | "dark" | "system";
 function readTheme(): Theme {
   if (typeof window === "undefined") return "system";
 
-  const value = localStorage.getItem(THEME_KEY);
-  return value === "light" || value === "dark" || value === "system"
-    ? value
-    : "system";
-}
-
-function applyTheme(theme: Theme) {
-  if (typeof document === "undefined") return;
-
-  const dark =
-    theme === "dark" ||
-    (theme === "system" &&
-      window.matchMedia("(prefers-color-scheme: dark)").matches);
-
-  document.documentElement.classList.toggle("dark", dark);
-  document.documentElement.style.colorScheme = dark ? "dark" : "light";
-  document
-    .querySelector<HTMLMetaElement>('meta[name="theme-color"]')
-    ?.setAttribute("content", dark ? "#0b0f14" : "#f9fafb");
+  try {
+    const value = window.localStorage.getItem(THEME_KEY);
+    return value === "light" || value === "dark" || value === "system"
+      ? value
+      : "system";
+  } catch {
+    return "system";
+  }
 }
 
 async function loadEmployeeUnreadCount(employeeId: string) {

@@ -433,10 +433,7 @@ const EmployeeRow = memo(function EmployeeRow({
   const statusStyle = getAttendanceStatusStyle(row.status);
 
   return (
-    <div
-      className="flex items-center justify-between gap-3 rounded-xl border p-3"
-      style={statusStyle}
-    >
+    <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-3">
       <div className="min-w-0">
         <span className="block truncate font-semibold" title={row.employeeName}>
           {row.employeeName}
@@ -446,7 +443,7 @@ const EmployeeRow = memo(function EmployeeRow({
           {row.jobNumber ? ` · ${row.jobNumber}` : ""}
         </span>
       </div>
-      <span className="shrink-0 rounded-full bg-background/70 px-2 py-1 text-[11px] font-bold">
+      <span className="shrink-0 px-1 py-1 text-[11px] font-bold" style={statusStyle}>
         {status}
       </span>
     </div>
@@ -486,13 +483,13 @@ function StatusShortcut({
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      style={semanticStyle}
       className={`hud-card flex min-h-[116px] items-center justify-between gap-3 p-4 text-center transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${tone === "all" ? "border-border bg-secondary/30 text-foreground" : ""} ${
         active ? "ring-2 ring-primary/40" : ""
       }`}
     >
       <span
-        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-background/70"
+        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-secondary/50"
+        style={semanticStyle}
         aria-hidden="true"
       >
         {icon}

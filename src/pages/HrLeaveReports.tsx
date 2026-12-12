@@ -297,7 +297,7 @@ export default function HrLeaveReports() {
           </CardContent>
         </Card>
         {report?.truncated && (
-          <div role="status" className="rounded-lg border border-amber-400/50 bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950/30 dark:text-amber-100">
+          <div role="status" className="rounded-lg border border-border/70 bg-card p-3 text-sm text-amber-700 dark:text-amber-300">
             تم بلوغ حد السجلات المعروضة لهذا التقرير؛ النتائج الحالية جزئية وليست إجمالي الفترة. ضيّق الفترة الزمنية أو حدّد الموظف أو نوع الإجازة للحصول على نتائج أدق.
           </div>
         )}

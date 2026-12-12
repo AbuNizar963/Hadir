@@ -682,7 +682,7 @@ export default function DailyAttendanceReports() {
         .global-attendance-print-table tr { break-inside: avoid !important; page-break-inside: avoid !important; }
         .global-attendance-print-center { text-align: center; }
         .global-attendance-print-table, .global-attendance-print-table * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-        .global-attendance-print-status { display: inline-block; border: 0.35mm solid currentColor; border-radius: 999px; padding: 1.2mm 3mm; font-weight: 800; white-space: nowrap; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .global-attendance-print-status { display: inline-block; border: 0.35mm solid #94a3b8; border-radius: 999px; padding: 1.2mm 3mm; font-weight: 800; white-space: nowrap; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         ${attendanceStatusPrintCss}
         .global-attendance-print-summary { display: flex; align-items: center; justify-content: center; gap: 10mm; margin-top: 4mm; padding-top: 3mm; border-top: 0.5mm solid #111; font-size: 11pt; font-weight: 900; break-inside: avoid; page-break-inside: avoid; }
         .global-attendance-print-summary-item { white-space: nowrap; }
@@ -1042,13 +1042,13 @@ export default function DailyAttendanceReports() {
                           >
                             <CartesianGrid
                               vertical={false}
-                              stroke="#e2e8f0"
+                              stroke="hsl(var(--border))"
                               strokeDasharray="3 3"
                             />
                             <XAxis
                               dataKey="attendanceDay"
                               tickFormatter={formatChartDate}
-                              tick={{ fontSize: 11, fill: "#64748b" }}
+                              tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
                               axisLine={false}
                               tickLine={false}
                               minTickGap={16}
@@ -1056,7 +1056,7 @@ export default function DailyAttendanceReports() {
                             <YAxis
                               yAxisId="count"
                               allowDecimals={false}
-                              tick={{ fontSize: 11, fill: "#64748b" }}
+                              tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
                               axisLine={false}
                               tickLine={false}
                               width={34}
@@ -1068,7 +1068,7 @@ export default function DailyAttendanceReports() {
                               tickFormatter={(value) =>
                                 `${Math.round(Number(value))}%`
                               }
-                              tick={{ fontSize: 11, fill: "#64748b" }}
+                              tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
                               axisLine={false}
                               tickLine={false}
                               width={42}
@@ -1203,13 +1203,13 @@ export default function DailyAttendanceReports() {
                           >
                             <CartesianGrid
                               horizontal={false}
-                              stroke="#e2e8f0"
+                              stroke="hsl(var(--border))"
                               strokeDasharray="3 3"
                             />
                             <XAxis
                               type="number"
                               allowDecimals={false}
-                              tick={{ fontSize: 11, fill: "#64748b" }}
+                              tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
                               axisLine={false}
                               tickLine={false}
                             />
@@ -1217,7 +1217,7 @@ export default function DailyAttendanceReports() {
                               type="category"
                               dataKey="name"
                               width={98}
-                              tick={{ fontSize: 11, fill: "#475569" }}
+                              tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
                               axisLine={false}
                               tickLine={false}
                               interval={0}
@@ -1279,19 +1279,19 @@ export default function DailyAttendanceReports() {
                           >
                             <CartesianGrid
                               vertical={false}
-                              stroke="#e2e8f0"
+                              stroke="hsl(var(--border))"
                               strokeDasharray="3 3"
                             />
                             <XAxis
                               dataKey="attendanceDay"
                               tickFormatter={formatChartDate}
-                              tick={{ fontSize: 11, fill: "#64748b" }}
+                              tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
                               axisLine={false}
                               tickLine={false}
                               minTickGap={16}
                             />
                             <YAxis
-                              tick={{ fontSize: 11, fill: "#64748b" }}
+                              tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
                               tickFormatter={(value) =>
                                 `${Math.round(Number(value) / 60)}س`
                               }
@@ -1371,13 +1371,13 @@ export default function DailyAttendanceReports() {
                           >
                             <CartesianGrid
                               horizontal={false}
-                              stroke="#e2e8f0"
+                              stroke="hsl(var(--border))"
                               strokeDasharray="3 3"
                             />
                             <XAxis
                               type="number"
                               allowDecimals={false}
-                              tick={{ fontSize: 11, fill: "#64748b" }}
+                              tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
                               axisLine={false}
                               tickLine={false}
                             />
@@ -1385,7 +1385,7 @@ export default function DailyAttendanceReports() {
                               type="category"
                               dataKey="name"
                               width={150}
-                              tick={{ fontSize: 11, fill: "#475569" }}
+                              tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
                               axisLine={false}
                               tickLine={false}
                               interval={0}
@@ -1412,7 +1412,7 @@ export default function DailyAttendanceReports() {
                               <LabelList
                                 dataKey="value"
                                 position="right"
-                                fill="#475569"
+                                fill="hsl(var(--muted-foreground))"
                                 fontSize={11}
                               />
                             </Bar>

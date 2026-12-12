@@ -303,12 +303,12 @@ function EmployeeCardBase({
             }
           />
           <span
-            className={`rounded-full px-2 py-1 text-[10px] font-bold ${e.status === "active" ? "bg-primary/10 text-primary" : "bg-destructive/10 text-destructive"}`}
+            className={`rounded-full border border-border/70 bg-secondary/60 px-2 py-1 text-[10px] font-bold ${e.status === "active" ? "text-primary" : "text-destructive"}`}
           >
             {e.status === "active" ? "فعال" : e.status === "inactive" ? "مؤرشف" : "موقوف"}
           </span>
           {e.isVip && (
-            <span className="rounded-full border border-amber-400/40 bg-amber-400/10 px-2 py-1 text-[10px] font-black text-amber-500">
+            <span className="rounded-full border border-border/70 bg-secondary/60 px-2 py-1 text-[10px] font-black text-amber-600 dark:text-amber-300">
               ★ VIP
             </span>
           )}
@@ -368,7 +368,7 @@ function EmployeeCardBase({
               autoCheckOut: enabled,
             });
           }}
-          className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-black transition ${e.isVip ? "border-amber-400/50 bg-amber-400/10 text-amber-500" : "border-border/70 bg-secondary/40 text-muted-foreground hover:bg-secondary"}`}
+          className={`inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/70 bg-secondary/40 px-2.5 text-[11px] font-black transition ${e.isVip ? "text-amber-600 dark:text-amber-300" : "text-muted-foreground hover:bg-secondary"}`}
           title={
             e.isVip
               ? "VIP: التحضير والانصراف التلقائيان مفعّلان"
@@ -1290,7 +1290,7 @@ export default function ManagerEmployees() {
           <section
             role="status"
             aria-live="polite"
-            className="hud-card border-amber-500/30 bg-amber-500/5 p-4"
+            className="hud-card border-border/70 bg-card/70 p-4"
           >
             <div className="flex items-start gap-3">
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
@@ -1705,9 +1705,9 @@ export default function ManagerEmployees() {
             )}
           </section>
         )}
-        <section className="hud-card overflow-hidden border-primary/25 bg-primary/[0.025] p-5 sm:p-6">
+        <section className="hud-card overflow-hidden border-border/70 bg-card/70 p-5 sm:p-6">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-6">
-            <div className="rounded-2xl border border-sky-400/25 bg-sky-500/[0.07] p-4 text-right shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg">
+            <div className="rounded-2xl border border-border/70 bg-secondary/40 p-4 text-right shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-sky-700 dark:text-sky-300">
                   الإجمالي
@@ -1722,7 +1722,7 @@ export default function ManagerEmployees() {
                 {stats.total}
               </div>
             </div>
-            <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/[0.07] p-4 text-right shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg">
+            <div className="rounded-2xl border border-border/70 bg-secondary/40 p-4 text-right shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
                   فعال
@@ -1737,7 +1737,7 @@ export default function ManagerEmployees() {
                 {stats.active}
               </div>
             </div>
-            <div className="rounded-2xl border border-rose-400/25 bg-rose-500/[0.07] p-4 text-right shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg">
+            <div className="rounded-2xl border border-border/70 bg-secondary/40 p-4 text-right shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-rose-700 dark:text-rose-300">
                   موقوف
@@ -1752,7 +1752,7 @@ export default function ManagerEmployees() {
                 {stats.suspended}
               </div>
             </div>
-            <div className="rounded-2xl border border-violet-400/25 bg-violet-500/[0.07] p-4 text-right shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg">
+            <div className="rounded-2xl border border-border/70 bg-secondary/40 p-4 text-right shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-violet-700 dark:text-violet-300">
                   أجهزة موثقة
@@ -1767,7 +1767,7 @@ export default function ManagerEmployees() {
                 {stats.devices}
               </div>
             </div>
-            <div className="rounded-2xl border border-amber-400/25 bg-amber-500/[0.07] p-4 text-right shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg">
+            <div className="rounded-2xl border border-border/70 bg-secondary/40 p-4 text-right shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-amber-700 dark:text-amber-300">
                   VIP مفعل
@@ -1782,7 +1782,7 @@ export default function ManagerEmployees() {
                 {stats.vip}
               </div>
             </div>
-            <div className="rounded-2xl border border-red-400/25 bg-red-500/[0.07] p-4 text-right shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg">
+            <div className="rounded-2xl border border-border/70 bg-secondary/40 p-4 text-right shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-red-700 dark:text-red-300">
                   هارب الآن

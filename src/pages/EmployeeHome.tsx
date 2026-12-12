@@ -278,13 +278,11 @@ function SmartCountdownPanel({
   const units = getCountdownDisplayUnits(remaining ?? 0, dayMode);
 
   const tones: Record<SmartCountdownState["tone"], string> = {
-    blue: "border-accent/30 bg-accent/10 text-accent",
-    amber:
-      "border-[hsl(var(--warning))]/30 bg-[hsl(var(--warning))]/10 text-[hsl(var(--warning))]",
-    green: "border-primary/30 bg-primary/10 text-primary",
-    purple:
-      "border-[hsl(var(--chart-violet))]/30 bg-[hsl(var(--chart-violet))]/10 text-[hsl(var(--chart-violet))]",
-    cyan: "border-accent/30 bg-accent/10 text-accent",
+    blue: "border-border/70 bg-secondary/50 text-accent",
+    amber: "border-border/70 bg-secondary/50 text-[hsl(var(--warning))]",
+    green: "border-border/70 bg-secondary/50 text-primary",
+    purple: "border-border/70 bg-secondary/50 text-[hsl(var(--chart-violet))]",
+    cyan: "border-border/70 bg-secondary/50 text-accent",
   };
 
   const formatUnit = (value: number) =>
@@ -1247,14 +1245,14 @@ export default function EmployeeHome() {
             return <SmartCountdownPanel state={smartState} now={now} />;
           })()}
           {late > 0 && (
-            <div className="mt-3 rounded-xl border border-[hsl(var(--warning))]/40 bg-[hsl(var(--warning))]/10 p-3 text-xs text-[hsl(var(--warning))]">
+            <div className="mt-3 rounded-xl border border-border/70 bg-card/70 p-3 text-xs text-[hsl(var(--warning))]">
               تم رصد تأخر {normalizeDigits(String(late))} دقيقة عن بداية الفترة.
             </div>
           )}
         </section>
         {attendanceError && (
           <div
-            className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive"
+            className="rounded-xl border border-border/70 bg-card p-4 text-sm text-destructive"
             role="alert"
           >
             <div>{attendanceError}</div>
