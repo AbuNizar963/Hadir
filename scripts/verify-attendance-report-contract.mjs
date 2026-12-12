@@ -40,6 +40,12 @@ const checks = [
       webReport.includes("getAttendanceStatusStyle"),
   ],
   [
+    "Printed attendance statuses use semantic text colors and a neutral border",
+    attendanceStatus.includes("color: ${colors.foreground} !important;") &&
+      webReport.includes("border: 0.35mm solid #94a3b8") &&
+      !attendanceStatus.includes("background: ${colors.background} !important;"),
+  ],
+  [
     "Legacy daily-print styles and their obsolete turquoise palette are removed",
     !reportPrintCss.includes(".daily-print-status") &&
       !reportPrintCss.includes(".daily-print-report") &&
