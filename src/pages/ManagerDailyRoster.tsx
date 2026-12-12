@@ -39,7 +39,7 @@ import {
 } from "lucide-react";
 import type { Employee } from "@/types";
 
-type ColumnKey = "name" | "position";
+type ColumnKey = "name" | "position" | "phone" | "notes";
 type RosterTemplate = {
   title: string;
   columns: ColumnKey[];
@@ -75,10 +75,12 @@ const dateKey = `${monthKey}-${String(today.getDate()).padStart(2, "0")}`;
 const columnLabels: Record<ColumnKey, string> = {
   name: "اسم الموظف",
   position: "الاختصاص",
+  phone: "رقم الهاتف",
+  notes: "ملاحظات",
 };
 const defaultTemplate: RosterTemplate = {
   title: "جدول المناوبات اليومية",
-  columns: ["name", "position"],
+  columns: ["name", "position", "phone", "notes"],
   headerRight: "",
   headerLeft: "",
   recipient: "",
@@ -121,12 +123,12 @@ function normalizeTemplate(value: unknown): RosterTemplate {
   const config = value as Record<string, unknown>;
   const validColumns = Array.isArray(config.columns)
     ? config.columns.filter((column): column is ColumnKey =>
-        column === "name" || column === "position",
+        column === "name" || column === "position" || column === "phone" || column === "notes",
       )
     : defaultTemplate.columns;
   return {
     title: typeof config.title === "string" ? config.title : defaultTemplate.title,
-    columns: validColumns.length ? validColumns : defaultTemplate.columns,
+    columns: Array.from(new Set([...validColumns, "phone", "notes"])) as ColumnKey[],
     headerRight: typeof config.headerRight === "string" ? config.headerRight : defaultTemplate.headerRight,
     headerLeft: typeof config.headerLeft === "string" ? config.headerLeft : defaultTemplate.headerLeft,
     recipient: typeof config.recipient === "string" ? config.recipient : defaultTemplate.recipient,
@@ -184,7 +186,6 @@ export default function ManagerDailyRoster() {
   const [documents, setDocuments] = useState<DailyRosterIssuedDocument[]>([]);
   const [documentsReady, setDocumentsReady] = useState(true);
   const [template, setTemplate] = useState<RosterTemplate>(defaultTemplate);
-  const [monthlyEmployeeIds, setMonthlyEmployeeIds] = useState<string[]>([]);
   const [selectedEmployee, setSelectedEmployee] = useState("");
   const [assignmentSpecialty, setAssignmentSpecialty] = useState("");
   const [notes, setNotes] = useState("");
@@ -216,7 +217,6 @@ export default function ManagerDailyRoster() {
     () => new Map(employees.map((employee) => [String(employee.id), employee])),
     [employees],
   );
-  const selectedEmployeeSet = useMemo(() => new Set(monthlyEmployeeIds), [monthlyEmployeeIds]);
   const monthDateKeys = useMemo(() => {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return [];
     const [year, monthNumber] = month.split("-").map(Number);
@@ -229,7 +229,6 @@ export default function ManagerDailyRoster() {
       .filter((assignment) => {
         const employee = employeeById.get(String(assignment.employeeId));
         return selectedSpecialtySet.has(String(assignment.specialty))
-          && selectedEmployeeSet.has(String(assignment.employeeId))
           && !!employee
           && Array.isArray(employee.specialties)
           && employee.specialties.map(String).includes(String(assignment.specialty))
@@ -248,7 +247,7 @@ export default function ManagerDailyRoster() {
         || left.specialty.localeCompare(right.specialty, "ar")
         || left.sortOrder - right.sortOrder
         || String(left.employeeName || "").localeCompare(String(right.employeeName || ""), "ar"));
-  }, [assignments, employeeById, monthDateKeys, selectedEmployeeSet, selectedSpecialtySet, selectedSpecialties.length]);
+  }, [assignments, employeeById, monthDateKeys, selectedSpecialtySet, selectedSpecialties.length]);
   const dayAssignments = useMemo(
     () => calculatedAssignments.filter((assignment) => assignment.rosterDate === date),
     [calculatedAssignments, date],
@@ -344,7 +343,6 @@ export default function ManagerDailyRoster() {
 
   useEffect(() => {
     if (editingId) return;
-    setMonthlyEmployeeIds(employeesForSpecialties.map((employee) => String(employee.id)));
     setSelectedEmployee((current) => employeesForSpecialties.some((employee) => String(employee.id) === current) ? current : "");
     setAssignmentSpecialty((current) => selectedSpecialties.includes(current) ? current : selectedSpecialties[0] || "");
     setNotes("");
@@ -378,8 +376,7 @@ export default function ManagerDailyRoster() {
       return;
     }
     const employee = employeeById.get(selectedEmployee);
-    if (!employee || !selectedEmployeeSet.has(selectedEmployee)
-      || !selectedSpecialtySet.has(assignmentSpecialty)
+    if (!employee || !selectedSpecialtySet.has(assignmentSpecialty)
       || !Array.isArray(employee.specialties)
       || !employee.specialties.map(String).includes(assignmentSpecialty)) {
       setError("لا يمكن حفظ موظف خارج الموظفين المحددين أو خارج الاختصاصات المختارة.");
@@ -470,8 +467,8 @@ export default function ManagerDailyRoster() {
         month,
         specialty: selectedSpecialties.length === 1 ? selectedSpecialties[0] : "",
         specialties: selectedSpecialties,
-        assignments: assignmentsForDocument.map(({ rosterDate, specialty: rowSpecialty, employeeId, notes: rowNotes, sortOrder }) => ({
-          rosterDate, specialty: rowSpecialty, employeeId, position: rowSpecialty, notes: rowNotes, sortOrder,
+        assignments: assignmentsForDocument.map(({ rosterDate, specialty: rowSpecialty, employeeId }) => ({
+          rosterDate, specialty: rowSpecialty, employeeId,
         })),
         dailyPages: true,
         template: { ...template, dailyPages: true },
@@ -594,52 +591,50 @@ export default function ManagerDailyRoster() {
 
         <Card>
           <CardHeader>
-              <CardTitle className="flex items-center gap-2"><Users className="h-5 w-5 text-primary" />الموظفون المتاحون للتكليف</CardTitle>
-              <CardDescription>
-              حدد الموظفين الذين تسمح الإدارة بتكليفهم. هذه القائمة لا تنشئ مناوبات تلقائياً؛ لا يظهر الموظف في يوم معين إلا إذا كان يوم عمل مجدولاً له، ثم تختار الإدارة المكلف من نموذج ذلك اليوم.
-              </CardDescription>
+            <CardTitle className="flex items-center gap-2"><Users className="h-5 w-5 text-primary" />الموظفون المطابقون للاختصاص ودوام اليوم</CardTitle>
+            <CardDescription>
+              يبحث Hadir تلقائياً في ملفات الموظفين عن أصحاب الاختصاصات المحددة، ثم يطابقهم مع جدول الدوام المركزي للتاريخ المختار. تظهر هنا الأسماء المجدولة فقط؛ وتبقى سلطة اختيار المناوب للإدارة.
+            </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="space-y-3">
             {!selectedSpecialties.length ? (
-              <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">اختر اختصاصاً واحداً أو أكثر لعرض الموظفين المرتبطين بها.</p>
-            ) : employeesForSpecialties.length === 0 ? (
-              <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">لا يوجد موظفون مرتبطون بالاختصاصات المحددة في بيانات الموظفين.</p>
+              <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">اختر اختصاصاً لبدء البحث عن موظفيه المجدولين في هذا اليوم.</p>
+            ) : scheduledEmployees.length === 0 ? (
+              <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">لا يوجد موظف من الاختصاصات المحددة مجدول للعمل في هذا التاريخ.</p>
             ) : (
-              <>
-                <div className="flex flex-wrap gap-2">
-                  <Button type="button" size="sm" variant="outline" onClick={() => setMonthlyEmployeeIds(employeesForSpecialties.map((employee) => String(employee.id)))}>تحديد الكل</Button>
-                  <Button type="button" size="sm" variant="outline" onClick={() => setMonthlyEmployeeIds([])}>إلغاء التحديد</Button>
-                </div>
-                <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                  {employeesForSpecialties.map((employee) => {
-                    const id = String(employee.id);
-                    const checked = monthlyEmployeeIds.includes(id);
-                    const works = scheduledIds.has(id);
-                    return (
-                      <label key={id} className={`flex min-w-0 items-start gap-3 rounded-xl border p-3 transition-colors ${checked ? "border-primary/50 bg-primary/5" : "bg-card"}`}>
-                        <input
-                          type="checkbox"
-                          className="mt-1 h-4 w-4 accent-primary"
-                          checked={checked}
-                          onChange={() => setMonthlyEmployeeIds((current) => checked ? current.filter((item) => item !== id) : [...current, id])}
-                        />
-                        <span className="min-w-0">
-                          <span className="block truncate text-sm font-semibold">{employee.name}</span>
-                          <span className="mt-0.5 block text-xs text-muted-foreground">{employee.jobNumber ? `الرقم الوظيفي ${employee.jobNumber}` : "لا يوجد رقم وظيفي"}</span>
-                          <span className={`mt-1 block text-xs ${works ? "text-primary" : "text-muted-foreground"}`}>{works ? "لديه دوام في التاريخ المحدد" : "لا يشمله الدوام في هذا التاريخ"}</span>
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-                <div className="rounded-xl border bg-muted/30 p-3 text-sm leading-6">
-                  <span className="font-bold">{monthlyEmployeeIds.length}</span> موظفاً ضمن قائمة المرشحين.
-                  <span className="mx-2 text-muted-foreground">·</span>
-                  <span>{scheduledEmployees.filter((employee) => selectedEmployeeSet.has(String(employee.id))).length} موظفاً منهم مجدولون ليوم العمل المحدد.</span>
-                  <p className="mt-2 text-xs text-muted-foreground">اختيار الموظف في القائمة لا يعني تكليفه. أضف تكليفاً لكل يوم من قسم «تكليفات اليوم»؛ ويُحفظ كل تكليف مباشرة.</p>
-                </div>
-              </>
+              <div className="overflow-x-auto rounded-lg border">
+                <table className="w-full min-w-[620px] text-right text-sm">
+                  <thead className="bg-muted/60">
+                    <tr><th className="p-3">الموظف</th><th className="p-3">الاختصاص</th><th className="p-3">رقم الهاتف</th><th className="p-3">الدوام</th><th className="p-3">الإجراء</th></tr>
+                  </thead>
+                  <tbody>
+                    {scheduledEmployees.flatMap((employee) => {
+                      const employeeId = String(employee.id);
+                      const matchingSpecialties = (employee.specialties || []).map(String).filter((item) => selectedSpecialtySet.has(item));
+                      return matchingSpecialties.map((item) => (
+                        <tr key={employeeId + ":" + item} className="border-t">
+                          <td className="p-3 font-semibold">{employee.name}</td>
+                          <td className="p-3">{item}</td>
+                          <td className="p-3" dir="ltr">{employee.phone || "—"}</td>
+                          <td className="p-3 text-primary">يوم عمل مجدول</td>
+                          <td className="p-3">
+                            <Button type="button" size="sm" variant="outline" onClick={() => {
+                              setSelectedEmployee(employeeId);
+                              setAssignmentSpecialty(item);
+                              setEditingId(null);
+                              setNotes("");
+                              setError("");
+                              setNotice("");
+                            }}>اختيار للتكليف</Button>
+                          </td>
+                        </tr>
+                      ));
+                    })}
+                  </tbody>
+                </table>
+              </div>
             )}
+            <p className="text-xs text-muted-foreground">لا تعرض هذه القائمة حالة حضور أو غياب؛ إنها تعرض فقط مطابقة الاختصاص مع يوم العمل المجدول.</p>
           </CardContent>
         </Card>
 
@@ -648,7 +643,7 @@ export default function ManagerDailyRoster() {
             <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
               <div>
                 <CardTitle className="flex items-center gap-2"><Clock3 className="h-5 w-5 text-primary" />تكليفات {formatDay(date)}</CardTitle>
-                <CardDescription>يعرض الاختصاص والموظف الذي اختارته الإدارة لهذا اليوم. لا تُعرض حالات الحضور أو الغياب في جدول المناوبين.</CardDescription>
+                <CardDescription>يعرض الموظف الذي كلفته الإدارة مع اختصاصه ورقم هاتفه وملاحظاته. لا تُعرض حالات الحضور أو الغياب.</CardDescription>
               </div>
               <span className="inline-flex w-fit items-center rounded-full border px-3 py-1 text-xs font-semibold text-muted-foreground">{dayAssignments.length} تكليف</span>
             </div>
@@ -665,14 +660,18 @@ export default function ManagerDailyRoster() {
               <div className="rounded-xl border border-dashed p-8 text-center">
                 <CalendarDays className="mx-auto mb-2 h-8 w-8 text-muted-foreground" />
                 <p className="font-semibold">لا توجد تكليفات محفوظة لهذا اليوم.</p>
-                <p className="mt-1 text-sm text-muted-foreground">اختر موظفاً مجدولاً لهذا اليوم وأضف تكليفه؛ ستظل صفحة اليوم موجودة في وثيقة الشهر حتى إن كانت خالية.</p>
+                <p className="mt-1 text-sm text-muted-foreground">ستظل صفحة اليوم موجودة في وثيقة الشهر حتى إن كانت خالية.</p>
               </div>
             ) : (
               dayAssignments.map((assignment) => (
-                <article key={assignment.id || `${assignment.rosterDate}:${assignment.specialty}:${assignment.employeeId}`} className="grid gap-3 rounded-xl border bg-card p-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+                <article key={assignment.id || `${assignment.rosterDate}:${assignment.specialty}:${assignment.employeeId}`} className="grid gap-3 rounded-xl border bg-card p-4 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto] md:items-center">
                   <div className="min-w-0">
                     <p className="truncate font-bold">{assignment.employeeName || "اسم غير متاح"}</p>
                     <p className="mt-1 text-sm text-muted-foreground">{assignment.specialty}{assignment.jobNumber ? ` · ${assignment.jobNumber}` : ""}</p>
+                  </div>
+                  <div className="min-w-0 text-sm text-muted-foreground">
+                    <p dir="ltr" className="text-right">{assignment.phone || "—"}</p>
+                    <p className="mt-1 break-words">{assignment.notes || "—"}</p>
                   </div>
                   <div className="flex items-center gap-2 md:justify-end">
                     <Button type="button" variant="outline" size="sm" onClick={() => startEdit(assignment)}>
@@ -686,8 +685,8 @@ export default function ManagerDailyRoster() {
             <form onSubmit={(event) => void saveAssignment(event)} className="space-y-3 rounded-xl border border-primary/25 bg-primary/[0.025] p-4">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <h3 className="font-bold">{editingId ? "تعديل تكليف" : "إضافة تكليف يدوي"}</h3>
-                  <p className="mt-1 text-xs text-muted-foreground">لا يمكن تكليف إلا موظف مرتبط بالاختصاص ويكون يومه يوم عمل مجدولاً في محرك الدوام.</p>
+                  <h3 className="font-bold">{editingId ? "تعديل تكليف" : "تأكيد تكليف الموظف المختار"}</h3>
+                  <p className="mt-1 text-xs text-muted-foreground">اختر الموظف من قائمة المطابقين أعلاه؛ لا يظهر فيها إلا صاحب الاختصاص الذي يومه يوم عمل مجدول.</p>
                 </div>
                 {editingId && <Button type="button" variant="ghost" size="sm" onClick={clearEditor}><X className="ml-1 h-4 w-4" />إلغاء التعديل</Button>}
               </div>
@@ -700,9 +699,9 @@ export default function ManagerDailyRoster() {
                     const employee = employeeById.get(nextId);
                     const eligibleSpecialty = selectedSpecialties.find((item) => Array.isArray(employee?.specialties) && employee.specialties.map(String).includes(item));
                     if (eligibleSpecialty) setAssignmentSpecialty(eligibleSpecialty);
-                  }} required disabled={!selectedSpecialties.length || !monthlyEmployeeIds.length}>
+                  }} required disabled={!selectedSpecialties.length || !scheduledEmployees.length}>
                     <option value="">اختر الموظف</option>
-                    {employeesForSpecialties.filter((employee) => monthlyEmployeeIds.includes(String(employee.id)) && isEmployeeScheduledOnDate(employee, date, getSystemTimeZone())).map((employee) => {
+                    {scheduledEmployees.map((employee) => {
                       const employeeId = String(employee.id);
                       return <option key={employeeId} value={employeeId}>{employee.name} · لديه دوام في التاريخ المحدد</option>;
                     })}
