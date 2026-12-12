@@ -662,7 +662,7 @@ class _InsightSkeleton extends StatelessWidget {
             color: Theme.of(context).colorScheme.surfaceContainerLow,
             borderRadius: BorderRadius.circular(22),
             border: Border.all(color: Theme.of(context).colorScheme.outlineVariant)),
-        child: const Center(
+        child: Center(
             child: SizedBox(
                 width: 22,
                 height: 22,
