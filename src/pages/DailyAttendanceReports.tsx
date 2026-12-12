@@ -682,7 +682,7 @@ export default function DailyAttendanceReports() {
         .global-attendance-print-table tr { break-inside: avoid !important; page-break-inside: avoid !important; }
         .global-attendance-print-center { text-align: center; }
         .global-attendance-print-table, .global-attendance-print-table * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-        .global-attendance-print-status { display: inline-block; border: 0.35mm solid currentColor; border-radius: 999px; padding: 1.2mm 3mm; font-weight: 800; white-space: nowrap; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .global-attendance-print-status { display: inline-block; border: 0.35mm solid #94a3b8; border-radius: 999px; padding: 1.2mm 3mm; font-weight: 800; white-space: nowrap; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         ${attendanceStatusPrintCss}
         .global-attendance-print-summary { display: flex; align-items: center; justify-content: center; gap: 10mm; margin-top: 4mm; padding-top: 3mm; border-top: 0.5mm solid #111; font-size: 11pt; font-weight: 900; break-inside: avoid; page-break-inside: avoid; }
         .global-attendance-print-summary-item { white-space: nowrap; }

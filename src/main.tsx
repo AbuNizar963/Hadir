@@ -15,11 +15,16 @@ import "./styles/settings-compact.css";
 import "./styles/workforce-card-polish.css";
 import "./styles/attendance-actions.css";
 import { seedIfEmpty } from "@/lib/storage";
+import { initializeTheme } from "@/lib/theme";
 import { installGlobalDiagnostics } from "@/lib/systemDiagnostics";
 import { startRealtimeSync } from "@/lib/realtime";
 import { installApiCredentials } from "@/lib/apiCredentials";
 import { installDeviceDirectoryEnhancer } from "./deviceDirectoryEnhancer";
 import { installNavigationScrollPersistence } from "@/lib/navigationScrollPersistence";
+
+// Apply the saved appearance before React mounts so every route (including
+// landing and authentication pages) starts in the selected color scheme.
+initializeTheme();
 
 installApiCredentials();
 seedIfEmpty();

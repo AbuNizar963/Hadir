@@ -85,7 +85,7 @@ export const ATTENDANCE_STATUS_COLORS: Record<
   },
   ESCAPED: {
     background: "#7f1d1d",
-    foreground: "#ffffff",
+    foreground: "#b91c1c",
     border: "#7f1d1d",
   },
   REST: {
@@ -136,22 +136,30 @@ export function getAttendanceDisplayStatus(
     : "INVALID";
 }
 
+function attendanceStatusCssVariable(status: string): string {
+  const normalizedStatus = String(status || "").trim().toUpperCase();
+  const normalized = Object.prototype.hasOwnProperty.call(
+    ATTENDANCE_STATUS_COLORS,
+    normalizedStatus,
+  )
+    ? normalizedStatus
+    : "INVALID";
+  return `var(--attendance-status-${normalized.toLowerCase().replace(/_/g, "-")})`;
+}
+
 export function getAttendanceStatusStyle(status: string) {
-  const colors =
-    ATTENDANCE_STATUS_COLORS[status as AttendanceDisplayStatus] ||
-    ATTENDANCE_STATUS_COLORS.INVALID;
+  // Theme-aware semantic accent for text/icons only; status surfaces remain
+  // neutral in both themes.
   return {
-    backgroundColor: colors.background,
-    color: colors.foreground,
-    borderColor: colors.border,
+    color: attendanceStatusCssVariable(status),
   };
 }
 
 export function getAttendanceStatusForegroundMap(): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(ATTENDANCE_STATUS_COLORS).map(([status, colors]) => [
+    Object.keys(ATTENDANCE_STATUS_COLORS).map((status) => [
       status,
-      colors.foreground,
+      attendanceStatusCssVariable(status),
     ]),
   );
 }
@@ -161,9 +169,7 @@ export function buildAttendanceStatusPrintCss(): string {
     .map(([status, colors]) => {
       const slug = status.toLowerCase().replace(/_/g, "-");
       return `.global-attendance-print-status-${slug} {
-        background: ${colors.background} !important;
         color: ${colors.foreground} !important;
-        border-color: ${colors.border} !important;
         -webkit-print-color-adjust: exact !important;
         print-color-adjust: exact !important;
       }`;
