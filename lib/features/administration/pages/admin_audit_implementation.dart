@@ -306,10 +306,10 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
   Widget _hero(int total, int success, int rejected) => Container(
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
+          gradient: LinearGradient(
             begin: Alignment.topRight,
             end: Alignment.bottomLeft,
-            colors: [_colors.primary, _colors.primary],
+            colors: [_colors.primary, _colors.primaryContainer],
           ),
           borderRadius: BorderRadius.circular(HadirBrand.radiusLg),
           boxShadow: [
