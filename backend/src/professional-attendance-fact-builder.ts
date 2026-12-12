@@ -56,6 +56,11 @@ export async function materializeDay(
   configuredTimeZone?: string,
   evaluationTime: Date = new Date(),
 ) {
+  const resetCutoff = await env.DB.prepare(
+    "SELECT value FROM settings WHERE key='operational.reset_from_day' LIMIT 1",
+  ).first<{ value: string }>();
+  if (resetCutoff?.value && day < String(resetCutoff.value).slice(0, 10)) return 0;
+
   const timezone =
     configuredTimeZone ||
     (await getConfiguredSystemTimeZone(
