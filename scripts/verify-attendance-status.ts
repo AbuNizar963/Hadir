@@ -63,7 +63,7 @@ assert.notEqual(
 );
 assert.equal(
   getAttendanceStatusForegroundMap().SCHEDULED_CHECKOUT,
-  ATTENDANCE_STATUS_COLORS.SCHEDULED_CHECKOUT.foreground,
+  "var(--attendance-status-scheduled-checkout)",
 );
 
 assert.equal(ATTENDANCE_STATUS_COLORS.PRESENT.foreground, "#166534");
