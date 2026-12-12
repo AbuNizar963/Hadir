@@ -38,6 +38,7 @@ export async function generateProfessionalReportPdf(
   html: string,
   css: string,
   filename: string,
+  options: { allowMissingCompanyLogo?: boolean } = {},
 ): Promise<Blob> {
   if (typeof window === "undefined")
     throw new Error("تصدير PDF متاح من المتصفح فقط.");
@@ -56,7 +57,12 @@ export async function generateProfessionalReportPdf(
       },
       credentials: "include",
       cache: "no-store",
-      body: JSON.stringify({ html: pdfHtml, css, filename }),
+      body: JSON.stringify({
+        html: pdfHtml,
+        css,
+        filename,
+        allowMissingCompanyLogo: options.allowMissingCompanyLogo === true,
+      }),
       signal: controller.signal,
     });
     if (!response.ok) {

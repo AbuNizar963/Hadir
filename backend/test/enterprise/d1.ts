@@ -246,6 +246,18 @@ export class TestD1 {
         "utf8",
       ),
     );
+    this.exec(
+      readFileSync(
+        resolve(process.cwd(), "migrations/0049_daily_roster_assignments.sql"),
+        "utf8",
+      ),
+    );
+    this.exec(
+      readFileSync(
+        resolve(process.cwd(), "migrations/0052_daily_roster_documents.sql"),
+        "utf8",
+      ),
+    );
   }
 
   exec(sql: string): void {

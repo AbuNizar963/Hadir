@@ -11,6 +11,7 @@ type PdfPayload = {
   html?: unknown;
   css?: unknown;
   filename?: unknown;
+  allowMissingCompanyLogo?: unknown;
 };
 
 const cors = (origin: string) => ({
@@ -82,9 +83,11 @@ function bytesToDataUrl(bytes: Uint8Array, contentType: string): string {
 async function embedCurrentCompanyLogo(
   html: string,
   env: BrowserEnv,
+  allowMissingCompanyLogo = false,
 ): Promise<string> {
   // If the report page already embedded the current logo, keep that exact image.
   if (hasEmbeddedCompanyLogo(html)) return html;
+  if (!env.PROFILE_IMAGES && allowMissingCompanyLogo) return html;
   if (!env.PROFILE_IMAGES)
     throw new Error("R2 binding PROFILE_IMAGES غير موجود أثناء تجهيز PDF");
 
@@ -102,6 +105,7 @@ async function embedCurrentCompanyLogo(
     }
   }
 
+  if (!object && allowMissingCompanyLogo) return html;
   if (!object) throw new Error("ملف شعار الشركة غير موجود في R2");
 
   const bytes = new Uint8Array(await object.arrayBuffer());
@@ -202,7 +206,11 @@ export async function generateDailyReportPdf(
     });
 
   try {
-    const renderedHtml = await embedCurrentCompanyLogo(html, env);
+    const renderedHtml = await embedCurrentCompanyLogo(
+      html,
+      env,
+      body?.allowMissingCompanyLogo === true,
+    );
     const rendered = await env.BROWSER.quickAction("pdf", {
       html: renderedHtml,
       addStyleTag: css ? [{ content: css }] : [],

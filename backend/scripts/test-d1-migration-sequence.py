@@ -27,6 +27,7 @@ EXPECTED_TAIL = [
     "0049_daily_roster_assignments.sql",
     "0050_employee_phone.sql",
     "0051_remove_redundant_indexes.sql",
+    "0052_daily_roster_documents.sql",
 ]
 
 
@@ -54,11 +55,11 @@ def verify_worker_deployment_migration_gate() -> None:
     )
 
     configured = re.findall(r'"([^"]+\.sql)"', match.group(1))
-    required = EXPECTED_TAIL[:-1]
+    required = [*EXPECTED_TAIL[:-2], EXPECTED_TAIL[-1]]
     require(
         configured == required,
         "deploy-api.yml migration preflight must require every runtime migration "
-        "from 0036 through 0050 in order, while leaving optional index cleanup "
+        "from 0036 through 0050 plus 0052, while leaving optional index cleanup "
         "0051 outside the Worker runtime gate; "
         f"configured={configured}, required={required}",
     )
@@ -133,10 +134,10 @@ def main() -> None:
     missing = [name for name in EXPECTED_TAIL if name not in names]
     require(not missing, f"Required migration sequence is incomplete: {missing}")
 
-    tail = [name for name in names if re.match(r"^(003[6-9]|004[0-9]|005[01])_", name)]
-    require(tail == EXPECTED_TAIL, f"Unexpected 0036-0051 migration order: {tail}")
+    tail = [name for name in names if re.match(r"^(003[6-9]|004[0-9]|005[0-2])_", name)]
+    require(tail == EXPECTED_TAIL, f"Unexpected 0036-0052 migration order: {tail}")
     prefixes = [name[:4] for name in tail]
-    require(len(prefixes) == len(set(prefixes)), "Duplicate numeric prefixes exist in 0036-0051")
+    require(len(prefixes) == len(set(prefixes)), "Duplicate numeric prefixes exist in 0036-0052")
 
     legacy_prefixes: dict[str, list[str]] = {}
     for name in names:
@@ -624,6 +625,51 @@ def main() -> None:
                 "0051 production/stage migrations differ",
             )
             print("0051 redundant indexes: query plans, rollback and re-apply OK.")
+            continue
+
+        if name == "0052_daily_roster_documents.sql":
+            db.executescript(sql)
+            stage_issue = stage_dir / name
+            require(stage_issue.is_file(), "Missing staged 0052 daily-roster documents migration")
+            require(
+                stage_issue.read_text(encoding="utf-8") == sql,
+                "0052 production/stage migrations differ",
+            )
+            first = db.execute(
+                "INSERT INTO daily_roster_documents(roster_month,specialty,snapshot_json,issued_at,issued_by) "
+                "VALUES('2026-12','اختبار','{}','2026-12-12T00:00:00Z','owner-1') "
+                "RETURNING id"
+            ).fetchone()
+            second = db.execute(
+                "INSERT INTO daily_roster_documents(roster_month,specialty,snapshot_json,issued_at,issued_by) "
+                "VALUES('2026-12','اختبار','{}','2026-12-12T00:01:00Z','owner-1') "
+                "RETURNING id"
+            ).fetchone()
+            first_number = db.execute(
+                "SELECT document_number FROM daily_roster_documents WHERE id=?", (first[0],)
+            ).fetchone()[0]
+            second_number = db.execute(
+                "SELECT document_number FROM daily_roster_documents WHERE id=?", (second[0],)
+            ).fetchone()[0]
+            require(
+                first_number == f"HADIR-DYR-{int(first[0]):08d}"
+                and second_number == f"HADIR-DYR-{int(second[0]):08d}"
+                and first_number != second_number,
+                "0052 did not derive unique document numbers from persistent record IDs",
+            )
+            expect_trigger_rejection(
+                db,
+                "UPDATE daily_roster_documents SET snapshot_json='{}' WHERE id=?",
+                (first[0],),
+                "0052 issued-document immutability",
+            )
+            expect_trigger_rejection(
+                db,
+                "DELETE FROM daily_roster_documents WHERE id=?",
+                (first[0],),
+                "0052 issued-document retention",
+            )
+            print("0052 daily-roster documents: unique record-bound serials and immutable snapshots OK.")
             continue
 
         try:
