@@ -662,7 +662,7 @@ class _AttendancePageState extends State<AttendancePage>
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 border: Border.all(
-                  color: Colors.white.withValues(alpha: .08),
+                  color: _colors.onPrimary.withValues(alpha: .08),
                   width: 22,
                 ),
               ),
@@ -677,12 +677,12 @@ class _AttendancePageState extends State<AttendancePage>
                     width: 52,
                     height: 52,
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: .14),
+                      color: _colors.onPrimary.withValues(alpha: .14),
                       borderRadius: BorderRadius.circular(17),
                     ),
                     child: Icon(
                       _isCheckIn ? Icons.login_rounded : Icons.logout_rounded,
-                      color: Colors.white,
+                      color: _colors.onPrimary,
                       size: 27,
                     ),
                   ),
@@ -694,7 +694,7 @@ class _AttendancePageState extends State<AttendancePage>
                         Text(
                           _isCheckIn ? 'حضور آمن' : 'انصراف آمن',
                           style: TextStyle(
-                            color: Colors.white,
+                            color: _colors.onPrimary,
                             fontSize: 21,
                             fontWeight: FontWeight.w900,
                           ),
@@ -705,7 +705,7 @@ class _AttendancePageState extends State<AttendancePage>
                               ? 'سجّل حضورك من موقع العمل بسهولة.'
                               : 'سجّل انصرافك وأغلق جلسة الدوام.',
                           style: TextStyle(
-                            color: Colors.white70,
+                            color: _colors.onPrimary.withValues(alpha: .72),
                             fontSize: 11.5,
                             height: 1.4,
                           ),
@@ -723,21 +723,21 @@ class _AttendancePageState extends State<AttendancePage>
                   vertical: 12,
                 ),
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: .10),
+                  color: _colors.onPrimary.withValues(alpha: .10),
                   borderRadius: BorderRadius.circular(17),
                   border: Border.all(
-                    color: Colors.white.withValues(alpha: .08),
+                    color: _colors.onPrimary.withValues(alpha: .08),
                   ),
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.shield_outlined, color: Colors.white, size: 19),
+                    Icon(Icons.shield_outlined, color: _colors.onPrimary, size: 19),
                     SizedBox(width: 9),
                     Expanded(
                       child: Text(
                         'العملية محمية بالتحقق من الموقع والجهاز ورمز QR.',
                         style: TextStyle(
-                          color: Colors.white,
+                          color: _colors.onPrimary,
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
                           height: 1.35,
@@ -746,7 +746,7 @@ class _AttendancePageState extends State<AttendancePage>
                     ),
                     Icon(
                       Icons.arrow_back_ios_new_rounded,
-                      color: Colors.white54,
+                      color: _colors.onPrimary.withValues(alpha: .54),
                       size: 12,
                     ),
                   ],
@@ -776,18 +776,18 @@ class _AttendancePageState extends State<AttendancePage>
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: .12),
+        color: _colors.onPrimary.withValues(alpha: .12),
         borderRadius: BorderRadius.circular(30),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, color: Colors.white, size: 14),
+          Icon(icon, color: _colors.onPrimary, size: 14),
           const SizedBox(width: 5),
           Text(
             text,
             style: TextStyle(
-              color: Colors.white,
+              color: _colors.onPrimary,
               fontSize: 9.5,
               fontWeight: FontWeight.w800,
             ),
@@ -1097,7 +1097,7 @@ class _AttendancePageState extends State<AttendancePage>
             width: 244,
             height: 166,
             decoration: BoxDecoration(
-              border: Border.all(color: Colors.white, width: 2.5),
+              border: Border.all(color: _colors.onPrimary, width: 2.5),
               borderRadius: BorderRadius.circular(23),
               boxShadow: const [
                 BoxShadow(color: Colors.black38, blurRadius: 18),
@@ -1136,7 +1136,7 @@ class _AttendancePageState extends State<AttendancePage>
             'وجّه الكاميرا نحو رمز QR',
             textAlign: TextAlign.center,
             style: TextStyle(
-              color: Colors.white,
+              color: _colors.onPrimary,
               fontSize: 11,
               fontWeight: FontWeight.w800,
             ),
@@ -1168,7 +1168,7 @@ class _AttendancePageState extends State<AttendancePage>
           Text(
             'امسح رمز موقع العمل',
             style: TextStyle(
-              color: Colors.white,
+              color: _colors.onPrimary,
               fontSize: 12,
               fontWeight: FontWeight.w800,
             ),
@@ -1279,7 +1279,7 @@ class _AttendancePageState extends State<AttendancePage>
               dimension: 19,
               child: CircularProgressIndicator(
                 strokeWidth: 2,
-                color: Colors.white,
+                color: _colors.onPrimary,
               ),
             ),
             label: Text('جارٍ التحقق الآمن...'),
@@ -1292,7 +1292,7 @@ class _AttendancePageState extends State<AttendancePage>
                     dimension: 19,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: Colors.white,
+                      color: _colors.onPrimary,
                     ),
                   )
                 : Icon(Icons.verified_rounded, size: 20),
