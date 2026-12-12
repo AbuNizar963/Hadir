@@ -14,6 +14,10 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: theme,
+            darkTheme: theme,
+            themeMode: theme.brightness == Brightness.dark
+                ? ThemeMode.dark
+                : ThemeMode.light,
             home: Builder(
               builder: (context) {
                 present = attendanceReportStatusColor(
@@ -54,6 +58,8 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: ThemeData.dark(),
+          darkTheme: ThemeData.dark(),
+          themeMode: ThemeMode.dark,
           home: Builder(
             builder: (context) {
               fallback = attendanceReportStatusColor(context, <String, dynamic>{
