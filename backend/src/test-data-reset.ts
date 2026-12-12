@@ -411,6 +411,7 @@ export async function resetSystemData(
   const rotationAnchorUpdates: Array<{ id: string; nextStart: string }> = [];
   let resetFromDay: string | null = null;
   let invalidRotationConfigs = 0;
+  const scheduleAssignmentVersions: Array<{ id: string; employeeId: string; effectiveFrom: string; effectiveTo: string | null; scheduleJson: string; policyVersion: string; createdAt: string; oldId: string }> = [];
   if (mode === "operational") {
     const timezone = await getConfiguredSystemTimeZone(env.DB, env.APP_TIMEZONE || "Asia/Damascus");
     const localParts = new Intl.DateTimeFormat("en-US", {
@@ -430,6 +431,32 @@ export async function resetSystemData(
       if (!nextStart) invalidRotationConfigs += 1;
       else if (nextStart !== employee.startDay) rotationAnchorUpdates.push({ id: employee.id, nextStart });
     }
+
+    // Effective-dated assignments are authoritative when present. Close the
+    // previous version on the day before the new reporting window and append
+    // a new version with the same schedule phase; never rewrite its history.
+    const activeAssignments = await env.DB.prepare(
+      "SELECT id,employee_id AS employeeId,effective_to AS effectiveTo,schedule_json AS scheduleJson,policy_version AS policyVersion FROM schedule_assignments WHERE effective_from<=? AND (effective_to IS NULL OR effective_to>=?)",
+    ).bind(resetStart, resetStart).all<any>();
+    for (const assignment of activeAssignments.results || []) {
+      let schedule: any;
+      try { schedule = JSON.parse(String(assignment.scheduleJson || "{}")); }
+      catch { invalidRotationConfigs += 1; continue; }
+      if (String(schedule?.kind || "").toUpperCase() !== "ROTATION" || !schedule.rotation) continue;
+      const rotation = schedule.rotation;
+      const nextAnchor = rollForwardRotationStartDate(
+        String(rotation.anchorDate || ""), Number(rotation.onDays), Number(rotation.offDays), resetStart,
+      );
+      if (!nextAnchor) { invalidRotationConfigs += 1; continue; }
+      if (nextAnchor === rotation.anchorDate) continue;
+      schedule.rotation.anchorDate = nextAnchor;
+      scheduleAssignmentVersions.push({
+        id: crypto.randomUUID(), employeeId: String(assignment.employeeId),
+        effectiveFrom: resetStart, effectiveTo: assignment.effectiveTo || null,
+        scheduleJson: JSON.stringify(schedule), policyVersion: String(assignment.policyVersion || "legacy"),
+        createdAt: resetAt, oldId: String(assignment.id),
+      });
+    }
   }
 
   const resetMetadata = mode === "operational" && resetFromDay
@@ -437,6 +464,10 @@ export async function resetSystemData(
         env.DB.prepare("INSERT INTO settings(key,value) VALUES('operational.reset_at',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(resetAt),
         env.DB.prepare("INSERT INTO settings(key,value) VALUES('operational.reset_from_day',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(resetFromDay),
         ...rotationAnchorUpdates.map((item) => env.DB.prepare("UPDATE employees SET rotation_start_date=? WHERE id=? AND UPPER(schedule_type)='ROTATION'").bind(item.nextStart, item.id)),
+        ...scheduleAssignmentVersions.flatMap((item) => [
+          env.DB.prepare("UPDATE schedule_assignments SET effective_to=? WHERE id=?").bind(new Date(Date.parse(resetFromDay! + "T00:00:00.000Z") - 86_400_000).toISOString().slice(0, 10), item.oldId),
+          env.DB.prepare("INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason,supersedes_id) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(item.id,item.employeeId,item.effectiveFrom,item.effectiveTo,item.scheduleJson,item.policyVersion,item.createdAt,"system-reset","Operational reset: preserve rotation cycle phase",item.oldId),
+        ]),
       ]
     : [];
 
@@ -480,7 +511,7 @@ export async function resetSystemData(
 
   const preserved =
     mode === "operational"
-      ? [...OPERATIONAL_PROTECTED_TABLES, ...IMMUTABLE_HISTORY_TABLES, "حساب المالك وجلساته واشتراكاته", ...(resetFromDay ? [`بداية التقارير التشغيلية بعد إعادة الضبط: ${resetFromDay}`, `ترحيل نقاط بداية المناوبات التناوبية: ${rotationAnchorUpdates.length}`, `إعدادات تناوبية غير صالحة تُركت دون تعديل: ${invalidRotationConfigs}`] : [])]
+      ? [...OPERATIONAL_PROTECTED_TABLES, ...IMMUTABLE_HISTORY_TABLES, "حساب المالك وجلساته واشتراكاته", ...(resetFromDay ? [`بداية التقارير التشغيلية بعد إعادة الضبط: ${resetFromDay}`, `ترحيل نقاط بداية المناوبات التناوبية: ${rotationAnchorUpdates.length + scheduleAssignmentVersions.length}`, `إعدادات تناوبية غير صالحة تُركت دون تعديل: ${invalidRotationConfigs}`] : [])]
       : [
           "_cf_KV",
           "d1_migrations",
