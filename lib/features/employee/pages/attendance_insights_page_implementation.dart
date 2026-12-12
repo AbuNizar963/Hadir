@@ -615,7 +615,7 @@ class _MovementStat extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
               child: Text(label,
-                  style: const TextStyle(
+                  style: TextStyle(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                       fontSize: 10,
                       fontWeight: FontWeight.w700))),
@@ -644,8 +644,8 @@ class _MessageCard extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
               child: Text(message,
-                  style: const TextStyle(
-                      color: _muted,
+                  style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
                       fontSize: 11,
                       height: 1.5,
                       fontWeight: FontWeight.w600)))
@@ -659,14 +659,14 @@ class _InsightSkeleton extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         height: 92,
         decoration: BoxDecoration(
-            color: Colors.white,
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
             borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: _line)),
+            border: Border.all(color: Theme.of(context).colorScheme.outlineVariant)),
         child: const Center(
             child: SizedBox(
                 width: 22,
                 height: 22,
                 child: CircularProgressIndicator(
-                    strokeWidth: 2.2, color: _green))),
+                    strokeWidth: 2.2, color: Theme.of(context).colorScheme.primary))),
       );
 }
