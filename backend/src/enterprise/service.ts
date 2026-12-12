@@ -349,13 +349,6 @@ export async function evaluateEmployee(
   const fallbackPolicy = options.policy || await resolveEffectiveAttendancePolicy(env.DB, employeeId, fromDay);
   const asOf = options.asOf || new Date();
   const timezone = await systemTimeZone(env);
-  const resetCutoff = await env.DB.prepare(
-    "SELECT value FROM settings WHERE key='operational.reset_from_day' LIMIT 1",
-  ).first<{ value: string }>();
-  if (resetCutoff?.value && day < String(resetCutoff.value).slice(0, 10)) {
-    const resolver = await timeZoneResolver(env, timezone);
-    return buildDailyActivity([], day, resolver);
-  }
   const resolver = await timeZoneResolver(env, timezone);
   const windowFrom = localDateTimeToInstant(
     addDays(fromDay, -10),
@@ -567,6 +560,13 @@ export async function buildActivityReport(
   employeeIds?: string[],
 ): Promise<ReturnType<typeof buildDailyActivity>> {
   const timezone = await systemTimeZone(env);
+  const resetCutoff = await env.DB.prepare(
+    "SELECT value FROM settings WHERE key='operational.reset_from_day' LIMIT 1",
+  ).first<{ value: string }>();
+  if (resetCutoff?.value && day < String(resetCutoff.value).slice(0, 10)) {
+    const resolver = await timeZoneResolver(env, timezone);
+    return buildDailyActivity([], day, resolver);
+  }
   const resolver = await timeZoneResolver(env, timezone);
   const from = localDateTimeToInstant(
     addDays(day, -1),
