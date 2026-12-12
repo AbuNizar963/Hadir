@@ -669,17 +669,12 @@ export default function ManagerDailyRoster() {
               </div>
             ) : (
               dayAssignments.map((assignment) => (
-                <article key={assignment.id || `${assignment.rosterDate}:${assignment.specialty}:${assignment.employeeId}`} className="grid gap-3 rounded-xl border bg-card p-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] md:items-center">
+                <article key={assignment.id || `${assignment.rosterDate}:${assignment.specialty}:${assignment.employeeId}`} className="grid gap-3 rounded-xl border bg-card p-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
                   <div className="min-w-0">
                     <p className="truncate font-bold">{assignment.employeeName || "اسم غير متاح"}</p>
                     <p className="mt-1 text-sm text-muted-foreground">{assignment.specialty}{assignment.jobNumber ? ` · ${assignment.jobNumber}` : ""}</p>
                   </div>
-                  <div className="min-w-0 text-sm text-muted-foreground">
-                    <p className="truncate">{assignment.phone || "لا يوجد رقم هاتف"}</p>
-                    {assignment.notes && <p className="mt-1 break-words">{assignment.notes}</p>}
-                  </div>
                   <div className="flex items-center gap-2 md:justify-end">
-                    <span className="rounded-full border px-2.5 py-1 text-xs text-muted-foreground">الاعتماد غير مسجل في النظام</span>
                     <Button type="button" variant="outline" size="sm" onClick={() => startEdit(assignment)}>
                       <Edit3 className="ml-1.5 h-4 w-4" />تعديل
                     </Button>
@@ -821,8 +816,8 @@ export default function ManagerDailyRoster() {
               ) : (
                 <div className="overflow-x-auto rounded-lg border">
                   <table className="w-full min-w-[520px] text-right text-sm">
-                    <thead className="bg-muted/60"><tr><th className="p-3">الموظف</th><th className="p-3">الصفة</th><th className="p-3">الأيام</th></tr></thead>
-                  <tbody>{monthSummary.map((row) => <tr key={`${row.name}-${row.specialty}-${row.position}`} className="border-t"><td className="p-3 font-medium">{row.name}</td><td className="p-3">{row.specialty}</td><td className="p-3 font-bold">{row.count}</td></tr>)}</tbody>
+                    <thead className="bg-muted/60"><tr><th className="p-3">الموظف</th><th className="p-3">الاختصاص</th><th className="p-3">الأيام</th></tr></thead>
+                  <tbody>{monthSummary.map((row) => <tr key={`${row.name}-${row.specialty}`} className="border-t"><td className="p-3 font-medium">{row.name}</td><td className="p-3">{row.specialty}</td><td className="p-3 font-bold">{row.count}</td></tr>)}</tbody>
                   </table>
                 </div>
               )}
