@@ -2127,8 +2127,6 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
         ),
         ...successful.take(80).map((raw) {
           final item = Map<String, dynamic>.from(raw as Map);
-            item['action'] == 'check-in' ? 'active' : 'approved',
-          );
           return _card(
             Container(
               decoration: BoxDecoration(
