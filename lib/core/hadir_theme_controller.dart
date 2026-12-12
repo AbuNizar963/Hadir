@@ -33,11 +33,11 @@ class HadirThemeController extends ChangeNotifier {
           message.contains('key permanently invalidated') ||
           message.contains('keystore');
       if (!corrupted) rethrow;
-      try {
-        await _storage.deleteAll();
-      } on PlatformException {
-        // The session layer performs the same recovery before login.
-      }
+
+      // Theme preferences are optional. Do not clear secure storage here:
+      // that store also contains authentication tokens and device identity.
+      // The session layer owns recovery of corrupted session storage.
+      saved = null;
     }
     if (saved == 'light') {
       _mode = ThemeMode.light;
