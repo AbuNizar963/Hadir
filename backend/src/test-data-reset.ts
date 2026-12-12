@@ -1,4 +1,5 @@
 import { safeErrorSummary } from "./diagnostics";
+import { getConfiguredSystemTimeZone } from "./system-timezone";
 type ResetMode = "operational" | "full";
 
 type ResetEnv = {
@@ -6,6 +7,7 @@ type ResetEnv = {
   PROFILE_IMAGES?: R2Bucket;
   LEAVE_ATTACHMENTS?: R2Bucket;
   REPORT_ARCHIVES?: R2Bucket;
+  APP_TIMEZONE?: string;
 };
 
 type ResetResult = {
@@ -18,6 +20,26 @@ type ResetResult = {
   message: string;
 };
 
+
+/** Move a rotation anchor forward by whole cycles without changing its phase. */
+export function rollForwardRotationStartDate(
+  startDay: string,
+  onDays: number,
+  offDays: number,
+  minimumDay: string,
+): string | null {
+  const valid = (day: string) => {
+    const time = Date.parse(day + "T00:00:00.000Z");
+    return /^\\d{4}-\\d{2}-\\d{2}$/.test(day) && Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === day;
+  };
+  if (!valid(startDay) || !valid(minimumDay) || !Number.isInteger(onDays) || !Number.isInteger(offDays) || onDays < 1 || offDays < 0 || onDays + offDays < 1) return null;
+  const dayMs = 86_400_000;
+  const start = Date.parse(startDay + "T00:00:00.000Z");
+  const minimum = Date.parse(minimumDay + "T00:00:00.000Z");
+  const cycleMs = (onDays + offDays) * dayMs;
+  const cycles = Math.max(0, Math.ceil((minimum - start) / cycleMs));
+  return new Date(start + cycles * cycleMs).toISOString().slice(0, 10);
+}
 
 export type ResetPhaseMetric = {
   phase: string;
@@ -385,8 +407,39 @@ export async function resetSystemData(
     }
   }
 
+  const resetAt = new Date().toISOString();
+  const rotationAnchorUpdates: Array<{ id: string; nextStart: string }> = [];
+  let resetFromDay: string | null = null;
+  if (mode === "operational") {
+    const timezone = await getConfiguredSystemTimeZone(env.DB, env.APP_TIMEZONE);
+    const localToday = new Intl.DateTimeFormat("en-CA", {
+      timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit",
+    }).format(new Date(resetAt));
+    const todayParts = localToday.split("-").map(Number);
+    const resetStart = new Date(Date.UTC(todayParts[0], todayParts[1] - 1, todayParts[2] + 1)).toISOString().slice(0, 10);
+    resetFromDay = resetStart;
+    const rotations = await env.DB.prepare(
+      "SELECT id,rotation_start_date AS startDay,rotation_days_on AS onDays,rotation_days_off AS offDays FROM employees WHERE UPPER(schedule_type)='ROTATION' AND rotation_start_date IS NOT NULL",
+    ).all<{ id: string; startDay: string; onDays: number; offDays: number }>();
+    for (const employee of rotations.results || []) {
+      const nextStart = rollForwardRotationStartDate(
+        String(employee.startDay || ""), Number(employee.onDays), Number(employee.offDays), resetStart,
+      );
+      if (nextStart && nextStart !== employee.startDay) rotationAnchorUpdates.push({ id: employee.id, nextStart });
+    }
+  }
+
+  const resetMetadata = mode === "operational" && resetFromDay
+    ? [
+        env.DB.prepare("INSERT INTO settings(key,value) VALUES('operational.reset_at',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(resetAt),
+        env.DB.prepare("INSERT INTO settings(key,value) VALUES('operational.reset_from_day',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(resetFromDay),
+        ...rotationAnchorUpdates.map((item) => env.DB.prepare("UPDATE employees SET rotation_start_date=? WHERE id=? AND UPPER(schedule_type)='ROTATION'").bind(item.nextStart, item.id)),
+      ]
+    : [];
+
   const statements = [
     env.DB.prepare("PRAGMA defer_foreign_keys = ON"),
+    ...resetMetadata,
     ...operations.map((operation) =>
       env.DB.prepare(operation.sql).bind(...operation.bindings),
     ),
@@ -403,7 +456,7 @@ export async function resetSystemData(
   }
   const deleted: Record<string, number> = {};
   operations.forEach((operation, index) => {
-    const changes = Number((results[index + 1] as any)?.meta?.changes || 0);
+    const changes = Number((results[index + 1 + resetMetadata.length] as any)?.meta?.changes || 0);
     deleted[operation.table] = Number.isFinite(changes) ? changes : 0;
   });
 
@@ -439,6 +492,10 @@ export async function resetSystemData(
             .map(([key, value]) => `${key}:${value}`),
         ];
 
+  if (mode === "operational") {
+    warnings.push(`تم ترحيل ${rotationAnchorUpdates.length} نقطة بداية لمناوبات تناوبية مع الحفاظ على طور الدورة. تبدأ التقارير التشغيلية الجديدة من ${resetFromDay}.`);
+  }
+
   const totalRows = Object.values(deleted).reduce((sum, count) => sum + count, 0);
   const totalObjects = Object.values(r2Deleted).reduce((sum, count) => sum + count, 0);
   const message =
@@ -446,7 +503,7 @@ export async function resetSystemData(
     (warnings.length ? ` توجد عناصر لم تُنظف: ${warnings.join(" ")}` : " اجتازت قاعدة البيانات فحوص السلامة والعلاقات.");
 
   return {
-    ok: warnings.length === 0,
+    ok: !warnings.some((warning) => warning.startsWith("تعذر") || warning.startsWith("فشل")),
     mode,
     deleted,
     r2Deleted,
