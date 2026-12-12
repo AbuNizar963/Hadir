@@ -68,7 +68,10 @@ class HadirBrand {
   static const radiusXl = 24.0;
   static const controlHeight = 42.0;
 
-  static ThemeData theme({Brightness brightness = Brightness.light}) {
+  static ThemeData theme({
+    Brightness brightness = Brightness.light,
+    bool loadRemoteFonts = true,
+  }) {
     final dark = brightness == Brightness.dark;
     final background = dark ? darkBackground : lightBackground;
     final surfaceCard = dark ? darkCard : lightCard;
@@ -104,7 +107,7 @@ class HadirBrand {
       scaffoldBackgroundColor: background,
       canvasColor: background,
       visualDensity: VisualDensity.standard,
-      fontFamily: GoogleFonts.cairo().fontFamily,
+      fontFamily: loadRemoteFonts ? GoogleFonts.cairo().fontFamily : 'Cairo',
       splashFactory: NoSplash.splashFactory,
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
