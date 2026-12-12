@@ -536,6 +536,9 @@ export async function resetSystemData(
   const totalObjects = Object.values(r2Deleted).reduce((sum, count) => sum + count, 0);
   const message =
     `اكتملت إعادة ضبط ${mode === "full" ? "النظام بالكامل" : "البيانات التشغيلية فقط"}: حذف ${totalRows} سجلًا من D1 و${totalObjects} ملفًا من R2.` +
+    (mode === "operational" && resetFromDay
+      ? ` تبدأ التقارير التشغيلية من ${resetFromDay}، وتم ترحيل ${rotationAnchorUpdates.length + scheduleAssignmentVersions.length + scheduleAssignmentDirectUpdates.length} إعدادًا تناوبيًا مع حفظ تاريخ الجداول. ${invalidRotationConfigs ? `هناك ${invalidRotationConfigs} إعدادات تناوبية غير صالحة تُركت دون تغيير.` : ""}`
+      : "") +
     (warnings.length ? ` توجد عناصر لم تُنظف: ${warnings.join(" ")}` : " اجتازت قاعدة البيانات فحوص السلامة والعلاقات.");
 
   return {
