@@ -903,10 +903,7 @@ class _AdminMobileSettingsReferencePageState
                     fontWeight: FontWeight.w900,
                   ),
                 ),
-                Text(
-                  subtitle,
-                  style: TextStyle(color: muted, fontSize: 9.5),
-                ),
+                Text(subtitle, style: TextStyle(color: muted, fontSize: 9.5)),
               ],
             ),
           ),
@@ -1031,10 +1028,7 @@ class _AdminMobileSettingsReferencePageState
                               if (pendingLogoPath != null)
                                 FilledButton.icon(
                                   onPressed: logoBusy ? null : saveCompanyLogo,
-                                  icon: Icon(
-                                    Icons.check_rounded,
-                                    size: 17,
-                                  ),
+                                  icon: Icon(Icons.check_rounded, size: 17),
                                   label: Text('حفظ الشعار'),
                                   style: FilledButton.styleFrom(
                                     backgroundColor: green,
@@ -1131,11 +1125,7 @@ class _AdminMobileSettingsReferencePageState
                     children: [
                       IconButton(
                         onPressed: () => removeSpecialty(entry.value),
-                        icon: Icon(
-                          Icons.delete_outline,
-                          color: red,
-                          size: 16,
-                        ),
+                        icon: Icon(Icons.delete_outline, color: red, size: 16),
                       ),
                       Expanded(
                         child: Text(
@@ -1335,11 +1325,7 @@ class _AdminMobileSettingsReferencePageState
                     ),
                     IconButton(
                       onPressed: id.isEmpty ? null : () => deleteAdmin(id),
-                      icon: Icon(
-                        Icons.delete_outline,
-                        color: red,
-                        size: 17,
-                      ),
+                      icon: Icon(Icons.delete_outline, color: red, size: 17),
                     ),
                   ],
                 ),
@@ -1500,10 +1486,7 @@ class _AdminMobileSettingsReferencePageState
                                 '${location['lat'] ?? '—'} · '
                                 '${location['lng'] ?? '—'} · '
                                 '${location['radiusMeters'] ?? '—'} م',
-                                style: TextStyle(
-                                  color: muted,
-                                  fontSize: 9,
-                                ),
+                                style: TextStyle(color: muted, fontSize: 9),
                               ),
                             ],
                           ),

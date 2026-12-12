@@ -127,8 +127,10 @@ class _AttendancePageState extends State<AttendancePage>
 
       final api = HadirApi(token: token);
       final service = AttendanceService(api, _session);
-      final results =
-          await Future.wait([service.workplace(), api.employeeDeviceStatus()]);
+      final results = await Future.wait([
+        service.workplace(),
+        api.employeeDeviceStatus(),
+      ]);
 
       if (!mounted) return;
 
@@ -254,7 +256,9 @@ class _AttendancePageState extends State<AttendancePage>
       _error = null;
     });
     try {
-      final result = await service.syncPendingAttendance(expectedType: widget.type);
+      final result = await service.syncPendingAttendance(
+        expectedType: widget.type,
+      );
       final pending = await service.hasPendingAttendance();
       if (!mounted) return;
       _timer?.cancel();
@@ -366,10 +370,7 @@ class _AttendancePageState extends State<AttendancePage>
     final challenge = _challenge;
     final code = _qr.text.trim();
 
-    if (service == null ||
-        challenge == null ||
-        code.isEmpty ||
-        _submitting) {
+    if (service == null || challenge == null || code.isEmpty || _submitting) {
       return;
     }
 
@@ -414,25 +415,28 @@ class _AttendancePageState extends State<AttendancePage>
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
           .copyWith(
-        statusBarColor: Colors.transparent,
-        systemNavigationBarColor: scheme.surface,
-        systemNavigationBarIconBrightness:
-            isDark ? Brightness.light : Brightness.dark,
-      ),
+            statusBarColor: Colors.transparent,
+            systemNavigationBarColor: scheme.surface,
+            systemNavigationBarIconBrightness: isDark
+                ? Brightness.light
+                : Brightness.dark,
+          ),
       child: Directionality(
         textDirection: TextDirection.rtl,
         child: Theme(
           data: baseTheme.copyWith(
             scaffoldBackgroundColor: scheme.surface,
             colorScheme: scheme.copyWith(
-                  primary: scheme.primary,
-                  surface: scheme.surface,
-                ),
+              primary: scheme.primary,
+              surface: scheme.surface,
+            ),
             inputDecorationTheme: InputDecorationTheme(
               filled: true,
               fillColor: scheme.surfaceContainerHighest,
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 15,
+              ),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(17),
                 borderSide: BorderSide(color: scheme.outlineVariant),
@@ -445,7 +449,10 @@ class _AttendancePageState extends State<AttendancePage>
                 borderRadius: BorderRadius.circular(17),
                 borderSide: BorderSide(color: scheme.primary, width: 1.4),
               ),
-              labelStyle: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
+              labelStyle: TextStyle(
+                color: scheme.onSurfaceVariant,
+                fontSize: 13,
+              ),
               prefixIconColor: scheme.onSurfaceVariant,
             ),
             filledButtonTheme: FilledButtonThemeData(
@@ -456,10 +463,7 @@ class _AttendancePageState extends State<AttendancePage>
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(17),
                 ),
-                textStyle: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                ),
+                textStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
               ),
             ),
             outlinedButtonTheme: OutlinedButtonThemeData(
@@ -470,10 +474,7 @@ class _AttendancePageState extends State<AttendancePage>
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(15),
                 ),
-                textStyle: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                ),
+                textStyle: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
               ),
             ),
           ),
@@ -481,8 +482,8 @@ class _AttendancePageState extends State<AttendancePage>
             body: _loading
                 ? _loadingView()
                 : _success
-                    ? _successView()
-                    : _mainView(),
+                ? _successView()
+                : _mainView(),
           ),
         ),
       ),
@@ -764,13 +765,13 @@ class _AttendancePageState extends State<AttendancePage>
     final text = ready
         ? 'جاهز'
         : inside
-            ? 'موقعك سليم'
-            : 'يلزم الموقع';
+        ? 'موقعك سليم'
+        : 'يلزم الموقع';
     final icon = ready
         ? Icons.verified_rounded
         : inside
-            ? Icons.check_circle_outline_rounded
-            : Icons.location_off_outlined;
+        ? Icons.check_circle_outline_rounded
+        : Icons.location_off_outlined;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
@@ -800,10 +801,10 @@ class _AttendancePageState extends State<AttendancePage>
     final current = _challengeActive
         ? 3
         : _hasQr
-            ? 2
-            : _inRange
-                ? 1
-                : 0;
+        ? 2
+        : _inRange
+        ? 1
+        : 0;
     const labels = ['الموقع', 'الجهاز', 'QR', 'اعتماد'];
     const icons = [
       Icons.location_on_outlined,
@@ -825,11 +826,11 @@ class _AttendancePageState extends State<AttendancePage>
                     width: 35,
                     height: 35,
                     decoration: BoxDecoration(
-                      color: current >= i ? _brand : _colors.surfaceContainerHighest,
+                      color: current >= i
+                          ? _brand
+                          : _colors.surfaceContainerHighest,
                       shape: BoxShape.circle,
-                      border: Border.all(
-                        color: current >= i ? _brand : _line,
-                      ),
+                      border: Border.all(color: current >= i ? _brand : _line),
                     ),
                     child: Icon(
                       icons[i],
@@ -910,11 +911,7 @@ class _AttendancePageState extends State<AttendancePage>
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: _statTile(
-                  Icons.radar_rounded,
-                  'النطاق',
-                  rangeText,
-                ),
+                child: _statTile(Icons.radar_rounded, 'النطاق', rangeText),
               ),
             ],
           ),
@@ -954,8 +951,9 @@ class _AttendancePageState extends State<AttendancePage>
           ],
           const SizedBox(height: 13),
           OutlinedButton.icon(
-            onPressed:
-                _locating || _checking || _submitting ? null : _refreshLocation,
+            onPressed: _locating || _checking || _submitting
+                ? null
+                : _refreshLocation,
             icon: _locating
                 ? const SizedBox.square(
                     dimension: 17,
@@ -966,8 +964,8 @@ class _AttendancePageState extends State<AttendancePage>
               _locating
                   ? 'جاري تحديد موقعك...'
                   : verified
-                      ? 'تحديث الموقع'
-                      : 'تحديد موقعي',
+                  ? 'تحديث الموقع'
+                  : 'تحديد موقعي',
             ),
           ),
         ],
@@ -995,7 +993,9 @@ class _AttendancePageState extends State<AttendancePage>
           color: ok ? _colors.surfaceContainerLow : _colors.errorContainer,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: ok ? _colors.outlineVariant : _colors.error.withValues(alpha: .35),
+            color: ok
+                ? _colors.outlineVariant
+                : _colors.error.withValues(alpha: .35),
           ),
         ),
         child: Row(
@@ -1177,8 +1177,7 @@ class _AttendancePageState extends State<AttendancePage>
           SizedBox(
             height: 38,
             child: FilledButton.icon(
-              onPressed:
-                  !_checking && !_submitting ? _startScanner : null,
+              onPressed: !_checking && !_submitting ? _startScanner : null,
               style: FilledButton.styleFrom(
                 backgroundColor: _colors.primary,
                 foregroundColor: _colors.onPrimary,
@@ -1203,7 +1202,9 @@ class _AttendancePageState extends State<AttendancePage>
         color: urgent ? _colors.tertiaryContainer : _brandSoft,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: urgent ? _colors.tertiary.withValues(alpha: .35) : _colors.outlineVariant,
+          color: urgent
+              ? _colors.tertiary.withValues(alpha: .35)
+              : _colors.outlineVariant,
         ),
       ),
       child: Row(
@@ -1303,8 +1304,9 @@ class _AttendancePageState extends State<AttendancePage>
           )
         else
           FilledButton.icon(
-            onPressed:
-                _inRange && _hasQr && !_submitting ? _prepareChallenge : null,
+            onPressed: _inRange && _hasQr && !_submitting
+                ? _prepareChallenge
+                : null,
             icon: Icon(Icons.shield_outlined, size: 20),
             label: Text('تحقق واستمر'),
           ),
@@ -1347,8 +1349,9 @@ class _AttendancePageState extends State<AttendancePage>
 
   Widget _successView() {
     final result = _result;
-    final time =
-        result == null ? '—' : intl.DateFormat('HH:mm').format(result.time);
+    final time = result == null
+        ? '—'
+        : intl.DateFormat('HH:mm').format(result.time);
 
     return SafeArea(
       child: Center(
@@ -1377,16 +1380,9 @@ class _AttendancePageState extends State<AttendancePage>
                   decoration: BoxDecoration(
                     color: _brandSoft,
                     shape: BoxShape.circle,
-                    border: Border.all(
-                      color: _colors.outlineVariant,
-                      width: 7,
-                    ),
+                    border: Border.all(color: _colors.outlineVariant, width: 7),
                   ),
-                  child: Icon(
-                    Icons.verified_rounded,
-                    color: _brand,
-                    size: 45,
-                  ),
+                  child: Icon(Icons.verified_rounded, color: _brand, size: 45),
                 ),
                 const SizedBox(height: 19),
                 Text(
@@ -1404,11 +1400,7 @@ class _AttendancePageState extends State<AttendancePage>
                       ? 'تم اعتماد حضورك لهذا اليوم.'
                       : 'تم اعتماد انصرافك وإنهاء جلسة الدوام.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: _muted,
-                    fontSize: 12,
-                    height: 1.5,
-                  ),
+                  style: TextStyle(color: _muted, fontSize: 12, height: 1.5),
                 ),
                 const SizedBox(height: 22),
                 Row(
@@ -1533,10 +1525,7 @@ class _AttendancePageState extends State<AttendancePage>
                   ],
                 ),
               ),
-              if (trailing != null) ...[
-                const SizedBox(width: 8),
-                trailing,
-              ],
+              if (trailing != null) ...[const SizedBox(width: 8), trailing],
             ],
           ),
           if (child != null) child,
@@ -1673,11 +1662,7 @@ class _AttendancePageState extends State<AttendancePage>
               color: _colors.errorContainer,
               borderRadius: BorderRadius.circular(11),
             ),
-            child: Icon(
-              Icons.error_outline_rounded,
-              color: _danger,
-              size: 19,
-            ),
+            child: Icon(Icons.error_outline_rounded, color: _danger, size: 19),
           ),
           const SizedBox(width: 9),
           Expanded(

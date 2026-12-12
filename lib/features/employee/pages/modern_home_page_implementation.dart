@@ -55,10 +55,7 @@ class _ModernHomePageState extends State<ModernHomePage> {
     try {
       final token = await _session.token();
       final api = HadirApi(token: token);
-      final base = await Future.wait([
-        api.me(),
-        api.attendance(limit: 100),
-      ]);
+      final base = await Future.wait([api.me(), api.attendance(limit: 100)]);
       if (!mounted || generation != _loadGeneration) return;
 
       final me = base[0] as Map<String, dynamic>;
@@ -102,11 +99,13 @@ class _ModernHomePageState extends State<ModernHomePage> {
   Map<String, dynamic>? _extractDailyStatus(Map<String, dynamic> response) {
     final employees = response['employees'];
     if (employees is! List) return null;
-    final row =
-        employees.whereType<Map>().map(Map<String, dynamic>.from).firstWhere(
-              (item) => item['employeeId'] != null,
-              orElse: () => <String, dynamic>{},
-            );
+    final row = employees
+        .whereType<Map>()
+        .map(Map<String, dynamic>.from)
+        .firstWhere(
+          (item) => item['employeeId'] != null,
+          orElse: () => <String, dynamic>{},
+        );
     return row.isEmpty ? null : row;
   }
 
@@ -161,16 +160,19 @@ class _ModernHomePageState extends State<ModernHomePage> {
         .whereType<Map>()
         .map((item) => Map<String, dynamic>.from(item))
         .where((item) {
-      final value = HadirTime.fromTimestamp(item['timestamp']);
-      return value != null &&
-          value.year == today.year &&
-          value.month == today.month &&
-          value.day == today.day;
-    }).toList();
+          final value = HadirTime.fromTimestamp(item['timestamp']);
+          return value != null &&
+              value.year == today.year &&
+              value.month == today.month &&
+              value.day == today.day;
+        })
+        .toList();
     records.sort((a, b) {
-      final at = DateTime.tryParse('${a['timestamp']}') ??
+      final at =
+          DateTime.tryParse('${a['timestamp']}') ??
           DateTime.fromMillisecondsSinceEpoch(0);
-      final bt = DateTime.tryParse('${b['timestamp']}') ??
+      final bt =
+          DateTime.tryParse('${b['timestamp']}') ??
           DateTime.fromMillisecondsSinceEpoch(0);
       return at.compareTo(bt);
     });
@@ -237,22 +239,26 @@ class _ModernHomePageState extends State<ModernHomePage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text('مرحباً $firstName',
-                              style: TextStyle(
-                                  color: _ink,
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w900)),
+                          Text(
+                            'مرحباً $firstName',
+                            style: TextStyle(
+                              color: _ink,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
                           const SizedBox(height: 2),
                           Text(
-                              intl.DateFormat('EEEE، d MMMM', 'ar').format(now),
-                              style: TextStyle(
-                                  color: _muted, fontSize: 10.5)),
+                            intl.DateFormat('EEEE، d MMMM', 'ar').format(now),
+                            style: TextStyle(color: _muted, fontSize: 10.5),
+                          ),
                         ],
                       ),
                     ),
                     _HeaderButton(
-                        icon: Icons.notifications_none_rounded,
-                        onTap: () => context.push('/notifications')),
+                      icon: Icons.notifications_none_rounded,
+                      onTap: () => context.push('/notifications'),
+                    ),
                     const SizedBox(width: 8),
                     _HeaderAvatar(onTap: () => context.push('/profile')),
                   ],
@@ -272,10 +278,13 @@ class _ModernHomePageState extends State<ModernHomePage> {
                     const SizedBox(height: 14),
                     _dashboardActions(),
                     const SizedBox(height: 18),
-                    _sectionHeader('آخر الحركات',
-                        action: TextButton(
-                            onPressed: () => context.push('/history'),
-                            child: Text('عرض الكل'))),
+                    _sectionHeader(
+                      'آخر الحركات',
+                      action: TextButton(
+                        onPressed: () => context.push('/history'),
+                        child: Text('عرض الكل'),
+                      ),
+                    ),
                     const SizedBox(height: 8),
                     _recentActivity(),
                     const SizedBox(height: 14),
@@ -295,16 +304,20 @@ class _ModernHomePageState extends State<ModernHomePage> {
     return Row(
       children: [
         Expanded(
-            child: _FilterPill(
-                icon: Icons.calendar_today_outlined,
-                label: 'اليوم',
-                value: intl.DateFormat('d MMM', 'ar').format(now))),
+          child: _FilterPill(
+            icon: Icons.calendar_today_outlined,
+            label: 'اليوم',
+            value: intl.DateFormat('d MMM', 'ar').format(now),
+          ),
+        ),
         const SizedBox(width: 8),
         Expanded(
-            child: _FilterPill(
-                icon: Icons.person_outline_rounded,
-                label: 'الموظف',
-                value: _name.trim().split(RegExp(r'\s+')).first)),
+          child: _FilterPill(
+            icon: Icons.person_outline_rounded,
+            label: 'الموظف',
+            value: _name.trim().split(RegExp(r'\s+')).first,
+          ),
+        ),
       ],
     );
   }
@@ -314,66 +327,89 @@ class _ModernHomePageState extends State<ModernHomePage> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-          color: _colors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: _line)),
+        color: _colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: _line),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(children: [
-            Icon(Icons.access_time_rounded, color: _ink, size: 20),
-            const SizedBox(width: 8),
-            Expanded(
-                child: Text('ساعة الدوام',
-                    style: TextStyle(
-                        color: _ink,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w900))),
-            _StatusPill(label: _statusLabel, active: active),
-          ]),
+          Row(
+            children: [
+              Icon(Icons.access_time_rounded, color: _ink, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'ساعة الدوام',
+                  style: TextStyle(
+                    color: _ink,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+              _StatusPill(label: _statusLabel, active: active),
+            ],
+          ),
           const SizedBox(height: 15),
-          Text(_trackedHours,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                  color: _ink,
-                  fontSize: 32,
-                  height: 1,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: .3)),
+          Text(
+            _trackedHours,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: _ink,
+              fontSize: 32,
+              height: 1,
+              fontWeight: FontWeight.w900,
+              letterSpacing: .3,
+            ),
+          ),
           const SizedBox(height: 8),
-          Text(active ? 'الوقت المتتبع اليوم' : 'إجمالي الوقت المتتبع اليوم',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                  color: _muted, fontSize: 10.5, fontWeight: FontWeight.w600)),
+          Text(
+            active ? 'الوقت المتتبع اليوم' : 'إجمالي الوقت المتتبع اليوم',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: _muted,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
           const SizedBox(height: 12),
           if (_lastActivityTime != null)
             Text(
-                '${active ? 'آخر دخول' : 'آخر حركة'} · ${intl.DateFormat('HH:mm', 'ar').format(_lastActivityTime!)}',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: _muted, fontSize: 10)),
+              '${active ? 'آخر دخول' : 'آخر حركة'} · ${intl.DateFormat('HH:mm', 'ar').format(_lastActivityTime!)}',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: _muted, fontSize: 10),
+            ),
           const SizedBox(height: 14),
           Text(
-              active
-                  ? 'يمكنك تسجيل الانصراف عند انتهاء دوامك.'
-                  : 'استخدم الموقع والجهاز وQR لإكمال عملية التحقق.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: _muted, fontSize: 11, height: 1.4)),
+            active
+                ? 'يمكنك تسجيل الانصراف عند انتهاء دوامك.'
+                : 'استخدم الموقع والجهاز وQR لإكمال عملية التحقق.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: _muted, fontSize: 11, height: 1.4),
+          ),
           const SizedBox(height: 16),
           SizedBox(
             height: 52,
             child: FilledButton.icon(
               onPressed: () => context.push(
-                  '/attendance?type=${active ? 'check-out' : 'check-in'}'),
+                '/attendance?type=${active ? 'check-out' : 'check-in'}',
+              ),
               style: FilledButton.styleFrom(
-                  backgroundColor: _brand,
-                  foregroundColor: _colors.onPrimary,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14))),
+                backgroundColor: _brand,
+                foregroundColor: _colors.onPrimary,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
               icon: Icon(
-                  active ? Icons.logout_rounded : Icons.play_arrow_rounded,
-                  size: 22),
-              label: Text(active ? 'تسجيل الانصراف' : 'تسجيل الحضور',
-                  style: TextStyle(fontWeight: FontWeight.w900)),
+                active ? Icons.logout_rounded : Icons.play_arrow_rounded,
+                size: 22,
+              ),
+              label: Text(
+                active ? 'تسجيل الانصراف' : 'تسجيل الحضور',
+                style: TextStyle(fontWeight: FontWeight.w900),
+              ),
             ),
           ),
         ],
@@ -382,107 +418,152 @@ class _ModernHomePageState extends State<ModernHomePage> {
   }
 
   Widget _trackedHoursCard() {
-    return Row(children: [
-      Expanded(
+    return Row(
+      children: [
+        Expanded(
           child: _MetricCard(
-              icon: Icons.timer_outlined,
-              title: 'الساعات المتتبعة',
-              value: _loading ? '—' : _trackedHours)),
-      const SizedBox(width: 9),
-      Expanded(
+            icon: Icons.timer_outlined,
+            title: 'الساعات المتتبعة',
+            value: _loading ? '—' : _trackedHours,
+          ),
+        ),
+        const SizedBox(width: 9),
+        Expanded(
           child: _MetricCard(
-              icon: Icons.event_available_outlined,
-              title: 'حركات اليوم',
-              value: '${_todayRecords.length}')),
-    ]);
+            icon: Icons.event_available_outlined,
+            title: 'حركات اليوم',
+            value: '${_todayRecords.length}',
+          ),
+        ),
+      ],
+    );
   }
 
   Widget _scheduleCard() {
     return Container(
       padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
-          color: _colors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: _line)),
-      child: Row(children: [
-        Container(
+        color: _colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: _line),
+      ),
+      child: Row(
+        children: [
+          Container(
             width: 42,
             height: 42,
             decoration: BoxDecoration(
-                color: _brandSoft, borderRadius: BorderRadius.circular(13)),
-            child:
-                Icon(Icons.schedule_outlined, color: _brand, size: 21)),
-        const SizedBox(width: 12),
-        Expanded(
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('جدول العمل',
-              style: TextStyle(
-                  color: _ink, fontSize: 13, fontWeight: FontWeight.w900)),
-          SizedBox(height: 3),
-          Text('يتم تحديد الجدول والحالة من نظام الدوام المركزي.',
-              style: TextStyle(color: _muted, fontSize: 10.5))
-        ])),
-        Icon(Icons.chevron_left_rounded, color: _muted),
-      ]),
+              color: _brandSoft,
+              borderRadius: BorderRadius.circular(13),
+            ),
+            child: Icon(Icons.schedule_outlined, color: _brand, size: 21),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'جدول العمل',
+                  style: TextStyle(
+                    color: _ink,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                SizedBox(height: 3),
+                Text(
+                  'يتم تحديد الجدول والحالة من نظام الدوام المركزي.',
+                  style: TextStyle(color: _muted, fontSize: 10.5),
+                ),
+              ],
+            ),
+          ),
+          Icon(Icons.chevron_left_rounded, color: _muted),
+        ],
+      ),
     );
   }
 
   Widget _dashboardActions() {
-    return Row(children: [
-      Expanded(
+    return Row(
+      children: [
+        Expanded(
           child: _ActionCard(
-              icon: Icons.history_rounded,
-              label: 'السجل',
-              onTap: () => context.push('/history'))),
-      const SizedBox(width: 8),
-      Expanded(
+            icon: Icons.history_rounded,
+            label: 'السجل',
+            onTap: () => context.push('/history'),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
           child: _ActionCard(
-              icon: Icons.description_outlined,
-              label: 'الطلبات',
-              onTap: () => context.push('/requests'))),
-      const SizedBox(width: 8),
-      Expanded(
+            icon: Icons.description_outlined,
+            label: 'الطلبات',
+            onTap: () => context.push('/requests'),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
           child: _ActionCard(
-              icon: Icons.insights_outlined,
-              label: 'الإحصاءات',
-              onTap: () => context.push('/insights'))),
-      const SizedBox(width: 8),
-      Expanded(
+            icon: Icons.insights_outlined,
+            label: 'الإحصاءات',
+            onTap: () => context.push('/insights'),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
           child: _ActionCard(
-              icon: Icons.apps_rounded,
-              label: 'الخدمات',
-              onTap: () => context.push('/services'))),
-    ]);
+            icon: Icons.apps_rounded,
+            label: 'الخدمات',
+            onTap: () => context.push('/services'),
+          ),
+        ),
+      ],
+    );
   }
 
-  Widget _sectionHeader(String title, {Widget? action}) => Row(children: [
-        Expanded(
-            child: Text(title,
-                style: TextStyle(
-                    color: _ink, fontSize: 15, fontWeight: FontWeight.w900))),
-        if (action != null) action
-      ]);
+  Widget _sectionHeader(String title, {Widget? action}) => Row(
+    children: [
+      Expanded(
+        child: Text(
+          title,
+          style: TextStyle(
+            color: _ink,
+            fontSize: 15,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+      ),
+      if (action != null) action,
+    ],
+  );
 
   Widget _recentActivity() {
     if (_loading)
-      return const Column(children: [
-        _ActivitySkeleton(),
-        SizedBox(height: 8),
-        _ActivitySkeleton()
-      ]);
+      return const Column(
+        children: [
+          _ActivitySkeleton(),
+          SizedBox(height: 8),
+          _ActivitySkeleton(),
+        ],
+      );
     if (_error != null) return _errorCard();
     if (_attendance.isEmpty)
       return _emptyCard(
-          'لا توجد حركات مسجلة بعد.', Icons.event_available_outlined);
+        'لا توجد حركات مسجلة بعد.',
+        Icons.event_available_outlined,
+      );
     final recent = _attendance
         .whereType<Map>()
         .map((item) => Map<String, dynamic>.from(item))
         .toList();
     recent.sort((a, b) {
-      final at = DateTime.tryParse('${a['timestamp']}') ??
+      final at =
+          DateTime.tryParse('${a['timestamp']}') ??
           DateTime.fromMillisecondsSinceEpoch(0);
-      final bt = DateTime.tryParse('${b['timestamp']}') ??
+      final bt =
+          DateTime.tryParse('${b['timestamp']}') ??
           DateTime.fromMillisecondsSinceEpoch(0);
       return bt.compareTo(at);
     });
@@ -498,108 +579,146 @@ class _ModernHomePageState extends State<ModernHomePage> {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       decoration: BoxDecoration(
-          color: _colors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(17),
-          border: Border.all(color: _line)),
-      child: Row(children: [
-        Container(
+        color: _colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(17),
+        border: Border.all(color: _line),
+      ),
+      child: Row(
+        children: [
+          Container(
             width: 40,
             height: 40,
             decoration: BoxDecoration(
-                color: _brandSoft,
-                borderRadius: BorderRadius.circular(12)),
-            child: Icon(checkout ? Icons.logout_rounded : Icons.login_rounded,
-                color: checkout ? _danger : _brand, size: 20)),
-        const SizedBox(width: 10),
-        Expanded(
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(checkout ? 'تسجيل الانصراف' : 'تسجيل الحضور',
+              color: _brandSoft,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(
+              checkout ? Icons.logout_rounded : Icons.login_rounded,
+              color: checkout ? _danger : _brand,
+              size: 20,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  checkout ? 'تسجيل الانصراف' : 'تسجيل الحضور',
+                  style: TextStyle(
+                    color: _ink,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  time == null
+                      ? 'وقت غير معروف'
+                      : intl.DateFormat('EEEE · HH:mm', 'ar').format(time),
+                  style: TextStyle(color: _muted, fontSize: 10),
+                ),
+              ],
+            ),
+          ),
+          if (distance != null)
+            Text(
+              '${distance.toStringAsFixed(0)} م',
               style: TextStyle(
-                  color: _ink, fontSize: 12.5, fontWeight: FontWeight.w900)),
-          const SizedBox(height: 3),
-          Text(
-              time == null
-                  ? 'وقت غير معروف'
-                  : intl.DateFormat('EEEE · HH:mm', 'ar').format(time),
-              style: TextStyle(color: _muted, fontSize: 10))
-        ])),
-        if (distance != null)
-          Text('${distance.toStringAsFixed(0)} م',
-              style: TextStyle(
-                  color: _muted, fontSize: 9.5, fontWeight: FontWeight.w800)),
-      ]),
+                color: _muted,
+                fontSize: 9.5,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+        ],
+      ),
     );
   }
 
-  Widget _errorCard() =>
-      _emptyCard(_error ?? 'تعذر تحميل البيانات.', Icons.cloud_off_rounded,
-          action: TextButton(onPressed: _load, child: Text('إعادة')));
+  Widget _errorCard() => _emptyCard(
+    _error ?? 'تعذر تحميل البيانات.',
+    Icons.cloud_off_rounded,
+    action: TextButton(onPressed: _load, child: Text('إعادة')),
+  );
 
   Widget _emptyCard(String text, IconData icon, {Widget? action}) => Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-            color: _colors.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(17),
-            border: Border.all(color: _line)),
-        child: Row(children: [
-          Icon(icon, color: _brand),
-          const SizedBox(width: 10),
-          Expanded(
-              child: Text(text,
-                  style: TextStyle(color: _muted, fontSize: 11))),
-          if (action != null) action
-        ]),
-      );
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: _colors.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(17),
+      border: Border.all(color: _line),
+    ),
+    child: Row(
+      children: [
+        Icon(icon, color: _brand),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(text, style: TextStyle(color: _muted, fontSize: 11)),
+        ),
+        if (action != null) action,
+      ],
+    ),
+  );
 
   Widget _securityNote() => Container(
-        padding: const EdgeInsets.all(13),
-        decoration: BoxDecoration(
-            color: _brandSoft, borderRadius: BorderRadius.circular(17)),
-        child: Row(children: [
-          Icon(Icons.verified_user_outlined, color: _brand, size: 20),
-          SizedBox(width: 9),
-          Expanded(
-              child: Text(
-                  'الحضور في HADIR يعتمد على التحقق من الموقع والجهاز ورمز QR قبل اعتماد الحركة.',
-                  style: TextStyle(
-                      color: _colors.onSurface,
-                      fontSize: 10,
-                      height: 1.45,
-                      fontWeight: FontWeight.w600)))
-        ]),
-      );
+    padding: const EdgeInsets.all(13),
+    decoration: BoxDecoration(
+      color: _brandSoft,
+      borderRadius: BorderRadius.circular(17),
+    ),
+    child: Row(
+      children: [
+        Icon(Icons.verified_user_outlined, color: _brand, size: 20),
+        SizedBox(width: 9),
+        Expanded(
+          child: Text(
+            'الحضور في HADIR يعتمد على التحقق من الموقع والجهاز ورمز QR قبل اعتماد الحركة.',
+            style: TextStyle(
+              color: _colors.onSurface,
+              fontSize: 10,
+              height: 1.45,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 
   Widget _bottomNavigation(BuildContext context) => NavigationBar(
-        height: 70,
-        backgroundColor: _colors.surface,
-        surfaceTintColor: Colors.transparent,
-        elevation: 6,
-        selectedIndex: 0,
-        onDestinationSelected: (index) {
-          if (index == 1) context.push('/history');
-          if (index == 2) context.push('/requests');
-          if (index == 3) context.push('/profile');
-        },
-        destinations: const [
-          NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(Icons.home_rounded),
-              label: 'الرئيسية'),
-          NavigationDestination(
-              icon: Icon(Icons.access_time_outlined),
-              selectedIcon: Icon(Icons.access_time_filled),
-              label: 'السجل'),
-          NavigationDestination(
-              icon: Icon(Icons.description_outlined),
-              selectedIcon: Icon(Icons.description_rounded),
-              label: 'الطلبات'),
-          NavigationDestination(
-              icon: Icon(Icons.person_outline_rounded),
-              selectedIcon: Icon(Icons.person_rounded),
-              label: 'حسابي'),
-        ],
-      );
+    height: 70,
+    backgroundColor: _colors.surface,
+    surfaceTintColor: Colors.transparent,
+    elevation: 6,
+    selectedIndex: 0,
+    onDestinationSelected: (index) {
+      if (index == 1) context.push('/history');
+      if (index == 2) context.push('/requests');
+      if (index == 3) context.push('/profile');
+    },
+    destinations: const [
+      NavigationDestination(
+        icon: Icon(Icons.home_outlined),
+        selectedIcon: Icon(Icons.home_rounded),
+        label: 'الرئيسية',
+      ),
+      NavigationDestination(
+        icon: Icon(Icons.access_time_outlined),
+        selectedIcon: Icon(Icons.access_time_filled),
+        label: 'السجل',
+      ),
+      NavigationDestination(
+        icon: Icon(Icons.description_outlined),
+        selectedIcon: Icon(Icons.description_rounded),
+        label: 'الطلبات',
+      ),
+      NavigationDestination(
+        icon: Icon(Icons.person_outline_rounded),
+        selectedIcon: Icon(Icons.person_rounded),
+        label: 'حسابي',
+      ),
+    ],
+  );
 }
 
 class _HeaderButton extends StatelessWidget {
@@ -717,10 +836,7 @@ class _StatusPill extends StatelessWidget {
           Container(
             width: 6,
             height: 6,
-            decoration: BoxDecoration(
-              color: accent,
-              shape: BoxShape.circle,
-            ),
+            decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
           ),
           const SizedBox(width: 5),
           Text(
