@@ -137,11 +137,12 @@ export function getAttendanceDisplayStatus(
 }
 
 function attendanceStatusCssVariable(status: string): string {
+  const normalizedStatus = String(status || "").trim().toUpperCase();
   const normalized = Object.prototype.hasOwnProperty.call(
     ATTENDANCE_STATUS_COLORS,
-    status,
+    normalizedStatus,
   )
-    ? status
+    ? normalizedStatus
     : "INVALID";
   return `var(--attendance-status-${normalized.toLowerCase().replace(/_/g, "-")})`;
 }
@@ -168,9 +169,7 @@ export function buildAttendanceStatusPrintCss(): string {
     .map(([status, colors]) => {
       const slug = status.toLowerCase().replace(/_/g, "-");
       return `.global-attendance-print-status-${slug} {
-        background: ${colors.background} !important;
         color: ${colors.foreground} !important;
-        border-color: ${colors.border} !important;
         -webkit-print-color-adjust: exact !important;
         print-color-adjust: exact !important;
       }`;
