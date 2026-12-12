@@ -412,6 +412,7 @@ export async function resetSystemData(
   let resetFromDay: string | null = null;
   let invalidRotationConfigs = 0;
   const scheduleAssignmentVersions: Array<{ id: string; employeeId: string; effectiveFrom: string; effectiveTo: string | null; scheduleJson: string; policyVersion: string; createdAt: string; oldId: string }> = [];
+  const scheduleAssignmentDirectUpdates: Array<{ id: string; scheduleJson: string }> = [];
   if (mode === "operational") {
     const timezone = await getConfiguredSystemTimeZone(env.DB, env.APP_TIMEZONE || "Asia/Damascus");
     const localParts = new Intl.DateTimeFormat("en-US", {
@@ -436,7 +437,7 @@ export async function resetSystemData(
     // previous version on the day before the new reporting window and append
     // a new version with the same schedule phase; never rewrite its history.
     const activeAssignments = await env.DB.prepare(
-      "SELECT id,employee_id AS employeeId,effective_to AS effectiveTo,schedule_json AS scheduleJson,policy_version AS policyVersion FROM schedule_assignments WHERE effective_from<=? AND (effective_to IS NULL OR effective_to>=?)",
+      "SELECT id,employee_id AS employeeId,effective_from AS effectiveFrom,effective_to AS effectiveTo,schedule_json AS scheduleJson,policy_version AS policyVersion FROM schedule_assignments WHERE effective_from<=? AND (effective_to IS NULL OR effective_to>=?)",
     ).bind(resetStart, resetStart).all<any>();
     for (const assignment of activeAssignments.results || []) {
       let schedule: any;
@@ -450,6 +451,10 @@ export async function resetSystemData(
       if (!nextAnchor) { invalidRotationConfigs += 1; continue; }
       if (nextAnchor === rotation.anchorDate) continue;
       schedule.rotation.anchorDate = nextAnchor;
+      if (String(assignment.effectiveFrom) === resetStart) {
+        scheduleAssignmentDirectUpdates.push({ id: String(assignment.id), scheduleJson: JSON.stringify(schedule) });
+        continue;
+      }
       scheduleAssignmentVersions.push({
         id: crypto.randomUUID(), employeeId: String(assignment.employeeId),
         effectiveFrom: resetStart, effectiveTo: assignment.effectiveTo || null,
@@ -464,6 +469,7 @@ export async function resetSystemData(
         env.DB.prepare("INSERT INTO settings(key,value) VALUES('operational.reset_at',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(resetAt),
         env.DB.prepare("INSERT INTO settings(key,value) VALUES('operational.reset_from_day',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(resetFromDay),
         ...rotationAnchorUpdates.map((item) => env.DB.prepare("UPDATE employees SET rotation_start_date=? WHERE id=? AND UPPER(schedule_type)='ROTATION'").bind(item.nextStart, item.id)),
+        ...scheduleAssignmentDirectUpdates.map((item) => env.DB.prepare("UPDATE schedule_assignments SET schedule_json=? WHERE id=?").bind(item.scheduleJson,item.id)),
         ...scheduleAssignmentVersions.flatMap((item) => [
           env.DB.prepare("UPDATE schedule_assignments SET effective_to=? WHERE id=?").bind(new Date(Date.parse(resetFromDay! + "T00:00:00.000Z") - 86_400_000).toISOString().slice(0, 10), item.oldId),
           env.DB.prepare("INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason,supersedes_id) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(item.id,item.employeeId,item.effectiveFrom,item.effectiveTo,item.scheduleJson,item.policyVersion,item.createdAt,"system-reset","Operational reset: preserve rotation cycle phase",item.oldId),
