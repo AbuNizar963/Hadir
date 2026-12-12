@@ -658,53 +658,53 @@ class _NotFoundPage extends StatelessWidget {
       body: Directionality(
         textDirection: TextDirection.rtl,
         child: SafeArea(
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Container(
-              constraints: const BoxConstraints(maxWidth: 420),
-              padding: const EdgeInsets.all(30),
-              decoration: BoxDecoration(
-                color: colors.surface,
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: colors.outlineVariant),
-                boxShadow: [
-                  BoxShadow(
-                    color: colors.shadow.withValues(alpha: .08),
-                    blurRadius: 24,
-                    offset: const Offset(0, 10),
-                  ),
-                ],
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.error_outline_rounded,
-                    color: colors.primary,
-                    size: 40,
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'الصفحة غير موجودة',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: colors.onSurface,
-                      fontSize: 27,
-                      fontWeight: FontWeight.w900,
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 420),
+                padding: const EdgeInsets.all(30),
+                decoration: BoxDecoration(
+                  color: colors.surface,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: colors.outlineVariant),
+                  boxShadow: [
+                    BoxShadow(
+                      color: colors.shadow.withValues(alpha: .08),
+                      blurRadius: 24,
+                      offset: const Offset(0, 10),
                     ),
-                  ),
-                  const SizedBox(height: 18),
-                  FilledButton.icon(
-                    onPressed: () => context.go('/'),
-                    icon: const Icon(Icons.home_rounded),
-                    label: const Text('العودة للرئيسية'),
-                  ),
-                ],
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.error_outline_rounded,
+                      color: colors.primary,
+                      size: 40,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'الصفحة غير موجودة',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: colors.onSurface,
+                        fontSize: 27,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    FilledButton.icon(
+                      onPressed: () => context.go('/'),
+                      icon: const Icon(Icons.home_rounded),
+                      label: const Text('العودة للرئيسية'),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
         ),
       ),
     );
