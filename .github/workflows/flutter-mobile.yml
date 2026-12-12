@@ -422,8 +422,10 @@ jobs:
             lib/features/employee/pages/modern_home_page_implementation.dart \
             lib/features/employee/pages/requests_page_implementation.dart \
             lib/features/employee/pages/services_page_implementation.dart \
+            lib/app/hadir_app.dart \
             lib/features/administration/attendance_report_presentation.dart \
             lib/features/administration/pages/admin_global_reports_page.dart \
+            lib/features/administration/pages/admin_home_page_implementation.dart \
             lib/features/administration/pages/admin_management_page_implementation.dart \
             lib/features/administration/pages/admin_mobile_settings_reference_page.dart \
             lib/features/administration/pages/enterprise_attendance_page.dart \
@@ -439,8 +441,10 @@ jobs:
             lib/features/employee/pages/modern_home_page_implementation.dart
             lib/features/employee/pages/requests_page_implementation.dart
             lib/features/employee/pages/services_page_implementation.dart
+            lib/app/hadir_app.dart
             lib/features/administration/attendance_report_presentation.dart
             lib/features/administration/pages/admin_global_reports_page.dart
+            lib/features/administration/pages/admin_home_page_implementation.dart
             lib/features/administration/pages/admin_management_page_implementation.dart
             lib/features/administration/pages/admin_mobile_settings_reference_page.dart
             lib/features/administration/pages/enterprise_attendance_page.dart
