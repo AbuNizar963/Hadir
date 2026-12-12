@@ -177,6 +177,10 @@ jobs:
               "0044_attendance_excused_minutes.sql",
               "0045_hr_request_event_immutability.sql",
               "0046_hr_approval_delegation_history.sql",
+              "0047_durable_notification_outbox.sql",
+              "0048_attendance_derivative_rebuild_queue.sql",
+              "0049_daily_roster_assignments.sql",
+              "0050_employee_phone.sql",
           ]
           missing = [name for name in expected if name not in applied]
           if missing:
