@@ -69,7 +69,7 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: RefreshIndicator(
-        color: HadirBrand.primary,
+        color: Theme.of(context).colorScheme.primary,
         onRefresh: _load,
         child: _body(),
       ),
@@ -185,7 +185,7 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
         gradient: LinearGradient(
           begin: Alignment.topRight,
           end: Alignment.bottomLeft,
-          colors: [scheme.primary, HadirBrand.primaryDark],
+          colors: [scheme.primary, scheme.primary.withValues(alpha: .84)],
         ),
         borderRadius: BorderRadius.circular(24),
         boxShadow: [
@@ -196,10 +196,10 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(children: [
-            const Icon(Icons.calendar_month_rounded, color: Colors.white, size: 20),
+            const Icon(Icons.calendar_month_rounded, color: scheme.onPrimary, size: 20),
             const SizedBox(width: 8),
-            const Expanded(child: Text('ملخص الدوام', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900))),
-            Text(intl.DateFormat('MMMM yyyy', 'ar').format(now), style: const TextStyle(color: Colors.white70, fontSize: 10.5)),
+            Expanded(child: Text('ملخص الدوام', style: TextStyle(color: scheme.onPrimary, fontWeight: FontWeight.w900))),
+            Text(intl.DateFormat('MMMM yyyy', 'ar').format(now), style: const TextStyle(color: scheme.onPrimary.withValues(alpha: .72), fontSize: 10.5)),
           ]),
           const SizedBox(height: 16),
           Row(children: [
@@ -214,11 +214,11 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
 
   Widget _metric(String label, String value) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-    decoration: BoxDecoration(color: Colors.white.withValues(alpha: .12), borderRadius: BorderRadius.circular(16)),
+    decoration: BoxDecoration(color: scheme.onPrimary.withValues(alpha: .12), borderRadius: BorderRadius.circular(16)),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(value, style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900)),
+      Text(value, style: TextStyle(color: Theme.of(context).colorScheme.onPrimary, fontSize: 21, fontWeight: FontWeight.w900)),
       const SizedBox(height: 2),
-      Text(label, style: const TextStyle(color: Colors.white70, fontSize: 9.5)),
+      Text(label, style: TextStyle(color: Theme.of(context).colorScheme.onPrimary.withValues(alpha: .72), fontSize: 9.5)),
     ]),
   );
 
