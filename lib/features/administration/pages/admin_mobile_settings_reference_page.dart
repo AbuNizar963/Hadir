@@ -1393,7 +1393,7 @@ class _AdminMobileSettingsReferencePageState
         content: TextField(
           controller: controller,
           textDirection: TextDirection.rtl,
-          style: TextStyle(color: Colors.white),
+          style: TextStyle(color: _colors.onSurface),
           decoration: input(hint),
         ),
         actions: [
@@ -1982,7 +1982,7 @@ class _AdminMobileSettingsReferencePageState
           backgroundColor: inner,
           title: Text(
             'حالة الخادم',
-            style: TextStyle(color: Colors.white),
+            style: TextStyle(color: _colors.onSurface),
           ),
           content: Text(
             health.entries
