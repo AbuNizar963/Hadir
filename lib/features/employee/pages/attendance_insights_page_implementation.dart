@@ -190,7 +190,7 @@ class _AttendanceInsightsPageState extends State<AttendanceInsightsPage> {
           ],
         ),
         body: RefreshIndicator(
-          color: _green,
+          color: colors.primary,
           onRefresh: _load,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
@@ -297,7 +297,7 @@ class _AttendanceInsightsPageState extends State<AttendanceInsightsPage> {
                   color: Theme.of(context).colorScheme.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(14)),
               child: Icon(checkout ? Icons.logout_rounded : Icons.login_rounded,
-                  color: checkout ? _danger : _green)),
+                  color: checkout ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.primary)),
           const SizedBox(width: 11),
           Expanded(
             child: Column(
@@ -390,7 +390,7 @@ class _DailyRow extends StatelessWidget {
                     summary.open
                         ? Icons.access_time_filled_rounded
                         : Icons.calendar_today_rounded,
-                    color: summary.open ? const Color(0xFF9A6A18) : _green,
+                    color: summary.open ? Theme.of(context).colorScheme.tertiary : Theme.of(context).colorScheme.primary,
                     size: 18)),
             const SizedBox(width: 10),
             Expanded(
@@ -611,7 +611,7 @@ class _MovementStat extends StatelessWidget {
             color: Theme.of(context).colorScheme.surfaceContainerHighest,
             borderRadius: BorderRadius.circular(15)),
         child: Row(children: [
-          Icon(icon, color: danger ? _danger : _green, size: 18),
+          Icon(icon, color: danger ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.primary, size: 18),
           const SizedBox(width: 8),
           Expanded(
               child: Text(label,
@@ -621,7 +621,7 @@ class _MovementStat extends StatelessWidget {
                       fontWeight: FontWeight.w700))),
           Text(value,
               style: TextStyle(
-                  color: danger ? _danger : _green,
+                  color: danger ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.primary,
                   fontSize: 15,
                   fontWeight: FontWeight.w900))
         ]),
@@ -640,7 +640,7 @@ class _MessageCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(18),
             border: Border.all(color: Theme.of(context).colorScheme.outlineVariant)),
         child: Row(children: [
-          Icon(icon, color: _green, size: 20),
+          Icon(icon, color: Theme.of(context).colorScheme.primary, size: 20),
           const SizedBox(width: 10),
           Expanded(
               child: Text(message,
