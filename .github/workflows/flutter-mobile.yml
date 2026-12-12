@@ -416,38 +416,56 @@ jobs:
       - name: Format unified theme implementation and tests
         run: |
           dart format \
-            lib/features/employee/pages/attendance_page_implementation.dart \
-            lib/features/employee/pages/attendance_insights_page_implementation.dart \
-            lib/features/employee/pages/employee_center_page_implementation.dart \
-            lib/features/employee/pages/modern_home_page_implementation.dart \
-            lib/features/employee/pages/requests_page_implementation.dart \
-            lib/features/employee/pages/services_page_implementation.dart \
             lib/app/hadir_app.dart \
+            lib/app/routes/app_router.dart \
             lib/features/administration/attendance_report_presentation.dart \
+            lib/features/administration/pages/admin_audit_implementation.dart \
             lib/features/administration/pages/admin_global_reports_page.dart \
             lib/features/administration/pages/admin_home_page_implementation.dart \
             lib/features/administration/pages/admin_management_page_implementation.dart \
+            lib/features/administration/pages/admin_mobile_dashboard_page.dart \
             lib/features/administration/pages/admin_mobile_settings_reference_page.dart \
+            lib/features/administration/pages/admin_operations_implementation.dart \
+            lib/features/administration/pages/admin_report_archive_implementation.dart \
             lib/features/administration/pages/enterprise_attendance_page.dart \
+            lib/features/employee/pages/attendance_insights_page_implementation.dart \
+            lib/features/employee/pages/attendance_page_implementation.dart \
+            lib/features/employee/pages/employee_center_page_implementation.dart \
+            lib/features/employee/pages/jibble_history_page_implementation.dart \
+            lib/features/employee/pages/modern_home_page_implementation.dart \
+            lib/features/employee/pages/profile_page_reference_implementation_v2.dart \
+            lib/features/employee/pages/requests_page_implementation.dart \
+            lib/features/employee/pages/services_page_implementation.dart \
+            lib/features/authentication/pages/employee_login_page.dart \
+            lib/features/app_info/app_update_page.dart \
             test/features/administration/attendance_report_presentation_test.dart
       - name: Persist formatted theme sources
         shell: bash
         run: |
           set -euo pipefail
           files=(
-            lib/features/employee/pages/attendance_page_implementation.dart
-            lib/features/employee/pages/attendance_insights_page_implementation.dart
-            lib/features/employee/pages/employee_center_page_implementation.dart
-            lib/features/employee/pages/modern_home_page_implementation.dart
-            lib/features/employee/pages/requests_page_implementation.dart
-            lib/features/employee/pages/services_page_implementation.dart
             lib/app/hadir_app.dart
+            lib/app/routes/app_router.dart
             lib/features/administration/attendance_report_presentation.dart
+            lib/features/administration/pages/admin_audit_implementation.dart
             lib/features/administration/pages/admin_global_reports_page.dart
             lib/features/administration/pages/admin_home_page_implementation.dart
             lib/features/administration/pages/admin_management_page_implementation.dart
+            lib/features/administration/pages/admin_mobile_dashboard_page.dart
             lib/features/administration/pages/admin_mobile_settings_reference_page.dart
+            lib/features/administration/pages/admin_operations_implementation.dart
+            lib/features/administration/pages/admin_report_archive_implementation.dart
             lib/features/administration/pages/enterprise_attendance_page.dart
+            lib/features/employee/pages/attendance_insights_page_implementation.dart
+            lib/features/employee/pages/attendance_page_implementation.dart
+            lib/features/employee/pages/employee_center_page_implementation.dart
+            lib/features/employee/pages/jibble_history_page_implementation.dart
+            lib/features/employee/pages/modern_home_page_implementation.dart
+            lib/features/employee/pages/profile_page_reference_implementation_v2.dart
+            lib/features/employee/pages/requests_page_implementation.dart
+            lib/features/employee/pages/services_page_implementation.dart
+            lib/features/authentication/pages/employee_login_page.dart
+            lib/features/app_info/app_update_page.dart
             test/features/administration/attendance_report_presentation_test.dart
           )
           if git diff --quiet -- "${files[@]}"; then
