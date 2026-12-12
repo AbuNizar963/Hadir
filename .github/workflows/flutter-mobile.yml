@@ -430,7 +430,7 @@ jobs:
       - name: Checkout theme development branch
         uses: actions/checkout@v6
         with:
-          ref: ${{ github.sha }}
+          ref: feature/unified-theme-flutter
       - name: Set up Flutter for Dart formatting
         uses: subosito/flutter-action@v2
         with:
