@@ -296,7 +296,11 @@ class _AttendanceInsightsPageState extends State<AttendanceInsightsPage> {
                   color: Theme.of(context).colorScheme.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(14)),
               child: Icon(checkout ? Icons.logout_rounded : Icons.login_rounded,
-                  color: checkout ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.primary)),
+                  color: checkout
+                      ? Theme.of(context).colorScheme.error
+                      : Theme.of(context).colorScheme.primary,
+              ),
+          ),
           const SizedBox(width: 11),
           Expanded(
             child: Column(
