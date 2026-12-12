@@ -337,11 +337,25 @@ export async function evaluateEmployee(
     reason?: string;
   } = {},
 ): Promise<EmployeeEvaluation | null> {
+  const resetCutoff = await env.DB.prepare(
+    "SELECT value FROM settings WHERE key='operational.reset_from_day' LIMIT 1",
+  ).first<{ value: string }>();
+  const operationalStart = String(resetCutoff?.value || "").slice(0, 10);
+  if (operationalStart && toDay < operationalStart) return null;
+  if (operationalStart && fromDay < operationalStart) fromDay = operationalStart;
+
   const employee = await employeeRow(env, employeeId);
   if (!employee) return null;
   const fallbackPolicy = options.policy || await resolveEffectiveAttendancePolicy(env.DB, employeeId, fromDay);
   const asOf = options.asOf || new Date();
   const timezone = await systemTimeZone(env);
+  const resetCutoff = await env.DB.prepare(
+    "SELECT value FROM settings WHERE key='operational.reset_from_day' LIMIT 1",
+  ).first<{ value: string }>();
+  if (resetCutoff?.value && day < String(resetCutoff.value).slice(0, 10)) {
+    const resolver = await timeZoneResolver(env, timezone);
+    return buildDailyActivity([], day, resolver);
+  }
   const resolver = await timeZoneResolver(env, timezone);
   const windowFrom = localDateTimeToInstant(
     addDays(fromDay, -10),
