@@ -752,7 +752,7 @@ export default function ProfessionalAttendanceReports() {
                             </td>
                             <td className="p-3">
                               <span
-                                className="rounded-full border px-2 py-1 text-xs font-bold"
+                                className="rounded-full border border-border/70 bg-secondary/50 px-2 py-1 text-xs font-bold"
                                 style={getAttendanceStatusStyle(reportStatus(r))}
                               >
                                 {statusLabels[reportStatus(r)] ||
