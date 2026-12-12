@@ -1643,7 +1643,7 @@ export default function ManagerSettings() {
                           <div
                             id="hadir-qr-print-sheet"
                             ref={printRef}
-                            className="mx-auto w-full max-w-[430px] rounded-3xl border border-border/70 bg-white p-5 text-center text-black shadow-sm sm:p-6"
+                            className="mx-auto w-full max-w-[430px] rounded-3xl border border-border/70 bg-card p-5 text-center text-card-foreground shadow-sm sm:p-6"
                           >
                             <b className="block text-xl mb-3">
                               {s.brandName || "حاضِر"}
