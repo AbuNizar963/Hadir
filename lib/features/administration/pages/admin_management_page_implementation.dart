@@ -2030,7 +2030,12 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
             return _card(
               Container(
                 decoration: BoxDecoration(
-                  border: Border(right: BorderSide(color: Theme.of(context).colorScheme.outlineVariant, width: 4)),
+                  border: Border(
+                    right: BorderSide(
+                      color: Theme.of(context).colorScheme.outlineVariant,
+                      width: 4,
+                    ),
+                  ),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: ListTile(
@@ -2128,7 +2133,12 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
           return _card(
             Container(
               decoration: BoxDecoration(
-                border: Border(right: BorderSide(color: Theme.of(context).colorScheme.outlineVariant, width: 3)),
+                border: Border(
+                  right: BorderSide(
+                    color: Theme.of(context).colorScheme.outlineVariant,
+                    width: 3,
+                  ),
+                ),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: ListTile(
@@ -2174,7 +2184,12 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
           return _card(
             Container(
               decoration: BoxDecoration(
-                border: Border(right: BorderSide(color: Theme.of(context).colorScheme.outlineVariant, width: 3)),
+                border: Border(
+                  right: BorderSide(
+                    color: Theme.of(context).colorScheme.outlineVariant,
+                    width: 3,
+                  ),
+                ),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: ListTile(
@@ -2262,7 +2277,12 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
             return _card(
               Container(
                 decoration: BoxDecoration(
-                  border: Border(right: BorderSide(color: Theme.of(context).colorScheme.outlineVariant, width: 3)),
+                  border: Border(
+                    right: BorderSide(
+                      color: Theme.of(context).colorScheme.outlineVariant,
+                      width: 3,
+                    ),
+                  ),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: ListTile(
