@@ -22,9 +22,6 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
   Color get _statusLate => Theme.of(context).brightness == Brightness.dark
       ? HadirBrand.darkStatusLate
       : HadirBrand.lightStatusLate;
-  Color get _statusAbsent => Theme.of(context).brightness == Brightness.dark
-      ? HadirBrand.darkStatusAbsent
-      : HadirBrand.lightStatusAbsent;
 
   static const _webOrigin = 'https://hadir-9rq.pages.dev';
   final _session = HadirSession();
@@ -279,7 +276,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w800,
-                  color: selected ? Colors.white : Theme.of(context).colorScheme.onSurface,
+                  color: selected ? _colors.onPrimary : _colors.onSurface,
                 ),
               ),
             ],
