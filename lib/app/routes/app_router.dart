@@ -655,7 +655,9 @@ class _NotFoundPage extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      body: SafeArea(
+      body: Directionality(
+        textDirection: TextDirection.rtl,
+        child: SafeArea(
         child: Center(
           child: Padding(
             padding: const EdgeInsets.all(20),
@@ -702,6 +704,7 @@ class _NotFoundPage extends StatelessWidget {
               ),
             ),
           ),
+        ),
         ),
       ),
     );
