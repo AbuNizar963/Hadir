@@ -3,7 +3,7 @@ name: Flutter App
 on:
   workflow_dispatch:
   push:
-    branches: [flutter-mobile-app, feature/enterprise-attendance-engine-flutter]
+    branches: [flutter-mobile-app, feature/enterprise-attendance-engine-flutter, feature/unified-theme-flutter]
     paths:
       - 'android/**'
       - 'ios/**'
