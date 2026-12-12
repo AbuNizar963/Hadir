@@ -613,3 +613,102 @@ function formatTime(date: Date, timeZone: string): string {
 function formatDateTime(date: Date, timeZone: string): string {
   return `${normalizeDigits(date.toLocaleDateString("ar-EG", { timeZone, weekday: "long", year: "numeric", month: "2-digit", day: "2-digit" }))} ${formatTime(date, timeZone)}`;
 }
+
+/**
+ * Returns whether any part of the requested local calendar day is scheduled
+ * for work. Unlike `isWithinWorkPeriod`, this deliberately does not depend on
+ * the time of day represented by `date`.
+ */
+export function isEmployeeScheduledOnDate(
+  employee: Employee | null | undefined,
+  date: Date | string,
+  timeZone = getSystemTimeZone(),
+): boolean {
+  if (!employee || typeof timeZone !== "string" || !timeZone.trim()) return false;
+
+  try {
+    // Validate explicitly so even a date-only input returns false for a bad zone.
+    new Intl.DateTimeFormat("en-US", { timeZone }).format(new Date(0));
+    const day = getCalendarDayKey(date, timeZone);
+    if (!day) return false;
+
+    const dayStart = localDateTimeUtc(day, "00:00", timeZone);
+    const nextDayStart = localDateTimeUtc(addLocalDaysToKey(day, 1), "00:00", timeZone);
+    const scheduleType = String(employee.scheduleType ?? "ADMIN").toUpperCase();
+
+    if (scheduleType === "ADMIN") {
+      const startTime = String(employee.workStartTime || "").trim();
+      const endTime = String(employee.workEndTime || "").trim();
+      if (!isValidClockTime(startTime) || !isValidClockTime(endTime)) return false;
+      if (
+        employee.workDays !== undefined &&
+        (!Array.isArray(employee.workDays) ||
+          employee.workDays.some(
+            (value) => !Number.isInteger(value) || value < 0 || value > 6,
+          ))
+      ) return false;
+
+      const workDays = normalizeWorkDays(employee.workDays);
+      // Only a shift starting today or yesterday can overlap this calendar day.
+      for (const startDay of [addLocalDaysToKey(day, -1), day]) {
+        const weekday = new Date(dayNumber(startDay) * DAY_MS).getUTCDay();
+        if (!workDays.includes(weekday)) continue;
+        const start = localDateTimeUtc(startDay, startTime, timeZone);
+        const rawEnd = localDateTimeUtc(startDay, endTime, timeZone);
+        const end = rawEnd.getTime() <= start.getTime()
+          ? localDateTimeUtc(addLocalDaysToKey(startDay, 1), endTime, timeZone)
+          : rawEnd;
+        if (start < nextDayStart && end > dayStart) return true;
+      }
+      return false;
+    }
+
+    if (scheduleType !== "ROTATION") return false;
+    if (
+      (employee.rotationDaysOn !== undefined &&
+        (!Number.isInteger(employee.rotationDaysOn) ||
+          employee.rotationDaysOn < 1 || employee.rotationDaysOn > 31)) ||
+      (employee.rotationDaysOff !== undefined &&
+        (!Number.isInteger(employee.rotationDaysOff) ||
+          employee.rotationDaysOff < 0 || employee.rotationDaysOff > 31))
+    ) return false;
+
+    // Ask for the final instant of the day so a shift starting later than
+    // noon (including the first rotation day) is still classified by date.
+    const lastInstantOfDay = new Date(nextDayStart.getTime() - 1);
+    const previousDay = addLocalDaysToKey(day, -1);
+    for (const candidateDay of [previousDay, day]) {
+      const candidateEnd = candidateDay === day
+        ? lastInstantOfDay
+        : new Date(dayStart.getTime() - 1);
+      const period = getEmployeeWorkPeriod(employee, candidateEnd, timeZone);
+      if (
+        period.kind !== "ROTATION" ||
+        !period.start ||
+        !period.end
+      ) continue;
+      if (period.start < nextDayStart && period.end > dayStart) return true;
+    }
+    return false;
+  } catch {
+    // Invalid dates, invalid time zones, and malformed schedule values fail closed.
+    return false;
+  }
+}
+
+function getCalendarDayKey(date: Date | string, timeZone: string): string | null {
+  if (date instanceof Date) {
+    if (!Number.isFinite(date.getTime())) return null;
+    return dayKey(date, timeZone);
+  }
+  if (typeof date !== "string" || !date.trim()) return null;
+  const value = date.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const parsed = new Date(`${value}T00:00:00.000Z`);
+    return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+      ? value
+      : null;
+  }
+  const parsed = new Date(value);
+  return Number.isFinite(parsed.getTime()) ? dayKey(parsed, timeZone) : null;
+}

@@ -218,45 +218,100 @@ export async function handleEnterpriseApi(
     const input = await body(req);
     const month = String(input.month || "").trim();
     const specialty = String(input.specialty || "").trim();
-    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || specialty.length > 200)
+    const hasSpecialties = input.specialties !== undefined;
+    const specialties = hasSpecialties && Array.isArray(input.specialties)
+      ? input.specialties.map((value: unknown) => String(value || "").trim())
+      : [];
+    if (
+      !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) ||
+      specialty.length > 200 ||
+      (hasSpecialties && (!Array.isArray(input.specialties) || specialties.length === 0 || specialties.some((value: string) => !value || value.length > 200)))
+    )
       return json({ error: "الشهر أو الاختصاص غير صالح" }, 400, origin);
+    const allowedSpecialties = hasSpecialties
+      ? new Set<string>(specialties)
+      : specialty
+        ? new Set<string>([specialty])
+        : null;
+    const dailyPages = input.dailyPages === true;
+    if (input.dailyPages !== undefined && typeof input.dailyPages !== "boolean")
+      return json({ error: "قيمة dailyPages غير صالحة" }, 400, origin);
 
     const [yearText, monthText] = month.split("-");
-    const lastDay = new Date(Number(yearText), Number(monthText), 0).getDate();
+    const lastDate = new Date(0);
+    lastDate.setUTCFullYear(Number(yearText), Number(monthText), 0);
+    const lastDay = lastDate.getUTCDate();
     const start = `${month}-01`;
     const end = `${month}-${String(lastDay).padStart(2, "0")}`;
+    const requestedRows = input.assignments;
+    if (requestedRows !== undefined && !Array.isArray(requestedRows))
+      return json({ error: "قائمة المناوبات غير صالحة" }, 400, origin);
+    const requestedKeys = requestedRows === undefined ? null : new Set<string>();
+    const matchedRequestedKeys = new Set<string>();
+    if (Array.isArray(requestedRows)) {
+      for (const row of requestedRows as Array<Record<string, unknown>>) {
+        const rowDate = String(row?.rosterDate || "").trim();
+        const rowEmployeeId = String(row?.employeeId || "").trim();
+        const rowSpecialty = String(row?.specialty || specialty).trim();
+        if (!isDateKey(rowDate) || rowDate.slice(0, 7) !== month || !rowEmployeeId || !rowSpecialty || rowSpecialty.length > 200)
+          return json({ error: "أحد صفوف المناوبة غير صالح أو خارج الشهر المحدد" }, 400, origin);
+        if (allowedSpecialties && !allowedSpecialties.has(rowSpecialty))
+          return json({ error: "اختصاص أحد الصفوف خارج الاختصاصات المحددة" }, 400, origin);
+        if (!(await canAccessEmployee(env, currentActor, rowEmployeeId)))
+          return json({ error: "لا يمكنك إصدار وثيقة تتضمن موظفاً خارج نطاقك" }, 403, origin);
+        requestedKeys!.add(`${rowDate}\u0000${rowSpecialty}\u0000${rowEmployeeId}`);
+      }
+    }
+
     const result = await env.DB.prepare(
       `SELECT r.id,r.roster_date AS rosterDate,r.specialty,r.employee_id AS employeeId,
-              r.position,r.phone,r.notes,r.sort_order AS sortOrder,
+              r.position,e.phone AS phone,r.notes,r.sort_order AS sortOrder,
               e.name AS employeeName,e.job_number AS jobNumber
          FROM daily_roster_assignments r
          LEFT JOIN employees e ON e.id=r.employee_id
         WHERE r.roster_date>=? AND r.roster_date<=?
-          AND (?='' OR r.specialty=?)
         ORDER BY r.roster_date,r.specialty,r.sort_order,r.created_at`,
     )
-      .bind(start, end, specialty, specialty)
+      .bind(start, end)
       .all<any>();
     const assignments: any[] = [];
     for (const row of result.results || []) {
-      if (await canAccessEmployee(env, currentActor, String(row.employeeId)))
-        assignments.push(row);
+      const key = `${row.rosterDate}\u0000${row.specialty}\u0000${row.employeeId}`;
+      if (allowedSpecialties && !allowedSpecialties.has(String(row.specialty))) continue;
+      if (requestedKeys && !requestedKeys.has(key)) continue;
+      if (!(await canAccessEmployee(env, currentActor, String(row.employeeId))) )
+        return json({ error: "لا يمكنك إصدار وثيقة تتضمن موظفاً خارج نطاقك" }, 403, origin);
+      assignments.push(row);
+      matchedRequestedKeys.add(key);
     }
-    if (!assignments.length)
+    if (requestedKeys && [...requestedKeys].some((key) => !matchedRequestedKeys.has(key)))
+      return json({ error: "أحد صفوف الإصدار غير موجود في سجل المناوبات" }, 404, origin);
+    if (!assignments.length && !dailyPages)
       return json({ error: "لا يمكن إصدار وثيقة دون مناوبات مسجلة ضمن النطاق المحدد" }, 409, origin);
 
+    const snapshotSpecialties = allowedSpecialties ? [...allowedSpecialties] : [];
+    const documentSpecialty = allowedSpecialties ? snapshotSpecialties.join(", ") : "";
     const template = input.template && typeof input.template === "object" && !Array.isArray(input.template)
       ? input.template
       : {};
     const branding = input.branding && typeof input.branding === "object" && !Array.isArray(input.branding)
       ? input.branding
       : {};
+    const pages = dailyPages
+      ? Array.from({ length: lastDay }, (_, index) => {
+          const rosterDate = `${month}-${String(index + 1).padStart(2, "0")}`;
+          return { rosterDate, assignments: assignments.filter((row) => row.rosterDate === rosterDate) };
+        })
+      : undefined;
     const issuedAt = new Date().toISOString();
     const snapshotJson = JSON.stringify({
       version: 1,
       month,
-      specialty,
+      specialty: documentSpecialty,
+      specialties: snapshotSpecialties,
+      dailyPages,
       assignments,
+      ...(pages ? { pages } : {}),
       template,
       branding,
       issuedAt,
@@ -272,7 +327,7 @@ export async function handleEnterpriseApi(
           (roster_month,specialty,snapshot_json,issued_at,issued_by)
          VALUES(?,?,?,?,?)`,
       )
-        .bind(month, specialty, snapshotJson, issuedAt, currentActor.id)
+        .bind(month, documentSpecialty, snapshotJson, issuedAt, currentActor.id)
         .run();
       const id = Number(inserted.meta?.last_row_id || 0);
       if (!id) throw new Error("issued-document-id-missing");
@@ -306,7 +361,7 @@ export async function handleEnterpriseApi(
     const end = `${month}-31`;
     const result = await env.DB.prepare(
       `SELECT r.id,r.roster_date AS rosterDate,r.specialty,r.employee_id AS employeeId,
-              r.position,r.phone,r.notes,r.sort_order AS sortOrder,
+              r.position,e.phone AS phone,r.notes,r.sort_order AS sortOrder,
               e.name AS employeeName,e.job_number AS jobNumber
          FROM daily_roster_assignments r
          LEFT JOIN employees e ON e.id=r.employee_id
@@ -334,10 +389,10 @@ export async function handleEnterpriseApi(
                 specialty,snapshot_json AS snapshotJson,issued_at AS issuedAt,
                 issued_by AS issuedBy
            FROM daily_roster_documents
-          WHERE roster_month=? AND (?='' OR specialty=?)
+          WHERE roster_month=?
           ORDER BY id DESC LIMIT 20`,
       )
-        .bind(month, specialty, specialty)
+        .bind(month)
         .all<any>();
       for (const document of storedDocuments.results || []) {
         let snapshot: any;
@@ -346,8 +401,12 @@ export async function handleEnterpriseApi(
         } catch {
           continue;
         }
+        const documentSpecialties = Array.isArray(snapshot.specialties)
+          ? snapshot.specialties.map((value: unknown) => String(value))
+          : [String(document.specialty || "")];
+        if (specialty && !documentSpecialties.includes(specialty) && document.specialty !== specialty)
+          continue;
         const rows = Array.isArray(snapshot.assignments) ? snapshot.assignments : [];
-        if (!rows.length) continue;
         let inScope = true;
         for (const row of rows) {
           if (!(await canAccessEmployee(env, currentActor, String(row.employeeId || "")))) {
@@ -383,18 +442,49 @@ export async function handleEnterpriseApi(
     const employeeId = String(input.employeeId || "").trim();
     if (input.month && Array.isArray(input.assignments)) {
       const month = String(input.month).trim();
-      if (!specialty || !/^\d{4}-\d{2}$/.test(month))
-        return json({ error: "الشهر والاختصاص مطلوبان" }, 400, origin);
+      const hasSpecialties = input.specialties !== undefined;
+      const specialties = hasSpecialties && Array.isArray(input.specialties)
+        ? input.specialties.map((value: unknown) => String(value || "").trim())
+        : [];
+      if (
+        !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) ||
+        specialty.length > 200 ||
+        (hasSpecialties && (!Array.isArray(input.specialties) || specialties.some((value: string) => !value || value.length > 200))) ||
+        (!specialty && !hasSpecialties)
+      )
+        return json({ error: "الشهر والاختصاص أو قائمة الاختصاصات مطلوبة" }, 400, origin);
+      const allowedSpecialties = hasSpecialties ? new Set<string>(specialties) : null;
       const rows = input.assignments as Array<Record<string, unknown>>;
-      let count = 0;
+      const preparedRows: Array<{ row: Record<string, unknown>; date: string; employeeId: string; specialty: string; employee?: any }> = [];
+      const seen = new Set<string>();
       for (const row of rows) {
         const rowDate = String(row.rosterDate || "").trim();
         const rowEmployeeId = String(row.employeeId || "").trim();
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(rowDate) || !rowEmployeeId) continue;
-        if (!(await canAccessEmployee(env, currentActor, rowEmployeeId)))
+        const rowSpecialty = String(row.specialty || (hasSpecialties ? "" : specialty)).trim();
+        if (!isDateKey(rowDate) || rowDate.slice(0, 7) !== month || !rowEmployeeId || !rowSpecialty || rowSpecialty.length > 200)
+          return json({ error: "أحد صفوف المناوبة غير صالح أو خارج الشهر المحدد" }, 400, origin);
+        if (!hasSpecialties && rowSpecialty !== specialty)
+          return json({ error: "اختصاص الصف لا يطابق الاختصاص المحدد" }, 400, origin);
+        if (allowedSpecialties && !allowedSpecialties.has(rowSpecialty))
+          return json({ error: "اختصاص أحد الصفوف خارج الاختصاصات المحددة" }, 400, origin);
+        const key = `${rowDate}\u0000${rowSpecialty}\u0000${rowEmployeeId}`;
+        if (seen.has(key))
+          return json({ error: "يوجد تكرار لأحد صفوف المناوبة" }, 409, origin);
+        seen.add(key);
+        preparedRows.push({ row, date: rowDate, employeeId: rowEmployeeId, specialty: rowSpecialty });
+      }
+
+      for (const item of preparedRows) {
+        if (!(await canAccessEmployee(env, currentActor, item.employeeId)))
           return json({ error: "لا يمكنك إسناد أحد الموظفين المحددين" }, 403, origin);
-        const employee = await env.DB.prepare("SELECT name,phone FROM employees WHERE id=? LIMIT 1").bind(rowEmployeeId).first<any>();
-        if (!employee) continue;
+        item.employee = await env.DB.prepare(
+          "SELECT name,job_number AS jobNumber,phone FROM employees WHERE id=? LIMIT 1",
+        ).bind(item.employeeId).first<any>();
+        if (!item.employee) return json({ error: "الموظف غير موجود" }, 404, origin);
+      }
+
+      let count = 0;
+      for (const item of preparedRows) {
         const now = new Date().toISOString();
         await env.DB.prepare(
           `INSERT INTO daily_roster_assignments
@@ -405,14 +495,14 @@ export async function handleEnterpriseApi(
              sort_order=excluded.sort_order,updated_at=excluded.updated_at`,
         )
           .bind(
-            `${rowDate}:${specialty}:${rowEmployeeId}`,
-            rowDate,
-            specialty,
-            rowEmployeeId,
-            String(row.position || specialty),
-            String(row.phone || employee.phone || "").trim().slice(0, 32),
-            String(row.notes || ""),
-            Number(row.sortOrder || 0),
+            `${item.date}:${item.specialty}:${item.employeeId}`,
+            item.date,
+            item.specialty,
+            item.employeeId,
+            String(item.row.position || item.specialty),
+            String(item.employee.phone || "").trim().slice(0, 32),
+            String(item.row.notes || ""),
+            Number(item.row.sortOrder || 0),
             now,
             currentActor.id,
             now,
@@ -420,16 +510,21 @@ export async function handleEnterpriseApi(
           .run();
         count += 1;
       }
-      if (input.template && typeof input.template === "object") {
+      if (input.template && typeof input.template === "object" && !Array.isArray(input.template)) {
+        const templateTargets = hasSpecialties
+          ? specialties
+          : [specialty];
         const now = new Date().toISOString();
-        await env.DB.prepare(
-          `INSERT INTO daily_roster_templates(id,specialty,config_json,updated_at,updated_by)
-           VALUES(?,?,?,?,?) ON CONFLICT(specialty) DO UPDATE SET config_json=excluded.config_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by`,
-        )
-          .bind(`template:${specialty}`, specialty, JSON.stringify(input.template), now, currentActor.id)
-          .run();
+        for (const templateSpecialty of templateTargets) {
+          await env.DB.prepare(
+            `INSERT INTO daily_roster_templates(id,specialty,config_json,updated_at,updated_by)
+             VALUES(?,?,?,?,?) ON CONFLICT(specialty) DO UPDATE SET config_json=excluded.config_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by`,
+          )
+            .bind(`template:${templateSpecialty}`, templateSpecialty, JSON.stringify(input.template), now, currentActor.id)
+            .run();
+        }
       }
-      return json({ ok: true, month, specialty, count }, 200, origin);
+      return json({ ok: true, month, specialty, specialties: hasSpecialties ? specialties : [specialty], count }, 200, origin);
     }
     if (!employeeId && input.template && typeof input.template === "object") {
       const now = new Date().toISOString();
@@ -453,10 +548,10 @@ export async function handleEnterpriseApi(
       );
     }
     if (input.id && employeeId) {
-      if (!specialty || !/^\d{4}-\d{2}-\d{2}$/.test(rosterDate))
-        return json({ error: "التاريخ والاختصاص مطلوبان" }, 400, origin);
+      if (!isDateKey(rosterDate))
+        return json({ error: "التاريخ غير صالح" }, 400, origin);
       const existing = await env.DB.prepare(
-        "SELECT id,employee_id AS employeeId FROM daily_roster_assignments WHERE id=? LIMIT 1",
+        "SELECT id,employee_id AS employeeId,specialty FROM daily_roster_assignments WHERE id=? LIMIT 1",
       )
         .bind(String(input.id))
         .first<any>();
@@ -467,7 +562,7 @@ export async function handleEnterpriseApi(
       )
         return json({ error: "لا يمكنك تعديل هذا التكليف" }, 403, origin);
       const targetEmployee = await env.DB.prepare(
-        "SELECT id FROM employees WHERE id=? LIMIT 1",
+        "SELECT id,name,job_number AS jobNumber,phone FROM employees WHERE id=? LIMIT 1",
       )
         .bind(employeeId)
         .first<any>();
@@ -476,34 +571,33 @@ export async function handleEnterpriseApi(
         `SELECT id FROM daily_roster_assignments
           WHERE roster_date=? AND specialty=? AND employee_id=? AND id<>? LIMIT 1`,
       )
-        .bind(rosterDate, specialty, employeeId, String(input.id))
+        .bind(rosterDate, String(existing.specialty), employeeId, String(input.id))
         .first<any>();
       if (duplicate)
         return json({ error: "يوجد تكليف مسجل لهذا الموظف في اليوم والاختصاص نفسيهما" }, 409, origin);
       await env.DB.prepare(
         `UPDATE daily_roster_assignments
-            SET roster_date=?,specialty=?,employee_id=?,position=?,phone=?,notes=?,sort_order=?,updated_at=?
+            SET roster_date=?,employee_id=?,position=?,phone=?,notes=?,sort_order=?,updated_at=?
           WHERE id=?`,
       )
         .bind(
           rosterDate,
-          specialty,
           employeeId,
           String(input.position || ""),
-          String(input.phone || "").trim().slice(0, 32),
+          String(targetEmployee.phone || "").trim().slice(0, 32),
           String(input.notes || ""),
           Number(input.sortOrder || 0),
           new Date().toISOString(),
           String(input.id),
         )
         .run();
-      return json({ ok: true, id: String(input.id), rosterDate, specialty, employeeId }, 200, origin);
+      return json({ ok: true, id: String(input.id), rosterDate, specialty: String(existing.specialty), employeeId }, 200, origin);
     }
-    if (!specialty || !/^\d{4}-\d{2}-\d{2}$/.test(rosterDate) || !employeeId)
+    if (!specialty || !isDateKey(rosterDate) || !employeeId)
       return json({ error: "التاريخ والاختصاص والمناوب مطلوبة" }, 400, origin);
     if (!(await canAccessEmployee(env, currentActor, employeeId)))
       return json({ error: "لا يمكنك إسناد هذا الموظف" }, 403, origin);
-    const employee = await env.DB.prepare("SELECT name,phone FROM employees WHERE id=? LIMIT 1").bind(employeeId).first<any>();
+    const employee = await env.DB.prepare("SELECT name,job_number AS jobNumber,phone FROM employees WHERE id=? LIMIT 1").bind(employeeId).first<any>();
     if (!employee) return json({ error: "الموظف غير موجود" }, 404, origin);
     const now = new Date().toISOString();
     const id = String(input.id || `${rosterDate}:${specialty}:${employeeId}`);
@@ -521,7 +615,7 @@ export async function handleEnterpriseApi(
         specialty,
         employeeId,
         String(input.position || ""),
-        String(input.phone || employee.phone || "").trim().slice(0, 32),
+        String(employee.phone || "").trim().slice(0, 32),
         String(input.notes || ""),
         Number(input.sortOrder || 0),
         now,
