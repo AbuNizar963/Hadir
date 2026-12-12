@@ -35,6 +35,40 @@ def require(condition: bool, message: str) -> None:
         raise AssertionError(message)
 
 
+def verify_worker_deployment_migration_gate() -> None:
+    """Keep the production Worker preflight aligned with runtime schema needs."""
+    workflow_path = (
+        Path(__file__).resolve().parents[2]
+        / ".github"
+        / "workflows"
+        / "deploy-api.yml"
+    )
+    workflow = workflow_path.read_text(encoding="utf-8")
+    match = re.search(
+        r"(?ms)^\s*expected\s*=\s*\[(.*?)^\s*\]",
+        workflow,
+    )
+    require(
+        match is not None,
+        "deploy-api.yml must declare its required D1 migration ledger",
+    )
+
+    configured = re.findall(r'"([^"]+\.sql)"', match.group(1))
+    required = EXPECTED_TAIL[:-1]
+    require(
+        configured == required,
+        "deploy-api.yml migration preflight must require every runtime migration "
+        "from 0036 through 0050 in order, while leaving optional index cleanup "
+        "0051 outside the Worker runtime gate; "
+        f"configured={configured}, required={required}",
+    )
+    require(
+        "Require the main branch for production API deployment" in workflow
+        and 'if [ "$GITHUB_REF" != "refs/heads/main" ]; then' in workflow,
+        "production API deployment must be restricted to the main branch",
+    )
+
+
 def table_columns(db: sqlite3.Connection, table: str) -> list[str]:
     return [str(row[1]) for row in db.execute(f'PRAGMA table_info("{table}")')]
 
@@ -93,6 +127,7 @@ def insert_attendance(db: sqlite3.Connection, row_id: str, challenge_id: str | N
 
 
 def main() -> None:
+    verify_worker_deployment_migration_gate()
     files = sorted(MIGRATIONS.glob("*.sql"), key=lambda path: path.name)
     names = [path.name for path in files]
     missing = [name for name in EXPECTED_TAIL if name not in names]
