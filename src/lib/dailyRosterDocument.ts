@@ -56,7 +56,7 @@ export type BuiltDailyRosterDocument = {
 
 const COLUMN_LABELS = {
   name: "اسم الموظف",
-  position: "الصفة / الاختصاص",
+  position: "الاختصاص",
 } as const;
 
 function escapeHtml(value: unknown): string {
