@@ -169,12 +169,44 @@ async function approvedEarlyCheckoutToday(
     )
     .bind(employeeId)
     .all<any>();
-  return (rows.results || []).some(
-    (r: any) =>
-      ["approved", "confirmed"].includes(
-        String(r.status || "").toLowerCase(),
-      ) && String(r.createdAt || "").slice(0, 10) === today,
+  return (rows.results || []).some((r: any) => {
+    if (!["approved", "confirmed"].includes(String(r.status || "").toLowerCase())) return false;
+    const createdAt = new Date(String(r.createdAt || ""));
+    return Number.isFinite(createdAt.getTime()) && dateKey(createdAt, timeZone) === today;
+  });
+}
+
+export async function validateCheckoutWindow(
+  db: D1Database,
+  employeeId: string,
+  now: Date,
+  shift: { start: Date; end: Date },
+  timeZone = TZ,
+  allowScheduledAutomatic = false,
+) {
+  const policy = await attendancePolicy(db);
+  const graceEnd = new Date(
+    shift.end.getTime() + policy.lateCheckOutGraceMinutes * 60_000,
   );
+  if (!allowScheduledAutomatic && now.getTime() > graceEnd.getTime()) {
+    return {
+      allowed: false,
+      error: policy.allowLateCheckOut
+        ? `انتهت مهلة الانصراف المتأخر (${policy.lateCheckOutGraceMinutes} دقيقة).`
+        : "انتهى وقت الدوام ولا يسمح النظام حاليًا بالانصراف بعد نهايته.",
+      graceEnd,
+    };
+  }
+  if (now.getTime() < shift.end.getTime()) {
+    const allowedMinutes = await earlyCheckoutMinutes(db, employeeId);
+    const inside =
+      allowedMinutes > 0 &&
+      now.getTime() >= Math.max(shift.start.getTime(), shift.end.getTime() - allowedMinutes * 60_000);
+    if (!inside && !(await approvedEarlyCheckoutToday(db, employeeId, now, timeZone))) {
+      return { allowed: false, error: "لم ينتهِ وقت دوامك بعد", graceEnd };
+    }
+  }
+  return { allowed: true, error: null, graceEnd };
 }
 function scopedRows(
   rows: any[],
@@ -565,37 +597,24 @@ export async function handleEmployeeAttendance(
         origin,
       );
   } else {
-    const lateCheckoutDeadline =
-      shift.end.getTime() + policy.lateCheckOutGraceMinutes * 60000;
-    if (now.getTime() > lateCheckoutDeadline)
-      return json(
-        {
-          error: policy.allowLateCheckOut
-            ? `انتهت مهلة الانصراف المتأخر (${policy.lateCheckOutGraceMinutes} دقيقة).`
-            : "انتهى وقت الدوام ولا يسمح النظام حاليًا بالانصراف بعد نهايته.",
-        },
-        403,
-        origin,
-      );
     if (!last || last.type !== "check-in")
       return json(
         { error: "لا يمكن تسجيل الانصراف قبل تسجيل الحضور" },
         409,
         origin,
       );
-    const end = shift.end;
-    if (now.getTime() < end.getTime()) {
-      const allowed = await earlyCheckoutMinutes(env.DB, actor.id);
-      const inside =
-        allowed > 0 &&
-        now.getTime() >=
-          Math.max(shift.start.getTime(), end.getTime() - allowed * 60000);
-      if (
-        !inside &&
-        !(await approvedEarlyCheckoutToday(env.DB, actor.id, now, timezone))
-      )
-        return json({ error: "لم ينتهِ وقت دوامك بعد" }, 403, origin);
-    }
+    const automaticSource =
+      internal && String(b.deviceId || "").startsWith("CENTRAL_AUTO:");
+    const checkout = await validateCheckoutWindow(
+      env.DB,
+      String(actor.id),
+      now,
+      shift,
+      timezone,
+      automaticSource,
+    );
+    if (!checkout.allowed)
+      return json({ error: checkout.error }, 403, origin);
   }
   const challengeId = internal ? null : String(b.challengeId || "").trim();
   if (!internal && !challengeId)
