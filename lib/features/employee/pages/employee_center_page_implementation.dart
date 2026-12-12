@@ -15,6 +15,17 @@ class EmployeeCenterPage extends StatefulWidget {
 }
 
 class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
+  ColorScheme get _colors => Theme.of(context).colorScheme;
+  Color get _statusPresent => Theme.of(context).brightness == Brightness.dark
+      ? HadirBrand.darkStatusPresent
+      : HadirBrand.lightStatusPresent;
+  Color get _statusLate => Theme.of(context).brightness == Brightness.dark
+      ? HadirBrand.darkStatusLate
+      : HadirBrand.lightStatusLate;
+  Color get _statusAbsent => Theme.of(context).brightness == Brightness.dark
+      ? HadirBrand.darkStatusAbsent
+      : HadirBrand.lightStatusAbsent;
+
   static const _webOrigin = 'https://hadir-9rq.pages.dev';
   final _session = HadirSession();
   Map<String, dynamic>? _device;
@@ -171,7 +182,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('مركز الموظف'),
+          title: Text('مركز الموظف'),
           actions: [
             if (_unreadNotifications > 0)
               Padding(
@@ -180,13 +191,13 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: HadirBrand.soft,
+                    color: _colors.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(18),
                   ),
                   child: Text(
                     '$_unreadNotifications',
-                    style: const TextStyle(
-                      color: HadirBrand.primaryDark,
+                    style: TextStyle(
+                      color: _colors.primary,
                       fontWeight: FontWeight.w900,
                       fontSize: 11,
                     ),
@@ -196,7 +207,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
             IconButton(
               tooltip: 'تحديث',
               onPressed: _loading ? null : _load,
-              icon: const Icon(Icons.refresh_rounded),
+              icon: Icon(Icons.refresh_rounded),
             ),
             const SizedBox(width: 6),
           ],
@@ -215,7 +226,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
           ),
         ),
         body: RefreshIndicator(
-          color: HadirBrand.primary,
+          color: _colors.primary,
           onRefresh: _load,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
@@ -248,7 +259,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
   Widget _tabChip(int index) {
     final selected = _tab == index;
     return Material(
-      color: selected ? HadirBrand.primary : Theme.of(context).cardColor,
+      color: selected ? _colors.primary : Theme.of(context).cardColor,
       borderRadius: BorderRadius.circular(22),
       child: InkWell(
         onTap: () => setState(() => _tab = index),
@@ -260,7 +271,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
               Icon(
                 _tabs[index].icon,
                 size: 17,
-                color: selected ? Colors.white : HadirBrand.muted,
+                color: selected ? _colors.onPrimary : _colors.onSurfaceVariant,
               ),
               const SizedBox(width: 6),
               Text(
@@ -323,14 +334,14 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                 width: 80,
                 height: 80,
                 decoration: BoxDecoration(
-                  color: HadirBrand.soft,
+                  color: _colors.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(HadirBrand.radiusMd),
-                  border: Border.all(color: HadirBrand.primary.withValues(alpha: .25)),
+                  border: Border.all(color: _colors.primary.withValues(alpha: .25)),
                 ),
                 alignment: Alignment.center,
                 child: Text(
                   name.characters.first,
-                  style: const TextStyle(color: HadirBrand.primaryDark, fontSize: 30, fontWeight: FontWeight.w900),
+                  style: const TextStyle(color: _colors.primary, fontSize: 30, fontWeight: FontWeight.w900),
                 ),
               ),
               const SizedBox(width: 14),
@@ -338,7 +349,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('بطاقة الموظف الرقمية', style: TextStyle(fontSize: 12, color: HadirBrand.muted)),
+                    const Text('بطاقة الموظف الرقمية', style: TextStyle(fontSize: 12, color: _colors.onSurfaceVariant)),
                     const SizedBox(height: 4),
                     Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
                     const SizedBox(height: 5),
@@ -358,7 +369,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                           children: [
                             Text(jobNumber, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
                             const SizedBox(width: 5),
-                            const Icon(Icons.copy_rounded, size: 14, color: HadirBrand.muted),
+                            const Icon(Icons.copy_rounded, size: 14, color: _colors.onSurfaceVariant),
                           ],
                         ),
                       ),
@@ -385,14 +396,14 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
       decoration: BoxDecoration(
-        color: HadirBrand.soft,
+        color: _colors.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(HadirBrand.radiusMd),
-        border: Border.all(color: HadirBrand.border),
+        border: Border.all(color: _colors.outlineVariant),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 10, color: HadirBrand.muted)),
+          Text(label, style: const TextStyle(fontSize: 10, color: _colors.onSurfaceVariant)),
           const SizedBox(height: 3),
           Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
         ],
@@ -423,7 +434,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
           decoration: BoxDecoration(
             color: Theme.of(context).cardColor,
             borderRadius: BorderRadius.circular(HadirBrand.radiusXl),
-            border: Border.all(color: HadirBrand.primary.withValues(alpha: .30)),
+            border: Border.all(color: _colors.primary.withValues(alpha: .30)),
           ),
           child: Column(
             children: [
@@ -433,13 +444,13 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                     width: 92,
                     height: 92,
                     decoration: BoxDecoration(
-                      color: HadirBrand.soft,
+                      color: _colors.surfaceContainerHighest,
                       borderRadius: BorderRadius.circular(HadirBrand.radiusMd),
                     ),
                     alignment: Alignment.center,
                     child: Text(
                       _profileText('name', 'م').characters.first,
-                      style: const TextStyle(fontSize: 36, fontWeight: FontWeight.w900, color: HadirBrand.primary),
+                      style: const TextStyle(fontSize: 36, fontWeight: FontWeight.w900, color: _colors.primary),
                     ),
                   ),
                   const SizedBox(width: 14),
@@ -447,11 +458,11 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Hadir · بطاقة موظف', style: TextStyle(fontSize: 11, color: HadirBrand.muted)),
+                        const Text('Hadir · بطاقة موظف', style: TextStyle(fontSize: 11, color: _colors.onSurfaceVariant)),
                         const SizedBox(height: 4),
                         Text(_profileText('name', 'الموظف'), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
                         const SizedBox(height: 4),
-                        Text(department == 'غير محدد' ? role : department, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: HadirBrand.muted)),
+                        Text(department == 'غير محدد' ? role : department, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: _colors.onSurfaceVariant)),
                         const SizedBox(height: 5),
                         Text(jobNumber, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: .4)),
                       ],
@@ -475,14 +486,14 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                   decoration: BoxDecoration(
                     color: Theme.of(context).scaffoldBackgroundColor,
                     borderRadius: BorderRadius.circular(HadirBrand.radiusLg),
-                    border: Border.all(color: HadirBrand.border),
+                    border: Border.all(color: _colors.outlineVariant),
                   ),
                   child: Column(
                     children: [
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.qr_code_2_rounded, color: HadirBrand.primary, size: 21),
+                          const Icon(Icons.qr_code_2_rounded, color: _colors.primary, size: 21),
                           const SizedBox(width: 7),
                           Text('QR آمن', style: Theme.of(context).textTheme.titleSmall),
                         ],
@@ -498,7 +509,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                         dataModuleStyle: const QrDataModuleStyle(dataModuleShape: QrDataModuleShape.square, color: Colors.black),
                       ),
                       const SizedBox(height: 10),
-                      const Text('امسح الرمز للتحقق من هوية الموظف', textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: HadirBrand.muted)),
+                      const Text('امسح الرمز للتحقق من هوية الموظف', textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: _colors.onSurfaceVariant)),
                     ],
                   ),
                 ),
@@ -568,7 +579,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
             return _card([
               Row(
                 children: [
-                  const Icon(Icons.calendar_today_outlined, color: HadirBrand.primary, size: 21),
+                  const Icon(Icons.calendar_today_outlined, color: _colors.primary, size: 21),
                   const SizedBox(width: 10),
                   Expanded(child: Text(date == null ? entry.key : _dateText(date), style: Theme.of(context).textTheme.titleSmall)),
                   _miniBadge(hasIn ? 'حضور' : '—', good: hasIn),
@@ -667,8 +678,8 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
           Container(
             width: 46,
             height: 46,
-            decoration: const BoxDecoration(color: HadirBrand.soft, shape: BoxShape.circle),
-            child: Icon(bound ? Icons.verified_user_rounded : Icons.security_rounded, color: HadirBrand.primary, size: 23),
+            decoration: BoxDecoration(color: _colors.surfaceContainerHighest, shape: BoxShape.circle),
+            child: Icon(bound ? Icons.verified_user_rounded : Icons.security_rounded, color: _colors.primary, size: 23),
           ),
           const SizedBox(width: 13),
           Expanded(
@@ -677,7 +688,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
               children: [
                 Text('حماية الجهاز', style: Theme.of(context).textTheme.titleSmall),
                 const SizedBox(height: 4),
-                Text(title, style: const TextStyle(fontSize: 12, color: HadirBrand.muted)),
+                Text(title, style: const TextStyle(fontSize: 12, color: _colors.onSurfaceVariant)),
               ],
             ),
           ),
@@ -702,7 +713,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
               children: [
                 Text(isIn ? 'تسجيل حضور' : 'تسجيل انصراف', style: Theme.of(context).textTheme.titleSmall),
                 const SizedBox(height: 3),
-                Text(_dateText(date), style: const TextStyle(fontSize: 11, color: HadirBrand.muted)),
+                Text(_dateText(date), style: const TextStyle(fontSize: 11, color: _colors.onSurfaceVariant)),
               ],
             ),
           ),
@@ -731,7 +742,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                 children: [
                   Text(label, style: Theme.of(context).textTheme.titleSmall),
                   const SizedBox(height: 3),
-                  Text(location, style: const TextStyle(fontSize: 11, color: HadirBrand.muted), overflow: TextOverflow.ellipsis),
+                  Text(location, style: const TextStyle(fontSize: 11, color: _colors.onSurfaceVariant), overflow: TextOverflow.ellipsis),
                 ],
               ),
             ),
@@ -740,7 +751,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
               children: [
                 Text(_timeText(date), style: Theme.of(context).textTheme.labelLarge),
                 const SizedBox(height: 3),
-                Text(_dateText(date), style: const TextStyle(fontSize: 10, color: HadirBrand.muted)),
+                Text(_dateText(date), style: const TextStyle(fontSize: 10, color: _colors.onSurfaceVariant)),
               ],
             ),
           ],
@@ -767,7 +778,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                 children: [
                   Text(type, style: Theme.of(context).textTheme.titleSmall),
                   const SizedBox(height: 3),
-                  Text(reason, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: HadirBrand.muted)),
+                  Text(reason, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: _colors.onSurfaceVariant)),
                 ],
               ),
             ),
@@ -776,7 +787,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
         ),
         if (created != null) ...[
           const SizedBox(height: 9),
-          Text('التاريخ: ${_dateText(created)}', style: const TextStyle(fontSize: 10.5, color: HadirBrand.muted)),
+          Text('التاريخ: ${_dateText(created)}', style: const TextStyle(fontSize: 10.5, color: _colors.onSurfaceVariant)),
         ],
       ]),
     );
@@ -788,7 +799,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
       children: [
         Text(title, style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 3),
-        Text(subtitle, style: const TextStyle(fontSize: 12, color: HadirBrand.muted)),
+        Text(subtitle, style: const TextStyle(fontSize: 12, color: _colors.onSurfaceVariant)),
       ],
     );
   }
@@ -813,7 +824,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
         children: [
           _roundIcon(icon),
           const SizedBox(width: 10),
-          Expanded(child: Text(title, style: const TextStyle(fontSize: 11.5, color: HadirBrand.muted))),
+          Expanded(child: Text(title, style: const TextStyle(fontSize: 11.5, color: _colors.onSurfaceVariant))),
           Text(value, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
         ],
       ),
@@ -825,9 +836,9 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         children: [
-          Icon(icon, color: HadirBrand.muted, size: 19),
+          Icon(icon, color: _colors.onSurfaceVariant, size: 19),
           const SizedBox(width: 10),
-          Expanded(child: Text(title, style: const TextStyle(fontSize: 11.5, color: HadirBrand.muted))),
+          Expanded(child: Text(title, style: const TextStyle(fontSize: 11.5, color: _colors.onSurfaceVariant))),
           Flexible(child: Text(value, textAlign: TextAlign.end, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.labelLarge)),
           if (copy) ...[
             const SizedBox(width: 4),
@@ -851,8 +862,8 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
     return Container(
       width: 42,
       height: 42,
-      decoration: const BoxDecoration(color: HadirBrand.soft, shape: BoxShape.circle),
-      child: Icon(icon, color: HadirBrand.primary, size: 21),
+      decoration: const BoxDecoration(color: _colors.surfaceContainerHighest, shape: BoxShape.circle),
+      child: Icon(icon, color: _colors.primary, size: 21),
     );
   }
 
@@ -860,12 +871,12 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
       decoration: BoxDecoration(
-        color: bound ? HadirBrand.soft : const Color(0xFFFFF5E6),
+        color: _colors.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
         bound ? 'آمن' : 'مراجعة',
-        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: bound ? HadirBrand.primaryDark : HadirBrand.warning),
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: bound ? _colors.primary : _colors.tertiary),
       ),
     );
   }
@@ -874,16 +885,16 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
       decoration: BoxDecoration(
-        color: good ? HadirBrand.soft : Theme.of(context).dividerColor.withValues(alpha: .35),
+        color: good ? _colors.surfaceContainerHighest : Theme.of(context).dividerColor.withValues(alpha: .35),
         borderRadius: BorderRadius.circular(16),
       ),
-      child: Text(text, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: good ? HadirBrand.primaryDark : HadirBrand.muted)),
+      child: Text(text, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: good ? _colors.primary : _colors.onSurfaceVariant)),
     );
   }
 
   Widget _actionBanner(IconData icon, String title, String subtitle, VoidCallback onTap) {
     return Material(
-      color: HadirBrand.soft,
+      color: _colors.surfaceContainerHighest,
       borderRadius: BorderRadius.circular(HadirBrand.radiusMd),
       child: InkWell(
         onTap: onTap,
@@ -900,11 +911,11 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
                   children: [
                     Text(title, style: Theme.of(context).textTheme.titleSmall),
                     const SizedBox(height: 3),
-                    Text(subtitle, style: const TextStyle(fontSize: 11, color: HadirBrand.muted)),
+                    Text(subtitle, style: const TextStyle(fontSize: 11, color: _colors.onSurfaceVariant)),
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_left_rounded, color: HadirBrand.muted),
+              const Icon(Icons.chevron_left_rounded, color: _colors.onSurfaceVariant),
             ],
           ),
         ),
@@ -916,18 +927,18 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: HadirBrand.soft,
+        color: _colors.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(HadirBrand.radiusMd),
-        border: Border.all(color: HadirBrand.border),
+        border: Border.all(color: _colors.outlineVariant),
       ),
       child: const Row(
         children: [
-          Icon(Icons.info_outline_rounded, color: HadirBrand.primary),
+          Icon(Icons.info_outline_rounded, color: _colors.primary),
           SizedBox(width: 10),
           Expanded(
             child: Text(
               'تأكد من تفعيل الموقع والسماح بالكاميرا عند تسجيل الحضور لضمان اكتمال التحقق.',
-              style: TextStyle(fontSize: 12, color: HadirBrand.text, fontWeight: FontWeight.w600),
+              style: TextStyle(fontSize: 12, color: _colors.onSurface, fontWeight: FontWeight.w600),
             ),
           ),
         ],
@@ -937,9 +948,9 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
 
   Widget _emptyCard(String message) {
     return _card([
-      const Icon(Icons.inbox_outlined, color: HadirBrand.muted, size: 28),
+      const Icon(Icons.inbox_outlined, color: _colors.onSurfaceVariant, size: 28),
       const SizedBox(height: 8),
-      Text(message, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: HadirBrand.muted)),
+      Text(message, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: _colors.onSurfaceVariant)),
     ]);
   }
 
@@ -947,15 +958,15 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF5F4),
+        color: _colors.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(HadirBrand.radiusMd),
-        border: Border.all(color: const Color(0xFFF0D8D5)),
+        border: Border.all(color: _colors.outlineVariant),
       ),
       child: Row(
         children: [
-          const Icon(Icons.error_outline_rounded, color: HadirBrand.danger),
+          const Icon(Icons.error_outline_rounded, color: _colors.error),
           const SizedBox(width: 10),
-          Expanded(child: Text(_error!, style: const TextStyle(fontSize: 12, color: HadirBrand.text))),
+          Expanded(child: Text(_error!, style: const TextStyle(fontSize: 12, color: _colors.onSurface))),
           TextButton(onPressed: _load, child: const Text('إعادة المحاولة')),
         ],
       ),
