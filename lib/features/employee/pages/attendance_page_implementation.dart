@@ -26,7 +26,6 @@ class _AttendancePageState extends State<AttendancePage>
   Color get _brand => _colors.primary;
   Color get _brandDark => _colors.primary.withValues(alpha: .84);
   Color get _brandSoft => _colors.surfaceContainerHighest;
-  Color get _canvas => _colors.surface;
   Color get _ink => _colors.onSurface;
   Color get _muted => _colors.onSurfaceVariant;
   Color get _line => _colors.outlineVariant;
@@ -195,7 +194,9 @@ class _AttendancePageState extends State<AttendancePage>
         _locating = false;
         if (distance > radius) {
           _error =
-              'أنت خارج نطاق العمل. المسافة الحالية ${distance.toStringAsFixed(1)} م، والحد ${radius.toStringAsFixed(0)} م.';
+              'أنت خارج نطاق العمل. المسافة الحالية '
+              '${distance.toStringAsFixed(1)} م، والحد '
+              '${radius.toStringAsFixed(0)} م.';
         }
       });
     } catch (e) {
@@ -411,10 +412,12 @@ class _AttendancePageState extends State<AttendancePage>
     final scheme = baseTheme.colorScheme;
     final isDark = baseTheme.brightness == Brightness.dark;
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark).copyWith(
+      value: (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+          .copyWith(
         statusBarColor: Colors.transparent,
         systemNavigationBarColor: scheme.surface,
-        systemNavigationBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+        systemNavigationBarIconBrightness:
+            isDark ? Brightness.light : Brightness.dark,
       ),
       child: Directionality(
         textDirection: TextDirection.rtl,
