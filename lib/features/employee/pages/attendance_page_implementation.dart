@@ -564,7 +564,7 @@ class _AttendancePageState extends State<AttendancePage>
           child: InkWell(
             customBorder: const CircleBorder(),
             onTap: _submitting ? null : () => context.pop(),
-            child: const SizedBox(
+            child: SizedBox(
               width: 44,
               height: 44,
               child: Icon(Icons.arrow_forward_rounded, color: _ink, size: 21),
@@ -636,7 +636,7 @@ class _AttendancePageState extends State<AttendancePage>
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topRight,
           end: Alignment.bottomLeft,
           colors: [_brand, _brandDark],
