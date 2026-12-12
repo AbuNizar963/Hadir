@@ -410,6 +410,7 @@ export async function resetSystemData(
   const resetAt = new Date().toISOString();
   const rotationAnchorUpdates: Array<{ id: string; nextStart: string }> = [];
   let resetFromDay: string | null = null;
+  let invalidRotationConfigs = 0;
   if (mode === "operational") {
     const timezone = await getConfiguredSystemTimeZone(env.DB, env.APP_TIMEZONE);
     const localToday = new Intl.DateTimeFormat("en-CA", {
@@ -425,7 +426,8 @@ export async function resetSystemData(
       const nextStart = rollForwardRotationStartDate(
         String(employee.startDay || ""), Number(employee.onDays), Number(employee.offDays), resetStart,
       );
-      if (nextStart && nextStart !== employee.startDay) rotationAnchorUpdates.push({ id: employee.id, nextStart });
+      if (!nextStart) invalidRotationConfigs += 1;
+      else if (nextStart !== employee.startDay) rotationAnchorUpdates.push({ id: employee.id, nextStart });
     }
   }
 
@@ -477,7 +479,7 @@ export async function resetSystemData(
 
   const preserved =
     mode === "operational"
-      ? [...OPERATIONAL_PROTECTED_TABLES, ...IMMUTABLE_HISTORY_TABLES, "حساب المالك وجلساته واشتراكاته"]
+      ? [...OPERATIONAL_PROTECTED_TABLES, ...IMMUTABLE_HISTORY_TABLES, "حساب المالك وجلساته واشتراكاته", ...(resetFromDay ? [`بداية التقارير التشغيلية بعد إعادة الضبط: ${resetFromDay}`, `ترحيل نقاط بداية المناوبات التناوبية: ${rotationAnchorUpdates.length}`, `إعدادات تناوبية غير صالحة تُركت دون تعديل: ${invalidRotationConfigs}`] : [])]
       : [
           "_cf_KV",
           "d1_migrations",
@@ -491,10 +493,6 @@ export async function resetSystemData(
             .filter(([, value]) => Boolean(value))
             .map(([key, value]) => `${key}:${value}`),
         ];
-
-  if (mode === "operational") {
-    warnings.push(`تم ترحيل ${rotationAnchorUpdates.length} نقطة بداية لمناوبات تناوبية مع الحفاظ على طور الدورة. تبدأ التقارير التشغيلية الجديدة من ${resetFromDay}.`);
-  }
 
   const totalRows = Object.values(deleted).reduce((sum, count) => sum + count, 0);
   const totalObjects = Object.values(r2Deleted).reduce((sum, count) => sum + count, 0);
