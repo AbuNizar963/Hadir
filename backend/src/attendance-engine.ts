@@ -505,6 +505,15 @@ export async function handleDailyStatus(
       url.searchParams.get("employeeId") || "",
     ).trim();
   try {
+    const resetCutoff = await env.DB.prepare(
+      "SELECT value FROM settings WHERE key='operational.reset_from_day' LIMIT 1",
+    ).first<{ value: string }>();
+    if (resetCutoff?.value && day < String(resetCutoff.value).slice(0, 10)) {
+      return json({
+        attendanceDay: day, timezone, computedAt: evaluationTime.toISOString(),
+        total: 0, counts: {}, rosterCounts: {}, employees: [], restEmployees: [],
+      });
+    }
     const employeeQuery = await env.DB.prepare(
       "SELECT e.id,e.name,e.job_number AS jobNumber,e.status,e.schedule_type AS scheduleType,e.work_start_time AS workStartTime,e.work_end_time AS workEndTime,e.work_days_json AS workDaysJson,e.rotation_start_date AS rotationStartDate,e.rotation_days_on AS rotationDaysOn,e.rotation_days_off AS rotationDaysOff,e.rotation_daily_attendance_enabled AS rotationDailyAttendanceEnabled,e.rotation_daily_attendance_time AS rotationDailyAttendanceTime,e.rotation_daily_attendance_grace_minutes AS rotationDailyAttendanceGraceMinutes,e.grace_period_minutes AS gracePeriodMinutes,e.is_vip AS isVip,e.auto_check_in AS autoCheckIn,e.auto_check_out AS autoCheckOut FROM employees e WHERE (e.status='active' OR EXISTS (SELECT 1 FROM attendance a WHERE a.employee_id=e.id AND a.timestamp>=? AND a.timestamp<?)) AND (? != 'staff' OR e.id=?) AND e.id=COALESCE(NULLIF(?, ''), e.id) ORDER BY e.name",
     )

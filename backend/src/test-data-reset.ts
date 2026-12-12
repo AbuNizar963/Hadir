@@ -1,4 +1,5 @@
 import { safeErrorSummary } from "./diagnostics";
+import { getConfiguredSystemTimeZone } from "./system-timezone";
 type ResetMode = "operational" | "full";
 
 type ResetEnv = {
@@ -6,6 +7,7 @@ type ResetEnv = {
   PROFILE_IMAGES?: R2Bucket;
   LEAVE_ATTACHMENTS?: R2Bucket;
   REPORT_ARCHIVES?: R2Bucket;
+  APP_TIMEZONE?: string;
 };
 
 type ResetResult = {
@@ -18,6 +20,26 @@ type ResetResult = {
   message: string;
 };
 
+
+/** Move a rotation anchor forward by whole cycles without changing its phase. */
+export function rollForwardRotationStartDate(
+  startDay: string,
+  onDays: number,
+  offDays: number,
+  minimumDay: string,
+): string | null {
+  const valid = (day: string) => {
+    const time = Date.parse(day + "T00:00:00.000Z");
+    return /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === day;
+  };
+  if (!valid(startDay) || !valid(minimumDay) || !Number.isInteger(onDays) || !Number.isInteger(offDays) || onDays < 1 || offDays < 0 || onDays + offDays < 1) return null;
+  const dayMs = 86_400_000;
+  const start = Date.parse(startDay + "T00:00:00.000Z");
+  const minimum = Date.parse(minimumDay + "T00:00:00.000Z");
+  const cycleMs = (onDays + offDays) * dayMs;
+  const cycles = Math.max(0, Math.ceil((minimum - start) / cycleMs));
+  return new Date(start + cycles * cycleMs).toISOString().slice(0, 10);
+}
 
 export type ResetPhaseMetric = {
   phase: string;
@@ -81,6 +103,11 @@ const IMMUTABLE_HISTORY_TABLES = new Set([
   "settings_audit_log",
   "request_review_audit",
   "enterprise_audit_log",
+  "audit",
+  "employee_device_events",
+  "event_corrections",
+  "escape_events",
+  "timezone_history",
 ]);
 const REFERENCE_TABLES = new Set(["holiday_countries", "official_holidays"]);
 const OPERATIONAL_PROTECTED_TABLES = new Set([
@@ -95,6 +122,13 @@ const OPERATIONAL_PROTECTED_TABLES = new Set([
   "branches",
   "departments",
   "enterprise_policies",
+  "schedule_assignments",
+  "daily_roster_assignments",
+  "daily_roster_templates",
+  "hr_leave_types",
+  "hr_leave_balances",
+  "hr_leave_approval_delegations",
+  "hr_leave_approval_escalations",
   "holiday_countries",
   "official_holidays",
   "d1_migrations",
@@ -373,8 +407,79 @@ export async function resetSystemData(
     }
   }
 
+  const resetAt = new Date().toISOString();
+  const rotationAnchorUpdates: Array<{ id: string; nextStart: string }> = [];
+  let resetFromDay: string | null = null;
+  let invalidRotationConfigs = 0;
+  const scheduleAssignmentVersions: Array<{ id: string; employeeId: string; effectiveFrom: string; effectiveTo: string | null; scheduleJson: string; policyVersion: string; createdAt: string; oldId: string }> = [];
+  const scheduleAssignmentDirectUpdates: Array<{ id: string; scheduleJson: string }> = [];
+  if (mode === "operational") {
+    const timezone = await getConfiguredSystemTimeZone(env.DB, env.APP_TIMEZONE || "Asia/Damascus");
+    const localParts = new Intl.DateTimeFormat("en-US", {
+      timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit",
+    }).formatToParts(new Date(resetAt));
+    const part = (type: string) => Number(localParts.find((item) => item.type === type)?.value || 0);
+    const todayParts = [part("year"), part("month"), part("day")];
+    const resetStart = new Date(Date.UTC(todayParts[0], todayParts[1] - 1, todayParts[2] + 1)).toISOString().slice(0, 10);
+    resetFromDay = resetStart;
+    const rotations = await env.DB.prepare(
+      "SELECT id,rotation_start_date AS startDay,rotation_days_on AS onDays,rotation_days_off AS offDays FROM employees WHERE UPPER(schedule_type)='ROTATION' AND rotation_start_date IS NOT NULL",
+    ).all<{ id: string; startDay: string; onDays: number; offDays: number }>();
+    for (const employee of rotations.results || []) {
+      const nextStart = rollForwardRotationStartDate(
+        String(employee.startDay || ""), Number(employee.onDays), Number(employee.offDays), resetStart,
+      );
+      if (!nextStart) invalidRotationConfigs += 1;
+      else if (nextStart !== employee.startDay) rotationAnchorUpdates.push({ id: employee.id, nextStart });
+    }
+
+    // Effective-dated assignments are authoritative when present. Close the
+    // previous version on the day before the new reporting window and append
+    // a new version with the same schedule phase; never rewrite its history.
+    const activeAssignments = await env.DB.prepare(
+      "SELECT id,employee_id AS employeeId,effective_from AS effectiveFrom,effective_to AS effectiveTo,schedule_json AS scheduleJson,policy_version AS policyVersion FROM schedule_assignments WHERE effective_from<=? AND (effective_to IS NULL OR effective_to>=?)",
+    ).bind(resetStart, resetStart).all<any>();
+    for (const assignment of activeAssignments.results || []) {
+      let schedule: any;
+      try { schedule = JSON.parse(String(assignment.scheduleJson || "{}")); }
+      catch { invalidRotationConfigs += 1; continue; }
+      if (String(schedule?.kind || "").toUpperCase() !== "ROTATION" || !schedule.rotation) continue;
+      const rotation = schedule.rotation;
+      const nextAnchor = rollForwardRotationStartDate(
+        String(rotation.anchorDate || ""), Number(rotation.onDays), Number(rotation.offDays), resetStart,
+      );
+      if (!nextAnchor) { invalidRotationConfigs += 1; continue; }
+      if (nextAnchor === rotation.anchorDate) continue;
+      schedule.rotation.anchorDate = nextAnchor;
+      if (String(assignment.effectiveFrom) === resetStart) {
+        scheduleAssignmentDirectUpdates.push({ id: String(assignment.id), scheduleJson: JSON.stringify(schedule) });
+        continue;
+      }
+      scheduleAssignmentVersions.push({
+        id: crypto.randomUUID(), employeeId: String(assignment.employeeId),
+        effectiveFrom: resetStart, effectiveTo: assignment.effectiveTo || null,
+        scheduleJson: JSON.stringify(schedule), policyVersion: String(assignment.policyVersion || "legacy"),
+        createdAt: resetAt, oldId: String(assignment.id),
+      });
+    }
+  }
+
+  const resetMetadata = mode === "operational" && resetFromDay
+    ? [
+        env.DB.prepare("INSERT INTO settings(key,value) VALUES('operational.reset_at',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(resetAt),
+        env.DB.prepare("INSERT INTO settings(key,value) VALUES('operational.reset_from_day',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(resetFromDay),
+        ...rotationAnchorUpdates.map((item) => env.DB.prepare("UPDATE employees SET rotation_start_date=? WHERE id=? AND UPPER(schedule_type)='ROTATION'").bind(item.nextStart, item.id)),
+        ...scheduleAssignmentDirectUpdates.map((item) => env.DB.prepare("UPDATE schedule_assignments SET schedule_json=? WHERE id=?").bind(item.scheduleJson,item.id)),
+        ...scheduleAssignmentVersions.flatMap((item) => [
+          env.DB.prepare("UPDATE schedule_assignments SET effective_to=? WHERE id=?").bind(new Date(Date.parse(resetFromDay! + "T00:00:00.000Z") - 86_400_000).toISOString().slice(0, 10), item.oldId),
+          env.DB.prepare("INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason,supersedes_id) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(item.id,item.employeeId,item.effectiveFrom,item.effectiveTo,item.scheduleJson,item.policyVersion,item.createdAt,"system-reset","Operational reset: preserve rotation cycle phase",item.oldId),
+        ]),
+      ]
+    : [];
+
   const statements = [
     env.DB.prepare("PRAGMA defer_foreign_keys = ON"),
+    ...resetMetadata,
     ...operations.map((operation) =>
       env.DB.prepare(operation.sql).bind(...operation.bindings),
     ),
@@ -391,7 +496,7 @@ export async function resetSystemData(
   }
   const deleted: Record<string, number> = {};
   operations.forEach((operation, index) => {
-    const changes = Number((results[index + 1] as any)?.meta?.changes || 0);
+    const changes = Number((results[index + 1 + resetMetadata.length] as any)?.meta?.changes || 0);
     deleted[operation.table] = Number.isFinite(changes) ? changes : 0;
   });
 
@@ -412,7 +517,7 @@ export async function resetSystemData(
 
   const preserved =
     mode === "operational"
-      ? [...OPERATIONAL_PROTECTED_TABLES, ...IMMUTABLE_HISTORY_TABLES, "حساب المالك وجلساته واشتراكاته"]
+      ? [...OPERATIONAL_PROTECTED_TABLES, ...IMMUTABLE_HISTORY_TABLES, "حساب المالك وجلساته واشتراكاته", ...(resetFromDay ? [`بداية التقارير التشغيلية بعد إعادة الضبط: ${resetFromDay}`, `ترحيل نقاط بداية المناوبات التناوبية: ${rotationAnchorUpdates.length + scheduleAssignmentVersions.length}`, `إعدادات تناوبية غير صالحة تُركت دون تعديل: ${invalidRotationConfigs}`] : [])]
       : [
           "_cf_KV",
           "d1_migrations",
@@ -431,10 +536,13 @@ export async function resetSystemData(
   const totalObjects = Object.values(r2Deleted).reduce((sum, count) => sum + count, 0);
   const message =
     `اكتملت إعادة ضبط ${mode === "full" ? "النظام بالكامل" : "البيانات التشغيلية فقط"}: حذف ${totalRows} سجلًا من D1 و${totalObjects} ملفًا من R2.` +
+    (mode === "operational" && resetFromDay
+      ? ` تبدأ التقارير التشغيلية من ${resetFromDay}، وتم ترحيل ${rotationAnchorUpdates.length + scheduleAssignmentVersions.length + scheduleAssignmentDirectUpdates.length} إعدادًا تناوبيًا مع حفظ تاريخ الجداول. ${invalidRotationConfigs ? `هناك ${invalidRotationConfigs} إعدادات تناوبية غير صالحة تُركت دون تغيير.` : ""}`
+      : "") +
     (warnings.length ? ` توجد عناصر لم تُنظف: ${warnings.join(" ")}` : " اجتازت قاعدة البيانات فحوص السلامة والعلاقات.");
 
   return {
-    ok: warnings.length === 0,
+    ok: !warnings.some((warning) => warning.startsWith("تعذر") || warning.startsWith("فشل")),
     mode,
     deleted,
     r2Deleted,

@@ -137,6 +137,7 @@ export async function enqueueMissingAttendanceFactRebuilds(
      LEFT JOIN attendance_reporting_facts f
        ON f.attendance_day=d.attendance_day AND f.employee_id=d.employee_id
      WHERE f.employee_id IS NULL
+       AND d.attendance_day >= COALESCE((SELECT value FROM settings WHERE key='operational.reset_from_day' LIMIT 1),'0000-01-01')
        AND d.status NOT IN ('REST','OFF')
        AND (e.status='active' OR d.check_in_at IS NOT NULL OR d.check_out_at IS NOT NULL)
      ORDER BY d.attendance_day ASC,d.employee_id ASC

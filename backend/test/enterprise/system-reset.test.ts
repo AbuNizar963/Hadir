@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { resetSystemData, buildResetPlan } from "../../src/test-data-reset";
+import { resetSystemData, buildResetPlan, rollForwardRotationStartDate } from "../../src/test-data-reset";
 
 type Params = unknown[];
 
@@ -54,7 +54,14 @@ class MemoryD1 {
       );
       CREATE TABLE employees (
         id TEXT PRIMARY KEY, job_number TEXT NOT NULL, name TEXT NOT NULL,
-        organization_id TEXT, branch_id TEXT, department_id TEXT, location_id TEXT
+        organization_id TEXT, branch_id TEXT, department_id TEXT, location_id TEXT,
+        schedule_type TEXT NOT NULL DEFAULT 'ADMIN', rotation_start_date TEXT,
+        rotation_days_on INTEGER, rotation_days_off INTEGER
+      );
+      CREATE TABLE schedule_assignments (
+        id TEXT PRIMARY KEY, employee_id TEXT NOT NULL, effective_from TEXT NOT NULL,
+        effective_to TEXT, schedule_json TEXT NOT NULL, policy_version TEXT NOT NULL,
+        created_at TEXT NOT NULL, created_by TEXT NOT NULL, reason TEXT NOT NULL, supersedes_id TEXT
       );
       CREATE TABLE attendance (
         id TEXT PRIMARY KEY,
@@ -152,8 +159,10 @@ function seed(db: MemoryD1) {
       VALUES
       ('owner-1','owner','owner-hash','Owner','owner',1,'org-owner','branch-owner','dept-owner','2026-01-01'),
       ('manager-1','manager','manager-hash','Manager','manager',1,'org-other','branch-other','dept-other','2026-01-02');
-    INSERT INTO employees(id,job_number,name,organization_id,branch_id,department_id,location_id)
-      VALUES ('employee-1','100','Employee','org-other','branch-other','dept-other','location-1');
+    INSERT INTO employees(id,job_number,name,organization_id,branch_id,department_id,location_id,schedule_type,rotation_start_date,rotation_days_on,rotation_days_off)
+      VALUES ('employee-1','100','Employee','org-other','branch-other','dept-other','location-1','ROTATION','2026-12-01',4,4);
+    INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason)
+      VALUES ('rotation-assignment-1','employee-1','2026-01-01',NULL,'{"kind":"ROTATION","workDays":[],"segments":[],"rotation":{"anchorDate":"2026-12-01","onDays":4,"offDays":4,"startTime":"08:00","shiftDurationMinutes":480}}','p1','2026-01-01','owner','initial');
     INSERT INTO attendance(id,employee_id,event) VALUES ('attendance-1','employee-1','check-in');
     INSERT INTO employee_checkout_policies(id,employee_id,policy)
       VALUES ('checkout-1','employee-1','policy');
@@ -205,6 +214,16 @@ test("operational reset preserves the owner, employees, work policies and core c
 
   assert.equal(result.ok, true);
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM employees").get()?.n, 1);
+  const resetDay = String(d1.db.prepare("SELECT value FROM settings WHERE key='operational.reset_from_day'").get()?.value || "");
+  const shiftedAnchor = String(d1.db.prepare("SELECT rotation_start_date FROM employees WHERE id='employee-1'").get()?.rotation_start_date || "");
+  assert.ok(shiftedAnchor >= resetDay);
+  assert.equal((Date.parse(shiftedAnchor + "T00:00:00Z") - Date.parse("2026-12-01T00:00:00Z")) / 86_400_000 % 8, 0);
+  assert.ok(d1.db.prepare("SELECT value FROM settings WHERE key='operational.reset_at'").get()?.value);
+  const assignmentRows = d1.db.prepare("SELECT id,effective_from AS fromDay,effective_to AS toDay,schedule_json AS scheduleJson FROM schedule_assignments ORDER BY effective_from").all() as any[];
+  assert.equal(assignmentRows.length, 2);
+  assert.equal(assignmentRows[0].toDay, new Date(Date.parse(resetDay + "T00:00:00Z") - 86_400_000).toISOString().slice(0,10));
+  assert.equal(assignmentRows[1].fromDay, resetDay);
+  assert.equal(JSON.parse(assignmentRows[1].scheduleJson).rotation.anchorDate, "2026-12-17");
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM admin_accounts").get()?.n, 2);
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM attendance").get()?.n, 0);
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM notifications").get()?.n, 0);
@@ -494,4 +513,39 @@ test("Cloudflare internal tables are excluded before foreign-key metadata inspec
   assert.equal(inspected.some((table) => table.startsWith("_cf_")), false);
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM _cf_KV").get()?.n, 1);
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM attendance").get()?.n, 0);
+});
+
+test("operational reset preserves employee schedules, roster policy and immutable audit evidence", () => {
+  const preservedTables = [
+    "schedule_assignments",
+    "daily_roster_assignments",
+    "daily_roster_templates",
+    "hr_leave_types",
+    "hr_leave_balances",
+    "hr_leave_approval_delegations",
+    "hr_leave_approval_escalations",
+    "audit",
+    "employee_device_events",
+    "event_corrections",
+    "escape_events",
+    "timezone_history",
+    "raw_time_events",
+    "attendance_evaluations",
+    "employee_lifecycle_events",
+  ];
+  const operations = buildResetPlan(
+    preservedTables,
+    "operational",
+    "owner-1",
+    { organization_id: null, branch_id: null, department_id: null },
+  );
+  assert.deepEqual(operations, []);
+});
+
+
+test("rotation anchor roll-forward preserves the exact cycle phase", () => {
+  assert.equal(rollForwardRotationStartDate("2026-12-01", 4, 4, "2026-12-13"), "2026-12-17");
+  assert.equal(rollForwardRotationStartDate("2026-12-01", 5, 2, "2026-12-13"), "2026-12-15");
+  assert.equal(rollForwardRotationStartDate("invalid", 4, 4, "2026-12-13"), null);
+  assert.equal(rollForwardRotationStartDate("2026-12-01", 0, 4, "2026-12-13"), null);
 });
