@@ -651,7 +651,7 @@ export default function ManagerDailyRoster() {
           <CardContent className="space-y-3">
             {hiddenLegacyAssignmentCount > 0 && (
               <div role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
-                توجد {hiddenLegacyAssignmentCount} سجلات قديمة خارج اختيار الموظفين أو الاختصاصات أو الدوام الفعلي الحالي. بقيت محفوظة ولم تُحذف، لكنها مستبعدة من قائمة اليوم والوثيقة الحالية.
+                توجد {hiddenLegacyAssignmentCount} سجلات قديمة لا تطابق الاختصاصات المحددة أو جدول دوام الموظف الحالي. بقيت محفوظة ولم تُحذف، لكنها مستبعدة من قائمة اليوم والوثيقة الحالية.
               </div>
             )}
             {loading ? (
@@ -670,8 +670,8 @@ export default function ManagerDailyRoster() {
                     <p className="mt-1 text-sm text-muted-foreground">{assignment.specialty}{assignment.jobNumber ? ` · ${assignment.jobNumber}` : ""}</p>
                   </div>
                   <div className="min-w-0 text-sm text-muted-foreground">
-                    <p dir="ltr" className="text-right">{assignment.phone || "—"}</p>
-                    <p className="mt-1 break-words">{assignment.notes || "—"}</p>
+                    <p dir="ltr" className="text-right"><span dir="rtl">رقم الهاتف: </span>{assignment.phone || "—"}</p>
+                    <p className="mt-1 break-words"><span className="font-semibold">ملاحظات: </span>{assignment.notes || "—"}</p>
                   </div>
                   <div className="flex items-center gap-2 md:justify-end">
                     <Button type="button" variant="outline" size="sm" onClick={() => startEdit(assignment)}>
@@ -707,7 +707,7 @@ export default function ManagerDailyRoster() {
                     })}
                   </select>
                 </label>
-                <label className="space-y-1.5 text-sm font-semibold">اختصاص الصف
+                <label className="space-y-1.5 text-sm font-semibold">الاختصاص
                   <select className="input w-full" value={assignmentSpecialty} onChange={(event) => setAssignmentSpecialty(event.target.value)} required disabled={!!editingId || !selectedSpecialties.length}>
                     {selectedSpecialties.filter((item) => {
                       const employee = employeeById.get(selectedEmployee);
