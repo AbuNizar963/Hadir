@@ -256,10 +256,6 @@ export default function ManagerDailyRoster() {
     () => date ? employeesForSpecialties.filter((employee) => isEmployeeScheduledOnDate(employee, date, getSystemTimeZone())) : [],
     [date, employeesForSpecialties],
   );
-  const scheduledIds = useMemo(
-    () => new Set(scheduledEmployees.map((employee) => String(employee.id))),
-    [scheduledEmployees],
-  );
   const calculatedAssignmentKeys = useMemo(
     () => new Set(calculatedAssignments.map((assignment) => `${assignment.rosterDate}|${assignment.specialty}|${assignment.employeeId}`)),
     [calculatedAssignments],
@@ -343,10 +339,10 @@ export default function ManagerDailyRoster() {
 
   useEffect(() => {
     if (editingId) return;
-    setSelectedEmployee((current) => employeesForSpecialties.some((employee) => String(employee.id) === current) ? current : "");
+    setSelectedEmployee((current) => scheduledEmployees.some((employee) => String(employee.id) === current) ? current : "");
     setAssignmentSpecialty((current) => selectedSpecialties.includes(current) ? current : selectedSpecialties[0] || "");
     setNotes("");
-  }, [selectedSpecialties, employeesForSpecialties, editingId]);
+  }, [selectedSpecialties, employeesForSpecialties, scheduledEmployees, editingId]);
 
   const clearEditor = () => {
     setEditingId(null);
