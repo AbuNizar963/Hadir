@@ -118,7 +118,8 @@ function defaultColumns(columns: RosterTemplate["columns"]): Array<keyof typeof 
   const configured = Array.isArray(columns)
     ? columns.filter((column): column is keyof typeof COLUMN_LABELS => allowed.has(column))
     : [];
-  return Array.from(new Set([...configured, "phone", "notes"]));
+  const baseColumns = configured.length ? configured : ["name", "position"];
+  return Array.from(new Set([...baseColumns, "phone", "notes"]));
 }
 
 function monthDateKeys(month: string): string[] {
