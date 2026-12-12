@@ -211,15 +211,37 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
     );
   }
 
-  Widget _metric(String label, String value) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-    decoration: BoxDecoration(color: scheme.onPrimary.withValues(alpha: .12), borderRadius: BorderRadius.circular(16)),
-    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(value, style: TextStyle(color: Theme.of(context).colorScheme.onPrimary, fontSize: 21, fontWeight: FontWeight.w900)),
-      const SizedBox(height: 2),
-      Text(label, style: TextStyle(color: Theme.of(context).colorScheme.onPrimary.withValues(alpha: .72), fontSize: 9.5)),
-    ]),
-  );
+  Widget _metric(String label, String value) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      decoration: BoxDecoration(
+        color: colors.onPrimary.withValues(alpha: .12),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            value,
+            style: TextStyle(
+              color: colors.onPrimary,
+              fontSize: 21,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            style: TextStyle(
+              color: colors.onPrimary.withValues(alpha: .72),
+              fontSize: 9.5,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _recordTile(dynamic raw) {
     final item = Map<String, dynamic>.from(raw as Map);
