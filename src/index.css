@@ -4,6 +4,20 @@
 
 @layer base {
   :root {
+    --attendance-status-present: #86efac;
+    --attendance-status-checkout-on-time: #93c5fd;
+    --attendance-status-scheduled-checkout: #a5b4fc;
+    --attendance-status-late: #fcd34d;
+    --attendance-status-early-leave: #fdba74;
+    --attendance-status-absent: #fca5a5;
+    --attendance-status-missing-checkout: #fca5a5;
+    --attendance-status-leave: #93c5fd;
+    --attendance-status-permission: #7dd3fc;
+    --attendance-status-escaped: #fca5a5;
+    --attendance-status-rest: #cbd5e1;
+    --attendance-status-not-started: #cbd5e1;
+    --attendance-status-holiday: #d8b4fe;
+    --attendance-status-invalid: #cbd5e1;
     --hadir-shadow: 222 40% 3%; --hadir-shadow-opacity: .18;
     --background: 222 32% 7%; --foreground: 210 25% 96%; --card: 222 26% 11%; --card-foreground: 210 25% 96%;
     --popover: 222 26% 11%; --popover-foreground: 210 25% 96%; --primary: 158 65% 48%; --primary-foreground: 158 90% 7%;
@@ -25,6 +39,20 @@
     --sidebar-background: 222 26% 9%; --sidebar-foreground: 210 25% 96%; --sidebar-accent: 222 20% 15%; --sidebar-accent-foreground: 210 25% 96%; --sidebar-border: 222 20% 20%;
   }
   html:not(.dark) {
+    --attendance-status-present: #166534;
+    --attendance-status-checkout-on-time: #1d4ed8;
+    --attendance-status-scheduled-checkout: #3730a3;
+    --attendance-status-late: #92400e;
+    --attendance-status-early-leave: #9a3412;
+    --attendance-status-absent: #991b1b;
+    --attendance-status-missing-checkout: #991b1b;
+    --attendance-status-leave: #1e40af;
+    --attendance-status-permission: #075985;
+    --attendance-status-escaped: #b91c1c;
+    --attendance-status-rest: #475569;
+    --attendance-status-not-started: #64748b;
+    --attendance-status-holiday: #6b21a8;
+    --attendance-status-invalid: #475569;
     --hadir-shadow: 222 30% 35%; --hadir-shadow-opacity: .10;
     --background: 210 25% 98%; --foreground: 222 30% 12%; --card: 0 0% 100%; --card-foreground: 222 30% 12%;
     --popover: 0 0% 100%; --popover-foreground: 222 30% 12%; --primary: 158 65% 38%; --primary-foreground: 0 0% 100%;
