@@ -261,7 +261,7 @@ class _AdminOperationsPageState extends State<AdminOperationsPage> {
   Widget _hero(String title, String subtitle) => Container(
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
+          gradient: LinearGradient(
             begin: Alignment.topRight,
             end: Alignment.bottomLeft,
             colors: [_colors.primary, _colors.primaryContainer],
@@ -271,9 +271,9 @@ class _AdminOperationsPageState extends State<AdminOperationsPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: const TextStyle(color: _colors.onPrimary, fontSize: 21, fontWeight: FontWeight.w900)),
+            Text(title, style: TextStyle(color: _colors.onPrimary, fontSize: 21, fontWeight: FontWeight.w900)),
             const SizedBox(height: 6),
-            Text(subtitle, style: const TextStyle(color: _colors.onPrimary.withValues(alpha: .72), height: 1.45, fontSize: 12)),
+            Text(subtitle, style: TextStyle(color: _colors.onPrimary.withValues(alpha: .72), height: 1.45, fontSize: 12)),
           ],
         ),
       );
@@ -310,12 +310,18 @@ class _Empty extends StatelessWidget {
   const _Empty({required this.text});
 
   @override
-  Widget build(BuildContext context) => const Card(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Center(
-            child: Text('لا توجد بيانات مطابقة.', style: TextStyle(color: _colors.onSurfaceVariant)),
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Center(
+          child: Text(
+            text,
+            style: TextStyle(color: colors.onSurfaceVariant),
           ),
         ),
-      );
+      ),
+    );
+  }
 }
