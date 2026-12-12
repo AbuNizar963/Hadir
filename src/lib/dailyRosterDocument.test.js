@@ -51,3 +51,25 @@ test("daily roster watermark is repeated as a 33 by 13 background grid behind pa
   assert.match(built.css, /grid-template-rows:repeat\(33/);
   assert.match(built.css, /\.daily-page \.watermark-logo\{position:absolute/);
 });
+test("daily roster prints only the selected employee and their specialty", () => {
+  const built = buildDailyRosterDocument({
+    ...emptyRoster,
+    assignments: [{
+      id: "assignment-1",
+      rosterDate: "2026-12-03",
+      specialty: "محقق",
+      employeeId: "employee-1",
+      employeeName: "أحمد محمد",
+      position: "صفة بديلة",
+      phone: "0999999999",
+      notes: "ملاحظة داخلية",
+      sortOrder: 0,
+    }],
+    template: { ...emptyRoster.template, columns: undefined },
+  });
+  assert.match(built.html, /اسم الموظف/);
+  assert.match(built.html, /الصفة \/ الاختصاص/);
+  assert.match(built.html, /أحمد محمد/);
+  assert.match(built.html, /محقق/);
+  assert.doesNotMatch(built.html, /رقم الهاتف|ملاحظات|0999999999|ملاحظة داخلية/);
+});
