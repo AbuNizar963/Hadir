@@ -122,7 +122,7 @@ class _AdminReportArchivePageState extends State<AdminReportArchivePage> {
               decoration: BoxDecoration(
                 gradient: LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [_colors.primary, _colors.primaryContainer]),
                 borderRadius: BorderRadius.circular(26),
-                boxShadow: const [BoxShadow(blurRadius: 24, offset: Offset(0, 12), color: _colors.shadow.withValues(alpha: .08))],
+                boxShadow: [BoxShadow(blurRadius: 24, offset: const Offset(0, 12), color: _colors.shadow.withValues(alpha: .08))],
               ),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [Icon(Icons.inventory_2_outlined, color: _colors.onPrimary), SizedBox(width: 9), Text('HADIR · REPORT VAULT', style: TextStyle(color: _colors.onPrimary.withValues(alpha: .72), fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.1))]),
@@ -135,7 +135,7 @@ class _AdminReportArchivePageState extends State<AdminReportArchivePage> {
             const SizedBox(height: 14),
             if (_error != null) Card(color: _colors.surfaceContainerHighest, child: Padding(padding: const EdgeInsets.all(14), child: Row(children: [Icon(Icons.error_outline_rounded, color: _colors.error), const SizedBox(width: 9), Expanded(child: Text(_error!, style: TextStyle(color: _colors.error, fontSize: 12)))]))),
             if (_loading) ...const [SizedBox(height: 30), Center(child: CircularProgressIndicator()), SizedBox(height: 16)],
-            if (!_loading && _reports.isEmpty) Card(child: Padding(padding: const EdgeInsets.symmetric(vertical: 42, horizontal: 18), child: Column(children: const [Icon(Icons.archive_outlined, size: 46, color: _colors.onSurfaceVariant), SizedBox(height: 12), Text('لا توجد نسخ مؤرشفة', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _colors.onSurface)), SizedBox(height: 5), Text('أنشئ نسخة Excel أو CSV من شاشة التقارير لإضافتها إلى الأرشيف.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: _colors.onSurfaceVariant))]))),
+            if (!_loading && _reports.isEmpty) Card(child: Padding(padding: const EdgeInsets.symmetric(vertical: 42, horizontal: 18), child: Column(children: [Icon(Icons.archive_outlined, size: 46, color: _colors.onSurfaceVariant), const SizedBox(height: 12), Text('لا توجد نسخ مؤرشفة', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _colors.onSurface)), const SizedBox(height: 5), Text('أنشئ نسخة Excel أو CSV من شاشة التقارير لإضافتها إلى الأرشيف.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: _colors.onSurfaceVariant))]))),
             ..._reports.map((raw) => _archiveCard(Map<String, dynamic>.from(raw as Map))),
           ],
         ),
