@@ -407,29 +407,32 @@ class _AttendancePageState extends State<AttendancePage>
 
   @override
   Widget build(BuildContext context) {
+    final baseTheme = Theme.of(context);
+    final scheme = baseTheme.colorScheme;
+    final isDark = baseTheme.brightness == Brightness.dark;
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.dark.copyWith(
+      value: (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark).copyWith(
         statusBarColor: Colors.transparent,
-        systemNavigationBarColor: _canvas,
-        systemNavigationBarIconBrightness: Brightness.dark,
+        systemNavigationBarColor: scheme.surface,
+        systemNavigationBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
       ),
       child: Directionality(
         textDirection: TextDirection.rtl,
         child: Theme(
-          data: Theme.of(context).copyWith(
-            scaffoldBackgroundColor: _canvas,
-            colorScheme: Theme.of(context).colorScheme.copyWith(
-                  primary: _brand,
-                  surface: Colors.white,
+          data: baseTheme.copyWith(
+            scaffoldBackgroundColor: scheme.surface,
+            colorScheme: scheme.copyWith(
+                  primary: scheme.primary,
+                  surface: scheme.surface,
                 ),
             inputDecorationTheme: InputDecorationTheme(
               filled: true,
-              fillColor: const Color(0xFFF8FAF9),
+              fillColor: scheme.surfaceContainerHighest,
               contentPadding:
                   const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(17),
-                borderSide: const BorderSide(color: _line),
+                borderSide: BorderSide(color: scheme.outlineVariant),
               ),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(17),
@@ -439,13 +442,13 @@ class _AttendancePageState extends State<AttendancePage>
                 borderRadius: BorderRadius.circular(17),
                 borderSide: const BorderSide(color: _brand, width: 1.4),
               ),
-              labelStyle: const TextStyle(color: _muted, fontSize: 13),
-              prefixIconColor: _muted,
+              labelStyle: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
+              prefixIconColor: scheme.onSurfaceVariant,
             ),
             filledButtonTheme: FilledButtonThemeData(
               style: FilledButton.styleFrom(
-                backgroundColor: _brand,
-                foregroundColor: Colors.white,
+                backgroundColor: scheme.primary,
+                foregroundColor: scheme.onPrimary,
                 minimumSize: const Size.fromHeight(54),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(17),
@@ -458,9 +461,9 @@ class _AttendancePageState extends State<AttendancePage>
             ),
             outlinedButtonTheme: OutlinedButtonThemeData(
               style: OutlinedButton.styleFrom(
-                foregroundColor: _brand,
+                foregroundColor: scheme.primary,
                 minimumSize: const Size.fromHeight(48),
-                side: const BorderSide(color: _line),
+                side: BorderSide(color: scheme.outlineVariant),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(15),
                 ),
