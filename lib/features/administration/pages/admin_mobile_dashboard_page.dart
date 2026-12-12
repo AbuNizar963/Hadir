@@ -339,13 +339,15 @@ class _AdminMobileDashboardPageState extends State<AdminMobileDashboardPage> {
 
   Widget _statusGrid() {
     final cards = <_StatusCardData>[
-      _StatusCardData(
-          'موظفو تقرير اليوم', _reportableEmployees.length, Icons.groups_rounded, 'all'),
+      _StatusCardData('موظفو تقرير اليوم', _reportableEmployees.length,
+          Icons.groups_rounded, 'all'),
       _StatusCardData('الحضور', _present, Icons.person_rounded, 'present'),
       _StatusCardData('الغياب', _absent, Icons.person_off_rounded, 'absent'),
       _StatusCardData('المتأخرون', _late, Icons.schedule_rounded, 'late'),
-      _StatusCardData('لم يبدأ', _notStarted, Icons.schedule_rounded, 'notStarted'),
-      _StatusCardData('الراحة خارج التقرير', _rest, Icons.coffee_rounded, 'rest'),
+      _StatusCardData(
+          'لم يبدأ', _notStarted, Icons.schedule_rounded, 'notStarted'),
+      _StatusCardData(
+          'الراحة خارج التقرير', _rest, Icons.coffee_rounded, 'rest'),
       _StatusCardData(
           'الإجازات', _leave, Icons.event_available_rounded, 'leave'),
       _StatusCardData('الهروب', _escaped, Icons.shield_outlined, 'escaped'),
@@ -398,7 +400,9 @@ class _AdminMobileDashboardPageState extends State<AdminMobileDashboardPage> {
                       width: 40,
                       height: 40,
                       decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                        color: Theme.of(context)
+                            .colorScheme
+                            .surfaceContainerHighest,
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Icon(card.icon, color: color, size: 20),
@@ -498,18 +502,20 @@ class _AdminMobileDashboardPageState extends State<AdminMobileDashboardPage> {
                 ('leave', 'الإجازات'),
                 ('permission', 'المستأذنون'),
                 ('escaped', 'الهاربون'),
-              ].map((item) => ChoiceChip(
-                    label: Text(item.$2),
-                    selected: _filter == item.$1,
-                    onSelected: (_) => setState(() => _filter = item.$1),
-                    visualDensity: VisualDensity.compact,
-                    labelStyle: TextStyle(
-                      fontSize: 10,
-                      fontWeight: _filter == item.$1
-                          ? FontWeight.w800
-                          : FontWeight.w600,
-                    ),
-                  )).toList(),
+              ]
+                  .map((item) => ChoiceChip(
+                        label: Text(item.$2),
+                        selected: _filter == item.$1,
+                        onSelected: (_) => setState(() => _filter = item.$1),
+                        visualDensity: VisualDensity.compact,
+                        labelStyle: TextStyle(
+                          fontSize: 10,
+                          fontWeight: _filter == item.$1
+                              ? FontWeight.w800
+                              : FontWeight.w600,
+                        ),
+                      ))
+                  .toList(),
             ),
             const SizedBox(height: 10),
             if (_loading)

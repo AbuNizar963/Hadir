@@ -294,8 +294,8 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
               if (!_loading && _error == null && rows.isEmpty) _empty(),
               if (!_loading && _error == null)
                 ...rows.asMap().entries.map(
-                  (entry) => _rowCard(entry.key + 1, entry.value),
-                ),
+                      (entry) => _rowCard(entry.key + 1, entry.value),
+                    ),
             ],
           ),
         ),
@@ -347,7 +347,8 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
                   const SizedBox(height: 4),
                   Text(
                     '$total سجل • $success نجاح • $rejected رفض',
-                    style: TextStyle(color: _colors.onPrimary.withValues(alpha: .72)),
+                    style: TextStyle(
+                        color: _colors.onPrimary.withValues(alpha: .72)),
                   ),
                 ],
               ),
@@ -500,8 +501,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
   Widget _badge(bool ok) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
         decoration: BoxDecoration(
-          color: (ok ? _colors.primary : _colors.error)
-              .withValues(alpha: .1),
+          color: (ok ? _colors.primary : _colors.error).withValues(alpha: .1),
           borderRadius: BorderRadius.circular(99),
         ),
         child: Text(

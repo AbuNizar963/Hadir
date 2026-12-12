@@ -266,10 +266,9 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
   }
 
   Widget _filters() {
-    final employeeInitial =
-        _employees.any(
-          (item) => '${item['id'] ?? item['employeeId'] ?? ''}' == _employeeId,
-        )
+    final employeeInitial = _employees.any(
+      (item) => '${item['id'] ?? item['employeeId'] ?? ''}' == _employeeId,
+    )
         ? _employeeId
         : '';
     return Card(
@@ -477,12 +476,10 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
                     final absent = _int(item['absent']);
                     final attended = present + late;
                     final scheduled = attended + absent;
-                    final attendanceRate = scheduled == 0
-                        ? 0.0
-                        : attended / scheduled * 100;
-                    final punctualityRate = attended == 0
-                        ? 0.0
-                        : present / attended * 100;
+                    final attendanceRate =
+                        scheduled == 0 ? 0.0 : attended / scheduled * 100;
+                    final punctualityRate =
+                        attended == 0 ? 0.0 : present / attended * 100;
                     return ListTile(
                       dense: true,
                       title: Text('${item['attendanceDay'] ?? '—'}'),
@@ -787,11 +784,9 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
         final sheet = excel[name];
         sheet.isRTL = true;
         for (var rowIndex = 0; rowIndex < values.length; rowIndex++) {
-          for (
-            var columnIndex = 0;
-            columnIndex < values[rowIndex].length;
-            columnIndex++
-          ) {
+          for (var columnIndex = 0;
+              columnIndex < values[rowIndex].length;
+              columnIndex++) {
             final cell = sheet.cell(
               CellIndex.indexByColumnRow(
                 columnIndex: columnIndex,
@@ -820,8 +815,8 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
       final reportType = days == 1
           ? 'يومي'
           : days <= 31
-          ? 'شهري'
-          : 'سنوي';
+              ? 'شهري'
+              : 'سنوي';
       final period = '${_date(_from)} → ${_date(_to)}';
       final sourceLabel = _sourceLabel;
 
@@ -986,19 +981,18 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
         ...absenceRows,
       ]);
 
-      final analysis =
-          <MapEntry<String, int>>[
-              MapEntry('حاضر', _int(_summary['present'])),
-              MapEntry('متأخر', _int(_summary['late'])),
-              MapEntry('غياب', _int(_summary['absent'])),
-              MapEntry('إجازة', _int(_summary['leave'])),
-              MapEntry('استئذان', _int(_summary['permission'])),
-              MapEntry('راحة', _int(_summary['rest'])),
-              MapEntry('هروب', _int(_summary['escaped'])),
-              MapEntry('لم يبدأ', _int(_summary['notStarted'])),
-              MapEntry('غير صالح', _int(_summary['invalid'])),
-            ].where((item) => item.value > 0).toList()
-            ..sort((a, b) => b.value.compareTo(a.value));
+      final analysis = <MapEntry<String, int>>[
+        MapEntry('حاضر', _int(_summary['present'])),
+        MapEntry('متأخر', _int(_summary['late'])),
+        MapEntry('غياب', _int(_summary['absent'])),
+        MapEntry('إجازة', _int(_summary['leave'])),
+        MapEntry('استئذان', _int(_summary['permission'])),
+        MapEntry('راحة', _int(_summary['rest'])),
+        MapEntry('هروب', _int(_summary['escaped'])),
+        MapEntry('لم يبدأ', _int(_summary['notStarted'])),
+        MapEntry('غير صالح', _int(_summary['invalid'])),
+      ].where((item) => item.value > 0).toList()
+        ..sort((a, b) => b.value.compareTo(a.value));
       final analysisTotal = analysis.fold<int>(
         0,
         (sum, item) => sum + item.value,
@@ -1035,7 +1029,8 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
           files: [
             XFile.fromData(
               Uint8List.fromList(bytes),
-              mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+              mimeType:
+                  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
               name: fileName,
             ),
           ],
@@ -1127,20 +1122,20 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
             style: pw.TextStyle(font: strong ? bold : regular, fontSize: size),
           );
       pw.Widget cell(String value, {bool header = false}) => pw.Container(
-        alignment: pw.Alignment.center,
-        padding: pw.EdgeInsets.symmetric(
-          horizontal: 2 * PdfPageFormat.mm,
-          vertical: 2.4 * PdfPageFormat.mm,
-        ),
-        color: header ? PdfColor.fromInt(0xffe2e8f0) : null,
-        child: text(value, strong: header, size: header ? 10 : 10),
-        decoration: pw.BoxDecoration(
-          border: pw.Border.all(
-            color: PdfColor.fromInt(0xff334155),
-            width: .25 * PdfPageFormat.mm,
-          ),
-        ),
-      );
+            alignment: pw.Alignment.center,
+            padding: pw.EdgeInsets.symmetric(
+              horizontal: 2 * PdfPageFormat.mm,
+              vertical: 2.4 * PdfPageFormat.mm,
+            ),
+            color: header ? PdfColor.fromInt(0xffe2e8f0) : null,
+            child: text(value, strong: header, size: header ? 10 : 10),
+            decoration: pw.BoxDecoration(
+              border: pw.Border.all(
+                color: PdfColor.fromInt(0xff334155),
+                width: .25 * PdfPageFormat.mm,
+              ),
+            ),
+          );
       for (var day = 1; day <= daysInMonth; day++) {
         final date =
             '${_from.year.toString().padLeft(4, '0')}-${_from.month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
@@ -1334,9 +1329,8 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
       final reportTitle = isDaily
           ? 'سجل الحضور والانصراف اليومي'
           : 'سجل الحضور والانصراف للفترة';
-      final reportDate = isDaily
-          ? _date(_from)
-          : '${_date(_from)} → ${_date(_to)}';
+      final reportDate =
+          isDaily ? _date(_from) : '${_date(_from)} → ${_date(_to)}';
 
       pw.Widget cell(
         String value, {
@@ -1357,8 +1351,7 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
               width: 0.25 * PdfPageFormat.mm,
             ),
           ),
-          child:
-              child ??
+          child: child ??
               pw.Text(
                 value,
                 textAlign: pw.TextAlign.center,

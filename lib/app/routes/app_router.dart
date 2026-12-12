@@ -609,13 +609,11 @@ class _SwipeBackPageState extends State<SwipeBackPage> {
   @override
   Widget build(BuildContext context) {
     final path = GoRouterState.of(context).uri.path;
-    final isAdminArea =
-        path == '/admin' ||
+    final isAdminArea = path == '/admin' ||
         path.startsWith('/admin/') ||
         path == '/manager' ||
         path.startsWith('/manager/');
-    final isEmployeeArea =
-        path == '/home' ||
+    final isEmployeeArea = path == '/home' ||
         path == '/employee' ||
         path == '/center' ||
         path == '/employee/center' ||

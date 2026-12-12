@@ -132,10 +132,10 @@ class _RequestsPageState extends State<RequestsPage> {
       final state = row['completed_at'] != null
           ? 'completed'
           : rawState == 'returned' && row['actual_return_at'] != null
-          ? 'returned-early'
-          : rawState == 'returned'
-          ? 'returned-for-edit'
-          : rawState;
+              ? 'returned-early'
+              : rawState == 'returned'
+                  ? 'returned-for-edit'
+                  : rawState;
       if (_filter != 'all' && state != _filter) return false;
       if (q.isEmpty) return true;
       final haystack = [
@@ -192,9 +192,8 @@ class _RequestsPageState extends State<RequestsPage> {
                   }
                   final all = snapshot.data ?? <Map<String, dynamic>>[];
                   final rows = _visible(all);
-                  final pending = all
-                      .where((e) => e['status'] == 'pending')
-                      .length;
+                  final pending =
+                      all.where((e) => e['status'] == 'pending').length;
                   return RefreshIndicator(
                     onRefresh: _load,
                     child: ListView(
@@ -388,9 +387,8 @@ class _RequestsPageState extends State<RequestsPage> {
       );
       if (!mounted) return;
       final rawName = attachment['fileName']?.toString() ?? 'leave-document';
-      final fileName = rawName.toLowerCase().endsWith('.pdf')
-          ? rawName
-          : '$rawName.pdf';
+      final fileName =
+          rawName.toLowerCase().endsWith('.pdf') ? rawName : '$rawName.pdf';
       await showDialog<void>(
         context: context,
         builder: (dialogContext) => Dialog(
@@ -489,9 +487,9 @@ class _RequestsPageState extends State<RequestsPage> {
     final state = row['completed_at'] != null
         ? 'completed'
         : '${row['status'] ?? 'pending'}' == 'returned' &&
-              row['actual_return_at'] != null
-        ? 'returned-early'
-        : '${row['status'] ?? 'pending'}';
+                row['actual_return_at'] != null
+            ? 'returned-early'
+            : '${row['status'] ?? 'pending'}';
     final stateLabel = state == 'returned-early' ? 'عاد مبكرًا' : status(state);
     final start = '${row['startDate'] ?? ''}';
     final end = '${row['endDate'] ?? ''}';
@@ -610,74 +608,73 @@ class _RequestsPageState extends State<RequestsPage> {
                     ...(_attachments[requestId] ??
                             const <Map<String, dynamic>>[])
                         .map((attachment) {
-                          final contentType =
-                              '${attachment['contentType'] ?? ''}';
-                          final isImage = contentType.startsWith('image/');
-                          final size =
-                              (attachment['sizeBytes'] as num?)?.toInt() ?? 0;
-                          final expiresAt = DateTime.tryParse(
-                            attachment['expiresAt']?.toString() ?? '',
-                          );
-                          final expiryLabel = expiresAt == null
-                              ? ''
-                              : ' · تنتهي ${expiresAt.toLocal().toString().split(' ').first}';
-                          return ListTile(
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                            leading: Icon(
-                              isImage
-                                  ? Icons.image_outlined
-                                  : Icons.description_outlined,
-                            ),
-                            title: Text(
-                              '${attachment['fileName'] ?? 'مرفق'}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            subtitle: Text(
-                              '${(size / 1024).ceil()} KB$expiryLabel',
-                            ),
-                            trailing: Wrap(
-                              spacing: 0,
-                              children: [
-                                if (isImage)
-                                  IconButton(
-                                    tooltip: 'معاينة الصورة',
-                                    onPressed: () => _previewLeaveImage(
-                                      requestId,
-                                      attachment,
-                                    ),
-                                    icon: const Icon(Icons.visibility_outlined),
-                                  )
-                                else if (contentType == 'application/pdf')
-                                  IconButton(
-                                    tooltip: 'معاينة PDF',
-                                    onPressed: () =>
-                                        _previewLeavePdf(requestId, attachment),
-                                    icon: const Icon(
-                                      Icons.picture_as_pdf_outlined,
-                                    ),
-                                  ),
-                                IconButton(
-                                  tooltip: 'تنزيل',
-                                  onPressed: () => _downloadLeaveAttachment(
-                                    requestId,
-                                    attachment,
-                                  ),
-                                  icon: const Icon(Icons.download_outlined),
+                      final contentType = '${attachment['contentType'] ?? ''}';
+                      final isImage = contentType.startsWith('image/');
+                      final size =
+                          (attachment['sizeBytes'] as num?)?.toInt() ?? 0;
+                      final expiresAt = DateTime.tryParse(
+                        attachment['expiresAt']?.toString() ?? '',
+                      );
+                      final expiryLabel = expiresAt == null
+                          ? ''
+                          : ' · تنتهي ${expiresAt.toLocal().toString().split(' ').first}';
+                      return ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          isImage
+                              ? Icons.image_outlined
+                              : Icons.description_outlined,
+                        ),
+                        title: Text(
+                          '${attachment['fileName'] ?? 'مرفق'}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          '${(size / 1024).ceil()} KB$expiryLabel',
+                        ),
+                        trailing: Wrap(
+                          spacing: 0,
+                          children: [
+                            if (isImage)
+                              IconButton(
+                                tooltip: 'معاينة الصورة',
+                                onPressed: () => _previewLeaveImage(
+                                  requestId,
+                                  attachment,
                                 ),
-                                IconButton(
-                                  tooltip: 'حذف',
-                                  onPressed: () => _deleteLeaveAttachment(
-                                    requestId,
-                                    attachment,
-                                  ),
-                                  icon: const Icon(Icons.delete_outline),
+                                icon: const Icon(Icons.visibility_outlined),
+                              )
+                            else if (contentType == 'application/pdf')
+                              IconButton(
+                                tooltip: 'معاينة PDF',
+                                onPressed: () =>
+                                    _previewLeavePdf(requestId, attachment),
+                                icon: const Icon(
+                                  Icons.picture_as_pdf_outlined,
                                 ),
-                              ],
+                              ),
+                            IconButton(
+                              tooltip: 'تنزيل',
+                              onPressed: () => _downloadLeaveAttachment(
+                                requestId,
+                                attachment,
+                              ),
+                              icon: const Icon(Icons.download_outlined),
                             ),
-                          );
-                        }),
+                            IconButton(
+                              tooltip: 'حذف',
+                              onPressed: () => _deleteLeaveAttachment(
+                                requestId,
+                                attachment,
+                              ),
+                              icon: const Icon(Icons.delete_outline),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
                     if (!_loadingAttachments.contains(requestId) &&
                         (_attachments[requestId]?.isEmpty ?? true) &&
                         _attachmentErrors[requestId] == null)
@@ -830,30 +827,29 @@ class _RequestsPageState extends State<RequestsPage> {
                           : StatefulBuilder(
                               builder: (_, setLeaveType) =>
                                   DropdownButtonFormField<String>(
-                                    initialValue: leaveTypeId.isEmpty
-                                        ? null
-                                        : leaveTypeId,
-                                    items: _leaveTypes
-                                        .map(
-                                          (row) => DropdownMenuItem<String>(
-                                            value: '${row['id']}',
-                                            child: Text(
-                                              '${row['name'] ?? 'إجازة'}',
-                                            ),
-                                          ),
-                                        )
-                                        .toList(),
-                                    onChanged: (v) {
-                                      if (v != null) {
-                                        setLeaveType(() => leaveTypeId = v);
-                                        setDialog(() {});
-                                      }
-                                    },
-                                    decoration: const InputDecoration(
-                                      labelText: 'سياسة الإجازة',
-                                      prefixIcon: Icon(Icons.policy_outlined),
-                                    ),
-                                  ),
+                                initialValue:
+                                    leaveTypeId.isEmpty ? null : leaveTypeId,
+                                items: _leaveTypes
+                                    .map(
+                                      (row) => DropdownMenuItem<String>(
+                                        value: '${row['id']}',
+                                        child: Text(
+                                          '${row['name'] ?? 'إجازة'}',
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: (v) {
+                                  if (v != null) {
+                                    setLeaveType(() => leaveTypeId = v);
+                                    setDialog(() {});
+                                  }
+                                },
+                                decoration: const InputDecoration(
+                                  labelText: 'سياسة الإجازة',
+                                  prefixIcon: Icon(Icons.policy_outlined),
+                                ),
+                              ),
                             ),
                     ),
                   ],
@@ -906,8 +902,7 @@ class _RequestsPageState extends State<RequestsPage> {
                         orElse: () => const <String, dynamic>{},
                       );
                       final permission = requestType == 'permission';
-                      final hourlyLeave =
-                          requestType == 'leave' &&
+                      final hourlyLeave = requestType == 'leave' &&
                           selectedLeaveType['unit'] == 'hour';
                       if (!permission && !hourlyLeave) {
                         return const SizedBox.shrink();
@@ -1105,11 +1100,12 @@ class _RequestsPageState extends State<RequestsPage> {
     String title,
     DateTime date,
     VoidCallback onTap,
-  ) => OutlinedButton.icon(
-    onPressed: onTap,
-    icon: const Icon(Icons.calendar_month_rounded, size: 18),
-    label: Text('$title: ${date.year}/${date.month}/${date.day}'),
-  );
+  ) =>
+      OutlinedButton.icon(
+        onPressed: onTap,
+        icon: const Icon(Icons.calendar_month_rounded, size: 18),
+        label: Text('$title: ${date.year}/${date.month}/${date.day}'),
+      );
   void _snack(String text) {
     if (mounted)
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
@@ -1122,24 +1118,24 @@ class _SummaryStrip extends StatelessWidget {
   const _SummaryStrip({required this.total, required this.pending});
   @override
   Widget build(BuildContext context) => Row(
-    children: [
-      Expanded(
-        child: _Metric(
-          value: '$total',
-          label: 'كل الطلبات',
-          icon: Icons.list_alt_rounded,
-        ),
-      ),
-      const SizedBox(width: 10),
-      Expanded(
-        child: _Metric(
-          value: '$pending',
-          label: 'قيد المراجعة',
-          icon: Icons.pending_actions_rounded,
-        ),
-      ),
-    ],
-  );
+        children: [
+          Expanded(
+            child: _Metric(
+              value: '$total',
+              label: 'كل الطلبات',
+              icon: Icons.list_alt_rounded,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _Metric(
+              value: '$pending',
+              label: 'قيد المراجعة',
+              icon: Icons.pending_actions_rounded,
+            ),
+          ),
+        ],
+      );
 }
 
 class _LeaveBalanceStrip extends StatelessWidget {
@@ -1196,21 +1192,21 @@ class _InlineError extends StatelessWidget {
   const _InlineError({required this.message});
   @override
   Widget build(BuildContext context) => Card(
-    color: Theme.of(context).colorScheme.errorContainer,
-    child: Padding(
-      padding: const EdgeInsets.all(12),
-      child: Row(
-        children: [
-          Icon(
-            Icons.error_outline_rounded,
-            color: Theme.of(context).colorScheme.error,
+        color: Theme.of(context).colorScheme.errorContainer,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Icon(
+                Icons.error_outline_rounded,
+                color: Theme.of(context).colorScheme.error,
+              ),
+              const SizedBox(width: 8),
+              Expanded(child: Text(message)),
+            ],
           ),
-          const SizedBox(width: 8),
-          Expanded(child: Text(message)),
-        ],
-      ),
-    ),
-  );
+        ),
+      );
 }
 
 class _Metric extends StatelessWidget {
@@ -1220,29 +1216,29 @@ class _Metric extends StatelessWidget {
   const _Metric({required this.value, required this.label, required this.icon});
   @override
   Widget build(BuildContext context) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(14),
-      child: Row(
-        children: [
-          Icon(icon, color: Theme.of(context).colorScheme.primary),
-          const SizedBox(width: 10),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
             children: [
-              Text(
-                value,
-                style: const TextStyle(
-                  fontSize: 21,
-                  fontWeight: FontWeight.w900,
-                ),
+              Icon(icon, color: Theme.of(context).colorScheme.primary),
+              const SizedBox(width: 10),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    value,
+                    style: const TextStyle(
+                      fontSize: 21,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  Text(label, style: Theme.of(context).textTheme.bodySmall),
+                ],
               ),
-              Text(label, style: Theme.of(context).textTheme.bodySmall),
             ],
           ),
-        ],
-      ),
-    ),
-  );
+        ),
+      );
 }
 
 class _StatusPill extends StatelessWidget {
@@ -1251,50 +1247,51 @@ class _StatusPill extends StatelessWidget {
   const _StatusPill({required this.text, required this.color});
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: .10),
-      borderRadius: BorderRadius.circular(20),
-    ),
-    child: Text(
-      text,
-      style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w900),
-    ),
-  );
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: .10),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Text(
+          text,
+          style: TextStyle(
+              color: color, fontSize: 11, fontWeight: FontWeight.w900),
+        ),
+      );
 }
 
 class _EmptyRequests extends StatelessWidget {
   const _EmptyRequests();
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 70),
-    child: Column(
-      children: [
-        Icon(
-          Icons.inbox_rounded,
-          size: 54,
-          color: Theme.of(context).colorScheme.primary,
+        padding: const EdgeInsets.only(top: 70),
+        child: Column(
+          children: [
+            Icon(
+              Icons.inbox_rounded,
+              size: 54,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'لا توجد طلبات مطابقة',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+            ),
+            const SizedBox(height: 5),
+            const Text('جرّب تغيير البحث أو الفلتر.'),
+          ],
         ),
-        const SizedBox(height: 14),
-        const Text(
-          'لا توجد طلبات مطابقة',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
-        ),
-        const SizedBox(height: 5),
-        const Text('جرّب تغيير البحث أو الفلتر.'),
-      ],
-    ),
-  );
+      );
 }
 
 class _RequestSkeleton extends StatelessWidget {
   const _RequestSkeleton();
   @override
   Widget build(BuildContext context) => ListView.builder(
-    padding: const EdgeInsets.all(18),
-    itemCount: 5,
-    itemBuilder: (_, __) => const Card(child: SizedBox(height: 105)),
-  );
+        padding: const EdgeInsets.all(18),
+        itemCount: 5,
+        itemBuilder: (_, __) => const Card(child: SizedBox(height: 105)),
+      );
 }
 
 class _ErrorState extends StatelessWidget {
@@ -1303,18 +1300,19 @@ class _ErrorState extends StatelessWidget {
   const _ErrorState({required this.message, required this.onRetry});
   @override
   Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.cloud_off_rounded, size: 48),
-          const SizedBox(height: 12),
-          Text(message, textAlign: TextAlign.center),
-          const SizedBox(height: 14),
-          FilledButton(onPressed: onRetry, child: const Text('إعادة المحاولة')),
-        ],
-      ),
-    ),
-  );
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.cloud_off_rounded, size: 48),
+              const SizedBox(height: 12),
+              Text(message, textAlign: TextAlign.center),
+              const SizedBox(height: 14),
+              FilledButton(
+                  onPressed: onRetry, child: const Text('إعادة المحاولة')),
+            ],
+          ),
+        ),
+      );
 }

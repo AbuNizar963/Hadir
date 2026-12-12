@@ -91,7 +91,8 @@ class _ServicesPageState extends State<ServicesPage> {
           queryParameters: {
             'latitude': lat,
             'longitude': lon,
-            'current': 'temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m,uv_index,pressure_msl,visibility',
+            'current':
+                'temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m,uv_index,pressure_msl,visibility',
             'daily': 'sunrise,sunset',
             'forecast_days': 2,
             'timezone': 'auto',
@@ -661,9 +662,8 @@ class _ServicesPageState extends State<ServicesPage> {
                     final message = _messages[index];
                     final isUser = message.startsWith('أنت:');
                     return Align(
-                      alignment: isUser
-                          ? Alignment.centerLeft
-                          : Alignment.centerRight,
+                      alignment:
+                          isUser ? Alignment.centerLeft : Alignment.centerRight,
                       child: Container(
                         constraints: const BoxConstraints(maxWidth: 330),
                         margin: const EdgeInsets.only(bottom: 10),
@@ -752,8 +752,8 @@ class _ServicesPageState extends State<ServicesPage> {
           body: _loading
               ? const _ServicesSkeleton()
               : _error != null
-              ? _ErrorView(message: _error!, onRetry: _loadLocationServices)
-              : views[_tab],
+                  ? _ErrorView(message: _error!, onRetry: _loadLocationServices)
+                  : views[_tab],
           bottomNavigationBar: NavigationBar(
             backgroundColor: _colors.surface,
             indicatorColor: _soft,

@@ -53,15 +53,14 @@ class _AttendanceInsightsPageState extends State<AttendanceInsightsPage> {
       final value = HadirTime.fromTimestamp(record['timestamp']);
       if (value == null) return false;
       return !value.isBefore(from) && value.isBefore(to);
-    }).toList()..sort((a, b) {
-      final at =
-          DateTime.tryParse('${a['timestamp']}') ??
-          DateTime.fromMillisecondsSinceEpoch(0);
-      final bt =
-          DateTime.tryParse('${b['timestamp']}') ??
-          DateTime.fromMillisecondsSinceEpoch(0);
-      return at.compareTo(bt);
-    });
+    }).toList()
+      ..sort((a, b) {
+        final at = DateTime.tryParse('${a['timestamp']}') ??
+            DateTime.fromMillisecondsSinceEpoch(0);
+        final bt = DateTime.tryParse('${b['timestamp']}') ??
+            DateTime.fromMillisecondsSinceEpoch(0);
+        return at.compareTo(bt);
+      });
   }
 
   Duration _durationFor(List<Map<String, dynamic>> records) {
@@ -125,11 +124,9 @@ class _AttendanceInsightsPageState extends State<AttendanceInsightsPage> {
     final result = grouped.entries.map((entry) {
       final rows = entry.value
         ..sort((a, b) {
-          final at =
-              DateTime.tryParse('${a['timestamp']}') ??
+          final at = DateTime.tryParse('${a['timestamp']}') ??
               DateTime.fromMillisecondsSinceEpoch(0);
-          final bt =
-              DateTime.tryParse('${b['timestamp']}') ??
+          final bt = DateTime.tryParse('${b['timestamp']}') ??
               DateTime.fromMillisecondsSinceEpoch(0);
           return at.compareTo(bt);
         });
@@ -287,13 +284,13 @@ class _AttendanceInsightsPageState extends State<AttendanceInsightsPage> {
   }
 
   Widget _section(String text) => Text(
-    text,
-    style: TextStyle(
-      color: Theme.of(context).colorScheme.onSurface,
-      fontSize: 14,
-      fontWeight: FontWeight.w900,
-    ),
-  );
+        text,
+        style: TextStyle(
+          color: Theme.of(context).colorScheme.onSurface,
+          fontSize: 14,
+          fontWeight: FontWeight.w900,
+        ),
+      );
 
   Widget _lastActivity(List<Map<String, dynamic>> month) {
     if (month.isEmpty)
@@ -430,77 +427,77 @@ class _DailyRow extends StatelessWidget {
   const _DailyRow({required this.summary, required this.hours});
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
-    child: Row(
-      children: [
-        Container(
-          width: 40,
-          height: 40,
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(13),
-          ),
-          child: Icon(
-            summary.open
-                ? Icons.access_time_filled_rounded
-                : Icons.calendar_today_rounded,
-            color: summary.open
-                ? Theme.of(context).colorScheme.tertiary
-                : Theme.of(context).colorScheme.primary,
-            size: 18,
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                intl.DateFormat('EEEE، d MMMM', 'ar').format(summary.day),
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurface,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '${summary.checkIns} حضور · ${summary.checkOuts} انصراف',
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  fontSize: 9.5,
-                ),
-              ),
-            ],
-          ),
-        ),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
+        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
+        child: Row(
           children: [
-            Text(
-              hours(summary.duration),
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.primary,
-                fontSize: 12.5,
-                fontWeight: FontWeight.w900,
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(13),
+              ),
+              child: Icon(
+                summary.open
+                    ? Icons.access_time_filled_rounded
+                    : Icons.calendar_today_rounded,
+                color: summary.open
+                    ? Theme.of(context).colorScheme.tertiary
+                    : Theme.of(context).colorScheme.primary,
+                size: 18,
               ),
             ),
-            if (summary.open) ...[
-              const SizedBox(height: 3),
-              Text(
-                'دوام مفتوح',
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.tertiary,
-                  fontSize: 8.5,
-                  fontWeight: FontWeight.w800,
-                ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    intl.DateFormat('EEEE، d MMMM', 'ar').format(summary.day),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurface,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${summary.checkIns} حضور · ${summary.checkOuts} انصراف',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      fontSize: 9.5,
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  hours(summary.duration),
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.primary,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                if (summary.open) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    'دوام مفتوح',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.tertiary,
+                      fontSize: 8.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ],
         ),
-      ],
-    ),
-  );
+      );
 }
 
 class _SummaryCard extends StatelessWidget {
@@ -516,70 +513,74 @@ class _SummaryCard extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(17),
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.primary,
-      borderRadius: BorderRadius.circular(22),
-      boxShadow: const [
-        BoxShadow(
-          color: Color(0x1C0B6B5A),
-          blurRadius: 22,
-          offset: Offset(0, 9),
-        ),
-      ],
-    ),
-    child: Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onPrimary
-                      .withValues(alpha: .78),
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                hours,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onPrimary,
-                  fontSize: 25,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-            ],
-          ),
-        ),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Text(
-              days,
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.onPrimary,
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-            const SizedBox(height: 5),
-            Text(
-              movements,
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.onPrimary
-                    .withValues(alpha: .78),
-                fontSize: 10,
-              ),
+        padding: const EdgeInsets.all(17),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.primary,
+          borderRadius: BorderRadius.circular(22),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x1C0B6B5A),
+              blurRadius: 22,
+              offset: Offset(0, 9),
             ),
           ],
         ),
-      ],
-    ),
-  );
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      color: Theme.of(context)
+                          .colorScheme
+                          .onPrimary
+                          .withValues(alpha: .78),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    hours,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onPrimary,
+                      fontSize: 25,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  days,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onPrimary,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  movements,
+                  style: TextStyle(
+                    color: Theme.of(context)
+                        .colorScheme
+                        .onPrimary
+                        .withValues(alpha: .78),
+                    fontSize: 10,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
 }
 
 class _AverageCard extends StatelessWidget {
@@ -587,49 +588,50 @@ class _AverageCard extends StatelessWidget {
   const _AverageCard({required this.value});
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(18),
-      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-    ),
-    child: Row(
-      children: [
-        Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Icon(
-            Icons.insights_rounded,
-            color: Theme.of(context).colorScheme.primary,
-            size: 20,
-          ),
+        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(18),
+          border:
+              Border.all(color: Theme.of(context).colorScheme.outlineVariant),
         ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            'متوسط ساعات اليوم النشط',
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurface,
-              fontSize: 11.5,
-              fontWeight: FontWeight.w800,
+        child: Row(
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(
+                Icons.insights_rounded,
+                color: Theme.of(context).colorScheme.primary,
+                size: 20,
+              ),
             ),
-          ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'متوسط ساعات اليوم النشط',
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurface,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            Text(
+              value,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.primary,
+                fontSize: 14,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ],
         ),
-        Text(
-          value,
-          style: TextStyle(
-            color: Theme.of(context).colorScheme.primary,
-            fontSize: 14,
-            fontWeight: FontWeight.w900,
-          ),
-        ),
-      ],
-    ),
-  );
+      );
 }
 
 class _MovementBreakdown extends StatelessWidget {
@@ -643,93 +645,94 @@ class _MovementBreakdown extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(15),
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(20),
-      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-    ),
-    child: Column(
-      children: [
-        Row(
-          children: [
-            Icon(
-              Icons.swap_vert_rounded,
-              color: Theme.of(context).colorScheme.primary,
-              size: 20,
-            ),
-            const SizedBox(width: 8),
-            Text(
-              'تفصيل الحركات هذا الشهر',
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.onSurface,
-                fontSize: 12,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-          ],
+        padding: const EdgeInsets.all(15),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(20),
+          border:
+              Border.all(color: Theme.of(context).colorScheme.outlineVariant),
         ),
-        const SizedBox(height: 13),
-        Row(
+        child: Column(
           children: [
-            Expanded(
-              child: _MovementStat(
-                icon: Icons.login_rounded,
-                label: 'حضور',
-                value: '$checkIns',
-              ),
-            ),
-            const SizedBox(width: 9),
-            Expanded(
-              child: _MovementStat(
-                icon: Icons.logout_rounded,
-                label: 'انصراف',
-                value: '$checkOuts',
-                danger: true,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                openShift
-                    ? Icons.access_time_filled_rounded
-                    : Icons.check_circle_rounded,
-                size: 18,
-                color: openShift
-                    ? Theme.of(context).colorScheme.tertiary
-                    : Theme.of(context).colorScheme.primary,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  openShift
-                      ? 'يوجد دوام مفتوح لم يُسجّل انصرافه بعد.'
-                      : 'لا يوجد دوام مفتوح حاليًا.',
+            Row(
+              children: [
+                Icon(
+                  Icons.swap_vert_rounded,
+                  color: Theme.of(context).colorScheme.primary,
+                  size: 20,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'تفصيل الحركات هذا الشهر',
                   style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurface,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 13),
+            Row(
+              children: [
+                Expanded(
+                  child: _MovementStat(
+                    icon: Icons.login_rounded,
+                    label: 'حضور',
+                    value: '$checkIns',
+                  ),
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: _MovementStat(
+                    icon: Icons.logout_rounded,
+                    label: 'انصراف',
+                    value: '$checkOuts',
+                    danger: true,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    openShift
+                        ? Icons.access_time_filled_rounded
+                        : Icons.check_circle_rounded,
+                    size: 18,
                     color: openShift
                         ? Theme.of(context).colorScheme.tertiary
                         : Theme.of(context).colorScheme.primary,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
                   ),
-                ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      openShift
+                          ? 'يوجد دوام مفتوح لم يُسجّل انصرافه بعد.'
+                          : 'لا يوجد دوام مفتوح حاليًا.',
+                      style: TextStyle(
+                        color: openShift
+                            ? Theme.of(context).colorScheme.tertiary
+                            : Theme.of(context).colorScheme.primary,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
-      ],
-    ),
-  );
+      );
 }
 
 class _MovementStat extends StatelessWidget {
@@ -745,44 +748,44 @@ class _MovementStat extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surfaceContainerHighest,
-      borderRadius: BorderRadius.circular(15),
-    ),
-    child: Row(
-      children: [
-        Icon(
-          icon,
-          color: danger
-              ? Theme.of(context).colorScheme.error
-              : Theme.of(context).colorScheme.primary,
-          size: 18,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(15),
         ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            label,
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
+        child: Row(
+          children: [
+            Icon(
+              icon,
+              color: danger
+                  ? Theme.of(context).colorScheme.error
+                  : Theme.of(context).colorScheme.primary,
+              size: 18,
             ),
-          ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            Text(
+              value,
+              style: TextStyle(
+                color: danger
+                    ? Theme.of(context).colorScheme.error
+                    : Theme.of(context).colorScheme.primary,
+                fontSize: 15,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ],
         ),
-        Text(
-          value,
-          style: TextStyle(
-            color: danger
-                ? Theme.of(context).colorScheme.error
-                : Theme.of(context).colorScheme.primary,
-            fontSize: 15,
-            fontWeight: FontWeight.w900,
-          ),
-        ),
-      ],
-    ),
-  );
+      );
 }
 
 class _MessageCard extends StatelessWidget {
@@ -791,51 +794,53 @@ class _MessageCard extends StatelessWidget {
   const _MessageCard(this.message, this.icon);
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(18),
-      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-    ),
-    child: Row(
-      children: [
-        Icon(icon, color: Theme.of(context).colorScheme.primary, size: 20),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            message,
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-              fontSize: 11,
-              height: 1.5,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(18),
+          border:
+              Border.all(color: Theme.of(context).colorScheme.outlineVariant),
         ),
-      ],
-    ),
-  );
+        child: Row(
+          children: [
+            Icon(icon, color: Theme.of(context).colorScheme.primary, size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                message,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  fontSize: 11,
+                  height: 1.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
 }
 
 class _InsightSkeleton extends StatelessWidget {
   const _InsightSkeleton();
   @override
   Widget build(BuildContext context) => Container(
-    height: 92,
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(22),
-      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-    ),
-    child: Center(
-      child: SizedBox(
-        width: 22,
-        height: 22,
-        child: CircularProgressIndicator(
-          strokeWidth: 2.2,
-          color: Theme.of(context).colorScheme.primary,
+        height: 92,
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(22),
+          border:
+              Border.all(color: Theme.of(context).colorScheme.outlineVariant),
         ),
-      ),
-    ),
-  );
+        child: Center(
+          child: SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(
+              strokeWidth: 2.2,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+          ),
+        ),
+      );
 }

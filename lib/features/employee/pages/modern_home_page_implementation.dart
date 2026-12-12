@@ -99,13 +99,11 @@ class _ModernHomePageState extends State<ModernHomePage> {
   Map<String, dynamic>? _extractDailyStatus(Map<String, dynamic> response) {
     final employees = response['employees'];
     if (employees is! List) return null;
-    final row = employees
-        .whereType<Map>()
-        .map(Map<String, dynamic>.from)
-        .firstWhere(
-          (item) => item['employeeId'] != null,
-          orElse: () => <String, dynamic>{},
-        );
+    final row =
+        employees.whereType<Map>().map(Map<String, dynamic>.from).firstWhere(
+              (item) => item['employeeId'] != null,
+              orElse: () => <String, dynamic>{},
+            );
     return row.isEmpty ? null : row;
   }
 
@@ -160,19 +158,16 @@ class _ModernHomePageState extends State<ModernHomePage> {
         .whereType<Map>()
         .map((item) => Map<String, dynamic>.from(item))
         .where((item) {
-          final value = HadirTime.fromTimestamp(item['timestamp']);
-          return value != null &&
-              value.year == today.year &&
-              value.month == today.month &&
-              value.day == today.day;
-        })
-        .toList();
+      final value = HadirTime.fromTimestamp(item['timestamp']);
+      return value != null &&
+          value.year == today.year &&
+          value.month == today.month &&
+          value.day == today.day;
+    }).toList();
     records.sort((a, b) {
-      final at =
-          DateTime.tryParse('${a['timestamp']}') ??
+      final at = DateTime.tryParse('${a['timestamp']}') ??
           DateTime.fromMillisecondsSinceEpoch(0);
-      final bt =
-          DateTime.tryParse('${b['timestamp']}') ??
+      final bt = DateTime.tryParse('${b['timestamp']}') ??
           DateTime.fromMillisecondsSinceEpoch(0);
       return at.compareTo(bt);
     });
@@ -524,20 +519,20 @@ class _ModernHomePageState extends State<ModernHomePage> {
   }
 
   Widget _sectionHeader(String title, {Widget? action}) => Row(
-    children: [
-      Expanded(
-        child: Text(
-          title,
-          style: TextStyle(
-            color: _ink,
-            fontSize: 15,
-            fontWeight: FontWeight.w900,
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              style: TextStyle(
+                color: _ink,
+                fontSize: 15,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
           ),
-        ),
-      ),
-      if (action != null) action,
-    ],
-  );
+          if (action != null) action,
+        ],
+      );
 
   Widget _recentActivity() {
     if (_loading)
@@ -559,11 +554,9 @@ class _ModernHomePageState extends State<ModernHomePage> {
         .map((item) => Map<String, dynamic>.from(item))
         .toList();
     recent.sort((a, b) {
-      final at =
-          DateTime.tryParse('${a['timestamp']}') ??
+      final at = DateTime.tryParse('${a['timestamp']}') ??
           DateTime.fromMillisecondsSinceEpoch(0);
-      final bt =
-          DateTime.tryParse('${b['timestamp']}') ??
+      final bt = DateTime.tryParse('${b['timestamp']}') ??
           DateTime.fromMillisecondsSinceEpoch(0);
       return bt.compareTo(at);
     });
@@ -636,89 +629,89 @@ class _ModernHomePageState extends State<ModernHomePage> {
   }
 
   Widget _errorCard() => _emptyCard(
-    _error ?? 'تعذر تحميل البيانات.',
-    Icons.cloud_off_rounded,
-    action: TextButton(onPressed: _load, child: Text('إعادة')),
-  );
+        _error ?? 'تعذر تحميل البيانات.',
+        Icons.cloud_off_rounded,
+        action: TextButton(onPressed: _load, child: Text('إعادة')),
+      );
 
   Widget _emptyCard(String text, IconData icon, {Widget? action}) => Container(
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(
-      color: _colors.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(17),
-      border: Border.all(color: _line),
-    ),
-    child: Row(
-      children: [
-        Icon(icon, color: _brand),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(text, style: TextStyle(color: _muted, fontSize: 11)),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: _colors.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(17),
+          border: Border.all(color: _line),
         ),
-        if (action != null) action,
-      ],
-    ),
-  );
+        child: Row(
+          children: [
+            Icon(icon, color: _brand),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(text, style: TextStyle(color: _muted, fontSize: 11)),
+            ),
+            if (action != null) action,
+          ],
+        ),
+      );
 
   Widget _securityNote() => Container(
-    padding: const EdgeInsets.all(13),
-    decoration: BoxDecoration(
-      color: _brandSoft,
-      borderRadius: BorderRadius.circular(17),
-    ),
-    child: Row(
-      children: [
-        Icon(Icons.verified_user_outlined, color: _brand, size: 20),
-        SizedBox(width: 9),
-        Expanded(
-          child: Text(
-            'الحضور في HADIR يعتمد على التحقق من الموقع والجهاز ورمز QR قبل اعتماد الحركة.',
-            style: TextStyle(
-              color: _colors.onSurface,
-              fontSize: 10,
-              height: 1.45,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
+        padding: const EdgeInsets.all(13),
+        decoration: BoxDecoration(
+          color: _brandSoft,
+          borderRadius: BorderRadius.circular(17),
         ),
-      ],
-    ),
-  );
+        child: Row(
+          children: [
+            Icon(Icons.verified_user_outlined, color: _brand, size: 20),
+            SizedBox(width: 9),
+            Expanded(
+              child: Text(
+                'الحضور في HADIR يعتمد على التحقق من الموقع والجهاز ورمز QR قبل اعتماد الحركة.',
+                style: TextStyle(
+                  color: _colors.onSurface,
+                  fontSize: 10,
+                  height: 1.45,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
 
   Widget _bottomNavigation(BuildContext context) => NavigationBar(
-    height: 70,
-    backgroundColor: _colors.surface,
-    surfaceTintColor: Colors.transparent,
-    elevation: 6,
-    selectedIndex: 0,
-    onDestinationSelected: (index) {
-      if (index == 1) context.push('/history');
-      if (index == 2) context.push('/requests');
-      if (index == 3) context.push('/profile');
-    },
-    destinations: const [
-      NavigationDestination(
-        icon: Icon(Icons.home_outlined),
-        selectedIcon: Icon(Icons.home_rounded),
-        label: 'الرئيسية',
-      ),
-      NavigationDestination(
-        icon: Icon(Icons.access_time_outlined),
-        selectedIcon: Icon(Icons.access_time_filled),
-        label: 'السجل',
-      ),
-      NavigationDestination(
-        icon: Icon(Icons.description_outlined),
-        selectedIcon: Icon(Icons.description_rounded),
-        label: 'الطلبات',
-      ),
-      NavigationDestination(
-        icon: Icon(Icons.person_outline_rounded),
-        selectedIcon: Icon(Icons.person_rounded),
-        label: 'حسابي',
-      ),
-    ],
-  );
+        height: 70,
+        backgroundColor: _colors.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 6,
+        selectedIndex: 0,
+        onDestinationSelected: (index) {
+          if (index == 1) context.push('/history');
+          if (index == 2) context.push('/requests');
+          if (index == 3) context.push('/profile');
+        },
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home_rounded),
+            label: 'الرئيسية',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.access_time_outlined),
+            selectedIcon: Icon(Icons.access_time_filled),
+            label: 'السجل',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.description_outlined),
+            selectedIcon: Icon(Icons.description_rounded),
+            label: 'الطلبات',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.person_outline_rounded),
+            selectedIcon: Icon(Icons.person_rounded),
+            label: 'حسابي',
+          ),
+        ],
+      );
 }
 
 class _HeaderButton extends StatelessWidget {

@@ -41,9 +41,9 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
 
   List<Map<String, dynamic>> _list(dynamic value) => value is List
       ? value
-            .whereType<Map>()
-            .map((row) => Map<String, dynamic>.from(row))
-            .toList()
+          .whereType<Map>()
+          .map((row) => Map<String, dynamic>.from(row))
+          .toList()
       : <Map<String, dynamic>>[];
 
   int _int(dynamic value) =>
@@ -189,24 +189,27 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
   }
 
   Widget _metric(String label, String key, IconData icon) => SizedBox(
-    width: 155,
-    child: Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            Icon(icon, size: 20, color: Theme.of(context).colorScheme.primary),
-            const SizedBox(width: 7),
-            Expanded(child: Text(label, style: const TextStyle(fontSize: 11))),
-            Text(
-              _int(_counts[key]).toString(),
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+        width: 155,
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                Icon(icon,
+                    size: 20, color: Theme.of(context).colorScheme.primary),
+                const SizedBox(width: 7),
+                Expanded(
+                    child: Text(label, style: const TextStyle(fontSize: 11))),
+                Text(
+                  _int(_counts[key]).toString(),
+                  style: const TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.w900),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
-      ),
-    ),
-  );
+      );
 
   Widget _tabs() {
     const labels = ['حركة اليوم', 'حالة اليوم', 'المناوبات', 'الساعات'];
@@ -251,16 +254,16 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
         final state = event['voided'] == true
             ? 'ملغى'
             : event['amended'] == true
-            ? 'مصحح'
-            : 'ساري';
+                ? 'مصحح'
+                : 'ساري';
         return Card(
           child: ListTile(
             leading: Icon(
               type == 'CHECK_IN'
                   ? Icons.login
                   : type == 'CHECK_OUT'
-                  ? Icons.logout
-                  : Icons.more_time,
+                      ? Icons.logout
+                      : Icons.more_time,
             ),
             title: Text(_employeeName(event['employeeId']?.toString() ?? '')),
             subtitle: Text(
@@ -531,11 +534,10 @@ class _EnterpriseAttendancePageState extends State<EnterpriseAttendancePage> {
                             final id =
                                 (employee['id'] ?? employee['employeeId'] ?? '')
                                     .toString();
-                            final name =
-                                (employee['name'] ??
-                                        employee['employeeName'] ??
-                                        id)
-                                    .toString();
+                            final name = (employee['name'] ??
+                                    employee['employeeName'] ??
+                                    id)
+                                .toString();
                             return DropdownMenuItem(
                               value: id,
                               child: Text(name),
@@ -598,9 +600,9 @@ class _EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(22),
-      child: Center(child: Text(message, textAlign: TextAlign.center)),
-    ),
-  );
+        child: Padding(
+          padding: const EdgeInsets.all(22),
+          child: Center(child: Text(message, textAlign: TextAlign.center)),
+        ),
+      );
 }

@@ -247,9 +247,8 @@ class _UpdateDialogState extends State<_UpdateDialog> {
   Widget _progressView(BuildContext context) {
     final progress = _progress;
     final rawPercent = progress?.percent ?? 0;
-    final target = rawPercent < 0
-        ? null
-        : (rawPercent.clamp(0, 100) / 100).toDouble();
+    final target =
+        rawPercent < 0 ? null : (rawPercent.clamp(0, 100) / 100).toDouble();
     final colors = Theme.of(context).colorScheme;
     final primary = colors.primary;
 
@@ -349,8 +348,8 @@ class _UpdateDialogState extends State<_UpdateDialog> {
             width: 42,
             height: 42,
             decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.primary
-                  .withValues(alpha: .10),
+              color:
+                  Theme.of(context).colorScheme.primary.withValues(alpha: .10),
               borderRadius: BorderRadius.circular(13),
             ),
             child: Icon(

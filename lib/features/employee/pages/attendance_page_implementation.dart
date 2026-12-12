@@ -195,8 +195,7 @@ class _AttendancePageState extends State<AttendancePage>
         _accuracy = position.accuracy;
         _locating = false;
         if (distance > radius) {
-          _error =
-              'أنت خارج نطاق العمل. المسافة الحالية '
+          _error = 'أنت خارج نطاق العمل. المسافة الحالية '
               '${distance.toStringAsFixed(1)} م، والحد '
               '${radius.toStringAsFixed(0)} م.';
         }
@@ -415,12 +414,11 @@ class _AttendancePageState extends State<AttendancePage>
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
           .copyWith(
-            statusBarColor: Colors.transparent,
-            systemNavigationBarColor: scheme.surface,
-            systemNavigationBarIconBrightness: isDark
-                ? Brightness.light
-                : Brightness.dark,
-          ),
+        statusBarColor: Colors.transparent,
+        systemNavigationBarColor: scheme.surface,
+        systemNavigationBarIconBrightness:
+            isDark ? Brightness.light : Brightness.dark,
+      ),
       child: Directionality(
         textDirection: TextDirection.rtl,
         child: Theme(
@@ -482,8 +480,8 @@ class _AttendancePageState extends State<AttendancePage>
             body: _loading
                 ? _loadingView()
                 : _success
-                ? _successView()
-                : _mainView(),
+                    ? _successView()
+                    : _mainView(),
           ),
         ),
       ),
@@ -769,13 +767,13 @@ class _AttendancePageState extends State<AttendancePage>
     final text = ready
         ? 'جاهز'
         : inside
-        ? 'موقعك سليم'
-        : 'يلزم الموقع';
+            ? 'موقعك سليم'
+            : 'يلزم الموقع';
     final icon = ready
         ? Icons.verified_rounded
         : inside
-        ? Icons.check_circle_outline_rounded
-        : Icons.location_off_outlined;
+            ? Icons.check_circle_outline_rounded
+            : Icons.location_off_outlined;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
@@ -805,10 +803,10 @@ class _AttendancePageState extends State<AttendancePage>
     final current = _challengeActive
         ? 3
         : _hasQr
-        ? 2
-        : _inRange
-        ? 1
-        : 0;
+            ? 2
+            : _inRange
+                ? 1
+                : 0;
     const labels = ['الموقع', 'الجهاز', 'QR', 'اعتماد'];
     const icons = [
       Icons.location_on_outlined,
@@ -955,9 +953,8 @@ class _AttendancePageState extends State<AttendancePage>
           ],
           const SizedBox(height: 13),
           OutlinedButton.icon(
-            onPressed: _locating || _checking || _submitting
-                ? null
-                : _refreshLocation,
+            onPressed:
+                _locating || _checking || _submitting ? null : _refreshLocation,
             icon: _locating
                 ? const SizedBox.square(
                     dimension: 17,
@@ -968,8 +965,8 @@ class _AttendancePageState extends State<AttendancePage>
               _locating
                   ? 'جاري تحديد موقعك...'
                   : verified
-                  ? 'تحديث الموقع'
-                  : 'تحديد موقعي',
+                      ? 'تحديث الموقع'
+                      : 'تحديد موقعي',
             ),
           ),
         ],
@@ -1308,9 +1305,8 @@ class _AttendancePageState extends State<AttendancePage>
           )
         else
           FilledButton.icon(
-            onPressed: _inRange && _hasQr && !_submitting
-                ? _prepareChallenge
-                : null,
+            onPressed:
+                _inRange && _hasQr && !_submitting ? _prepareChallenge : null,
             icon: Icon(Icons.shield_outlined, size: 20),
             label: Text('تحقق واستمر'),
           ),
@@ -1353,9 +1349,8 @@ class _AttendancePageState extends State<AttendancePage>
 
   Widget _successView() {
     final result = _result;
-    final time = result == null
-        ? '—'
-        : intl.DateFormat('HH:mm').format(result.time);
+    final time =
+        result == null ? '—' : intl.DateFormat('HH:mm').format(result.time);
 
     return SafeArea(
       child: Center(

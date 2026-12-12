@@ -16,21 +16,21 @@ class _AdminHomePageState extends State<AdminHomePage> {
   Color get _brand => _colors.primary;
   Color get _brandDark => _colors.primaryContainer;
   Color get _statusPresent => attendanceReportStatusColor(
-    context,
-    <String, dynamic>{'status': 'PRESENT'},
-  );
+        context,
+        <String, dynamic>{'status': 'PRESENT'},
+      );
   Color get _statusLate =>
       attendanceReportStatusColor(context, <String, dynamic>{'status': 'LATE'});
   Color get _statusAbsent => attendanceReportStatusColor(
-    context,
-    <String, dynamic>{'status': 'ABSENT'},
-  );
+        context,
+        <String, dynamic>{'status': 'ABSENT'},
+      );
   Color get _statusRest =>
       attendanceReportStatusColor(context, <String, dynamic>{'status': 'REST'});
   Color get _statusLeave => attendanceReportStatusColor(
-    context,
-    <String, dynamic>{'status': 'LEAVE'},
-  );
+        context,
+        <String, dynamic>{'status': 'LEAVE'},
+      );
   final _session = HadirSession();
   String name = 'الإدارة';
   String role = 'admin';
@@ -275,186 +275,187 @@ class _AdminHomePageState extends State<AdminHomePage> {
   }
 
   Widget _overviewCard() => Container(
-    padding: const EdgeInsets.all(20),
-    decoration: BoxDecoration(
-      gradient: LinearGradient(
-        begin: Alignment.topRight,
-        end: Alignment.bottomLeft,
-        colors: [_brand, _brandDark],
-      ),
-      borderRadius: BorderRadius.circular(24),
-      boxShadow: [
-        BoxShadow(
-          blurRadius: 32,
-          offset: const Offset(0, 14),
-          color: _brand.withValues(alpha: .22),
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topRight,
+            end: Alignment.bottomLeft,
+            colors: [_brand, _brandDark],
+          ),
+          borderRadius: BorderRadius.circular(24),
+          boxShadow: [
+            BoxShadow(
+              blurRadius: 32,
+              offset: const Offset(0, 14),
+              color: _brand.withValues(alpha: .22),
+            ),
+          ],
         ),
-      ],
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: _colors.onPrimary.withValues(alpha: .14),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Icon(
-                Icons.admin_panel_settings_rounded,
+            Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: _colors.onPrimary.withValues(alpha: .14),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(
+                    Icons.admin_panel_settings_rounded,
+                    color: _colors.onPrimary,
+                    size: 25,
+                  ),
+                ),
+                const Spacer(),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: _colors.onPrimary.withValues(alpha: .12),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    role,
+                    style: TextStyle(
+                      color: _colors.onPrimary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            Text(
+              loading ? 'جارٍ تحديث لوحة الإدارة...' : 'مركز التحكم في حاضر',
+              style: TextStyle(
                 color: _colors.onPrimary,
-                size: 25,
+                fontSize: 24,
+                fontWeight: FontWeight.w800,
               ),
             ),
-            const Spacer(),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: _colors.onPrimary.withValues(alpha: .12),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Text(
-                role,
-                style: TextStyle(
-                  color: _colors.onPrimary,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                ),
+            const SizedBox(height: 7),
+            Text(
+              loading
+                  ? 'جارٍ مزامنة حالة الدوام الحالية...'
+                  : 'بيانات اليوم: $employeeCount موظفًا · $presentCount حاضر · '
+                      '$lateCount متأخر · $absentCount غائب',
+              style: TextStyle(
+                color: _colors.onPrimary.withValues(alpha: .78),
+                fontSize: 12.5,
+                height: 1.45,
               ),
             ),
           ],
         ),
-        const SizedBox(height: 18),
-        Text(
-          loading ? 'جارٍ تحديث لوحة الإدارة...' : 'مركز التحكم في حاضر',
-          style: TextStyle(
-            color: _colors.onPrimary,
-            fontSize: 24,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: 7),
-        Text(
-          loading
-              ? 'جارٍ مزامنة حالة الدوام الحالية...'
-              : 'بيانات اليوم: $employeeCount موظفًا · $presentCount حاضر · '
-                    '$lateCount متأخر · $absentCount غائب',
-          style: TextStyle(
-            color: _colors.onPrimary.withValues(alpha: .78),
-            fontSize: 12.5,
-            height: 1.45,
-          ),
-        ),
-      ],
-    ),
-  );
+      );
 
   Widget _attendanceGrid() => GridView.count(
-    crossAxisCount: 2,
-    shrinkWrap: true,
-    physics: const NeverScrollableScrollPhysics(),
-    mainAxisSpacing: 10,
-    crossAxisSpacing: 10,
-    childAspectRatio: 1.75,
-    children: [
-      _StatusCard(
-        icon: Icons.groups_rounded,
-        title: 'إجمالي الموظفين',
-        value: '$employeeCount',
-        tone: _colors.primary,
-      ),
-      _StatusCard(
-        icon: Icons.check_circle_outline_rounded,
-        title: 'الحضور',
-        value: '$presentCount',
-        tone: _statusPresent,
-      ),
-      _StatusCard(
-        icon: Icons.schedule_rounded,
-        title: 'المتأخرون',
-        value: '$lateCount',
-        tone: _statusLate,
-      ),
-      _StatusCard(
-        icon: Icons.person_off_outlined,
-        title: 'الغياب',
-        value: '$absentCount',
-        tone: _statusAbsent,
-      ),
-      _StatusCard(
-        icon: Icons.free_breakfast_outlined,
-        title: 'الراحة',
-        value: '$restCount',
-        tone: _statusRest,
-      ),
-      _StatusCard(
-        icon: Icons.event_available_outlined,
-        title: 'الإجازات',
-        value: '$leaveCount',
-        tone: _statusLeave,
-      ),
-    ],
-  );
+        crossAxisCount: 2,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        childAspectRatio: 1.75,
+        children: [
+          _StatusCard(
+            icon: Icons.groups_rounded,
+            title: 'إجمالي الموظفين',
+            value: '$employeeCount',
+            tone: _colors.primary,
+          ),
+          _StatusCard(
+            icon: Icons.check_circle_outline_rounded,
+            title: 'الحضور',
+            value: '$presentCount',
+            tone: _statusPresent,
+          ),
+          _StatusCard(
+            icon: Icons.schedule_rounded,
+            title: 'المتأخرون',
+            value: '$lateCount',
+            tone: _statusLate,
+          ),
+          _StatusCard(
+            icon: Icons.person_off_outlined,
+            title: 'الغياب',
+            value: '$absentCount',
+            tone: _statusAbsent,
+          ),
+          _StatusCard(
+            icon: Icons.free_breakfast_outlined,
+            title: 'الراحة',
+            value: '$restCount',
+            tone: _statusRest,
+          ),
+          _StatusCard(
+            icon: Icons.event_available_outlined,
+            title: 'الإجازات',
+            value: '$leaveCount',
+            tone: _statusLeave,
+          ),
+        ],
+      );
 
   Widget _statsGrid() => GridView.count(
-    crossAxisCount: 2,
-    shrinkWrap: true,
-    physics: const NeverScrollableScrollPhysics(),
-    mainAxisSpacing: 10,
-    crossAxisSpacing: 10,
-    childAspectRatio: 1.75,
-    children: [
-      _StatCard(
-        icon: Icons.fingerprint_rounded,
-        title: 'سجلات الحضور',
-        value: '$attendanceCount',
-        subtitle: 'آخر البيانات المتاحة',
-      ),
-      _StatCard(
-        icon: Icons.assignment_rounded,
-        title: 'الطلبات',
-        value: '$requestCount',
-        subtitle: 'طلبات الموظفين',
-      ),
-      _StatCard(
-        icon: Icons.notifications_none_rounded,
-        title: 'الإشعارات',
-        value: '$notificationCount',
-        subtitle: 'في صندوق الإدارة',
-      ),
-      _StatCard(
-        icon: Icons.location_on_outlined,
-        title: 'المواقع',
-        value: '$locationCount',
-        subtitle: 'مواقع العمل',
-      ),
-    ],
-  );
+        crossAxisCount: 2,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        childAspectRatio: 1.75,
+        children: [
+          _StatCard(
+            icon: Icons.fingerprint_rounded,
+            title: 'سجلات الحضور',
+            value: '$attendanceCount',
+            subtitle: 'آخر البيانات المتاحة',
+          ),
+          _StatCard(
+            icon: Icons.assignment_rounded,
+            title: 'الطلبات',
+            value: '$requestCount',
+            subtitle: 'طلبات الموظفين',
+          ),
+          _StatCard(
+            icon: Icons.notifications_none_rounded,
+            title: 'الإشعارات',
+            value: '$notificationCount',
+            subtitle: 'في صندوق الإدارة',
+          ),
+          _StatCard(
+            icon: Icons.location_on_outlined,
+            title: 'المواقع',
+            value: '$locationCount',
+            subtitle: 'مواقع العمل',
+          ),
+        ],
+      );
 
   Widget _errorCard() => Container(
-    padding: const EdgeInsets.all(15),
-    decoration: BoxDecoration(
-      color: _colors.surfaceContainerHighest,
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: _colors.outlineVariant),
-    ),
-    child: Row(
-      children: [
-        Icon(Icons.cloud_off_rounded, color: _colors.error),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            error!,
-            style: TextStyle(color: _colors.error, fontSize: 12),
-          ),
+        padding: const EdgeInsets.all(15),
+        decoration: BoxDecoration(
+          color: _colors.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: _colors.outlineVariant),
         ),
-        TextButton(onPressed: _load, child: const Text('إعادة')),
-      ],
-    ),
-  );
+        child: Row(
+          children: [
+            Icon(Icons.cloud_off_rounded, color: _colors.error),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                error!,
+                style: TextStyle(color: _colors.error, fontSize: 12),
+              ),
+            ),
+            TextButton(onPressed: _load, child: const Text('إعادة')),
+          ],
+        ),
+      );
 }
 
 class _StatusCard extends StatelessWidget {

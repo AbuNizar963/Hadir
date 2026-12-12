@@ -148,9 +148,9 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
   }
 
   int get _lateCount => _attendanceMaps.where((item) {
-    final type = _text(item['type'], '').toLowerCase();
-    return type.contains('late') || type.contains('متأخر');
-  }).length;
+        final type = _text(item['type'], '').toLowerCase();
+        return type.contains('late') || type.contains('متأخر');
+      }).length;
 
   int get _unreadNotifications =>
       _notificationMaps.where((item) => item['read'] != true).length;
@@ -463,8 +463,7 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
     final status = statusRaw.toLowerCase() == 'active' ? 'نشط' : statusRaw;
     final jobNumber = _profileText('jobNumber', '—');
     final scheduleType = _profileText('scheduleType', 'ثابت');
-    final schedule =
-        scheduleType.toLowerCase().contains('rotation') ||
+    final schedule = scheduleType.toLowerCase().contains('rotation') ||
             scheduleType.contains('مناوب')
         ? 'تناوبي'
         : 'اعتيادي';
@@ -868,8 +867,8 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
     final title = _loading
         ? 'جارٍ التحقق من الجهاز…'
         : bound
-        ? 'الجهاز مرتبط بالحساب'
-        : 'لم يتم ربط الجهاز بعد';
+            ? 'الجهاز مرتبط بالحساب'
+            : 'لم يتم ربط الجهاز بعد';
     return _card([
       Row(
         children: [
@@ -952,8 +951,8 @@ class _EmployeeCenterPageState extends State<EmployeeCenterPage> {
     final label = isIn
         ? 'تسجيل حضور'
         : type.contains('check-out')
-        ? 'تسجيل انصراف'
-        : _text(item['type'], 'عملية');
+            ? 'تسجيل انصراف'
+            : _text(item['type'], 'عملية');
     final date = item['timestamp'] ?? item['time'];
     final location = _text(
       item['locationName'] ?? item['location'],
