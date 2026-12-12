@@ -81,6 +81,11 @@ const IMMUTABLE_HISTORY_TABLES = new Set([
   "settings_audit_log",
   "request_review_audit",
   "enterprise_audit_log",
+  "audit",
+  "employee_device_events",
+  "event_corrections",
+  "escape_events",
+  "timezone_history",
 ]);
 const REFERENCE_TABLES = new Set(["holiday_countries", "official_holidays"]);
 const OPERATIONAL_PROTECTED_TABLES = new Set([
@@ -95,6 +100,13 @@ const OPERATIONAL_PROTECTED_TABLES = new Set([
   "branches",
   "departments",
   "enterprise_policies",
+  "schedule_assignments",
+  "daily_roster_assignments",
+  "daily_roster_templates",
+  "hr_leave_types",
+  "hr_leave_balances",
+  "hr_leave_approval_delegations",
+  "hr_leave_approval_escalations",
   "holiday_countries",
   "official_holidays",
   "d1_migrations",
