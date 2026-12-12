@@ -13,7 +13,7 @@ export type DailyRosterDocumentSnapshot = {
 
 type RosterTemplate = {
   title?: string;
-  columns?: Array<"name" | "position" | "phone" | "notes">;
+  columns?: Array<"name" | "position">;
   headerRight?: string;
   headerLeft?: string;
   dailyPages?: boolean;
@@ -57,8 +57,6 @@ export type BuiltDailyRosterDocument = {
 const COLUMN_LABELS = {
   name: "اسم الموظف",
   position: "الصفة / الاختصاص",
-  phone: "رقم الهاتف",
-  notes: "ملاحظات",
 } as const;
 
 function escapeHtml(value: unknown): string {
@@ -118,7 +116,7 @@ function defaultColumns(columns: RosterTemplate["columns"]): Array<keyof typeof 
   const configured = Array.isArray(columns)
     ? columns.filter((column): column is keyof typeof COLUMN_LABELS => allowed.has(column))
     : [];
-  return configured.length ? configured : ["name", "position", "phone", "notes"];
+  return configured.length ? configured : ["name", "position"];
 }
 
 function monthDateKeys(month: string): string[] {
@@ -132,13 +130,7 @@ function monthDateKeys(month: string): string[] {
 }
 
 function rosterPosition(row: DailyRosterAssignment): string {
-  const position = String(row.position || "").trim();
-  const specialty = String(row.specialty || "").trim();
-  if (position && specialty && position !== specialty) {
-    return `الصفة: ${position}\nالاختصاص: ${specialty}`;
-  }
-  if (position) return position;
-  return specialty ? `الاختصاص: ${specialty}` : "—";
+  return String(row.specialty || row.position || "").trim() || "—";
 }
 
 export function buildDailyRosterDocument(
@@ -177,8 +169,7 @@ export function buildDailyRosterDocument(
     const valueFor = (column: keyof typeof COLUMN_LABELS) => {
       if (column === "name") return row.employeeName || "—";
       if (column === "position") return rosterPosition(row);
-      if (column === "phone") return row.phone || "—";
-      return row.notes || "—";
+      return "—";
     };
     return `<tr><td class="row-number">${index + 1}</td><td class="date-cell"><strong>${escapeHtml(formatDate(row.rosterDate, timezone))}</strong><br><span>${escapeHtml(row.rosterDate)}</span></td>${columns.map((column) => `<td>${escapeLines(valueFor(column))}</td>`).join("")}</tr>`;
   }).join("");
@@ -207,8 +198,7 @@ export function buildDailyRosterDocument(
       const valueFor = (column: keyof typeof COLUMN_LABELS) => {
         if (column === "name") return row.employeeName || "—";
         if (column === "position") return rosterPosition(row);
-        if (column === "phone") return row.phone || "—";
-        return row.notes || "—";
+        return "—";
       };
       return `<tr><td class="row-number">${index + 1}</td>${columns.map((column) => `<td>${escapeLines(valueFor(column))}</td>`).join("")}</tr>`;
     }).join("");
