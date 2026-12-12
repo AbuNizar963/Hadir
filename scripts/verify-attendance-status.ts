@@ -69,9 +69,13 @@ assert.equal(
 const attendancePrintCss = buildAttendanceStatusPrintCss();
 assert.match(
   attendancePrintCss,
-  /global-attendance-print-status-scheduled-checkout[\\s\\S]*color: #3730a3 !important;/,
+  /global-attendance-print-status-scheduled-checkout[\s\S]*color: #3730a3 !important;/,
 );
 assert.doesNotMatch(attendancePrintCss, /background:|border-color:/);
+assert.match(
+  attendancePrintCss,
+  /global-attendance-print-status-escaped[\s\S]*color: #b91c1c !important;/,
+);
 
 assert.equal(ATTENDANCE_STATUS_COLORS.PRESENT.foreground, "#166534");
 assert.equal(ATTENDANCE_STATUS_COLORS.CHECKOUT_ON_TIME.foreground, "#1d4ed8");
