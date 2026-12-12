@@ -136,22 +136,29 @@ export function getAttendanceDisplayStatus(
     : "INVALID";
 }
 
+function attendanceStatusCssVariable(status: string): string {
+  const normalized = Object.prototype.hasOwnProperty.call(
+    ATTENDANCE_STATUS_COLORS,
+    status,
+  )
+    ? status
+    : "INVALID";
+  return `var(--attendance-status-${normalized.toLowerCase().replace(/_/g, "-")})`;
+}
+
 export function getAttendanceStatusStyle(status: string) {
-  const colors =
-    ATTENDANCE_STATUS_COLORS[status as AttendanceDisplayStatus] ||
-    ATTENDANCE_STATUS_COLORS.INVALID;
-  // Status colour is an accent for text and icons only. Surfaces stay neutral
-  // so dense dashboards and report tables remain calm in both themes.
+  // Theme-aware semantic accent for text/icons only; status surfaces remain
+  // neutral in both themes.
   return {
-    color: colors.foreground,
+    color: attendanceStatusCssVariable(status),
   };
 }
 
 export function getAttendanceStatusForegroundMap(): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(ATTENDANCE_STATUS_COLORS).map(([status, colors]) => [
+    Object.keys(ATTENDANCE_STATUS_COLORS).map((status) => [
       status,
-      colors.foreground,
+      attendanceStatusCssVariable(status),
     ]),
   );
 }
