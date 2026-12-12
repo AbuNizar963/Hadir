@@ -3,6 +3,7 @@ import {
   getConfiguredSystemTimeZone,
 } from "./system-timezone";
 import { resolveEmployeeAttendanceLocation } from "./attendance-location";
+import { validateCheckoutWindow } from "./attendance-engine-commands";
 
 type ChallengeEnv = {
   DB: D1Database;
@@ -36,7 +37,6 @@ type ChallengeResult =
   | { ok: false; status: number; error: string };
 
 const CHALLENGE_TTL_MS = 60_000;
-const CHECKOUT_GRACE_MS = 4 * 60 * 60 * 1000;
 const EARTH_RADIUS_METERS = 6_371_000;
 
 function json(data: unknown, status = 200, origin = "*") {
@@ -198,18 +198,21 @@ async function checkoutWindow(
     return { allowed: false, error: "تم تسجيل الانصراف بالفعل" };
   }
 
-  const graceEnd = new Date(shift.end.getTime() + CHECKOUT_GRACE_MS);
-  if (now.getTime() > graceEnd.getTime()) {
-    return {
-      allowed: false,
-      error: "انتهت مهلة تسجيل الانصراف لهذه المناوبة (4 ساعات بعد نهايتها).",
-    };
+  const checkout = await validateCheckoutWindow(
+    db,
+    employeeId,
+    now,
+    shift,
+    timeZone,
+  );
+  if (!checkout.allowed) {
+    return { allowed: false, error: checkout.error };
   }
 
   return {
     allowed: true,
     shiftEnd: shift.end.toISOString(),
-    graceEnd: graceEnd.toISOString(),
+    graceEnd: checkout.graceEnd.toISOString(),
   };
 }
 
