@@ -18,7 +18,6 @@ class _ServicesPageState extends State<ServicesPage> {
   Color get _brand => _colors.primary;
   Color get _brandDark => _colors.primary.withValues(alpha: .88);
   Color get _soft => _colors.surfaceContainerHighest;
-  Color get _canvas => _colors.surface;
   Color get _ink => _colors.onSurface;
   Color get _muted => _colors.onSurfaceVariant;
   Color get _line => _colors.outlineVariant;
@@ -364,9 +363,9 @@ class _ServicesPageState extends State<ServicesPage> {
             decoration: BoxDecoration(color: _brandDark, borderRadius: BorderRadius.circular(26)),
             child: Row(
               children: [
-                Container(width: 52, height: 52, decoration: BoxDecoration(color: Colors.white.withValues(alpha: .1), shape: BoxShape.circle), child: Icon(Icons.explore_rounded, color: Colors.white)),
+                Container(width: 52, height: 52, decoration: BoxDecoration(color: _colors.onPrimary.withValues(alpha: .1), shape: BoxShape.circle), child: Icon(Icons.explore_rounded, color: _colors.onPrimary)),
                 const SizedBox(width: 14),
-                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('اتجاه القبلة', style: TextStyle(color: Colors.white70)), SizedBox(height: 3), Text('من الشمال', style: TextStyle(color: _colors.onPrimary, fontWeight: FontWeight.w700))])),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('اتجاه القبلة', style: TextStyle(color: _colors.onPrimary.withValues(alpha: .72))), SizedBox(height: 3), Text('من الشمال', style: TextStyle(color: _colors.onPrimary, fontWeight: FontWeight.w700))])),
                 Text('${_qibla?.toStringAsFixed(1) ?? '—'}°', style: TextStyle(color: _colors.onPrimary, fontSize: 23, fontWeight: FontWeight.w900)),
               ],
             ),
