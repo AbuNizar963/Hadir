@@ -209,7 +209,7 @@ class _Brand extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Row(mainAxisSize: MainAxisSize.min, children: [
-      Container(width: 38, height: 38, alignment: Alignment.center, decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(12)), child: const Text('H', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 19))),
+      Container(width: 38, height: 38, alignment: Alignment.center, decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(12)), child: Text('H', style: TextStyle(color: scheme.onPrimary, fontWeight: FontWeight.w900, fontSize: 19))),
       const SizedBox(width: 9),
       Text('حاضر', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900)),
     ]);
