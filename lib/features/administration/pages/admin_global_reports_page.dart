@@ -479,7 +479,23 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
           children: [
             const Text('تفاصيل السجل', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
             const SizedBox(height: 10),
-            Text('الحالة: ${_displayStatus(data)}'),
+            Row(
+              children: [
+                Icon(
+                  Icons.circle,
+                  size: 8,
+                  color: attendanceReportStatusColor(context, data),
+                ),
+                const SizedBox(width: 7),
+                Text(
+                  'الحالة: ${_displayStatus(data)}',
+                  style: TextStyle(
+                    color: attendanceReportStatusColor(context, data),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
             Text('ملاحظات: ${_note(data)}'),
             Text('الحضور: ${_clock(data['checkInAt'])}'),
             Text('الانصراف: ${_clock(data['checkOutAt'])}'),
