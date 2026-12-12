@@ -1058,6 +1058,16 @@ export type DailyRosterTemplate = {
   updatedAt?: string;
 };
 
+export type DailyRosterIssuedDocument = {
+  id: number;
+  documentNumber: string;
+  month: string;
+  specialty: string;
+  snapshotJson: string;
+  issuedAt: string;
+  issuedBy: string;
+};
+
 export async function getBackendDailyRoster(month: string, specialty = "") {
   const query = new URLSearchParams({ month });
   if (specialty) query.set("specialty", specialty);
@@ -1065,7 +1075,22 @@ export async function getBackendDailyRoster(month: string, specialty = "") {
     month: string;
     assignments: DailyRosterAssignment[];
     templates: DailyRosterTemplate[];
+    documents?: DailyRosterIssuedDocument[];
+    documentsReady?: boolean;
   }>(`/api/enterprise/rosters/daily?${query.toString()}`, {}, "admin");
+}
+
+export async function issueBackendDailyRosterDocument(input: {
+  month: string;
+  specialty: string;
+  template: Record<string, unknown>;
+  branding: Record<string, unknown>;
+}) {
+  return request<{ ok: true; document: DailyRosterIssuedDocument }>(
+    "/api/enterprise/rosters/daily/documents",
+    { method: "POST", body: JSON.stringify(input) },
+    "admin",
+  );
 }
 
 export async function saveBackendDailyRosterAssignment(input: {

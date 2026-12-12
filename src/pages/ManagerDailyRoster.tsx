@@ -1,24 +1,164 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ManagerLayout from "@/components/layout/ManagerLayout";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getEmployees, getSettings } from "@/lib/storage";
-import { getBackendCompanyLogoUrl, getBackendDailyRoster, getBackendEmployees, saveBackendDailyRosterAssignment, saveBackendDailyRosterMonth, updateBackendEmployee, type DailyRosterAssignment } from "@/lib/backend";
+import {
+  getBackendCompanyLogoUrl,
+  getBackendDailyRoster,
+  getBackendEmployees,
+  issueBackendDailyRosterDocument,
+  saveBackendDailyRosterAssignment,
+  saveBackendDailyRosterMonth,
+  type DailyRosterAssignment,
+  type DailyRosterIssuedDocument,
+} from "@/lib/backend";
 import { getEmployeeWorkPeriod } from "@/lib/schedule";
-import { CalendarDays, Printer, Save, UserPlus } from "lucide-react";
+import {
+  buildDailyRosterDocument,
+  downloadDailyRosterPdf,
+  openDailyRosterPrintPreview,
+  type DailyRosterDocumentContent,
+} from "@/lib/dailyRosterDocument";
+import { getSystemTimeZone } from "@/lib/systemTimezone";
+import {
+  AlertCircle,
+  CalendarDays,
+  Check,
+  Clock3,
+  Download,
+  Edit3,
+  FileCheck2,
+  FileText,
+  Plus,
+  Printer,
+  RefreshCw,
+  Save,
+  Settings2,
+  Users,
+  X,
+} from "lucide-react";
 import type { Employee } from "@/types";
+
+type ColumnKey = "name" | "position" | "phone" | "notes";
+type RosterTemplate = {
+  title: string;
+  columns: ColumnKey[];
+  headerRight: string;
+  headerLeft: string;
+  watermarkText: string;
+  watermarkOpacity: number;
+  watermarkScale: number;
+  showLogo: boolean;
+  showWatermarkText: boolean;
+  visiblePositions: string[];
+};
+
+type RosterSnapshot = {
+  month?: string;
+  specialty?: string;
+  assignments?: DailyRosterAssignment[];
+  template?: Partial<RosterTemplate>;
+  branding?: Record<string, unknown>;
+  issuedAt?: string;
+};
 
 const today = new Date();
 const monthKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
 const dateKey = `${monthKey}-${String(today.getDate()).padStart(2, "0")}`;
+const columnLabels: Record<ColumnKey, string> = {
+  name: "اسم الموظف",
+  position: "الصفة / الاختصاص",
+  phone: "رقم الهاتف",
+  notes: "ملاحظات",
+};
+const defaultTemplate: RosterTemplate = {
+  title: "جدول المناوبات اليومية",
+  columns: ["name", "position", "phone", "notes"],
+  headerRight: "",
+  headerLeft: "",
+  watermarkText: "",
+  watermarkOpacity: 5,
+  watermarkScale: 100,
+  showLogo: true,
+  showWatermarkText: false,
+  visiblePositions: [],
+};
 
-type ColumnKey = "name" | "position" | "phone" | "notes";
-const columnLabels: Record<ColumnKey, string> = { name: "الاسم الثلاثي", position: "الصفة", phone: "رقم الهاتف", notes: "الملاحظات" };
-const WATHAEQI_WATERMARK_ROWS = 33;
-const WATHAEQI_WATERMARK_COLUMNS = 13;
-const DEFAULT_SIGNATORY_ROLE = String.fromCharCode(
-  ...new Uint16Array([1585, 1574, 1610, 1587, 32, 1575, 1604, 1602, 1587, 1605]),
-);
+function formatDay(dateValue: string): string {
+  const date = new Date(`${dateValue}T12:00:00`);
+  if (Number.isNaN(date.getTime())) return dateValue;
+  return new Intl.DateTimeFormat("ar-SY-u-ca-gregory", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: getSystemTimeZone(),
+  }).format(date);
+}
+
+function formatIssuedAt(value: string): string {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return value;
+  return new Intl.DateTimeFormat("ar-SY-u-ca-gregory", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: getSystemTimeZone(),
+  }).format(date);
+}
+
+function normalizeTemplate(value: unknown): RosterTemplate {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return defaultTemplate;
+  const config = value as Record<string, unknown>;
+  const validColumns = Array.isArray(config.columns)
+    ? config.columns.filter((column): column is ColumnKey =>
+        column === "name" || column === "position" || column === "phone" || column === "notes",
+      )
+    : defaultTemplate.columns;
+  return {
+    title: typeof config.title === "string" ? config.title : defaultTemplate.title,
+    columns: validColumns.length ? validColumns : defaultTemplate.columns,
+    headerRight: typeof config.headerRight === "string" ? config.headerRight : defaultTemplate.headerRight,
+    headerLeft: typeof config.headerLeft === "string" ? config.headerLeft : defaultTemplate.headerLeft,
+    watermarkText: typeof config.watermarkText === "string" ? config.watermarkText : defaultTemplate.watermarkText,
+    watermarkOpacity: typeof config.watermarkOpacity === "number" ? config.watermarkOpacity : defaultTemplate.watermarkOpacity,
+    watermarkScale: typeof config.watermarkScale === "number" ? config.watermarkScale : defaultTemplate.watermarkScale,
+    showLogo: typeof config.showLogo === "boolean" ? config.showLogo : defaultTemplate.showLogo,
+    showWatermarkText: typeof config.showWatermarkText === "boolean" ? config.showWatermarkText : defaultTemplate.showWatermarkText,
+    visiblePositions: Array.isArray(config.visiblePositions)
+      ? config.visiblePositions.map(String).filter(Boolean)
+      : defaultTemplate.visiblePositions,
+  };
+}
+
+function getBranding(): Record<string, unknown> {
+  const settings = getSettings() as unknown as Record<string, unknown>;
+  return {
+    brandName: String(settings.brandName || settings.companyName || "Hadir"),
+    brandLogo: settings.brandLogo || settings.logoUrl || getBackendCompanyLogoUrl(),
+    companyName: String(settings.companyName || ""),
+    departmentName: String(settings.departmentName || ""),
+    timezone: getSystemTimeZone() || "Asia/Damascus",
+  };
+}
+
+function snapshotDocument(document: DailyRosterIssuedDocument): DailyRosterDocumentContent {
+  let snapshot: RosterSnapshot = {};
+  try {
+    snapshot = JSON.parse(document.snapshotJson) as RosterSnapshot;
+  } catch {
+    throw new Error("تعذرت قراءة النسخة المحفوظة من الوثيقة.");
+  }
+  return {
+    month: String(snapshot.month || document.month),
+    specialty: String(snapshot.specialty ?? document.specialty),
+    assignments: Array.isArray(snapshot.assignments) ? snapshot.assignments : [],
+    documentNumber: document.documentNumber,
+    issuedAt: document.issuedAt || snapshot.issuedAt,
+    template: normalizeTemplate(snapshot.template),
+    branding: (snapshot.branding || {}) as DailyRosterDocumentContent["branding"],
+  };
+}
 
 export default function ManagerDailyRoster() {
   const [month, setMonth] = useState(monthKey);
@@ -26,287 +166,647 @@ export default function ManagerDailyRoster() {
   const [specialty, setSpecialty] = useState("");
   const [employees, setEmployees] = useState<Employee[]>(getEmployees());
   const [assignments, setAssignments] = useState<DailyRosterAssignment[]>([]);
-  const [selectedEmployee, setSelectedEmployee] = useState("");
+  const [documents, setDocuments] = useState<DailyRosterIssuedDocument[]>([]);
+  const [documentsReady, setDocumentsReady] = useState(true);
+  const [template, setTemplate] = useState<RosterTemplate>(defaultTemplate);
   const [monthlyEmployeeIds, setMonthlyEmployeeIds] = useState<string[]>([]);
+  const [selectedEmployee, setSelectedEmployee] = useState("");
   const [position, setPosition] = useState("");
-  const [positionOptions, setPositionOptions] = useState<string[]>([]);
-  const [visiblePositions, setVisiblePositions] = useState<string[]>([]);
   const [phone, setPhone] = useState("");
   const [notes, setNotes] = useState("");
-  const [title, setTitle] = useState("جدول بأسماء المناوبين");
-  const [columns, setColumns] = useState<ColumnKey[]>(["name", "position", "phone", "notes"]);
-  const [headerRight, setHeaderRight] = useState("الجمهورية العربية السورية\nوزارة الداخلية");
-  const [headerLeft, setHeaderLeft] = useState("Syrian Arab Republic\nMinistry of Interior");
-  const [signatoryRole, setSignatoryRole] = useState(DEFAULT_SIGNATORY_ROLE);
-  const [signatoryName, setSignatoryName] = useState("");
-  const [watermarkText, setWatermarkText] = useState("وزارة الداخلية");
-  const [watermarkOpacity, setWatermarkOpacity] = useState(12);
-  const [watermarkScale, setWatermarkScale] = useState(100);
-  const [showLogo, setShowLogo] = useState(true);
-  const [showWatermarkText, setShowWatermarkText] = useState(true);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [savingTemplate, setSavingTemplate] = useState(false);
   const [savingMonth, setSavingMonth] = useState(false);
-  const [message, setMessage] = useState("");
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const [issuing, setIssuing] = useState(false);
+  const [downloadingId, setDownloadingId] = useState<number | null>(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const loadSequence = useRef(0);
 
-  const specialties = useMemo(() => Array.from(new Set(employees.flatMap((employee) => Array.isArray(employee.specialties) ? employee.specialties.map(String) : []))).sort((a, b) => a.localeCompare(b, "ar")), [employees]);
-  const employeesForSpecialty = useMemo(() => specialty ? employees.filter((employee) => Array.isArray(employee.specialties) && employee.specialties.map(String).includes(specialty)) : [], [employees, specialty]);
-  const dayAssignments = useMemo(() => assignments.filter((item) => item.rosterDate === date), [assignments, date]);
-  const employeePosition = useCallback((item: DailyRosterAssignment) => {
-    const employee = employees.find((candidate) => String(candidate.id) === String(item.employeeId));
-    const employeeSpecialty = employee?.specialties?.map(String).find((value) => value.trim() === String(item.specialty || "").trim()) || employee?.specialties?.map(String).find(Boolean);
-    return String(employeeSpecialty || item.position || item.specialty || "مناوب").trim() || "مناوب";
-  }, [employees]);
+  const specialties = useMemo(
+    () => Array.from(new Set(employees.flatMap((employee) =>
+      Array.isArray(employee.specialties) ? employee.specialties.map(String) : [],
+    ))).sort((left, right) => left.localeCompare(right, "ar")),
+    [employees],
+  );
+  const employeesForSpecialty = useMemo(
+    () => specialty
+      ? employees.filter((employee) => Array.isArray(employee.specialties)
+          && employee.specialties.map(String).includes(specialty))
+      : [],
+    [employees, specialty],
+  );
+  const dayAssignments = useMemo(
+    () => assignments.filter((assignment) => assignment.rosterDate === date
+      && (!specialty || assignment.specialty === specialty)),
+    [assignments, date, specialty],
+  );
   const scheduledEmployees = useMemo(() => {
-    const target = new Date(`${date}T12:00:00`);
-    return employeesForSpecialty.filter((employee) => getEmployeeWorkPeriod(employee, target).isWorkDay);
+    if (!date) return [];
+    const workDate = new Date(`${date}T12:00:00`);
+    return employeesForSpecialty.filter((employee) => getEmployeeWorkPeriod(employee, workDate).isWorkDay);
   }, [date, employeesForSpecialty]);
-  const availablePositions = useMemo(() => Array.from(new Set([...positionOptions, ...dayAssignments.map(employeePosition), ...employeesForSpecialty.flatMap((employee) => employee.specialties || [])])).filter(Boolean), [positionOptions, dayAssignments, employeesForSpecialty, employeePosition]);
-  const monthlySummary = useMemo(() => {
-    const grouped = new Map<string, { employeeName: string; position: string; days: Set<string> }>();
-    assignments.filter((item) => !visiblePositions.length || visiblePositions.includes(employeePosition(item))).forEach((item) => {
-      const positionName = employeePosition(item);
-      const key = `${item.employeeId}:${positionName}`;
-      const current = grouped.get(key) || { employeeName: item.employeeName || "—", position: positionName, days: new Set<string>() };
-      current.days.add(item.rosterDate);
-      grouped.set(key, current);
+  const scheduledIds = useMemo(
+    () => new Set(scheduledEmployees.map((employee) => String(employee.id))),
+    [scheduledEmployees],
+  );
+  const availablePositions = useMemo(
+    () => Array.from(new Set(assignments
+      .filter((assignment) => !specialty || assignment.specialty === specialty)
+      .map((assignment) => String(assignment.position || assignment.specialty || "").trim())
+      .concat(employeesForSpecialty.flatMap((employee) => Array.isArray(employee.specialties) ? employee.specialties.map(String) : []))
+      .filter(Boolean))).sort((left, right) => left.localeCompare(right, "ar")),
+    [assignments, employeesForSpecialty, specialty],
+  );
+  const visibleAssignments = useMemo(
+    () => assignments.filter((assignment) => !template.visiblePositions.length
+      || template.visiblePositions.includes(String(assignment.position || assignment.specialty || ""))),
+    [assignments, template.visiblePositions],
+  );
+  const monthSummary = useMemo(() => {
+    const summary = new Map<string, { name: string; position: string; days: Set<string> }>();
+    visibleAssignments.forEach((assignment) => {
+      const rowPosition = String(assignment.position || assignment.specialty || "مناوب");
+      const key = `${assignment.employeeId}:${rowPosition}`;
+      const row = summary.get(key) || {
+        name: assignment.employeeName || "اسم غير متاح",
+        position: rowPosition,
+        days: new Set<string>(),
+      };
+      row.days.add(assignment.rosterDate);
+      summary.set(key, row);
     });
-    return Array.from(grouped.values()).map((item) => ({ ...item, count: item.days.size })).sort((a, b) => b.count - a.count || a.employeeName.localeCompare(b.employeeName, "ar"));
-  }, [assignments, visiblePositions, employeePosition]);
+    return Array.from(summary.values())
+      .map((row) => ({ ...row, count: row.days.size }))
+      .sort((left, right) => right.count - left.count || left.name.localeCompare(right.name, "ar"));
+  }, [visibleAssignments]);
+  const assignmentsForDocument = useMemo(
+    () => visibleAssignments.filter((assignment) => assignment.rosterDate.startsWith(`${month}-`)
+      && (!specialty || assignment.specialty === specialty)),
+    [visibleAssignments, month, specialty],
+  );
 
-  const load = async () => {
+  const load = useCallback(async () => {
+    const sequence = ++loadSequence.current;
     setLoading(true);
-    setMessage("");
+    setError("");
     try {
       const result = await getBackendDailyRoster(month, specialty);
+      if (sequence !== loadSequence.current) return;
       setAssignments(result.assignments || []);
-      const template = result.templates?.[0];
-      if (template?.configJson) {
+      setDocuments(result.documents || []);
+      setDocumentsReady(result.documentsReady !== false);
+      const savedTemplate = result.templates?.[0]?.configJson;
+      if (savedTemplate) {
         try {
-          const config = JSON.parse(template.configJson) as {
-            title?: string;
-            columns?: ColumnKey[];
-            headerRight?: string;
-            headerLeft?: string;
-            signatoryRole?: string;
-            signatoryName?: string;
-            watermarkText?: string;
-            watermarkOpacity?: number;
-            watermarkScale?: number;
-            showLogo?: boolean;
-            showWatermarkText?: boolean;
-            positions?: string[];
-            visiblePositions?: string[];
-          };
-          if (typeof config.title === "string") setTitle(config.title);
-          if (Array.isArray(config.columns)) setColumns(config.columns);
-          if (typeof config.headerRight === "string") setHeaderRight(config.headerRight);
-          if (typeof config.headerLeft === "string") setHeaderLeft(config.headerLeft);
-          if (typeof config.signatoryRole === "string") setSignatoryRole(config.signatoryRole);
-          if (typeof config.signatoryName === "string") setSignatoryName(config.signatoryName);
-          if (typeof config.watermarkText === "string") setWatermarkText(config.watermarkText);
-          if (typeof config.watermarkOpacity === "number") setWatermarkOpacity(config.watermarkOpacity);
-          if (typeof config.watermarkScale === "number") setWatermarkScale(config.watermarkScale);
-          if (typeof config.showLogo === "boolean") setShowLogo(config.showLogo);
-          if (typeof config.showWatermarkText === "boolean") setShowWatermarkText(config.showWatermarkText);
-          if (Array.isArray(config.positions)) setPositionOptions(config.positions.map(String).filter(Boolean));
-          if (Array.isArray(config.visiblePositions)) setVisiblePositions(config.visiblePositions.map(String).filter(Boolean));
-        } catch { /* keep local defaults */ }
+          setTemplate(normalizeTemplate(JSON.parse(savedTemplate)));
+        } catch {
+          setTemplate(defaultTemplate);
+        }
       }
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "تعذر تحميل جدول المناوبين");
+    } catch (cause) {
+      if (sequence !== loadSequence.current) return;
+      setAssignments([]);
+      setDocuments([]);
+      setError(cause instanceof Error ? cause.message : "تعذر تحميل المناوبات.");
     } finally {
-      setLoading(false);
+      if (sequence === loadSequence.current) setLoading(false);
     }
+  }, [month, specialty]);
+
+  useEffect(() => {
+    void load();
+    return () => { loadSequence.current += 1; };
+  }, [load]);
+
+  useEffect(() => {
+    let alive = true;
+    getBackendEmployees()
+      .then((rows) => { if (alive && Array.isArray(rows)) setEmployees(rows as Employee[]); })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    if (editingId) return;
+    setMonthlyEmployeeIds(employeesForSpecialty.map((employee) => String(employee.id)));
+    setSelectedEmployee((current) => employeesForSpecialty.some((employee) => String(employee.id) === current) ? current : "");
+    setPosition(specialty);
+    setPhone("");
+    setNotes("");
+  }, [specialty, employeesForSpecialty, editingId]);
+
+  useEffect(() => {
+    const employee = employees.find((candidate) => String(candidate.id) === selectedEmployee);
+    if (employee && !editingId) setPhone(String(employee.phone || ""));
+  }, [selectedEmployee, employees, editingId]);
+
+  const clearEditor = () => {
+    setEditingId(null);
+    setSelectedEmployee("");
+    setPosition(specialty);
+    setPhone("");
+    setNotes("");
   };
 
-  // The loader intentionally follows the selected month and specialty.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { void load(); }, [month, specialty]);
-  useEffect(() => {
-    getBackendEmployees().then((rows) => { if (Array.isArray(rows)) setEmployees(rows as Employee[]); }).catch(() => undefined);
-  }, []);
-  useEffect(() => {
-    const employee = employees.find((item) => String(item.id) === selectedEmployee);
-    if (employee) setPhone(String(employee.phone || ""));
-  }, [selectedEmployee, employees]);
-  useEffect(() => {
-    setPosition(specialty);
-    const assigned = dayAssignments.find((item) => item.specialty === specialty);
-    const candidate = assigned
-      ? scheduledEmployees.find((item) => String(item.id) === String(assigned.employeeId))
-      : scheduledEmployees[0];
-    setSelectedEmployee(candidate ? String(candidate.id) : "");
-  }, [date, specialty, dayAssignments, scheduledEmployees]);
-  useEffect(() => {
-    setMonthlyEmployeeIds(employeesForSpecialty.map((employee) => String(employee.id)));
-  }, [specialty, employeesForSpecialty]);
+  const startEdit = (assignment: DailyRosterAssignment) => {
+    setSpecialty(assignment.specialty);
+    setDate(assignment.rosterDate);
+    setEditingId(assignment.id);
+    setSelectedEmployee(assignment.employeeId);
+    setPosition(assignment.position || assignment.specialty);
+    setPhone(assignment.phone || "");
+    setNotes(assignment.notes || "");
+    setNotice("");
+    setError("");
+  };
 
-  const save = async () => {
+  const saveAssignment = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
     if (!date || !specialty || !selectedEmployee) {
-      setMessage("اختر التاريخ والاختصاص والموظف أولاً.");
+      setError("اختر التاريخ والاختصاص والموظف أولاً.");
+      return;
+    }
+    if (!date.startsWith(`${month}-`)) {
+      setError("يجب أن يقع تاريخ المناوبة ضمن الشهر المحدد.");
+      return;
+    }
+    const duplicate = assignments.find((item) => item.id !== editingId
+      && item.rosterDate === date && item.specialty === specialty
+      && item.employeeId === selectedEmployee);
+    if (duplicate) {
+      setError("هذا الموظف مسجل بالفعل في هذا اليوم والاختصاص.");
       return;
     }
     setSaving(true);
-    setMessage("");
+    setError("");
+    setNotice("");
     try {
-      const nextPositions = Array.from(new Set([...positionOptions, position].filter(Boolean)));
-      const normalizedPhone = phone.trim();
-      if (normalizedPhone) {
-        const employee = employees.find((item) => String(item.id) === String(selectedEmployee));
-        if (String(employee?.phone || "").trim() !== normalizedPhone) {
-          const updated = await updateBackendEmployee(selectedEmployee, { phone: normalizedPhone });
-          if (updated.employee) {
-            setEmployees((current) => current.map((item) => String(item.id) === String(selectedEmployee) ? { ...item, phone: normalizedPhone } : item));
-          }
-        }
-      }
-      const selected = employees.find((item) => String(item.id) === String(selectedEmployee));
-      const selectedSpecialty = selected?.specialties?.map(String).find((value) => value.trim() === specialty.trim()) || specialty;
-      await saveBackendDailyRosterAssignment({ rosterDate: date, specialty, employeeId: selectedEmployee, position: selectedSpecialty, phone, notes, sortOrder: dayAssignments.length, template: { title, columns, headerRight, headerLeft, signatoryRole, signatoryName, watermarkText, watermarkOpacity, watermarkScale, showLogo, showWatermarkText, positions: nextPositions, visiblePositions } });
-      setPositionOptions(nextPositions);
-      setMessage("تم حفظ المناوب بنجاح.");
+      await saveBackendDailyRosterAssignment({
+        id: editingId || undefined,
+        rosterDate: date,
+        specialty,
+        employeeId: selectedEmployee,
+        position: position.trim() || specialty,
+        phone: phone.trim(),
+        notes: notes.trim(),
+        sortOrder: editingId
+          ? assignments.find((item) => item.id === editingId)?.sortOrder || 0
+          : dayAssignments.length,
+      });
+      setNotice(editingId ? "حُفظ تعديل المناوبة." : "أُضيفت المناوبة إلى السجل.");
+      clearEditor();
       await load();
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "تعذر حفظ المناوب");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر حفظ المناوبة.");
     } finally {
       setSaving(false);
     }
   };
 
-  const saveTemplate = async () => {
-    setSavingTemplate(true);
-    setMessage("");
-    try {
-      const nextPositions = Array.from(new Set([...positionOptions, ...availablePositions].filter(Boolean)));
-      await saveBackendDailyRosterAssignment({ specialty, template: { title, columns, headerRight, headerLeft, signatoryRole, signatoryName, watermarkText, watermarkOpacity, watermarkScale, showLogo, showWatermarkText, positions: nextPositions, visiblePositions } });
-      setPositionOptions(nextPositions);
-      setMessage("تم حفظ خيارات الوثيقة بنجاح.");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "تعذر حفظ خيارات الوثيقة");
-    } finally {
-      setSavingTemplate(false);
-    }
-  };
-
-  const prepareNextAssignment = () => {
-    setSelectedEmployee("");
-    setPhone("");
-    setNotes("");
-  };
-
   const generateMonthlyRoster = async () => {
     if (!month || !specialty || !monthlyEmployeeIds.length) {
-      setMessage("اختر الشهر والاختصاص وموظفاً واحداً على الأقل للتناوب.");
+      setError("اختر الشهر والاختصاص وموظفاً واحداً على الأقل.");
       return;
     }
     setSavingMonth(true);
-    setMessage("");
+    setError("");
+    setNotice("");
     try {
       const [yearText, monthText] = month.split("-");
       const year = Number(yearText);
       const monthNumber = Number(monthText);
       const daysInMonth = new Date(year, monthNumber, 0).getDate();
-      const selected = employees.filter((employee) => monthlyEmployeeIds.includes(String(employee.id)));
-      const generated: Array<{ rosterDate: string; employeeId: string; position: string; phone: string; notes: string; sortOrder: number }> = [];
+      const selected = employeesForSpecialty.filter((employee) => monthlyEmployeeIds.includes(String(employee.id)));
+      const generated: Array<{
+        rosterDate: string;
+        employeeId: string;
+        position: string;
+        phone: string;
+        notes: string;
+        sortOrder: number;
+      }> = [];
       for (let day = 1; day <= daysInMonth; day += 1) {
         const rosterDate = `${year}-${String(monthNumber).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-        const working = selected.filter((employee) => getEmployeeWorkPeriod(employee, new Date(`${rosterDate}T12:00:00`)).isWorkDay);
-        working.forEach((employee, index) => {
-          const actualSpecialty = employee.specialties?.map(String).find((value) => value.trim() === specialty.trim()) || specialty;
-          generated.push({ rosterDate, employeeId: String(employee.id), position: actualSpecialty, phone: String(employee.phone || ""), notes: "", sortOrder: index });
-        });
+        const workDate = new Date(`${rosterDate}T12:00:00`);
+        selected.filter((employee) => getEmployeeWorkPeriod(employee, workDate).isWorkDay)
+          .forEach((employee, index) => generated.push({
+            rosterDate,
+            employeeId: String(employee.id),
+            position: specialty,
+            phone: String(employee.phone || ""),
+            notes: "",
+            sortOrder: index,
+          }));
       }
-      await saveBackendDailyRosterMonth({ month, specialty, assignments: generated, template: { title, columns, headerRight, headerLeft, signatoryRole, signatoryName, watermarkText, watermarkOpacity, watermarkScale, showLogo, showWatermarkText, positions: positionOptions, visiblePositions } });
-      setMessage(`تم حساب وحفظ ${generated.length} مناوبة للشهر وفق جدول عمل الموظفين المحددين.`);
+      const saved = await saveBackendDailyRosterMonth({ month, specialty, assignments: generated });
+      setNotice(`حُسب الشهر وفق أيام دوام الموظفين المحددين، وسُجل ${saved.count} تكليفاً.`);
       await load();
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "تعذر حساب المناوبات الشهرية");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر حساب المناوبات الشهرية.");
     } finally {
       setSavingMonth(false);
     }
   };
 
-  const print = async () => {
-    const popup = window.open("", "_blank", "width=900,height=1000");
-    if (!popup) {
-      window.alert("اسمح بفتح النوافذ المنبثقة لطباعة الجدول.");
-      return;
-    }
-    popup.document.title = "جاري تجهيز تقرير المناوبين";
-    let assignmentsForPrint = assignments;
+  const saveDocumentTemplate = async () => {
+    setSavingTemplate(true);
+    setError("");
+    setNotice("");
     try {
-      const latest = await getBackendDailyRoster(month, specialty);
-      assignmentsForPrint = latest.assignments || [];
-    } catch {
-      // Keep the already loaded rows if the refresh is temporarily unavailable.
+      await saveBackendDailyRosterAssignment({ specialty, template: { ...template } });
+      setNotice("حُفظت إعدادات الوثيقة لهذا الاختصاص.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر حفظ إعدادات الوثيقة.");
+    } finally {
+      setSavingTemplate(false);
     }
-    const settings = getSettings() as unknown as Record<string, unknown>;
-    const department = String(settings.departmentName || "").trim();
-    const logo = String(settings.brandLogo || getBackendCompanyLogoUrl());
-    const configuredRows = Array.isArray(settings.pageHeaderRows) ? settings.pageHeaderRows as Array<{ right?: string; left?: string }> : [];
-    const effectiveHeaderRight = configuredRows.length ? configuredRows.map((row) => String(row.right || "")).join("\n") : headerRight;
-    const effectiveHeaderLeft = configuredRows.length ? configuredRows.map((row) => String(row.left || "")).join("\n") : headerLeft;
-    const watermark = String(settings.watermarkText || watermarkText || "").trim();
-    const effectiveOpacity = Number(settings.watermarkOpacityPercent ?? watermarkOpacity);
-    const effectiveScale = Number(settings.watermarkScalePercent ?? watermarkScale);
-    const effectiveShowLogo = showLogo && settings.headerShowLogo !== false;
-    const effectiveLogoSize = Math.max(60, Math.min(240, Number(settings.headerLogoSize || 120)));
-    const reference = String(settings.rosterReference || "بـــــلا");
-    const headOfDepartment = DEFAULT_SIGNATORY_ROLE;
-    const esc = (value: unknown) => String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-    const rightHeaderHtml = esc(effectiveHeaderRight).replace(/\n/g, "<br>");
-    const leftHeaderHtml = esc(effectiveHeaderLeft).replace(/\n/g, "<br>");
-    const signatureRole = signatoryRole || String(settings.rosterSignature || headOfDepartment);
-    const signatureName = signatoryName || "";
-    const signatureOrganization = String(settings.companyName || "").trim();
-    const year = Number(month.slice(0, 4));
-    const monthNumber = Number(month.slice(5, 7));
-    const daysInMonth = new Date(year, monthNumber, 0).getDate();
-    const titleHtml = esc(title).replace(/\r?\n/g, "<br>");
-    const pages = Array.from({ length: daysInMonth }, (_, index) => {
-      const day = `${year}-${String(monthNumber).padStart(2, "0")}-${String(index + 1).padStart(2, "0")}`;
-      const rows = assignmentsForPrint.filter((item) => item.rosterDate === day && (!visiblePositions.length || visiblePositions.includes(employeePosition(item))));
-      const cells = rows.map((row) => `<tr>${columns.map((column) => `<td>${esc(column === "name" ? row.employeeName || "—" : column === "position" ? employeePosition(row) : column === "phone" ? row.phone || "—" : row.notes || "—")}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="${columns.length}">لا يوجد مناوبون مسجلون لهذا اليوم.</td></tr>`;
-      const watermarkRows = Array.from({ length: WATHAEQI_WATERMARK_ROWS }, (_, row) => `<div class="watermark-text-row${row % 2 ? " watermark-text-row-offset" : ""}">${Array.from({ length: WATHAEQI_WATERMARK_COLUMNS }, () => `<span>${esc(watermark)}</span>`).join("")}</div>`).join("");
-      const stars = `<svg class="stars-svg" viewBox="0 0 58 18" role="img" aria-label="ثلاث نجوم" style="display:block;fill:#c91111;stroke:none"><path fill="#c91111" d="M8.5 1.2 10.4 6l5.8.4-4.4 3.7 1.4 5.6-4.7-3-4.7 3 1.4-5.6L.8 6.4 6.6 6l1.9-4.8Z"/><path fill="#c91111" d="M29 1.2 30.9 6l5.8.4-4.4 3.7 1.4 5.6-4.7-3-4.7 3 1.4-5.6-4.4-3.7 5.8-.4L29 1.2Z"/><path fill="#c91111" d="M49.5 1.2 51.4 6l5.8.4-4.4 3.7 1.4 5.6-4.7-3-4.7 3 1.4-5.6-4.4-3.7 5.8-.4 1.9-4.8Z"/></svg>`;
-      const departmentSuffix = department ? `<br>${esc(department)}` : "";
-      const titleSuffix = department ? ` في ${esc(department)}` : "";
-      return `<section class="page"><div class="page-watermark">${showWatermarkText && watermark ? `<div class="watermark-text-pattern">${watermarkRows}</div>` : ""}${effectiveShowLogo && logo ? `<img class="watermark-logo" src="${esc(logo)}" alt="">` : ""}</div><header class="letterhead"><div class="head"><div class="head-side ar">${rightHeaderHtml}${departmentSuffix}</div>${effectiveShowLogo && logo ? `<img class="header-logo" src="${esc(logo)}" alt="الشعار الرسمي">` : `<div class="header-logo-placeholder"></div>`}<div class="head-side en" dir="ltr">${leftHeaderHtml}${departmentSuffix}</div></div><div class="stars-divider"><span class="black-line"></span>${stars}<span class="green-line"></span></div><div class="meta"><span>الرقم: ${esc(reference)}<br>التاريخ: ${day}</span></div><h1>${titleHtml}${titleSuffix}</h1></header><table><thead><tr>${columns.map((column) => `<th>${columnLabels[column]}</th>`).join("")}</tr></thead><tbody>${cells}</tbody></table><footer>${signatureName ? `<strong>${esc(signatureName)}</strong><br>` : ""}<strong>${esc(signatureRole)}${signatureOrganization ? ` ${esc(signatureOrganization)}` : ""}</strong></footer></section>`;
-    }).join("");
-    const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${esc(title)} ${month}</title><style>@font-face{font-family:Amiri;src:url('${window.location.origin}/fonts/amiri-regular.ttf') format('truetype');font-weight:400}@font-face{font-family:Amiri;src:url('${window.location.origin}/fonts/amiri-bold.ttf') format('truetype');font-weight:700}@font-face{font-family:'Aref Ruqaa';src:url('${window.location.origin}/fonts/ArefRuqaa-Regular.ttf') format('truetype');font-weight:400}@page{size:A4 portrait;margin:0}*{box-sizing:border-box}body{margin:0;background:#eef2f7;color:#111827;font-family:Amiri,"Aref Ruqaa",Cairo,Arial,sans-serif}.page{position:relative;overflow:hidden;width:210mm;height:297mm;padding:5mm;display:flex;flex-direction:column;background:#fff;page-break-after:always;break-after:page}.page:last-child{page-break-after:auto}.page-watermark{position:absolute;inset:0;width:210mm;height:297mm;overflow:hidden;pointer-events:none;print-color-adjust:exact}.watermark-logo{position:absolute;z-index:1;top:50%;left:50%;width:93.75%;height:93.75%;transform:translate(-50%,-50%) scale(${Math.max(.4,Math.min(1.8,effectiveScale / 100))});object-fit:contain;opacity:${Math.max(0,Math.min(60,effectiveOpacity)) / 100};filter:none}.watermark-text-pattern{position:absolute;z-index:0;inset:2.4mm 3.2mm 3mm;display:flex;flex-direction:column;align-items:center;justify-content:space-between;overflow:hidden;opacity:${Math.max(0,Math.min(60,effectiveOpacity)) / 100};print-color-adjust:exact}.watermark-text-row{display:flex;flex:0 0 auto;width:max-content;gap:6.16mm;white-space:nowrap}.watermark-text-row-offset{transform:translateX(-10.3mm)}.watermark-text-pattern span{color:#73777d;text-align:center;font-family:"Aref Ruqaa",serif;font-size:11pt;font-weight:400;display:inline-block;transform:scale(${Math.max(.4,Math.min(1.8,effectiveScale / 100))});transform-origin:center;line-height:1;white-space:nowrap}.letterhead,table,footer{position:relative;z-index:2}.head{display:grid;grid-template-columns:minmax(0,1fr) ${Math.max(60, Math.min(240, effectiveLogoSize)) / 3.78}mm minmax(0,1fr);align-items:center;gap:4mm;min-height:${Math.max(60, Math.min(240, effectiveLogoSize)) / 3.78}mm;font-size:11pt;font-weight:800;line-height:1.65}.head-side.ar{text-align:right;direction:rtl}.head-side.en{text-align:left;direction:ltr}.header-logo{width:${Math.max(60, Math.min(240, effectiveLogoSize)) / 3.78}mm;height:${Math.max(60, Math.min(240, effectiveLogoSize)) / 3.78}mm;object-fit:contain;margin:auto}.header-logo-placeholder{width:${Math.max(60, Math.min(240, effectiveLogoSize)) / 3.78}mm;height:${Math.max(60, Math.min(240, effectiveLogoSize)) / 3.78}mm}.stars-divider{display:flex;align-items:center;gap:.38rem;width:100%;min-height:.8rem;margin-top:.2rem;direction:ltr}.stars-divider span{height:.25rem;flex:1 1 0;clip-path:polygon(0 42%,100% 0,100% 100%,0 58%);background:#000}.stars-divider .green-line{background:#04993d;clip-path:polygon(0 0,100% 42%,100% 58%,0 100%)}.stars-svg{width:2.7rem;height:.82rem;flex:0 0 2.7rem;fill:#c91111;overflow:visible}.meta{display:flex;justify-content:flex-start;font-size:11pt;font-weight:700;line-height:1.6;text-align:right}.page h1{text-align:center;font-size:17pt;margin:8mm 0 6mm}.page table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12pt}.page th,.page td{border:1px solid #334155;padding:4mm 3mm;text-align:center;vertical-align:middle;overflow-wrap:anywhere}.page th{background:#e2e8f0;font-weight:900}.page footer{width:min(48%,320px);margin-top:3em;margin-right:auto;margin-left:0;text-align:center;font-size:13pt;font-weight:800;line-height:1.6}@media print{body{background:#fff}.page{margin:0}}</style></head><body>${pages}</body></html>`;
-    const printUrl = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
-    let printed = false;
-    const startPrint = async () => {
-      if (printed) return;
-      printed = true;
-      popup.focus();
-      try {
-        await popup.document.fonts?.ready;
-        await Promise.all(Array.from(popup.document.images).map((image) => image.decode?.().catch(() => undefined)));
-      } catch { /* printing can continue with fallback fonts/images */ }
-      window.setTimeout(() => { popup.print(); URL.revokeObjectURL(printUrl); }, 500);
-    };
-    popup.location.href = printUrl;
-    popup.addEventListener("load", startPrint, { once: true });
-    window.setTimeout(() => { void startPrint(); }, 2500);
   };
 
-  return <ManagerLayout title="المناوبون يومياً" subtitle="تخصيص جدول المناوبين اليومي وطباعته شهرياً" actions={<div className="flex flex-wrap gap-2"><Button onClick={() => void saveTemplate()} disabled={savingTemplate}><Save className="ml-2 h-4 w-4" />{savingTemplate ? "جاري الحفظ…" : "حفظ جميع التعديلات"}</Button><Button onClick={print}><Printer className="ml-2 h-4 w-4" />طباعة الشهر</Button></div>}>
-    <div dir="rtl" className="space-y-5">
-      <Card><CardHeader><CardTitle className="flex items-center gap-2"><CalendarDays className="h-5 w-5 text-primary" />إعداد جدول المناوبين</CardTitle><CardDescription>اختر الشهر والاختصاص ثم أضف الموظفين إلى كل يوم. رقم الهاتف يُجلب تلقائياً من ملف الموظف.</CardDescription></CardHeader><CardContent className="grid gap-4 md:grid-cols-4">
-        <label className="space-y-1 text-sm font-semibold">الشهر<input type="month" className="input w-full" value={month} onChange={(event) => { setMonth(event.target.value); setDate(`${event.target.value}-01`); }} /></label>
-        <label className="space-y-1 text-sm font-semibold">الاختصاص<select className="input w-full" value={specialty} onChange={(event) => setSpecialty(event.target.value)}><option value="">اختر الاختصاص</option>{specialties.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
-        <label className="space-y-1 text-sm font-semibold">عنوان التقرير<textarea className="input min-h-20 w-full" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="السطر الأول\nالسطر الثاني" /></label>
-      </CardContent></Card>
-      <Card><CardHeader><CardTitle>حساب التناوب الشهري</CardTitle><CardDescription>{specialty ? `موظفو اختصاص «${specialty}»: حدد فقط الموظفين الذين سيدخلون في التناوب، ثم سيختار النظام العامل منهم لكل يوم وفق جدول الدوام الإداري أو المناوبة التناوبية.` : "اختر الاختصاص أولاً لتظهر هنا أسماء الموظفين المرتبطين به وتحدد منهم موظفي التناوب."}</CardDescription></CardHeader><CardContent className="space-y-4">{specialty ? <><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{employeesForSpecialty.map((employee) => <label key={String(employee.id)} className="flex items-center gap-2 rounded-lg border p-3 text-sm"><input type="checkbox" checked={monthlyEmployeeIds.includes(String(employee.id))} onChange={() => setMonthlyEmployeeIds((current) => current.includes(String(employee.id)) ? current.filter((id) => id !== String(employee.id)) : [...current, String(employee.id)])} /><span><span className="block font-semibold">{employee.name}</span><span className="text-xs text-muted-foreground">{employee.jobNumber || "بدون رقم وظيفي"}</span></span></label>)}</div>{!employeesForSpecialty.length && <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">لا يوجد موظفون مرتبطون بهذا الاختصاص.</p>}<div className="flex flex-wrap items-center gap-3"><span className="text-sm text-muted-foreground">المحددون: {monthlyEmployeeIds.length} · الشهر: {month || "—"}</span><Button onClick={() => void generateMonthlyRoster()} disabled={savingMonth || !monthlyEmployeeIds.length}><CalendarDays className="ml-2 h-4 w-4" />{savingMonth ? "جاري حساب الشهر…" : "احسب واحفظ تناوب الشهر"}</Button></div></> : <div className="rounded-lg border border-dashed p-5 text-center text-sm text-muted-foreground">لم يتم اختيار الاختصاص بعد. اختره من الحقل أعلاه لعرض الموظفين المرتبطين به.</div>}</CardContent></Card>
-      <Card><CardHeader><CardTitle>تخصيص الأعمدة</CardTitle></CardHeader><CardContent className="flex flex-wrap gap-4">{(Object.keys(columnLabels) as ColumnKey[]).map((column) => <label key={column} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={columns.includes(column)} onChange={() => setColumns((current) => current.includes(column) ? current.filter((item) => item !== column) : [...current, column])} />{columnLabels[column]}</label>)}</CardContent></Card>
-      <Card><CardHeader><CardTitle>إعدادات الوثيقة الرسمية</CardTitle><CardDescription>مطابقة لنمط Wathaeqi: رأس ثلاثي الأعمدة، علامة مائية قابلة للتحكم، وفاصل ثلاث نجوم وتوقيع مستقل.</CardDescription></CardHeader><CardContent className="grid gap-4 md:grid-cols-2"><label className="space-y-1 text-sm font-semibold">الرأس العربي<textarea className="input min-h-20 w-full" value={headerRight} onChange={(event) => setHeaderRight(event.target.value)} /></label><label className="space-y-1 text-sm font-semibold">الرأس الإنكليزي<textarea className="input min-h-20 w-full" dir="ltr" value={headerLeft} onChange={(event) => setHeaderLeft(event.target.value)} /></label><label className="space-y-1 text-sm font-semibold">صفة الموقّع<input className="input w-full" value={signatoryRole} onChange={(event) => setSignatoryRole(event.target.value)} /></label><label className="space-y-1 text-sm font-semibold">اسم الموقّع<input className="input w-full" value={signatoryName} onChange={(event) => setSignatoryName(event.target.value)} /></label><label className="space-y-1 text-sm font-semibold">نص العلامة المائية<input className="input w-full" value={watermarkText} onChange={(event) => setWatermarkText(event.target.value)} /></label><label className="space-y-1 text-sm font-semibold">شفافية العلامة المائية (%)<input type="number" min="0" max="60" className="input w-full" value={watermarkOpacity} onChange={(event) => setWatermarkOpacity(Number(event.target.value))} /></label><label className="space-y-1 text-sm font-semibold">حجم شعار العلامة المائية (%)<input type="number" min="40" max="180" className="input w-full" value={watermarkScale} onChange={(event) => setWatermarkScale(Number(event.target.value))} /></label><div className="flex flex-wrap items-center gap-5 pt-6 text-sm"><label className="flex items-center gap-2"><input type="checkbox" checked={showLogo} onChange={(event) => setShowLogo(event.target.checked)} />إظهار الشعار</label><label className="flex items-center gap-2"><input type="checkbox" checked={showWatermarkText} onChange={(event) => setShowWatermarkText(event.target.checked)} />إظهار النص المائي</label></div><div className="md:col-span-2 flex items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/5 p-3"><div><p className="text-sm font-bold">حفظ إعدادات الوثيقة</p><p className="text-xs text-muted-foreground">يتم حفظ هذه الخيارات للقالب العام، أو للاختصاص المحدد إذا اخترت اختصاصاً.</p></div><Button onClick={() => void saveTemplate()} disabled={savingTemplate}><Save className="ml-2 h-4 w-4" />{savingTemplate ? "جاري الحفظ…" : "حفظ التعديلات"}</Button></div></CardContent></Card>
-      <Card><CardHeader><CardTitle>الصفات الظاهرة في التقرير</CardTitle><CardDescription>اتركها بدون تحديد لإظهار جميع الصفات المحفوظة، أو حدد صفات بعينها لتظهر في الطباعة.</CardDescription></CardHeader><CardContent className="flex flex-wrap gap-4">{availablePositions.map((item) => <label key={item} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!visiblePositions.length || visiblePositions.includes(item)} onChange={() => setVisiblePositions((current) => current.length ? current.includes(item) ? current.filter((value) => value !== item) : [...current, item] : availablePositions.filter((value) => value !== item))} />{item}</label>)}</CardContent></Card>
-      <Card><CardHeader><CardTitle>ملخص المناوبات حتى نهاية الشهر</CardTitle><CardDescription>يُحسب عدد الأيام الفعلية المسجلة لكل موظف وصفة من اليوم الأول حتى آخر يوم في الشهر المختار.</CardDescription></CardHeader><CardContent><div className="overflow-x-auto"><table className="w-full text-right text-sm"><thead><tr className="border-b"><th className="p-2">الموظف</th><th className="p-2">الصفة</th><th className="p-2">عدد الأيام</th></tr></thead><tbody>{monthlySummary.map((row) => <tr key={`${row.employeeName}-${row.position}`} className="border-b"><td className="p-2">{row.employeeName}</td><td className="p-2">{row.position}</td><td className="p-2 font-bold">{row.count}</td></tr>)}{!monthlySummary.length && <tr><td colSpan={3} className="p-4 text-center text-muted-foreground">لا توجد مناوبات مسجلة لهذا الشهر.</td></tr>}</tbody></table></div></CardContent></Card>
-      {message && <div className="rounded-xl border border-primary/30 bg-primary/5 p-3 text-sm font-semibold">{message}</div>}
-      <Card><CardHeader><CardTitle>جدول التناوب للشهر</CardTitle><CardDescription>يعرض الموظف الذي اختاره النظام لكل يوم حسب جدول عمله الفعلي.</CardDescription></CardHeader><CardContent><div className="overflow-x-auto"><table className="w-full text-right text-sm"><thead><tr className="border-b"><th className="p-2">التاريخ</th><th className="p-2">الاسم الثلاثي</th><th className="p-2">الصفة</th><th className="p-2">رقم الهاتف</th></tr></thead><tbody>{assignments.filter((item) => item.specialty === specialty).sort((a, b) => a.rosterDate.localeCompare(b.rosterDate)).map((row) => <tr key={row.id} className="border-b"><td className="p-2">{row.rosterDate}</td><td className="p-2">{row.employeeName || "—"}</td><td className="p-2">{employeePosition(row)}</td><td className="p-2">{row.phone || "—"}</td></tr>)}{!assignments.filter((item) => item.specialty === specialty).length && <tr><td colSpan={4} className="p-6 text-center text-muted-foreground">اختر الاختصاص ثم احسب تناوب الشهر لعرض جميع الأيام.</td></tr>}</tbody></table></div></CardContent></Card>
-    </div>
-  </ManagerLayout>;
+  const buildPreviewContent = (): DailyRosterDocumentContent => ({
+    month,
+    specialty,
+    assignments: assignmentsForDocument,
+    template,
+    branding: getBranding() as DailyRosterDocumentContent["branding"],
+  });
+
+  const previewDocument = async () => {
+    try {
+      await openDailyRosterPrintPreview(buildPreviewContent());
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذرت معاينة الوثيقة.");
+    }
+  };
+
+  const issueDocument = async () => {
+    if (!specialty || !assignmentsForDocument.length) {
+      setError("اختر اختصاصاً وتأكد من وجود مناوبات مسجلة قبل إصدار الوثيقة.");
+      return;
+    }
+    if (!documentsReady) {
+      setError("سجل الوثائق غير مهيأ على الخادم بعد. يلزم تطبيق ترحيل قاعدة البيانات 0052.");
+      return;
+    }
+    setIssuing(true);
+    setError("");
+    setNotice("");
+    try {
+      const issued = await issueBackendDailyRosterDocument({
+        month,
+        specialty,
+        template: { ...template },
+        branding: getBranding(),
+      });
+      setNotice(`أُصدرت الوثيقة ${issued.document.documentNumber}. الإصدار لا يسجل اعتماداً إدارياً.`);
+      await load();
+      try {
+        await downloadDailyRosterPdf(snapshotDocument(issued.document));
+      } catch (pdfError) {
+        setError(`حُفظ الإصدار ${issued.document.documentNumber}، لكن تعذر تنزيل PDF: ${pdfError instanceof Error ? pdfError.message : "خطأ غير معروف"}. يمكنك إعادة تنزيله من سجل الإصدارات.`);
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر إصدار الوثيقة.");
+    } finally {
+      setIssuing(false);
+    }
+  };
+
+  const downloadIssuedDocument = async (document: DailyRosterIssuedDocument) => {
+    setDownloadingId(document.id);
+    setError("");
+    try {
+      await downloadDailyRosterPdf(snapshotDocument(document));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر تنزيل الوثيقة.");
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
+  const previewIssuedDocument = async (document: DailyRosterIssuedDocument) => {
+    try {
+      await openDailyRosterPrintPreview(snapshotDocument(document));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذرت معاينة الوثيقة.");
+    }
+  };
+
+  return (
+    <ManagerLayout
+      title="المناوبون يومياً"
+      subtitle="إسناد المناوبة حسب دوام الموظفين الفعلي وإصدار نسخة وثيقة محفوظة"
+      actions={(
+        <Button variant="outline" onClick={() => void load()} disabled={loading}>
+          <RefreshCw className={`ml-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+          تحديث السجلات
+        </Button>
+      )}
+    >
+      <main dir="rtl" className="mx-auto max-w-7xl space-y-5 pb-10">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <CalendarDays className="h-5 w-5 text-primary" />
+              اختر نطاق العمل
+            </CardTitle>
+            <CardDescription>
+              حدد الشهر والاختصاص واليوم. يعرض النظام الموظفين المرتبطين بالاختصاص، ويحسب دوامهم من جداول العمل المسجلة.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <label className="space-y-1.5 text-sm font-semibold">
+              الشهر
+              <input
+                type="month"
+                className="input w-full"
+                value={month}
+                onChange={(event) => {
+                  const nextMonth = event.target.value;
+                  setMonth(nextMonth);
+                  setDate(`${nextMonth}-01`);
+                }}
+              />
+            </label>
+            <label className="space-y-1.5 text-sm font-semibold">
+              الاختصاص
+              <select className="input w-full" value={specialty} onChange={(event) => setSpecialty(event.target.value)}>
+                <option value="">كل الاختصاصات</option>
+                {specialties.map((item) => <option key={item} value={item}>{item}</option>)}
+              </select>
+            </label>
+            <label className="space-y-1.5 text-sm font-semibold">
+              اليوم
+              <input
+                type="date"
+                className="input w-full"
+                value={date}
+                min={`${month}-01`}
+                max={`${month}-${String(new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate()).padStart(2, "0")}`}
+                onChange={(event) => setDate(event.target.value)}
+              />
+              <span className="block text-xs font-normal text-muted-foreground">{formatDay(date)}</span>
+            </label>
+          </CardContent>
+        </Card>
+
+        {error && (
+          <div role="alert" className="flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+        {notice && (
+          <div role="status" className="flex items-start gap-2 rounded-xl border border-primary/30 bg-primary/5 p-3 text-sm">
+            <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+            <span>{notice}</span>
+          </div>
+        )}
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2"><Users className="h-5 w-5 text-primary" />الحساب الشهري حسب أيام الدوام</CardTitle>
+            <CardDescription>
+              اختر الموظفين الذين يدخلون في الحساب. يُسجل كل موظف محدد في الأيام التي يكون فيها يوم عمل بحسب جدول دوامه، ولا يختار النظام موظفاً واحداً بالتناوب.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {!specialty ? (
+              <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">اختر اختصاصاً لعرض الموظفين المرتبطين به.</p>
+            ) : employeesForSpecialty.length === 0 ? (
+              <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">لا يوجد موظفون مرتبطون بهذا الاختصاص في بيانات الموظفين.</p>
+            ) : (
+              <>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" size="sm" variant="outline" onClick={() => setMonthlyEmployeeIds(employeesForSpecialty.map((employee) => String(employee.id)))}>تحديد الكل</Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => setMonthlyEmployeeIds([])}>إلغاء التحديد</Button>
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                  {employeesForSpecialty.map((employee) => {
+                    const id = String(employee.id);
+                    const checked = monthlyEmployeeIds.includes(id);
+                    return (
+                      <label key={id} className={`flex min-w-0 items-start gap-3 rounded-xl border p-3 transition-colors ${checked ? "border-primary/50 bg-primary/5" : "bg-card"}`}>
+                        <input
+                          type="checkbox"
+                          className="mt-1 h-4 w-4 accent-primary"
+                          checked={checked}
+                          onChange={() => setMonthlyEmployeeIds((current) => checked ? current.filter((item) => item !== id) : [...current, id])}
+                        />
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-semibold">{employee.name}</span>
+                          <span className="mt-0.5 block text-xs text-muted-foreground">{employee.jobNumber ? `الرقم الوظيفي ${employee.jobNumber}` : "لا يوجد رقم وظيفي"}</span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <div className="flex flex-col gap-3 rounded-xl border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="text-sm">
+                    <span className="font-bold">{monthlyEmployeeIds.length}</span> موظف محدد
+                    <span className="mx-2 text-muted-foreground">·</span>
+                    <span>{scheduledEmployees.length} موظفاً لديهم يوم عمل في التاريخ المختار</span>
+                  </div>
+                  <Button onClick={() => void generateMonthlyRoster()} disabled={savingMonth || loading || !monthlyEmployeeIds.length}>
+                    <CalendarDays className="ml-2 h-4 w-4" />
+                    {savingMonth ? "جارٍ حساب الشهر وحفظه…" : "احسب واحفظ الشهر"}
+                  </Button>
+                </div>
+                <p className="text-xs leading-6 text-muted-foreground">
+                  الحفظ يضيف السجلات أو يحدّث سجل الموظف واليوم المطابق. لا يحذف السجلات السابقة التي لا تنتج عن الحساب الحالي؛ راجع قائمة الأيام بعد الحفظ.
+                </p>
+              </>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <CardTitle className="flex items-center gap-2"><Clock3 className="h-5 w-5 text-primary" />تكليفات {formatDay(date)}</CardTitle>
+                <CardDescription>تظهر بيانات الموظف والصفة والهاتف والملاحظات. لا يسجل جدول التكليف الحالي وقت بداية أو نهاية المناوبة، ولا حالة اعتماد.</CardDescription>
+              </div>
+              <span className="inline-flex w-fit items-center rounded-full border px-3 py-1 text-xs font-semibold text-muted-foreground">{dayAssignments.length} تكليف</span>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {loading ? (
+              <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed p-8 text-sm text-muted-foreground"><RefreshCw className="h-4 w-4 animate-spin" />جارٍ تحميل المناوبات…</div>
+            ) : dayAssignments.length === 0 ? (
+              <div className="rounded-xl border border-dashed p-8 text-center">
+                <CalendarDays className="mx-auto mb-2 h-8 w-8 text-muted-foreground" />
+                <p className="font-semibold">لا توجد تكليفات مسجلة لهذا اليوم.</p>
+                <p className="mt-1 text-sm text-muted-foreground">أضف تكليفاً يدوياً أو احسب الشهر وفق أيام دوام الموظفين.</p>
+              </div>
+            ) : (
+              dayAssignments.map((assignment) => (
+                <article key={assignment.id} className="grid gap-3 rounded-xl border bg-card p-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] md:items-center">
+                  <div className="min-w-0">
+                    <p className="truncate font-bold">{assignment.employeeName || "اسم غير متاح"}</p>
+                    <p className="mt-1 text-sm text-muted-foreground">{assignment.position || assignment.specialty}{assignment.jobNumber ? ` · ${assignment.jobNumber}` : ""}</p>
+                  </div>
+                  <div className="min-w-0 text-sm text-muted-foreground">
+                    <p className="truncate">{assignment.phone || "لا يوجد رقم هاتف"}</p>
+                    {assignment.notes && <p className="mt-1 break-words">{assignment.notes}</p>}
+                  </div>
+                  <div className="flex items-center gap-2 md:justify-end">
+                    <span className="rounded-full border px-2.5 py-1 text-xs text-muted-foreground">الاعتماد غير مسجل في النظام</span>
+                    <Button type="button" variant="outline" size="sm" onClick={() => startEdit(assignment)}>
+                      <Edit3 className="ml-1.5 h-4 w-4" />تعديل
+                    </Button>
+                  </div>
+                </article>
+              ))
+            )}
+
+            <form onSubmit={(event) => void saveAssignment(event)} className="space-y-3 rounded-xl border border-primary/25 bg-primary/[0.025] p-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-bold">{editingId ? "تعديل تكليف" : "إضافة تكليف يدوي"}</h3>
+                  <p className="mt-1 text-xs text-muted-foreground">الإضافة اليدوية تسجل الموظف لليوم المحدد، ولا تعدل جدول دوامه.</p>
+                </div>
+                {editingId && <Button type="button" variant="ghost" size="sm" onClick={clearEditor}><X className="ml-1 h-4 w-4" />إلغاء التعديل</Button>}
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <label className="space-y-1.5 text-sm font-semibold">
+                  الموظف
+                  <select className="input w-full" value={selectedEmployee} onChange={(event) => setSelectedEmployee(event.target.value)} required disabled={!specialty}>
+                    <option value="">اختر الموظف</option>
+                    {employeesForSpecialty.map((employee) => {
+                      const employeeId = String(employee.id);
+                      const works = scheduledIds.has(employeeId);
+                      return <option key={employeeId} value={employeeId}>{employee.name}{works ? " · لديه دوام مجدول" : " · ليس يوم عمل مجدولاً"}</option>;
+                    })}
+                  </select>
+                </label>
+                <label className="space-y-1.5 text-sm font-semibold">الصفة<input className="input w-full" value={position} onChange={(event) => setPosition(event.target.value)} maxLength={120} /></label>
+                <label className="space-y-1.5 text-sm font-semibold">الهاتف<input className="input w-full" value={phone} onChange={(event) => setPhone(event.target.value)} inputMode="tel" maxLength={32} placeholder="اختياري" /></label>
+                <label className="space-y-1.5 text-sm font-semibold">ملاحظات<input className="input w-full" value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={1000} placeholder="اختياري" /></label>
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <Button type="submit" disabled={saving || loading || !specialty || !selectedEmployee}>
+                  {editingId ? <Save className="ml-2 h-4 w-4" /> : <Plus className="ml-2 h-4 w-4" />}
+                  {saving ? "جارٍ الحفظ…" : editingId ? "حفظ التعديل" : "إضافة إلى هذا اليوم"}
+                </Button>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>ملخص الشهر والوثيقة</CardTitle>
+            <CardDescription>المعاينة لا تصدر رقماً. يصدر الرقم من سجل الوثائق في قاعدة البيانات عند حفظ نسخة ثابتة.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-xl border p-3"><p className="text-xs text-muted-foreground">المناوبات المسجلة</p><p className="mt-1 text-2xl font-bold">{assignmentsForDocument.length}</p></div>
+              <div className="rounded-xl border p-3"><p className="text-xs text-muted-foreground">عدد الموظفين</p><p className="mt-1 text-2xl font-bold">{new Set(assignmentsForDocument.map((item) => item.employeeId)).size}</p></div>
+              <div className="rounded-xl border p-3"><p className="text-xs text-muted-foreground">حالة الاعتماد</p><p className="mt-1 font-semibold">لا يسجلها نظام المناوبات</p></div>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" onClick={() => void previewDocument()} disabled={!assignmentsForDocument.length}>
+                <Printer className="ml-2 h-4 w-4" />معاينة وطباعة
+              </Button>
+              <Button type="button" onClick={() => void issueDocument()} disabled={issuing || loading || !specialty || !assignmentsForDocument.length || !documentsReady}>
+                <FileCheck2 className="ml-2 h-4 w-4" />
+                {issuing ? "جارٍ إصدار النسخة…" : "إصدار الوثيقة وتنزيل PDF"}
+              </Button>
+            </div>
+            {!documentsReady && (
+              <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">إصدار الوثائق غير مفعّل على قاعدة البيانات الحالية لأن ترحيل 0052 لم يُطبّق. لم يُنفذ ترحيل بعيد ضمن هذه المهمة.</p>
+            )}
+
+            <details className="rounded-xl border p-4">
+              <summary className="flex cursor-pointer list-none items-center gap-2 font-semibold"><Settings2 className="h-4 w-4" />إعدادات مظهر الوثيقة</summary>
+              <div className="mt-4 space-y-4">
+                <label className="block space-y-1.5 text-sm font-semibold">عنوان الوثيقة<input className="input w-full" value={template.title} maxLength={160} onChange={(event) => setTemplate((current) => ({ ...current, title: event.target.value }))} /></label>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="space-y-1.5 text-sm font-semibold">الترويسة العربية<textarea className="input min-h-20 w-full" value={template.headerRight} onChange={(event) => setTemplate((current) => ({ ...current, headerRight: event.target.value }))} maxLength={500} placeholder="اختياري؛ يستخدم اسم الجهة من الإعدادات عند تركه فارغاً" /></label>
+                  <label className="space-y-1.5 text-sm font-semibold">الترويسة الإنجليزية<textarea className="input min-h-20 w-full" dir="ltr" value={template.headerLeft} onChange={(event) => setTemplate((current) => ({ ...current, headerLeft: event.target.value }))} maxLength={500} placeholder="اختياري" /></label>
+                </div>
+                <fieldset className="space-y-2">
+                  <legend className="text-sm font-semibold">الأعمدة الظاهرة</legend>
+                  <div className="flex flex-wrap gap-x-5 gap-y-2">
+                    {(Object.keys(columnLabels) as ColumnKey[]).map((column) => (
+                      <label key={column} className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-primary" checked={template.columns.includes(column)} onChange={() => setTemplate((current) => {
+                        const columns = current.columns.includes(column) ? current.columns.filter((item) => item !== column) : [...current.columns, column];
+                        return { ...current, columns: columns.length ? columns : current.columns };
+                      })} />{columnLabels[column]}</label>
+                    ))}
+                  </div>
+                </fieldset>
+                {availablePositions.length > 0 && (
+                  <fieldset className="space-y-2">
+                    <legend className="text-sm font-semibold">تصفية الصفات في الوثيقة</legend>
+                    <p className="text-xs text-muted-foreground">اترك الاختيارات فارغة لإظهار جميع الصفات.</p>
+                    <div className="flex flex-wrap gap-x-5 gap-y-2">
+                      {availablePositions.map((item) => {
+                        const selected = template.visiblePositions.includes(item);
+                        return <label key={item} className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-primary" checked={selected} onChange={() => setTemplate((current) => ({ ...current, visiblePositions: selected ? current.visiblePositions.filter((value) => value !== item) : [...current.visiblePositions, item] }))} />{item}</label>;
+                      })}
+                    </div>
+                  </fieldset>
+                )}
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="space-y-1.5 text-sm font-semibold">نص العلامة المائية<input className="input w-full" value={template.watermarkText} onChange={(event) => setTemplate((current) => ({ ...current, watermarkText: event.target.value }))} maxLength={100} /></label>
+                  <label className="space-y-1.5 text-sm font-semibold">شفافية العلامة المائية<input type="number" min="0" max="30" className="input w-full" value={template.watermarkOpacity} onChange={(event) => setTemplate((current) => ({ ...current, watermarkOpacity: Math.max(0, Math.min(30, Number(event.target.value))) }))} /></label>
+                </div>
+                <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+                  <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4 accent-primary" checked={template.showLogo} onChange={(event) => setTemplate((current) => ({ ...current, showLogo: event.target.checked }))} />إظهار الشعار من إعدادات المؤسسة</label>
+                  <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4 accent-primary" checked={template.showWatermarkText} onChange={(event) => setTemplate((current) => ({ ...current, showWatermarkText: event.target.checked }))} />إظهار النص المائي</label>
+                </div>
+                <div className="flex justify-end border-t pt-3">
+                  <Button type="button" variant="outline" onClick={() => void saveDocumentTemplate()} disabled={savingTemplate}>
+                    <Save className="ml-2 h-4 w-4" />{savingTemplate ? "جارٍ حفظ الإعدادات…" : "حفظ إعدادات الوثيقة"}
+                  </Button>
+                </div>
+              </div>
+            </details>
+
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-3"><h3 className="font-bold">ملخص حسب الموظف</h3><span className="text-xs text-muted-foreground">أيام فريدة ضمن النطاق الحالي</span></div>
+              {monthSummary.length === 0 ? (
+                <p className="rounded-lg border border-dashed p-5 text-center text-sm text-muted-foreground">لا توجد مناوبات مسجلة في هذا النطاق.</p>
+              ) : (
+                <div className="overflow-x-auto rounded-lg border">
+                  <table className="w-full min-w-[520px] text-right text-sm">
+                    <thead className="bg-muted/60"><tr><th className="p-3">الموظف</th><th className="p-3">الصفة</th><th className="p-3">الأيام</th></tr></thead>
+                    <tbody>{monthSummary.map((row) => <tr key={`${row.name}-${row.position}`} className="border-t"><td className="p-3 font-medium">{row.name}</td><td className="p-3">{row.position}</td><td className="p-3 font-bold">{row.count}</td></tr>)}</tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-3 border-t pt-4">
+              <div className="flex items-center gap-2"><FileText className="h-4 w-4 text-primary" /><h3 className="font-bold">الإصدارات المحفوظة</h3></div>
+              {documents.length === 0 ? (
+                <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">لا توجد وثائق مصدرة لهذا الشهر والاختصاص.</p>
+              ) : (
+                <div className="space-y-2">
+                  {documents.map((document) => (
+                    <article key={document.id} className="flex flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0">
+                        <p className="font-semibold"><bdi dir="ltr">{document.documentNumber}</bdi></p>
+                        <p className="mt-1 text-xs text-muted-foreground">إصدار {formatIssuedAt(document.issuedAt)} · {document.specialty || "كل الاختصاصات"}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">لقطة محفوظة؛ إصدار الوثيقة لا يعني اعتمادها.</p>
+                      </div>
+                      <div className="flex shrink-0 flex-wrap gap-2">
+                        <Button type="button" size="sm" variant="outline" onClick={() => void previewIssuedDocument(document)}><Printer className="ml-1.5 h-4 w-4" />عرض / طباعة</Button>
+                        <Button type="button" size="sm" variant="outline" onClick={() => void downloadIssuedDocument(document)} disabled={downloadingId === document.id}><Download className="ml-1.5 h-4 w-4" />{downloadingId === document.id ? "جارٍ التنزيل…" : "تنزيل PDF"}</Button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      </main>
+    </ManagerLayout>
+  );
 }

@@ -212,10 +212,95 @@ export async function handleEnterpriseApi(
   // This is intentionally separate from schedule_assignments: it describes
   // the signed, printable duty roster for a calendar day and never rewrites
   // historical attendance schedules.
+  if (path === "/api/enterprise/rosters/daily/documents" && req.method === "POST") {
+    if (!canManage(currentActor))
+      return json({ error: "غير مصرح" }, 403, origin);
+    const input = await body(req);
+    const month = String(input.month || "").trim();
+    const specialty = String(input.specialty || "").trim();
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || specialty.length > 200)
+      return json({ error: "الشهر أو الاختصاص غير صالح" }, 400, origin);
+
+    const [yearText, monthText] = month.split("-");
+    const lastDay = new Date(Number(yearText), Number(monthText), 0).getDate();
+    const start = `${month}-01`;
+    const end = `${month}-${String(lastDay).padStart(2, "0")}`;
+    const result = await env.DB.prepare(
+      `SELECT r.id,r.roster_date AS rosterDate,r.specialty,r.employee_id AS employeeId,
+              r.position,r.phone,r.notes,r.sort_order AS sortOrder,
+              e.name AS employeeName,e.job_number AS jobNumber
+         FROM daily_roster_assignments r
+         LEFT JOIN employees e ON e.id=r.employee_id
+        WHERE r.roster_date>=? AND r.roster_date<=?
+          AND (?='' OR r.specialty=?)
+        ORDER BY r.roster_date,r.specialty,r.sort_order,r.created_at`,
+    )
+      .bind(start, end, specialty, specialty)
+      .all<any>();
+    const assignments: any[] = [];
+    for (const row of result.results || []) {
+      if (await canAccessEmployee(env, currentActor, String(row.employeeId)))
+        assignments.push(row);
+    }
+    if (!assignments.length)
+      return json({ error: "لا يمكن إصدار وثيقة دون مناوبات مسجلة ضمن النطاق المحدد" }, 409, origin);
+
+    const template = input.template && typeof input.template === "object" && !Array.isArray(input.template)
+      ? input.template
+      : {};
+    const branding = input.branding && typeof input.branding === "object" && !Array.isArray(input.branding)
+      ? input.branding
+      : {};
+    const issuedAt = new Date().toISOString();
+    const snapshotJson = JSON.stringify({
+      version: 1,
+      month,
+      specialty,
+      assignments,
+      template,
+      branding,
+      issuedAt,
+      issuedBy: { id: currentActor.id, name: currentActor.name },
+      approval: null,
+    });
+    if (new TextEncoder().encode(snapshotJson).byteLength > 2_000_000)
+      return json({ error: "حجم بيانات الوثيقة أكبر من الحد المسموح" }, 413, origin);
+
+    try {
+      const inserted = await env.DB.prepare(
+        `INSERT INTO daily_roster_documents
+          (roster_month,specialty,snapshot_json,issued_at,issued_by)
+         VALUES(?,?,?,?,?)`,
+      )
+        .bind(month, specialty, snapshotJson, issuedAt, currentActor.id)
+        .run();
+      const id = Number(inserted.meta?.last_row_id || 0);
+      if (!id) throw new Error("issued-document-id-missing");
+      const document = await env.DB.prepare(
+        `SELECT id,document_number AS documentNumber,roster_month AS month,
+                specialty,snapshot_json AS snapshotJson,issued_at AS issuedAt,
+                issued_by AS issuedBy
+           FROM daily_roster_documents WHERE id=? LIMIT 1`,
+      )
+        .bind(id)
+        .first<any>();
+      if (!document?.documentNumber)
+        throw new Error("issued-document-number-missing");
+      return json({ ok: true, document }, 201, origin);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (/no such table|no such column/i.test(message))
+        return json({ error: "يتطلب إصدار الوثائق تطبيق ترحيل قاعدة البيانات 0052 أولاً" }, 503, origin);
+      return json({ error: "تعذر حفظ سجل إصدار الوثيقة" }, 500, origin);
+    }
+  }
+
   if (path === "/api/enterprise/rosters/daily" && req.method === "GET") {
+    if (!canManage(currentActor))
+      return json({ error: "غير مصرح" }, 403, origin);
     const month = String(url.searchParams.get("month") || "").trim();
     const specialty = String(url.searchParams.get("specialty") || "").trim();
-    if (!/^\d{4}-\d{2}$/.test(month))
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || specialty.length > 200)
       return json({ error: "الشهر غير صالح" }, 400, origin);
     const start = `${month}-01`;
     const end = `${month}-31`;
@@ -231,16 +316,58 @@ export async function handleEnterpriseApi(
     )
       .bind(start, end, specialty, specialty)
       .all();
+    const assignments: any[] = [];
+    for (const row of result.results || []) {
+      if (await canAccessEmployee(env, currentActor, String(row.employeeId)))
+        assignments.push(row);
+    }
     const templates = await env.DB.prepare(
       "SELECT specialty,config_json AS configJson,updated_at AS updatedAt FROM daily_roster_templates WHERE ?='' OR specialty=? OR specialty='__default__' ORDER BY CASE WHEN specialty=? THEN 0 WHEN specialty='__default__' THEN 1 ELSE 2 END,specialty",
     )
       .bind(specialty, specialty, specialty)
       .all();
+    let documentsReady = true;
+    const documents: any[] = [];
+    try {
+      const storedDocuments = await env.DB.prepare(
+        `SELECT id,document_number AS documentNumber,roster_month AS month,
+                specialty,snapshot_json AS snapshotJson,issued_at AS issuedAt,
+                issued_by AS issuedBy
+           FROM daily_roster_documents
+          WHERE roster_month=? AND (?='' OR specialty=?)
+          ORDER BY id DESC LIMIT 20`,
+      )
+        .bind(month, specialty, specialty)
+        .all<any>();
+      for (const document of storedDocuments.results || []) {
+        let snapshot: any;
+        try {
+          snapshot = JSON.parse(String(document.snapshotJson || "{}"));
+        } catch {
+          continue;
+        }
+        const rows = Array.isArray(snapshot.assignments) ? snapshot.assignments : [];
+        if (!rows.length) continue;
+        let inScope = true;
+        for (const row of rows) {
+          if (!(await canAccessEmployee(env, currentActor, String(row.employeeId || "")))) {
+            inScope = false;
+            break;
+          }
+        }
+        if (inScope) documents.push(document);
+      }
+    } catch {
+      // Keep roster viewing operational until the additive document migration is applied.
+      documentsReady = false;
+    }
     return json(
       {
         month,
-        assignments: result.results || [],
+        assignments,
         templates: templates.results || [],
+        documents,
+        documentsReady,
       },
       200,
       origin,
@@ -324,6 +451,53 @@ export async function handleEnterpriseApi(
         200,
         origin,
       );
+    }
+    if (input.id && employeeId) {
+      if (!specialty || !/^\d{4}-\d{2}-\d{2}$/.test(rosterDate))
+        return json({ error: "التاريخ والاختصاص مطلوبان" }, 400, origin);
+      const existing = await env.DB.prepare(
+        "SELECT id,employee_id AS employeeId FROM daily_roster_assignments WHERE id=? LIMIT 1",
+      )
+        .bind(String(input.id))
+        .first<any>();
+      if (!existing) return json({ error: "المناوبة غير موجودة" }, 404, origin);
+      if (
+        !(await canAccessEmployee(env, currentActor, String(existing.employeeId))) ||
+        !(await canAccessEmployee(env, currentActor, employeeId))
+      )
+        return json({ error: "لا يمكنك تعديل هذا التكليف" }, 403, origin);
+      const targetEmployee = await env.DB.prepare(
+        "SELECT id FROM employees WHERE id=? LIMIT 1",
+      )
+        .bind(employeeId)
+        .first<any>();
+      if (!targetEmployee) return json({ error: "الموظف غير موجود" }, 404, origin);
+      const duplicate = await env.DB.prepare(
+        `SELECT id FROM daily_roster_assignments
+          WHERE roster_date=? AND specialty=? AND employee_id=? AND id<>? LIMIT 1`,
+      )
+        .bind(rosterDate, specialty, employeeId, String(input.id))
+        .first<any>();
+      if (duplicate)
+        return json({ error: "يوجد تكليف مسجل لهذا الموظف في اليوم والاختصاص نفسيهما" }, 409, origin);
+      await env.DB.prepare(
+        `UPDATE daily_roster_assignments
+            SET roster_date=?,specialty=?,employee_id=?,position=?,phone=?,notes=?,sort_order=?,updated_at=?
+          WHERE id=?`,
+      )
+        .bind(
+          rosterDate,
+          specialty,
+          employeeId,
+          String(input.position || ""),
+          String(input.phone || "").trim().slice(0, 32),
+          String(input.notes || ""),
+          Number(input.sortOrder || 0),
+          new Date().toISOString(),
+          String(input.id),
+        )
+        .run();
+      return json({ ok: true, id: String(input.id), rosterDate, specialty, employeeId }, 200, origin);
     }
     if (!specialty || !/^\d{4}-\d{2}-\d{2}$/.test(rosterDate) || !employeeId)
       return json({ error: "التاريخ والاختصاص والمناوب مطلوبة" }, 400, origin);

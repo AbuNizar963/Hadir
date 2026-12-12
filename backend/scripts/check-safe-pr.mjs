@@ -47,11 +47,33 @@ if (productionMigrations.length || stageMigrations.length) {
         .filter((line) => !line.trim().startsWith("--"))
         .join("\n");
       const statements = normalizedSql.split(";").map((statement) => statement.trim()).filter(Boolean);
-      const additiveOnly = statements.length > 0 && statements.every((statement) =>
-        statement.startsWith("CREATE TABLE IF NOT EXISTS")
-        || statement.startsWith("CREATE INDEX IF NOT EXISTS")
-        || statement === "PRAGMA optimize"
-      );
+      const normalizeStatement = (statement) => statement.replace(/\s+/g, " ").trim();
+      const rosterDocumentTriggerStatements = [
+        "CREATE TRIGGER IF NOT EXISTS trg_daily_roster_documents_assign_number AFTER INSERT ON daily_roster_documents FOR EACH ROW WHEN NEW.document_number IS NULL OR trim(NEW.document_number) = '' BEGIN UPDATE daily_roster_documents SET document_number = 'HADIR-DYR-' || printf('%08d', NEW.id) WHERE id = NEW.id",
+        "CREATE TRIGGER IF NOT EXISTS trg_daily_roster_documents_immutable BEFORE UPDATE ON daily_roster_documents FOR EACH ROW WHEN OLD.document_number IS NOT NULL BEGIN SELECT RAISE(ABORT, 'issued daily-roster documents are immutable')",
+        "CREATE TRIGGER IF NOT EXISTS trg_daily_roster_documents_no_delete BEFORE DELETE ON daily_roster_documents FOR EACH ROW BEGIN SELECT RAISE(ABORT, 'issued daily-roster documents cannot be deleted')",
+      ];
+      const actualRosterDocumentTriggers = statements
+        .map(normalizeStatement)
+        .filter((statement) => statement.startsWith("CREATE TRIGGER IF NOT EXISTS trg_daily_roster_documents_"));
+      const rosterDocumentTriggerEnds = statements
+        .map(normalizeStatement)
+        .filter((statement) => statement === "END").length;
+      // This exact allowlist permits only 0052's insert-time serial assignment
+      // and its update/delete abort guards; arbitrary trigger DML stays blocked.
+      const safeRosterDocumentTriggers = productionName === "0052_daily_roster_documents.sql"
+        && stageName === productionName
+        && actualRosterDocumentTriggers.length === rosterDocumentTriggerStatements.length
+        && rosterDocumentTriggerEnds === rosterDocumentTriggerStatements.length
+        && rosterDocumentTriggerStatements.every((expected) => actualRosterDocumentTriggers.includes(expected));
+      const additiveOnly = statements.length > 0 && statements.every((statement) => {
+        const normalized = normalizeStatement(statement);
+        return normalized.startsWith("CREATE TABLE IF NOT EXISTS")
+          || normalized.startsWith("CREATE INDEX IF NOT EXISTS")
+          || normalized === "PRAGMA optimize"
+          || (safeRosterDocumentTriggers
+            && (rosterDocumentTriggerStatements.includes(normalized) || normalized === "END"));
+      });
 
       // Permit a narrowly-scoped index-only cleanup only when a separate,
       // checked-in rollback recreates every removed index and contains no
