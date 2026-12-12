@@ -21,14 +21,15 @@ class AdminMobileSettingsReferencePage extends StatefulWidget {
 
 class _AdminMobileSettingsReferencePageState
     extends State<AdminMobileSettingsReferencePage> {
+  ColorScheme get _colors => Theme.of(context).colorScheme;
   Color get bg => Theme.of(context).scaffoldBackgroundColor;
-  Color get card => Theme.of(context).colorScheme.surface;
-  Color get inner => Theme.of(context).colorScheme.surfaceContainerHighest;
-  Color get green => Theme.of(context).colorScheme.primary;
-  Color get cyan => Theme.of(context).colorScheme.tertiary;
-  Color get muted => Theme.of(context).colorScheme.onSurfaceVariant;
-  Color get line => Theme.of(context).colorScheme.outlineVariant;
-  Color get red => Theme.of(context).colorScheme.error;
+  Color get card => _colors.surface;
+  Color get inner => _colors.surfaceContainerHighest;
+  Color get green => _colors.primary;
+  Color get cyan => _colors.tertiary;
+  Color get muted => _colors.onSurfaceVariant;
+  Color get line => _colors.outlineVariant;
+  Color get red => _colors.error;
 
   final session = HadirSession();
   final ownerName = TextEditingController();
@@ -219,7 +220,7 @@ class _AdminMobileSettingsReferencePageState
         content: Text(
           message,
           style: TextStyle(
-            color: danger ? Colors.white : Colors.black,
+            color: danger ? _colors.onError : _colors.onPrimary,
             fontWeight: FontWeight.w800,
           ),
         ),
@@ -235,7 +236,7 @@ class _AdminMobileSettingsReferencePageState
         title: Text(
           title,
           style: TextStyle(
-            color: Colors.white,
+            color: _colors.onSurface,
             fontWeight: FontWeight.w900,
           ),
         ),
@@ -324,7 +325,7 @@ class _AdminMobileSettingsReferencePageState
             Text(
               title,
               style: TextStyle(
-                color: Colors.white,
+                color: _colors.onSurface,
                 fontSize: 14,
                 fontWeight: FontWeight.w900,
               ),
@@ -349,7 +350,7 @@ class _AdminMobileSettingsReferencePageState
             Text(
               title,
               style: TextStyle(
-                color: Colors.white,
+                color: _colors.onSurface,
                 fontSize: 19,
                 fontWeight: FontWeight.w900,
               ),
@@ -756,7 +757,7 @@ class _AdminMobileSettingsReferencePageState
               'الإعدادات',
               textAlign: TextAlign.right,
               style: TextStyle(
-                color: Colors.white,
+                color: _colors.onSurface,
                 fontSize: 27,
                 fontWeight: FontWeight.w900,
               ),
@@ -825,7 +826,7 @@ class _AdminMobileSettingsReferencePageState
           height: 96,
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: const Color(0xFF1B2437),
+            color: _colors.surfaceContainerHighest,
             shape: BoxShape.circle,
             border: Border.all(color: green.withValues(alpha: .25), width: 2),
           ),
@@ -846,7 +847,7 @@ class _AdminMobileSettingsReferencePageState
         Text(
           '${settings['brandName'] ?? 'قسم شرطة الشهباء'}',
           style: TextStyle(
-            color: Colors.white,
+            color: _colors.onSurface,
             fontSize: 20,
             fontWeight: FontWeight.w900,
           ),
@@ -896,7 +897,7 @@ class _AdminMobileSettingsReferencePageState
                 Text(
                   title,
                   style: TextStyle(
-                    color: Colors.white,
+                    color: _colors.onSurface,
                     fontSize: 12.5,
                     fontWeight: FontWeight.w900,
                   ),
@@ -956,7 +957,7 @@ class _AdminMobileSettingsReferencePageState
                               Text(
                                 'الشعار الرسمي',
                                 style: TextStyle(
-                                  color: Colors.white,
+                                  color: _colors.onSurface,
                                   fontSize: 13,
                                   fontWeight: FontWeight.w900,
                                 ),
@@ -978,7 +979,7 @@ class _AdminMobileSettingsReferencePageState
                           height: 72,
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF070C16),
+                            color: _colors.surfaceContainerHighest,
                             borderRadius: BorderRadius.circular(16),
                             border: Border.all(color: line),
                           ),
@@ -1036,7 +1037,7 @@ class _AdminMobileSettingsReferencePageState
                                   label: Text('حفظ الشعار'),
                                   style: FilledButton.styleFrom(
                                     backgroundColor: green,
-                                    foregroundColor: Colors.black,
+                                    foregroundColor: _colors.onPrimary,
                                   ),
                                 ),
                               if (settings['brandLogo']
@@ -1098,7 +1099,7 @@ class _AdminMobileSettingsReferencePageState
                     child: TextField(
                       controller: specialty,
                       textDirection: TextDirection.rtl,
-                      style: TextStyle(color: Colors.white, fontSize: 11),
+                      style: TextStyle(color: _colors.onSurface, fontSize: 11),
                       decoration: input('إضافة تخصص جديد'),
                     ),
                   ),
@@ -1107,7 +1108,7 @@ class _AdminMobileSettingsReferencePageState
                     onPressed: addSpecialty,
                     style: FilledButton.styleFrom(
                       backgroundColor: green,
-                      foregroundColor: Colors.black,
+                      foregroundColor: _colors.onPrimary,
                     ),
                     child: Text('+ إضافة'),
                   ),
@@ -1140,7 +1141,7 @@ class _AdminMobileSettingsReferencePageState
                           '${entry.key + 1}. ${entry.value}',
                           textAlign: TextAlign.right,
                           style: TextStyle(
-                            color: Colors.white,
+                            color: _colors.onSurface,
                             fontSize: 10.5,
                             fontWeight: FontWeight.w800,
                           ),
@@ -1180,7 +1181,7 @@ class _AdminMobileSettingsReferencePageState
                   onPressed: saveOwner,
                   style: FilledButton.styleFrom(
                     backgroundColor: green,
-                    foregroundColor: Colors.black,
+                    foregroundColor: _colors.onPrimary,
                   ),
                   child: Text('حفظ بيانات المالك'),
                 ),
@@ -1224,7 +1225,7 @@ class _AdminMobileSettingsReferencePageState
           child: TextField(
             controller: controller,
             textDirection: TextDirection.rtl,
-            style: TextStyle(color: Colors.white, fontSize: 12),
+            style: TextStyle(color: _colors.onSurface, fontSize: 12),
             decoration: input(hint),
             onSubmitted: onSave,
           ),
@@ -1249,7 +1250,7 @@ class _AdminMobileSettingsReferencePageState
     controller: controller,
     obscureText: obscure,
     textDirection: TextDirection.rtl,
-    style: TextStyle(color: Colors.white, fontSize: 12),
+    style: TextStyle(color: _colors.onSurface, fontSize: 12),
     decoration: input(hint),
   );
 
@@ -1318,7 +1319,7 @@ class _AdminMobileSettingsReferencePageState
                       child: Text(
                         '${account['name'] ?? account['username'] ?? 'حساب'} · ${account['role'] ?? 'manager'}',
                         style: TextStyle(
-                          color: Colors.white,
+                          color: _colors.onSurface,
                           fontSize: 10.5,
                           fontWeight: FontWeight.w800,
                         ),
@@ -1385,7 +1386,7 @@ class _AdminMobileSettingsReferencePageState
         title: Text(
           hint,
           style: TextStyle(
-            color: Colors.white,
+            color: _colors.onSurface,
             fontWeight: FontWeight.w900,
           ),
         ),
@@ -1488,7 +1489,7 @@ class _AdminMobileSettingsReferencePageState
                               Text(
                                 '${location['name'] ?? id}',
                                 style: TextStyle(
-                                  color: Colors.white,
+                                  color: _colors.onSurface,
                                   fontSize: 10.5,
                                   fontWeight: FontWeight.w800,
                                 ),
@@ -1562,7 +1563,7 @@ class _AdminMobileSettingsReferencePageState
                       onPressed: saveLocation,
                       style: FilledButton.styleFrom(
                         backgroundColor: green,
-                        foregroundColor: Colors.black,
+                        foregroundColor: _colors.onPrimary,
                       ),
                       child: Text('حفظ الموقع'),
                     ),
@@ -1631,7 +1632,7 @@ class _AdminMobileSettingsReferencePageState
                     label: Text('طباعة الرمز'),
                     style: FilledButton.styleFrom(
                       backgroundColor: cyan,
-                      foregroundColor: Colors.black,
+                      foregroundColor: _colors.onTertiary,
                     ),
                   ),
                 ),
@@ -1728,7 +1729,7 @@ class _AdminMobileSettingsReferencePageState
             DropdownButtonFormField<String>(
               initialValue: bulkAction.isEmpty ? null : bulkAction,
               dropdownColor: inner,
-              style: TextStyle(color: Colors.white, fontSize: 11),
+              style: TextStyle(color: _colors.onSurface, fontSize: 11),
               decoration: input('اختيار إعداد'),
               items: const [
                 DropdownMenuItem(
@@ -1798,7 +1799,7 @@ class _AdminMobileSettingsReferencePageState
                 onPressed: runBulk,
                 style: FilledButton.styleFrom(
                   backgroundColor: green,
-                  foregroundColor: Colors.black,
+                  foregroundColor: _colors.onPrimary,
                 ),
                 child: Text('تنفيذ العملية'),
               ),
@@ -1813,7 +1814,7 @@ class _AdminMobileSettingsReferencePageState
     width: double.infinity,
     padding: const EdgeInsets.all(11),
     decoration: BoxDecoration(
-      color: const Color(0xFF0A111E),
+      color: _colors.surfaceContainerHighest,
       borderRadius: BorderRadius.circular(13),
       border: Border.all(color: green.withValues(alpha: .17)),
     ),
@@ -1823,7 +1824,7 @@ class _AdminMobileSettingsReferencePageState
         Text(
           title,
           style: TextStyle(
-            color: Colors.white,
+            color: _colors.onSurface,
             fontSize: 10.5,
             fontWeight: FontWeight.w800,
           ),
@@ -1920,7 +1921,7 @@ class _AdminMobileSettingsReferencePageState
                     label: Text('فحص النظام'),
                     style: FilledButton.styleFrom(
                       backgroundColor: green,
-                      foregroundColor: Colors.black,
+                      foregroundColor: _colors.onPrimary,
                     ),
                   ),
                 ),
@@ -1960,7 +1961,7 @@ class _AdminMobileSettingsReferencePageState
                 label: Text(button),
                 style: FilledButton.styleFrom(
                   backgroundColor: red,
-                  foregroundColor: Colors.white,
+                  foregroundColor: _colors.onError,
                 ),
               ),
             ),
@@ -2066,7 +2067,7 @@ class _AdminMobileSettingsReferencePageState
                       error!,
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        color: Colors.white,
+                        color: _colors.onSurface,
                         fontSize: 9,
                         fontWeight: FontWeight.w700,
                       ),
@@ -2086,7 +2087,7 @@ class _AdminMobileSettingsReferencePageState
                     onPressed: busy ? null : () => save(settings),
                     style: FilledButton.styleFrom(
                       backgroundColor: cyan,
-                      foregroundColor: Colors.black,
+                      foregroundColor: _colors.onTertiary,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
