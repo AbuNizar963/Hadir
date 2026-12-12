@@ -1385,14 +1385,22 @@ export async function handleEnterpriseApi(
       : currentActor.role !== "owner"
         ? (await listEmployeeIdsInScope(env.DB, currentActor)) || []
         : undefined;
+    const resetCutoff = await env.DB.prepare(
+      "SELECT value FROM settings WHERE key='operational.reset_from_day' LIMIT 1",
+    ).first<{ value: string }>();
+    const operationalStart = String(resetCutoff?.value || "").slice(0, 10);
+    if (operationalStart && to < operationalStart) {
+      return json({ contractVersion: CONTRACT_VERSION, from, to, evaluations: [] }, 200, origin);
+    }
+    const effectiveFrom = operationalStart && from < operationalStart ? operationalStart : from;
     const records = await listEvaluations(env.DB, {
       employeeId: employeeId || undefined,
       employeeIds,
-      fromDay: from,
+      fromDay: effectiveFrom,
       toDay: to,
     });
     return json(
-      { contractVersion: CONTRACT_VERSION, from, to, evaluations: records },
+      { contractVersion: CONTRACT_VERSION, from: effectiveFrom, to, evaluations: records },
       200,
       origin,
     );
