@@ -12,13 +12,9 @@ void main() {
         late Color lateArrival;
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: theme,
-            darkTheme: theme,
-            themeMode: theme.brightness == Brightness.dark
-                ? ThemeMode.dark
-                : ThemeMode.light,
-            home: Builder(
+          Theme(
+            data: theme,
+            child: Builder(
               builder: (context) {
                 present = attendanceReportStatusColor(
                   context,
@@ -56,11 +52,9 @@ void main() {
       late Color fallback;
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: ThemeData.dark(),
-          darkTheme: ThemeData.dark(),
-          themeMode: ThemeMode.dark,
-          home: Builder(
+        Theme(
+          data: ThemeData.dark(),
+          child: Builder(
             builder: (context) {
               fallback = attendanceReportStatusColor(context, <String, dynamic>{
                 'status': 'UNRECOGNIZED',
