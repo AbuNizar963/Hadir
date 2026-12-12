@@ -227,7 +227,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text(
+          title: Text(
             'سجل التدقيق',
             style: TextStyle(fontWeight: FontWeight.w900),
           ),
@@ -235,7 +235,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
             IconButton(
               onPressed: _loading ? null : _load,
               tooltip: 'تحديث',
-              icon: const Icon(Icons.refresh_rounded),
+              icon: Icon(Icons.refresh_rounded),
             ),
             PopupMenuButton<String>(
               enabled: rows.isNotEmpty && !_exporting,
@@ -271,7 +271,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
                       height: 22,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Icon(Icons.ios_share_rounded),
+                  : Icon(Icons.ios_share_rounded),
             ),
           ],
         ),
@@ -286,7 +286,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
               _filters(),
               const SizedBox(height: 14),
               if (_loading)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.all(32),
                   child: Center(child: CircularProgressIndicator()),
                 ),
@@ -336,7 +336,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                  Text(
                     'سجل العمليات',
                     style: TextStyle(
                       color: _colors.onPrimary,
@@ -347,7 +347,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
                   const SizedBox(height: 4),
                   Text(
                     '$total سجل • $success نجاح • $rejected رفض',
-                    style: const TextStyle(color: Colors.white70),
+                    style: TextStyle(color: Colors.white70),
                   ),
                 ],
               ),
@@ -436,7 +436,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
               children: [
                 Text(
                   '#$number',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontWeight: FontWeight.w900,
                     color: _colors.onSurfaceVariant,
                   ),
@@ -445,7 +445,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
                 Expanded(
                   child: Text(
                     '${row['actorName'] ?? 'غير معروف'}',
-                    style: const TextStyle(fontWeight: FontWeight.w900),
+                    style: TextStyle(fontWeight: FontWeight.w900),
                   ),
                 ),
                 _badge(ok),
@@ -454,7 +454,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
             const SizedBox(height: 7),
             Text(
               '${row['jobNumber'] ?? '—'}  •  ${_actions[row['action']] ?? row['action'] ?? 'عملية غير معروفة'}',
-              style: const TextStyle(
+              style: TextStyle(
                 color: _colors.onSurfaceVariant,
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
@@ -467,7 +467,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
             ),
             if ('${row['reason'] ?? ''}'.isNotEmpty) ...[
               const SizedBox(height: 8),
-              Text('${row['reason']}', style: const TextStyle(height: 1.35)),
+              Text('${row['reason']}', style: TextStyle(height: 1.35)),
             ],
             const SizedBox(height: 8),
             Wrap(
@@ -530,7 +530,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
               child: Text(
                 text,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 10,
                   color: _colors.onSurfaceVariant,
                 ),
@@ -545,7 +545,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
           padding: const EdgeInsets.all(18),
           child: Column(
             children: [
-              const Icon(
+              Icon(
                 Icons.error_outline_rounded,
                 color: _colors.error,
                 size: 34,
@@ -555,8 +555,8 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
               const SizedBox(height: 10),
               FilledButton.icon(
                 onPressed: _load,
-                icon: const Icon(Icons.refresh_rounded),
-                label: const Text('إعادة المحاولة'),
+                icon: Icon(Icons.refresh_rounded),
+                label: Text('إعادة المحاولة'),
               ),
             ],
           ),
