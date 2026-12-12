@@ -3,6 +3,7 @@ import {
   ATTENDANCE_STATUS_COLORS,
   getAttendanceDisplayStatus,
   getAttendanceStatusForegroundMap,
+  getAttendanceStatusStyle,
   buildAttendanceStatusPrintCss,
 } from "../src/lib/attendanceStatus";
 
@@ -66,6 +67,12 @@ assert.equal(
   getAttendanceStatusForegroundMap().SCHEDULED_CHECKOUT,
   "var(--attendance-status-scheduled-checkout)",
 );
+assert.deepEqual(getAttendanceStatusStyle("PRESENT"), {
+  color: "var(--attendance-status-present)",
+});
+assert.deepEqual(getAttendanceStatusStyle("UNKNOWN_STATUS"), {
+  color: "var(--attendance-status-invalid)",
+});
 const attendancePrintCss = buildAttendanceStatusPrintCss();
 assert.match(
   attendancePrintCss,
