@@ -8,7 +8,7 @@ const CANONICAL_API_URL =
     ? resolveHadirApiOrigin(window.location.hostname, window.location.origin)
     : HADIR_PRODUCTION_API_ORIGIN;
 
-const configuredApiUrl = String(import.meta.env.VITE_API_URL || "")
+const configuredApiUrl = String(import.meta.env?.VITE_API_URL || "")
   .trim()
   .replace(/\/$/, "");
 
