@@ -197,12 +197,12 @@ class _AttendanceInsightsPageState extends State<AttendanceInsightsPage> {
             padding: const EdgeInsets.fromLTRB(18, 8, 18, 30),
             children: [
               Text(intl.DateFormat('MMMM yyyy', 'ar').format(now),
-                  style: const TextStyle(
-                      color: _muted,
+                  style: TextStyle(
+                      color: colors.onSurfaceVariant,
                       fontSize: 12,
                       fontWeight: FontWeight.w700)),
               const SizedBox(height: 6),
-              const Text('صورة سريعة عن ساعات دوامك وحركاتك',
+              Text('صورة سريعة عن ساعات دوامك وحركاتك',
                   style: TextStyle(
                       color: colors.onSurface, fontSize: 22, fontWeight: FontWeight.w900)),
               const SizedBox(height: 18),
@@ -243,18 +243,18 @@ class _AttendanceInsightsPageState extends State<AttendanceInsightsPage> {
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                      color: _soft,
+                      color: colors.surfaceContainerHighest,
                       borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: _line)),
-                  child: const Row(
+                      border: Border.all(color: colors.outlineVariant)),
+                  child: Row(
                     children: [
-                      Icon(Icons.info_outline_rounded, color: _green, size: 19),
-                      SizedBox(width: 9),
+                      Icon(Icons.info_outline_rounded, color: colors.primary, size: 19),
+                      const SizedBox(width: 9),
                       Expanded(
                           child: Text(
                               'الأرقام مبنية على حركات الحضور الفعلية التي يعيدها النظام، وليست تقديرات من الواجهة.',
                               style: TextStyle(
-                                  color: _greenDark,
+                                  color: colors.onSurface,
                                   fontSize: 10.5,
                                   height: 1.5,
                                   fontWeight: FontWeight.w600))),
@@ -270,8 +270,10 @@ class _AttendanceInsightsPageState extends State<AttendanceInsightsPage> {
   }
 
   Widget _section(String text) => Text(text,
-      style: const TextStyle(
-          color: Theme.of(context).colorScheme.onSurface, fontSize: 14, fontWeight: FontWeight.w900));
+      style: TextStyle(
+          color: Theme.of(context).colorScheme.onSurface,
+          fontSize: 14,
+          fontWeight: FontWeight.w900));
 
   Widget _lastActivity(List<Map<String, dynamic>> month) {
     if (month.isEmpty)
@@ -302,7 +304,7 @@ class _AttendanceInsightsPageState extends State<AttendanceInsightsPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(checkout ? 'تسجيل الانصراف' : 'تسجيل الحضور',
-                    style: const TextStyle(
+                    style: TextStyle(
                         color: Theme.of(context).colorScheme.onSurface,
                         fontWeight: FontWeight.w900,
                         fontSize: 12)),
@@ -348,21 +350,21 @@ class _DailyActivity extends StatelessWidget {
     final visible = summaries.take(10).toList();
     return Container(
       decoration: BoxDecoration(
-          color: Colors.white,
+          color: Theme.of(context).colorScheme.surfaceContainerLow,
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: _line)),
+          border: Border.all(color: Theme.of(context).colorScheme.outlineVariant)),
       child: Column(
         children: [
           for (var i = 0; i < visible.length; i++) ...[
             _DailyRow(summary: visible[i], hours: hours),
             if (i != visible.length - 1)
-              const Divider(height: 1, indent: 16, endIndent: 16, color: _line),
+              Divider(height: 1, indent: 16, endIndent: 16, color: Theme.of(context).colorScheme.outlineVariant),
           ],
           if (summaries.length > visible.length)
             Padding(
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
                 child: Text('يظهر آخر 10 أيام نشطة من أصل ${summaries.length}.',
-                    style: const TextStyle(color: _muted, fontSize: 10))),
+                    style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 10))),
         ],
       ),
     );
@@ -397,7 +399,7 @@ class _DailyRow extends StatelessWidget {
                     children: [
                   Text(
                       intl.DateFormat('EEEE، d MMMM', 'ar').format(summary.day),
-                      style: const TextStyle(
+                      style: TextStyle(
                           color: Theme.of(context).colorScheme.onSurface,
                           fontSize: 11.5,
                           fontWeight: FontWeight.w900)),
@@ -407,15 +409,15 @@ class _DailyRow extends StatelessWidget {
                 ])),
             Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
               Text(hours(summary.duration),
-                  style: const TextStyle(
-                      color: _green,
+                  style: TextStyle(
+                      color: Theme.of(context).colorScheme.primary,
                       fontSize: 12.5,
                       fontWeight: FontWeight.w900)),
               if (summary.open) ...[
                 const SizedBox(height: 3),
-                const Text('دوام مفتوح',
+                Text('دوام مفتوح',
                     style: TextStyle(
-                        color: Color(0xFF9A6A18),
+                        color: Theme.of(context).colorScheme.tertiary,
                         fontSize: 8.5,
                         fontWeight: FontWeight.w800))
               ]
@@ -439,10 +441,13 @@ class _SummaryCard extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.all(17),
         decoration: BoxDecoration(
-            gradient: const LinearGradient(
+            gradient: LinearGradient(
                 begin: Alignment.topRight,
                 end: Alignment.bottomLeft,
-                colors: [_green, _greenDark]),
+                colors: [
+                  Theme.of(context).colorScheme.primary,
+                  Theme.of(context).colorScheme.primaryContainer,
+                ]),
             borderRadius: BorderRadius.circular(22),
             boxShadow: const [
               BoxShadow(
@@ -457,26 +462,26 @@ class _SummaryCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                   Text(title,
-                      style: const TextStyle(
-                          color: Colors.white70,
+                      style: TextStyle(
+                          color: Theme.of(context).colorScheme.onPrimary.withValues(alpha: .78),
                           fontSize: 11,
                           fontWeight: FontWeight.w700)),
                   const SizedBox(height: 6),
                   Text(hours,
-                      style: const TextStyle(
-                          color: Colors.white,
+                      style: TextStyle(
+                          color: Theme.of(context).colorScheme.onPrimary,
                           fontSize: 25,
                           fontWeight: FontWeight.w900))
                 ])),
             Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
               Text(days,
-                  style: const TextStyle(
-                      color: Colors.white,
+                  style: TextStyle(
+                      color: Theme.of(context).colorScheme.onPrimary,
                       fontSize: 11,
                       fontWeight: FontWeight.w800)),
               const SizedBox(height: 5),
               Text(movements,
-                  style: const TextStyle(color: Colors.white70, fontSize: 10))
+                  style: TextStyle(color: Theme.of(context).colorScheme.onPrimary.withValues(alpha: .78), fontSize: 10))
             ]),
           ],
         ),
@@ -499,19 +504,19 @@ class _AverageCard extends StatelessWidget {
                 width: 38,
                 height: 38,
                 decoration: BoxDecoration(
-                    color: _soft, borderRadius: BorderRadius.circular(12)),
-                child: const Icon(Icons.insights_rounded,
-                    color: _green, size: 20)),
+                    color: Theme.of(context).colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(12)),
+                child: Icon(Icons.insights_rounded,
+                    color: Theme.of(context).colorScheme.primary, size: 20)),
             const SizedBox(width: 10),
-            const Expanded(
+            Expanded(
                 child: Text('متوسط ساعات اليوم النشط',
                     style: TextStyle(
                         color: Theme.of(context).colorScheme.onSurface,
                         fontSize: 11.5,
                         fontWeight: FontWeight.w800))),
             Text(value,
-                style: const TextStyle(
-                    color: _green, fontSize: 14, fontWeight: FontWeight.w900)),
+                style: TextStyle(
+                    color: Theme.of(context).colorScheme.primary, fontSize: 14, fontWeight: FontWeight.w900)),
           ],
         ),
       );
@@ -534,12 +539,12 @@ class _MovementBreakdown extends StatelessWidget {
             border: Border.all(color: Theme.of(context).colorScheme.outlineVariant)),
         child: Column(
           children: [
-            const Row(children: [
-              Icon(Icons.swap_vert_rounded, color: _green, size: 20),
-              SizedBox(width: 8),
+            Row(children: [
+              Icon(Icons.swap_vert_rounded, color: Theme.of(context).colorScheme.primary, size: 20),
+              const SizedBox(width: 8),
               Text('تفصيل الحركات هذا الشهر',
                   style: TextStyle(
-                      color: _ink, fontSize: 12, fontWeight: FontWeight.w900))
+                      color: Theme.of(context).colorScheme.onSurface, fontSize: 12, fontWeight: FontWeight.w900))
             ]),
             const SizedBox(height: 13),
             Row(children: [
@@ -569,7 +574,7 @@ class _MovementBreakdown extends StatelessWidget {
                         ? Icons.access_time_filled_rounded
                         : Icons.check_circle_rounded,
                     size: 18,
-                    color: openShift ? const Color(0xFF9A6A18) : _green),
+                    color: openShift ? Theme.of(context).colorScheme.tertiary : Theme.of(context).colorScheme.primary),
                 const SizedBox(width: 8),
                 Expanded(
                     child: Text(
@@ -631,9 +636,9 @@ class _MessageCard extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-            color: Colors.white,
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: _line)),
+            border: Border.all(color: Theme.of(context).colorScheme.outlineVariant)),
         child: Row(children: [
           Icon(icon, color: _green, size: 20),
           const SizedBox(width: 10),
