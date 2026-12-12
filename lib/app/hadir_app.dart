@@ -251,7 +251,8 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     final progress = _progress;
     final rawPercent = progress?.percent ?? 0;
     final target = rawPercent < 0 ? null : (rawPercent.clamp(0, 100) / 100).toDouble();
-    final primary = Theme.of(context).colorScheme.primary;
+    final colors = Theme.of(context).colorScheme;
+    final primary = colors.primary;
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -269,7 +270,9 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                 width: 42,
                 height: 42,
                 decoration: BoxDecoration(
-                  color: _completed ? primary.withValues(alpha: .14) : Colors.white,
+                  color: _completed
+                      ? primary.withValues(alpha: .14)
+                      : colors.surfaceContainerHighest,
                   shape: BoxShape.circle,
                 ),
                 child: AnimatedSwitcher(
