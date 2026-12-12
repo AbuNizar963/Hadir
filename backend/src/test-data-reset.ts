@@ -30,7 +30,7 @@ export function rollForwardRotationStartDate(
 ): string | null {
   const valid = (day: string) => {
     const time = Date.parse(day + "T00:00:00.000Z");
-    return /^\\d{4}-\\d{2}-\\d{2}$/.test(day) && Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === day;
+    return /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === day;
   };
   if (!valid(startDay) || !valid(minimumDay) || !Number.isInteger(onDays) || !Number.isInteger(offDays) || onDays < 1 || offDays < 0 || onDays + offDays < 1) return null;
   const dayMs = 86_400_000;
@@ -412,11 +412,12 @@ export async function resetSystemData(
   let resetFromDay: string | null = null;
   let invalidRotationConfigs = 0;
   if (mode === "operational") {
-    const timezone = await getConfiguredSystemTimeZone(env.DB, env.APP_TIMEZONE);
-    const localToday = new Intl.DateTimeFormat("en-CA", {
+    const timezone = await getConfiguredSystemTimeZone(env.DB, env.APP_TIMEZONE || "Asia/Damascus");
+    const localParts = new Intl.DateTimeFormat("en-US", {
       timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit",
-    }).format(new Date(resetAt));
-    const todayParts = localToday.split("-").map(Number);
+    }).formatToParts(new Date(resetAt));
+    const part = (type: string) => Number(localParts.find((item) => item.type === type)?.value || 0);
+    const todayParts = [part("year"), part("month"), part("day")];
     const resetStart = new Date(Date.UTC(todayParts[0], todayParts[1] - 1, todayParts[2] + 1)).toISOString().slice(0, 10);
     resetFromDay = resetStart;
     const rotations = await env.DB.prepare(
