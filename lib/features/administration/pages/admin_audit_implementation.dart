@@ -564,7 +564,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
       );
 
   Widget _empty() {
-    return const Card(
+    return Card(
       child: Padding(
         padding: EdgeInsets.all(30),
         child: Center(
