@@ -1132,7 +1132,7 @@ class _AttendancePageState extends State<AttendancePage>
             ),
           ),
         ),
-        const Positioned(
+        Positioned(
           bottom: 14,
           left: 0,
           right: 0,
@@ -1279,7 +1279,7 @@ class _AttendancePageState extends State<AttendancePage>
         if (_checking)
           FilledButton.icon(
             onPressed: null,
-            icon: const SizedBox.square(
+            icon: SizedBox.square(
               dimension: 19,
               child: CircularProgressIndicator(
                 strokeWidth: 2,
@@ -1292,7 +1292,7 @@ class _AttendancePageState extends State<AttendancePage>
           FilledButton.icon(
             onPressed: _submitting ? null : _submit,
             icon: _submitting
-                ? const SizedBox.square(
+                ? SizedBox.square(
                     dimension: 19,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
