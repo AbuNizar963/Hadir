@@ -16,6 +16,7 @@ class AdminAuditPage extends StatefulWidget {
 }
 
 class _AdminAuditPageState extends State<AdminAuditPage> {
+  ColorScheme get _colors => Theme.of(context).colorScheme;
   final _session = HadirSession();
   final _search = TextEditingController();
   List<Map<String, dynamic>> _rows = [];
@@ -308,12 +309,12 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
           gradient: const LinearGradient(
             begin: Alignment.topRight,
             end: Alignment.bottomLeft,
-            colors: [HadirBrand.primaryDark, HadirBrand.primary],
+            colors: [_colors.primary, _colors.primary],
           ),
           borderRadius: BorderRadius.circular(HadirBrand.radiusLg),
           boxShadow: [
             BoxShadow(
-              color: HadirBrand.primary.withValues(alpha: .16),
+              color: _colors.primary.withValues(alpha: .16),
               blurRadius: 24,
               offset: const Offset(0, 10),
             ),
@@ -325,10 +326,10 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
               width: 48,
               height: 48,
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: .12),
+                color: _colors.onPrimary.withValues(alpha: .12),
                 borderRadius: BorderRadius.circular(15),
               ),
-              child: const Icon(Icons.fact_check_outlined, color: Colors.white),
+              child: Icon(Icons.fact_check_outlined, color: _colors.onPrimary),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -338,7 +339,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
                   const Text(
                     'سجل العمليات',
                     style: TextStyle(
-                      color: Colors.white,
+                      color: _colors.onPrimary,
                       fontSize: 18,
                       fontWeight: FontWeight.w900,
                     ),
@@ -437,7 +438,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
                   '#$number',
                   style: const TextStyle(
                     fontWeight: FontWeight.w900,
-                    color: HadirBrand.muted,
+                    color: _colors.onSurfaceVariant,
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -454,7 +455,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
             Text(
               '${row['jobNumber'] ?? '—'}  •  ${_actions[row['action']] ?? row['action'] ?? 'عملية غير معروفة'}',
               style: const TextStyle(
-                color: HadirBrand.muted,
+                color: _colors.onSurfaceVariant,
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
               ),
@@ -462,7 +463,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
             const SizedBox(height: 6),
             Text(
               _date(row['timestamp']),
-              style: const TextStyle(fontSize: 11, color: HadirBrand.muted),
+              style: TextStyle(fontSize: 11, color: _colors.onSurfaceVariant),
             ),
             if ('${row['reason'] ?? ''}'.isNotEmpty) ...[
               const SizedBox(height: 8),
@@ -499,14 +500,14 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
   Widget _badge(bool ok) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
         decoration: BoxDecoration(
-          color: (ok ? HadirBrand.primary : HadirBrand.danger)
+          color: (ok ? _colors.primary : _colors.error)
               .withValues(alpha: .1),
           borderRadius: BorderRadius.circular(99),
         ),
         child: Text(
           ok ? 'نجاح' : 'رفض',
           style: TextStyle(
-            color: ok ? HadirBrand.primary : HadirBrand.danger,
+            color: ok ? _colors.primary : _colors.error,
             fontWeight: FontWeight.w900,
             fontSize: 11,
           ),
@@ -516,13 +517,13 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
   Widget _meta(IconData icon, String text) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         decoration: BoxDecoration(
-          color: HadirBrand.panel,
+          color: _colors.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 14, color: HadirBrand.muted),
+            Icon(icon, size: 14, color: _colors.onSurfaceVariant),
             const SizedBox(width: 5),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 210),
@@ -531,7 +532,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   fontSize: 10,
-                  color: HadirBrand.muted,
+                  color: _colors.onSurfaceVariant,
                 ),
               ),
             ),
@@ -546,7 +547,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
             children: [
               const Icon(
                 Icons.error_outline_rounded,
-                color: HadirBrand.danger,
+                color: _colors.error,
                 size: 34,
               ),
               const SizedBox(height: 8),
@@ -570,7 +571,7 @@ class _AdminAuditPageState extends State<AdminAuditPage> {
           child: Text(
             'لا توجد سجلات مطابقة للفلاتر الحالية.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: HadirBrand.muted),
+            style: TextStyle(color: _colors.onSurfaceVariant),
           ),
         ),
       ),
