@@ -314,7 +314,7 @@ class _ModernHomePageState extends State<ModernHomePage> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-          color: _colors.onSurface,
+          color: _colors.surfaceContainerLow,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: _line)),
       child: Column(
@@ -401,7 +401,7 @@ class _ModernHomePageState extends State<ModernHomePage> {
     return Container(
       padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
-          color: _colors.onSurface,
+          color: _colors.surfaceContainerLow,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: _line)),
       child: Row(children: [
@@ -498,7 +498,7 @@ class _ModernHomePageState extends State<ModernHomePage> {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       decoration: BoxDecoration(
-          color: _colors.onSurface,
+          color: _colors.surfaceContainerLow,
           borderRadius: BorderRadius.circular(17),
           border: Border.all(color: _line)),
       child: Row(children: [
@@ -539,7 +539,7 @@ class _ModernHomePageState extends State<ModernHomePage> {
   Widget _emptyCard(String text, IconData icon, {Widget? action}) => Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-            color: _colors.onSurface,
+            color: _colors.surfaceContainerLow,
             borderRadius: BorderRadius.circular(17),
             border: Border.all(color: _line)),
         child: Row(children: [
@@ -605,159 +605,263 @@ class _ModernHomePageState extends State<ModernHomePage> {
 class _HeaderButton extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
+
   const _HeaderButton({required this.icon, required this.onTap});
+
   @override
-  Widget build(BuildContext context) => Material(
-      color: _colors.onSurface,
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: colors.surfaceContainerLow,
       shape: const CircleBorder(),
       child: InkWell(
-          onTap: onTap,
-          customBorder: const CircleBorder(),
-          child: Padding(
-              padding: const EdgeInsets.all(10),
-              child: Icon(icon, color: _ink, size: 20))));
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Icon(icon, color: colors.onSurface, size: 20),
+        ),
+      ),
+    );
+  }
 }
 
 class _HeaderAvatar extends StatelessWidget {
   final VoidCallback onTap;
+
   const _HeaderAvatar({required this.onTap});
+
   @override
-  Widget build(BuildContext context) => Material(
-      color: _brandSoft,
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: colors.surfaceContainerHighest,
       shape: const CircleBorder(),
       child: InkWell(
-          onTap: onTap,
-          customBorder: const CircleBorder(),
-          child: const SizedBox(
-              width: 40,
-              height: 40,
-              child: Icon(Icons.person_rounded, color: _brand, size: 21))));
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        child: SizedBox(
+          width: 40,
+          height: 40,
+          child: Icon(Icons.person_rounded, color: colors.primary, size: 21),
+        ),
+      ),
+    );
+  }
 }
 
 class _FilterPill extends StatelessWidget {
   final IconData icon;
   final String label;
   final String value;
-  const _FilterPill(
-      {required this.icon, required this.label, required this.value});
+
+  const _FilterPill({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-          color: _colors.onSurface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: _line)),
-      child: Row(children: [
-        Icon(icon, color: _muted, size: 17),
-        const SizedBox(width: 8),
-        Expanded(
-            child: Text(label,
-                style: TextStyle(color: _muted, fontSize: 9.5))),
-        Text(value,
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colors.outlineVariant),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: colors.onSurfaceVariant, size: 17),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(color: colors.onSurfaceVariant, fontSize: 9.5),
+            ),
+          ),
+          Text(
+            value,
             style: TextStyle(
-                color: _ink, fontSize: 10.5, fontWeight: FontWeight.w900))
-      ]));
+              color: colors.onSurface,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _StatusPill extends StatelessWidget {
   final String label;
   final bool active;
+
   const _StatusPill({required this.label, required this.active});
+
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final accent = active ? colors.primary : colors.onSurfaceVariant;
+    return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
-          color: _brandSoft,
-          borderRadius: BorderRadius.circular(20)),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Container(
+        color: colors.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
             width: 6,
             height: 6,
             decoration: BoxDecoration(
-                color: active ? _brand : _muted, shape: BoxShape.circle)),
-        const SizedBox(width: 5),
-        Text(label,
+              color: accent,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 5),
+          Text(
+            label,
             style: TextStyle(
-                color: active ? _brand : _muted,
-                fontSize: 8.5,
-                fontWeight: FontWeight.w900))
-      ]));
+              color: accent,
+              fontSize: 8.5,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _MetricCard extends StatelessWidget {
   final IconData icon;
   final String title;
   final String value;
-  const _MetricCard(
-      {required this.icon, required this.title, required this.value});
+
+  const _MetricCard({
+    required this.icon,
+    required this.title,
+    required this.value,
+  });
+
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
       padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
-          color: _colors.onSurface,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: _line)),
-      child: Row(children: [
-        Container(
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: colors.outlineVariant),
+      ),
+      child: Row(
+        children: [
+          Container(
             width: 38,
             height: 38,
             decoration: BoxDecoration(
-                color: _brandSoft, borderRadius: BorderRadius.circular(11)),
-            child: Icon(icon, color: _brand, size: 19)),
-        const SizedBox(width: 9),
-        Expanded(
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: _muted, fontSize: 9.5)),
-          const SizedBox(height: 3),
-          Text(value,
-              style: TextStyle(
-                  color: _ink, fontSize: 15, fontWeight: FontWeight.w900))
-        ]))
-      ]));
+              color: colors.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Icon(icon, color: colors.primary, size: 19),
+          ),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.onSurfaceVariant,
+                    fontSize: 9.5,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  value,
+                  style: TextStyle(
+                    color: colors.onSurface,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _ActionCard extends StatelessWidget {
   final IconData icon;
   final String label;
   final VoidCallback onTap;
-  const _ActionCard(
-      {required this.icon, required this.label, required this.onTap});
+
+  const _ActionCard({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
   @override
-  Widget build(BuildContext context) => Material(
-      color: _colors.onSurface,
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: colors.surfaceContainerLow,
       borderRadius: BorderRadius.circular(17),
       child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(17),
-          child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 2),
-              decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(17),
-                  border: Border.all(color: _line)),
-              child: Column(children: [
-                Icon(icon, color: _brand, size: 20),
-                const SizedBox(height: 6),
-                Text(label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        color: _ink,
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w900))
-              ]))));
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(17),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 2),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(17),
+            border: Border.all(color: colors.outlineVariant),
+          ),
+          child: Column(
+            children: [
+              Icon(icon, color: colors.primary, size: 20),
+              const SizedBox(height: 6),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: colors.onSurface,
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _ActivitySkeleton extends StatelessWidget {
   const _ActivitySkeleton();
+
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
       height: 64,
       decoration: BoxDecoration(
-          color: _colors.onSurface,
-          borderRadius: BorderRadius.circular(17),
-          border: Border.all(color: _line)));
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(17),
+        border: Border.all(color: colors.outlineVariant),
+      ),
+    );
+  }
 }
