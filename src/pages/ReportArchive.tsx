@@ -271,7 +271,7 @@ export default function ReportArchive() {
         )}
 
         {!refreshingArchive && archiveProgress?.startsWith("تم إنشاء") && (
-          <Card className="border-emerald-500/30 bg-emerald-500/5">
+          <Card className="border-border/70 bg-card/70">
             <CardContent className="flex items-center gap-3 p-4 text-sm font-semibold text-emerald-700">
               <CheckCircle2 className="h-4 w-4" />
               <span>{archiveProgress}</span>
