@@ -40,29 +40,28 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
     bool escaped = false,
     bool hasDevice = false,
   }) {
-    if (escaped) return HadirBrand.lightDanger;
+    final colors = Theme.of(context).colorScheme;
+    if (escaped) return colors.error;
+
     switch (status.toLowerCase()) {
       case 'active':
       case 'online':
-        return HadirBrand.lightPrimary;
+      case 'approved':
+      case 'returned':
+        return colors.primary;
       case 'suspended':
       case 'inactive':
       case 'rejected':
-        return HadirBrand.lightDanger;
+        return colors.error;
       case 'pending':
-        return HadirBrand.lightWarning;
-      case 'approved':
-      case 'returned':
-        return HadirBrand.lightPrimary;
+        return colors.tertiary;
       default:
-        return hasDevice ? HadirBrand.lightPrimary : HadirBrand.lightWarning;
+        return hasDevice ? colors.primary : colors.tertiary;
     }
   }
 
-  Color _statusSoft(Color color) => Color.alphaBlend(
-    color.withValues(alpha: 0.09),
-    Theme.of(context).colorScheme.surface,
-  );
+  Color _statusSurface() =>
+      Theme.of(context).colorScheme.surfaceContainerHighest;
 
   @override
   void initState() {
@@ -1790,7 +1789,7 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
                     children: [
                       ListTile(
                         leading: CircleAvatar(
-                          backgroundColor: _statusSoft(stateColor),
+                          backgroundColor: _statusSurface(),
                           foregroundColor: stateColor,
                           child: Text(
                             name.isEmpty ? 'م' : name.substring(0, 1),
@@ -1835,7 +1834,7 @@ class _AdminManagementPageState extends State<AdminManagementPage> {
                                   vertical: 3,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: _statusSoft(stateColor),
+                                  color: _statusSurface(),
                                   borderRadius: BorderRadius.circular(20),
                                 ),
                                 child: Text(
