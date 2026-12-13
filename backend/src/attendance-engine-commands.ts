@@ -469,7 +469,7 @@ export async function handleEmployeeAttendance(
   )
     .bind(actor.id)
     .all<any>();
-  if (type === "check-out" && !shift.isWorkDay) {
+  if (type === "check-out") {
     const latestCheckIn = (rows.results || [])
       .filter(
         (r: any) =>
@@ -487,8 +487,11 @@ export async function handleEmployeeAttendance(
         dateKey(checkInTime, timezone),
         timezone,
       );
+      const checkInBelongsToPreviousShift =
+        shift.isWorkDay && checkInTime.getTime() < shift.start.getTime();
       if (
         candidate.isWorkDay &&
+        (!shift.isWorkDay || checkInBelongsToPreviousShift) &&
         checkInTime.getTime() >=
           candidate.start.getTime() - MAX_POLICY_MINUTES * 60000 &&
         checkInTime.getTime() <= candidate.end.getTime() + 60000
