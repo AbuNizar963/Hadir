@@ -222,7 +222,14 @@ function scopedRows(
   return rows
     .filter((r: any) => {
       const t = Date.parse(String(r.timestamp));
-      return Number.isFinite(t) && t >= start.getTime() && t <= upper;
+      if (!Number.isFinite(t) || t > upper) return false;
+      const afterStart =
+        t > start.getTime() ||
+        (t === start.getTime() && r.type !== "check-out");
+      const beforeEnd =
+        t < shift.end.getTime() ||
+        (r.type === "check-out" && t <= upper);
+      return afterStart && beforeEnd;
     })
     .sort(
       (a: any, b: any) =>
@@ -266,7 +273,13 @@ function checkoutRows(
   return rows
     .filter((r: any) => {
       const t = Date.parse(String(r.timestamp));
-      return Number.isFinite(t) && t >= start.getTime() && t <= upper;
+      if (!Number.isFinite(t) || t > upper) return false;
+      const afterStart =
+        t > start.getTime() ||
+        (t === start.getTime() && r.type !== "check-out");
+      const beforeCutoff =
+        t < shift.end.getTime() || r.type === "check-out";
+      return afterStart && beforeCutoff;
     })
     .sort(
       (a: any, b: any) =>
