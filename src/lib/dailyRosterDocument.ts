@@ -151,7 +151,7 @@ export function buildDailyRosterDocument(
   const dateFontFamily = template.dateFontFamily === "Aref Ruqaa" ? "Aref Ruqaa" : "Amiri";
   const dateFontSize = Math.max(8, Math.min(24, Number(template.dateFontSize ?? 14)));
   const dateFontWeight = template.dateFontWeight === "400" ? "400" : "700";
-  const dateTextStyle = `font-family:'${dateFontFamily}';font-size:${dateFontSize}pt;font-weight:${dateFontWeight};`;
+  const dateTextStyle = `font-family:'${dateFontFamily}';font-size:${dateFontSize}pt;font-weight:${dateFontWeight};direction:rtl;unicode-bidi:isolate;`;
   const brandName = String(branding.brandName || "حاضِر").trim();
   const companyName = String(branding.companyName || "").trim();
   const departmentName = String(branding.departmentName || "").trim();
