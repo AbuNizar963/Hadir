@@ -33,6 +33,66 @@ import type { Employee } from "@/types";
 type ColumnKey = "name" | "position" | "phone" | "notes";
 type TypographySection = "header" | "table" | "text" | "date";
 type TypographyStyle = { fontFamily: "Amiri" | "Aref Ruqaa"; fontSize: number; fontWeight: "400" | "700" };
+type NumericSettingInputProps = {
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  className?: string;
+  onCommit: (value: number) => void;
+};
+
+/**
+ * Keep the editable value as text while the user is typing. Committing and
+ * clamping on every keystroke prevents clearing/replacing a controlled number.
+ */
+function NumericSettingInput({
+  value,
+  min,
+  max,
+  step = 1,
+  className,
+  onCommit,
+}: NumericSettingInputProps) {
+  const [draft, setDraft] = useState(String(value));
+
+  useEffect(() => {
+    setDraft(String(value));
+  }, [value]);
+
+  const commit = () => {
+    if (draft.trim() === "") {
+      setDraft(String(value));
+      return;
+    }
+    const parsed = Number(draft);
+    if (!Number.isFinite(parsed)) {
+      setDraft(String(value));
+      return;
+    }
+    const next = Math.max(min, Math.min(max, parsed));
+    onCommit(next);
+    setDraft(String(next));
+  };
+
+  return (
+    <input
+      type="number"
+      min={min}
+      max={max}
+      step={step}
+      inputMode="decimal"
+      className={className}
+      value={draft}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") event.currentTarget.blur();
+      }}
+    />
+  );
+}
+
 const defaultTypography: Record<TypographySection, TypographyStyle> = {
   header: { fontFamily: "Amiri", fontSize: 10, fontWeight: "700" },
   table: { fontFamily: "Amiri", fontSize: 10.5, fontWeight: "400" },
@@ -667,7 +727,7 @@ export default function ManagerDailyRoster() {
                       </select>
                     </label>
                     <label className="space-y-1.5 text-sm font-semibold">حجم الخط (pt)
-                      <input type="number" min="8" max="24" className="input w-full" value={template.sectionTypography[selectedTypographySection].fontSize} onChange={(event) => setTemplate((current) => ({ ...current, sectionTypography: { ...current.sectionTypography, [selectedTypographySection]: { ...current.sectionTypography[selectedTypographySection], fontSize: Math.max(8, Math.min(24, Number(event.target.value))) } } }))} />
+                      <NumericSettingInput min={8} max={24} step={0.5} className="input w-full" value={template.sectionTypography[selectedTypographySection].fontSize} onCommit={(fontSize) => setTemplate((current) => ({ ...current, sectionTypography: { ...current.sectionTypography, [selectedTypographySection]: { ...current.sectionTypography[selectedTypographySection], fontSize } } }))} />
                     </label>
                     <label className="space-y-1.5 text-sm font-semibold">سماكة الخط
                       <select className="input w-full" value={template.sectionTypography[selectedTypographySection].fontWeight} onChange={(event) => setTemplate((current) => ({ ...current, sectionTypography: { ...current.sectionTypography, [selectedTypographySection]: { ...current.sectionTypography[selectedTypographySection], fontWeight: event.target.value as TypographyStyle["fontWeight"] } } }))}>
@@ -678,9 +738,9 @@ export default function ManagerDailyRoster() {
                 </fieldset>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="space-y-1.5 text-sm font-semibold">نص العلامة المائية<input className="input w-full" value={template.watermarkText} onChange={(event) => setTemplate((current) => ({ ...current, watermarkText: event.target.value }))} maxLength={100} /></label>
-                  <label className="space-y-1.5 text-sm font-semibold">شفافية العلامة المائية<input type="number" min="0" max="30" className="input w-full" value={template.watermarkOpacity} onChange={(event) => setTemplate((current) => ({ ...current, watermarkOpacity: Math.max(0, Math.min(30, Number(event.target.value))) }))} /></label>
+                  <label className="space-y-1.5 text-sm font-semibold">شفافية العلامة المائية<NumericSettingInput min={0} max={30} className="input w-full" value={template.watermarkOpacity} onCommit={(watermarkOpacity) => setTemplate((current) => ({ ...current, watermarkOpacity }))} /></label>
                 </div>
-                <label className="block space-y-1.5 text-sm font-semibold">مقياس العلامة المائية (%)<input type="number" min="40" max="180" className="input w-full" value={template.watermarkScale} onChange={(event) => setTemplate((current) => ({ ...current, watermarkScale: Math.max(40, Math.min(180, Number(event.target.value))) }))} /></label>
+                <label className="block space-y-1.5 text-sm font-semibold">مقياس العلامة المائية (%)<NumericSettingInput min={40} max={180} className="input w-full" value={template.watermarkScale} onCommit={(watermarkScale) => setTemplate((current) => ({ ...current, watermarkScale }))} /></label>
                 <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
                   <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4 accent-primary" checked={template.showLogo} onChange={(event) => setTemplate((current) => ({ ...current, showLogo: event.target.checked }))} />إظهار الشعار من إعدادات المؤسسة</label>
                   <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4 accent-primary" checked={template.watermark} onChange={(event) => setTemplate((current) => ({ ...current, watermark: event.target.checked }))} />تفعيل العلامة المائية</label>
