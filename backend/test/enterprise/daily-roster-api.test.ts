@@ -462,3 +462,30 @@ test("document issue reports migration 0052 when its document table is absent", 
   assert.equal(response?.status, 503);
   assert.match(String(((await response!.json()) as any).error), /0052/);
 });
+
+test("daily roster checkbox deselection deletes only the selected employee assignment within manager scope", async () => {
+  const { DB, d1 } = createTestDb();
+  seedEmployee(d1);
+  seedAssignment(d1);
+  const endpoint = "https://hadir.test/api/enterprise/rosters/daily?rosterDate=2026-12-01&specialty=%D8%AA%D9%85%D8%B1%D9%8A%D8%B6&employeeId=employee-1";
+  const removed = await handleEnterpriseApi(
+    new Request(endpoint, { method: "DELETE" }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(removed?.status, 200);
+  assert.equal(d1.db.prepare("SELECT COUNT(*) AS count FROM daily_roster_assignments").get()?.count, 0);
+
+  d1.exec("INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,branch_id,department_id,created_at) VALUES('manager-1','manager-1','hash','Manager','manager',1,'org-1','branch-1',NULL,'2026-12-01')");
+  d1.exec("INSERT INTO employees(id,job_number,name,status,organization_id,branch_id,department_id) VALUES('employee-out','9009','خارج النطاق','active','org-2','branch-2',NULL)");
+  d1.exec("INSERT INTO daily_roster_assignments(id,roster_date,specialty,employee_id,position,phone,notes,sort_order,created_at,created_by,updated_at) VALUES('out-of-scope','2026-12-01','تمريض','employee-out','','','',0,'2026-12-01','owner-1','2026-12-01')");
+  const denied = await handleEnterpriseApi(
+    new Request(endpoint.replace("employee-1", "employee-out"), { method: "DELETE" }),
+    { DB: DB as any },
+    manager,
+    origin,
+  );
+  assert.equal(denied?.status, 403);
+  assert.equal(d1.db.prepare("SELECT COUNT(*) AS count FROM daily_roster_assignments").get()?.count, 1);
+});
