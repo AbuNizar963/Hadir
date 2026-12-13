@@ -601,7 +601,7 @@ export default function ManagerDailyRoster() {
               <div className="overflow-x-auto rounded-lg border">
                 <table className="w-full min-w-[620px] text-right text-sm">
                   <thead className="bg-muted/60">
-                    <tr><th className="p-3">الموظف</th><th className="p-3">الاختصاص</th><th className="p-3">رقم الهاتف</th><th className="p-3">الدوام</th><th className="p-3">الإجراء</th></tr>
+                    <tr><th className="p-3">الموظف</th><th className="p-3">الاختصاص</th><th className="p-3">رقم الهاتف</th><th className="p-3">الإجراء</th></tr>
                   </thead>
                   <tbody>
                     {scheduledEmployees.flatMap((employee) => {
@@ -612,8 +612,7 @@ export default function ManagerDailyRoster() {
                           <td className="p-3 font-semibold">{employee.name}</td>
                           <td className="p-3">{item}</td>
                           <td className="p-3" dir="ltr">{employee.phone || "—"}</td>
-                          <td className="p-3 text-primary">يوم عمل مجدول</td>
-                          <td className="p-3">
+                                                    <td className="p-3">
                             <Button type="button" size="sm" variant="outline" onClick={() => {
                               setSelectedEmployee(employeeId);
                               setAssignmentSpecialty(item);
