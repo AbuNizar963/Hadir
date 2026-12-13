@@ -482,6 +482,25 @@ export async function handleEmployeeAttendance(
   )
     .bind(actor.id)
     .all<any>();
+  if (type === "check-in" && internal && trustedTimestamp) {
+    const trustedCheckInTime = Date.parse(trustedTimestamp);
+    if (Number.isFinite(trustedCheckInTime)) {
+      const targetDay = dateKey(new Date(trustedCheckInTime), timezone);
+      const candidate = getAttendanceShiftForDay(
+        fresh.employee,
+        targetDay,
+        timezone,
+      );
+      if (
+        candidate.isWorkDay &&
+        candidate.start.getTime() <= trustedCheckInTime &&
+        trustedCheckInTime < candidate.end.getTime()
+      ) {
+        shift = candidate;
+      }
+    }
+  }
+
   if (type === "check-out") {
     let trustedTargetShift: any = null;
     const trustedTargetTime = internal && trustedTimestamp
