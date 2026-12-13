@@ -397,7 +397,8 @@ function EmployeeCardBase({
             <span>إذن</span>
           </button>
         )}
-        {canManage && e.status === "active" && (          <button
+        {canManage && e.status === "active" && (
+          <button
             type="button"
             className="inline-flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-[9px] font-bold transition active:scale-95 disabled:opacity-50 border-violet-500/30 bg-violet-500/5 text-violet-700 hover:bg-violet-500/10 dark:text-violet-300"
             onClick={() => onRequest(e, "leave")}
@@ -797,7 +798,8 @@ export default function ManagerEmployees() {
       setError(message);
       toast.warning(message);
       return;
-    }    setRequestSaving(true);
+    }
+    setRequestSaving(true);
     setError(null);
     try {
       const token = localStorage.getItem("hadir.api.token.admin") || "";
@@ -1196,7 +1198,8 @@ export default function ManagerEmployees() {
           "content-type": "application/json",
           authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ employeeId: e.id, type: "check-in" }),        cache: "no-store",
+        body: JSON.stringify({ employeeId: e.id, type: "check-in" }),
+        cache: "no-store",
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok)
@@ -1603,7 +1606,8 @@ export default function ManagerEmployees() {
                         </option>
                       ))}
                     </select>
-                  </Field>                  <Field label="أيام الراحة">
+                  </Field>
+                  <Field label="أيام الراحة">
                     <select
                       className="input w-full"
                       value={form.rotationDaysOff}
@@ -2065,7 +2069,8 @@ export default function ManagerEmployees() {
                     }
                   />
                 </Field>
-              </div>              <div className="mt-4 rounded-xl border border-primary/15 bg-primary/[0.04] p-3 text-[11px] leading-5 text-muted-foreground">
+              </div>
+              <div className="mt-4 rounded-xl border border-primary/15 bg-primary/[0.04] p-3 text-[11px] leading-5 text-muted-foreground">
                 سيتم حفظ الفترة كاملة في D1. بعد انتهاء آخر يوم يعود تقييم
                 الموظف تلقائيًا إلى جدول دوامه الفعلي.
               </div>
