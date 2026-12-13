@@ -123,10 +123,10 @@ test("daily roster gives long employee names more table width than short special
       notes: "",
     }],
   });
-  const colgroup = built.html.match(/<colgroup>(.*?)<\\/colgroup>/)?.[1] || "";
-  const widths = [...colgroup.matchAll(/<col style="width:([\\d.]+)%">/g)].map((match) => Number(match[1]));
+  const colgroup = built.html.match(/<colgroup>(.*?)<\/colgroup>/)?.[1] || "";
+  const widths = [...colgroup.matchAll(/<col style="width:([\d.]+)%">/g)].map((match) => Number(match[1]));
   assert.ok(widths[1] > widths[2]);
-  assert.match(built.css, /td\\.name-cell\\{overflow-wrap:normal;word-break:normal\\}/);
+  assert.match(built.css, /td\.name-cell\{overflow-wrap:normal;word-break:normal\}/);
 });
 
 test("daily roster signature matches Wathaeqi two-line order, placement, and typography", () => {
