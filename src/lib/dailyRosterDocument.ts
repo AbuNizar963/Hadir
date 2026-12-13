@@ -56,7 +56,7 @@ export type BuiltDailyRosterDocument = {
 
 const COLUMN_LABELS = {
   name: "اسم الموظف",
-  position: "الصفة / الاختصاص",
+  position: "الاختصاص",
   phone: "رقم الهاتف",
   notes: "ملاحظات",
 } as const;
@@ -118,7 +118,8 @@ function defaultColumns(columns: RosterTemplate["columns"]): Array<keyof typeof 
   const configured = Array.isArray(columns)
     ? columns.filter((column): column is keyof typeof COLUMN_LABELS => allowed.has(column))
     : [];
-  return configured.length ? configured : ["name", "position", "phone", "notes"];
+  const baseColumns: Array<keyof typeof COLUMN_LABELS> = configured.length ? configured : ["name", "position"];
+  return Array.from(new Set([...baseColumns, "phone", "notes"]));
 }
 
 function monthDateKeys(month: string): string[] {
@@ -132,13 +133,7 @@ function monthDateKeys(month: string): string[] {
 }
 
 function rosterPosition(row: DailyRosterAssignment): string {
-  const position = String(row.position || "").trim();
-  const specialty = String(row.specialty || "").trim();
-  if (position && specialty && position !== specialty) {
-    return `الصفة: ${position}\nالاختصاص: ${specialty}`;
-  }
-  if (position) return position;
-  return specialty ? `الاختصاص: ${specialty}` : "—";
+  return String(row.specialty || row.position || "").trim() || "—";
 }
 
 export function buildDailyRosterDocument(
