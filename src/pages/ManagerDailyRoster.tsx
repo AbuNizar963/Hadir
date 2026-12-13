@@ -14,7 +14,6 @@ import {
 } from "@/lib/backend";
 import { isEmployeeScheduledOnDate } from "@/lib/schedule";
 import {
-  buildDailyRosterDocument,
   downloadDailyRosterPdf,
   openDailyRosterPrintPreview,
   type DailyRosterDocumentContent,
