@@ -362,6 +362,7 @@ async function loadFacts(
       JOIN attendance a ON a.id = ids.value
       WHERE COALESCE(a.device_id,'') = 'AUTO_VIP'
          OR COALESCE(a.qr_code,'') = 'AUTO_VIP'
+         OR COALESCE(a.device_id,'') LIKE 'CENTRAL_AUTO:%'
     )
       AND NOT EXISTS (
         SELECT 1
@@ -369,7 +370,8 @@ async function loadFacts(
         JOIN attendance a ON a.id = ids.value
         WHERE NOT (
           COALESCE(a.device_id,'') IN ('AUTO_VIP','ADMIN_DIRECT:التلقائي')
-          OR COALESCE(a.qr_code,'') IN ('AUTO_VIP','AUTO_DIRECT')
+          OR COALESCE(a.device_id,'') LIKE 'CENTRAL_AUTO:%'
+          OR COALESCE(a.qr_code,'') IN ('AUTO_VIP','AUTO_DIRECT','CENTRAL_ENGINE')
         )
       ) THEN 'AUTOMATIC_VIP'
     WHEN EXISTS (
@@ -385,7 +387,8 @@ async function loadFacts(
         JOIN attendance a ON a.id = ids.value
         WHERE NOT (
           COALESCE(a.device_id,'') IN ('AUTO_VIP','ADMIN_DIRECT:التلقائي')
-          OR COALESCE(a.qr_code,'') IN ('AUTO_VIP','AUTO_DIRECT')
+          OR COALESCE(a.device_id,'') LIKE 'CENTRAL_AUTO:%'
+          OR COALESCE(a.qr_code,'') IN ('AUTO_VIP','AUTO_DIRECT','CENTRAL_ENGINE')
         )
       ) THEN 'AUTOMATIC'
     WHEN EXISTS (
@@ -393,6 +396,7 @@ async function loadFacts(
       FROM json_each(f.attendance_event_ids_json) ids
       JOIN attendance a ON a.id = ids.value
       WHERE COALESCE(a.device_id,'') IN ('AUTO_VIP','ADMIN_DIRECT:التلقائي')
+         OR COALESCE(a.device_id,'') LIKE 'CENTRAL_AUTO:%'
          OR COALESCE(a.qr_code,'') IN ('AUTO_VIP','AUTO_DIRECT')
     ) THEN 'MIXED'
     WHEN EXISTS (
