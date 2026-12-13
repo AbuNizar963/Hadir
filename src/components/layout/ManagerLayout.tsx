@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { NavLink, useNavigate, Link } from "react-router-dom";
+import { NavLink, useLocation, useNavigate, Link } from "react-router-dom";
 import {
   Archive,
   BarChart3,
@@ -177,6 +177,8 @@ export default function ManagerLayout({
   children: React.ReactNode;
 }) {
   const nav = useNavigate();
+  const location = useLocation();
+  const managerNavRef = useRef<HTMLElement>(null);
   const managerSession = getManagerSession();
   const currentRole = managerSession?.role || "manager";
   const currentUserId = String(
@@ -208,6 +210,18 @@ export default function ManagerLayout({
       active = false;
     };
   }, [currentUserId]);
+
+  useEffect(() => {
+    const navElement = managerNavRef.current;
+    const activeLink =
+      navElement?.querySelector<HTMLElement>('a[aria-current="page"]');
+
+    activeLink?.scrollIntoView({
+      behavior: "auto",
+      block: "nearest",
+      inline: "center",
+    });
+  }, [location.pathname]);
 
   useEffect(() => {
     const el = topbarRef.current;
@@ -633,6 +647,7 @@ export default function ManagerLayout({
 
         <div className="border-t border-border/60">
           <nav
+            ref={managerNavRef}
             className="manager-nav mx-auto flex max-w-7xl items-stretch gap-1 overflow-x-auto px-2 py-1.5 sm:justify-center sm:px-4"
             aria-label="إدارة النظام"
           >

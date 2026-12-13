@@ -1,5 +1,5 @@
 import { getBackendApiUrl } from "@/lib/apiUrl";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
   CalendarPlus,
@@ -15,7 +15,9 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import ManagerLayout from "@/components/layout/ManagerLayout";
-import SmartEmployeeImport from "@/components/employees/SmartEmployeeImport";
+const SmartEmployeeImport = lazy(
+  () => import("@/components/employees/SmartEmployeeImport"),
+);
 import { toast } from "@/components/system/ToastProvider";
 import {
   backendEnabled,
@@ -1329,7 +1331,15 @@ export default function ManagerEmployees() {
               </div>
               <h2 className="mt-1 font-bold">استيراد وتصدير الموظفين</h2>
             </div>
-            <SmartEmployeeImport onImported={() => void load(false)} />
+            <Suspense
+              fallback={
+                <div className="py-4 text-sm text-muted-foreground" role="status">
+                  جارٍ تحميل أدوات الاستيراد…
+                </div>
+              }
+            >
+              <SmartEmployeeImport onImported={() => void load(false)} />
+            </Suspense>
           </section>
         )}
         {showForm && (
