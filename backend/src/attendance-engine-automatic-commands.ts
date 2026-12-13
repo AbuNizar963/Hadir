@@ -49,7 +49,7 @@ export function dateKeyLocal(date: Date, tz: string) {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
-export function operationalShift(employee: any, current: Date, tz: string) {
+export function operationalShifts(employee: any, current: Date, tz: string) {
   const day = dateKeyLocal(current, tz);
   const previousDay = new Date(
     Date.parse(`${day}T00:00:00.000Z`) - 86_400_000,
@@ -57,22 +57,28 @@ export function operationalShift(employee: any, current: Date, tz: string) {
     .toISOString()
     .slice(0, 10);
   const previousShift = getAttendanceShiftForDay(employee, previousDay, tz);
+  const currentShift = getAttendanceShift(employee, current, tz);
   const checkoutGraceMs = 15 * 60_000;
 
-  // The day after a rotation work block is classified as REST by the
-  // day-based schedule helper, even though the previous block ends at the
-  // start of that day. Prefer that just-ended shift during the scheduler
-  // grace window so its automatic checkout can be written exactly at shift
-  // end. The same boundary handling covers overnight and 24-hour ADMIN shifts.
+  // A rotation work block ends on the first REST day, while overnight and
+  // 24-hour administrative shifts can end as a new shift is becoming active.
+  // Keep both candidates in the latter case: the previous shift needs its
+  // checkout, and the current shift may independently need its check-in.
   if (
     previousShift.isWorkDay &&
     current.getTime() >= previousShift.end.getTime() &&
     current.getTime() <= previousShift.end.getTime() + checkoutGraceMs
   ) {
-    return previousShift;
+    return currentShift.isWorkDay
+      ? [previousShift, currentShift]
+      : [previousShift];
   }
 
-  return getAttendanceShift(employee, current, tz);
+  return [currentShift];
+}
+
+export function operationalShift(employee: any, current: Date, tz: string) {
+  return operationalShifts(employee, current, tz)[0];
 }
 
 /**
@@ -392,85 +398,88 @@ export async function runAutomaticAttendance(
   for (const employee of employees) {
     if (activeRequestIds.has(String(employee.id))) continue;
 
-    const shift = operationalShift(employee, current, tz);
-    if (!shift.isWorkDay) continue;
-
-    const permissionAdjustment = calculatePermissionShiftAdjustment(
-      shift.start,
-      shift.end,
-      [
-        ...(permissionIntervalsByEmployee.get(String(employee.id)) || []),
-        ...(hourlyLeaveIntervalsByEmployee.get(String(employee.id)) || []),
-      ],
-    );
-    if (permissionAdjustment.fullyCovered) continue;
-    const effectiveShiftStart =
-      permissionAdjustment.effectiveStart || shift.start;
-    const effectiveShiftEnd =
-      permissionAdjustment.effectiveEnd || shift.end;
-
+    const shifts = operationalShifts(employee, current, tz);
     const rows = attendanceByEmployee.get(String(employee.id)) || [];
-    const shiftRows = rows.filter((row: any) => {
-      const timestamp = Date.parse(String(row.timestamp));
-      return (
-        Number.isFinite(timestamp) &&
-        timestamp >= shift.start.getTime() &&
-        timestamp < shift.end.getTime() + 60_000
+
+    for (const shift of shifts) {
+      if (!shift.isWorkDay) continue;
+
+      const permissionAdjustment = calculatePermissionShiftAdjustment(
+        shift.start,
+        shift.end,
+        [
+          ...(permissionIntervalsByEmployee.get(String(employee.id)) || []),
+          ...(hourlyLeaveIntervalsByEmployee.get(String(employee.id)) || []),
+        ],
       );
-    });
+      if (permissionAdjustment.fullyCovered) continue;
+      const effectiveShiftStart =
+        permissionAdjustment.effectiveStart || shift.start;
+      const effectiveShiftEnd =
+        permissionAdjustment.effectiveEnd || shift.end;
 
-    let hasShiftIn = shiftRows.some((row: any) => row.type === "check-in");
-    const hasShiftOut = shiftRows.some((row: any) => row.type === "check-out");
+      const shiftRows = rows.filter((row: any) => {
+        const timestamp = Date.parse(String(row.timestamp));
+        return (
+          Number.isFinite(timestamp) &&
+          timestamp >= shift.start.getTime() &&
+          timestamp < shift.end.getTime() + 60_000
+        );
+      });
 
-    if (
-      (employee.autoCheckIn || employee.isVip) &&
-      current >= effectiveShiftStart &&
-      !hasShiftIn
-    ) {
-      const record = await writeAttendance(
-        env,
-        employee,
-        "check-in",
-        effectiveShiftStart.toISOString(),
-        "التلقائي",
-        "تحضير تلقائي حسب بداية المناوبة للموظف VIP/التلقائي",
-      );
+      let hasShiftIn = shiftRows.some((row: any) => row.type === "check-in");
+      const hasShiftOut = shiftRows.some((row: any) => row.type === "check-out");
 
-      if (record) {
-        shiftRows.push({ type: record.type, timestamp: record.timestamp });
-        hasShiftIn = true;
-        results.push(record);
+      if (
+        (employee.autoCheckIn || employee.isVip) &&
+        current >= effectiveShiftStart &&
+        !hasShiftIn
+      ) {
+        const record = await writeAttendance(
+          env,
+          employee,
+          "check-in",
+          effectiveShiftStart.toISOString(),
+          "التلقائي",
+          "تحضير تلقائي حسب بداية المناوبة للموظف VIP/التلقائي",
+        );
+
+        if (record) {
+          shiftRows.push({ type: record.type, timestamp: record.timestamp });
+          hasShiftIn = true;
+          results.push(record);
+        }
       }
-    }
 
-    const latestShiftIn = [...shiftRows]
-      .filter(
-        (row) =>
-          row.type === "check-in" &&
-          Date.parse(String(row.timestamp)) <= shift.end.getTime(),
-      )
-      .sort(
-        (a, b) =>
-          Date.parse(String(b.timestamp)) - Date.parse(String(a.timestamp)),
-      )[0];
+      const latestShiftIn = [...shiftRows]
+        .filter(
+          (row) =>
+            row.type === "check-in" &&
+            Date.parse(String(row.timestamp)) <= shift.end.getTime(),
+        )
+        .sort(
+          (a, b) =>
+            Date.parse(String(b.timestamp)) - Date.parse(String(a.timestamp)),
+        )[0];
 
-    if (
-      (employee.autoCheckOut || employee.isVip) &&
-      !hasShiftOut &&
-      latestShiftIn &&
-      current >= effectiveShiftEnd
-    ) {
-      const record = await writeAttendance(
-        env,
-        employee,
-        "check-out",
-        effectiveShiftEnd.toISOString(),
-        "التلقائي",
-        "انصراف تلقائي حسب نهاية المناوبة للموظف VIP/التلقائي",
-      );
+      if (
+        (employee.autoCheckOut || employee.isVip) &&
+        !hasShiftOut &&
+        latestShiftIn &&
+        current >= effectiveShiftEnd
+      ) {
+        const record = await writeAttendance(
+          env,
+          employee,
+          "check-out",
+          effectiveShiftEnd.toISOString(),
+          "التلقائي",
+          "انصراف تلقائي حسب نهاية المناوبة للموظف VIP/التلقائي",
+        );
 
-      if (record) {
-        results.push(record);
+        if (record) {
+          results.push(record);
+        }
       }
     }
   }
