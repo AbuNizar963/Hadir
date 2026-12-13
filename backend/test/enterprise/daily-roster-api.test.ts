@@ -137,6 +137,56 @@ test("issued roster snapshots get unique database-bound serials and remain retri
   );
 });
 
+test("issued daily roster cancellation hides it from active versions but preserves the immutable snapshot", async () => {
+  const { DB, d1 } = createTestDb();
+  seedEmployee(d1);
+  seedAssignment(d1);
+  const issue = await handleEnterpriseApi(
+    jsonRequest("https://hadir.test/api/enterprise/rosters/daily/documents", "POST", {
+      month: "2026-12",
+      specialty: "تمريض",
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(issue?.status, 201);
+  const issued = ((await issue!.json()) as any).document;
+  const cancelled = await handleEnterpriseApi(
+    new Request(`https://hadir.test/api/enterprise/rosters/daily/documents/${issued.id}/cancel`, { method: "POST" }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(cancelled?.status, 200);
+  assert.equal(((await cancelled!.json()) as any).cancelled, true);
+
+  const list = await handleEnterpriseApi(
+    new Request("https://hadir.test/api/enterprise/rosters/daily?month=2026-12"),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(list?.status, 200);
+  const payload = (await list!.json()) as any;
+  assert.equal(payload.documents.length, 0);
+  assert.equal(payload.cancelledDocuments.length, 1);
+  assert.equal(payload.cancelledDocuments[0].documentNumber, issued.documentNumber);
+  assert.ok(payload.cancelledDocuments[0].cancelledAt);
+
+  const retained = await d1.prepare(
+    "SELECT snapshot_json FROM daily_roster_documents WHERE id=?",
+  ).bind(issued.id).first<any>();
+  assert.equal(retained?.snapshot_json, issued.snapshotJson);
+  const duplicate = await handleEnterpriseApi(
+    new Request(`https://hadir.test/api/enterprise/rosters/daily/documents/${issued.id}/cancel`, { method: "POST" }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(duplicate?.status, 409);
+});
+
 test("an empty or invalid daily roster cannot be issued", async () => {
   const { DB, d1 } = createTestDb();
   ensureEmployeePhone(d1);
