@@ -33,7 +33,8 @@ test("daily roster HTML creates one A4 page for every day of a 31-day month", ()
   assert.doesNotMatch(built.html, /نسخة معاينة|تاريخ الإصدار|اعتماد مسجل|التوقيع والختم|غير محفوظ|اسم مقترح|إلى مدير الإدارة|صفة مقترحة/);
   for (let day = 1; day <= 31; day += 1) {
     const key = `2026-12-${String(day).padStart(2, "0")}`;
-    assert.equal((built.html.match(new RegExp(key, "g")) || []).length, 1, key);
+    const printedDate = `2026/12/${String(day).padStart(2, "0")} م`;
+    assert.equal((built.html.match(new RegExp(printedDate, "g")) || []).length, 1, key);
   }
   assert.match(built.css, /@page\{size:A4 portrait/);
 });
