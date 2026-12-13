@@ -30,9 +30,10 @@ const emptyRoster = {
 
 test("daily roster HTML creates one A4 page for every day of a 31-day month", () => {
   const built = buildDailyRosterDocument(emptyRoster);
-  const pageCount = (built.html.match(/class="service-report daily-page/g) || []).length;
+  const pageCount = (built.html.match(/class="document-a4-page service-report daily-page/g) || []).length;
   assert.equal(pageCount, 31);
-  assert.equal((built.html.match(/لا توجد مناوبات مسجلة لهذا اليوم/g) || []).length, 31);
+  assert.equal((built.html.match(/class="empty-row"/g) || []).length, 31);
+  assert.doesNotMatch(built.html, /نسخة معاينة|تاريخ الإصدار|اعتماد مسجل|التوقيع والختم|غير محفوظ|اسم مقترح|إلى مدير الإدارة|صفة مقترحة/);
   for (let day = 1; day <= 31; day += 1) {
     const key = `2026-12-${String(day).padStart(2, "0")}`;
     assert.equal((built.html.match(new RegExp(key, "g")) || []).length, 1, key);
@@ -40,16 +41,22 @@ test("daily roster HTML creates one A4 page for every day of a 31-day month", ()
   assert.match(built.css, /@page\{size:A4 portrait/);
 });
 
-test("daily roster watermark is repeated as a 33 by 13 background grid behind page content", () => {
+test("daily roster watermark uses the Wathaeqi A4 repeating pattern behind page content", () => {
   const built = buildDailyRosterDocument(emptyRoster);
-  assert.equal((built.html.match(/class="watermark-grid"/g) || []).length, 31);
-  assert.equal((built.html.match(/class="watermark-row/g) || []).length, 31 * 33);
-  assert.equal((built.css.match(/font-family:ArefRuqaa,serif/g) || []).length, 1);
+  assert.equal((built.html.match(/class="document-watermark-layer"/g) || []).length, 31);
+  assert.equal((built.html.match(/class="watermark-text-row/g) || []).length, 31 * 33);
+  assert.match(built.css, /font-family:'Aref Ruqaa',serif/);
+  assert.match(built.html, /class="document-letterhead"/);
+  assert.match(built.html, /class="document-tricolor-stars-divider"/);
+  assert.match(built.css, /\.document-letterhead__row\{display:grid/);
   assert.match(built.html, /class="watermark-logo"/);
   assert.match(built.html, /class="daily-content"/);
-  assert.match(built.css, /grid-template-columns:repeat\(13/);
-  assert.match(built.css, /grid-template-rows:repeat\(33/);
-  assert.match(built.css, /\.daily-page \.watermark-logo\{position:absolute/);
+  assert.match(built.css, /gap:6\.16mm/);
+  assert.match(built.css, /translateX\(-10\.3mm\)/);
+  assert.match(built.css, /font-size:11pt/);
+  assert.match(built.css, /\.page-watermark \.watermark-logo\{position:absolute/);
+  assert.match(built.css, /\.document-a4-page\{box-sizing:border-box/);
+  assert.match(built.css, /grid-template-columns:minmax\(0,1fr\) 120px minmax\(0,1fr\)/);
 });
 test("daily roster prints employee, specialty, phone, and notes", () => {
   const built = buildDailyRosterDocument({
