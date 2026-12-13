@@ -15,6 +15,7 @@ const factBuilder = read("../backend/src/professional-attendance-fact-builder.ts
 const attendanceStatus = read("../src/lib/attendanceStatus.ts");
 const reportPrintCss = read("../public/report-print.css");
 const reportApi = read("../backend/src/professional-attendance-report-api.ts");
+const automaticAttendance = read("../backend/src/attendance-engine-automatic-commands.ts");
 
 const checks = [
   [
@@ -145,6 +146,18 @@ const checks = [
     "Historical reports retain the canonical rotation visibility rule",
     reportEngine.includes("isRotationVisibleDay") &&
       reportEngine.includes("shouldIncludeReportRow"),
+  ],
+  [
+    "Automatic VIP checkout recovers the just-ended rotation and overnight shift boundary",
+    automaticAttendance.includes("previousShift.isWorkDay") &&
+      automaticAttendance.includes("checkoutGraceMs") &&
+      automaticAttendance.includes("getAttendanceShiftForDay(employee, previousDay, tz)"),
+  ],
+  [
+    "Professional report source classification recognizes the current CENTRAL_AUTO device identity",
+    reportEngine.includes("LIKE 'CENTRAL_AUTO:%'") &&
+      reportEngine.includes("'CENTRAL_ENGINE'") &&
+      reportApi.includes('deviceId.startsWith("CENTRAL_AUTO:")'),
   ],
 ];
 
