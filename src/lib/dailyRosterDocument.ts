@@ -47,6 +47,7 @@ export type DailyRosterDocumentContent = {
   month: string;
   specialty: string;
   assignments: DailyRosterAssignment[];
+  specialtyOrder?: string[];
   documentNumber?: string;
   issuedAt?: string;
   dailyPages?: boolean;
@@ -103,9 +104,9 @@ function formatDailyCaptionDate(dateKey: string, timezone = "Asia/Damascus"): st
     weekday: "long",
     timeZone: timezone,
   }).format(date);
-  const hijriDate = formatHijriDate(dateKey, timezone);
+  const hijriDate = formatHijriDate(dateKey, timezone).replace(/[\u200e\u200f\u202a-\u202e]/g, "").replace(/\s*هـ\.?\s*$/u, "").trim();
   const gregorianDate = dateKey.replace(/-/g, "/");
-  return `يوم ${weekday} الواقع في ${hijriDate} هـ الموافق ${gregorianDate}`;
+  return `يوم ${weekday} الواقع في ${hijriDate} هـ الموافق ${gregorianDate} م`;
 }
 
 function safeLogoUrl(value: unknown): string {
@@ -148,11 +149,17 @@ export function buildDailyRosterDocument(
   const visiblePositions = Array.isArray(template.visiblePositions)
     ? template.visiblePositions.map(String).filter(Boolean)
     : [];
+  const specialtyOrder = Array.isArray(input.specialtyOrder)
+    ? input.specialtyOrder.map(String)
+    : [];
+  const specialtyOrderIndex = new Map(specialtyOrder.map((item, index) => [item, index]));
   const sourceRows = visiblePositions.length
     ? input.assignments.filter((row) => visiblePositions.includes(String(row.position || row.specialty || "")))
     : input.assignments;
   const rows = [...sourceRows].sort(
     (left, right) => left.rosterDate.localeCompare(right.rosterDate)
+      || (specialtyOrderIndex.get(String(left.specialty || "")) ?? Number.MAX_SAFE_INTEGER)
+        - (specialtyOrderIndex.get(String(right.specialty || "")) ?? Number.MAX_SAFE_INTEGER)
       || String(left.specialty).localeCompare(String(right.specialty), "ar")
       || Number(left.sortOrder || 0) - Number(right.sortOrder || 0)
       || String(left.employeeName || "").localeCompare(String(right.employeeName || ""), "ar"),
@@ -198,7 +205,10 @@ export function buildDailyRosterDocument(
   const dailyKeys = dailyPages ? monthDateKeys(input.month) : [];
   const dailyMarkup = dailyPages ? dailyKeys.map((dateKey, pageIndex) => {
     const dayRows = rows.filter((row) => row.rosterDate === dateKey).sort(
-      (left, right) => String(left.specialty || "").localeCompare(String(right.specialty || ""), "ar")
+      (left, right) =>
+        (specialtyOrderIndex.get(String(left.specialty || "")) ?? Number.MAX_SAFE_INTEGER)
+          - (specialtyOrderIndex.get(String(right.specialty || "")) ?? Number.MAX_SAFE_INTEGER)
+        || String(left.specialty || "").localeCompare(String(right.specialty || ""), "ar")
         || Number(left.sortOrder || 0) - Number(right.sortOrder || 0)
         || String(left.employeeName || "").localeCompare(String(right.employeeName || ""), "ar"),
     );
