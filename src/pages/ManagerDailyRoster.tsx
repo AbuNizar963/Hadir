@@ -25,6 +25,7 @@ import {
   Check,
   RefreshCw,
   Settings2,
+  Printer,
   Users,
 } from "lucide-react";
 import type { Employee } from "@/types";
