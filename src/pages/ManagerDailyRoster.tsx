@@ -43,7 +43,11 @@ type RosterTemplate = {
   headerRight: string;
   headerLeft: string;
   recipient: string;
+  signerRank: string;
   signerName: string;
+  signerRole: string;
+  signerUnit: string;
+  /** Legacy field retained for older saved roster templates. */
   signerTitle: string;
   dailyPages: boolean;
   watermark: boolean;
@@ -84,7 +88,10 @@ const defaultTemplate: RosterTemplate = {
   headerRight: "",
   headerLeft: "",
   recipient: "",
-  signerName: "",
+  signerRank: "المقدم",
+  signerName: "غسان صالح كنو",
+  signerRole: "رئيس قسم شرطة",
+  signerUnit: "الشهباء",
   signerTitle: "",
   dailyPages: true,
   watermark: true,
@@ -135,7 +142,12 @@ function normalizeTemplate(value: unknown): RosterTemplate {
     headerRight: typeof config.headerRight === "string" ? config.headerRight : defaultTemplate.headerRight,
     headerLeft: typeof config.headerLeft === "string" ? config.headerLeft : defaultTemplate.headerLeft,
     recipient: typeof config.recipient === "string" ? config.recipient : defaultTemplate.recipient,
+    signerRank: typeof config.signerRank === "string" ? config.signerRank : defaultTemplate.signerRank,
     signerName: typeof config.signerName === "string" ? config.signerName : defaultTemplate.signerName,
+    signerRole: typeof config.signerRole === "string"
+      ? config.signerRole
+      : typeof config.signerTitle === "string" ? config.signerTitle : defaultTemplate.signerRole,
+    signerUnit: typeof config.signerUnit === "string" ? config.signerUnit : defaultTemplate.signerUnit,
     signerTitle: typeof config.signerTitle === "string" ? config.signerTitle : defaultTemplate.signerTitle,
     dailyPages: typeof config.dailyPages === "boolean" ? config.dailyPages : defaultTemplate.dailyPages,
     watermark: typeof config.watermark === "boolean" ? config.watermark : defaultTemplate.watermark,
@@ -689,16 +701,22 @@ export default function ManagerDailyRoster() {
             <details className="rounded-xl border p-4">
               <summary className="flex cursor-pointer list-none items-center gap-2 font-semibold"><Settings2 className="h-4 w-4" />إعدادات مظهر الوثيقة</summary>
               <div className="mt-4 space-y-4">
-                <label className="block space-y-1.5 text-sm font-semibold">عنوان الوثيقة<textarea className="input min-h-14 w-full" rows={2} value={template.title} maxLength={160} onChange={(event) => setTemplate((current) => ({ ...current, title: event.target.value }))} /></label>
                 <label className="block space-y-1.5 text-sm font-semibold">الجهة المخاطبة<textarea className="input min-h-14 w-full" rows={2} value={template.recipient} onChange={(event) => setTemplate((current) => ({ ...current, recipient: event.target.value }))} maxLength={300} placeholder="مثال: إلى السيد/ة …" /></label>
+                <label className="block space-y-1.5 text-sm font-semibold">عنوان الوثيقة<textarea className="input min-h-14 w-full" rows={2} value={template.title} maxLength={160} onChange={(event) => setTemplate((current) => ({ ...current, title: event.target.value }))} /></label>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="space-y-1.5 text-sm font-semibold">الترويسة العربية<textarea className="input min-h-20 w-full" value={template.headerRight} onChange={(event) => setTemplate((current) => ({ ...current, headerRight: event.target.value }))} maxLength={500} placeholder="اختياري؛ يستخدم اسم الجهة من الإعدادات عند تركه فارغاً" /></label>
                   <label className="space-y-1.5 text-sm font-semibold">الترويسة الإنجليزية<textarea className="input min-h-20 w-full" dir="ltr" value={template.headerLeft} onChange={(event) => setTemplate((current) => ({ ...current, headerLeft: event.target.value }))} maxLength={500} placeholder="اختياري" /></label>
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="space-y-1.5 text-sm font-semibold">اسم الموقّع المقترح<textarea className="input min-h-14 w-full" rows={2} value={template.signerName} onChange={(event) => setTemplate((current) => ({ ...current, signerName: event.target.value }))} maxLength={160} /></label>
-                  <label className="space-y-1.5 text-sm font-semibold">صفة الموقّع المقترحة<textarea className="input min-h-14 w-full" rows={2} value={template.signerTitle} onChange={(event) => setTemplate((current) => ({ ...current, signerTitle: event.target.value }))} maxLength={160} /></label>
-                </div>
+                <fieldset className="space-y-3 rounded-lg border p-3">
+                  <legend className="px-1 text-sm font-semibold">التوقيع — مطابق لقالب Wathaeqi</legend>
+                  <p className="text-xs leading-5 text-muted-foreground">يظهر التوقيع أسفل الصفحة بمحاذاة اليسار، بسطرين: رتبة المسؤول واسمه، ثم صفته واسم الوحدة. تُحفظ هذه البيانات ضمن إعدادات مظهر الوثيقة.</p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="space-y-1.5 text-sm font-semibold">رتبة رئيس الوحدة<textarea className="input min-h-14 w-full" rows={2} value={template.signerRank} onChange={(event) => setTemplate((current) => ({ ...current, signerRank: event.target.value }))} maxLength={160} /></label>
+                    <label className="space-y-1.5 text-sm font-semibold">اسم رئيس الوحدة<textarea className="input min-h-14 w-full" rows={2} value={template.signerName} onChange={(event) => setTemplate((current) => ({ ...current, signerName: event.target.value }))} maxLength={160} /></label>
+                    <label className="space-y-1.5 text-sm font-semibold">صفة المسؤول<textarea className="input min-h-14 w-full" rows={2} value={template.signerRole} onChange={(event) => setTemplate((current) => ({ ...current, signerRole: event.target.value }))} maxLength={160} /></label>
+                    <label className="space-y-1.5 text-sm font-semibold">اسم الوحدة<textarea className="input min-h-14 w-full" rows={2} value={template.signerUnit} onChange={(event) => setTemplate((current) => ({ ...current, signerUnit: event.target.value }))} maxLength={160} /></label>
+                  </div>
+                </fieldset>
                 <fieldset className="space-y-2 rounded-lg border p-3">
                   <legend className="px-1 text-sm font-semibold">تنسيق التاريخين الهجري والميلادي</legend>
                   <p className="text-xs text-muted-foreground">يُطبّق الخط والحجم والسماكة نفسها على التاريخين معاً.</p>

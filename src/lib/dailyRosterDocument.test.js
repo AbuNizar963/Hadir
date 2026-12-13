@@ -83,3 +83,20 @@ test("daily roster prints employee, specialty, phone, and notes", () => {
   assert.match(built.html, /0999999999/);
   assert.match(built.html, /ملاحظة داخلية/);
 });
+
+test("daily roster signature matches Wathaeqi two-line order, placement, and typography", () => {
+  const built = buildDailyRosterDocument({
+    ...emptyRoster,
+    template: {
+      ...emptyRoster.template,
+      signerRank: "المقدم",
+      signerName: "غسان صالح كنو",
+      signerRole: "رئيس قسم شرطة",
+      signerUnit: "الشهباء",
+    },
+  });
+  assert.ok(built.html.includes('<footer class="signature-area" dir="rtl"><div class="signature-label"><p>المقدم غسان صالح كنو</p><p>رئيس قسم شرطة الشهباء</p></div></footer>'));
+  assert.ok(built.css.includes("width:min(48%,320px);margin:8mm 0 0 auto;text-align:center"));
+  assert.ok(built.css.includes("font-size:12pt;font-weight:600;line-height:1.7"));
+  assert.doesNotMatch(built.html, /signature-line/);
+});
