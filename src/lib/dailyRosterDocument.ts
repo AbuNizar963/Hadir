@@ -27,6 +27,9 @@ type RosterTemplate = {
   showLogo?: boolean;
   showWatermarkText?: boolean;
   visiblePositions?: string[];
+  dateFontFamily?: "Amiri" | "Aref Ruqaa";
+  dateFontSize?: number;
+  dateFontWeight?: "400" | "700";
 };
 
 type RosterBranding = {
@@ -71,19 +74,24 @@ function escapeHtml(value: unknown): string {
 }
 
 function escapeLines(value: unknown): string {
-  return escapeHtml(value).replace(/\r?\n/g, "<br>");
+  return escapeHtml(value).replace(/\r\n|\r|\n/g, "<br>");
+}
+
+function dateFromKey(dateKey: string): Date {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day, 12));
 }
 
 function formatDate(dateKey: string, timezone = "Asia/Damascus"): string {
-  const [year, month, day] = dateKey.split("-").map(Number);
-  const date = new Date(Date.UTC(year, month - 1, day, 12));
   return new Intl.DateTimeFormat("ar-SY-u-ca-gregory-nu-latn", {
-    weekday: "long",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    timeZone: timezone,
-  }).format(date);
+    weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: timezone,
+  }).format(dateFromKey(dateKey));
+}
+
+function formatHijriDate(dateKey: string, timezone = "Asia/Damascus"): string {
+  return new Intl.DateTimeFormat("ar-SA-u-ca-islamic-umalqura-nu-latn", {
+    year: "numeric", month: "long", day: "numeric", timeZone: timezone,
+  }).format(dateFromKey(dateKey));
 }
 
 function safeLogoUrl(value: unknown): string {
@@ -137,6 +145,13 @@ export function buildDailyRosterDocument(
   );
   const columns = defaultColumns(template.columns);
   const title = String(template.title || "جدول المناوبات اليومية").trim() || "جدول المناوبات اليومية";
+  const recipient = String(template.recipient || "").trim();
+  const signerName = String(template.signerName || "").trim();
+  const signerTitle = String(template.signerTitle || "").trim();
+  const dateFontFamily = template.dateFontFamily === "Aref Ruqaa" ? "Aref Ruqaa" : "Amiri";
+  const dateFontSize = Math.max(8, Math.min(24, Number(template.dateFontSize ?? 14)));
+  const dateFontWeight = template.dateFontWeight === "400" ? "400" : "700";
+  const dateTextStyle = `font-family:'${dateFontFamily}';font-size:${dateFontSize}pt;font-weight:${dateFontWeight};direction:rtl;unicode-bidi:isolate;`;
   const brandName = String(branding.brandName || "حاضِر").trim();
   const companyName = String(branding.companyName || "").trim();
   const departmentName = String(branding.departmentName || "").trim();
@@ -181,7 +196,7 @@ export function buildDailyRosterDocument(
     const watermark = showWatermark || showLogo
       ? `<div class="document-watermark-layer" aria-hidden="true" style="--document-watermark-opacity:${opacity};--document-watermark-scale:${scale}"><div class="page-watermark" style="top:0;width:100%;height:100%;">${showWatermark ? `<div class="watermark-text-pattern">${Array.from({ length: 33 }, (_, rowIndex) => `<div class="watermark-text-row${rowIndex % 2 ? " watermark-text-row-offset" : ""}">${Array.from({ length: 13 }, () => `<span>${escapeHtml(watermarkText)}</span>`).join("")}</div>`).join("")}</div>` : ""}${showLogo ? `<img class="watermark-logo" src="${escapeHtml(logoUrl)}" alt="">` : ""}</div></div>`
       : "";
-    return `<section class="document-a4-page service-report daily-page${pageIndex === dailyKeys.length - 1 ? " last-daily-page" : ""}" dir="rtl">${watermark}<div class="daily-content"><header class="document-letterhead" dir="rtl"><div class="document-letterhead__row"><div class="document-letterhead__cell document-letterhead__side document-letterhead__side--right" dir="rtl">${escapeLines(headerRight).split("<br>").map((line) => `<p class="document-letterhead__side-line">${line || "&nbsp;"}</p>`).join("")}</div><div class="document-letterhead__cell document-letterhead__logo-cell">${showLogo ? `<img src="${escapeHtml(logoUrl)}" alt="الشعار الرسمي" width="120" height="120">` : ""}</div><div class="document-letterhead__cell document-letterhead__side document-letterhead__side--left" dir="ltr">${escapeLines(headerLeft).split("<br>").map((line) => `<p class="document-letterhead__side-line">${line || "&nbsp;"}</p>`).join("")}</div></div><div class="document-tricolor-stars-divider"><span class="document-tricolor-stars-divider__line document-tricolor-stars-divider__line--black"></span><svg class="document-tricolor-stars-divider__stars" viewBox="0 0 58 18" aria-hidden="true" focusable="false"><path d="M8.5 1.2 10.4 6l5.8.4-4.4 3.7 1.4 5.6-4.7-3-4.7 3 1.4-5.6L.8 6.4 6.6 6l1.9-4.8Z"/><path d="M29 1.2 30.9 6l5.8.4-4.4 3.7 1.4 5.6-4.7-3-4.7 3 1.4-5.6-4.4-3.7 5.8-.4L29 1.2Z"/><path d="M49.5 1.2 51.4 6l5.8.4-4.4 3.7 1.4 5.6-4.7-3-4.7 3 1.4-5.6-4.4-3.7 5.8-.4 1.9-4.8Z"/></svg><span class="document-tricolor-stars-divider__line document-tricolor-stars-divider__line--green"></span></div></header><section class="table-wrap"><table><caption class="daily-date"><strong>${escapeHtml(formatDate(dateKey, timezone))}</strong><bdi>${escapeHtml(dateKey)}</bdi></caption><thead><tr><th class="row-number">م</th>${columns.map((column) => `<th>${escapeHtml(COLUMN_LABELS[column])}</th>`).join("")}</tr></thead><tbody>${dailyRows || dailyEmpty}</tbody></table></section></div></section>`;
+    return `<section class="document-a4-page service-report daily-page${pageIndex === dailyKeys.length - 1 ? " last-daily-page" : ""}" dir="rtl">${watermark}<div class="daily-content"><header class="document-letterhead" dir="rtl"><div class="document-letterhead__row"><div class="document-letterhead__cell document-letterhead__side document-letterhead__side--right" dir="rtl">${escapeLines(headerRight).split("<br>").map((line) => `<p class="document-letterhead__side-line">${line || "&nbsp;"}</p>`).join("")}</div><div class="document-letterhead__cell document-letterhead__logo-cell">${showLogo ? `<img src="${escapeHtml(logoUrl)}" alt="الشعار الرسمي" width="120" height="120">` : ""}</div><div class="document-letterhead__cell document-letterhead__side document-letterhead__side--left" dir="ltr">${escapeLines(headerLeft).split("<br>").map((line) => `<p class="document-letterhead__side-line">${line || "&nbsp;"}</p>`).join("")}</div></div><div class="document-tricolor-stars-divider"><span class="document-tricolor-stars-divider__line document-tricolor-stars-divider__line--black"></span><svg class="document-tricolor-stars-divider__stars" viewBox="0 0 58 18" aria-hidden="true" focusable="false"><path d="M8.5 1.2 10.4 6l5.8.4-4.4 3.7 1.4 5.6-4.7-3-4.7 3 1.4-5.6L.8 6.4 6.6 6l1.9-4.8Z"/><path d="M29 1.2 30.9 6l5.8.4-4.4 3.7 1.4 5.6-4.7-3-4.7 3 1.4-5.6-4.4-3.7 5.8-.4L29 1.2Z"/><path d="M49.5 1.2 51.4 6l5.8.4-4.4 3.7 1.4 5.6-4.7-3-4.7 3 1.4-5.6-4.4-3.7 5.8-.4 1.9-4.8Z"/></svg><span class="document-tricolor-stars-divider__line document-tricolor-stars-divider__line--green"></span></div></header>${title ? `<h1 class="daily-document-title">${escapeLines(title)}</h1>` : ""}${recipient ? `<p class="recipient-line">${escapeLines(recipient)}</p>` : ""}<section class="table-wrap"><table><caption class="daily-date"><strong class="daily-date-value" style="${dateTextStyle}">الميلادي: ${escapeHtml(formatDate(dateKey, timezone))}</strong><bdi class="daily-date-value" style="${dateTextStyle}">الهجري: ${escapeHtml(formatHijriDate(dateKey, timezone))}</bdi></caption><thead><tr><th class="row-number">م</th>${columns.map((column) => `<th>${escapeHtml(COLUMN_LABELS[column])}</th>`).join("")}</tr></thead><tbody>${dailyRows || dailyEmpty}</tbody></table></section>${signerName || signerTitle ? `<section class="signature-area"><div class="signature-label">${signerTitle ? `<span>${escapeLines(signerTitle)}</span>` : ""}${signerName ? `<p>${escapeLines(signerName)}</p>` : ""}<div class="signature-line"></div></div></section>` : ""}</div></section>`;
   }).join("") : "";
   const html = dailyPages
     ? `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · ${escapeHtml(input.month)}</title></head><body><main class="daily-document" dir="rtl">${dailyMarkup}</main></body></html>`
