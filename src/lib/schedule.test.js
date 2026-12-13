@@ -69,7 +69,7 @@ test("ROTATION respects its start date and on/off cycle, including the start dat
   // The two-day work block ends at 15:00 on the first rest day.
   assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-03", "UTC"), true);
   assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-04", "UTC"), false);
-  assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-05", "UTC"), true);
+  assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-05", "UTC"), true);\n  assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-06", "UTC"), false);
 });
 
 test("invalid dates, schedules, and time zones fail closed", () => {
@@ -97,4 +97,13 @@ test("invalid dates, schedules, and time zones fail closed", () => {
     false,
   );
   assert.equal(isEmployeeScheduledOnDate(null, "2024-01-01", "UTC"), false);
+});
+
+\ntest("ROTATION roster eligibility is limited to the local start date, including late starts", () => {
+  const employee = rotation({ workStartTime: "22:00", workEndTime: "06:00" });
+  assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-01", "UTC"), true);
+  assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-02", "UTC"), false);
+  assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-03", "UTC"), false);
+  assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-04", "UTC"), false);
+  assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-05", "UTC"), true);
 });
