@@ -6,14 +6,11 @@ import { getEmployees, getSettings } from "@/lib/storage";
 import {
   getBackendCompanyLogoUrl,
   getBackendDailyRoster,
-  cancelBackendDailyRosterDocument,
   getBackendEmployees,
-  issueBackendDailyRosterDocument,
   saveBackendDailyRosterAssignment,
   saveBackendDailyRosterMonth,
   deleteBackendDailyRosterAssignment,
   type DailyRosterAssignment,
-  type DailyRosterIssuedDocument,
 } from "@/lib/backend";
 import { isEmployeeScheduledOnDate } from "@/lib/schedule";
 import {
@@ -27,15 +24,9 @@ import {
   AlertCircle,
   CalendarDays,
   Check,
-  Clock3,
-  Download,
-  FileCheck2,
-  FileText,
-  Printer,
   RefreshCw,
   Settings2,
   Users,
-  XCircle,
 } from "lucide-react";
 import type { Employee } from "@/types";
 
@@ -67,20 +58,8 @@ type RosterTemplate = {
   dateFontWeight: "400" | "700";
 };
 
-type RosterSnapshot = {
-  month?: string;
-  specialty?: string;
-  specialties?: string[];
-  dailyPages?: boolean;
-  assignments?: DailyRosterAssignment[];
-  template?: Partial<RosterTemplate>;
-  branding?: Record<string, unknown>;
-  issuedAt?: string;
-};
-
 const today = new Date();
 const monthKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
-const dateKey = `${monthKey}-${String(today.getDate()).padStart(2, "0")}`;
 const columnLabels: Record<ColumnKey, string> = {
   name: "اسم الموظف",
   position: "الاختصاص",
@@ -112,28 +91,6 @@ const defaultTemplate: RosterTemplate = {
   dateFontSize: 14,
   dateFontWeight: "700",
 };
-
-function formatDay(dateValue: string): string {
-  const date = new Date(`${dateValue}T12:00:00`);
-  if (Number.isNaN(date.getTime())) return dateValue;
-  return new Intl.DateTimeFormat("ar-SY-u-ca-gregory", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    timeZone: getSystemTimeZone(),
-  }).format(date);
-}
-
-function formatIssuedAt(value: string): string {
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return value;
-  return new Intl.DateTimeFormat("ar-SY-u-ca-gregory", {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: getSystemTimeZone(),
-  }).format(date);
-}
 
 function normalizeTemplate(value: unknown): RosterTemplate {
   if (!value || typeof value !== "object" || Array.isArray(value)) return defaultTemplate;
@@ -189,44 +146,19 @@ function getBranding(): Record<string, unknown> {
   };
 }
 
-function snapshotDocument(document: DailyRosterIssuedDocument): DailyRosterDocumentContent {
-  let snapshot: RosterSnapshot = {};
-  try {
-    snapshot = JSON.parse(document.snapshotJson) as RosterSnapshot;
-  } catch {
-    throw new Error("تعذرت قراءة النسخة المحفوظة من الوثيقة.");
-  }
-  return {
-    month: String(snapshot.month || document.month),
-    specialty: String(snapshot.specialty ?? document.specialty),
-    dailyPages: snapshot.dailyPages === true,
-    assignments: Array.isArray(snapshot.assignments) ? snapshot.assignments : [],
-    documentNumber: document.documentNumber,
-    issuedAt: document.issuedAt || snapshot.issuedAt,
-    template: normalizeTemplate(snapshot.template),
-    branding: (snapshot.branding || {}) as DailyRosterDocumentContent["branding"],
-  };
-}
-
 export default function ManagerDailyRoster() {
   const [month, setMonth] = useState(monthKey);
-  const [date, setDate] = useState(dateKey);
   const [selectedSpecialties, setSelectedSpecialties] = useState<string[]>([]);
   const [employees, setEmployees] = useState<Employee[]>(getEmployees());
   const [assignments, setAssignments] = useState<DailyRosterAssignment[]>([]);
-  const [documents, setDocuments] = useState<DailyRosterIssuedDocument[]>([]);
-  const [cancelledDocuments, setCancelledDocuments] = useState<DailyRosterIssuedDocument[]>([]);
-  const [documentsReady, setDocumentsReady] = useState(true);
-  const [cancellationReady, setCancellationReady] = useState(true);
   const [template, setTemplate] = useState<RosterTemplate>(defaultTemplate);
   const [loading, setLoading] = useState(false);
   const [savingAssignmentKeys, setSavingAssignmentKeys] = useState<string[]>([]);
   const [savingTemplate, setSavingTemplate] = useState(false);
-  const [issuing, setIssuing] = useState(false);
-  const [downloadingId, setDownloadingId] = useState<number | null>(null);
-  const [cancellingId, setCancellingId] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [specialtySearch, setSpecialtySearch] = useState("");
+  const [employeeSearch, setEmployeeSearch] = useState("");
   const loadSequence = useRef(0);
   const templateLoaded = useRef(false);
 
@@ -237,6 +169,7 @@ export default function ManagerDailyRoster() {
     [employees],
   );
   const selectedSpecialtySet = useMemo(() => new Set(selectedSpecialties), [selectedSpecialties]);
+  const filteredSpecialties = useMemo(() => specialties.filter((item) => item.toLocaleLowerCase("ar").includes(specialtySearch.trim().toLocaleLowerCase("ar"))), [specialties, specialtySearch]);
   const employeesForSpecialties = useMemo(
     () => selectedSpecialties.length
       ? employees.filter((employee) => Array.isArray(employee.specialties)
@@ -279,14 +212,12 @@ export default function ManagerDailyRoster() {
         || left.sortOrder - right.sortOrder
         || String(left.employeeName || "").localeCompare(String(right.employeeName || ""), "ar"));
   }, [assignments, employeeById, monthDateKeys, selectedSpecialtySet, selectedSpecialties.length]);
-  const dayAssignments = useMemo(
-    () => calculatedAssignments.filter((assignment) => assignment.rosterDate === date),
-    [calculatedAssignments, date],
-  );
   const scheduledEmployees = useMemo(
-    () => date ? employeesForSpecialties.filter((employee) => isEmployeeScheduledOnDate(employee, date, getSystemTimeZone())) : [],
-    [date, employeesForSpecialties],
+    () => employeesForSpecialties.filter((employee) => monthDateKeys.some((rosterDate) => isEmployeeScheduledOnDate(employee, rosterDate, getSystemTimeZone()))),
+    [employeesForSpecialties, monthDateKeys],
   );
+  const filteredScheduledEmployees = useMemo(() => scheduledEmployees.filter((employee) => `${employee.name} ${employee.phone || ""}`.toLocaleLowerCase("ar").includes(employeeSearch.trim().toLocaleLowerCase("ar"))), [scheduledEmployees, employeeSearch]);
+  const scheduledDayCount = useCallback((employee: Employee) => monthDateKeys.filter((rosterDate) => isEmployeeScheduledOnDate(employee, rosterDate, getSystemTimeZone())).length, [monthDateKeys]);
   const calculatedAssignmentKeys = useMemo(
     () => new Set(calculatedAssignments.map((assignment) => `${assignment.rosterDate}|${assignment.specialty}|${assignment.employeeId}`)),
     [calculatedAssignments],
@@ -307,22 +238,6 @@ export default function ManagerDailyRoster() {
       || template.visiblePositions.includes(String(assignment.specialty || ""))),
     [calculatedAssignments, template.visiblePositions],
   );
-  const monthSummary = useMemo(() => {
-    const summary = new Map<string, { name: string; specialty: string; days: Set<string> }>();
-    visibleAssignments.forEach((assignment) => {
-      const key = `${assignment.employeeId}:${assignment.specialty}`;
-      const row = summary.get(key) || {
-        name: assignment.employeeName || "اسم غير متاح",
-        specialty: assignment.specialty,
-        days: new Set<string>(),
-      };
-      row.days.add(assignment.rosterDate);
-      summary.set(key, row);
-    });
-    return Array.from(summary.values())
-      .map((row) => ({ ...row, count: row.days.size }))
-      .sort((left, right) => right.count - left.count || left.name.localeCompare(right.name, "ar"));
-  }, [visibleAssignments]);
   const assignmentsForDocument = visibleAssignments;
 
   const load = useCallback(async () => {
@@ -334,10 +249,6 @@ export default function ManagerDailyRoster() {
       if (sequence !== loadSequence.current) return;
       const loadedAssignments = result.assignments || [];
       setAssignments(loadedAssignments);
-      setDocuments(result.documents || []);
-      setCancelledDocuments(result.cancelledDocuments || []);
-      setDocumentsReady(result.documentsReady !== false);
-      setCancellationReady(result.cancellationReady !== false);
       const savedTemplate = result.templates?.find((item) => item.specialty === "__default__")?.configJson;
       let normalizedTemplate = defaultTemplate;
       try {
@@ -365,8 +276,6 @@ export default function ManagerDailyRoster() {
     } catch (cause) {
       if (sequence !== loadSequence.current) return;
       setAssignments([]);
-      setDocuments([]);
-      setCancelledDocuments([]);
       setError(cause instanceof Error ? cause.message : "تعذر تحميل المناوبات.");
     } finally {
       if (sequence === loadSequence.current) setLoading(false);
@@ -486,10 +395,6 @@ export default function ManagerDailyRoster() {
 
   const toggleAssignment = (employee: Employee, specialty: string, checked: boolean) => {
     const employeeId = String(employee.id);
-    if (!date || !date.startsWith(`${month}-`) || !isEmployeeScheduledOnDate(employee, date, getSystemTimeZone())) {
-      setError("لا يمكن اختيار موظف لا يشمله جدول العمل في التاريخ المحدد.");
-      return;
-    }
     setError("");
     setNotice("");
     setTemplate((current) => {
@@ -506,31 +411,6 @@ export default function ManagerDailyRoster() {
         },
       };
     });
-  };
-
-  const saveAssignmentNotes = async (employee: Employee, specialty: string, value: string) => {
-    const employeeId = String(employee.id);
-    const key = `${date}|${specialty}|${employeeId}`;
-    if (savingAssignmentKeys.includes(key)) return;
-    setSavingAssignmentKeys((current) => [...current, key]);
-    setError("");
-    try {
-      await saveBackendDailyRosterAssignment({
-        rosterDate: date,
-        specialty,
-        employeeId,
-        position: specialty,
-        notes: value.trim(),
-        sortOrder: assignments.find((item) => item.rosterDate === date && item.specialty === specialty && item.employeeId === employeeId)?.sortOrder || 0,
-      });
-      setAssignments((current) => current.map((item) => item.rosterDate === date && item.specialty === specialty && item.employeeId === employeeId ? { ...item, notes: value.trim() } : item));
-      setNotice("تم حفظ الملاحظات تلقائياً.");
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "تعذر حفظ الملاحظات.");
-      await load();
-    } finally {
-      setSavingAssignmentKeys((current) => current.filter((item) => item !== key));
-    }
   };
 
   useEffect(() => {
@@ -563,85 +443,10 @@ export default function ManagerDailyRoster() {
     }
   };
 
-  const issueDocument = async () => {
-    if (!selectedSpecialties.length) {
-      setError("اختر اختصاصاً واحداً على الأقل لإصدار وثيقة الشهر.");
-      return;
-    }
-    if (!documentsReady) {
-      setError("سجل الوثائق غير مهيأ على الخادم بعد. يلزم تطبيق ترحيل قاعدة البيانات 0052.");
-      return;
-    }
-    setIssuing(true);
-    setError("");
-    setNotice("");
-    try {
-      const issued = await issueBackendDailyRosterDocument({
-        month,
-        specialty: selectedSpecialties.length === 1 ? selectedSpecialties[0] : "",
-        specialties: selectedSpecialties,
-        assignments: assignmentsForDocument.map(({ rosterDate, specialty: rowSpecialty, employeeId }) => ({
-          rosterDate, specialty: rowSpecialty, employeeId,
-        })),
-        dailyPages: true,
-        template: { ...template, dailyPages: true },
-        branding: getBranding(),
-      });
-      setNotice(`أُصدرت وثيقة الشهر ${issued.document.documentNumber} بعدد ${monthDateKeys.length} صفحة يومية. الإصدار لا يسجل اعتماداً إدارياً.`);
-      await load();
-      try {
-        await downloadDailyRosterPdf(snapshotDocument(issued.document));
-      } catch (pdfError) {
-        setError(`حُفظ الإصدار ${issued.document.documentNumber}، لكن تعذر تنزيل PDF: ${pdfError instanceof Error ? pdfError.message : "خطأ غير معروف"}. يمكنك إعادة تنزيله من سجل الإصدارات.`);
-      }
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "تعذر إصدار الوثيقة.");
-    } finally {
-      setIssuing(false);
-    }
-  };
-
-  const downloadIssuedDocument = async (document: DailyRosterIssuedDocument) => {
-    setDownloadingId(document.id);
-    setError("");
-    try {
-      await downloadDailyRosterPdf(snapshotDocument(document));
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "تعذر تنزيل الوثيقة.");
-    } finally {
-      setDownloadingId(null);
-    }
-  };
-
-  const previewIssuedDocument = async (document: DailyRosterIssuedDocument) => {
-    try {
-      await openDailyRosterPrintPreview(snapshotDocument(document));
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "تعذرت معاينة الوثيقة.");
-    }
-  };
-
-  const cancelIssuedDocument = async (document: DailyRosterIssuedDocument) => {
-    const confirmed = window.confirm(`هل تريد إلغاء الإصدار ${document.documentNumber}؟ سيختفي من الإصدارات النشطة ويبقى محفوظاً في سجل الإصدارات الملغاة.`);
-    if (!confirmed) return;
-    setCancellingId(document.id);
-    setError("");
-    setNotice("");
-    try {
-      await cancelBackendDailyRosterDocument(document.id);
-      setNotice(`تم إلغاء الإصدار ${document.documentNumber} مع الاحتفاظ بسجله.`);
-      await load();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "تعذر إلغاء الإصدار.");
-    } finally {
-      setCancellingId(null);
-    }
-  };
-
   return (
     <ManagerLayout
       title="المناوبون يومياً"
-      subtitle="إسناد المناوبة حسب دوام الموظفين الفعلي وإصدار نسخة وثيقة محفوظة"
+      subtitle="اختيار اختصاصات وموظفين الشهر وفق جداول الدوام الفعلية"
       actions={(
         <Button variant="outline" onClick={() => void load()} disabled={loading}>
           <RefreshCw className={`ml-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
