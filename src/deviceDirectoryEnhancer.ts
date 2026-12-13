@@ -7,11 +7,6 @@ type EmployeeDirectoryRow = Awaited<
   ReturnType<typeof getBackendEmployees>
 >[number];
 
-type EmployeeCard = {
-  card: HTMLElement;
-  job: HTMLElement;
-};
-
 let cachedRows: EmployeeDirectoryRow[] | null = null;
 let cachedRowsAt = 0;
 let rowsPromise: Promise<EmployeeDirectoryRow[]> | null = null;
@@ -98,14 +93,6 @@ async function isOwner(): Promise<boolean> {
     });
 
   return ownerPromise;
-}
-
-function getEmployeeCard(card: HTMLElement): EmployeeCard | undefined {
-  const job = Array.from(card.querySelectorAll<HTMLElement>(".mono")).find(
-    (element) => Boolean(element.textContent?.trim()),
-  );
-
-  return job ? { card, job } : undefined;
 }
 
 function enhanceEmployeeCard(
@@ -230,6 +217,18 @@ function collectAffectedCards(records: MutationRecord[]): Set<HTMLElement> {
   };
 
   for (const record of records) {
+    if (
+      record.addedNodes.length > 0 &&
+      Array.from(record.addedNodes).every(
+        (node) =>
+          node instanceof HTMLElement &&
+          (node.hasAttribute("data-hadir-device-details") ||
+            node.hasAttribute("data-hadir-employee-flags")),
+      )
+    ) {
+      continue;
+    }
+
     if (record.type === "characterData") {
       if (record.target.parentElement) addCard(record.target.parentElement);
       continue;
@@ -253,11 +252,7 @@ function collectAffectedCards(records: MutationRecord[]): Set<HTMLElement> {
 async function enhanceEmployeeCards(cards: Set<HTMLElement>): Promise<void> {
   if (!backendEnabled || !cards.size) return;
 
-  const candidates = Array.from(cards)
-    .filter((card) => card.isConnected)
-    .map(getEmployeeCard)
-    .filter((item): item is EmployeeCard => Boolean(item));
-
+  const candidates = Array.from(cards).filter((card) => card.isConnected);
   if (!candidates.length) return;
 
   const [rows, owner] = await Promise.all([
@@ -271,8 +266,15 @@ async function enhanceEmployeeCards(cards: Set<HTMLElement>): Promise<void> {
     rows.map((employee) => [String(employee.jobNumber), employee]),
   );
 
-  for (const { card, job } of candidates) {
-    if (!card.isConnected || !job.isConnected) continue;
+  for (const card of candidates) {
+    if (!card.isConnected) continue;
+
+    const job = Array.from(card.querySelectorAll<HTMLElement>(".mono")).find(
+      (element) =>
+        employeesByJobNumber.has(String(element.textContent?.trim() || "")),
+    );
+
+    if (!job) continue;
 
     const employee = employeesByJobNumber.get(
       String(job.textContent?.trim() || ""),
@@ -301,7 +303,6 @@ export function installDeviceDirectoryEnhancer(): () => void {
   let activePath = location.pathname;
   let pendingCards = new Set<HTMLElement>();
   let pendingHomeNodes = new Set<Node>();
-  let runVersion = 0;
 
   const flush = () => {
     window.clearTimeout(timer);
@@ -329,7 +330,6 @@ export function installDeviceDirectoryEnhancer(): () => void {
     if (pathname === activePath) return;
 
     activePath = pathname;
-    runVersion += 1;
     pendingCards.clear();
     pendingHomeNodes.clear();
 
@@ -401,7 +401,6 @@ export function installDeviceDirectoryEnhancer(): () => void {
 
   return () => {
     disposed = true;
-    runVersion += 1;
     window.clearTimeout(timer);
     observer.disconnect();
     pendingCards.clear();
