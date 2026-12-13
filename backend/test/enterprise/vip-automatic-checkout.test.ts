@@ -104,7 +104,7 @@ test("VIP 24-hour administrative checkout is retained across the day boundary", 
 test("historical VIP report facts expose derived scheduled attendance times", async () => {
   const d1 = createTestDb();
   d1.DB.exec(
-    "INSERT INTO settings(key,value) VALUES('timezone','\\"Asia/Damascus\\"')",
+    "INSERT INTO settings(key,value) VALUES('timezone','\"Asia/Damascus\"')",
   );
   addEmployee(d1, {
     id: "vip-historical",
