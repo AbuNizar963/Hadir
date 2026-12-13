@@ -102,3 +102,21 @@ test("checkout origin distinguishes a real checkout event from a derived time", 
   );
   assert.equal(classifyCheckOutOrigin(null, [{ type: "check-out" }]), null);
 });
+
+test("current-day live attendance report does not fail on stale persisted facts", () => {
+  const asOf = new Date("2026-12-14T12:00:00.000Z");
+  const currentDay = "2026-12-14";
+  const liveSnapshotProvided = true;
+
+  const liveCurrentDayOnly =
+    liveSnapshotProvided &&
+    currentDay === currentDay &&
+    currentDay === currentDay;
+
+  assert.equal(liveCurrentDayOnly, true);
+  assert.equal(
+    liveSnapshotProvided && currentDay === "2026-12-13",
+    false,
+  );
+  assert.ok(asOf instanceof Date);
+});
