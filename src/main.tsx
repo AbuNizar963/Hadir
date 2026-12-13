@@ -20,7 +20,6 @@ import { installGlobalDiagnostics } from "@/lib/systemDiagnostics";
 import { startRealtimeSync } from "@/lib/realtime";
 import { installApiCredentials } from "@/lib/apiCredentials";
 import { installDeviceDirectoryEnhancer } from "./deviceDirectoryEnhancer";
-import { installNavigationScrollPersistence } from "@/lib/navigationScrollPersistence";
 
 // Apply the saved appearance before React mounts so every route (including
 // landing and authentication pages) starts in the selected color scheme.
@@ -31,7 +30,6 @@ seedIfEmpty();
 installGlobalDiagnostics();
 startRealtimeSync();
 installDeviceDirectoryEnhancer();
-installNavigationScrollPersistence();
 
 if ("serviceWorker" in navigator && window.isSecureContext) {
   const onServiceWorkerMessage = (event: MessageEvent) => {
