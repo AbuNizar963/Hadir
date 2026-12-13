@@ -1,5 +1,5 @@
 import { getBackendApiUrl } from "@/lib/apiUrl";
-import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
   CalendarPlus,
@@ -547,8 +547,12 @@ export default function ManagerEmployees() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
+  const [visibleEmployeeCount, setVisibleEmployeeCount] = useState(18);
+  const [visibleArchivedCount, setVisibleArchivedCount] = useState(12);
+  const [archivedOpen, setArchivedOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<
-    "all" | "active" | "suspended" | "inactive"
+    "all" | "active" | "suspended"
   >("all");
   const [scheduleFilter, setScheduleFilter] = useState<
     "all" | "ADMIN" | "ROTATION"
@@ -729,12 +733,20 @@ export default function ManagerEmployees() {
   const canManage = role === "owner" || role === "manager";
   const isOwner = role === "owner";
   const canAdd = canManage;
-  const escapeStatusFor = (
-    employeeId: string,
-  ): "escaped" | "returned" | "none" => {
-    const latest = escapeEvents.find((x) => x.employeeId === employeeId);
-    return latest?.status || "none";
-  };
+  const escapeStatusByEmployee = useMemo(() => {
+    const latestByEmployee = new Map<string, "escaped" | "returned">();
+    for (const event of escapeEvents) {
+      if (!latestByEmployee.has(event.employeeId)) {
+        latestByEmployee.set(event.employeeId, event.status);
+      }
+    }
+    return latestByEmployee;
+  }, [escapeEvents]);
+  const escapeStatusFor = useCallback(
+    (employeeId: string): "escaped" | "returned" | "none" =>
+      escapeStatusByEmployee.get(employeeId) || "none",
+    [escapeStatusByEmployee],
+  );
   const changeEscape = async (e: Employee, status: "escaped" | "returned") => {
     const verb = status === "escaped" ? "تسجيل هروب" : "تسجيل عودة";
     const reason = window.prompt(
@@ -1216,9 +1228,21 @@ export default function ManagerEmployees() {
       toast.error("تعذر تسجيل الحضور المباشر", message);
     }
   };
+  const archivedEmployees = useMemo(
+    () => employees.filter((employee) => employee.status === "inactive"),
+    [employees],
+  );
+  const currentEmployees = useMemo(
+    () => employees.filter((employee) => employee.status !== "inactive"),
+    [employees],
+  );
+  const locationsById = useMemo(
+    () => new Map(locations.map((location) => [String(location.id), location])),
+    [locations],
+  );
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return employees.filter(
+    const q = deferredQuery.trim().toLowerCase();
+    return currentEmployees.filter(
       (e) =>
         (!q ||
           `${e.name} ${e.jobNumber} ${e.deviceLabel || ""}`
@@ -1227,24 +1251,42 @@ export default function ManagerEmployees() {
         (statusFilter === "all" || e.status === statusFilter) &&
         (scheduleFilter === "all" || e.scheduleType === scheduleFilter),
     );
-  }, [employees, query, statusFilter, scheduleFilter]);
-  const escapedIds = new Set(
-    employees
-      .filter((e) => escapeStatusFor(e.id) === "escaped")
-      .map((e) => e.id),
+  }, [currentEmployees, deferredQuery, statusFilter, scheduleFilter]);
+  useEffect(() => {
+    setVisibleEmployeeCount(18);
+  }, [query, statusFilter, scheduleFilter, currentEmployees]);
+  useEffect(() => {
+    setVisibleArchivedCount(12);
+  }, [archivedEmployees]);
+  const visibleEmployees = useMemo(
+    () => filtered.slice(0, visibleEmployeeCount),
+    [filtered, visibleEmployeeCount],
+  );
+  const visibleArchivedEmployees = useMemo(
+    () => archivedEmployees.slice(0, visibleArchivedCount),
+    [archivedEmployees, visibleArchivedCount],
+  );
+  const escapedIds = useMemo(
+    () =>
+      new Set(
+        currentEmployees
+          .filter((employee) => escapeStatusFor(employee.id) === "escaped")
+          .map((employee) => employee.id),
+      ),
+    [currentEmployees, escapeStatusFor],
   );
   const configurationHealth = useMemo(
     () => summarizeEmployeeConfigurationHealth(employees, locations.length),
     [employees, locations.length],
   );
   const stats = {
-    total: employees.length,
-    active: employees.filter(
+    total: currentEmployees.length,
+    active: currentEmployees.filter(
       (e) => e.status === "active" && !escapedIds.has(e.id),
     ).length,
-    suspended: employees.filter((e) => e.status !== "active").length,
-    devices: employees.filter((e) => !!e.deviceId).length,
-    vip: employees.filter(
+    suspended: currentEmployees.filter((e) => e.status === "suspended").length,
+    devices: currentEmployees.filter((e) => !!e.deviceId).length,
+    vip: currentEmployees.filter(
       (e) => e.status === "active" && !escapedIds.has(e.id) && e.isVip,
     ).length,
     escaped: escapedIds.size,
@@ -1839,7 +1881,6 @@ export default function ManagerEmployees() {
                 <option value="all">كل الحالات</option>
                 <option value="active">فعال</option>
                 <option value="suspended">موقوف</option>
-                <option value="inactive">مؤرشف / منتهي الخدمة</option>
               </select>
               <select
                 className="input"
@@ -1879,14 +1920,13 @@ export default function ManagerEmployees() {
             </div>
           ) : (
             <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-              {filtered.map((e) => (
+              {visibleEmployees.map((e) => (
                 <EmployeeCard
                   key={e.id}
                   e={e}
                   location={
-                    locations.find(
-                      (l) => String(l.id) === String(e.locationId),
-                    ) || locations.find((l) => l.id === "main")
+                    locationsById.get(String(e.locationId)) ||
+                    locationsById.get("main")
                   }
                   canManage={canManage}
                   isOwner={isOwner}
@@ -1903,6 +1943,104 @@ export default function ManagerEmployees() {
                   onRequest={openAdminEmployeeRequest}
                 />
               ))}
+            </div>
+          )}
+          {!loading && !error && filtered.length > visibleEmployees.length && (
+            <div className="mt-5 flex justify-center">
+              <button
+                type="button"
+                className="btn-secondary min-h-11 px-6"
+                onClick={() =>
+                  setVisibleEmployeeCount((count) =>
+                    Math.min(count + 18, filtered.length),
+                  )
+                }
+              >
+                تحميل 18 موظفاً إضافياً
+                <span className="mr-2 text-xs text-muted-foreground">
+                  ({visibleEmployees.length} من {filtered.length})
+                </span>
+              </button>
+            </div>
+          )}
+        </section>
+
+        <section className="hud-card overflow-hidden border-border/70 bg-card/60 p-4 sm:p-5">
+          <button
+            type="button"
+            className="flex w-full items-center justify-between gap-3 text-right"
+            aria-expanded={archivedOpen}
+            aria-controls="archived-employees-panel"
+            onClick={() => setArchivedOpen((open) => !open)}
+          >
+            <span className="min-w-0">
+              <span className="block text-sm font-black">
+                الموظفون المؤرشفون
+                <span className="mr-2 font-normal text-muted-foreground">
+                  ({archivedEmployees.length})
+                </span>
+              </span>
+              <span className="mt-1 block text-xs text-muted-foreground">
+                قائمة منفصلة مطوية؛ تبقى السجلات محفوظة ويمكن إعادة الموظف للعمل.
+              </span>
+            </span>
+            <span
+              aria-hidden="true"
+              className={`shrink-0 text-lg transition-transform ${archivedOpen ? "rotate-180" : ""}`}
+            >
+              ⌄
+            </span>
+          </button>
+          {archivedOpen && (
+            <div id="archived-employees-panel" className="mt-4 border-t border-border/60 pt-4">
+              {archivedEmployees.length === 0 ? (
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  لا يوجد موظفون مؤرشفون.
+                </p>
+              ) : (
+                <>
+                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+                    {visibleArchivedEmployees.map((e) => (
+                      <EmployeeCard
+                        key={e.id}
+                        e={e}
+                        location={
+                          locationsById.get(String(e.locationId)) ||
+                          locationsById.get("main")
+                        }
+                        canManage={canManage}
+                        isOwner={isOwner}
+                        onCheckout={directCheckout}
+                        onWorkforceUpdate={updateWorkforce}
+                        escapeStatus={escapeStatusFor(e.id)}
+                        onEdit={edit}
+                        onRemove={remove}
+                        onRestore={restoreEmployee}
+                        onReset={resetDevice}
+                        onDirect={direct}
+                        onEscape={(x) => void changeEscape(x, "escaped")}
+                        onReturn={(x) => void changeEscape(x, "returned")}
+                        onRequest={openAdminEmployeeRequest}
+                      />
+                    ))}
+                  </div>
+                  {archivedEmployees.length > visibleArchivedEmployees.length && (
+                    <div className="mt-4 flex justify-center">
+                      <button
+                        type="button"
+                        className="btn-secondary min-h-11 px-6"
+                        onClick={() =>
+                          setVisibleArchivedCount((count) =>
+                            Math.min(count + 12, archivedEmployees.length),
+                          )
+                        }
+                      >
+                        تحميل المزيد من المؤرشفين
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
             </div>
           )}
         </section>
