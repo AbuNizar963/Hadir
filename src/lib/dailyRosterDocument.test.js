@@ -58,6 +58,35 @@ test("daily roster watermark uses the Wathaeqi A4 repeating pattern behind page 
   assert.match(built.css, /\.document-a4-page\{box-sizing:border-box/);
   assert.match(built.css, /grid-template-columns:minmax\(0,1fr\) 120px minmax\(0,1fr\)/);
 });
+test("daily roster date caption has one Hijri suffix and a Gregorian m suffix", () => {
+  const built = buildDailyRosterDocument({
+    ...emptyRoster,
+    month: "2026-12",
+    branding: { ...emptyRoster.branding, timezone: "Asia/Riyadh" },
+  });
+  assert.match(
+    built.html,
+    /يوم الثلاثاء الواقع في 21 جمادى الآخرة 1448 هـ الموافق 2026\/12\/01 م/,
+  );
+  assert.doesNotMatch(built.html, /1448 هـ هـ|2026\/12\/01 هـ/);
+});
+
+test("daily roster specialty rows follow the configured settings order", () => {
+  const built = buildDailyRosterDocument({
+    ...emptyRoster,
+    specialtyOrder: ["نظارة", "برقيات", "محقق جنائي"],
+    assignments: [
+      { id: "a", rosterDate: "2026-12-01", specialty: "محقق جنائي", employeeId: "3", employeeName: "ج", sortOrder: 0 },
+      { id: "b", rosterDate: "2026-12-01", specialty: "برقيات", employeeId: "2", employeeName: "ب", sortOrder: 0 },
+      { id: "c", rosterDate: "2026-12-01", specialty: "نظارة", employeeId: "1", employeeName: "أ", sortOrder: 0 },
+    ],
+  });
+  const firstDay = built.html.slice(built.html.indexOf('data-roster-date="2026-12-01"'));
+  const order = ["نظارة", "برقيات", "محقق جنائي"].map((name) => firstDay.indexOf(name));
+  assert.ok(order.every((index) => index >= 0));
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+});
+
 test("daily roster prints employee, specialty, phone, and notes", () => {
   const built = buildDailyRosterDocument({
     ...emptyRoster,
