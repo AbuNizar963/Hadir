@@ -112,7 +112,7 @@ test("daily roster prints employee, specialty, phone, and notes", () => {
 
 test("daily roster gives long employee names more table width than short specialties", () => {
   const built = buildDailyRosterDocument({
-    ...baseInput,
+    ...emptyRoster,
     assignments: [{
       id: "wide-name",
       rosterDate: "2026-12-01",
