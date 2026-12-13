@@ -1124,6 +1124,19 @@ export async function saveBackendDailyRosterAssignment(input: {
   );
 }
 
+export async function deleteBackendDailyRosterAssignment(input: {
+  rosterDate: string;
+  specialty: string;
+  employeeId: string;
+}) {
+  const query = new URLSearchParams(input);
+  return request<{ ok: true }>(
+    `/api/enterprise/rosters/daily?${query.toString()}`,
+    { method: "DELETE" },
+    "admin",
+  );
+}
+
 export async function saveBackendDailyRosterMonth(input: {
   month: string;
   specialty?: string;
