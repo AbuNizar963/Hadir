@@ -413,23 +413,16 @@ export default function ManagerDailyRoster() {
     }
   };
 
-  const saveDocumentTemplate = async () => {
-    setSavingTemplate(true);
-    setError("");
-    setNotice("");
-    try {
-      await saveBackendDailyRosterAssignment({ specialty: "", template: { ...template, dailyPages: true } });
-      setNotice("حُفظت إعدادات مظهر الوثيقة تلقائياً.");
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "تعذر حفظ إعدادات الوثيقة.");
-    } finally {
-      setSavingTemplate(false);
-    }
-  };
-
   useEffect(() => {
     if (!templateLoaded.current) return;
-    const timeout = window.setTimeout(() => { void saveDocumentTemplate(); }, 650);
+    const timeout = window.setTimeout(() => {
+      setSavingTemplate(true);
+      setError("");
+      void saveBackendDailyRosterAssignment({ specialty: "", template: { ...template, dailyPages: true } })
+        .then(() => setNotice("حُفظت إعدادات مظهر الوثيقة تلقائياً."))
+        .catch((cause) => setError(cause instanceof Error ? cause.message : "تعذر حفظ إعدادات الوثيقة."))
+        .finally(() => setSavingTemplate(false));
+    }, 650);
     return () => window.clearTimeout(timeout);
   }, [template]);
 
