@@ -433,6 +433,26 @@ export async function handleEnterpriseApi(
     );
   }
 
+  if (path === "/api/enterprise/rosters/daily" && req.method === "DELETE") {
+    if (!canManage(currentActor))
+      return json({ error: "غير مصرح" }, 403, origin);
+    const rosterDate = String(url.searchParams.get("rosterDate") || "").trim();
+    const specialty = String(url.searchParams.get("specialty") || "").trim();
+    const employeeId = String(url.searchParams.get("employeeId") || "").trim();
+    if (!isDateKey(rosterDate) || !specialty || specialty.length > 200 || !employeeId)
+      return json({ error: "التاريخ والاختصاص والموظف مطلوبة لإلغاء الاختيار" }, 400, origin);
+    const existing = await env.DB.prepare(
+      "SELECT employee_id AS employeeId FROM daily_roster_assignments WHERE roster_date=? AND specialty=? AND employee_id=? LIMIT 1",
+    ).bind(rosterDate, specialty, employeeId).first<any>();
+    if (!existing) return json({ ok: true, deleted: false }, 200, origin);
+    if (!(await canAccessEmployee(env, currentActor, employeeId)))
+      return json({ error: "لا يمكنك تعديل هذا الموظف خارج نطاقك الإداري" }, 403, origin);
+    await env.DB.prepare(
+      "DELETE FROM daily_roster_assignments WHERE roster_date=? AND specialty=? AND employee_id=?",
+    ).bind(rosterDate, specialty, employeeId).run();
+    return json({ ok: true, deleted: true }, 200, origin);
+  }
+
   if (path === "/api/enterprise/rosters/daily" && req.method === "PUT") {
     if (!canManage(currentActor))
       return json({ error: "غير مصرح" }, 403, origin);
