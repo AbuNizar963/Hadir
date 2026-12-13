@@ -97,6 +97,7 @@ test("VIP 24-hour administrative checkout is retained across the day boundary", 
   assert.equal(result.processed, 1);
   assert.deepEqual(writes, [
     { type: "check-out", timestamp: "2026-04-04T06:00:00.000Z" },
+    { type: "check-in", timestamp: "2026-04-04T06:00:00.000Z" },
   ]);
 });
 
