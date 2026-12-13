@@ -152,7 +152,6 @@ export default function ManagerDailyRoster() {
   const [assignments, setAssignments] = useState<DailyRosterAssignment[]>([]);
   const [template, setTemplate] = useState<RosterTemplate>(defaultTemplate);
   const [loading, setLoading] = useState(false);
-  const [savingAssignmentKeys, setSavingAssignmentKeys] = useState<string[]>([]);
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -217,14 +216,6 @@ export default function ManagerDailyRoster() {
   );
   const filteredScheduledEmployees = useMemo(() => scheduledEmployees.filter((employee) => `${employee.name} ${employee.phone || ""}`.toLocaleLowerCase("ar").includes(employeeSearch.trim().toLocaleLowerCase("ar"))), [scheduledEmployees, employeeSearch]);
   const scheduledDayCount = useCallback((employee: Employee) => monthDateKeys.filter((rosterDate) => isEmployeeScheduledOnDate(employee, rosterDate, getSystemTimeZone())).length, [monthDateKeys]);
-  const calculatedAssignmentKeys = useMemo(
-    () => new Set(calculatedAssignments.map((assignment) => `${assignment.rosterDate}|${assignment.specialty}|${assignment.employeeId}`)),
-    [calculatedAssignments],
-  );
-  const hiddenLegacyAssignmentCount = useMemo(
-    () => assignments.filter((assignment) => !calculatedAssignmentKeys.has(`${assignment.rosterDate}|${assignment.specialty}|${assignment.employeeId}`)).length,
-    [assignments, calculatedAssignmentKeys],
-  );
   const availablePositions = useMemo(
     () => Array.from(new Set(calculatedAssignments
       .map((assignment) => String(assignment.specialty || "").trim())
