@@ -110,6 +110,25 @@ test("daily roster prints employee, specialty, phone, and notes", () => {
   assert.match(built.html, /ملاحظة داخلية/);
 });
 
+test("daily roster gives long employee names more table width than short specialties", () => {
+  const built = buildDailyRosterDocument({
+    ...emptyRoster,
+    assignments: [{
+      id: "wide-name",
+      rosterDate: "2026-12-01",
+      specialty: "محقق",
+      employeeId: "1",
+      employeeName: "أحمد عبد الباسط الأحمد",
+      phone: "0999999999",
+      notes: "",
+    }],
+  });
+  const colgroup = built.html.match(/<colgroup>(.*?)<\/colgroup>/)?.[1] || "";
+  const widths = [...colgroup.matchAll(/<col style="width:([\d.]+)%">/g)].map((match) => Number(match[1]));
+  assert.ok(widths[1] > widths[2]);
+  assert.match(built.css, /td\.name-cell\{overflow-wrap:normal;word-break:normal\}/);
+});
+
 test("daily roster signature matches Wathaeqi two-line order, placement, and typography", () => {
   const built = buildDailyRosterDocument({
     ...emptyRoster,
