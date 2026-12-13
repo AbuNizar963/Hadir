@@ -120,7 +120,6 @@ function safeLogoUrl(value: unknown): string {
 }
 
 function defaultColumns(columns: RosterTemplate["columns"]): Array<keyof typeof COLUMN_LABELS> {
-  const allowed = new Set(Object.keys(COLUMN_LABELS));
   void columns;
   return Object.keys(COLUMN_LABELS) as Array<keyof typeof COLUMN_LABELS>;
 }
