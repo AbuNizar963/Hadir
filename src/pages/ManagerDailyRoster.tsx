@@ -6,6 +6,7 @@ import { getEmployees, getSettings } from "@/lib/storage";
 import {
   getBackendCompanyLogoUrl,
   getBackendDailyRoster,
+  cancelBackendDailyRosterDocument,
   getBackendEmployees,
   issueBackendDailyRosterDocument,
   saveBackendDailyRosterAssignment,
@@ -33,6 +34,7 @@ import {
   RefreshCw,
   Settings2,
   Users,
+  XCircle,
 } from "lucide-react";
 import type { Employee } from "@/types";
 
@@ -202,13 +204,16 @@ export default function ManagerDailyRoster() {
   const [employees, setEmployees] = useState<Employee[]>(getEmployees());
   const [assignments, setAssignments] = useState<DailyRosterAssignment[]>([]);
   const [documents, setDocuments] = useState<DailyRosterIssuedDocument[]>([]);
+  const [cancelledDocuments, setCancelledDocuments] = useState<DailyRosterIssuedDocument[]>([]);
   const [documentsReady, setDocumentsReady] = useState(true);
+  const [cancellationReady, setCancellationReady] = useState(true);
   const [template, setTemplate] = useState<RosterTemplate>(defaultTemplate);
   const [loading, setLoading] = useState(false);
   const [savingAssignmentKeys, setSavingAssignmentKeys] = useState<string[]>([]);
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [issuing, setIssuing] = useState(false);
   const [downloadingId, setDownloadingId] = useState<number | null>(null);
+  const [cancellingId, setCancellingId] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const loadSequence = useRef(0);
@@ -508,6 +513,23 @@ export default function ManagerDailyRoster() {
       await openDailyRosterPrintPreview(snapshotDocument(document));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "تعذرت معاينة الوثيقة.");
+    }
+  };
+
+  const cancelIssuedDocument = async (document: DailyRosterIssuedDocument) => {
+    const confirmed = window.confirm(`هل تريد إلغاء الإصدار ${document.documentNumber}؟ سيختفي من الإصدارات النشطة ويبقى محفوظاً في سجل الإصدارات الملغاة.`);
+    if (!confirmed) return;
+    setCancellingId(document.id);
+    setError("");
+    setNotice("");
+    try {
+      await cancelBackendDailyRosterDocument(document.id);
+      setNotice(`تم إلغاء الإصدار ${document.documentNumber} مع الاحتفاظ بسجله.`);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر إلغاء الإصدار.");
+    } finally {
+      setCancellingId(null);
     }
   };
 
