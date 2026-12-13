@@ -386,53 +386,126 @@ export default function ManagerDailyRoster() {
     return () => { alive = false; };
   }, []);
 
-  const toggleAssignment = async (employee: Employee, specialty: string, checked: boolean) => {
+  const savedSelectionSync = useRef("");
+
+  useEffect(() => {
+    if (!templateLoaded.current || loading || !monthDateKeys.length || !selectedSpecialties.length) return;
+    const signature = JSON.stringify({
+      month,
+      selectedSpecialties,
+      savedEmployeesBySpecialty: template.savedEmployeesBySpecialty,
+      employeeIds: employees.map((employee) => String(employee.id)),
+    });
+    if (savedSelectionSync.current === signature) return;
+    const timeout = window.setTimeout(() => {
+      savedSelectionSync.current = signature;
+      void (async () => {
+        const targetRows: Array<{
+          rosterDate: string;
+          specialty: string;
+          employeeId: string;
+          position: string;
+          notes: string;
+          sortOrder: number;
+        }> = [];
+        const targetKeys = new Set<string>();
+        for (const specialty of selectedSpecialties) {
+          const savedIds = new Set(template.savedEmployeesBySpecialty[specialty] || []);
+          const candidates = employees.filter((employee) =>
+            savedIds.has(String(employee.id))
+            && Array.isArray(employee.specialties)
+            && employee.specialties.map(String).includes(specialty),
+          );
+          for (const employee of candidates) {
+            for (const rosterDate of monthDateKeys) {
+              if (!isEmployeeScheduledOnDate(employee, rosterDate, getSystemTimeZone())) continue;
+              const employeeId = String(employee.id);
+              const key = `${rosterDate}|${specialty}|${employeeId}`;
+              const existing = assignments.find((item) =>
+                item.rosterDate === rosterDate && item.specialty === specialty && String(item.employeeId) === employeeId,
+              );
+              targetKeys.add(key);
+              targetRows.push({
+                rosterDate,
+                specialty,
+                employeeId,
+                position: existing?.position || specialty,
+                notes: existing?.notes || "",
+                sortOrder: existing?.sortOrder ?? targetRows.length,
+              });
+            }
+          }
+        }
+        const staleRows = assignments.filter((assignment) =>
+          selectedSpecialties.includes(String(assignment.specialty))
+          && !targetKeys.has(`${assignment.rosterDate}|${assignment.specialty}|${assignment.employeeId}`),
+        );
+        try {
+          await Promise.all(staleRows.map((assignment) => deleteBackendDailyRosterAssignment({
+            rosterDate: assignment.rosterDate,
+            specialty: assignment.specialty,
+            employeeId: String(assignment.employeeId),
+          })));
+          await saveBackendDailyRosterMonth({
+            month,
+            specialties: selectedSpecialties,
+            assignments: targetRows,
+          });
+          setAssignments((current) => {
+            const retained = current.filter((assignment) =>
+              !selectedSpecialties.includes(String(assignment.specialty))
+              || targetKeys.has(`${assignment.rosterDate}|${assignment.specialty}|${assignment.employeeId}`),
+            );
+            const merged = new Map(retained.map((assignment) => [
+              `${assignment.rosterDate}|${assignment.specialty}|${assignment.employeeId}`,
+              assignment,
+            ]));
+            for (const row of targetRows) {
+              const key = `${row.rosterDate}|${row.specialty}|${row.employeeId}`;
+              const employee = employeeById.get(row.employeeId);
+              merged.set(key, {
+                id: `${row.rosterDate}:${row.specialty}:${row.employeeId}`,
+                ...row,
+                employeeName: employee?.name || "",
+                jobNumber: employee?.jobNumber || "",
+                phone: employee?.phone || "",
+              });
+            }
+            return Array.from(merged.values());
+          });
+          setNotice("حُفظت الاختيارات الدائمة وطُبقت تلقائياً على أيام الشهر التي يشملها دوام الموظفين.");
+          setError("");
+        } catch (cause) {
+          savedSelectionSync.current = "";
+          setError(cause instanceof Error ? cause.message : "تعذر تطبيق الاختيارات المحفوظة على أيام الشهر.");
+        }
+      })();
+    }, 350);
+    return () => window.clearTimeout(timeout);
+  }, [month, monthDateKeys, selectedSpecialties, template.savedEmployeesBySpecialty, employees, assignments, employeeById, loading]);
+
+  const toggleAssignment = (employee: Employee, specialty: string, checked: boolean) => {
     const employeeId = String(employee.id);
-    const key = `${date}|${specialty}|${employeeId}`;
-    if (savingAssignmentKeys.includes(key)) return;
     if (!date || !date.startsWith(`${month}-`) || !isEmployeeScheduledOnDate(employee, date, getSystemTimeZone())) {
       setError("لا يمكن اختيار موظف لا يشمله جدول العمل في التاريخ المحدد.");
       return;
     }
-    setSavingAssignmentKeys((current) => [...current, key]);
     setError("");
     setNotice("");
-    try {
-      if (checked) {
-        await saveBackendDailyRosterAssignment({
-          rosterDate: date,
-          specialty,
-          employeeId,
-          position: specialty,
-          notes: assignments.find((item) => item.rosterDate === date && item.specialty === specialty && item.employeeId === employeeId)?.notes || "",
-          sortOrder: dayAssignments.length,
-        });
-        setAssignments((current) => current.some((item) => item.rosterDate === date && item.specialty === specialty && item.employeeId === employeeId)
-          ? current
-          : [...current, {
-              id: key,
-              rosterDate: date,
-              specialty,
-              employeeId,
-              employeeName: employee.name,
-              jobNumber: employee.jobNumber,
-              position: specialty,
-              phone: employee.phone || "",
-              notes: "",
-              sortOrder: dayAssignments.length,
-            }]);
-        setNotice("تم حفظ اختيار الموظف تلقائياً.");
-      } else {
-        await deleteBackendDailyRosterAssignment({ rosterDate: date, specialty, employeeId });
-        setAssignments((current) => current.filter((item) => !(item.rosterDate === date && item.specialty === specialty && item.employeeId === employeeId)));
-        setNotice("تم حفظ إلغاء اختيار الموظف تلقائياً.");
-      }
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "تعذر حفظ تغيير الاختيار.");
-      await load();
-    } finally {
-      setSavingAssignmentKeys((current) => current.filter((item) => item !== key));
-    }
+    setTemplate((current) => {
+      const currentIds = current.savedEmployeesBySpecialty[specialty] || [];
+      const nextIds = checked
+        ? Array.from(new Set([...currentIds, employeeId]))
+        : currentIds.filter((id) => id !== employeeId);
+      return {
+        ...current,
+        savedSpecialties: Array.from(new Set([...current.savedSpecialties, specialty])),
+        savedEmployeesBySpecialty: {
+          ...current.savedEmployeesBySpecialty,
+          [specialty]: nextIds,
+        },
+      };
+    });
   };
 
   const saveAssignmentNotes = async (employee: Employee, specialty: string, value: string) => {
@@ -611,7 +684,11 @@ export default function ManagerDailyRoster() {
                   {specialties.map((item) => {
                     const checked = selectedSpecialties.includes(item);
                     return <label key={item} className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${checked ? "border-primary/50 bg-primary/5" : ""}`}>
-                      <input type="checkbox" className="h-4 w-4 accent-primary" checked={checked} onChange={() => setSelectedSpecialties((current) => checked ? current.filter((value) => value !== item) : [...current, item])} />
+                      <input type="checkbox" className="h-4 w-4 accent-primary" checked={checked} onChange={() => {
+                        const next = checked ? selectedSpecialties.filter((value) => value !== item) : [...selectedSpecialties, item];
+                        setSelectedSpecialties(next);
+                        setTemplate((current) => ({ ...current, savedSpecialties: next }));
+                      }} />
                       {item}
                     </label>;
                   })}
