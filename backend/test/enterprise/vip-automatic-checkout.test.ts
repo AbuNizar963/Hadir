@@ -7,7 +7,9 @@ import {
   runAutomaticAttendance,
 } from "../../src/attendance-engine-automatic-commands";
 import { materializeDay } from "../../src/professional-attendance-fact-builder";
-import { trustedAttendanceShift } from "../../src/attendance-engine-commands";
+import {
+  trustedAttendanceShift,
+} from "../../src/attendance-engine-commands";
 
 function addEmployee(
   db: ReturnType<typeof createTestDb>,
@@ -245,6 +247,9 @@ test("trusted automatic timestamps resolve both sides of 24-hour and rotation bo
     "Asia/Damascus",
   );
 
-  assert.equal(rotationShift?.start.toISOString(), "2026-04-01T06:00:00.000Z");
+  assert.equal(
+    rotationShift?.start.toISOString(),
+    "2026-04-01T06:00:00.000Z",
+  );
   assert.equal(rotationShift?.end.toISOString(), boundary);
 });
