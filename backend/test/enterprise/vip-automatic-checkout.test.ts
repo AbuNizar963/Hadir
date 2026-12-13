@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createTestDb } from "./d1";
-import { runAutomaticAttendance } from "../../src/attendance-engine-automatic-commands";
+import { operationalShift, runAutomaticAttendance } from "../../src/attendance-engine-automatic-commands";
 import { materializeDay } from "../../src/professional-attendance-fact-builder";
 
 function addEmployee(
@@ -84,10 +84,23 @@ test("VIP 24-hour administrative checkout is retained across the day boundary", 
   });
   await addCheckIn(d1, "vip-admin-24h", "2026-04-03T06:00:00.000Z");
 
+  const current = new Date("2026-04-04T06:05:00.000Z");
+  const activeShift = operationalShift(
+    {
+      scheduleType: "ADMIN",
+      workStartTime: "09:00",
+      workEndTime: "09:00",
+      workDaysJson: "[0,1,2,3,4,5,6]",
+    },
+    current,
+    "Asia/Damascus",
+  );
+  assert.equal(activeShift.start.toISOString(), "2026-04-04T06:00:00.000Z");
+
   const writes: Array<{ type: string; timestamp: string }> = [];
   const result = await runAutomaticAttendance(
     { DB: d1.DB as any } as any,
-    new Date("2026-04-04T06:05:00.000Z"),
+    current,
     async (_env, _employee, type, timestamp) => {
       writes.push({ type, timestamp });
       return { type, timestamp };
