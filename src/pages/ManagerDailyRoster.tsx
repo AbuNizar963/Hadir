@@ -10,6 +10,7 @@ import {
   getBackendEmployees,
   issueBackendDailyRosterDocument,
   saveBackendDailyRosterAssignment,
+  saveBackendDailyRosterMonth,
   deleteBackendDailyRosterAssignment,
   type DailyRosterAssignment,
   type DailyRosterIssuedDocument,
@@ -331,20 +332,41 @@ export default function ManagerDailyRoster() {
     try {
       const result = await getBackendDailyRoster(month);
       if (sequence !== loadSequence.current) return;
-      setAssignments(result.assignments || []);
+      const loadedAssignments = result.assignments || [];
+      setAssignments(loadedAssignments);
       setDocuments(result.documents || []);
+      setCancelledDocuments(result.cancelledDocuments || []);
       setDocumentsReady(result.documentsReady !== false);
+      setCancellationReady(result.cancellationReady !== false);
       const savedTemplate = result.templates?.find((item) => item.specialty === "__default__")?.configJson;
+      let normalizedTemplate = defaultTemplate;
       try {
-        setTemplate(savedTemplate ? normalizeTemplate(JSON.parse(savedTemplate)) : defaultTemplate);
+        normalizedTemplate = savedTemplate ? normalizeTemplate(JSON.parse(savedTemplate)) : defaultTemplate;
       } catch {
-        setTemplate(defaultTemplate);
+        normalizedTemplate = defaultTemplate;
       }
+      if (!Object.keys(normalizedTemplate.savedEmployeesBySpecialty).length && loadedAssignments.length) {
+        const migratedPreferences: Record<string, string[]> = {};
+        for (const assignment of loadedAssignments) {
+          const key = String(assignment.specialty || "").trim();
+          const employeeId = String(assignment.employeeId || "").trim();
+          if (!key || !employeeId) continue;
+          migratedPreferences[key] = Array.from(new Set([...(migratedPreferences[key] || []), employeeId]));
+        }
+        normalizedTemplate = {
+          ...normalizedTemplate,
+          savedSpecialties: Array.from(new Set([...normalizedTemplate.savedSpecialties, ...Object.keys(migratedPreferences)])),
+          savedEmployeesBySpecialty: migratedPreferences,
+        };
+      }
+      setTemplate(normalizedTemplate);
+      setSelectedSpecialties(normalizedTemplate.savedSpecialties);
       templateLoaded.current = true;
     } catch (cause) {
       if (sequence !== loadSequence.current) return;
       setAssignments([]);
       setDocuments([]);
+      setCancelledDocuments([]);
       setError(cause instanceof Error ? cause.message : "تعذر تحميل المناوبات.");
     } finally {
       if (sequence === loadSequence.current) setLoading(false);
