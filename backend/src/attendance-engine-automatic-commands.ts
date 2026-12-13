@@ -429,7 +429,8 @@ export async function runAutomaticAttendance(
     const shifts = operationalShifts(employee, current, tz);
     const rows = attendanceByEmployee.get(String(employee.id)) || [];
 
-    for (const shift of shifts) {
+    for (let shiftIndex = 0; shiftIndex < shifts.length; shiftIndex += 1) {
+      const shift = shifts[shiftIndex];
       if (!shift.isWorkDay) continue;
 
       const permissionAdjustment = calculatePermissionShiftAdjustment(
@@ -500,6 +501,10 @@ export async function runAutomaticAttendance(
 
         if (record) {
           results.push(record);
+        } else if (shiftIndex < shifts.length - 1) {
+          // Do not open the next shift while its predecessor still lacks the
+          // boundary checkout. The next scheduler tick can retry this write.
+          break;
         }
       }
     }
