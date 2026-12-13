@@ -687,7 +687,21 @@ export default function ManagerDailyRoster() {
                       <input type="checkbox" className="h-4 w-4 accent-primary" checked={checked} onChange={() => {
                         const next = checked ? selectedSpecialties.filter((value) => value !== item) : [...selectedSpecialties, item];
                         setSelectedSpecialties(next);
-                        setTemplate((current) => ({ ...current, savedSpecialties: next }));
+                        setTemplate((current) => {
+                          const existingEmployeeIds = assignments
+                            .filter((assignment) => assignment.specialty === item)
+                            .map((assignment) => String(assignment.employeeId));
+                          return {
+                            ...current,
+                            savedSpecialties: next,
+                            savedEmployeesBySpecialty: !checked
+                              ? {
+                                  ...current.savedEmployeesBySpecialty,
+                                  [item]: Array.from(new Set([...(current.savedEmployeesBySpecialty[item] || []), ...existingEmployeeIds])),
+                                }
+                              : current.savedEmployeesBySpecialty,
+                          };
+                        });
                       }} />
                       {item}
                     </label>;
