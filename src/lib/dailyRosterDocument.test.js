@@ -17,9 +17,6 @@ const emptyRoster = {
     watermarkScale: 100,
     showWatermarkText: true,
     showLogo: true,
-    recipient: "إلى مدير الإدارة",
-    signerName: "اسم مقترح",
-    signerTitle: "صفة مقترحة",
   },
   branding: {
     brandName: "Hadir",
