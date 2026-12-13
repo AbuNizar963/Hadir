@@ -380,6 +380,31 @@ export default function ManagerDailyRoster() {
     }
   };
 
+  const saveAssignmentNotes = async (employee: Employee, specialty: string, value: string) => {
+    const employeeId = String(employee.id);
+    const key = `${date}|${specialty}|${employeeId}`;
+    if (savingAssignmentKeys.includes(key)) return;
+    setSavingAssignmentKeys((current) => [...current, key]);
+    setError("");
+    try {
+      await saveBackendDailyRosterAssignment({
+        rosterDate: date,
+        specialty,
+        employeeId,
+        position: specialty,
+        notes: value.trim(),
+        sortOrder: assignments.find((item) => item.rosterDate === date && item.specialty === specialty && item.employeeId === employeeId)?.sortOrder || 0,
+      });
+      setAssignments((current) => current.map((item) => item.rosterDate === date && item.specialty === specialty && item.employeeId === employeeId ? { ...item, notes: value.trim() } : item));
+      setNotice("تم حفظ الملاحظات تلقائياً.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر حفظ الملاحظات.");
+      await load();
+    } finally {
+      setSavingAssignmentKeys((current) => current.filter((item) => item !== key));
+    }
+  };
+
   const saveDocumentTemplate = async () => {
     setSavingTemplate(true);
     setError("");
@@ -582,12 +607,13 @@ export default function ManagerDailyRoster() {
                           const shiftLabel = employee.scheduleType === "ROTATION" ? "مناوبة" : "دوام";
                           return (
                             <label key={key} className="flex min-w-0 cursor-pointer items-center gap-3 p-3 transition-colors hover:bg-muted/30">
-                              <input type="checkbox" className="h-5 w-5 shrink-0 accent-primary" checked={!!assignment} disabled={isSaving} onChange={(event) => void toggleAssignment(employee, specialty, event.target.checked)} aria-label={`اختيار ${employee.name} لاختصاص ${specialty}`} />
+                              <input type="checkbox" className="h-5 w-5 shrink-0 accent-primary" checked={!!assignment} disabled={loading || isSaving} onChange={(event) => void toggleAssignment(employee, specialty, event.target.checked)} aria-label={`اختيار ${employee.name} لاختصاص ${specialty}`} />
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate font-semibold">{employee.name}</span>
                                 <span className="mt-0.5 block text-xs text-muted-foreground">{shiftLabel}{startTime && endTime ? ` · ${startTime} – ${endTime}` : ""}</span>
                               </span>
                               <span className="shrink-0 text-left text-xs text-muted-foreground" dir="ltr">{employee.phone || "—"}</span>
+                              {assignment && <textarea className="input min-h-9 w-28 resize-y text-xs sm:w-40" rows={1} maxLength={1000} defaultValue={assignment.notes || ""} placeholder="ملاحظات" aria-label={`ملاحظات ${employee.name}`} disabled={isSaving || loading} onBlur={(event) => { if (event.currentTarget.value.trim() !== (assignment.notes || "")) void saveAssignmentNotes(employee, specialty, event.currentTarget.value); }} />}
                               {isSaving && <RefreshCw className="h-4 w-4 shrink-0 animate-spin text-primary" aria-label="جارٍ الحفظ" />}
                             </label>
                           );
