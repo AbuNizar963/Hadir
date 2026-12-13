@@ -470,33 +470,63 @@ export async function handleEmployeeAttendance(
     .bind(actor.id)
     .all<any>();
   if (type === "check-out") {
-    const latestCheckIn = (rows.results || [])
-      .filter(
-        (r: any) =>
-          r.type === "check-in" &&
-          Number.isFinite(Date.parse(String(r.timestamp || ""))),
+    let trustedTargetShift: any = null;
+    const trustedTargetTime = internal && trustedTimestamp
+      ? Date.parse(trustedTimestamp)
+      : NaN;
+    if (Number.isFinite(trustedTargetTime)) {
+      const targetDay = dateKey(new Date(trustedTargetTime), timezone);
+      const previousDay = new Date(
+        Date.parse(`${targetDay}T00:00:00.000Z`) - 86_400_000,
       )
-      .sort(
-        (a: any, b: any) =>
-          Date.parse(String(b.timestamp)) - Date.parse(String(a.timestamp)),
-      )[0];
-    if (latestCheckIn) {
-      const checkInTime = new Date(String(latestCheckIn.timestamp));
-      const candidate = getAttendanceShiftForDay(
-        fresh.employee,
-        dateKey(checkInTime, timezone),
-        timezone,
-      );
-      const checkInBelongsToPreviousShift =
-        shift.isWorkDay && checkInTime.getTime() < shift.start.getTime();
-      if (
-        candidate.isWorkDay &&
-        (!shift.isWorkDay || checkInBelongsToPreviousShift) &&
-        checkInTime.getTime() >=
-          candidate.start.getTime() - MAX_POLICY_MINUTES * 60000 &&
-        checkInTime.getTime() <= candidate.end.getTime() + 60000
-      )
-        shift = candidate;
+        .toISOString()
+        .slice(0, 10);
+      trustedTargetShift = [
+        getAttendanceShiftForDay(fresh.employee, targetDay, timezone),
+        getAttendanceShiftForDay(fresh.employee, previousDay, timezone),
+      ].find(
+        (candidate) =>
+          candidate.isWorkDay &&
+          candidate.start.getTime() < trustedTargetTime &&
+          candidate.end.getTime() >= trustedTargetTime &&
+          trustedTargetTime <= candidate.end.getTime() + 60000,
+      ) || null;
+    }
+
+    if (trustedTargetShift) {
+      // Internal automatic checkouts carry their scheduled effective end.
+      // Resolve the shift from that trusted target, even if a check-in for the
+      // incoming shift has already been recorded at the shared boundary.
+      shift = trustedTargetShift;
+    } else {
+      const latestCheckIn = (rows.results || [])
+        .filter(
+          (r: any) =>
+            r.type === "check-in" &&
+            Number.isFinite(Date.parse(String(r.timestamp || ""))),
+        )
+        .sort(
+          (a: any, b: any) =>
+            Date.parse(String(b.timestamp)) - Date.parse(String(a.timestamp)),
+        )[0];
+      if (latestCheckIn) {
+        const checkInTime = new Date(String(latestCheckIn.timestamp));
+        const candidate = getAttendanceShiftForDay(
+          fresh.employee,
+          dateKey(checkInTime, timezone),
+          timezone,
+        );
+        const checkInBelongsToPreviousShift =
+          shift.isWorkDay && checkInTime.getTime() < shift.start.getTime();
+        if (
+          candidate.isWorkDay &&
+          (!shift.isWorkDay || checkInBelongsToPreviousShift) &&
+          checkInTime.getTime() >=
+            candidate.start.getTime() - MAX_POLICY_MINUTES * 60000 &&
+          checkInTime.getTime() <= candidate.end.getTime() + 60000
+        )
+          shift = candidate;
+      }
     }
   }
   if (!shift.isWorkDay)
