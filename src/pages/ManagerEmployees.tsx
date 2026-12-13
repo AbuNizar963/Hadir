@@ -397,8 +397,7 @@ function EmployeeCardBase({
             <span>إذن</span>
           </button>
         )}
-        {canManage && e.status === "active" && (
-          <button
+        {canManage && e.status === "active" && (          <button
             type="button"
             className="inline-flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-[9px] font-bold transition active:scale-95 disabled:opacity-50 border-violet-500/30 bg-violet-500/5 text-violet-700 hover:bg-violet-500/10 dark:text-violet-300"
             onClick={() => onRequest(e, "leave")}
@@ -556,6 +555,7 @@ export default function ManagerEmployees() {
   const [role, setRole] = useState("manager");
   const [showForm, setShowForm] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [archivedOpen, setArchivedOpen] = useState(false);
   const [requestDialog, setRequestDialog] = useState<{
     employee: Employee;
     type: "permission" | "leave";
@@ -797,8 +797,7 @@ export default function ManagerEmployees() {
       setError(message);
       toast.warning(message);
       return;
-    }
-    setRequestSaving(true);
+    }    setRequestSaving(true);
     setError(null);
     try {
       const token = localStorage.getItem("hadir.api.token.admin") || "";
@@ -1197,8 +1196,7 @@ export default function ManagerEmployees() {
           "content-type": "application/json",
           authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ employeeId: e.id, type: "check-in" }),
-        cache: "no-store",
+        body: JSON.stringify({ employeeId: e.id, type: "check-in" }),        cache: "no-store",
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok)
@@ -1216,9 +1214,17 @@ export default function ManagerEmployees() {
       toast.error("تعذر تسجيل الحضور المباشر", message);
     }
   };
+  const archivedEmployees = useMemo(
+    () => employees.filter((employee) => employee.status === "inactive"),
+    [employees],
+  );
+  const currentEmployees = useMemo(
+    () => employees.filter((employee) => employee.status !== "inactive"),
+    [employees],
+  );
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return employees.filter(
+    return currentEmployees.filter(
       (e) =>
         (!q ||
           `${e.name} ${e.jobNumber} ${e.deviceLabel || ""}`
@@ -1227,7 +1233,7 @@ export default function ManagerEmployees() {
         (statusFilter === "all" || e.status === statusFilter) &&
         (scheduleFilter === "all" || e.scheduleType === scheduleFilter),
     );
-  }, [employees, query, statusFilter, scheduleFilter]);
+  }, [currentEmployees, query, statusFilter, scheduleFilter]);
   const escapedIds = new Set(
     employees
       .filter((e) => escapeStatusFor(e.id) === "escaped")
@@ -1238,16 +1244,16 @@ export default function ManagerEmployees() {
     [employees, locations.length],
   );
   const stats = {
-    total: employees.length,
-    active: employees.filter(
+    total: currentEmployees.length,
+    active: currentEmployees.filter(
       (e) => e.status === "active" && !escapedIds.has(e.id),
     ).length,
-    suspended: employees.filter((e) => e.status !== "active").length,
-    devices: employees.filter((e) => !!e.deviceId).length,
-    vip: employees.filter(
+    suspended: currentEmployees.filter((e) => e.status === "suspended").length,
+    devices: currentEmployees.filter((e) => !!e.deviceId).length,
+    vip: currentEmployees.filter(
       (e) => e.status === "active" && !escapedIds.has(e.id) && e.isVip,
     ).length,
-    escaped: escapedIds.size,
+    escaped: currentEmployees.filter((e) => escapedIds.has(e.id)).length,
   };
   return (
     <ManagerLayout
@@ -1597,8 +1603,7 @@ export default function ManagerEmployees() {
                         </option>
                       ))}
                     </select>
-                  </Field>
-                  <Field label="أيام الراحة">
+                  </Field>                  <Field label="أيام الراحة">
                     <select
                       className="input w-full"
                       value={form.rotationDaysOff}
@@ -1839,7 +1844,6 @@ export default function ManagerEmployees() {
                 <option value="all">كل الحالات</option>
                 <option value="active">فعال</option>
                 <option value="suspended">موقوف</option>
-                <option value="inactive">مؤرشف / منتهي الخدمة</option>
               </select>
               <select
                 className="input"
@@ -1903,6 +1907,70 @@ export default function ManagerEmployees() {
                   onRequest={openAdminEmployeeRequest}
                 />
               ))}
+            </div>
+          )}
+        </section>
+
+        <section className="hud-card overflow-hidden border-border/70 bg-card/60 p-4 sm:p-5">
+          <button
+            type="button"
+            className="flex w-full items-center justify-between gap-3 text-right"
+            aria-expanded={archivedOpen}
+            aria-controls="archived-employees-panel"
+            onClick={() => setArchivedOpen((open) => !open)}
+          >
+            <span className="min-w-0">
+              <span className="block text-sm font-black">
+                الموظفون المؤرشفون
+                <span className="mr-2 font-normal text-muted-foreground">
+                  ({archivedEmployees.length})
+                </span>
+              </span>
+              <span className="mt-1 block text-xs text-muted-foreground">
+                قائمة منفصلة مطوية؛ تبقى السجلات محفوظة ويمكن إعادة الموظف للعمل.
+              </span>
+            </span>
+            <span
+              aria-hidden="true"
+              className={`shrink-0 text-lg transition-transform ${archivedOpen ? "rotate-180" : ""}`}
+            >
+              ⌄
+            </span>
+          </button>
+          {archivedOpen && (
+            <div id="archived-employees-panel" className="mt-4 border-t border-border/60 pt-4">
+              {archivedEmployees.length === 0 ? (
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  لا يوجد موظفون مؤرشفون.
+                </p>
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+                  {archivedEmployees.map((e) => (
+                    <EmployeeCard
+                      key={e.id}
+                      e={e}
+                      location={
+                        locations.find(
+                          (l) => String(l.id) === String(e.locationId),
+                        ) || locations.find((l) => l.id === "main")
+                      }
+                      canManage={canManage}
+                      isOwner={isOwner}
+                      onCheckout={directCheckout}
+                      onWorkforceUpdate={updateWorkforce}
+                      escapeStatus={escapeStatusFor(e.id)}
+                      onEdit={edit}
+                      onRemove={remove}
+                      onRestore={restoreEmployee}
+                      onReset={resetDevice}
+                      onDirect={direct}
+                      onEscape={(x) => void changeEscape(x, "escaped")}
+                      onReturn={(x) => void changeEscape(x, "returned")}
+                      onRequest={openAdminEmployeeRequest}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </section>
@@ -1997,8 +2065,7 @@ export default function ManagerEmployees() {
                     }
                   />
                 </Field>
-              </div>
-              <div className="mt-4 rounded-xl border border-primary/15 bg-primary/[0.04] p-3 text-[11px] leading-5 text-muted-foreground">
+              </div>              <div className="mt-4 rounded-xl border border-primary/15 bg-primary/[0.04] p-3 text-[11px] leading-5 text-muted-foreground">
                 سيتم حفظ الفترة كاملة في D1. بعد انتهاء آخر يوم يعود تقييم
                 الموظف تلقائيًا إلى جدول دوامه الفعلي.
               </div>
