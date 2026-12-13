@@ -6,18 +6,14 @@ import { getEmployees, getSettings } from "@/lib/storage";
 import {
   getBackendCompanyLogoUrl,
   getBackendDailyRoster,
-  cancelBackendDailyRosterDocument,
   getBackendEmployees,
-  issueBackendDailyRosterDocument,
   saveBackendDailyRosterAssignment,
   saveBackendDailyRosterMonth,
   deleteBackendDailyRosterAssignment,
   type DailyRosterAssignment,
-  type DailyRosterIssuedDocument,
 } from "@/lib/backend";
 import { isEmployeeScheduledOnDate } from "@/lib/schedule";
 import {
-  buildDailyRosterDocument,
   downloadDailyRosterPdf,
   openDailyRosterPrintPreview,
   type DailyRosterDocumentContent,
@@ -27,15 +23,10 @@ import {
   AlertCircle,
   CalendarDays,
   Check,
-  Clock3,
-  Download,
-  FileCheck2,
-  FileText,
-  Printer,
   RefreshCw,
   Settings2,
+  Printer,
   Users,
-  XCircle,
 } from "lucide-react";
 import type { Employee } from "@/types";
 
@@ -67,20 +58,8 @@ type RosterTemplate = {
   dateFontWeight: "400" | "700";
 };
 
-type RosterSnapshot = {
-  month?: string;
-  specialty?: string;
-  specialties?: string[];
-  dailyPages?: boolean;
-  assignments?: DailyRosterAssignment[];
-  template?: Partial<RosterTemplate>;
-  branding?: Record<string, unknown>;
-  issuedAt?: string;
-};
-
 const today = new Date();
 const monthKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
-const dateKey = `${monthKey}-${String(today.getDate()).padStart(2, "0")}`;
 const columnLabels: Record<ColumnKey, string> = {
   name: "اسم الموظف",
   position: "الاختصاص",
@@ -112,28 +91,6 @@ const defaultTemplate: RosterTemplate = {
   dateFontSize: 14,
   dateFontWeight: "700",
 };
-
-function formatDay(dateValue: string): string {
-  const date = new Date(`${dateValue}T12:00:00`);
-  if (Number.isNaN(date.getTime())) return dateValue;
-  return new Intl.DateTimeFormat("ar-SY-u-ca-gregory", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    timeZone: getSystemTimeZone(),
-  }).format(date);
-}
-
-function formatIssuedAt(value: string): string {
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return value;
-  return new Intl.DateTimeFormat("ar-SY-u-ca-gregory", {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: getSystemTimeZone(),
-  }).format(date);
-}
 
 function normalizeTemplate(value: unknown): RosterTemplate {
   if (!value || typeof value !== "object" || Array.isArray(value)) return defaultTemplate;
@@ -189,44 +146,18 @@ function getBranding(): Record<string, unknown> {
   };
 }
 
-function snapshotDocument(document: DailyRosterIssuedDocument): DailyRosterDocumentContent {
-  let snapshot: RosterSnapshot = {};
-  try {
-    snapshot = JSON.parse(document.snapshotJson) as RosterSnapshot;
-  } catch {
-    throw new Error("تعذرت قراءة النسخة المحفوظة من الوثيقة.");
-  }
-  return {
-    month: String(snapshot.month || document.month),
-    specialty: String(snapshot.specialty ?? document.specialty),
-    dailyPages: snapshot.dailyPages === true,
-    assignments: Array.isArray(snapshot.assignments) ? snapshot.assignments : [],
-    documentNumber: document.documentNumber,
-    issuedAt: document.issuedAt || snapshot.issuedAt,
-    template: normalizeTemplate(snapshot.template),
-    branding: (snapshot.branding || {}) as DailyRosterDocumentContent["branding"],
-  };
-}
-
 export default function ManagerDailyRoster() {
   const [month, setMonth] = useState(monthKey);
-  const [date, setDate] = useState(dateKey);
   const [selectedSpecialties, setSelectedSpecialties] = useState<string[]>([]);
   const [employees, setEmployees] = useState<Employee[]>(getEmployees());
   const [assignments, setAssignments] = useState<DailyRosterAssignment[]>([]);
-  const [documents, setDocuments] = useState<DailyRosterIssuedDocument[]>([]);
-  const [cancelledDocuments, setCancelledDocuments] = useState<DailyRosterIssuedDocument[]>([]);
-  const [documentsReady, setDocumentsReady] = useState(true);
-  const [cancellationReady, setCancellationReady] = useState(true);
   const [template, setTemplate] = useState<RosterTemplate>(defaultTemplate);
   const [loading, setLoading] = useState(false);
-  const [savingAssignmentKeys, setSavingAssignmentKeys] = useState<string[]>([]);
   const [savingTemplate, setSavingTemplate] = useState(false);
-  const [issuing, setIssuing] = useState(false);
-  const [downloadingId, setDownloadingId] = useState<number | null>(null);
-  const [cancellingId, setCancellingId] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [specialtySearch, setSpecialtySearch] = useState("");
+  const [employeeSearch, setEmployeeSearch] = useState("");
   const loadSequence = useRef(0);
   const templateLoaded = useRef(false);
 
@@ -237,6 +168,7 @@ export default function ManagerDailyRoster() {
     [employees],
   );
   const selectedSpecialtySet = useMemo(() => new Set(selectedSpecialties), [selectedSpecialties]);
+  const filteredSpecialties = useMemo(() => specialties.filter((item) => item.toLocaleLowerCase("ar").includes(specialtySearch.trim().toLocaleLowerCase("ar"))), [specialties, specialtySearch]);
   const employeesForSpecialties = useMemo(
     () => selectedSpecialties.length
       ? employees.filter((employee) => Array.isArray(employee.specialties)
@@ -279,22 +211,12 @@ export default function ManagerDailyRoster() {
         || left.sortOrder - right.sortOrder
         || String(left.employeeName || "").localeCompare(String(right.employeeName || ""), "ar"));
   }, [assignments, employeeById, monthDateKeys, selectedSpecialtySet, selectedSpecialties.length]);
-  const dayAssignments = useMemo(
-    () => calculatedAssignments.filter((assignment) => assignment.rosterDate === date),
-    [calculatedAssignments, date],
-  );
   const scheduledEmployees = useMemo(
-    () => date ? employeesForSpecialties.filter((employee) => isEmployeeScheduledOnDate(employee, date, getSystemTimeZone())) : [],
-    [date, employeesForSpecialties],
+    () => employeesForSpecialties.filter((employee) => monthDateKeys.some((rosterDate) => isEmployeeScheduledOnDate(employee, rosterDate, getSystemTimeZone()))),
+    [employeesForSpecialties, monthDateKeys],
   );
-  const calculatedAssignmentKeys = useMemo(
-    () => new Set(calculatedAssignments.map((assignment) => `${assignment.rosterDate}|${assignment.specialty}|${assignment.employeeId}`)),
-    [calculatedAssignments],
-  );
-  const hiddenLegacyAssignmentCount = useMemo(
-    () => assignments.filter((assignment) => !calculatedAssignmentKeys.has(`${assignment.rosterDate}|${assignment.specialty}|${assignment.employeeId}`)).length,
-    [assignments, calculatedAssignmentKeys],
-  );
+  const filteredScheduledEmployees = useMemo(() => scheduledEmployees.filter((employee) => `${employee.name} ${employee.phone || ""}`.toLocaleLowerCase("ar").includes(employeeSearch.trim().toLocaleLowerCase("ar"))), [scheduledEmployees, employeeSearch]);
+  const scheduledDayCount = useCallback((employee: Employee) => monthDateKeys.filter((rosterDate) => isEmployeeScheduledOnDate(employee, rosterDate, getSystemTimeZone())).length, [monthDateKeys]);
   const availablePositions = useMemo(
     () => Array.from(new Set(calculatedAssignments
       .map((assignment) => String(assignment.specialty || "").trim())
@@ -307,22 +229,6 @@ export default function ManagerDailyRoster() {
       || template.visiblePositions.includes(String(assignment.specialty || ""))),
     [calculatedAssignments, template.visiblePositions],
   );
-  const monthSummary = useMemo(() => {
-    const summary = new Map<string, { name: string; specialty: string; days: Set<string> }>();
-    visibleAssignments.forEach((assignment) => {
-      const key = `${assignment.employeeId}:${assignment.specialty}`;
-      const row = summary.get(key) || {
-        name: assignment.employeeName || "اسم غير متاح",
-        specialty: assignment.specialty,
-        days: new Set<string>(),
-      };
-      row.days.add(assignment.rosterDate);
-      summary.set(key, row);
-    });
-    return Array.from(summary.values())
-      .map((row) => ({ ...row, count: row.days.size }))
-      .sort((left, right) => right.count - left.count || left.name.localeCompare(right.name, "ar"));
-  }, [visibleAssignments]);
   const assignmentsForDocument = visibleAssignments;
 
   const load = useCallback(async () => {
@@ -334,10 +240,6 @@ export default function ManagerDailyRoster() {
       if (sequence !== loadSequence.current) return;
       const loadedAssignments = result.assignments || [];
       setAssignments(loadedAssignments);
-      setDocuments(result.documents || []);
-      setCancelledDocuments(result.cancelledDocuments || []);
-      setDocumentsReady(result.documentsReady !== false);
-      setCancellationReady(result.cancellationReady !== false);
       const savedTemplate = result.templates?.find((item) => item.specialty === "__default__")?.configJson;
       let normalizedTemplate = defaultTemplate;
       try {
@@ -365,8 +267,6 @@ export default function ManagerDailyRoster() {
     } catch (cause) {
       if (sequence !== loadSequence.current) return;
       setAssignments([]);
-      setDocuments([]);
-      setCancelledDocuments([]);
       setError(cause instanceof Error ? cause.message : "تعذر تحميل المناوبات.");
     } finally {
       if (sequence === loadSequence.current) setLoading(false);
@@ -486,10 +386,6 @@ export default function ManagerDailyRoster() {
 
   const toggleAssignment = (employee: Employee, specialty: string, checked: boolean) => {
     const employeeId = String(employee.id);
-    if (!date || !date.startsWith(`${month}-`) || !isEmployeeScheduledOnDate(employee, date, getSystemTimeZone())) {
-      setError("لا يمكن اختيار موظف لا يشمله جدول العمل في التاريخ المحدد.");
-      return;
-    }
     setError("");
     setNotice("");
     setTemplate((current) => {
@@ -506,31 +402,6 @@ export default function ManagerDailyRoster() {
         },
       };
     });
-  };
-
-  const saveAssignmentNotes = async (employee: Employee, specialty: string, value: string) => {
-    const employeeId = String(employee.id);
-    const key = `${date}|${specialty}|${employeeId}`;
-    if (savingAssignmentKeys.includes(key)) return;
-    setSavingAssignmentKeys((current) => [...current, key]);
-    setError("");
-    try {
-      await saveBackendDailyRosterAssignment({
-        rosterDate: date,
-        specialty,
-        employeeId,
-        position: specialty,
-        notes: value.trim(),
-        sortOrder: assignments.find((item) => item.rosterDate === date && item.specialty === specialty && item.employeeId === employeeId)?.sortOrder || 0,
-      });
-      setAssignments((current) => current.map((item) => item.rosterDate === date && item.specialty === specialty && item.employeeId === employeeId ? { ...item, notes: value.trim() } : item));
-      setNotice("تم حفظ الملاحظات تلقائياً.");
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "تعذر حفظ الملاحظات.");
-      await load();
-    } finally {
-      setSavingAssignmentKeys((current) => current.filter((item) => item !== key));
-    }
   };
 
   useEffect(() => {
@@ -563,85 +434,10 @@ export default function ManagerDailyRoster() {
     }
   };
 
-  const issueDocument = async () => {
-    if (!selectedSpecialties.length) {
-      setError("اختر اختصاصاً واحداً على الأقل لإصدار وثيقة الشهر.");
-      return;
-    }
-    if (!documentsReady) {
-      setError("سجل الوثائق غير مهيأ على الخادم بعد. يلزم تطبيق ترحيل قاعدة البيانات 0052.");
-      return;
-    }
-    setIssuing(true);
-    setError("");
-    setNotice("");
-    try {
-      const issued = await issueBackendDailyRosterDocument({
-        month,
-        specialty: selectedSpecialties.length === 1 ? selectedSpecialties[0] : "",
-        specialties: selectedSpecialties,
-        assignments: assignmentsForDocument.map(({ rosterDate, specialty: rowSpecialty, employeeId }) => ({
-          rosterDate, specialty: rowSpecialty, employeeId,
-        })),
-        dailyPages: true,
-        template: { ...template, dailyPages: true },
-        branding: getBranding(),
-      });
-      setNotice(`أُصدرت وثيقة الشهر ${issued.document.documentNumber} بعدد ${monthDateKeys.length} صفحة يومية. الإصدار لا يسجل اعتماداً إدارياً.`);
-      await load();
-      try {
-        await downloadDailyRosterPdf(snapshotDocument(issued.document));
-      } catch (pdfError) {
-        setError(`حُفظ الإصدار ${issued.document.documentNumber}، لكن تعذر تنزيل PDF: ${pdfError instanceof Error ? pdfError.message : "خطأ غير معروف"}. يمكنك إعادة تنزيله من سجل الإصدارات.`);
-      }
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "تعذر إصدار الوثيقة.");
-    } finally {
-      setIssuing(false);
-    }
-  };
-
-  const downloadIssuedDocument = async (document: DailyRosterIssuedDocument) => {
-    setDownloadingId(document.id);
-    setError("");
-    try {
-      await downloadDailyRosterPdf(snapshotDocument(document));
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "تعذر تنزيل الوثيقة.");
-    } finally {
-      setDownloadingId(null);
-    }
-  };
-
-  const previewIssuedDocument = async (document: DailyRosterIssuedDocument) => {
-    try {
-      await openDailyRosterPrintPreview(snapshotDocument(document));
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "تعذرت معاينة الوثيقة.");
-    }
-  };
-
-  const cancelIssuedDocument = async (document: DailyRosterIssuedDocument) => {
-    const confirmed = window.confirm(`هل تريد إلغاء الإصدار ${document.documentNumber}؟ سيختفي من الإصدارات النشطة ويبقى محفوظاً في سجل الإصدارات الملغاة.`);
-    if (!confirmed) return;
-    setCancellingId(document.id);
-    setError("");
-    setNotice("");
-    try {
-      await cancelBackendDailyRosterDocument(document.id);
-      setNotice(`تم إلغاء الإصدار ${document.documentNumber} مع الاحتفاظ بسجله.`);
-      await load();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "تعذر إلغاء الإصدار.");
-    } finally {
-      setCancellingId(null);
-    }
-  };
-
   return (
     <ManagerLayout
       title="المناوبون يومياً"
-      subtitle="إسناد المناوبة حسب دوام الموظفين الفعلي وإصدار نسخة وثيقة محفوظة"
+      subtitle="اختيار اختصاصات وموظفين الشهر وفق جداول الدوام الفعلية"
       actions={(
         <Button variant="outline" onClick={() => void load()} disabled={loading}>
           <RefreshCw className={`ml-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
@@ -654,73 +450,70 @@ export default function ManagerDailyRoster() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <CalendarDays className="h-5 w-5 text-primary" />
-              اختر نطاق العمل
+              نطاق المناوبات الشهري
             </CardTitle>
             <CardDescription>
-              حدد الشهر واختصاصاً واحداً أو أكثر ثم التاريخ. يحسب Hadir أهلية كل موظف من جدول دوامه الفعلي لذلك اليوم التقويمي.
+              اختر الشهر والاختصاصات المطلوبة. يحتسب Hadir أهلية كل موظف تلقائياً من جدول دوامه الفعلي في جميع أيام الشهر.
             </CardDescription>
           </CardHeader>
-          <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <label className="space-y-1.5 text-sm font-semibold">
+          <CardContent className="space-y-4">
+            <label className="block max-w-sm space-y-1.5 text-sm font-semibold">
               الشهر
-              <input
-                type="month"
-                className="input w-full"
-                value={month}
-                onChange={(event) => {
-                  const nextMonth = event.target.value;
-                  if (!nextMonth) return;
-                  setMonth(nextMonth);
-                  setDate(`${nextMonth}-01`);
-                }}
-              />
+              <input type="month" className="input w-full" value={month} onChange={(event) => {
+                if (event.target.value) setMonth(event.target.value);
+              }} />
             </label>
-            <fieldset className="space-y-1.5 text-sm font-semibold">
-              <legend>الاختصاصات (متعدد الاختيار)</legend>
+            <fieldset className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <legend className="text-sm font-semibold">الاختصاصات</legend>
+                <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">{selectedSpecialties.length} محدد</span>
+              </div>
+              <input type="search" className="input w-full" value={specialtySearch} onChange={(event) => setSpecialtySearch(event.target.value)} placeholder="ابحث عن اختصاص..." aria-label="البحث عن اختصاص" />
+              <div className="flex flex-wrap items-center gap-2">
+                <Button type="button" size="sm" variant="outline" onClick={() => {
+                  const next = Array.from(new Set([...selectedSpecialties, ...filteredSpecialties]));
+                  setSelectedSpecialties(next);
+                  setTemplate((current) => ({ ...current, savedSpecialties: next }));
+                }} disabled={!filteredSpecialties.length}>تحديد الظاهر</Button>
+                <Button type="button" size="sm" variant="ghost" onClick={() => {
+                  setSelectedSpecialties([]);
+                  setTemplate((current) => ({ ...current, savedSpecialties: [] }));
+                }} disabled={!selectedSpecialties.length}>إلغاء التحديد</Button>
+              </div>
               {specialties.length === 0 ? (
-                <p className="rounded-lg border border-dashed p-3 text-xs font-normal text-muted-foreground">لا توجد اختصاصات مسجلة في ملفات الموظفين.</p>
+                <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">لا توجد اختصاصات مسجلة في ملفات الموظفين.</p>
+              ) : filteredSpecialties.length === 0 ? (
+                <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">لا توجد نتائج مطابقة للبحث.</p>
               ) : (
-                <div className="flex max-h-32 flex-wrap gap-2 overflow-y-auto rounded-lg border p-2">
-                  {specialties.map((item) => {
+                <div className="grid max-h-64 gap-2 overflow-y-auto rounded-xl border p-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {filteredSpecialties.map((item) => {
                     const checked = selectedSpecialties.includes(item);
-                    return <label key={item} className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${checked ? "border-primary/50 bg-primary/5" : ""}`}>
-                      <input type="checkbox" className="h-4 w-4 accent-primary" checked={checked} onChange={() => {
-                        const next = checked ? selectedSpecialties.filter((value) => value !== item) : [...selectedSpecialties, item];
-                        setSelectedSpecialties(next);
-                        setTemplate((current) => {
-                          const existingEmployeeIds = assignments
-                            .filter((assignment) => assignment.specialty === item)
-                            .map((assignment) => String(assignment.employeeId));
-                          return {
-                            ...current,
-                            savedSpecialties: next,
-                            savedEmployeesBySpecialty: !checked
-                              ? {
-                                  ...current.savedEmployeesBySpecialty,
-                                  [item]: Array.from(new Set([...(current.savedEmployeesBySpecialty[item] || []), ...existingEmployeeIds])),
-                                }
-                              : current.savedEmployeesBySpecialty,
-                          };
-                        });
-                      }} />
-                      {item}
-                    </label>;
+                    const count = employees.filter((employee) => Array.isArray(employee.specialties) && employee.specialties.map(String).includes(item)).length;
+                    return (
+                      <label key={item} className={`flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-sm transition-colors hover:bg-muted/40 ${checked ? "border-primary bg-primary/5" : "border-border"}`}>
+                        <input type="checkbox" className="h-4 w-4 shrink-0 accent-primary" checked={checked} onChange={() => {
+                          const next = checked ? selectedSpecialties.filter((value) => value !== item) : [...selectedSpecialties, item];
+                          setSelectedSpecialties(next);
+                          setTemplate((current) => {
+                            const existingEmployeeIds = assignments.filter((assignment) => assignment.specialty === item).map((assignment) => String(assignment.employeeId));
+                            return {
+                              ...current,
+                              savedSpecialties: next,
+                              savedEmployeesBySpecialty: !checked ? {
+                                ...current.savedEmployeesBySpecialty,
+                                [item]: Array.from(new Set([...(current.savedEmployeesBySpecialty[item] || []), ...existingEmployeeIds])),
+                              } : current.savedEmployeesBySpecialty,
+                            };
+                          });
+                        }} />
+                        <span className="min-w-0 flex-1 font-medium">{item}</span>
+                        <span className="text-xs text-muted-foreground">{count}</span>
+                      </label>
+                    );
                   })}
                 </div>
               )}
             </fieldset>
-            <label className="space-y-1.5 text-sm font-semibold">
-              اليوم
-              <input
-                type="date"
-                className="input w-full"
-                value={date}
-                min={`${month}-01`}
-                max={monthDateKeys[monthDateKeys.length - 1] || `${month}-01`}
-                onChange={(event) => setDate(event.target.value)}
-              />
-              <span className="block text-xs font-normal text-muted-foreground">{formatDay(date)}</span>
-            </label>
           </CardContent>
         </Card>
 
@@ -739,44 +532,47 @@ export default function ManagerDailyRoster() {
 
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2"><Users className="h-5 w-5 text-primary" />الموظفون المطابقون للاختصاص ودوام اليوم</CardTitle>
+            <CardTitle className="flex items-center gap-2"><Users className="h-5 w-5 text-primary" />الموظفون المجدولون خلال الشهر</CardTitle>
             <CardDescription>
-              يبحث Hadir تلقائياً عن أصحاب الاختصاصات المحددة ويعرض من يشملهم جدول العمل في اليوم المختار. احفظ الموظف مرة واحدة بإشارة الاختيار؛ وسيُدرج تلقائياً في بقية أيام الشهر التي يكون فيها مجدولاً.
+              يعرض Hadir الموظفين الذين يتقاطع اختصاصهم مع الاختيارات ويشملهم جدول الدوام في يوم واحد على الأقل من الشهر. اختر الموظف مرة واحدة ليُدرج تلقائياً في جميع أيام مناوباته.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent className="space-y-4">
+            <input type="search" className="input w-full" value={employeeSearch} onChange={(event) => setEmployeeSearch(event.target.value)} placeholder="ابحث باسم الموظف أو رقم الهاتف..." aria-label="البحث عن موظف" disabled={!selectedSpecialties.length} />
             {!selectedSpecialties.length ? (
-              <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">اختر اختصاصاً لبدء البحث عن موظفيه المجدولين في هذا اليوم.</p>
-            ) : scheduledEmployees.length === 0 ? (
-              <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">لا يوجد موظف من الاختصاصات المحددة مجدول للعمل في هذا التاريخ.</p>
+              <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">اختر اختصاصاً واحداً أو أكثر لعرض الموظفين المجدولين خلال الشهر.</p>
+            ) : filteredScheduledEmployees.length === 0 ? (
+              <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">لا يوجد موظفون مطابقون لبحثك ومجدولون خلال هذا الشهر.</p>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-3">
                 {selectedSpecialties.map((specialty) => {
-                  const candidates = scheduledEmployees.filter((employee) => (employee.specialties || []).map(String).includes(specialty));
+                  const candidates = filteredScheduledEmployees.filter((employee) => (employee.specialties || []).map(String).includes(specialty));
                   if (!candidates.length) return null;
                   return (
                     <section key={specialty} className="overflow-hidden rounded-xl border">
-                      <h3 className="bg-muted/60 px-3 py-2 text-sm font-bold">{specialty}</h3>
+                      <h3 className="flex items-center justify-between gap-2 bg-muted/60 px-3 py-2 text-sm font-bold">
+                        <span>{specialty}</span>
+                        <span className="text-xs font-normal text-muted-foreground">{candidates.length} موظف</span>
+                      </h3>
                       <div className="divide-y">
                         {candidates.map((employee) => {
                           const employeeId = String(employee.id);
-                          const assignment = dayAssignments.find((item) => item.employeeId === employeeId && item.specialty === specialty);
-                          const key = `${date}|${specialty}|${employeeId}`;
-                          const isSaving = savingAssignmentKeys.includes(key);
+                          const selected = (template.savedEmployeesBySpecialty[specialty] || []).includes(employeeId);
                           const startTime = employee.workStartTime || employee.rotationStartTime || "";
                           const endTime = employee.workEndTime || employee.rotationEndTime || "";
                           const shiftLabel = employee.scheduleType === "ROTATION" ? "مناوبة" : "دوام";
+                          const days = scheduledDayCount(employee);
+                          const key = specialty + "|" + employeeId;
                           return (
-                            <div key={key} className="flex min-w-0 items-center gap-3 p-3 transition-colors hover:bg-muted/30">
-                              <input type="checkbox" className="h-5 w-5 shrink-0 accent-primary" checked={!!assignment || (template.savedEmployeesBySpecialty[specialty] || []).includes(employeeId)} disabled={loading || isSaving} onChange={(event) => void toggleAssignment(employee, specialty, event.target.checked)} aria-label={`اختيار ${employee.name} لاختصاص ${specialty}`} />
+                            <label key={key} className={`flex min-w-0 cursor-pointer items-center gap-3 p-3 transition-colors hover:bg-muted/30 ${selected ? "bg-primary/[0.03]" : ""}`}>
+                              <input type="checkbox" className="h-5 w-5 shrink-0 accent-primary" checked={selected} disabled={loading} onChange={(event) => toggleAssignment(employee, specialty, event.target.checked)} aria-label={`اختيار ${employee.name} لاختصاص ${specialty}`} />
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate font-semibold">{employee.name}</span>
                                 <span className="mt-0.5 block text-xs text-muted-foreground">{shiftLabel}{startTime && endTime ? ` · ${startTime} – ${endTime}` : ""}</span>
                               </span>
                               <span className="shrink-0 text-left text-xs text-muted-foreground" dir="ltr">{employee.phone || "—"}</span>
-                              {assignment && <textarea className="input min-h-9 w-28 resize-y text-xs sm:w-40" rows={1} maxLength={1000} defaultValue={assignment.notes || ""} placeholder="ملاحظات" aria-label={`ملاحظات ${employee.name}`} disabled={isSaving || loading} onBlur={(event) => { if (event.currentTarget.value.trim() !== (assignment.notes || "")) void saveAssignmentNotes(employee, specialty, event.currentTarget.value); }} />}
-                              {isSaving && <RefreshCw className="h-4 w-4 shrink-0 animate-spin text-primary" aria-label="جارٍ الحفظ" />}
-                            </div>
+                              <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground">{days} يوم</span>
+                            </label>
                           );
                         })}
                       </div>
@@ -785,64 +581,33 @@ export default function ManagerDailyRoster() {
                 })}
               </div>
             )}
-            <p className="text-xs text-muted-foreground">لا تعرض هذه القائمة حالة حضور أو غياب؛ إنها تعرض فقط مطابقة الاختصاص مع يوم العمل المجدول.</p>
+            <p className="text-xs text-muted-foreground">تعرض هذه القائمة أهلية الجدولة فقط، ولا تمثل حالة الحضور أو الغياب.</p>
           </CardContent>
         </Card>
 
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-3">
+          <div className="text-sm text-muted-foreground">وثيقة {month} · {selectedSpecialties.length} اختصاص محدد</div>
+          <details className="relative">
+            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm hover:bg-primary/90">
+              <Printer className="h-4 w-4" />إخراج الوثيقة
+              <span aria-hidden="true">⌄</span>
+            </summary>
+            <div className="absolute left-0 z-20 mt-2 grid min-w-52 gap-1 rounded-xl border bg-popover p-2 text-popover-foreground shadow-lg">
+              <button type="button" className="rounded-lg px-3 py-2 text-right text-sm hover:bg-muted disabled:opacity-50" disabled={!selectedSpecialties.length || loading} onClick={() => void previewDocument()}>
+                معاينة وطباعة
+              </button>
+              <button type="button" className="rounded-lg px-3 py-2 text-right text-sm hover:bg-muted disabled:opacity-50" disabled={!selectedSpecialties.length || loading} onClick={() => void (async () => {
+                setError("");
+                try { await downloadDailyRosterPdf(buildPreviewContent()); }
+                catch (cause) { setError(cause instanceof Error ? cause.message : "تعذر تنزيل ملف PDF."); }
+              })()}>
+                تنزيل PDF مباشرة
+              </button>
+            </div>
+          </details>
+        </div>
         <Card>
-          <CardHeader>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-              <div>
-                <CardTitle className="flex items-center gap-2"><Clock3 className="h-5 w-5 text-primary" />اختيارات الإدارة ليوم {formatDay(date)}</CardTitle>
-                <CardDescription>تُحفظ قائمة الموظفين المختارين لكل اختصاص تلقائياً، ويطبقها النظام على جميع أيام الشهر التي يشملها جدول عمل الموظف. إلغاء الإشارة يزيله من القائمة المحفوظة.</CardDescription>
-              </div>
-              <span className="inline-flex w-fit items-center rounded-full border px-3 py-1 text-xs font-semibold text-muted-foreground">{dayAssignments.length} موظف محدد</span>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {loading ? (
-              <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed p-6 text-sm text-muted-foreground"><RefreshCw className="h-4 w-4 animate-spin" />جارٍ تحميل الاختيارات المحفوظة…</div>
-            ) : dayAssignments.length === 0 ? (
-              <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">لم تحدد الإدارة أي موظف لهذا اليوم بعد.</p>
-            ) : (
-              <div className="divide-y rounded-xl border">
-                {dayAssignments.map((assignment) => (
-                  <div key={assignment.id || `${assignment.rosterDate}:${assignment.specialty}:${assignment.employeeId}`} className="flex flex-wrap items-center justify-between gap-2 p-3">
-                    <div className="min-w-0"><p className="truncate font-semibold">{assignment.employeeName || "اسم غير متاح"}</p><p className="text-xs text-muted-foreground">{assignment.specialty}</p></div>
-                    <div className="text-left text-xs text-muted-foreground"><p dir="ltr">{assignment.phone || "—"}</p>{assignment.notes && <p className="mt-1 break-words">{assignment.notes}</p>}</div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>ملخص الشهر والوثيقة</CardTitle>
-            <CardDescription>تتطابق القائمة والملخص والوثيقة مع حساب الدوام اليومي نفسه. المعاينة لا تصدر رقماً؛ يصدر الرقم من سجل الوثائق عند حفظ لقطة ثابتة.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-5">
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <div className="rounded-xl border p-3"><p className="text-xs text-muted-foreground">صفحات الأيام</p><p className="mt-1 text-2xl font-bold">{monthDateKeys.length}</p></div>
-              <div className="rounded-xl border p-3"><p className="text-xs text-muted-foreground">التكليفات التي اختارتها الإدارة</p><p className="mt-1 text-2xl font-bold">{assignmentsForDocument.length}</p></div>
-              <div className="rounded-xl border p-3"><p className="text-xs text-muted-foreground">الموظفون المشمولون</p><p className="mt-1 text-2xl font-bold">{new Set(assignmentsForDocument.map((item) => item.employeeId)).size}</p></div>
-              <div className="rounded-xl border p-3"><p className="text-xs text-muted-foreground">الاعتماد ووقت المناوبة</p><p className="mt-1 text-sm font-semibold">غير مسجلين في Hadir</p></div>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" onClick={() => void previewDocument()} disabled={!selectedSpecialties.length || !monthDateKeys.length}>
-                <Printer className="ml-2 h-4 w-4" />معاينة وطباعة
-              </Button>
-              <Button type="button" onClick={() => void issueDocument()} disabled={issuing || loading || !selectedSpecialties.length || !monthDateKeys.length || !documentsReady}>
-                <FileCheck2 className="ml-2 h-4 w-4" />
-                {issuing ? "جارٍ إصدار النسخة…" : "إصدار الوثيقة وتنزيل PDF"}
-              </Button>
-            </div>
-            {!documentsReady && (
-              <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">إصدار الوثائق غير مفعّل على قاعدة البيانات الحالية لأن ترحيل 0052 لم يُطبّق. لم يُنفذ ترحيل بعيد ضمن هذه المهمة.</p>
-            )}
-
+          <CardContent className="pt-6">
             <details className="rounded-xl border p-4">
               <summary className="flex cursor-pointer list-none items-center gap-2 font-semibold"><Settings2 className="h-4 w-4" />إعدادات مظهر الوثيقة</summary>
               <div className="mt-4 space-y-4">
@@ -920,66 +685,6 @@ export default function ManagerDailyRoster() {
                 </div>
               </div>
             </details>
-
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-3"><h3 className="font-bold">ملخص حسب الموظف</h3><span className="text-xs text-muted-foreground">أيام فريدة ضمن النطاق الحالي</span></div>
-              {monthSummary.length === 0 ? (
-                <p className="rounded-lg border border-dashed p-5 text-center text-sm text-muted-foreground">لا توجد مناوبات مسجلة في هذا النطاق.</p>
-              ) : (
-                <div className="overflow-x-auto rounded-lg border">
-                  <table className="w-full min-w-[520px] text-right text-sm">
-                    <thead className="bg-muted/60"><tr><th className="p-3">الموظف</th><th className="p-3">الاختصاص</th><th className="p-3">الأيام</th></tr></thead>
-                  <tbody>{monthSummary.map((row) => <tr key={`${row.name}-${row.specialty}`} className="border-t"><td className="p-3 font-medium">{row.name}</td><td className="p-3">{row.specialty}</td><td className="p-3 font-bold">{row.count}</td></tr>)}</tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-
-            <div className="space-y-3 border-t pt-4">
-              <div className="flex items-center gap-2"><FileText className="h-4 w-4 text-primary" /><h3 className="font-bold">الإصدارات المحفوظة</h3></div>
-              {documents.length === 0 ? (
-                <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">لا توجد وثائق مصدرة لهذا الشهر والاختصاص.</p>
-              ) : (
-                <div className="space-y-2">
-                  {documents.map((document) => (
-                    <article key={document.id} className="flex flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="min-w-0">
-                        <p className="font-semibold"><bdi dir="ltr">{document.documentNumber}</bdi></p>
-                        <p className="mt-1 text-xs text-muted-foreground">إصدار {formatIssuedAt(document.issuedAt)} · {document.specialty || "كل الاختصاصات"}</p>
-                        <p className="mt-1 text-xs text-muted-foreground">لقطة محفوظة؛ إصدار الوثيقة لا يعني اعتمادها.</p>
-                      </div>
-                      <div className="flex shrink-0 flex-wrap gap-2">
-                        <Button type="button" size="sm" variant="outline" onClick={() => void previewIssuedDocument(document)}><Printer className="ml-1.5 h-4 w-4" />عرض / طباعة</Button>
-                        <Button type="button" size="sm" variant="outline" onClick={() => void downloadIssuedDocument(document)} disabled={downloadingId === document.id}><Download className="ml-1.5 h-4 w-4" />{downloadingId === document.id ? "جارٍ التنزيل…" : "تنزيل PDF"}</Button>
-                        <Button type="button" size="sm" variant="outline" onClick={() => void cancelIssuedDocument(document)} disabled={!cancellationReady || cancellingId === document.id}><XCircle className="ml-1.5 h-4 w-4" />{cancellingId === document.id ? "جارٍ الإلغاء…" : "إلغاء الإصدار"}</Button>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              )}
-              {!cancellationReady && documents.length > 0 && (
-                <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs">إلغاء الإصدارات يتطلب تطبيق ترحيل قاعدة البيانات 0053 على API.</p>
-              )}
-              {cancelledDocuments.length > 0 && (
-                <details className="rounded-lg border p-3">
-                  <summary className="cursor-pointer text-sm font-semibold">الإصدارات الملغاة ({cancelledDocuments.length})</summary>
-                  <div className="mt-3 space-y-2">
-                    {cancelledDocuments.map((document) => (
-                      <article key={document.id} className="flex flex-col gap-2 rounded-lg border border-dashed p-3 sm:flex-row sm:items-center sm:justify-between">
-                        <div className="min-w-0">
-                          <p className="font-semibold"><bdi dir="ltr">{document.documentNumber}</bdi> <span className="text-xs text-destructive">ملغى</span></p>
-                          <p className="mt-1 text-xs text-muted-foreground">إصدار {formatIssuedAt(document.issuedAt)} · أُلغي {document.cancelledAt ? formatIssuedAt(document.cancelledAt) : "—"}</p>
-                        </div>
-                        <div className="flex shrink-0 flex-wrap gap-2">
-                          <Button type="button" size="sm" variant="outline" onClick={() => void previewIssuedDocument(document)}><Printer className="ml-1.5 h-4 w-4" />عرض / طباعة</Button>
-                          <Button type="button" size="sm" variant="outline" onClick={() => void downloadIssuedDocument(document)} disabled={downloadingId === document.id}><Download className="ml-1.5 h-4 w-4" />تنزيل PDF</Button>
-                        </div>
-                      </article>
-                    ))}
-                  </div>
-                </details>
-              )}
-            </div>
           </CardContent>
         </Card>
       </main>
