@@ -1,17 +1,22 @@
 import { backendEnabled, backendMe, getBackendEmployees } from "@/lib/backend";
 
 const EMPLOYEE_DATA_TTL_MS = 30_000;
+const ENHANCER_DEBOUNCE_MS = 120;
 
 type EmployeeDirectoryRow = Awaited<
   ReturnType<typeof getBackendEmployees>
 >[number];
+
+type EmployeeCard = {
+  card: HTMLElement;
+  job: HTMLElement;
+};
 
 let cachedRows: EmployeeDirectoryRow[] | null = null;
 let cachedRowsAt = 0;
 let rowsPromise: Promise<EmployeeDirectoryRow[]> | null = null;
 let cachedOwner: boolean | null = null;
 let ownerPromise: Promise<boolean> | null = null;
-let lastPathname = "";
 
 function deviceType(label: string): string {
   const value = label.toLowerCase();
@@ -95,54 +100,33 @@ async function isOwner(): Promise<boolean> {
   return ownerPromise;
 }
 
-function findEmployeeForCard(
-  card: HTMLElement,
-  rows: EmployeeDirectoryRow[],
-): EmployeeDirectoryRow | undefined {
+function getEmployeeCard(card: HTMLElement): EmployeeCard | undefined {
   const job = Array.from(card.querySelectorAll<HTMLElement>(".mono")).find(
-    (element) => {
-      const value = element.textContent?.trim();
-      return Boolean(
-        value && rows.some((employee) => String(employee.jobNumber) === value),
-      );
-    },
+    (element) => Boolean(element.textContent?.trim()),
   );
 
-  if (!job) {
-    return undefined;
-  }
-
-  const jobNumber = job.textContent?.trim();
-  return rows.find((employee) => String(employee.jobNumber) === jobNumber);
+  return job ? { card, job } : undefined;
 }
 
 function enhanceEmployeeCard(
   card: HTMLElement,
+  job: HTMLElement,
   employee: EmployeeDirectoryRow,
   owner: boolean,
 ): void {
-  const job = Array.from(card.querySelectorAll<HTMLElement>(".mono")).find(
-    (element) =>
-      String(element.textContent?.trim() || "") === String(employee.jobNumber),
-  );
-
-  if (!job) {
+  if (String(job.textContent?.trim() || "") !== String(employee.jobNumber)) {
     return;
   }
 
   card
     .querySelectorAll<HTMLElement>("[data-hadir-trusted-device]")
-    .forEach((element) => {
-      element.remove();
-    });
+    .forEach((element) => element.remove());
 
-  const oldTrusted = Array.from(card.querySelectorAll<HTMLElement>("*")).find(
+  const oldTrusted = Array.from(card.querySelectorAll<HTMLElement>("span")).find(
     (element) => element.textContent?.trim() === "جهاز موثق",
   );
 
-  if (oldTrusted && oldTrusted !== card) {
-    oldTrusted.remove();
-  }
+  oldTrusted?.remove();
 
   if (!card.querySelector("[data-hadir-device-details]")) {
     const details = document.createElement("div");
@@ -198,106 +182,232 @@ function enhanceEmployeeCard(
   });
 }
 
-function enhanceEmployeeHome(): void {
-  if (!location.pathname.startsWith("/employee")) {
-    return;
+function enhanceEmployeeHomeNode(node: Node): void {
+  if (!node.isConnected) return;
+
+  const candidates: HTMLElement[] = [];
+  if (node instanceof HTMLElement && node.matches("div")) {
+    candidates.push(node);
   }
 
-  document.querySelectorAll<HTMLElement>("div").forEach((row) => {
+  if (node instanceof HTMLElement) {
+    candidates.push(...node.querySelectorAll<HTMLElement>("div"));
+  }
+
+  for (const row of candidates) {
     if (
       row.dataset.hadirDeviceDetails ||
       row.textContent?.trim() !== "الجهاز"
     ) {
-      return;
+      continue;
     }
 
     const value =
       row.parentElement?.querySelector<HTMLElement>("div.font-semibold");
 
     if (!value || value.dataset.hadirDeviceDetails) {
-      return;
+      continue;
     }
 
     const label = value.textContent?.trim();
 
     if (!label || label === "غير مرتبط") {
-      return;
+      continue;
     }
 
     value.dataset.hadirDeviceDetails = "true";
     value.textContent = `${deviceType(label)} · ${label}`;
     value.title = label;
-  });
+  }
 }
 
-async function enhanceEmployeeDirectory(): Promise<void> {
-  if (!backendEnabled || !location.pathname.includes("/manager/employees")) {
-    return;
+function collectAffectedCards(records: MutationRecord[]): Set<HTMLElement> {
+  const cards = new Set<HTMLElement>();
+
+  const addCard = (element: Element) => {
+    const card = element.closest<HTMLElement>("article");
+    if (card) cards.add(card);
+  };
+
+  for (const record of records) {
+    if (record.type === "characterData") {
+      if (record.target.parentElement) addCard(record.target.parentElement);
+      continue;
+    }
+
+    if (record.target instanceof Element) addCard(record.target);
+
+    for (const node of record.addedNodes) {
+      if (!(node instanceof HTMLElement)) continue;
+      if (node.matches("article")) cards.add(node);
+      node.querySelectorAll<HTMLElement>("article").forEach((card) => {
+        cards.add(card);
+      });
+      addCard(node);
+    }
   }
+
+  return cards;
+}
+
+async function enhanceEmployeeCards(cards: Set<HTMLElement>): Promise<void> {
+  if (!backendEnabled || !cards.size) return;
+
+  const candidates = Array.from(cards)
+    .filter((card) => card.isConnected)
+    .map(getEmployeeCard)
+    .filter((item): item is EmployeeCard => Boolean(item));
+
+  if (!candidates.length) return;
 
   const [rows, owner] = await Promise.all([
     getDirectoryRows().catch(() => [] as EmployeeDirectoryRow[]),
     isOwner(),
   ]);
 
-  if (!rows.length) {
-    return;
-  }
+  if (!rows.length) return;
 
-  document.querySelectorAll<HTMLElement>("article").forEach((card) => {
-    const employee = findEmployeeForCard(card, rows);
+  const employeesByJobNumber = new Map(
+    rows.map((employee) => [String(employee.jobNumber), employee]),
+  );
+
+  for (const { card, job } of candidates) {
+    if (!card.isConnected || !job.isConnected) continue;
+
+    const employee = employeesByJobNumber.get(
+      String(job.textContent?.trim() || ""),
+    );
 
     if (employee) {
-      enhanceEmployeeCard(card, employee, owner);
-    }
-  });
-}
-
-async function enhance(): Promise<void> {
-  const pathname = location.pathname;
-
-  if (pathname !== lastPathname) {
-    lastPathname = pathname;
-    if (pathname.includes("/manager/employees")) {
-      cachedRows = null;
-      cachedRowsAt = 0;
+      enhanceEmployeeCard(card, job, employee, owner);
     }
   }
+}
 
-  await enhanceEmployeeDirectory();
-  enhanceEmployeeHome();
+function isDirectoryRoute(): boolean {
+  return location.pathname.includes("/manager/employees");
+}
+
+function isEmployeeHomeRoute(): boolean {
+  return location.pathname === "/employee";
 }
 
 export function installDeviceDirectoryEnhancer(): () => void {
-  let timer: number | undefined;
-  let running = false;
-  let disposed = false;
+  const root = document.getElementById("root");
+  if (!root) return () => undefined;
 
-  const run = () => {
+  let timer: number | undefined;
+  let disposed = false;
+  let activePath = location.pathname;
+  let pendingCards = new Set<HTMLElement>();
+  let pendingHomeNodes = new Set<Node>();
+  let runVersion = 0;
+
+  const flush = () => {
     window.clearTimeout(timer);
 
-    timer = window.setTimeout(async () => {
-      if (disposed || running) {
-        return;
+    timer = window.setTimeout(() => {
+      if (disposed) return;
+
+      const cards = pendingCards;
+      const homeNodes = pendingHomeNodes;
+      pendingCards = new Set<HTMLElement>();
+      pendingHomeNodes = new Set<Node>();
+
+      if (isDirectoryRoute()) {
+        void enhanceEmployeeCards(cards);
       }
 
-      running = true;
-
-      try {
-        await enhance();
-      } finally {
-        running = false;
+      if (isEmployeeHomeRoute()) {
+        homeNodes.forEach(enhanceEmployeeHomeNode);
       }
-    }, 400);
+    }, ENHANCER_DEBOUNCE_MS);
   };
 
-  const observer = new MutationObserver(run);
-  observer.observe(document.body, { childList: true, subtree: true });
-  run();
+  const activateCurrentRoute = () => {
+    const pathname = location.pathname;
+    if (pathname === activePath) return;
+
+    activePath = pathname;
+    runVersion += 1;
+    pendingCards.clear();
+    pendingHomeNodes.clear();
+
+    if (isDirectoryRoute()) {
+      root.querySelectorAll<HTMLElement>("article").forEach((card) => {
+        pendingCards.add(card);
+      });
+      flush();
+    } else {
+      window.clearTimeout(timer);
+    }
+  };
+
+  const observer = new MutationObserver((records) => {
+    if (disposed) return;
+
+    activateCurrentRoute();
+
+    if (isDirectoryRoute()) {
+      collectAffectedCards(records).forEach((card) => {
+        pendingCards.add(card);
+      });
+      if (pendingCards.size) flush();
+      return;
+    }
+
+    if (isEmployeeHomeRoute()) {
+      for (const record of records) {
+        if (record.type === "characterData") {
+          if (record.target.parentNode) {
+            pendingHomeNodes.add(record.target.parentNode);
+          }
+          continue;
+        }
+
+        for (const node of record.addedNodes) {
+          if (node instanceof HTMLElement) pendingHomeNodes.add(node);
+        }
+      }
+
+      if (pendingHomeNodes.size) flush();
+    }
+  });
+
+  observer.observe(root, { childList: true, subtree: true, characterData: true });
+
+  if (isDirectoryRoute()) {
+    root.querySelectorAll<HTMLElement>("article").forEach((card) => {
+      pendingCards.add(card);
+    });
+    flush();
+  } else if (isEmployeeHomeRoute()) {
+    pendingHomeNodes.add(root);
+    flush();
+  }
+
+  const onNavigation = () => {
+    const previousPath = activePath;
+    activateCurrentRoute();
+    if (previousPath !== activePath && isEmployeeHomeRoute()) {
+      pendingHomeNodes.add(root);
+      flush();
+    }
+  };
+
+  window.addEventListener("popstate", onNavigation);
+  window.addEventListener("pushstate", onNavigation);
+  window.addEventListener("replacestate", onNavigation);
 
   return () => {
     disposed = true;
+    runVersion += 1;
     window.clearTimeout(timer);
     observer.disconnect();
+    pendingCards.clear();
+    pendingHomeNodes.clear();
+    window.removeEventListener("popstate", onNavigation);
+    window.removeEventListener("pushstate", onNavigation);
+    window.removeEventListener("replacestate", onNavigation);
   };
 }
