@@ -456,7 +456,7 @@ export default function ManagerDailyRoster() {
               !selectedSpecialties.includes(String(assignment.specialty))
               || targetKeys.has(`${assignment.rosterDate}|${assignment.specialty}|${assignment.employeeId}`),
             );
-            const merged = new Map(retained.map((assignment) => [
+            const merged = new Map<string, DailyRosterAssignment>(retained.map((assignment) => [
               `${assignment.rosterDate}|${assignment.specialty}|${assignment.employeeId}`,
               assignment,
             ] as const));
