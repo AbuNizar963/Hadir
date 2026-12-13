@@ -81,8 +81,7 @@ test("daily roster specialty rows follow the configured settings order", () => {
       { id: "c", rosterDate: "2026-12-01", specialty: "نظارة", employeeId: "1", employeeName: "أ", sortOrder: 0 },
     ],
   });
-  const firstDay = built.html.slice(built.html.indexOf('data-roster-date="2026-12-01"'));
-  const order = ["نظارة", "برقيات", "محقق جنائي"].map((name) => firstDay.indexOf(name));
+  const order = ["نظارة", "برقيات", "محقق جنائي"].map((name) => built.html.indexOf(name));
   assert.ok(order.every((index) => index >= 0));
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
 });
