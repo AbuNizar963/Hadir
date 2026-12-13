@@ -1,7 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createTestDb } from "./d1";
-import { attendanceRowsForShift, operationalShift, runAutomaticAttendance } from "../../src/attendance-engine-automatic-commands";
+import {
+  attendanceRowsForShift,
+  operationalShift,
+  runAutomaticAttendance,
+} from "../../src/attendance-engine-automatic-commands";
 import { materializeDay } from "../../src/professional-attendance-fact-builder";
 
 function addEmployee(
@@ -166,10 +170,26 @@ test("shift event selection excludes the preceding checkout and following check-
     end: new Date("2026-04-05T06:00:00.000Z"),
   };
   const rows = [
-    { id: "previous-checkout", type: "check-out", timestamp: "2026-04-04T06:00:00.000Z" },
-    { id: "current-checkin", type: "check-in", timestamp: "2026-04-04T06:00:00.000Z" },
-    { id: "current-checkout", type: "check-out", timestamp: "2026-04-05T06:00:00.000Z" },
-    { id: "next-checkin", type: "check-in", timestamp: "2026-04-05T06:00:00.000Z" },
+    {
+      id: "previous-checkout",
+      type: "check-out",
+      timestamp: "2026-04-04T06:00:00.000Z",
+    },
+    {
+      id: "current-checkin",
+      type: "check-in",
+      timestamp: "2026-04-04T06:00:00.000Z",
+    },
+    {
+      id: "current-checkout",
+      type: "check-out",
+      timestamp: "2026-04-05T06:00:00.000Z",
+    },
+    {
+      id: "next-checkin",
+      type: "check-in",
+      timestamp: "2026-04-05T06:00:00.000Z",
+    },
   ];
 
   assert.deepEqual(
