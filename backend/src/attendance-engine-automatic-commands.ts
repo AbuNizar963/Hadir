@@ -78,7 +78,14 @@ export function operationalShifts(employee: any, current: Date, tz: string) {
 }
 
 export function operationalShift(employee: any, current: Date, tz: string) {
-  return operationalShifts(employee, current, tz)[0];
+  const shifts = operationalShifts(employee, current, tz);
+  return (
+    shifts.find(
+      (shift) =>
+        current.getTime() >= shift.start.getTime() &&
+        current.getTime() <= shift.end.getTime(),
+    ) || shifts[0]
+  );
 }
 
 /**
