@@ -58,24 +58,48 @@ test("ADMIN overnight shifts include the following calendar day", () => {
   );
 });
 
-test("ROTATION is listed only on each work-block start date", () => {
+test("ROTATION appears on every work date and excludes the handover date", () => {
   const employee = rotation();
   assert.equal(isEmployeeScheduledOnDate(employee, "2023-12-31", "UTC"), false);
   assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-01", "UTC"), true);
-  assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-02", "UTC"), false);
+  assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-02", "UTC"), true);
   assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-03", "UTC"), false);
   assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-04", "UTC"), false);
   assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-05", "UTC"), true);
-  assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-06", "UTC"), false);
+  assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-06", "UTC"), true);
 });
 
 test("ROTATION roster eligibility handles a shift starting late in the local day", () => {
   const employee = rotation({ workStartTime: "22:00", workEndTime: "06:00" });
   assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-01", "UTC"), true);
-  assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-02", "UTC"), false);
+  assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-02", "UTC"), true);
   assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-03", "UTC"), false);
   assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-04", "UTC"), false);
   assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-05", "UTC"), true);
+  assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-06", "UTC"), true);
+});
+
+test("ROTATION handover day shows only the incoming employee", () => {
+  const outgoing = rotation({
+    rotationStartDate: "2026-12-11",
+    workStartTime: "09:00",
+    workEndTime: "09:00",
+    rotationDaysOn: 4,
+    rotationDaysOff: 4,
+  });
+  const incoming = rotation({
+    rotationStartDate: "2026-12-15",
+    workStartTime: "09:00",
+    workEndTime: "09:00",
+    rotationDaysOn: 3,
+    rotationDaysOff: 3,
+  });
+
+  for (const day of ["2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14"]) {
+    assert.equal(isEmployeeScheduledOnDate(outgoing, day, "Asia/Riyadh"), true);
+  }
+  assert.equal(isEmployeeScheduledOnDate(outgoing, "2026-12-15", "Asia/Riyadh"), false);
+  assert.equal(isEmployeeScheduledOnDate(incoming, "2026-12-15", "Asia/Riyadh"), true);
 });
 
 test("invalid dates, schedules, and time zones fail closed", () => {
