@@ -59,6 +59,8 @@ type RosterTemplate = {
   showLogo: boolean;
   showWatermarkText: boolean;
   visiblePositions: string[];
+  savedSpecialties: string[];
+  savedEmployeesBySpecialty: Record<string, string[]>;
   dateFontFamily: "Amiri" | "Aref Ruqaa";
   dateFontSize: number;
   dateFontWeight: "400" | "700";
@@ -103,6 +105,8 @@ const defaultTemplate: RosterTemplate = {
   showLogo: true,
   showWatermarkText: true,
   visiblePositions: [],
+  savedSpecialties: [],
+  savedEmployeesBySpecialty: {},
   dateFontFamily: "Amiri",
   dateFontSize: 14,
   dateFontWeight: "700",
@@ -161,6 +165,12 @@ function normalizeTemplate(value: unknown): RosterTemplate {
     visiblePositions: Array.isArray(config.visiblePositions)
       ? config.visiblePositions.map(String).filter(Boolean)
       : defaultTemplate.visiblePositions,
+    savedSpecialties: Array.isArray(config.savedSpecialties)
+      ? Array.from(new Set(config.savedSpecialties.map(String).filter(Boolean)))
+      : defaultTemplate.savedSpecialties,
+    savedEmployeesBySpecialty: config.savedEmployeesBySpecialty && typeof config.savedEmployeesBySpecialty === "object" && !Array.isArray(config.savedEmployeesBySpecialty)
+      ? Object.fromEntries(Object.entries(config.savedEmployeesBySpecialty as Record<string, unknown>).map(([key, value]) => [key, Array.isArray(value) ? Array.from(new Set(value.map(String).filter(Boolean))) : []]))
+      : defaultTemplate.savedEmployeesBySpecialty,
     dateFontFamily: config.dateFontFamily === "Aref Ruqaa" ? "Aref Ruqaa" : "Amiri",
     dateFontSize: typeof config.dateFontSize === "number" ? Math.max(8, Math.min(24, config.dateFontSize)) : defaultTemplate.dateFontSize,
     dateFontWeight: config.dateFontWeight === "400" ? "400" : "700",
