@@ -152,7 +152,11 @@ async function buildProfessionalAttendanceDrilldown(
   for (const row of attendance) {
     const deviceId = String(row.device_id || "");
     const qrCode = String(row.qr_code || "");
-    if (deviceId === "AUTO_VIP" || qrCode === "AUTO_VIP") {
+    if (
+      deviceId === "AUTO_VIP" ||
+      qrCode === "AUTO_VIP" ||
+      deviceId.startsWith("CENTRAL_AUTO:")
+    ) {
       sourceSet.add("AUTOMATIC_VIP");
     } else if (
       qrCode === "AUTO_DIRECT" ||

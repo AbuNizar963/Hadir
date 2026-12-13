@@ -68,6 +68,43 @@ export function currentShift(employee: any, now: Date, timeZone = TZ) {
   // incorrectly rejects overnight shifts after midnight.
   return getAttendanceShift(employee, now, timeZone);
 }
+
+export function trustedAttendanceShift(
+  employee: any,
+  type: "check-in" | "check-out",
+  timestamp: string,
+  timeZone = TZ,
+) {
+  const targetTime = Date.parse(timestamp);
+  if (!Number.isFinite(targetTime)) return null;
+
+  const targetDay = dateKey(new Date(targetTime), timeZone);
+  const previousDay = new Date(
+    Date.parse(`${targetDay}T00:00:00.000Z`) - 86_400_000,
+  )
+    .toISOString()
+    .slice(0, 10);
+  const candidates = [
+    getAttendanceShiftForDay(employee, targetDay, timeZone),
+    getAttendanceShiftForDay(employee, previousDay, timeZone),
+  ];
+
+  return (
+    candidates.find((candidate) => {
+      if (!candidate.isWorkDay) return false;
+      if (type === "check-in") {
+        return (
+          candidate.start.getTime() <= targetTime &&
+          targetTime < candidate.end.getTime()
+        );
+      }
+      return (
+        candidate.start.getTime() < targetTime &&
+        targetTime <= candidate.end.getTime() + 60_000
+      );
+    }) || null
+  );
+}
 async function employeeLocation(db: D1Database, employeeId: string) {
   const employee = await db
     .prepare(
@@ -222,7 +259,14 @@ function scopedRows(
   return rows
     .filter((r: any) => {
       const t = Date.parse(String(r.timestamp));
-      return Number.isFinite(t) && t >= start.getTime() && t <= upper;
+      if (!Number.isFinite(t) || t < start.getTime() || t > upper) return false;
+      const afterShiftStart =
+        t > shift.start.getTime() ||
+        (t === shift.start.getTime() && r.type !== "check-out");
+      const beforeEnd =
+        t < shift.end.getTime() ||
+        (r.type === "check-out" && t <= upper);
+      return afterShiftStart && beforeEnd;
     })
     .sort(
       (a: any, b: any) =>
@@ -266,7 +310,13 @@ function checkoutRows(
   return rows
     .filter((r: any) => {
       const t = Date.parse(String(r.timestamp));
-      return Number.isFinite(t) && t >= start.getTime() && t <= upper;
+      if (!Number.isFinite(t) || t < start.getTime() || t > upper) return false;
+      const afterShiftStart =
+        t > shift.start.getTime() ||
+        (t === shift.start.getTime() && r.type !== "check-out");
+      const beforeCutoff =
+        t < shift.end.getTime() || r.type === "check-out";
+      return afterShiftStart && beforeCutoff;
     })
     .sort(
       (a: any, b: any) =>
@@ -469,7 +519,13 @@ export async function handleEmployeeAttendance(
   )
     .bind(actor.id)
     .all<any>();
-  if (type === "check-out" && !shift.isWorkDay) {
+  const trustedShift =
+    internal && trustedTimestamp
+      ? trustedAttendanceShift(fresh.employee, type, trustedTimestamp, timezone)
+      : null;
+  if (trustedShift) {
+    shift = trustedShift;
+  } else if (type === "check-out") {
     const latestCheckIn = (rows.results || [])
       .filter(
         (r: any) =>
@@ -487,8 +543,11 @@ export async function handleEmployeeAttendance(
         dateKey(checkInTime, timezone),
         timezone,
       );
+      const checkInBelongsToPreviousShift =
+        shift.isWorkDay && checkInTime.getTime() < shift.start.getTime();
       if (
         candidate.isWorkDay &&
+        (!shift.isWorkDay || checkInBelongsToPreviousShift) &&
         checkInTime.getTime() >=
           candidate.start.getTime() - MAX_POLICY_MINUTES * 60000 &&
         checkInTime.getTime() <= candidate.end.getTime() + 60000
