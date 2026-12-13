@@ -27,7 +27,7 @@ type RosterTemplate = {
   showLogo?: boolean;
   showWatermarkText?: boolean;
   visiblePositions?: string[];
-  dateFontFamily?: "Amiri" | "Cairo" | "IBM Plex Sans Arabic";
+  dateFontFamily?: "Amiri" | "Aref Ruqaa";
   dateFontSize?: number;
   dateFontWeight?: "400" | "700";
 };
@@ -74,7 +74,7 @@ function escapeHtml(value: unknown): string {
 }
 
 function escapeLines(value: unknown): string {
-  return escapeHtml(value).replace(/\r?\n/g, "<br>");
+  return escapeHtml(value).replace(/\r\n|\r|\n/g, "<br>");
 }
 
 function dateFromKey(dateKey: string): Date {
@@ -148,7 +148,7 @@ export function buildDailyRosterDocument(
   const recipient = String(template.recipient || "").trim();
   const signerName = String(template.signerName || "").trim();
   const signerTitle = String(template.signerTitle || "").trim();
-  const dateFontFamily = ["Amiri", "Cairo", "IBM Plex Sans Arabic"].includes(String(template.dateFontFamily)) ? String(template.dateFontFamily) : "Amiri";
+  const dateFontFamily = template.dateFontFamily === "Aref Ruqaa" ? "Aref Ruqaa" : "Amiri";
   const dateFontSize = Math.max(8, Math.min(24, Number(template.dateFontSize ?? 14)));
   const dateFontWeight = template.dateFontWeight === "400" ? "400" : "700";
   const dateTextStyle = `font-family:'${dateFontFamily}';font-size:${dateFontSize}pt;font-weight:${dateFontWeight};`;
