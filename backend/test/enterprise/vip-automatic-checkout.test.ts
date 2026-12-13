@@ -29,12 +29,12 @@ function addEmployee(
   );
 }
 
-function addCheckIn(
+async function addCheckIn(
   db: ReturnType<typeof createTestDb>,
   id: string,
   timestamp: string,
 ) {
-  db.DB.prepare(
+  await db.DB.prepare(
     "INSERT INTO attendance(id,employee_id,job_number,employee_name,type,timestamp,lat,lng,distance_meters,device_id,ip,qr_code) VALUES(?,?,?,'اختبار VIP','check-in',?,0,0,0,'test-device','127.0.0.1','test')",
   )
     .bind(id, id, "100", timestamp)
@@ -53,7 +53,7 @@ test("VIP rotation checkout is created just after the final workday boundary", a
     rotationDaysOn: 3,
     rotationDaysOff: 3,
   });
-  addCheckIn(d1, "vip-rotation", "2026-04-01T06:00:00.000Z");
+  await addCheckIn(d1, "vip-rotation", "2026-04-01T06:00:00.000Z");
 
   const writes: Array<{ type: string; timestamp: string }> = [];
   const result = await runAutomaticAttendance(
@@ -80,7 +80,7 @@ test("VIP 24-hour administrative checkout is retained across the day boundary", 
     id: "vip-admin-24h",
     scheduleType: "ADMIN",
   });
-  addCheckIn(d1, "vip-admin-24h", "2026-04-03T06:00:00.000Z");
+  await addCheckIn(d1, "vip-admin-24h", "2026-04-03T06:00:00.000Z");
 
   const writes: Array<{ type: string; timestamp: string }> = [];
   const result = await runAutomaticAttendance(
