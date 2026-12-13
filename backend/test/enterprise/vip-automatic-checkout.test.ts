@@ -7,6 +7,7 @@ import {
   runAutomaticAttendance,
 } from "../../src/attendance-engine-automatic-commands";
 import { materializeDay } from "../../src/professional-attendance-fact-builder";
+import { trustedAttendanceShift } from "../../src/attendance-engine-commands";
 
 function addEmployee(
   db: ReturnType<typeof createTestDb>,
@@ -196,4 +197,54 @@ test("shift event selection excludes the preceding checkout and following check-
     attendanceRowsForShift(rows, shift).map((row) => row.id),
     ["current-checkin", "current-checkout"],
   );
+});
+
+
+test("trusted automatic timestamps resolve both sides of 24-hour and rotation boundaries", () => {
+  const boundary = "2026-04-04T06:00:00.000Z";
+  const administrativeEmployee = {
+    scheduleType: "ADMIN",
+    workStartTime: "09:00",
+    workEndTime: "09:00",
+    workDaysJson: "[0,1,2,3,4,5,6]",
+  };
+
+  const previousAdministrativeShift = trustedAttendanceShift(
+    administrativeEmployee,
+    "check-out",
+    boundary,
+    "Asia/Damascus",
+  );
+  const currentAdministrativeShift = trustedAttendanceShift(
+    administrativeEmployee,
+    "check-in",
+    boundary,
+    "Asia/Damascus",
+  );
+
+  assert.equal(
+    previousAdministrativeShift?.start.toISOString(),
+    "2026-04-03T06:00:00.000Z",
+  );
+  assert.equal(
+    currentAdministrativeShift?.start.toISOString(),
+    "2026-04-04T06:00:00.000Z",
+  );
+
+  const rotationShift = trustedAttendanceShift(
+    {
+      scheduleType: "ROTATION",
+      rotationStartDate: "2026-04-01",
+      rotationDaysOn: 3,
+      rotationDaysOff: 3,
+      workStartTime: "09:00",
+      workEndTime: "09:00",
+    },
+    "check-out",
+    boundary,
+    "Asia/Damascus",
+  );
+
+  assert.equal(rotationShift?.start.toISOString(), "2026-04-01T06:00:00.000Z");
+  assert.equal(rotationShift?.end.toISOString(), boundary);
 });
