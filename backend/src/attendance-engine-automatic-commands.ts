@@ -51,9 +51,25 @@ export function dateKeyLocal(date: Date, tz: string) {
 
 export function operationalShift(employee: any, current: Date, tz: string) {
   const day = dateKeyLocal(current, tz);
+  const previousDay = new Date(
+    Date.parse(`${day}T00:00:00.000Z`) - 86_400_000,
+  )
+    .toISOString()
+    .slice(0, 10);
+  const previousShift = getAttendanceShiftForDay(employee, previousDay, tz);
+  const checkoutGraceMs = 15 * 60_000;
 
-  if (String(employee.scheduleType || "").toUpperCase() === "ROTATION") {
-    return getAttendanceShiftForDay(employee, day, tz);
+  // The day after a rotation work block is classified as REST by the
+  // day-based schedule helper, even though the previous block ends at the
+  // start of that day. Prefer that just-ended shift during the scheduler
+  // grace window so its automatic checkout can be written exactly at shift
+  // end. The same boundary handling covers overnight and 24-hour ADMIN shifts.
+  if (
+    previousShift.isWorkDay &&
+    current.getTime() >= previousShift.end.getTime() &&
+    current.getTime() <= previousShift.end.getTime() + checkoutGraceMs
+  ) {
+    return previousShift;
   }
 
   return getAttendanceShift(employee, current, tz);
