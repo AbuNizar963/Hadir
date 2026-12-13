@@ -76,7 +76,6 @@ if (productionMigrations.length || stageMigrations.length) {
         && cancellationTriggerStatements.every((expected) => actualCancellationTriggers.includes(expected));
       // These exact allowlists permit only the issued-document serial and append-only cancellation guards.
       // Arbitrary trigger DML remains blocked.
-      // and its update/delete abort guards; arbitrary trigger DML stays blocked.
       const safeRosterDocumentTriggers = productionName === "0052_daily_roster_documents.sql"
         && stageName === productionName
         && actualRosterDocumentTriggers.length === rosterDocumentTriggerStatements.length
