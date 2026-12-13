@@ -1066,6 +1066,8 @@ export type DailyRosterIssuedDocument = {
   snapshotJson: string;
   issuedAt: string;
   issuedBy: string;
+  cancelledAt?: string | null;
+  cancelledBy?: string | null;
 };
 
 export async function getBackendDailyRoster(month: string, specialty = "") {
@@ -1076,8 +1078,18 @@ export async function getBackendDailyRoster(month: string, specialty = "") {
     assignments: DailyRosterAssignment[];
     templates: DailyRosterTemplate[];
     documents?: DailyRosterIssuedDocument[];
+    cancelledDocuments?: DailyRosterIssuedDocument[];
     documentsReady?: boolean;
+    cancellationReady?: boolean;
   }>(`/api/enterprise/rosters/daily?${query.toString()}`, {}, "admin");
+}
+
+export async function cancelBackendDailyRosterDocument(documentId: number) {
+  return request<{ ok: true; cancelled: true; documentId: number }>(
+    `/api/enterprise/rosters/daily/documents/${encodeURIComponent(String(documentId))}/cancel`,
+    { method: "POST", body: JSON.stringify({}) },
+    "admin",
+  );
 }
 
 export async function issueBackendDailyRosterDocument(input: {

@@ -6,9 +6,11 @@ import { getEmployees, getSettings } from "@/lib/storage";
 import {
   getBackendCompanyLogoUrl,
   getBackendDailyRoster,
+  cancelBackendDailyRosterDocument,
   getBackendEmployees,
   issueBackendDailyRosterDocument,
   saveBackendDailyRosterAssignment,
+  saveBackendDailyRosterMonth,
   deleteBackendDailyRosterAssignment,
   type DailyRosterAssignment,
   type DailyRosterIssuedDocument,
@@ -33,6 +35,7 @@ import {
   RefreshCw,
   Settings2,
   Users,
+  XCircle,
 } from "lucide-react";
 import type { Employee } from "@/types";
 
@@ -57,6 +60,8 @@ type RosterTemplate = {
   showLogo: boolean;
   showWatermarkText: boolean;
   visiblePositions: string[];
+  savedSpecialties: string[];
+  savedEmployeesBySpecialty: Record<string, string[]>;
   dateFontFamily: "Amiri" | "Aref Ruqaa";
   dateFontSize: number;
   dateFontWeight: "400" | "700";
@@ -101,6 +106,8 @@ const defaultTemplate: RosterTemplate = {
   showLogo: true,
   showWatermarkText: true,
   visiblePositions: [],
+  savedSpecialties: [],
+  savedEmployeesBySpecialty: {},
   dateFontFamily: "Amiri",
   dateFontSize: 14,
   dateFontWeight: "700",
@@ -159,6 +166,12 @@ function normalizeTemplate(value: unknown): RosterTemplate {
     visiblePositions: Array.isArray(config.visiblePositions)
       ? config.visiblePositions.map(String).filter(Boolean)
       : defaultTemplate.visiblePositions,
+    savedSpecialties: Array.isArray(config.savedSpecialties)
+      ? Array.from(new Set(config.savedSpecialties.map(String).filter(Boolean)))
+      : defaultTemplate.savedSpecialties,
+    savedEmployeesBySpecialty: config.savedEmployeesBySpecialty && typeof config.savedEmployeesBySpecialty === "object" && !Array.isArray(config.savedEmployeesBySpecialty)
+      ? Object.fromEntries(Object.entries(config.savedEmployeesBySpecialty as Record<string, unknown>).map(([key, value]) => [key, Array.isArray(value) ? Array.from(new Set(value.map(String).filter(Boolean))) : []]))
+      : defaultTemplate.savedEmployeesBySpecialty,
     dateFontFamily: config.dateFontFamily === "Aref Ruqaa" ? "Aref Ruqaa" : "Amiri",
     dateFontSize: typeof config.dateFontSize === "number" ? Math.max(8, Math.min(24, config.dateFontSize)) : defaultTemplate.dateFontSize,
     dateFontWeight: config.dateFontWeight === "400" ? "400" : "700",
@@ -202,13 +215,16 @@ export default function ManagerDailyRoster() {
   const [employees, setEmployees] = useState<Employee[]>(getEmployees());
   const [assignments, setAssignments] = useState<DailyRosterAssignment[]>([]);
   const [documents, setDocuments] = useState<DailyRosterIssuedDocument[]>([]);
+  const [cancelledDocuments, setCancelledDocuments] = useState<DailyRosterIssuedDocument[]>([]);
   const [documentsReady, setDocumentsReady] = useState(true);
+  const [cancellationReady, setCancellationReady] = useState(true);
   const [template, setTemplate] = useState<RosterTemplate>(defaultTemplate);
   const [loading, setLoading] = useState(false);
   const [savingAssignmentKeys, setSavingAssignmentKeys] = useState<string[]>([]);
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [issuing, setIssuing] = useState(false);
   const [downloadingId, setDownloadingId] = useState<number | null>(null);
+  const [cancellingId, setCancellingId] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const loadSequence = useRef(0);
@@ -316,20 +332,41 @@ export default function ManagerDailyRoster() {
     try {
       const result = await getBackendDailyRoster(month);
       if (sequence !== loadSequence.current) return;
-      setAssignments(result.assignments || []);
+      const loadedAssignments = result.assignments || [];
+      setAssignments(loadedAssignments);
       setDocuments(result.documents || []);
+      setCancelledDocuments(result.cancelledDocuments || []);
       setDocumentsReady(result.documentsReady !== false);
+      setCancellationReady(result.cancellationReady !== false);
       const savedTemplate = result.templates?.find((item) => item.specialty === "__default__")?.configJson;
+      let normalizedTemplate = defaultTemplate;
       try {
-        setTemplate(savedTemplate ? normalizeTemplate(JSON.parse(savedTemplate)) : defaultTemplate);
+        normalizedTemplate = savedTemplate ? normalizeTemplate(JSON.parse(savedTemplate)) : defaultTemplate;
       } catch {
-        setTemplate(defaultTemplate);
+        normalizedTemplate = defaultTemplate;
       }
+      if (!Object.keys(normalizedTemplate.savedEmployeesBySpecialty).length && loadedAssignments.length) {
+        const migratedPreferences: Record<string, string[]> = {};
+        for (const assignment of loadedAssignments) {
+          const key = String(assignment.specialty || "").trim();
+          const employeeId = String(assignment.employeeId || "").trim();
+          if (!key || !employeeId) continue;
+          migratedPreferences[key] = Array.from(new Set([...(migratedPreferences[key] || []), employeeId]));
+        }
+        normalizedTemplate = {
+          ...normalizedTemplate,
+          savedSpecialties: Array.from(new Set([...normalizedTemplate.savedSpecialties, ...Object.keys(migratedPreferences)])),
+          savedEmployeesBySpecialty: migratedPreferences,
+        };
+      }
+      setTemplate(normalizedTemplate);
+      setSelectedSpecialties(normalizedTemplate.savedSpecialties);
       templateLoaded.current = true;
     } catch (cause) {
       if (sequence !== loadSequence.current) return;
       setAssignments([]);
       setDocuments([]);
+      setCancelledDocuments([]);
       setError(cause instanceof Error ? cause.message : "تعذر تحميل المناوبات.");
     } finally {
       if (sequence === loadSequence.current) setLoading(false);
@@ -349,53 +386,126 @@ export default function ManagerDailyRoster() {
     return () => { alive = false; };
   }, []);
 
-  const toggleAssignment = async (employee: Employee, specialty: string, checked: boolean) => {
+  const savedSelectionSync = useRef("");
+
+  useEffect(() => {
+    if (!templateLoaded.current || loading || !monthDateKeys.length || !selectedSpecialties.length) return;
+    const signature = JSON.stringify({
+      month,
+      selectedSpecialties,
+      savedEmployeesBySpecialty: template.savedEmployeesBySpecialty,
+      employeeIds: employees.map((employee) => String(employee.id)),
+    });
+    if (savedSelectionSync.current === signature) return;
+    const timeout = window.setTimeout(() => {
+      savedSelectionSync.current = signature;
+      void (async () => {
+        const targetRows: Array<{
+          rosterDate: string;
+          specialty: string;
+          employeeId: string;
+          position: string;
+          notes: string;
+          sortOrder: number;
+        }> = [];
+        const targetKeys = new Set<string>();
+        for (const specialty of selectedSpecialties) {
+          const savedIds = new Set(template.savedEmployeesBySpecialty[specialty] || []);
+          const candidates = employees.filter((employee) =>
+            savedIds.has(String(employee.id))
+            && Array.isArray(employee.specialties)
+            && employee.specialties.map(String).includes(specialty),
+          );
+          for (const employee of candidates) {
+            for (const rosterDate of monthDateKeys) {
+              if (!isEmployeeScheduledOnDate(employee, rosterDate, getSystemTimeZone())) continue;
+              const employeeId = String(employee.id);
+              const key = `${rosterDate}|${specialty}|${employeeId}`;
+              const existing = assignments.find((item) =>
+                item.rosterDate === rosterDate && item.specialty === specialty && String(item.employeeId) === employeeId,
+              );
+              targetKeys.add(key);
+              targetRows.push({
+                rosterDate,
+                specialty,
+                employeeId,
+                position: existing?.position || specialty,
+                notes: existing?.notes || "",
+                sortOrder: existing?.sortOrder ?? targetRows.length,
+              });
+            }
+          }
+        }
+        const staleRows = assignments.filter((assignment) =>
+          selectedSpecialties.includes(String(assignment.specialty))
+          && !targetKeys.has(`${assignment.rosterDate}|${assignment.specialty}|${assignment.employeeId}`),
+        );
+        try {
+          await saveBackendDailyRosterMonth({
+            month,
+            specialties: selectedSpecialties,
+            assignments: targetRows,
+          });
+          await Promise.all(staleRows.map((assignment) => deleteBackendDailyRosterAssignment({
+            rosterDate: assignment.rosterDate,
+            specialty: assignment.specialty,
+            employeeId: String(assignment.employeeId),
+          })));
+          setAssignments((current) => {
+            const retained = current.filter((assignment) =>
+              !selectedSpecialties.includes(String(assignment.specialty))
+              || targetKeys.has(`${assignment.rosterDate}|${assignment.specialty}|${assignment.employeeId}`),
+            );
+            const merged = new Map<string, DailyRosterAssignment>(retained.map((assignment) => [
+              `${assignment.rosterDate}|${assignment.specialty}|${assignment.employeeId}`,
+              assignment,
+            ] as const));
+            for (const row of targetRows) {
+              const key = `${row.rosterDate}|${row.specialty}|${row.employeeId}`;
+              const employee = employeeById.get(row.employeeId);
+              merged.set(key, {
+                id: `${row.rosterDate}:${row.specialty}:${row.employeeId}`,
+                ...row,
+                employeeName: employee?.name || "",
+                jobNumber: employee?.jobNumber || "",
+                phone: employee?.phone || "",
+              });
+            }
+            return Array.from(merged.values());
+          });
+          setNotice("حُفظت الاختيارات الدائمة وطُبقت تلقائياً على أيام الشهر التي يشملها دوام الموظفين.");
+          setError("");
+        } catch (cause) {
+          savedSelectionSync.current = "";
+          setError(cause instanceof Error ? cause.message : "تعذر تطبيق الاختيارات المحفوظة على أيام الشهر.");
+        }
+      })();
+    }, 350);
+    return () => window.clearTimeout(timeout);
+  }, [month, monthDateKeys, selectedSpecialties, template.savedEmployeesBySpecialty, employees, assignments, employeeById, loading]);
+
+  const toggleAssignment = (employee: Employee, specialty: string, checked: boolean) => {
     const employeeId = String(employee.id);
-    const key = `${date}|${specialty}|${employeeId}`;
-    if (savingAssignmentKeys.includes(key)) return;
     if (!date || !date.startsWith(`${month}-`) || !isEmployeeScheduledOnDate(employee, date, getSystemTimeZone())) {
       setError("لا يمكن اختيار موظف لا يشمله جدول العمل في التاريخ المحدد.");
       return;
     }
-    setSavingAssignmentKeys((current) => [...current, key]);
     setError("");
     setNotice("");
-    try {
-      if (checked) {
-        await saveBackendDailyRosterAssignment({
-          rosterDate: date,
-          specialty,
-          employeeId,
-          position: specialty,
-          notes: assignments.find((item) => item.rosterDate === date && item.specialty === specialty && item.employeeId === employeeId)?.notes || "",
-          sortOrder: dayAssignments.length,
-        });
-        setAssignments((current) => current.some((item) => item.rosterDate === date && item.specialty === specialty && item.employeeId === employeeId)
-          ? current
-          : [...current, {
-              id: key,
-              rosterDate: date,
-              specialty,
-              employeeId,
-              employeeName: employee.name,
-              jobNumber: employee.jobNumber,
-              position: specialty,
-              phone: employee.phone || "",
-              notes: "",
-              sortOrder: dayAssignments.length,
-            }]);
-        setNotice("تم حفظ اختيار الموظف تلقائياً.");
-      } else {
-        await deleteBackendDailyRosterAssignment({ rosterDate: date, specialty, employeeId });
-        setAssignments((current) => current.filter((item) => !(item.rosterDate === date && item.specialty === specialty && item.employeeId === employeeId)));
-        setNotice("تم حفظ إلغاء اختيار الموظف تلقائياً.");
-      }
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "تعذر حفظ تغيير الاختيار.");
-      await load();
-    } finally {
-      setSavingAssignmentKeys((current) => current.filter((item) => item !== key));
-    }
+    setTemplate((current) => {
+      const currentIds = current.savedEmployeesBySpecialty[specialty] || [];
+      const nextIds = checked
+        ? Array.from(new Set([...currentIds, employeeId]))
+        : currentIds.filter((id) => id !== employeeId);
+      return {
+        ...current,
+        savedSpecialties: Array.from(new Set([...current.savedSpecialties, specialty])),
+        savedEmployeesBySpecialty: {
+          ...current.savedEmployeesBySpecialty,
+          [specialty]: nextIds,
+        },
+      };
+    });
   };
 
   const saveAssignmentNotes = async (employee: Employee, specialty: string, value: string) => {
@@ -511,6 +621,23 @@ export default function ManagerDailyRoster() {
     }
   };
 
+  const cancelIssuedDocument = async (document: DailyRosterIssuedDocument) => {
+    const confirmed = window.confirm(`هل تريد إلغاء الإصدار ${document.documentNumber}؟ سيختفي من الإصدارات النشطة ويبقى محفوظاً في سجل الإصدارات الملغاة.`);
+    if (!confirmed) return;
+    setCancellingId(document.id);
+    setError("");
+    setNotice("");
+    try {
+      await cancelBackendDailyRosterDocument(document.id);
+      setNotice(`تم إلغاء الإصدار ${document.documentNumber} مع الاحتفاظ بسجله.`);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر إلغاء الإصدار.");
+    } finally {
+      setCancellingId(null);
+    }
+  };
+
   return (
     <ManagerLayout
       title="المناوبون يومياً"
@@ -557,7 +684,25 @@ export default function ManagerDailyRoster() {
                   {specialties.map((item) => {
                     const checked = selectedSpecialties.includes(item);
                     return <label key={item} className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${checked ? "border-primary/50 bg-primary/5" : ""}`}>
-                      <input type="checkbox" className="h-4 w-4 accent-primary" checked={checked} onChange={() => setSelectedSpecialties((current) => checked ? current.filter((value) => value !== item) : [...current, item])} />
+                      <input type="checkbox" className="h-4 w-4 accent-primary" checked={checked} onChange={() => {
+                        const next = checked ? selectedSpecialties.filter((value) => value !== item) : [...selectedSpecialties, item];
+                        setSelectedSpecialties(next);
+                        setTemplate((current) => {
+                          const existingEmployeeIds = assignments
+                            .filter((assignment) => assignment.specialty === item)
+                            .map((assignment) => String(assignment.employeeId));
+                          return {
+                            ...current,
+                            savedSpecialties: next,
+                            savedEmployeesBySpecialty: !checked
+                              ? {
+                                  ...current.savedEmployeesBySpecialty,
+                                  [item]: Array.from(new Set([...(current.savedEmployeesBySpecialty[item] || []), ...existingEmployeeIds])),
+                                }
+                              : current.savedEmployeesBySpecialty,
+                          };
+                        });
+                      }} />
                       {item}
                     </label>;
                   })}
@@ -596,7 +741,7 @@ export default function ManagerDailyRoster() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2"><Users className="h-5 w-5 text-primary" />الموظفون المطابقون للاختصاص ودوام اليوم</CardTitle>
             <CardDescription>
-              يبحث Hadir تلقائياً في ملفات الموظفين عن أصحاب الاختصاصات المحددة، ثم يطابقهم مع جدول الدوام المركزي للتاريخ المختار. تظهر هنا الأسماء المجدولة فقط؛ وتبقى سلطة اختيار المناوب للإدارة.
+              يبحث Hadir تلقائياً عن أصحاب الاختصاصات المحددة ويعرض من يشملهم جدول العمل في اليوم المختار. احفظ الموظف مرة واحدة بإشارة الاختيار؛ وسيُدرج تلقائياً في بقية أيام الشهر التي يكون فيها مجدولاً.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -623,7 +768,7 @@ export default function ManagerDailyRoster() {
                           const shiftLabel = employee.scheduleType === "ROTATION" ? "مناوبة" : "دوام";
                           return (
                             <div key={key} className="flex min-w-0 items-center gap-3 p-3 transition-colors hover:bg-muted/30">
-                              <input type="checkbox" className="h-5 w-5 shrink-0 accent-primary" checked={!!assignment} disabled={loading || isSaving} onChange={(event) => void toggleAssignment(employee, specialty, event.target.checked)} aria-label={`اختيار ${employee.name} لاختصاص ${specialty}`} />
+                              <input type="checkbox" className="h-5 w-5 shrink-0 accent-primary" checked={!!assignment || (template.savedEmployeesBySpecialty[specialty] || []).includes(employeeId)} disabled={loading || isSaving} onChange={(event) => void toggleAssignment(employee, specialty, event.target.checked)} aria-label={`اختيار ${employee.name} لاختصاص ${specialty}`} />
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate font-semibold">{employee.name}</span>
                                 <span className="mt-0.5 block text-xs text-muted-foreground">{shiftLabel}{startTime && endTime ? ` · ${startTime} – ${endTime}` : ""}</span>
@@ -649,7 +794,7 @@ export default function ManagerDailyRoster() {
             <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
               <div>
                 <CardTitle className="flex items-center gap-2"><Clock3 className="h-5 w-5 text-primary" />اختيارات الإدارة ليوم {formatDay(date)}</CardTitle>
-                <CardDescription>تظهر هنا الأسماء التي وضعت الإدارة إشارة بجانبها. تغيير الإشارة يُحفظ مباشرة.</CardDescription>
+                <CardDescription>تُحفظ قائمة الموظفين المختارين لكل اختصاص تلقائياً، ويطبقها النظام على جميع أيام الشهر التي يشملها جدول عمل الموظف. إلغاء الإشارة يزيله من القائمة المحفوظة.</CardDescription>
               </div>
               <span className="inline-flex w-fit items-center rounded-full border px-3 py-1 text-xs font-semibold text-muted-foreground">{dayAssignments.length} موظف محدد</span>
             </div>
@@ -709,7 +854,7 @@ export default function ManagerDailyRoster() {
                 </div>
                 <fieldset className="space-y-3 rounded-lg border p-3">
                   <legend className="px-1 text-sm font-semibold">التوقيع — مطابق لقالب Wathaeqi</legend>
-                  <p className="text-xs leading-5 text-muted-foreground">يظهر التوقيع أسفل الصفحة بمحاذاة اليسار، بسطرين: رتبة المسؤول واسمه، ثم صفته واسم الوحدة. تُحفظ هذه البيانات ضمن إعدادات مظهر الوثيقة.</p>
+                  <p className="text-xs leading-5 text-muted-foreground">يظهر التوقيع أسفل الجدول مباشرة بمحاذاة اليسار، مع مسافة بسيطة، بسطرين: رتبة المسؤول واسمه، ثم صفته واسم الوحدة. تُحفظ هذه البيانات ضمن إعدادات مظهر الوثيقة.</p>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <label className="space-y-1.5 text-sm font-semibold">رتبة رئيس الوحدة<textarea className="input min-h-14 w-full" rows={2} value={template.signerRank} onChange={(event) => setTemplate((current) => ({ ...current, signerRank: event.target.value }))} maxLength={160} /></label>
                     <label className="space-y-1.5 text-sm font-semibold">اسم رئيس الوحدة<textarea className="input min-h-14 w-full" rows={2} value={template.signerName} onChange={(event) => setTemplate((current) => ({ ...current, signerName: event.target.value }))} maxLength={160} /></label>
@@ -806,10 +951,33 @@ export default function ManagerDailyRoster() {
                       <div className="flex shrink-0 flex-wrap gap-2">
                         <Button type="button" size="sm" variant="outline" onClick={() => void previewIssuedDocument(document)}><Printer className="ml-1.5 h-4 w-4" />عرض / طباعة</Button>
                         <Button type="button" size="sm" variant="outline" onClick={() => void downloadIssuedDocument(document)} disabled={downloadingId === document.id}><Download className="ml-1.5 h-4 w-4" />{downloadingId === document.id ? "جارٍ التنزيل…" : "تنزيل PDF"}</Button>
+                        <Button type="button" size="sm" variant="outline" onClick={() => void cancelIssuedDocument(document)} disabled={!cancellationReady || cancellingId === document.id}><XCircle className="ml-1.5 h-4 w-4" />{cancellingId === document.id ? "جارٍ الإلغاء…" : "إلغاء الإصدار"}</Button>
                       </div>
                     </article>
                   ))}
                 </div>
+              )}
+              {!cancellationReady && documents.length > 0 && (
+                <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs">إلغاء الإصدارات يتطلب تطبيق ترحيل قاعدة البيانات 0053 على API.</p>
+              )}
+              {cancelledDocuments.length > 0 && (
+                <details className="rounded-lg border p-3">
+                  <summary className="cursor-pointer text-sm font-semibold">الإصدارات الملغاة ({cancelledDocuments.length})</summary>
+                  <div className="mt-3 space-y-2">
+                    {cancelledDocuments.map((document) => (
+                      <article key={document.id} className="flex flex-col gap-2 rounded-lg border border-dashed p-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="min-w-0">
+                          <p className="font-semibold"><bdi dir="ltr">{document.documentNumber}</bdi> <span className="text-xs text-destructive">ملغى</span></p>
+                          <p className="mt-1 text-xs text-muted-foreground">إصدار {formatIssuedAt(document.issuedAt)} · أُلغي {document.cancelledAt ? formatIssuedAt(document.cancelledAt) : "—"}</p>
+                        </div>
+                        <div className="flex shrink-0 flex-wrap gap-2">
+                          <Button type="button" size="sm" variant="outline" onClick={() => void previewIssuedDocument(document)}><Printer className="ml-1.5 h-4 w-4" />عرض / طباعة</Button>
+                          <Button type="button" size="sm" variant="outline" onClick={() => void downloadIssuedDocument(document)} disabled={downloadingId === document.id}><Download className="ml-1.5 h-4 w-4" />تنزيل PDF</Button>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                </details>
               )}
             </div>
           </CardContent>

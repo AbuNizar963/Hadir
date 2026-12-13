@@ -350,6 +350,45 @@ export async function handleEnterpriseApi(
     }
   }
 
+  const cancelDocumentMatch = /^\/api\/enterprise\/rosters\/daily\/documents\/(\d+)\/cancel$/.exec(path);
+  if (cancelDocumentMatch && req.method === "POST") {
+    if (!canManage(currentActor))
+      return json({ error: "غير مصرح" }, 403, origin);
+    const documentId = Number(cancelDocumentMatch[1]);
+    const document = await env.DB.prepare(
+      "SELECT id,snapshot_json AS snapshotJson FROM daily_roster_documents WHERE id=? LIMIT 1",
+    ).bind(documentId).first<any>();
+    if (!document) return json({ error: "الإصدار غير موجود" }, 404, origin);
+    let snapshot: any;
+    try {
+      snapshot = JSON.parse(String(document.snapshotJson || "{}"));
+    } catch {
+      return json({ error: "تعذرت قراءة النسخة المحفوظة للتحقق من النطاق الإداري" }, 409, origin);
+    }
+    const rows = Array.isArray(snapshot.assignments) ? snapshot.assignments : [];
+    for (const row of rows) {
+      const employeeId = String(row?.employeeId || "").trim();
+      if (!employeeId || !(await canAccessEmployee(env, currentActor, employeeId)))
+        return json({ error: "لا يمكنك إلغاء إصدار يتضمن موظفين خارج نطاقك الإداري" }, 403, origin);
+    }
+    const existingCancellation = await env.DB.prepare(
+      "SELECT document_id FROM daily_roster_document_cancellations WHERE document_id=? LIMIT 1",
+    ).bind(documentId).first<any>().catch(() => null);
+    if (existingCancellation)
+      return json({ error: "هذا الإصدار ملغى مسبقاً", cancelled: true }, 409, origin);
+    try {
+      await env.DB.prepare(
+        "INSERT INTO daily_roster_document_cancellations(document_id,cancelled_at,cancelled_by,reason) VALUES(?,?,?,?)",
+      ).bind(documentId, new Date().toISOString(), currentActor.id, "إلغاء إداري").run();
+      return json({ ok: true, cancelled: true, documentId }, 200, origin);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (/no such table|no such column/i.test(message))
+        return json({ error: "يتطلب إلغاء الإصدارات تطبيق ترحيل قاعدة البيانات 0053 أولاً" }, 503, origin);
+      return json({ error: "تعذر تسجيل إلغاء الإصدار" }, 500, origin);
+    }
+  }
+
   if (path === "/api/enterprise/rosters/daily" && req.method === "GET") {
     if (!canManage(currentActor))
       return json({ error: "غير مصرح" }, 403, origin);
@@ -382,18 +421,32 @@ export async function handleEnterpriseApi(
       .bind(specialty, specialty, specialty)
       .all();
     let documentsReady = true;
+    let cancellationReady = true;
     const documents: any[] = [];
+    const cancelledDocuments: any[] = [];
     try {
-      const storedDocuments = await env.DB.prepare(
-        `SELECT id,document_number AS documentNumber,roster_month AS month,
-                specialty,snapshot_json AS snapshotJson,issued_at AS issuedAt,
-                issued_by AS issuedBy
-           FROM daily_roster_documents
-          WHERE roster_month=?
-          ORDER BY id DESC LIMIT 20`,
-      )
-        .bind(month)
-        .all<any>();
+      let storedDocuments: any;
+      try {
+        storedDocuments = await env.DB.prepare(
+          `SELECT d.id,d.document_number AS documentNumber,d.roster_month AS month,
+                  d.specialty,d.snapshot_json AS snapshotJson,d.issued_at AS issuedAt,
+                  d.issued_by AS issuedBy,c.cancelled_at AS cancelledAt,c.cancelled_by AS cancelledBy
+             FROM daily_roster_documents d
+             LEFT JOIN daily_roster_document_cancellations c ON c.document_id=d.id
+            WHERE d.roster_month=?
+            ORDER BY d.id DESC LIMIT 20`,
+        ).bind(month).all<any>();
+      } catch (error) {
+        if (!/no such table|no such column/i.test(error instanceof Error ? error.message : String(error))) throw error;
+        cancellationReady = false;
+        storedDocuments = await env.DB.prepare(
+          `SELECT id,document_number AS documentNumber,roster_month AS month,
+                  specialty,snapshot_json AS snapshotJson,issued_at AS issuedAt,
+                  issued_by AS issuedBy
+             FROM daily_roster_documents WHERE roster_month=?
+            ORDER BY id DESC LIMIT 20`,
+        ).bind(month).all<any>();
+      }
       for (const document of storedDocuments.results || []) {
         let snapshot: any;
         try {
@@ -414,7 +467,10 @@ export async function handleEnterpriseApi(
             break;
           }
         }
-        if (inScope) documents.push(document);
+        if (inScope) {
+          if (document.cancelledAt) cancelledDocuments.push(document);
+          else documents.push(document);
+        }
       }
     } catch {
       // Keep roster viewing operational until the additive document migration is applied.
@@ -426,7 +482,9 @@ export async function handleEnterpriseApi(
         assignments,
         templates: templates.results || [],
         documents,
+        cancelledDocuments,
         documentsReady,
+        cancellationReady,
       },
       200,
       origin,

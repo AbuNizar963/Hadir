@@ -258,6 +258,12 @@ export class TestD1 {
         "utf8",
       ),
     );
+    this.exec(
+      readFileSync(
+        resolve(process.cwd(), "migrations/0053_daily_roster_document_cancellations.sql"),
+        "utf8",
+      ),
+    );
   }
 
   exec(sql: string): void {

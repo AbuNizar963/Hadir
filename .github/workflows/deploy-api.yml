@@ -191,6 +191,7 @@ jobs:
               "0049_daily_roster_assignments.sql",
               "0050_employee_phone.sql",
               "0052_daily_roster_documents.sql",
+              "0053_daily_roster_document_cancellations.sql",
           ]
           missing = [name for name in expected if name not in applied]
           if missing:
