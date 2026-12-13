@@ -88,6 +88,27 @@ export function operationalShift(employee: any, current: Date, tz: string) {
   );
 }
 
+export function attendanceRowsForShift(
+  rows: any[],
+  shift: { start: Date; end: Date },
+) {
+  const start = shift.start.getTime();
+  const end = shift.end.getTime();
+  return rows.filter((row) => {
+    const timestamp = Date.parse(String(row.timestamp));
+    if (!Number.isFinite(timestamp)) return false;
+
+    // A checkout exactly at this shift's start belongs to the preceding shift;
+    // a check-in exactly at this shift's end belongs to the following shift.
+    const belongsAfterStart =
+      timestamp > start || (timestamp === start && row.type !== "check-out");
+    const belongsBeforeEnd =
+      timestamp < end ||
+      (row.type === "check-out" && timestamp < end + 60_000);
+    return belongsAfterStart && belongsBeforeEnd;
+  });
+}
+
 /**
  * Compatibility name kept for existing callers.
  * All automatic/VIP attendance writes go through the canonical attendance
@@ -425,14 +446,7 @@ export async function runAutomaticAttendance(
       const effectiveShiftEnd =
         permissionAdjustment.effectiveEnd || shift.end;
 
-      const shiftRows = rows.filter((row: any) => {
-        const timestamp = Date.parse(String(row.timestamp));
-        return (
-          Number.isFinite(timestamp) &&
-          timestamp >= shift.start.getTime() &&
-          timestamp < shift.end.getTime() + 60_000
-        );
-      });
+      const shiftRows = attendanceRowsForShift(rows, shift);
 
       let hasShiftIn = shiftRows.some((row: any) => row.type === "check-in");
       const hasShiftOut = shiftRows.some((row: any) => row.type === "check-out");
