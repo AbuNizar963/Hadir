@@ -828,10 +828,33 @@ export default function ManagerDailyRoster() {
                       <div className="flex shrink-0 flex-wrap gap-2">
                         <Button type="button" size="sm" variant="outline" onClick={() => void previewIssuedDocument(document)}><Printer className="ml-1.5 h-4 w-4" />عرض / طباعة</Button>
                         <Button type="button" size="sm" variant="outline" onClick={() => void downloadIssuedDocument(document)} disabled={downloadingId === document.id}><Download className="ml-1.5 h-4 w-4" />{downloadingId === document.id ? "جارٍ التنزيل…" : "تنزيل PDF"}</Button>
+                        <Button type="button" size="sm" variant="outline" onClick={() => void cancelIssuedDocument(document)} disabled={!cancellationReady || cancellingId === document.id}><XCircle className="ml-1.5 h-4 w-4" />{cancellingId === document.id ? "جارٍ الإلغاء…" : "إلغاء الإصدار"}</Button>
                       </div>
                     </article>
                   ))}
                 </div>
+              )}
+              {!cancellationReady && documents.length > 0 && (
+                <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs">إلغاء الإصدارات يتطلب تطبيق ترحيل قاعدة البيانات 0053 على API.</p>
+              )}
+              {cancelledDocuments.length > 0 && (
+                <details className="rounded-lg border p-3">
+                  <summary className="cursor-pointer text-sm font-semibold">الإصدارات الملغاة ({cancelledDocuments.length})</summary>
+                  <div className="mt-3 space-y-2">
+                    {cancelledDocuments.map((document) => (
+                      <article key={document.id} className="flex flex-col gap-2 rounded-lg border border-dashed p-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="min-w-0">
+                          <p className="font-semibold"><bdi dir="ltr">{document.documentNumber}</bdi> <span className="text-xs text-destructive">ملغى</span></p>
+                          <p className="mt-1 text-xs text-muted-foreground">إصدار {formatIssuedAt(document.issuedAt)} · أُلغي {document.cancelledAt ? formatIssuedAt(document.cancelledAt) : "—"}</p>
+                        </div>
+                        <div className="flex shrink-0 flex-wrap gap-2">
+                          <Button type="button" size="sm" variant="outline" onClick={() => void previewIssuedDocument(document)}><Printer className="ml-1.5 h-4 w-4" />عرض / طباعة</Button>
+                          <Button type="button" size="sm" variant="outline" onClick={() => void downloadIssuedDocument(document)} disabled={downloadingId === document.id}><Download className="ml-1.5 h-4 w-4" />تنزيل PDF</Button>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                </details>
               )}
             </div>
           </CardContent>
