@@ -1253,7 +1253,7 @@ export default function ManagerEmployees() {
     );
   }, [currentEmployees, deferredQuery, statusFilter, scheduleFilter]);
   useEffect(() => {
-    setVisibleEmployeeCount(30);
+    setVisibleEmployeeCount(18);
   }, [query, statusFilter, scheduleFilter]);
   const visibleEmployees = useMemo(
     () => filtered.slice(0, visibleEmployeeCount),
@@ -1922,7 +1922,8 @@ export default function ManagerEmployees() {
                   key={e.id}
                   e={e}
                   location={
-                    locationsById.get(String(e.locationId)) || locationsById.get("main")
+                    locationsById.get(String(e.locationId)) ||
+                    locationsById.get("main")
                   }
                   canManage={canManage}
                   isOwner={isOwner}
@@ -2001,7 +2002,8 @@ export default function ManagerEmployees() {
                         key={e.id}
                         e={e}
                         location={
-                          locationsById.get(String(e.locationId)) || locationsById.get("main")
+                          locationsById.get(String(e.locationId)) ||
+                          locationsById.get("main")
                         }
                         canManage={canManage}
                         isOwner={isOwner}
