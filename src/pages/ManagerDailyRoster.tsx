@@ -31,7 +31,6 @@ import {
   FileText,
   Printer,
   RefreshCw,
-  Save,
   Settings2,
   Users,
 } from "lucide-react";
@@ -54,6 +53,9 @@ type RosterTemplate = {
   showLogo: boolean;
   showWatermarkText: boolean;
   visiblePositions: string[];
+  dateFontFamily: "Amiri" | "Cairo" | "IBM Plex Sans Arabic";
+  dateFontSize: number;
+  dateFontWeight: "400" | "700";
 };
 
 type RosterSnapshot = {
@@ -92,6 +94,9 @@ const defaultTemplate: RosterTemplate = {
   showLogo: true,
   showWatermarkText: true,
   visiblePositions: [],
+  dateFontFamily: "Amiri",
+  dateFontSize: 14,
+  dateFontWeight: "700",
 };
 
 function formatDay(dateValue: string): string {
@@ -142,6 +147,11 @@ function normalizeTemplate(value: unknown): RosterTemplate {
     visiblePositions: Array.isArray(config.visiblePositions)
       ? config.visiblePositions.map(String).filter(Boolean)
       : defaultTemplate.visiblePositions,
+    dateFontFamily: config.dateFontFamily === "Cairo" || config.dateFontFamily === "IBM Plex Sans Arabic"
+      ? config.dateFontFamily
+      : "Amiri",
+    dateFontSize: typeof config.dateFontSize === "number" ? Math.max(8, Math.min(24, config.dateFontSize)) : defaultTemplate.dateFontSize,
+    dateFontWeight: config.dateFontWeight === "400" ? "400" : "700",
   };
 }
 
@@ -192,6 +202,7 @@ export default function ManagerDailyRoster() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const loadSequence = useRef(0);
+  const templateLoaded = useRef(false);
 
   const specialties = useMemo(
     () => Array.from(new Set(employees.flatMap((employee) =>
@@ -298,16 +309,13 @@ export default function ManagerDailyRoster() {
       setAssignments(result.assignments || []);
       setDocuments(result.documents || []);
       setDocumentsReady(result.documentsReady !== false);
-      const templateKey = selectedSpecialties.length === 1 ? selectedSpecialties[0] : "__default__";
-      const savedTemplate = result.templates?.find((item) => item.specialty === templateKey)?.configJson
-        || result.templates?.find((item) => item.specialty === "__default__")?.configJson;
-      if (savedTemplate) {
-        try {
-          setTemplate(normalizeTemplate(JSON.parse(savedTemplate)));
-        } catch {
-          setTemplate(defaultTemplate);
-        }
+      const savedTemplate = result.templates?.find((item) => item.specialty === "__default__")?.configJson;
+      try {
+        setTemplate(savedTemplate ? normalizeTemplate(JSON.parse(savedTemplate)) : defaultTemplate);
+      } catch {
+        setTemplate(defaultTemplate);
       }
+      templateLoaded.current = true;
     } catch (cause) {
       if (sequence !== loadSequence.current) return;
       setAssignments([]);
@@ -316,7 +324,7 @@ export default function ManagerDailyRoster() {
     } finally {
       if (sequence === loadSequence.current) setLoading(false);
     }
-  }, [month, selectedSpecialties]);
+  }, [month]);
 
   useEffect(() => {
     void load();
@@ -410,15 +418,20 @@ export default function ManagerDailyRoster() {
     setError("");
     setNotice("");
     try {
-      const templateSpecialty = selectedSpecialties.length === 1 ? selectedSpecialties[0] : "";
-      await saveBackendDailyRosterAssignment({ specialty: templateSpecialty, template: { ...template, dailyPages: true } });
-      setNotice(selectedSpecialties.length === 1 ? "حُفظ قالب الوثيقة لهذا الاختصاص." : "حُفظ القالب العام للوثيقة.");
+      await saveBackendDailyRosterAssignment({ specialty: "", template: { ...template, dailyPages: true } });
+      setNotice("حُفظت إعدادات مظهر الوثيقة تلقائياً.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "تعذر حفظ إعدادات الوثيقة.");
     } finally {
       setSavingTemplate(false);
     }
   };
+
+  useEffect(() => {
+    if (!templateLoaded.current) return;
+    const timeout = window.setTimeout(() => { void saveDocumentTemplate(); }, 650);
+    return () => window.clearTimeout(timeout);
+  }, [template]);
 
   const buildPreviewContent = (): DailyRosterDocumentContent => ({
     month,
@@ -685,16 +698,35 @@ export default function ManagerDailyRoster() {
             <details className="rounded-xl border p-4">
               <summary className="flex cursor-pointer list-none items-center gap-2 font-semibold"><Settings2 className="h-4 w-4" />إعدادات مظهر الوثيقة</summary>
               <div className="mt-4 space-y-4">
-                <label className="block space-y-1.5 text-sm font-semibold">عنوان الوثيقة<input className="input w-full" value={template.title} maxLength={160} onChange={(event) => setTemplate((current) => ({ ...current, title: event.target.value }))} /></label>
-                <label className="block space-y-1.5 text-sm font-semibold">الجهة المخاطبة<input className="input w-full" value={template.recipient} onChange={(event) => setTemplate((current) => ({ ...current, recipient: event.target.value }))} maxLength={300} placeholder="مثال: إلى السيد/ة …" /></label>
+                <label className="block space-y-1.5 text-sm font-semibold">عنوان الوثيقة<textarea className="input min-h-14 w-full" rows={2} value={template.title} maxLength={160} onChange={(event) => setTemplate((current) => ({ ...current, title: event.target.value }))} /></label>
+                <label className="block space-y-1.5 text-sm font-semibold">الجهة المخاطبة<textarea className="input min-h-14 w-full" rows={2} value={template.recipient} onChange={(event) => setTemplate((current) => ({ ...current, recipient: event.target.value }))} maxLength={300} placeholder="مثال: إلى السيد/ة …" /></label>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="space-y-1.5 text-sm font-semibold">الترويسة العربية<textarea className="input min-h-20 w-full" value={template.headerRight} onChange={(event) => setTemplate((current) => ({ ...current, headerRight: event.target.value }))} maxLength={500} placeholder="اختياري؛ يستخدم اسم الجهة من الإعدادات عند تركه فارغاً" /></label>
                   <label className="space-y-1.5 text-sm font-semibold">الترويسة الإنجليزية<textarea className="input min-h-20 w-full" dir="ltr" value={template.headerLeft} onChange={(event) => setTemplate((current) => ({ ...current, headerLeft: event.target.value }))} maxLength={500} placeholder="اختياري" /></label>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="space-y-1.5 text-sm font-semibold">اسم الموقّع المقترح<input className="input w-full" value={template.signerName} onChange={(event) => setTemplate((current) => ({ ...current, signerName: event.target.value }))} maxLength={160} /></label>
-                  <label className="space-y-1.5 text-sm font-semibold">صفة الموقّع المقترحة<input className="input w-full" value={template.signerTitle} onChange={(event) => setTemplate((current) => ({ ...current, signerTitle: event.target.value }))} maxLength={160} /></label>
+                  <label className="space-y-1.5 text-sm font-semibold">اسم الموقّع المقترح<textarea className="input min-h-14 w-full" rows={2} value={template.signerName} onChange={(event) => setTemplate((current) => ({ ...current, signerName: event.target.value }))} maxLength={160} /></label>
+                  <label className="space-y-1.5 text-sm font-semibold">صفة الموقّع المقترحة<textarea className="input min-h-14 w-full" rows={2} value={template.signerTitle} onChange={(event) => setTemplate((current) => ({ ...current, signerTitle: event.target.value }))} maxLength={160} /></label>
                 </div>
+                <fieldset className="space-y-2 rounded-lg border p-3">
+                  <legend className="px-1 text-sm font-semibold">تنسيق التاريخين الهجري والميلادي</legend>
+                  <p className="text-xs text-muted-foreground">يُطبّق الخط والحجم والسماكة نفسها على التاريخين معاً.</p>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <label className="space-y-1.5 text-sm font-semibold">نوع الخط
+                      <select className="input w-full" value={template.dateFontFamily} onChange={(event) => setTemplate((current) => ({ ...current, dateFontFamily: event.target.value as RosterTemplate["dateFontFamily"] }))}>
+                        <option value="Amiri">Amiri</option><option value="Cairo">Cairo</option><option value="IBM Plex Sans Arabic">IBM Plex Sans Arabic</option>
+                      </select>
+                    </label>
+                    <label className="space-y-1.5 text-sm font-semibold">حجم الخط (pt)
+                      <input type="number" min="8" max="24" className="input w-full" value={template.dateFontSize} onChange={(event) => setTemplate((current) => ({ ...current, dateFontSize: Math.max(8, Math.min(24, Number(event.target.value))) }))} />
+                    </label>
+                    <label className="space-y-1.5 text-sm font-semibold">سماكة الخط
+                      <select className="input w-full" value={template.dateFontWeight} onChange={(event) => setTemplate((current) => ({ ...current, dateFontWeight: event.target.value as RosterTemplate["dateFontWeight"] }))}>
+                        <option value="400">عادي</option><option value="700">عريض</option>
+                      </select>
+                    </label>
+                  </div>
+                </fieldset>
                 <fieldset className="space-y-2">
                   <legend className="text-sm font-semibold">الأعمدة الظاهرة</legend>
                   <div className="flex flex-wrap gap-x-5 gap-y-2">
@@ -729,10 +761,8 @@ export default function ManagerDailyRoster() {
                   <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4 accent-primary" checked={template.showWatermarkText} onChange={(event) => setTemplate((current) => ({ ...current, showWatermarkText: event.target.checked }))} />إظهار النص المائي</label>
                 </div>
                 <p className="text-xs leading-6 text-muted-foreground">تُصدر كل وثيقة شهرية بورقة A4 لكل يوم، بما في ذلك الأيام الخالية. اسما الموقّع وصفته إعدادات عرض ولا يثبتان اعتماداً أو هوية موقّع مسجلة.</p>
-                <div className="flex justify-end border-t pt-3">
-                  <Button type="button" variant="outline" onClick={() => void saveDocumentTemplate()} disabled={savingTemplate || !selectedSpecialties.length}>
-                    <Save className="ml-2 h-4 w-4" />{savingTemplate ? "جارٍ حفظ الإعدادات…" : "حفظ إعدادات الوثيقة"}
-                  </Button>
+                <div role="status" aria-live="polite" className="border-t pt-3 text-xs text-muted-foreground">
+                  {savingTemplate ? "جارٍ حفظ إعدادات المظهر…" : "تُحفظ التعديلات تلقائياً بعد التوقف عن الكتابة."}
                 </div>
               </div>
             </details>
