@@ -863,6 +863,15 @@ async function loadLiveTodayFacts(
   }
 }
 
+export function shouldUseLiveSnapshotForStaleFactCheck(
+  from: string,
+  to: string,
+  currentDay: string,
+  hasLiveStatusPayload: boolean,
+) {
+  return hasLiveStatusPayload && from === currentDay && to === currentDay;
+}
+
 export async function buildProfessionalAttendanceReport(
   env: Env,
   from: string,
@@ -878,10 +887,12 @@ export async function buildProfessionalAttendanceReport(
   );
   const asOf = options.asOf || new Date();
   const currentDay = systemDay(asOf, timezone);
-  const liveCurrentDayOnly =
-    options.liveStatusPayload !== undefined &&
-    from === currentDay &&
-    to === currentDay;
+  const liveCurrentDayOnly = shouldUseLiveSnapshotForStaleFactCheck(
+    from,
+    to,
+    currentDay,
+    options.liveStatusPayload !== undefined,
+  );
   let sourceRows = await loadFacts(env, from, to, employeeId);
   const employeeFilter = employeeId ? " AND employee_id=?" : "";
   const staleQuery = env.DB.prepare(
