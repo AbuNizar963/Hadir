@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createTestDb } from "./d1";
 import { runAutomaticAttendance } from "../../src/attendance-engine-automatic-commands";
+import { materializeDay } from "../../src/professional-attendance-fact-builder";
 
 function addEmployee(
   db: ReturnType<typeof createTestDb>,
@@ -12,6 +13,7 @@ function addEmployee(
     rotationDaysOn?: number;
     rotationDaysOff?: number;
     workDaysJson?: string;
+    workEndTime?: string;
   },
 ) {
   db.DB.exec(
@@ -24,7 +26,7 @@ function addEmployee(
       ${employee.rotationStartDate ? `'${employee.rotationStartDate}'` : "NULL"},
       ${employee.rotationDaysOn ?? "NULL"},
       ${employee.rotationDaysOff ?? "NULL"},
-      '09:00','09:00','${employee.workDaysJson || "[0,1,2,3,4,5,6]"}',1,1,1
+      '09:00','${employee.workEndTime || "09:00"}','${employee.workDaysJson || "[0,1,2,3,4,5,6]"}',1,1,1
     )`,
   );
 }
@@ -96,4 +98,43 @@ test("VIP 24-hour administrative checkout is retained across the day boundary", 
   assert.deepEqual(writes, [
     { type: "check-out", timestamp: "2026-04-04T06:00:00.000Z" },
   ]);
+});
+
+
+test("historical VIP report facts expose derived scheduled attendance times", async () => {
+  const d1 = createTestDb();
+  d1.DB.exec(
+    "INSERT INTO settings(key,value) VALUES('timezone','\\"Asia/Damascus\\"')",
+  );
+  addEmployee(d1, {
+    id: "vip-historical",
+    scheduleType: "ADMIN",
+    workEndTime: "17:00",
+  });
+
+  const written = await materializeDay(
+    { DB: d1.DB as any } as any,
+    "2026-04-04",
+    { id: "owner-test", name: "مالك الاختبار", role: "owner" },
+    "vip-historical",
+    "Asia/Damascus",
+    new Date("2026-04-05T06:00:00.000Z"),
+  );
+
+  assert.equal(written, 1);
+  const fact = await d1.DB
+    .prepare(
+      "SELECT check_in_at AS checkInAt,check_out_at AS checkOutAt,attendance_event_ids_json AS eventIds FROM attendance_reporting_facts WHERE attendance_day=? AND employee_id=?",
+    )
+    .bind("2026-04-04", "vip-historical")
+    .first<{ checkInAt: string | null; checkOutAt: string | null; eventIds: string }>();
+
+  assert.equal(fact?.checkInAt, "2026-04-04T06:00:00.000Z");
+  assert.equal(fact?.checkOutAt, "2026-04-04T14:00:00.000Z");
+  assert.equal(fact?.eventIds, "[]");
+  const rawEvents = await d1.DB
+    .prepare("SELECT COUNT(*) AS count FROM attendance WHERE employee_id=?")
+    .bind("vip-historical")
+    .first<{ count: number }>();
+  assert.equal(rawEvents?.count, 0);
 });
