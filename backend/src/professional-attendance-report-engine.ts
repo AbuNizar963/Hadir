@@ -665,7 +665,11 @@ async function loadLiveTodayFacts(
         const deviceId = String(event.deviceId || "");
         const qrCode = String(event.qrCode || "");
 
-        if (deviceId === "AUTO_VIP" || qrCode === "AUTO_VIP") {
+        if (
+          deviceId === "AUTO_VIP" ||
+          qrCode === "AUTO_VIP" ||
+          deviceId.startsWith("CENTRAL_AUTO:")
+        ) {
           sources.add("AUTOMATIC_VIP");
         } else if (
           qrCode === "AUTO_DIRECT" ||
