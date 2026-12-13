@@ -121,7 +121,7 @@ test("daily roster signature matches Wathaeqi two-line order, placement, and typ
       signerUnit: "الشهباء",
     },
   });
-  assert.ok(built.html.includes('<footer class="signature-area" dir="rtl"><div class="signature-label"><p>المقدم غسان صالح كنو</p><p>رئيس قسم شرطة الشهباء</p></div></footer>'));
+  assert.ok(built.html.includes('<footer class="signature-area" dir="rtl"><div class="signature-label" style="font-family:\'Amiri\';font-size:16pt;font-weight:700;"><p>المقدم غسان صالح كنو</p><p>رئيس قسم شرطة الشهباء</p></div></footer>'));
   assert.ok(built.css.includes("width:min(48%,320px);margin:3mm auto 0 0;text-align:center"));
   assert.ok(built.css.includes(".daily-page .signature-area{margin-top:3mm;margin-right:auto;margin-left:0}"));
   assert.ok(built.css.includes("font-size:12pt;font-weight:600;line-height:1.7"));
