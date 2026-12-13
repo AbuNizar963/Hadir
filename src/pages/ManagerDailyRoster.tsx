@@ -854,7 +854,7 @@ export default function ManagerDailyRoster() {
                 </div>
                 <fieldset className="space-y-3 rounded-lg border p-3">
                   <legend className="px-1 text-sm font-semibold">التوقيع — مطابق لقالب Wathaeqi</legend>
-                  <p className="text-xs leading-5 text-muted-foreground">يظهر التوقيع أسفل الصفحة بمحاذاة اليسار، بسطرين: رتبة المسؤول واسمه، ثم صفته واسم الوحدة. تُحفظ هذه البيانات ضمن إعدادات مظهر الوثيقة.</p>
+                  <p className="text-xs leading-5 text-muted-foreground">يظهر التوقيع أسفل الجدول مباشرة بمحاذاة اليسار، مع مسافة بسيطة، بسطرين: رتبة المسؤول واسمه، ثم صفته واسم الوحدة. تُحفظ هذه البيانات ضمن إعدادات مظهر الوثيقة.</p>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <label className="space-y-1.5 text-sm font-semibold">رتبة رئيس الوحدة<textarea className="input min-h-14 w-full" rows={2} value={template.signerRank} onChange={(event) => setTemplate((current) => ({ ...current, signerRank: event.target.value }))} maxLength={160} /></label>
                     <label className="space-y-1.5 text-sm font-semibold">اسم رئيس الوحدة<textarea className="input min-h-14 w-full" rows={2} value={template.signerName} onChange={(event) => setTemplate((current) => ({ ...current, signerName: event.target.value }))} maxLength={160} /></label>
