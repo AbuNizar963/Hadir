@@ -54,6 +54,8 @@ test("daily roster watermark uses the Wathaeqi A4 repeating pattern behind page 
   assert.match(built.css, /\.daily-page \.watermark-logo\{position:absolute/);
   assert.match(built.css, /@page\{size:A4 portrait;margin:0\}/);
   assert.match(built.css, /grid-template-columns:minmax\(0,1fr\) 120px minmax\(0,1fr\)/);
+  assert.match(built.css, /@page\{size:A4 portrait;margin:0\}/);
+  assert.match(built.css, /grid-template-columns:minmax\(0,1fr\) 120px minmax\(0,1fr\)/);
 });
 test("daily roster prints employee, specialty, phone, and notes", () => {
   const built = buildDailyRosterDocument({
