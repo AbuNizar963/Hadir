@@ -4,6 +4,7 @@ import {
   classifyCheckOutOrigin,
   findMissingFactEmployeeDays,
   findMissingFactRanges,
+  shouldUseLiveSnapshotForStaleFactCheck,
 } from "../../src/professional-attendance-report-engine";
 
 test("missing reporting facts are grouped into contiguous date ranges", () => {
@@ -101,4 +102,34 @@ test("checkout origin distinguishes a real checkout event from a derived time", 
     "SCHEDULED_OR_DERIVED",
   );
   assert.equal(classifyCheckOutOrigin(null, [{ type: "check-out" }]), null);
+});
+
+test("live current-day reports bypass stale fact rebuild checks only for that day", () => {
+  assert.equal(
+    shouldUseLiveSnapshotForStaleFactCheck(
+      "2026-12-14",
+      "2026-12-14",
+      "2026-12-14",
+      true,
+    ),
+    true,
+  );
+  assert.equal(
+    shouldUseLiveSnapshotForStaleFactCheck(
+      "2026-12-13",
+      "2026-12-14",
+      "2026-12-14",
+      true,
+    ),
+    false,
+  );
+  assert.equal(
+    shouldUseLiveSnapshotForStaleFactCheck(
+      "2026-12-14",
+      "2026-12-14",
+      "2026-12-14",
+      false,
+    ),
+    false,
+  );
 });
