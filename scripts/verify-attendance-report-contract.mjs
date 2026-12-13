@@ -157,7 +157,9 @@ const checks = [
     "Professional report source classification recognizes the current CENTRAL_AUTO device identity",
     reportEngine.includes("LIKE 'CENTRAL_AUTO:%'") &&
       reportEngine.includes("'CENTRAL_ENGINE'") &&
-      reportApi.includes('deviceId.startsWith("CENTRAL_AUTO:")'),
+      reportEngine.includes('deviceId.startsWith("CENTRAL_AUTO:")') &&
+      reportApi.includes('deviceId.startsWith("CENTRAL_AUTO:")') &&
+      factBuilder.includes("central-engine-timezone-v11-vip-checkout-boundary"),
   ],
 ];
 
