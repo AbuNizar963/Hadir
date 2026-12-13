@@ -28,6 +28,7 @@ EXPECTED_TAIL = [
     "0050_employee_phone.sql",
     "0051_remove_redundant_indexes.sql",
     "0052_daily_roster_documents.sql",
+    "0053_daily_roster_document_cancellations.sql",
 ]
 
 
@@ -55,11 +56,11 @@ def verify_worker_deployment_migration_gate() -> None:
     )
 
     configured = re.findall(r'"([^"]+\.sql)"', match.group(1))
-    required = [*EXPECTED_TAIL[:-2], EXPECTED_TAIL[-1]]
+    required = [*EXPECTED_TAIL[:-3], *EXPECTED_TAIL[-2:]]
     require(
         configured == required,
         "deploy-api.yml migration preflight must require every runtime migration "
-        "from 0036 through 0050 plus 0052, while leaving optional index cleanup "
+        "from 0036 through 0050 plus 0052-0053, while leaving optional index cleanup "
         "0051 outside the Worker runtime gate; "
         f"configured={configured}, required={required}",
     )
@@ -134,10 +135,10 @@ def main() -> None:
     missing = [name for name in EXPECTED_TAIL if name not in names]
     require(not missing, f"Required migration sequence is incomplete: {missing}")
 
-    tail = [name for name in names if re.match(r"^(003[6-9]|004[0-9]|005[0-2])_", name)]
-    require(tail == EXPECTED_TAIL, f"Unexpected 0036-0052 migration order: {tail}")
+    tail = [name for name in names if re.match(r"^(003[6-9]|004[0-9]|005[0-3])_", name)]
+    require(tail == EXPECTED_TAIL, f"Unexpected 0036-0053 migration order: {tail}")
     prefixes = [name[:4] for name in tail]
-    require(len(prefixes) == len(set(prefixes)), "Duplicate numeric prefixes exist in 0036-0052")
+    require(len(prefixes) == len(set(prefixes)), "Duplicate numeric prefixes exist in 0036-0053")
 
     legacy_prefixes: dict[str, list[str]] = {}
     for name in names:
@@ -670,6 +671,43 @@ def main() -> None:
                 "0052 issued-document retention",
             )
             print("0052 daily-roster documents: unique record-bound serials and immutable snapshots OK.")
+            continue
+
+        if name == "0053_daily_roster_document_cancellations.sql":
+            db.executescript(sql)
+            stage_cancellation = stage_dir / name
+            require(stage_cancellation.is_file(), "Missing staged 0053 daily-roster cancellation migration")
+            require(
+                stage_cancellation.read_text(encoding="utf-8") == sql,
+                "0053 production/stage migrations differ",
+            )
+            document_id = db.execute(
+                "INSERT INTO daily_roster_documents(roster_month,specialty,snapshot_json,issued_at,issued_by) "
+                "VALUES('2026-12','اختبار','{}','2026-12-12T00:02:00Z','owner-1') RETURNING id"
+            ).fetchone()[0]
+            db.execute(
+                "INSERT INTO daily_roster_document_cancellations(document_id,cancelled_at,cancelled_by,reason) "
+                "VALUES(?,?,?,?)",
+                (document_id, "2026-12-12T00:03:00Z", "owner-1", "اختبار إلغاء"),
+            )
+            cancelled = db.execute(
+                "SELECT cancelled_by,reason FROM daily_roster_document_cancellations WHERE document_id=?",
+                (document_id,),
+            ).fetchone()
+            require(cancelled == ("owner-1", "اختبار إلغاء"), "0053 cancellation record was not retained")
+            expect_trigger_rejection(
+                db,
+                "UPDATE daily_roster_document_cancellations SET reason='changed' WHERE document_id=?",
+                (document_id,),
+                "0053 cancellation immutability",
+            )
+            expect_trigger_rejection(
+                db,
+                "DELETE FROM daily_roster_document_cancellations WHERE document_id=?",
+                (document_id,),
+                "0053 cancellation retention",
+            )
+            print("0053 daily-roster document cancellations: append-only audit records OK.")
             continue
 
         try:
