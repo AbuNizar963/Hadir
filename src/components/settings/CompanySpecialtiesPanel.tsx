@@ -1,5 +1,5 @@
 import { getBackendApiUrl } from "@/lib/apiUrl";
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import {
   BriefcaseBusiness,
   Building2,
@@ -309,7 +309,7 @@ export default function CompanySpecialtiesPanel() {
     setDraggingIndex(null);
   }
 
-  function handleSpecialtyDragKeyDown(event: React.KeyboardEvent<HTMLDivElement>, index: number) {
+  function handleSpecialtyDragKeyDown(event: KeyboardEvent<HTMLDivElement>, index: number) {
     if (saving || !hydrated || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
     event.preventDefault();
     const targetIndex = index + (event.key === "ArrowUp" ? -1 : 1);
