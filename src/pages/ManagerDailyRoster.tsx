@@ -9,6 +9,7 @@ import {
   getBackendEmployees,
   issueBackendDailyRosterDocument,
   saveBackendDailyRosterAssignment,
+  deleteBackendDailyRosterAssignment,
   type DailyRosterAssignment,
   type DailyRosterIssuedDocument,
 } from "@/lib/backend";
@@ -26,16 +27,13 @@ import {
   Check,
   Clock3,
   Download,
-  Edit3,
   FileCheck2,
   FileText,
-  Plus,
   Printer,
   RefreshCw,
   Save,
   Settings2,
   Users,
-  X,
 } from "lucide-react";
 import type { Employee } from "@/types";
 
@@ -186,12 +184,8 @@ export default function ManagerDailyRoster() {
   const [documents, setDocuments] = useState<DailyRosterIssuedDocument[]>([]);
   const [documentsReady, setDocumentsReady] = useState(true);
   const [template, setTemplate] = useState<RosterTemplate>(defaultTemplate);
-  const [selectedEmployee, setSelectedEmployee] = useState("");
-  const [assignmentSpecialty, setAssignmentSpecialty] = useState("");
-  const [notes, setNotes] = useState("");
-  const [editingId, setEditingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [savingAssignmentKeys, setSavingAssignmentKeys] = useState<string[]>([]);
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [issuing, setIssuing] = useState(false);
   const [downloadingId, setDownloadingId] = useState<number | null>(null);
@@ -337,80 +331,52 @@ export default function ManagerDailyRoster() {
     return () => { alive = false; };
   }, []);
 
-  useEffect(() => {
-    if (editingId) return;
-    setSelectedEmployee((current) => scheduledEmployees.some((employee) => String(employee.id) === current) ? current : "");
-    setAssignmentSpecialty((current) => selectedSpecialties.includes(current) ? current : selectedSpecialties[0] || "");
-    setNotes("");
-  }, [selectedSpecialties, employeesForSpecialties, scheduledEmployees, editingId]);
-
-  const clearEditor = () => {
-    setEditingId(null);
-    setSelectedEmployee("");
-    setAssignmentSpecialty(selectedSpecialties[0] || "");
-    setNotes("");
-  };
-
-  const startEdit = (assignment: DailyRosterAssignment) => {
-    setDate(assignment.rosterDate);
-    setEditingId(assignment.id || null);
-    setSelectedEmployee(assignment.employeeId);
-    setAssignmentSpecialty(assignment.specialty);
-    setNotes(assignment.notes || "");
-    setNotice("");
-    setError("");
-  };
-
-  const saveAssignment = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!date || !selectedSpecialties.length || !assignmentSpecialty || !selectedEmployee) {
-      setError("اختر التاريخ والاختصاص والموظف أولاً.");
+  const toggleAssignment = async (employee: Employee, specialty: string, checked: boolean) => {
+    const employeeId = String(employee.id);
+    const key = `${date}|${specialty}|${employeeId}`;
+    if (savingAssignmentKeys.includes(key)) return;
+    if (!date || !date.startsWith(`${month}-`) || !isEmployeeScheduledOnDate(employee, date, getSystemTimeZone())) {
+      setError("لا يمكن اختيار موظف لا يشمله جدول العمل في التاريخ المحدد.");
       return;
     }
-    if (!date.startsWith(`${month}-`)) {
-      setError("يجب أن يقع تاريخ المناوبة ضمن الشهر المحدد.");
-      return;
-    }
-    const employee = employeeById.get(selectedEmployee);
-    if (!employee || !selectedSpecialtySet.has(assignmentSpecialty)
-      || !Array.isArray(employee.specialties)
-      || !employee.specialties.map(String).includes(assignmentSpecialty)) {
-      setError("لا يمكن حفظ موظف خارج الموظفين المحددين أو خارج الاختصاصات المختارة.");
-      return;
-    }
-    if (!isEmployeeScheduledOnDate(employee, date, getSystemTimeZone())) {
-      setError("لا يمكن حفظ تكليف لموظف لا يشمله الدوام في هذا التاريخ.");
-      return;
-    }
-    const duplicate = assignments.find((item) => item.id !== editingId
-      && item.rosterDate === date && item.specialty === assignmentSpecialty
-      && item.employeeId === selectedEmployee);
-    if (duplicate) {
-      setError("هذا الموظف مسجل بالفعل في هذا اليوم والاختصاص.");
-      return;
-    }
-    setSaving(true);
+    setSavingAssignmentKeys((current) => [...current, key]);
     setError("");
     setNotice("");
     try {
-      await saveBackendDailyRosterAssignment({
-        id: editingId || undefined,
-        rosterDate: date,
-        specialty: assignmentSpecialty,
-        employeeId: selectedEmployee,
-        position: assignmentSpecialty,
-        notes: notes.trim(),
-        sortOrder: editingId
-          ? assignments.find((item) => item.id === editingId)?.sortOrder || 0
-          : dayAssignments.length,
-      });
-      setNotice(editingId ? "حُفظ تعديل المناوبة." : "أُضيفت المناوبة إلى السجل.");
-      clearEditor();
-      await load();
+      if (checked) {
+        await saveBackendDailyRosterAssignment({
+          rosterDate: date,
+          specialty,
+          employeeId,
+          position: specialty,
+          notes: assignments.find((item) => item.rosterDate === date && item.specialty === specialty && item.employeeId === employeeId)?.notes || "",
+          sortOrder: dayAssignments.length,
+        });
+        setAssignments((current) => current.some((item) => item.rosterDate === date && item.specialty === specialty && item.employeeId === employeeId)
+          ? current
+          : [...current, {
+              id: key,
+              rosterDate: date,
+              specialty,
+              employeeId,
+              employeeName: employee.name,
+              jobNumber: employee.jobNumber,
+              position: specialty,
+              phone: employee.phone || "",
+              notes: "",
+              sortOrder: dayAssignments.length,
+            }]);
+        setNotice("تم حفظ اختيار الموظف تلقائياً.");
+      } else {
+        await deleteBackendDailyRosterAssignment({ rosterDate: date, specialty, employeeId });
+        setAssignments((current) => current.filter((item) => !(item.rosterDate === date && item.specialty === specialty && item.employeeId === employeeId)));
+        setNotice("تم حفظ إلغاء اختيار الموظف تلقائياً.");
+      }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "تعذر حفظ المناوبة.");
+      setError(cause instanceof Error ? cause.message : "تعذر حفظ تغيير الاختيار.");
+      await load();
     } finally {
-      setSaving(false);
+      setSavingAssignmentKeys((current) => current.filter((item) => item !== key));
     }
   };
 
@@ -598,35 +564,38 @@ export default function ManagerDailyRoster() {
             ) : scheduledEmployees.length === 0 ? (
               <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">لا يوجد موظف من الاختصاصات المحددة مجدول للعمل في هذا التاريخ.</p>
             ) : (
-              <div className="overflow-x-auto rounded-lg border">
-                <table className="w-full min-w-[620px] text-right text-sm">
-                  <thead className="bg-muted/60">
-                    <tr><th className="p-3">الموظف</th><th className="p-3">الاختصاص</th><th className="p-3">رقم الهاتف</th><th className="p-3">الإجراء</th></tr>
-                  </thead>
-                  <tbody>
-                    {scheduledEmployees.flatMap((employee) => {
-                      const employeeId = String(employee.id);
-                      const matchingSpecialties = (employee.specialties || []).map(String).filter((item) => selectedSpecialtySet.has(item));
-                      return matchingSpecialties.map((item) => (
-                        <tr key={employeeId + ":" + item} className="border-t">
-                          <td className="p-3 font-semibold">{employee.name}</td>
-                          <td className="p-3">{item}</td>
-                          <td className="p-3" dir="ltr">{employee.phone || "—"}</td>
-                                                    <td className="p-3">
-                            <Button type="button" size="sm" variant="outline" onClick={() => {
-                              setSelectedEmployee(employeeId);
-                              setAssignmentSpecialty(item);
-                              setEditingId(null);
-                              setNotes("");
-                              setError("");
-                              setNotice("");
-                            }}>اختيار للتكليف</Button>
-                          </td>
-                        </tr>
-                      ));
-                    })}
-                  </tbody>
-                </table>
+              <div className="space-y-2">
+                {selectedSpecialties.map((specialty) => {
+                  const candidates = scheduledEmployees.filter((employee) => (employee.specialties || []).map(String).includes(specialty));
+                  if (!candidates.length) return null;
+                  return (
+                    <section key={specialty} className="overflow-hidden rounded-xl border">
+                      <h3 className="bg-muted/60 px-3 py-2 text-sm font-bold">{specialty}</h3>
+                      <div className="divide-y">
+                        {candidates.map((employee) => {
+                          const employeeId = String(employee.id);
+                          const assignment = dayAssignments.find((item) => item.employeeId === employeeId && item.specialty === specialty);
+                          const key = `${date}|${specialty}|${employeeId}`;
+                          const isSaving = savingAssignmentKeys.includes(key);
+                          const startTime = employee.workStartTime || employee.rotationStartTime || "";
+                          const endTime = employee.workEndTime || employee.rotationEndTime || "";
+                          const shiftLabel = employee.scheduleType === "ROTATION" ? "مناوبة" : "دوام";
+                          return (
+                            <label key={key} className="flex min-w-0 cursor-pointer items-center gap-3 p-3 transition-colors hover:bg-muted/30">
+                              <input type="checkbox" className="h-5 w-5 shrink-0 accent-primary" checked={!!assignment} disabled={isSaving} onChange={(event) => void toggleAssignment(employee, specialty, event.target.checked)} aria-label={`اختيار ${employee.name} لاختصاص ${specialty}`} />
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate font-semibold">{employee.name}</span>
+                                <span className="mt-0.5 block text-xs text-muted-foreground">{shiftLabel}{startTime && endTime ? ` · ${startTime} – ${endTime}` : ""}</span>
+                              </span>
+                              <span className="shrink-0 text-left text-xs text-muted-foreground" dir="ltr">{employee.phone || "—"}</span>
+                              {isSaving && <RefreshCw className="h-4 w-4 shrink-0 animate-spin text-primary" aria-label="جارٍ الحفظ" />}
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  );
+                })}
               </div>
             )}
             <p className="text-xs text-muted-foreground">لا تعرض هذه القائمة حالة حضور أو غياب؛ إنها تعرض فقط مطابقة الاختصاص مع يوم العمل المجدول.</p>
@@ -637,88 +606,27 @@ export default function ManagerDailyRoster() {
           <CardHeader>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
               <div>
-                <CardTitle className="flex items-center gap-2"><Clock3 className="h-5 w-5 text-primary" />تكليفات {formatDay(date)}</CardTitle>
-                <CardDescription>يعرض الموظف الذي كلفته الإدارة مع اختصاصه ورقم هاتفه وملاحظاته. لا تُعرض حالات الحضور أو الغياب.</CardDescription>
+                <CardTitle className="flex items-center gap-2"><Clock3 className="h-5 w-5 text-primary" />اختيارات الإدارة ليوم {formatDay(date)}</CardTitle>
+                <CardDescription>تظهر هنا الأسماء التي وضعت الإدارة إشارة بجانبها. تغيير الإشارة يُحفظ مباشرة.</CardDescription>
               </div>
-              <span className="inline-flex w-fit items-center rounded-full border px-3 py-1 text-xs font-semibold text-muted-foreground">{dayAssignments.length} تكليف</span>
+              <span className="inline-flex w-fit items-center rounded-full border px-3 py-1 text-xs font-semibold text-muted-foreground">{dayAssignments.length} موظف محدد</span>
             </div>
           </CardHeader>
-          <CardContent className="space-y-3">
-            {hiddenLegacyAssignmentCount > 0 && (
-              <div role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
-                توجد {hiddenLegacyAssignmentCount} سجلات قديمة لا تطابق الاختصاصات المحددة أو جدول دوام الموظف الحالي. بقيت محفوظة ولم تُحذف، لكنها مستبعدة من قائمة اليوم والوثيقة الحالية.
-              </div>
-            )}
+          <CardContent className="space-y-2">
             {loading ? (
-              <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed p-8 text-sm text-muted-foreground"><RefreshCw className="h-4 w-4 animate-spin" />جارٍ تحميل المناوبات…</div>
+              <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed p-6 text-sm text-muted-foreground"><RefreshCw className="h-4 w-4 animate-spin" />جارٍ تحميل الاختيارات المحفوظة…</div>
             ) : dayAssignments.length === 0 ? (
-              <div className="rounded-xl border border-dashed p-8 text-center">
-                <CalendarDays className="mx-auto mb-2 h-8 w-8 text-muted-foreground" />
-                <p className="font-semibold">لا توجد تكليفات محفوظة لهذا اليوم.</p>
-                <p className="mt-1 text-sm text-muted-foreground">ستظل صفحة اليوم موجودة في وثيقة الشهر حتى إن كانت خالية.</p>
-              </div>
+              <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">لم تحدد الإدارة أي موظف لهذا اليوم بعد.</p>
             ) : (
-              dayAssignments.map((assignment) => (
-                <article key={assignment.id || `${assignment.rosterDate}:${assignment.specialty}:${assignment.employeeId}`} className="grid gap-3 rounded-xl border bg-card p-4 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto] md:items-center">
-                  <div className="min-w-0">
-                    <p className="truncate font-bold">{assignment.employeeName || "اسم غير متاح"}</p>
-                    <p className="mt-1 text-sm text-muted-foreground">{assignment.specialty}{assignment.jobNumber ? ` · ${assignment.jobNumber}` : ""}</p>
+              <div className="divide-y rounded-xl border">
+                {dayAssignments.map((assignment) => (
+                  <div key={assignment.id || `${assignment.rosterDate}:${assignment.specialty}:${assignment.employeeId}`} className="flex flex-wrap items-center justify-between gap-2 p-3">
+                    <div className="min-w-0"><p className="truncate font-semibold">{assignment.employeeName || "اسم غير متاح"}</p><p className="text-xs text-muted-foreground">{assignment.specialty}</p></div>
+                    <div className="text-left text-xs text-muted-foreground"><p dir="ltr">{assignment.phone || "—"}</p>{assignment.notes && <p className="mt-1 break-words">{assignment.notes}</p>}</div>
                   </div>
-                  <div className="min-w-0 text-sm text-muted-foreground">
-                    <p dir="ltr" className="text-right"><span dir="rtl">رقم الهاتف: </span>{assignment.phone || "—"}</p>
-                    <p className="mt-1 break-words"><span className="font-semibold">ملاحظات: </span>{assignment.notes || "—"}</p>
-                  </div>
-                  <div className="flex items-center gap-2 md:justify-end">
-                    <Button type="button" variant="outline" size="sm" onClick={() => startEdit(assignment)}>
-                      <Edit3 className="ml-1.5 h-4 w-4" />تعديل
-                    </Button>
-                  </div>
-                </article>
-              ))
+                ))}
+              </div>
             )}
-
-            <form onSubmit={(event) => void saveAssignment(event)} className="space-y-3 rounded-xl border border-primary/25 bg-primary/[0.025] p-4">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h3 className="font-bold">{editingId ? "تعديل تكليف" : "تأكيد تكليف الموظف المختار"}</h3>
-                  <p className="mt-1 text-xs text-muted-foreground">اختر الموظف من قائمة المطابقين أعلاه؛ لا يظهر فيها إلا صاحب الاختصاص الذي يومه يوم عمل مجدول.</p>
-                </div>
-                {editingId && <Button type="button" variant="ghost" size="sm" onClick={clearEditor}><X className="ml-1 h-4 w-4" />إلغاء التعديل</Button>}
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                <label className="space-y-1.5 text-sm font-semibold">
-                  الموظف
-                  <select className="input w-full" value={selectedEmployee} onChange={(event) => {
-                    const nextId = event.target.value;
-                    setSelectedEmployee(nextId);
-                    const employee = employeeById.get(nextId);
-                    const eligibleSpecialty = selectedSpecialties.find((item) => Array.isArray(employee?.specialties) && employee.specialties.map(String).includes(item));
-                    if (eligibleSpecialty) setAssignmentSpecialty(eligibleSpecialty);
-                  }} required disabled={!selectedSpecialties.length || !scheduledEmployees.length}>
-                    <option value="">اختر الموظف</option>
-                    {scheduledEmployees.map((employee) => {
-                      const employeeId = String(employee.id);
-                      return <option key={employeeId} value={employeeId}>{employee.name} · لديه دوام في التاريخ المحدد</option>;
-                    })}
-                  </select>
-                </label>
-                <label className="space-y-1.5 text-sm font-semibold">الاختصاص
-                  <select className="input w-full" value={assignmentSpecialty} onChange={(event) => setAssignmentSpecialty(event.target.value)} required disabled={!!editingId || !selectedSpecialties.length}>
-                    {selectedSpecialties.filter((item) => {
-                      const employee = employeeById.get(selectedEmployee);
-                      return !selectedEmployee || (Array.isArray(employee?.specialties) && employee.specialties.map(String).includes(item));
-                    }).map((item) => <option key={item} value={item}>{item}</option>)}
-                  </select>
-                </label>
-                <label className="space-y-1.5 text-sm font-semibold">ملاحظات<input className="input w-full" value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={1000} placeholder="اختياري" /></label>
-              </div>
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <Button type="submit" disabled={saving || loading || !selectedSpecialties.length || !selectedEmployee || !isEmployeeScheduledOnDate(employeeById.get(selectedEmployee), date, getSystemTimeZone())}>
-                  {editingId ? <Save className="ml-2 h-4 w-4" /> : <Plus className="ml-2 h-4 w-4" />}
-                  {saving ? "جارٍ الحفظ…" : editingId ? "حفظ التعديل" : "إضافة إلى هذا اليوم"}
-                </Button>
-              </div>
-            </form>
           </CardContent>
         </Card>
 
