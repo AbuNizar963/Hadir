@@ -260,7 +260,7 @@ async function enhanceEmployeeCards(cards: Set<HTMLElement>): Promise<void> {
     isOwner(),
   ]);
 
-  if (!rows.length) return;
+  if (!rows.length || !isDirectoryRoute()) return;
 
   const employeesByJobNumber = new Map(
     rows.map((employee) => [String(employee.jobNumber), employee]),
@@ -291,7 +291,7 @@ function isDirectoryRoute(): boolean {
 }
 
 function isEmployeeHomeRoute(): boolean {
-  return location.pathname === "/employee";
+  return location.pathname.startsWith("/employee");
 }
 
 export function installDeviceDirectoryEnhancer(): () => void {
