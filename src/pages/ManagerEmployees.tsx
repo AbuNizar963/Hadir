@@ -1254,7 +1254,10 @@ export default function ManagerEmployees() {
   }, [currentEmployees, deferredQuery, statusFilter, scheduleFilter]);
   useEffect(() => {
     setVisibleEmployeeCount(18);
-  }, [query, statusFilter, scheduleFilter]);
+  }, [query, statusFilter, scheduleFilter, currentEmployees]);
+  useEffect(() => {
+    setVisibleArchivedCount(12);
+  }, [archivedEmployees]);
   const visibleEmployees = useMemo(
     () => filtered.slice(0, visibleEmployeeCount),
     [filtered, visibleEmployeeCount],
