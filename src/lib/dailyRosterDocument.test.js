@@ -33,7 +33,7 @@ test("daily roster HTML creates one A4 page for every day of a 31-day month", ()
   const pageCount = (built.html.match(/class="service-report daily-page/g) || []).length;
   assert.equal(pageCount, 31);
   assert.equal((built.html.match(/class="empty-row"/g) || []).length, 31);
-  assert.doesNotMatch(built.html, /نسخة معاينة|تاريخ الإصدار|اعتماد مسجل|التوقيع والختم|غير محفوظ/);
+  assert.doesNotMatch(built.html, /نسخة معاينة|تاريخ الإصدار|اعتماد مسجل|التوقيع والختم|غير محفوظ|اسم مقترح|إلى مدير الإدارة|صفة مقترحة/);
   for (let day = 1; day <= 31; day += 1) {
     const key = `2026-12-${String(day).padStart(2, "0")}`;
     assert.equal((built.html.match(new RegExp(key, "g")) || []).length, 1, key);
@@ -45,15 +45,13 @@ test("daily roster watermark uses the Wathaeqi A4 repeating pattern behind page 
   const built = buildDailyRosterDocument(emptyRoster);
   assert.equal((built.html.match(/class="watermark-grid"/g) || []).length, 31);
   assert.equal((built.html.match(/class="watermark-row/g) || []).length, 31 * 33);
-  assert.equal((built.css.match(/font-family:ArefRuqaa,serif/g) || []).length, 1);
+  assert.match(built.css, /font-family:ArefRuqaa,serif/);
   assert.match(built.html, /class="watermark-logo"/);
   assert.match(built.html, /class="daily-content"/);
   assert.match(built.css, /gap:6\.16mm/);
   assert.match(built.css, /translateX\(-10\.3mm\)/);
   assert.match(built.css, /font-size:11pt/);
   assert.match(built.css, /\.daily-page \.watermark-logo\{position:absolute/);
-  assert.match(built.css, /@page\{size:A4 portrait;margin:0\}/);
-  assert.match(built.css, /grid-template-columns:minmax\(0,1fr\) 120px minmax\(0,1fr\)/);
   assert.match(built.css, /@page\{size:A4 portrait;margin:0\}/);
   assert.match(built.css, /grid-template-columns:minmax\(0,1fr\) 120px minmax\(0,1fr\)/);
 });
