@@ -106,6 +106,9 @@ test("historical VIP report facts expose derived scheduled attendance times", as
   d1.DB.exec(
     "INSERT INTO settings(key,value) VALUES('timezone','\"Asia/Damascus\"')",
   );
+  d1.DB.exec(
+    "CREATE TABLE audit(id TEXT PRIMARY KEY,employee_id TEXT,timestamp TEXT)",
+  );
   addEmployee(d1, {
     id: "vip-historical",
     scheduleType: "ADMIN",
