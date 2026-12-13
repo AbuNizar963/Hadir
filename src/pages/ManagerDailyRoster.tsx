@@ -489,7 +489,7 @@ export default function ManagerDailyRoster() {
                     const checked = selectedSpecialties.includes(item);
                     const count = employees.filter((employee) => Array.isArray(employee.specialties) && employee.specialties.map(String).includes(item)).length;
                     return (
-                      <label key={item} className={\`flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-sm transition-colors hover:bg-muted/40 \${checked ? "border-primary bg-primary/5" : "border-border"}\`}>
+                      <label key={item} className={`flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-sm transition-colors hover:bg-muted/40 ${checked ? "border-primary bg-primary/5" : "border-border"}`}>
                         <input type="checkbox" className="h-4 w-4 shrink-0 accent-primary" checked={checked} onChange={() => {
                           const next = checked ? selectedSpecialties.filter((value) => value !== item) : [...selectedSpecialties, item];
                           setSelectedSpecialties(next);
@@ -563,11 +563,11 @@ export default function ManagerDailyRoster() {
                           const days = scheduledDayCount(employee);
                           const key = specialty + "|" + employeeId;
                           return (
-                            <label key={key} className={\`flex min-w-0 cursor-pointer items-center gap-3 p-3 transition-colors hover:bg-muted/30 \${selected ? "bg-primary/[0.03]" : ""}\`}>
-                              <input type="checkbox" className="h-5 w-5 shrink-0 accent-primary" checked={selected} disabled={loading} onChange={(event) => toggleAssignment(employee, specialty, event.target.checked)} aria-label={\`اختيار \${employee.name} لاختصاص \${specialty}\`} />
+                            <label key={key} className={`flex min-w-0 cursor-pointer items-center gap-3 p-3 transition-colors hover:bg-muted/30 ${selected ? "bg-primary/[0.03]" : ""}`}>
+                              <input type="checkbox" className="h-5 w-5 shrink-0 accent-primary" checked={selected} disabled={loading} onChange={(event) => toggleAssignment(employee, specialty, event.target.checked)} aria-label={`اختيار ${employee.name} لاختصاص ${specialty}`} />
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate font-semibold">{employee.name}</span>
-                                <span className="mt-0.5 block text-xs text-muted-foreground">{shiftLabel}{startTime && endTime ? \` · \${startTime} – \${endTime}\` : ""}</span>
+                                <span className="mt-0.5 block text-xs text-muted-foreground">{shiftLabel}{startTime && endTime ? ` · ${startTime} – ${endTime}` : ""}</span>
                               </span>
                               <span className="shrink-0 text-left text-xs text-muted-foreground" dir="ltr">{employee.phone || "—"}</span>
                               <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground">{days} يوم</span>
