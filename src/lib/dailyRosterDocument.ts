@@ -162,9 +162,6 @@ export function buildDailyRosterDocument(
   const showLogo = template.showLogo !== false && !!logoUrl;
   const showWatermark = template.watermark !== false && template.showWatermarkText !== false && !!watermarkText;
   const dailyKeys = dailyPages ? monthDateKeys(input.month) : [];
-  const arabicWatermarkRows = Array.from({ length: 33 }, (_, rowIndex) =>
-    `<div class="watermark-row${rowIndex % 2 ? " shifted" : ""}">${Array.from({ length: 13 }, () => `<span>${escapeHtml(watermarkText)}</span>`).join("")}</div>`,
-  ).join("");
   const dailyMarkup = dailyPages ? dailyKeys.map((dateKey, pageIndex) => {
     const dayRows = rows.filter((row) => row.rosterDate === dateKey).sort(
       (left, right) => String(left.specialty || "").localeCompare(String(right.specialty || ""), "ar")
