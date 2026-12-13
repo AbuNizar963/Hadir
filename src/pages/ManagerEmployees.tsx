@@ -548,11 +548,11 @@ export default function ManagerEmployees() {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
-  const [visibleEmployeeCount, setVisibleEmployeeCount] = useState(30);
-  const [visibleArchivedCount, setVisibleArchivedCount] = useState(20);
+  const [visibleEmployeeCount, setVisibleEmployeeCount] = useState(18);
+  const [visibleArchivedCount, setVisibleArchivedCount] = useState(12);
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<
-    "all" | "active" | "suspended" | "inactive"
+    "all" | "active" | "suspended"
   >("all");
   const [scheduleFilter, setScheduleFilter] = useState<
     "all" | "ADMIN" | "ROTATION"
@@ -1236,6 +1236,10 @@ export default function ManagerEmployees() {
     () => employees.filter((employee) => employee.status !== "inactive"),
     [employees],
   );
+  const locationsById = useMemo(
+    () => new Map(locations.map((location) => [String(location.id), location])),
+    [locations],
+  );
   const filtered = useMemo(() => {
     const q = deferredQuery.trim().toLowerCase();
     return currentEmployees.filter(
@@ -1918,9 +1922,7 @@ export default function ManagerEmployees() {
                   key={e.id}
                   e={e}
                   location={
-                    locations.find(
-                      (l) => String(l.id) === String(e.locationId),
-                    ) || locations.find((l) => l.id === "main")
+                    locationsById.get(String(e.locationId)) || locationsById.get("main")
                   }
                   canManage={canManage}
                   isOwner={isOwner}
@@ -1946,11 +1948,11 @@ export default function ManagerEmployees() {
                 className="btn-secondary min-h-11 px-6"
                 onClick={() =>
                   setVisibleEmployeeCount((count) =>
-                    Math.min(count + 30, filtered.length),
+                    Math.min(count + 18, filtered.length),
                   )
                 }
               >
-                تحميل 30 موظفاً إضافياً
+                تحميل 18 موظفاً إضافياً
                 <span className="mr-2 text-xs text-muted-foreground">
                   ({visibleEmployees.length} من {filtered.length})
                 </span>
@@ -1999,9 +2001,7 @@ export default function ManagerEmployees() {
                         key={e.id}
                         e={e}
                         location={
-                          locations.find(
-                            (l) => String(l.id) === String(e.locationId),
-                          ) || locations.find((l) => l.id === "main")
+                          locationsById.get(String(e.locationId)) || locationsById.get("main")
                         }
                         canManage={canManage}
                         isOwner={isOwner}
@@ -2026,7 +2026,7 @@ export default function ManagerEmployees() {
                         className="btn-secondary min-h-11 px-6"
                         onClick={() =>
                           setVisibleArchivedCount((count) =>
-                            Math.min(count + 20, archivedEmployees.length),
+                            Math.min(count + 12, archivedEmployees.length),
                           )
                         }
                       >
