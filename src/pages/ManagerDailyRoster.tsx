@@ -31,6 +31,14 @@ import {
 import type { Employee } from "@/types";
 
 type ColumnKey = "name" | "position" | "phone" | "notes";
+type TypographySection = "header" | "table" | "text" | "date";
+type TypographyStyle = { fontFamily: "Amiri" | "Aref Ruqaa"; fontSize: number; fontWeight: "400" | "700" };
+const defaultTypography: Record<TypographySection, TypographyStyle> = {
+  header: { fontFamily: "Amiri", fontSize: 10, fontWeight: "700" },
+  table: { fontFamily: "Amiri", fontSize: 10.5, fontWeight: "400" },
+  text: { fontFamily: "Amiri", fontSize: 16, fontWeight: "700" },
+  date: { fontFamily: "Amiri", fontSize: 14, fontWeight: "700" },
+};
 type RosterTemplate = {
   title: string;
   columns: ColumnKey[];
@@ -53,9 +61,7 @@ type RosterTemplate = {
   visiblePositions: string[];
   savedSpecialties: string[];
   savedEmployeesBySpecialty: Record<string, string[]>;
-  dateFontFamily: "Amiri" | "Aref Ruqaa";
-  dateFontSize: number;
-  dateFontWeight: "400" | "700";
+  sectionTypography: Record<TypographySection, TypographyStyle>;
 };
 
 const today = new Date();
@@ -87,9 +93,7 @@ const defaultTemplate: RosterTemplate = {
   visiblePositions: [],
   savedSpecialties: [],
   savedEmployeesBySpecialty: {},
-  dateFontFamily: "Amiri",
-  dateFontSize: 14,
-  dateFontWeight: "700",
+  sectionTypography: defaultTypography,
 };
 
 function normalizeTemplate(value: unknown): RosterTemplate {
@@ -129,9 +133,30 @@ function normalizeTemplate(value: unknown): RosterTemplate {
     savedEmployeesBySpecialty: config.savedEmployeesBySpecialty && typeof config.savedEmployeesBySpecialty === "object" && !Array.isArray(config.savedEmployeesBySpecialty)
       ? Object.fromEntries(Object.entries(config.savedEmployeesBySpecialty as Record<string, unknown>).map(([key, value]) => [key, Array.isArray(value) ? Array.from(new Set(value.map(String).filter(Boolean))) : []]))
       : defaultTemplate.savedEmployeesBySpecialty,
-    dateFontFamily: config.dateFontFamily === "Aref Ruqaa" ? "Aref Ruqaa" : "Amiri",
-    dateFontSize: typeof config.dateFontSize === "number" ? Math.max(8, Math.min(24, config.dateFontSize)) : defaultTemplate.dateFontSize,
-    dateFontWeight: config.dateFontWeight === "400" ? "400" : "700",
+    sectionTypography: (() => {
+      const configured = config.sectionTypography && typeof config.sectionTypography === "object" && !Array.isArray(config.sectionTypography)
+        ? config.sectionTypography as Record<string, unknown>
+        : {};
+      const legacyDate: TypographyStyle = {
+        fontFamily: config.dateFontFamily === "Aref Ruqaa" ? "Aref Ruqaa" : "Amiri",
+        fontSize: typeof config.dateFontSize === "number" ? Math.max(8, Math.min(24, config.dateFontSize)) : defaultTypography.date.fontSize,
+        fontWeight: config.dateFontWeight === "400" ? "400" : "700",
+      };
+      const normalizeStyle = (value: unknown, fallback: TypographyStyle): TypographyStyle => {
+        const style = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+        return {
+          fontFamily: style.fontFamily === "Aref Ruqaa" ? "Aref Ruqaa" : style.fontFamily === "Amiri" ? "Amiri" : fallback.fontFamily,
+          fontSize: typeof style.fontSize === "number" ? Math.max(8, Math.min(24, style.fontSize)) : fallback.fontSize,
+          fontWeight: style.fontWeight === "400" || style.fontWeight === "700" ? style.fontWeight : fallback.fontWeight,
+        };
+      };
+      return {
+        header: normalizeStyle(configured.header, defaultTypography.header),
+        table: normalizeStyle(configured.table, defaultTypography.table),
+        text: normalizeStyle(configured.text, defaultTypography.text),
+        date: normalizeStyle(configured.date, legacyDate),
+      };
+    })(),
   };
 }
 
@@ -152,6 +177,7 @@ export default function ManagerDailyRoster() {
   const [employees, setEmployees] = useState<Employee[]>(getEmployees());
   const [assignments, setAssignments] = useState<DailyRosterAssignment[]>([]);
   const [template, setTemplate] = useState<RosterTemplate>(defaultTemplate);
+  const [selectedTypographySection, setSelectedTypographySection] = useState<TypographySection>("header");
   const [loading, setLoading] = useState(false);
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [error, setError] = useState("");
@@ -236,19 +262,7 @@ export default function ManagerDailyRoster() {
   );
   const filteredScheduledEmployees = useMemo(() => scheduledEmployees.filter((employee) => `${employee.name} ${employee.phone || ""}`.toLocaleLowerCase("ar").includes(employeeSearch.trim().toLocaleLowerCase("ar"))), [scheduledEmployees, employeeSearch]);
   const scheduledDayCount = useCallback((employee: Employee) => monthDateKeys.filter((rosterDate) => isEmployeeScheduledOnDate(employee, rosterDate, getSystemTimeZone())).length, [monthDateKeys]);
-  const availablePositions = useMemo(() => {
-    const available = new Set(calculatedAssignments
-      .map((assignment) => String(assignment.specialty || "").trim())
-      .concat(employeesForSpecialties.flatMap((employee) => Array.isArray(employee.specialties) ? employee.specialties.map(String) : []))
-      .filter(Boolean));
-    return specialtyOrder.filter((item) => available.has(item));
-  }, [calculatedAssignments, employeesForSpecialties, specialtyOrder]);
-  const visibleAssignments = useMemo(
-    () => calculatedAssignments.filter((assignment) => !template.visiblePositions.length
-      || template.visiblePositions.includes(String(assignment.specialty || ""))),
-    [calculatedAssignments, template.visiblePositions],
-  );
-  const assignmentsForDocument = visibleAssignments;
+  const assignmentsForDocument = calculatedAssignments;
 
   const load = useCallback(async () => {
     const sequence = ++loadSequence.current;
@@ -635,48 +649,33 @@ export default function ManagerDailyRoster() {
                     <label className="space-y-1.5 text-sm font-semibold">اسم الوحدة<textarea className="input min-h-14 w-full" rows={2} value={template.signerUnit} onChange={(event) => setTemplate((current) => ({ ...current, signerUnit: event.target.value }))} maxLength={160} /></label>
                   </div>
                 </fieldset>
-                <fieldset className="space-y-2 rounded-lg border p-3">
-                  <legend className="px-1 text-sm font-semibold">تنسيق التاريخين الهجري والميلادي</legend>
-                  <p className="text-xs text-muted-foreground">يُطبّق الخط والحجم والسماكة نفسها على التاريخين معاً.</p>
+                <fieldset className="space-y-3 rounded-lg border p-3">
+                  <legend className="px-1 text-sm font-semibold">تنسيق الخط العام للوثيقة</legend>
+                  <p className="text-xs leading-5 text-muted-foreground">اختر الجزء الذي تريد تنسيقه، ثم حدّد نوع الخط وحجمه وسماكته. تنسيق التاريخ يطبّق على التاريخين الهجري والميلادي معاً.</p>
+                  <label className="block space-y-1.5 text-sm font-semibold">الجزء المراد تنسيقه
+                    <select className="input w-full" value={selectedTypographySection} onChange={(event) => setSelectedTypographySection(event.target.value as TypographySection)}>
+                      <option value="header">الترويسة</option>
+                      <option value="table">الجدول</option>
+                      <option value="text">النص</option>
+                      <option value="date">التاريخ</option>
+                    </select>
+                  </label>
                   <div className="grid gap-3 sm:grid-cols-3">
                     <label className="space-y-1.5 text-sm font-semibold">نوع الخط
-                      <select className="input w-full" value={template.dateFontFamily} onChange={(event) => setTemplate((current) => ({ ...current, dateFontFamily: event.target.value as RosterTemplate["dateFontFamily"] }))}>
+                      <select className="input w-full" value={template.sectionTypography[selectedTypographySection].fontFamily} onChange={(event) => setTemplate((current) => ({ ...current, sectionTypography: { ...current.sectionTypography, [selectedTypographySection]: { ...current.sectionTypography[selectedTypographySection], fontFamily: event.target.value as TypographyStyle["fontFamily"] } } }))}>
                         <option value="Amiri">Amiri</option><option value="Aref Ruqaa">Aref Ruqaa</option>
                       </select>
                     </label>
                     <label className="space-y-1.5 text-sm font-semibold">حجم الخط (pt)
-                      <input type="number" min="8" max="24" className="input w-full" value={template.dateFontSize} onChange={(event) => setTemplate((current) => ({ ...current, dateFontSize: Math.max(8, Math.min(24, Number(event.target.value))) }))} />
+                      <input type="number" min="8" max="24" className="input w-full" value={template.sectionTypography[selectedTypographySection].fontSize} onChange={(event) => setTemplate((current) => ({ ...current, sectionTypography: { ...current.sectionTypography, [selectedTypographySection]: { ...current.sectionTypography[selectedTypographySection], fontSize: Math.max(8, Math.min(24, Number(event.target.value))) } } }))} />
                     </label>
                     <label className="space-y-1.5 text-sm font-semibold">سماكة الخط
-                      <select className="input w-full" value={template.dateFontWeight} onChange={(event) => setTemplate((current) => ({ ...current, dateFontWeight: event.target.value as RosterTemplate["dateFontWeight"] }))}>
+                      <select className="input w-full" value={template.sectionTypography[selectedTypographySection].fontWeight} onChange={(event) => setTemplate((current) => ({ ...current, sectionTypography: { ...current.sectionTypography, [selectedTypographySection]: { ...current.sectionTypography[selectedTypographySection], fontWeight: event.target.value as TypographyStyle["fontWeight"] } } }))}>
                         <option value="400">عادي</option><option value="700">عريض</option>
                       </select>
                     </label>
                   </div>
                 </fieldset>
-                <fieldset className="space-y-2">
-                  <legend className="text-sm font-semibold">الأعمدة الظاهرة</legend>
-                  <div className="flex flex-wrap gap-x-5 gap-y-2">
-                    {(Object.keys(columnLabels) as ColumnKey[]).map((column) => (
-                      <label key={column} className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-primary" checked={template.columns.includes(column)} onChange={() => setTemplate((current) => {
-                        const columns = current.columns.includes(column) ? current.columns.filter((item) => item !== column) : [...current.columns, column];
-                        return { ...current, columns: columns.length ? columns : current.columns };
-                      })} />{columnLabels[column]}</label>
-                    ))}
-                  </div>
-                </fieldset>
-                {availablePositions.length > 0 && (
-                  <fieldset className="space-y-2">
-                    <legend className="text-sm font-semibold">تصفية الاختصاصات في الوثيقة</legend>
-                    <p className="text-xs text-muted-foreground">اترك الاختيارات فارغة لإظهار جميع الصفات.</p>
-                    <div className="flex flex-wrap gap-x-5 gap-y-2">
-                      {availablePositions.map((item) => {
-                        const selected = template.visiblePositions.includes(item);
-                        return <label key={item} className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-primary" checked={selected} onChange={() => setTemplate((current) => ({ ...current, visiblePositions: selected ? current.visiblePositions.filter((value) => value !== item) : [...current.visiblePositions, item] }))} />{item}</label>;
-                      })}
-                    </div>
-                  </fieldset>
-                )}
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="space-y-1.5 text-sm font-semibold">نص العلامة المائية<input className="input w-full" value={template.watermarkText} onChange={(event) => setTemplate((current) => ({ ...current, watermarkText: event.target.value }))} maxLength={100} /></label>
                   <label className="space-y-1.5 text-sm font-semibold">شفافية العلامة المائية<input type="number" min="0" max="30" className="input w-full" value={template.watermarkOpacity} onChange={(event) => setTemplate((current) => ({ ...current, watermarkOpacity: Math.max(0, Math.min(30, Number(event.target.value))) }))} /></label>

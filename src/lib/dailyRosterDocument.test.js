@@ -121,9 +121,46 @@ test("daily roster signature matches Wathaeqi two-line order, placement, and typ
       signerUnit: "الشهباء",
     },
   });
-  assert.ok(built.html.includes('<footer class="signature-area" dir="rtl"><div class="signature-label"><p>المقدم غسان صالح كنو</p><p>رئيس قسم شرطة الشهباء</p></div></footer>'));
+  assert.ok(built.html.includes('<footer class="signature-area" dir="rtl"><div class="signature-label" style="font-family:\'Amiri\';font-size:16pt;font-weight:700;"><p>المقدم غسان صالح كنو</p><p>رئيس قسم شرطة الشهباء</p></div></footer>'));
   assert.ok(built.css.includes("width:min(48%,320px);margin:3mm auto 0 0;text-align:center"));
   assert.ok(built.css.includes(".daily-page .signature-area{margin-top:3mm;margin-right:auto;margin-left:0}"));
   assert.ok(built.css.includes("font-size:12pt;font-weight:600;line-height:1.7"));
   assert.doesNotMatch(built.html, /signature-line/);
+});
+
+test("document typography controls each section independently and keeps both dates together", () => {
+  const built = buildDailyRosterDocument({
+    ...emptyRoster,
+    template: {
+      ...emptyRoster.template,
+      sectionTypography: {
+        header: { fontFamily: "Aref Ruqaa", fontSize: 12, fontWeight: "400" },
+        table: { fontFamily: "Amiri", fontSize: 11, fontWeight: "700" },
+        text: { fontFamily: "Aref Ruqaa", fontSize: 18, fontWeight: "400" },
+        date: { fontFamily: "Amiri", fontSize: 16, fontWeight: "400" },
+      },
+    },
+  });
+  assert.match(built.html, /class="document-letterhead" dir="rtl" style="font-family:'Aref Ruqaa';font-size:12pt;font-weight:400;"/);
+  assert.match(built.html, /class="daily-date-value" style="font-family:'Amiri';font-size:16pt;font-weight:400;/);
+  assert.match(built.html, /<table style="font-family:'Amiri';font-size:11pt;font-weight:700;">/);
+  assert.match(built.html, /class="daily-document-title" style="font-family:'Aref Ruqaa';font-size:18pt;font-weight:400;"/);
+  assert.match(built.css, /table th,table td\{font:inherit\}/);
+});
+
+test("legacy specialty filters and column selections no longer hide document content", () => {
+  const built = buildDailyRosterDocument({
+    ...emptyRoster,
+    template: { ...emptyRoster.template, visiblePositions: ["اختصاص واحد"], columns: ["name"] },
+    assignments: [
+      { id: "one", rosterDate: "2026-12-01", specialty: "اختصاص واحد", employeeId: "1", employeeName: "الموظف الأول" },
+      { id: "two", rosterDate: "2026-12-01", specialty: "اختصاص آخر", employeeId: "2", employeeName: "الموظف الثاني" },
+    ],
+  });
+  assert.match(built.html, /الموظف الأول/);
+  assert.match(built.html, /الموظف الثاني/);
+  assert.match(built.html, /اسم الموظف/);
+  assert.match(built.html, /الاختصاص/);
+  assert.match(built.html, /رقم الهاتف/);
+  assert.match(built.html, /ملاحظات/);
 });
