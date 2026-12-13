@@ -29,10 +29,7 @@ test("ADMIN eligibility is based on the whole local calendar day, not the instan
     ),
     true,
   );
-  assert.equal(
-    isEmployeeScheduledOnDate(admin(), "2024-01-01", "UTC"),
-    true,
-  );
+  assert.equal(isEmployeeScheduledOnDate(admin(), "2024-01-01", "UTC"), true);
 });
 
 test("ADMIN respects configured weekdays", () => {
@@ -61,13 +58,22 @@ test("ADMIN overnight shifts include the following calendar day", () => {
   );
 });
 
-test("ROTATION respects its start date and on/off cycle, including the start date after noon", () => {
+test("ROTATION is listed only on each work-block start date", () => {
   const employee = rotation();
   assert.equal(isEmployeeScheduledOnDate(employee, "2023-12-31", "UTC"), false);
   assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-01", "UTC"), true);
-  assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-02", "UTC"), true);
-  // The two-day work block ends at 15:00 on the first rest day.
-  assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-03", "UTC"), true);
+  assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-02", "UTC"), false);
+  assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-03", "UTC"), false);
+  assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-04", "UTC"), false);
+  assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-05", "UTC"), true);
+  assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-06", "UTC"), false);
+});
+
+test("ROTATION roster eligibility handles a shift starting late in the local day", () => {
+  const employee = rotation({ workStartTime: "22:00", workEndTime: "06:00" });
+  assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-01", "UTC"), true);
+  assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-02", "UTC"), false);
+  assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-03", "UTC"), false);
   assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-04", "UTC"), false);
   assert.equal(isEmployeeScheduledOnDate(employee, "2024-01-05", "UTC"), true);
 });
@@ -92,9 +98,6 @@ test("invalid dates, schedules, and time zones fail closed", () => {
     isEmployeeScheduledOnDate(rotation({ rotationDaysOn: 2.5 }), "2024-01-01", "UTC"),
     false,
   );
-  assert.equal(
-    isEmployeeScheduledOnDate({ scheduleType: "UNKNOWN" }, "2024-01-01", "UTC"),
-    false,
-  );
+  assert.equal(isEmployeeScheduledOnDate({ scheduleType: "UNKNOWN" }, "2024-01-01", "UTC"), false);
   assert.equal(isEmployeeScheduledOnDate(null, "2024-01-01", "UTC"), false);
 });

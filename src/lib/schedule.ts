@@ -615,9 +615,10 @@ function formatDateTime(date: Date, timeZone: string): string {
 }
 
 /**
- * Returns whether any part of the requested local calendar day is scheduled
- * for work. Unlike `isWithinWorkPeriod`, this deliberately does not depend on
- * the time of day represented by `date`.
+ * Returns whether an employee's scheduled shift starts on the requested
+ * local calendar date. Rotation work blocks may span multiple dates, but
+ * roster eligibility is assigned only to the date on which each block starts.
+ * ADMIN schedules retain their calendar-day overlap behavior.
  */
 export function isEmployeeScheduledOnDate(
   employee: Employee | null | undefined,
@@ -627,7 +628,6 @@ export function isEmployeeScheduledOnDate(
   if (!employee || typeof timeZone !== "string" || !timeZone.trim()) return false;
 
   try {
-    // Validate explicitly so even a date-only input returns false for a bad zone.
     new Intl.DateTimeFormat("en-US", { timeZone }).format(new Date(0));
     const day = getCalendarDayKey(date, timeZone);
     if (!day) return false;
@@ -649,7 +649,7 @@ export function isEmployeeScheduledOnDate(
       ) return false;
 
       const workDays = normalizeWorkDays(employee.workDays);
-      // Only a shift starting today or yesterday can overlap this calendar day.
+      // ADMIN shifts may cross midnight, so include shifts that began yesterday.
       for (const startDay of [addLocalDaysToKey(day, -1), day]) {
         const weekday = new Date(dayNumber(startDay) * DAY_MS).getUTCDay();
         if (!workDays.includes(weekday)) continue;
@@ -673,23 +673,13 @@ export function isEmployeeScheduledOnDate(
           employee.rotationDaysOff < 0 || employee.rotationDaysOff > 31))
     ) return false;
 
-    // Ask for the final instant of the day so a shift starting later than
-    // noon (including the first rotation day) is still classified by date.
-    const lastInstantOfDay = new Date(nextDayStart.getTime() - 1);
-    const previousDay = addLocalDaysToKey(day, -1);
-    for (const candidateDay of [previousDay, day]) {
-      const candidateEnd = candidateDay === day
-        ? lastInstantOfDay
-        : new Date(dayStart.getTime() - 1);
-      const period = getEmployeeWorkPeriod(employee, candidateEnd, timeZone);
-      if (
-        period.kind !== "ROTATION" ||
-        !period.start ||
-        !period.end
-      ) continue;
-      if (period.start < nextDayStart && period.end > dayStart) return true;
-    }
-    return false;
+    // Evaluate at local midnight. NOT_STARTED is valid when the first shift
+    // begins later on this same date; later dates in the same work block are
+    // deliberately excluded from the monthly roster.
+    const info = getRotationInfo(employee, dayStart, timeZone);
+    if (!info || (info.phase !== "WORK" && info.phase !== "NOT_STARTED")) return false;
+    const shiftStart = info.phase === "NOT_STARTED" ? info.firstStart : info.periodStart;
+    return dayKey(shiftStart, timeZone) === day;
   } catch {
     // Invalid dates, invalid time zones, and malformed schedule values fail closed.
     return false;
