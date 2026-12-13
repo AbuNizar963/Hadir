@@ -69,6 +69,8 @@ jobs:
         run: bun run scripts/verify-admin-overnight-schedule.ts
       - name: Test daily roster rotation eligibility and handover
         run: bun test src/lib/schedule.test.js
+      - name: Test daily roster document formatting and specialty ordering
+        run: bun test src/lib/dailyRosterDocument.test.js
       - name: Typecheck
         run: bun run typecheck
       - name: Lint

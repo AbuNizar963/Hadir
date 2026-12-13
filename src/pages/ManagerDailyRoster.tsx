@@ -161,11 +161,29 @@ export default function ManagerDailyRoster() {
   const loadSequence = useRef(0);
   const templateLoaded = useRef(false);
 
-  const specialties = useMemo(
-    () => Array.from(new Set(employees.flatMap((employee) =>
+  const specialties = useMemo(() => {
+    const configured = getSettings().specialties;
+    const configuredOrder = Array.isArray(configured)
+      ? configured.map((item) => String(item).trim()).filter(Boolean)
+      : [];
+    const order = new Map(configuredOrder.map((item, index) => [item, index]));
+    return Array.from(new Set(employees.flatMap((employee) =>
       Array.isArray(employee.specialties) ? employee.specialties.map(String) : [],
-    ))).sort((left, right) => left.localeCompare(right, "ar")),
-    [employees],
+    ))).sort((left, right) =>
+      (order.get(left) ?? Number.MAX_SAFE_INTEGER) - (order.get(right) ?? Number.MAX_SAFE_INTEGER)
+      || left.localeCompare(right, "ar"),
+    );
+  }, [employees]);
+  const specialtyOrder = useMemo(() => {
+    const configured = getSettings().specialties;
+    const configuredOrder = Array.isArray(configured)
+      ? configured.map((item) => String(item).trim()).filter(Boolean)
+      : [];
+    return Array.from(new Set([...configuredOrder, ...specialties]));
+  }, [specialties]);
+  const specialtyOrderIndex = useMemo(
+    () => new Map(specialtyOrder.map((item, index) => [item, index])),
+    [specialtyOrder],
   );
   const selectedSpecialtySet = useMemo(() => new Set(selectedSpecialties), [selectedSpecialties]);
   const filteredSpecialties = useMemo(() => specialties.filter((item) => item.toLocaleLowerCase("ar").includes(specialtySearch.trim().toLocaleLowerCase("ar"))), [specialties, specialtySearch]);
@@ -207,23 +225,24 @@ export default function ManagerDailyRoster() {
         };
       })
       .sort((left, right) => left.rosterDate.localeCompare(right.rosterDate)
-        || left.specialty.localeCompare(right.specialty, "ar")
+        || (specialtyOrderIndex.get(String(left.specialty)) ?? Number.MAX_SAFE_INTEGER)
+          - (specialtyOrderIndex.get(String(right.specialty)) ?? Number.MAX_SAFE_INTEGER)
         || left.sortOrder - right.sortOrder
         || String(left.employeeName || "").localeCompare(String(right.employeeName || ""), "ar"));
-  }, [assignments, employeeById, monthDateKeys, selectedSpecialtySet, selectedSpecialties.length]);
+  }, [assignments, employeeById, monthDateKeys, selectedSpecialtySet, selectedSpecialties.length, specialtyOrderIndex]);
   const scheduledEmployees = useMemo(
     () => employeesForSpecialties.filter((employee) => monthDateKeys.some((rosterDate) => isEmployeeScheduledOnDate(employee, rosterDate, getSystemTimeZone()))),
     [employeesForSpecialties, monthDateKeys],
   );
   const filteredScheduledEmployees = useMemo(() => scheduledEmployees.filter((employee) => `${employee.name} ${employee.phone || ""}`.toLocaleLowerCase("ar").includes(employeeSearch.trim().toLocaleLowerCase("ar"))), [scheduledEmployees, employeeSearch]);
   const scheduledDayCount = useCallback((employee: Employee) => monthDateKeys.filter((rosterDate) => isEmployeeScheduledOnDate(employee, rosterDate, getSystemTimeZone())).length, [monthDateKeys]);
-  const availablePositions = useMemo(
-    () => Array.from(new Set(calculatedAssignments
+  const availablePositions = useMemo(() => {
+    const available = new Set(calculatedAssignments
       .map((assignment) => String(assignment.specialty || "").trim())
       .concat(employeesForSpecialties.flatMap((employee) => Array.isArray(employee.specialties) ? employee.specialties.map(String) : []))
-      .filter(Boolean))).sort((left, right) => left.localeCompare(right, "ar")),
-    [calculatedAssignments, employeesForSpecialties],
-  );
+      .filter(Boolean));
+    return specialtyOrder.filter((item) => available.has(item));
+  }, [calculatedAssignments, employeesForSpecialties, specialtyOrder]);
   const visibleAssignments = useMemo(
     () => calculatedAssignments.filter((assignment) => !template.visiblePositions.length
       || template.visiblePositions.includes(String(assignment.specialty || ""))),
@@ -373,7 +392,7 @@ export default function ManagerDailyRoster() {
             }
             return Array.from(merged.values());
           });
-          setNotice("حُفظت الاختيارات الدائمة وطُبقت تلقائياً على أيام الشهر التي يشملها دوام الموظفين.");
+          setNotice("");
           setError("");
         } catch (cause) {
           savedSelectionSync.current = "";
@@ -422,6 +441,7 @@ export default function ManagerDailyRoster() {
     specialty: selectedSpecialties.join("، "),
     dailyPages: true,
     assignments: assignmentsForDocument,
+    specialtyOrder,
     template,
     branding: getBranding() as DailyRosterDocumentContent["branding"],
   });
@@ -439,10 +459,30 @@ export default function ManagerDailyRoster() {
       title="المناوبون يومياً"
       subtitle="اختيار اختصاصات وموظفين الشهر وفق جداول الدوام الفعلية"
       actions={(
-        <Button variant="outline" onClick={() => void load()} disabled={loading}>
-          <RefreshCw className={`ml-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-          تحديث السجلات
-        </Button>
+        <div className="flex items-center gap-2">
+          <details className="relative">
+            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm hover:bg-primary/90">
+              <Printer className="h-4 w-4" />إخراج الوثيقة
+              <span aria-hidden="true">⌄</span>
+            </summary>
+            <div className="absolute left-0 z-30 mt-2 grid min-w-52 gap-1 rounded-xl border bg-popover p-2 text-popover-foreground shadow-lg">
+              <button type="button" className="rounded-lg px-3 py-2 text-right text-sm hover:bg-muted disabled:opacity-50" disabled={!selectedSpecialties.length || loading} onClick={() => void previewDocument()}>
+                معاينة وطباعة
+              </button>
+              <button type="button" className="rounded-lg px-3 py-2 text-right text-sm hover:bg-muted disabled:opacity-50" disabled={!selectedSpecialties.length || loading} onClick={() => void (async () => {
+                setError("");
+                try { await downloadDailyRosterPdf(buildPreviewContent()); }
+                catch (cause) { setError(cause instanceof Error ? cause.message : "تعذر تنزيل ملف PDF."); }
+              })()}>
+                تنزيل PDF مباشرة
+              </button>
+            </div>
+          </details>
+          <Button variant="outline" onClick={() => void load()} disabled={loading}>
+            <RefreshCw className={`ml-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+            تحديث السجلات
+          </Button>
+        </div>
       )}
     >
       <main dir="rtl" className="mx-auto max-w-7xl space-y-5 pb-10">
@@ -469,17 +509,6 @@ export default function ManagerDailyRoster() {
                 <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">{selectedSpecialties.length} محدد</span>
               </div>
               <input type="search" className="input w-full" value={specialtySearch} onChange={(event) => setSpecialtySearch(event.target.value)} placeholder="ابحث عن اختصاص..." aria-label="البحث عن اختصاص" />
-              <div className="flex flex-wrap items-center gap-2">
-                <Button type="button" size="sm" variant="outline" onClick={() => {
-                  const next = Array.from(new Set([...selectedSpecialties, ...filteredSpecialties]));
-                  setSelectedSpecialties(next);
-                  setTemplate((current) => ({ ...current, savedSpecialties: next }));
-                }} disabled={!filteredSpecialties.length}>تحديد الظاهر</Button>
-                <Button type="button" size="sm" variant="ghost" onClick={() => {
-                  setSelectedSpecialties([]);
-                  setTemplate((current) => ({ ...current, savedSpecialties: [] }));
-                }} disabled={!selectedSpecialties.length}>إلغاء التحديد</Button>
-              </div>
               {specialties.length === 0 ? (
                 <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">لا توجد اختصاصات مسجلة في ملفات الموظفين.</p>
               ) : filteredSpecialties.length === 0 ? (
@@ -585,27 +614,6 @@ export default function ManagerDailyRoster() {
           </CardContent>
         </Card>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-3">
-          <div className="text-sm text-muted-foreground">وثيقة {month} · {selectedSpecialties.length} اختصاص محدد</div>
-          <details className="relative">
-            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm hover:bg-primary/90">
-              <Printer className="h-4 w-4" />إخراج الوثيقة
-              <span aria-hidden="true">⌄</span>
-            </summary>
-            <div className="absolute left-0 z-20 mt-2 grid min-w-52 gap-1 rounded-xl border bg-popover p-2 text-popover-foreground shadow-lg">
-              <button type="button" className="rounded-lg px-3 py-2 text-right text-sm hover:bg-muted disabled:opacity-50" disabled={!selectedSpecialties.length || loading} onClick={() => void previewDocument()}>
-                معاينة وطباعة
-              </button>
-              <button type="button" className="rounded-lg px-3 py-2 text-right text-sm hover:bg-muted disabled:opacity-50" disabled={!selectedSpecialties.length || loading} onClick={() => void (async () => {
-                setError("");
-                try { await downloadDailyRosterPdf(buildPreviewContent()); }
-                catch (cause) { setError(cause instanceof Error ? cause.message : "تعذر تنزيل ملف PDF."); }
-              })()}>
-                تنزيل PDF مباشرة
-              </button>
-            </div>
-          </details>
-        </div>
         <Card>
           <CardContent className="pt-6">
             <details className="rounded-xl border p-4">

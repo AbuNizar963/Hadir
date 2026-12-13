@@ -17,9 +17,6 @@ const emptyRoster = {
     watermarkScale: 100,
     showWatermarkText: true,
     showLogo: true,
-    recipient: "إلى مدير الإدارة",
-    signerName: "اسم مقترح",
-    signerTitle: "صفة مقترحة",
   },
   branding: {
     brandName: "Hadir",
@@ -36,7 +33,8 @@ test("daily roster HTML creates one A4 page for every day of a 31-day month", ()
   assert.doesNotMatch(built.html, /نسخة معاينة|تاريخ الإصدار|اعتماد مسجل|التوقيع والختم|غير محفوظ|اسم مقترح|إلى مدير الإدارة|صفة مقترحة/);
   for (let day = 1; day <= 31; day += 1) {
     const key = `2026-12-${String(day).padStart(2, "0")}`;
-    assert.equal((built.html.match(new RegExp(key, "g")) || []).length, 1, key);
+    const printedDate = `2026/12/${String(day).padStart(2, "0")} م`;
+    assert.equal((built.html.match(new RegExp(printedDate, "g")) || []).length, 1, key);
   }
   assert.match(built.css, /@page\{size:A4 portrait/);
 });
@@ -58,6 +56,34 @@ test("daily roster watermark uses the Wathaeqi A4 repeating pattern behind page 
   assert.match(built.css, /\.document-a4-page\{box-sizing:border-box/);
   assert.match(built.css, /grid-template-columns:minmax\(0,1fr\) 120px minmax\(0,1fr\)/);
 });
+test("daily roster date caption has one Hijri suffix and a Gregorian m suffix", () => {
+  const built = buildDailyRosterDocument({
+    ...emptyRoster,
+    month: "2026-12",
+    branding: { ...emptyRoster.branding, timezone: "Asia/Riyadh" },
+  });
+  assert.match(
+    built.html,
+    /يوم الثلاثاء الواقع في 21 جمادى الآخرة 1448 هـ الموافق 2026\/12\/01 م/,
+  );
+  assert.doesNotMatch(built.html, /1448 هـ هـ|2026\/12\/01 هـ/);
+});
+
+test("daily roster specialty rows follow the configured settings order", () => {
+  const built = buildDailyRosterDocument({
+    ...emptyRoster,
+    specialtyOrder: ["نظارة", "برقيات", "محقق جنائي"],
+    assignments: [
+      { id: "a", rosterDate: "2026-12-01", specialty: "محقق جنائي", employeeId: "3", employeeName: "ج", sortOrder: 0 },
+      { id: "b", rosterDate: "2026-12-01", specialty: "برقيات", employeeId: "2", employeeName: "ب", sortOrder: 0 },
+      { id: "c", rosterDate: "2026-12-01", specialty: "نظارة", employeeId: "1", employeeName: "أ", sortOrder: 0 },
+    ],
+  });
+  const order = ["نظارة", "برقيات", "محقق جنائي"].map((name) => built.html.indexOf(name));
+  assert.ok(order.every((index) => index >= 0));
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+});
+
 test("daily roster prints employee, specialty, phone, and notes", () => {
   const built = buildDailyRosterDocument({
     ...emptyRoster,

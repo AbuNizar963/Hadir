@@ -1,5 +1,5 @@
 import { getBackendApiUrl } from "@/lib/apiUrl";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import {
   BriefcaseBusiness,
   Building2,
@@ -96,6 +96,10 @@ export default function CompanySpecialtiesPanel() {
   const [saving, setSaving] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
+  const dragIndexRef = useRef<number | null>(null);
+  const dragItemsRef = useRef<string[]>([]);
+  const dragOriginalItemsRef = useRef<string[]>([]);
 
   const applyRemoteSettings = (remote: Settings) => {
     setD1View({
@@ -245,12 +249,47 @@ export default function CompanySpecialtiesPanel() {
     }
   }
 
-  async function moveSpecialty(index: number, direction: -1 | 1) {
-    const ni = index + direction;
-    if (ni < 0 || ni >= items.length || saving) return;
-    const next = [...items];
-    [next[index], next[ni]] = [next[ni], next[index]];
-    await persist({ specialties: next });
+  function beginSpecialtyDrag(event: PointerEvent<HTMLDivElement>, index: number) {
+    if (saving || !hydrated) return;
+    event.preventDefault();
+    dragIndexRef.current = index;
+    dragItemsRef.current = [...items];
+    dragOriginalItemsRef.current = [...items];
+    setDraggingIndex(index);
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function moveSpecialtyDrag(event: PointerEvent<HTMLDivElement>) {
+    const currentIndex = dragIndexRef.current;
+    if (currentIndex === null) return;
+    const target = document.elementFromPoint(event.clientX, event.clientY)
+      ?.closest<HTMLElement>("[data-specialty-index]");
+    if (!target) return;
+    const targetIndex = Number(target.dataset.specialtyIndex);
+    if (!Number.isInteger(targetIndex) || targetIndex < 0 || targetIndex >= dragItemsRef.current.length || targetIndex === currentIndex) return;
+    const next = [...dragItemsRef.current];
+    const [moved] = next.splice(currentIndex, 1);
+    next.splice(targetIndex, 0, moved);
+    dragItemsRef.current = next;
+    dragIndexRef.current = targetIndex;
+    setItems(next);
+    setDraggingIndex(targetIndex);
+  }
+
+  async function finishSpecialtyDrag() {
+    if (dragIndexRef.current === null) return;
+    const next = [...dragItemsRef.current];
+    const changed = next.some((item, index) => item !== dragOriginalItemsRef.current[index]);
+    dragIndexRef.current = null;
+    setDraggingIndex(null);
+    if (changed) await persist({ specialties: next });
+  }
+
+  function cancelSpecialtyDrag() {
+    if (dragIndexRef.current === null) return;
+    setItems([...dragOriginalItemsRef.current]);
+    dragIndexRef.current = null;
+    setDraggingIndex(null);
   }
 
   const add = () => {
@@ -420,7 +459,7 @@ export default function CompanySpecialtiesPanel() {
                   إضافة
                 </button>
               </div>
-              <div className="mt-3 grid gap-2">
+              <div className="mt-3 grid gap-2" aria-label="ترتيب تخصصات العمل">
                 {items.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
                     لا توجد تخصصات مضافة بعد.
@@ -429,32 +468,29 @@ export default function CompanySpecialtiesPanel() {
                   items.map((item, index) => (
                     <div
                       key={item}
-                      className="flex items-center gap-2 rounded-xl border border-border/60 bg-background/50 px-3 py-2"
+                      data-specialty-index={index}
+                      className={`flex items-center gap-2 rounded-xl border border-border/60 bg-background/50 px-3 py-2 transition-colors ${draggingIndex === index ? "border-primary bg-primary/10 shadow-sm" : ""}`}
                     >
-                      <GripVertical className="h-4 w-4 shrink-0 text-muted-foreground/50" />
+                      <div
+                        role="button"
+                        tabIndex={saving || !hydrated ? -1 : 0}
+                        aria-label={`اسحب لإعادة ترتيب ${item}`}
+                        aria-grabbed={draggingIndex === index}
+                        className="touch-none cursor-grab rounded-md p-1 text-muted-foreground/70 active:cursor-grabbing active:text-primary"
+                        onPointerDown={(event) => beginSpecialtyDrag(event, index)}
+                        onPointerMove={moveSpecialtyDrag}
+                        onPointerUp={() => void finishSpecialtyDrag()}
+                        onPointerCancel={cancelSpecialtyDrag}
+                        onKeyDown={(event) => {
+                          if (event.key === "Escape") cancelSpecialtyDrag();
+                        }}
+                        title="اضغط واسحب لتغيير الترتيب"
+                      >
+                        <GripVertical className="h-5 w-5" />
+                      </div>
                       <span className="min-w-0 flex-1 truncate text-sm font-bold">
                         {index + 1}. {item}
                       </span>
-                      <button
-                        type="button"
-                        disabled={saving || !hydrated || index === 0}
-                        onClick={() => void moveSpecialty(index, -1)}
-                        className="rounded-lg border border-border p-1.5 text-muted-foreground disabled:opacity-30"
-                        aria-label="رفع التخصص"
-                      >
-                        ↑
-                      </button>
-                      <button
-                        type="button"
-                        disabled={
-                          saving || !hydrated || index === items.length - 1
-                        }
-                        onClick={() => void moveSpecialty(index, 1)}
-                        className="rounded-lg border border-border p-1.5 text-muted-foreground disabled:opacity-30"
-                        aria-label="خفض التخصص"
-                      >
-                        ↓
-                      </button>
                       <button
                         type="button"
                         disabled={saving || !hydrated}
