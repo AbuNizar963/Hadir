@@ -727,7 +727,7 @@ export default function ManagerDailyRoster() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2"><Users className="h-5 w-5 text-primary" />الموظفون المطابقون للاختصاص ودوام اليوم</CardTitle>
             <CardDescription>
-              يبحث Hadir تلقائياً في ملفات الموظفين عن أصحاب الاختصاصات المحددة، ثم يطابقهم مع جدول الدوام المركزي للتاريخ المختار. تظهر هنا الأسماء المجدولة فقط؛ وتبقى سلطة اختيار المناوب للإدارة.
+              يبحث Hadir تلقائياً عن أصحاب الاختصاصات المحددة ويعرض من يشملهم جدول العمل في اليوم المختار. احفظ الموظف مرة واحدة بإشارة الاختيار؛ وسيُدرج تلقائياً في بقية أيام الشهر التي يكون فيها مجدولاً.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -754,7 +754,7 @@ export default function ManagerDailyRoster() {
                           const shiftLabel = employee.scheduleType === "ROTATION" ? "مناوبة" : "دوام";
                           return (
                             <div key={key} className="flex min-w-0 items-center gap-3 p-3 transition-colors hover:bg-muted/30">
-                              <input type="checkbox" className="h-5 w-5 shrink-0 accent-primary" checked={!!assignment} disabled={loading || isSaving} onChange={(event) => void toggleAssignment(employee, specialty, event.target.checked)} aria-label={`اختيار ${employee.name} لاختصاص ${specialty}`} />
+                              <input type="checkbox" className="h-5 w-5 shrink-0 accent-primary" checked={!!assignment || (template.savedEmployeesBySpecialty[specialty] || []).includes(employeeId)} disabled={loading || isSaving} onChange={(event) => void toggleAssignment(employee, specialty, event.target.checked)} aria-label={`اختيار ${employee.name} لاختصاص ${specialty}`} />
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate font-semibold">{employee.name}</span>
                                 <span className="mt-0.5 block text-xs text-muted-foreground">{shiftLabel}{startTime && endTime ? ` · ${startTime} – ${endTime}` : ""}</span>
@@ -780,7 +780,7 @@ export default function ManagerDailyRoster() {
             <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
               <div>
                 <CardTitle className="flex items-center gap-2"><Clock3 className="h-5 w-5 text-primary" />اختيارات الإدارة ليوم {formatDay(date)}</CardTitle>
-                <CardDescription>تظهر هنا الأسماء التي وضعت الإدارة إشارة بجانبها. تغيير الإشارة يُحفظ مباشرة.</CardDescription>
+                <CardDescription>تُحفظ قائمة الموظفين المختارين لكل اختصاص تلقائياً، ويطبقها النظام على جميع أيام الشهر التي يشملها جدول عمل الموظف. إلغاء الإشارة يزيله من القائمة المحفوظة.</CardDescription>
               </div>
               <span className="inline-flex w-fit items-center rounded-full border px-3 py-1 text-xs font-semibold text-muted-foreground">{dayAssignments.length} موظف محدد</span>
             </div>
