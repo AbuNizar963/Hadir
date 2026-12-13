@@ -53,7 +53,7 @@ type RosterTemplate = {
   showLogo: boolean;
   showWatermarkText: boolean;
   visiblePositions: string[];
-  dateFontFamily: "Amiri" | "Cairo" | "IBM Plex Sans Arabic";
+  dateFontFamily: "Amiri" | "Aref Ruqaa";
   dateFontSize: number;
   dateFontWeight: "400" | "700";
 };
@@ -147,9 +147,7 @@ function normalizeTemplate(value: unknown): RosterTemplate {
     visiblePositions: Array.isArray(config.visiblePositions)
       ? config.visiblePositions.map(String).filter(Boolean)
       : defaultTemplate.visiblePositions,
-    dateFontFamily: config.dateFontFamily === "Cairo" || config.dateFontFamily === "IBM Plex Sans Arabic"
-      ? config.dateFontFamily
-      : "Amiri",
+    dateFontFamily: config.dateFontFamily === "Aref Ruqaa" ? "Aref Ruqaa" : "Amiri",
     dateFontSize: typeof config.dateFontSize === "number" ? Math.max(8, Math.min(24, config.dateFontSize)) : defaultTemplate.dateFontSize,
     dateFontWeight: config.dateFontWeight === "400" ? "400" : "700",
   };
@@ -707,7 +705,7 @@ export default function ManagerDailyRoster() {
                   <div className="grid gap-3 sm:grid-cols-3">
                     <label className="space-y-1.5 text-sm font-semibold">نوع الخط
                       <select className="input w-full" value={template.dateFontFamily} onChange={(event) => setTemplate((current) => ({ ...current, dateFontFamily: event.target.value as RosterTemplate["dateFontFamily"] }))}>
-                        <option value="Amiri">Amiri</option><option value="Cairo">Cairo</option><option value="IBM Plex Sans Arabic">IBM Plex Sans Arabic</option>
+                        <option value="Amiri">Amiri</option><option value="Aref Ruqaa">Aref Ruqaa</option>
                       </select>
                     </label>
                     <label className="space-y-1.5 text-sm font-semibold">حجم الخط (pt)
