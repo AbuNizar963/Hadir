@@ -1,6 +1,6 @@
 import {
   insertAutomaticAttendance,
-  operationalShift,
+  operationalShifts,
 } from "./attendance-engine-automatic-commands";
 import {
   DEFAULT_SYSTEM_TIME_ZONE,
@@ -87,9 +87,26 @@ export async function directAttendance(
     env.DB,
     env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
   );
-  const shift = operationalShift(employee, current, tz);
+  const shifts = operationalShifts(employee, current, tz);
+  const shift =
+    type === "check-out"
+      ? shifts.find(
+          (candidate) =>
+            candidate.isWorkDay &&
+            current.getTime() >= candidate.end.getTime(),
+        ) ||
+        shifts.find(
+          (candidate) =>
+            candidate.isWorkDay &&
+            current.getTime() < candidate.end.getTime(),
+        )
+      : shifts.find(
+          (candidate) =>
+            candidate.isWorkDay &&
+            current.getTime() < candidate.end.getTime(),
+        );
 
-  if (!shift.isWorkDay) {
+  if (!shift) {
     return json({ error: "لا يوجد دوام للموظف الآن" }, 403, origin);
   }
 
