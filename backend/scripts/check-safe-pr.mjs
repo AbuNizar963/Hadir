@@ -59,7 +59,23 @@ if (productionMigrations.length || stageMigrations.length) {
       const rosterDocumentTriggerEnds = statements
         .map(normalizeStatement)
         .filter((statement) => statement === "END").length;
-      // This exact allowlist permits only 0052's insert-time serial assignment
+      const cancellationTriggerStatements = [
+        "CREATE TRIGGER IF NOT EXISTS trg_daily_roster_document_cancellations_immutable_update BEFORE UPDATE ON daily_roster_document_cancellations FOR EACH ROW BEGIN SELECT RAISE(ABORT, 'daily roster cancellation records are immutable')",
+        "CREATE TRIGGER IF NOT EXISTS trg_daily_roster_document_cancellations_no_delete BEFORE DELETE ON daily_roster_document_cancellations FOR EACH ROW BEGIN SELECT RAISE(ABORT, 'daily roster cancellation records cannot be deleted')",
+      ];
+      const actualCancellationTriggers = statements
+        .map(normalizeStatement)
+        .filter((statement) => statement.startsWith("CREATE TRIGGER IF NOT EXISTS trg_daily_roster_document_cancellations_"));
+      const cancellationTriggerEnds = statements
+        .map(normalizeStatement)
+        .filter((statement) => statement === "END").length;
+      const safeCancellationTriggers = productionName === "0053_daily_roster_document_cancellations.sql"
+        && stageName === productionName
+        && actualCancellationTriggers.length === cancellationTriggerStatements.length
+        && cancellationTriggerEnds === cancellationTriggerStatements.length
+        && cancellationTriggerStatements.every((expected) => actualCancellationTriggers.includes(expected));
+      // These exact allowlists permit only the issued-document serial and append-only cancellation guards.
+      // Arbitrary trigger DML remains blocked.
       // and its update/delete abort guards; arbitrary trigger DML stays blocked.
       const safeRosterDocumentTriggers = productionName === "0052_daily_roster_documents.sql"
         && stageName === productionName
@@ -72,7 +88,9 @@ if (productionMigrations.length || stageMigrations.length) {
           || normalized.startsWith("CREATE INDEX IF NOT EXISTS")
           || normalized === "PRAGMA optimize"
           || (safeRosterDocumentTriggers
-            && (rosterDocumentTriggerStatements.includes(normalized) || normalized === "END"));
+            && (rosterDocumentTriggerStatements.includes(normalized) || normalized === "END"))
+          || (safeCancellationTriggers
+            && (cancellationTriggerStatements.includes(normalized) || normalized === "END"));
       });
 
       // Permit a narrowly-scoped index-only cleanup only when a separate,
