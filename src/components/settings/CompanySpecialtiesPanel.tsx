@@ -100,6 +100,7 @@ export default function CompanySpecialtiesPanel() {
   const dragIndexRef = useRef<number | null>(null);
   const dragItemsRef = useRef<string[]>([]);
   const dragOriginalItemsRef = useRef<string[]>([]);
+  const dragPointerIdRef = useRef<number | null>(null);
 
   const applyRemoteSettings = (remote: Settings) => {
     setD1View({
@@ -250,8 +251,9 @@ export default function CompanySpecialtiesPanel() {
   }
 
   function beginSpecialtyDrag(event: PointerEvent<HTMLDivElement>, index: number) {
-    if (saving || !hydrated) return;
+    if (saving || !hydrated || event.button !== 0) return;
     event.preventDefault();
+    dragPointerIdRef.current = event.pointerId;
     dragIndexRef.current = index;
     dragItemsRef.current = [...items];
     dragOriginalItemsRef.current = [...items];
@@ -260,36 +262,62 @@ export default function CompanySpecialtiesPanel() {
   }
 
   function moveSpecialtyDrag(event: PointerEvent<HTMLDivElement>) {
+    if (dragPointerIdRef.current !== event.pointerId) return;
     const currentIndex = dragIndexRef.current;
     if (currentIndex === null) return;
+
     const target = document.elementFromPoint(event.clientX, event.clientY)
       ?.closest<HTMLElement>("[data-specialty-index]");
     if (!target) return;
+
     const targetIndex = Number(target.dataset.specialtyIndex);
-    if (!Number.isInteger(targetIndex) || targetIndex < 0 || targetIndex >= dragItemsRef.current.length || targetIndex === currentIndex) return;
+    if (!Number.isInteger(targetIndex) || targetIndex < 0 || targetIndex >= dragItemsRef.current.length) return;
+
+    const bounds = target.getBoundingClientRect();
+    const insertAfter = event.clientY >= bounds.top + bounds.height / 2;
+    let insertionIndex = targetIndex + (insertAfter ? 1 : 0);
+    if (insertionIndex > currentIndex) insertionIndex -= 1;
+    insertionIndex = Math.max(0, Math.min(insertionIndex, dragItemsRef.current.length - 1));
+    if (insertionIndex === currentIndex) return;
+
     const next = [...dragItemsRef.current];
     const [moved] = next.splice(currentIndex, 1);
-    next.splice(targetIndex, 0, moved);
+    next.splice(insertionIndex, 0, moved);
     dragItemsRef.current = next;
-    dragIndexRef.current = targetIndex;
+    dragIndexRef.current = insertionIndex;
     setItems(next);
-    setDraggingIndex(targetIndex);
+    setDraggingIndex(insertionIndex);
   }
 
-  async function finishSpecialtyDrag() {
+  async function finishSpecialtyDrag(event?: PointerEvent<HTMLDivElement>) {
+    if (event && dragPointerIdRef.current !== event.pointerId) return;
     if (dragIndexRef.current === null) return;
     const next = [...dragItemsRef.current];
     const changed = next.some((item, index) => item !== dragOriginalItemsRef.current[index]);
     dragIndexRef.current = null;
+    dragPointerIdRef.current = null;
     setDraggingIndex(null);
     if (changed) await persist({ specialties: next });
   }
 
-  function cancelSpecialtyDrag() {
+  function cancelSpecialtyDrag(event?: PointerEvent<HTMLDivElement>) {
+    if (event && dragPointerIdRef.current !== event.pointerId) return;
     if (dragIndexRef.current === null) return;
     setItems([...dragOriginalItemsRef.current]);
     dragIndexRef.current = null;
+    dragPointerIdRef.current = null;
     setDraggingIndex(null);
+  }
+
+  function handleSpecialtyDragKeyDown(event: React.KeyboardEvent<HTMLDivElement>, index: number) {
+    if (saving || !hydrated || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    const targetIndex = index + (event.key === "ArrowUp" ? -1 : 1);
+    if (targetIndex < 0 || targetIndex >= items.length) return;
+    const next = [...items];
+    [next[index], next[targetIndex]] = [next[targetIndex], next[index]];
+    setItems(next);
+    void persist({ specialties: next });
   }
 
   const add = () => {
@@ -459,7 +487,7 @@ export default function CompanySpecialtiesPanel() {
                   إضافة
                 </button>
               </div>
-              <div className="mt-3 grid gap-2" aria-label="ترتيب تخصصات العمل">
+              <div className="mt-3 grid w-full min-w-0 gap-3" aria-label="ترتيب تخصصات العمل">
                 {items.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
                     لا توجد تخصصات مضافة بعد.
@@ -469,27 +497,30 @@ export default function CompanySpecialtiesPanel() {
                     <div
                       key={item}
                       data-specialty-index={index}
-                      className={`flex items-center gap-2 rounded-xl border border-border/60 bg-background/50 px-3 py-2 transition-colors ${draggingIndex === index ? "border-primary bg-primary/10 shadow-sm" : ""}`}
+                      className={`flex w-full min-w-0 items-center gap-3 rounded-2xl border border-border/60 bg-background/50 px-3 py-3 transition-[background-color,border-color,box-shadow] duration-200 ease-out ${draggingIndex === index ? "border-primary bg-primary/10 shadow-lg ring-2 ring-primary/20" : "hover:border-primary/40 hover:bg-background"}`}
                     >
                       <div
                         role="button"
                         tabIndex={saving || !hydrated ? -1 : 0}
-                        aria-label={`اسحب لإعادة ترتيب ${item}`}
-                        aria-grabbed={draggingIndex === index}
-                        className="touch-none cursor-grab rounded-md p-1 text-muted-foreground/70 active:cursor-grabbing active:text-primary"
+                        aria-label={`مقبض سحب ${item} لإعادة الترتيب. استخدم السحب أو مفتاحي السهم للأعلى والأسفل.`}
+                        aria-pressed={draggingIndex === index}
+                        className="grid h-14 w-14 shrink-0 touch-none select-none cursor-grab place-items-center rounded-2xl border border-border/80 bg-muted/70 text-muted-foreground shadow-sm transition-colors hover:border-primary/50 hover:bg-primary/10 hover:text-primary active:cursor-grabbing active:border-primary active:bg-primary/15"
                         onPointerDown={(event) => beginSpecialtyDrag(event, index)}
                         onPointerMove={moveSpecialtyDrag}
-                        onPointerUp={() => void finishSpecialtyDrag()}
-                        onPointerCancel={cancelSpecialtyDrag}
+                        onPointerUp={(event) => void finishSpecialtyDrag(event)}
+                        onPointerCancel={(event) => cancelSpecialtyDrag(event)}
+                        onLostPointerCapture={(event) => cancelSpecialtyDrag(event)}
                         onKeyDown={(event) => {
                           if (event.key === "Escape") cancelSpecialtyDrag();
+                          else handleSpecialtyDragKeyDown(event, index);
                         }}
-                        title="اضغط واسحب لتغيير الترتيب"
+                        title="اضغط باستمرار واسحب لتغيير الترتيب"
                       >
-                        <GripVertical className="h-5 w-5" />
+                        <GripVertical className="h-8 w-8" strokeWidth={2.5} />
                       </div>
-                      <span className="min-w-0 flex-1 truncate text-sm font-bold">
-                        {index + 1}. {item}
+                      <span className="min-w-0 flex-1 whitespace-normal break-words text-base font-bold leading-7">
+                        <span className="me-2 text-sm font-semibold text-muted-foreground">{index + 1}.</span>
+                        {item}
                       </span>
                       <button
                         type="button"
@@ -499,10 +530,10 @@ export default function CompanySpecialtiesPanel() {
                             specialties: items.filter((_, i) => i !== index),
                           })
                         }
-                        className="rounded-lg border border-border p-1.5 text-destructive disabled:opacity-30"
-                        aria-label="حذف التخصص"
+                        className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border bg-background text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-30"
+                        aria-label={`حذف تخصص ${item}`}
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Trash2 className="h-5 w-5" />
                       </button>
                     </div>
                   ))
