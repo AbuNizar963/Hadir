@@ -45,7 +45,7 @@ test("daily roster watermark uses the Wathaeqi A4 repeating pattern behind page 
   const built = buildDailyRosterDocument(emptyRoster);
   assert.equal((built.html.match(/class="document-watermark-layer"/g) || []).length, 31);
   assert.equal((built.html.match(/class="watermark-text-row/g) || []).length, 31 * 33);
-  assert.match(built.css, /font-family:ArefRuqaa,serif/);
+  assert.match(built.css, /font-family:'Aref Ruqaa',serif/);
   assert.match(built.html, /class="document-letterhead"/);
   assert.match(built.html, /class="document-tricolor-stars-divider"/);
   assert.match(built.css, /\.document-letterhead__row\{display:grid/);
