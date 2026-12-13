@@ -1,5 +1,5 @@
 import { getBackendApiUrl } from "@/lib/apiUrl";
-import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
   CalendarPlus,
@@ -547,6 +547,10 @@ export default function ManagerEmployees() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
+  const [visibleEmployeeCount, setVisibleEmployeeCount] = useState(30);
+  const [visibleArchivedCount, setVisibleArchivedCount] = useState(20);
+  const [archivedOpen, setArchivedOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<
     "all" | "active" | "suspended" | "inactive"
   >("all");
@@ -556,7 +560,6 @@ export default function ManagerEmployees() {
   const [role, setRole] = useState("manager");
   const [showForm, setShowForm] = useState(false);
   const [showImport, setShowImport] = useState(false);
-  const [archivedOpen, setArchivedOpen] = useState(false);
   const [requestDialog, setRequestDialog] = useState<{
     employee: Employee;
     type: "permission" | "leave";
@@ -730,12 +733,20 @@ export default function ManagerEmployees() {
   const canManage = role === "owner" || role === "manager";
   const isOwner = role === "owner";
   const canAdd = canManage;
-  const escapeStatusFor = (
-    employeeId: string,
-  ): "escaped" | "returned" | "none" => {
-    const latest = escapeEvents.find((x) => x.employeeId === employeeId);
-    return latest?.status || "none";
-  };
+  const escapeStatusByEmployee = useMemo(() => {
+    const latestByEmployee = new Map<string, "escaped" | "returned">();
+    for (const event of escapeEvents) {
+      if (!latestByEmployee.has(event.employeeId)) {
+        latestByEmployee.set(event.employeeId, event.status);
+      }
+    }
+    return latestByEmployee;
+  }, [escapeEvents]);
+  const escapeStatusFor = useCallback(
+    (employeeId: string): "escaped" | "returned" | "none" =>
+      escapeStatusByEmployee.get(employeeId) || "none",
+    [escapeStatusByEmployee],
+  );
   const changeEscape = async (e: Employee, status: "escaped" | "returned") => {
     const verb = status === "escaped" ? "تسجيل هروب" : "تسجيل عودة";
     const reason = window.prompt(
@@ -1226,7 +1237,7 @@ export default function ManagerEmployees() {
     [employees],
   );
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     return currentEmployees.filter(
       (e) =>
         (!q ||
@@ -1236,11 +1247,26 @@ export default function ManagerEmployees() {
         (statusFilter === "all" || e.status === statusFilter) &&
         (scheduleFilter === "all" || e.scheduleType === scheduleFilter),
     );
-  }, [currentEmployees, query, statusFilter, scheduleFilter]);
-  const escapedIds = new Set(
-    employees
-      .filter((e) => escapeStatusFor(e.id) === "escaped")
-      .map((e) => e.id),
+  }, [currentEmployees, deferredQuery, statusFilter, scheduleFilter]);
+  useEffect(() => {
+    setVisibleEmployeeCount(30);
+  }, [query, statusFilter, scheduleFilter]);
+  const visibleEmployees = useMemo(
+    () => filtered.slice(0, visibleEmployeeCount),
+    [filtered, visibleEmployeeCount],
+  );
+  const visibleArchivedEmployees = useMemo(
+    () => archivedEmployees.slice(0, visibleArchivedCount),
+    [archivedEmployees, visibleArchivedCount],
+  );
+  const escapedIds = useMemo(
+    () =>
+      new Set(
+        currentEmployees
+          .filter((employee) => escapeStatusFor(employee.id) === "escaped")
+          .map((employee) => employee.id),
+      ),
+    [currentEmployees, escapeStatusFor],
   );
   const configurationHealth = useMemo(
     () => summarizeEmployeeConfigurationHealth(employees, locations.length),
@@ -1256,7 +1282,7 @@ export default function ManagerEmployees() {
     vip: currentEmployees.filter(
       (e) => e.status === "active" && !escapedIds.has(e.id) && e.isVip,
     ).length,
-    escaped: currentEmployees.filter((e) => escapedIds.has(e.id)).length,
+    escaped: escapedIds.size,
   };
   return (
     <ManagerLayout
@@ -1887,7 +1913,7 @@ export default function ManagerEmployees() {
             </div>
           ) : (
             <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-              {filtered.map((e) => (
+              {visibleEmployees.map((e) => (
                 <EmployeeCard
                   key={e.id}
                   e={e}
@@ -1911,6 +1937,24 @@ export default function ManagerEmployees() {
                   onRequest={openAdminEmployeeRequest}
                 />
               ))}
+            </div>
+          )}
+          {!loading && !error && filtered.length > visibleEmployees.length && (
+            <div className="mt-5 flex justify-center">
+              <button
+                type="button"
+                className="btn-secondary min-h-11 px-6"
+                onClick={() =>
+                  setVisibleEmployeeCount((count) =>
+                    Math.min(count + 30, filtered.length),
+                  )
+                }
+              >
+                تحميل 30 موظفاً إضافياً
+                <span className="mr-2 text-xs text-muted-foreground">
+                  ({visibleEmployees.length} من {filtered.length})
+                </span>
+              </button>
             </div>
           )}
         </section>
@@ -1948,32 +1992,49 @@ export default function ManagerEmployees() {
                   لا يوجد موظفون مؤرشفون.
                 </p>
               ) : (
-                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-                  {archivedEmployees.map((e) => (
-                    <EmployeeCard
-                      key={e.id}
-                      e={e}
-                      location={
-                        locations.find(
-                          (l) => String(l.id) === String(e.locationId),
-                        ) || locations.find((l) => l.id === "main")
-                      }
-                      canManage={canManage}
-                      isOwner={isOwner}
-                      onCheckout={directCheckout}
-                      onWorkforceUpdate={updateWorkforce}
-                      escapeStatus={escapeStatusFor(e.id)}
-                      onEdit={edit}
-                      onRemove={remove}
-                      onRestore={restoreEmployee}
-                      onReset={resetDevice}
-                      onDirect={direct}
-                      onEscape={(x) => void changeEscape(x, "escaped")}
-                      onReturn={(x) => void changeEscape(x, "returned")}
-                      onRequest={openAdminEmployeeRequest}
-                    />
-                  ))}
-                </div>
+                <>
+                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+                    {visibleArchivedEmployees.map((e) => (
+                      <EmployeeCard
+                        key={e.id}
+                        e={e}
+                        location={
+                          locations.find(
+                            (l) => String(l.id) === String(e.locationId),
+                          ) || locations.find((l) => l.id === "main")
+                        }
+                        canManage={canManage}
+                        isOwner={isOwner}
+                        onCheckout={directCheckout}
+                        onWorkforceUpdate={updateWorkforce}
+                        escapeStatus={escapeStatusFor(e.id)}
+                        onEdit={edit}
+                        onRemove={remove}
+                        onRestore={restoreEmployee}
+                        onReset={resetDevice}
+                        onDirect={direct}
+                        onEscape={(x) => void changeEscape(x, "escaped")}
+                        onReturn={(x) => void changeEscape(x, "returned")}
+                        onRequest={openAdminEmployeeRequest}
+                      />
+                    ))}
+                  </div>
+                  {archivedEmployees.length > visibleArchivedEmployees.length && (
+                    <div className="mt-4 flex justify-center">
+                      <button
+                        type="button"
+                        className="btn-secondary min-h-11 px-6"
+                        onClick={() =>
+                          setVisibleArchivedCount((count) =>
+                            Math.min(count + 20, archivedEmployees.length),
+                          )
+                        }
+                      >
+                        تحميل المزيد من المؤرشفين
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           )}
