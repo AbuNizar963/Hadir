@@ -441,16 +441,16 @@ export default function ManagerDailyRoster() {
           && !targetKeys.has(`${assignment.rosterDate}|${assignment.specialty}|${assignment.employeeId}`),
         );
         try {
-          await Promise.all(staleRows.map((assignment) => deleteBackendDailyRosterAssignment({
-            rosterDate: assignment.rosterDate,
-            specialty: assignment.specialty,
-            employeeId: String(assignment.employeeId),
-          })));
           await saveBackendDailyRosterMonth({
             month,
             specialties: selectedSpecialties,
             assignments: targetRows,
           });
+          await Promise.all(staleRows.map((assignment) => deleteBackendDailyRosterAssignment({
+            rosterDate: assignment.rosterDate,
+            specialty: assignment.specialty,
+            employeeId: String(assignment.employeeId),
+          })));
           setAssignments((current) => {
             const retained = current.filter((assignment) =>
               !selectedSpecialties.includes(String(assignment.specialty))
@@ -459,7 +459,7 @@ export default function ManagerDailyRoster() {
             const merged = new Map(retained.map((assignment) => [
               `${assignment.rosterDate}|${assignment.specialty}|${assignment.employeeId}`,
               assignment,
-            ]));
+            ] as const));
             for (const row of targetRows) {
               const key = `${row.rosterDate}|${row.specialty}|${row.employeeId}`;
               const employee = employeeById.get(row.employeeId);
