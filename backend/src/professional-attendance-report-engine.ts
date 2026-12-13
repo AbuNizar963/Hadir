@@ -877,24 +877,35 @@ export async function buildProfessionalAttendanceReport(
     env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
   );
   const asOf = options.asOf || new Date();
+  const currentDay = systemDay(asOf, timezone);
+  const liveCurrentDayOnly =
+    options.liveStatusPayload !== undefined &&
+    from === currentDay &&
+    to === currentDay;
   let sourceRows = await loadFacts(env, from, to, employeeId);
   const employeeFilter = employeeId ? " AND employee_id=?" : "";
   const staleQuery = env.DB.prepare(
     `SELECT 1 AS stale FROM attendance_reporting_facts WHERE attendance_day>=? AND attendance_day<=? AND (COALESCE(timezone,'')<>? OR calculation_version<>?)${employeeFilter} LIMIT 1`,
   );
-  const staleFact = employeeId
-    ? await staleQuery
-        .bind(
-          from,
-          to,
-          timezone,
-          PROFESSIONAL_FACT_CALCULATION_VERSION,
-          employeeId,
-        )
-        .first<any>()
-    : await staleQuery
-        .bind(from, to, timezone, PROFESSIONAL_FACT_CALCULATION_VERSION)
-        .first<any>();
+  // The current-day attendance-center report is built from its canonical
+  // live snapshot. Do not block it because a persisted projection for today
+  // belongs to an older calculation version; live rows replace matching facts
+  // below, while historical report requests still rebuild stale projections.
+  const staleFact = liveCurrentDayOnly
+    ? null
+    : employeeId
+      ? await staleQuery
+          .bind(
+            from,
+            to,
+            timezone,
+            PROFESSIONAL_FACT_CALCULATION_VERSION,
+            employeeId,
+          )
+          .first<any>()
+      : await staleQuery
+          .bind(from, to, timezone, PROFESSIONAL_FACT_CALCULATION_VERSION)
+          .first<any>();
   if (staleFact) {
     // Never delete the last known projection before its replacement has been
     // built successfully. If rebuilding fails, the old facts remain intact
@@ -940,7 +951,6 @@ export async function buildProfessionalAttendanceReport(
     sourceRows = await loadFacts(env, from, to, employeeId);
   }
 
-  const currentDay = systemDay(asOf, timezone);
   const skipCurrentDay =
     options.liveStatusPayload !== undefined ? currentDay : undefined;
   const expectedFactQuery = env.DB.prepare(
