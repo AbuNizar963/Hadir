@@ -615,10 +615,13 @@ function formatDateTime(date: Date, timeZone: string): string {
 }
 
 /**
- * Returns whether an employee's scheduled shift starts on the requested
- * local calendar date. Rotation work blocks may span multiple dates, but
- * roster eligibility is assigned only to the date on which each block starts.
- * ADMIN schedules retain their calendar-day overlap behavior.
+ * Returns whether an employee should appear in the daily roster for the
+ * requested local calendar date.
+ *
+ * ROTATION work blocks appear on every calendar date they cover, except the
+ * handover/end date: the outgoing employee is off the roster that day and
+ * the incoming employee appears from their own start date. ADMIN schedules
+ * retain their calendar-day overlap behavior.
  */
 export function isEmployeeScheduledOnDate(
   employee: Employee | null | undefined,
@@ -673,13 +676,16 @@ export function isEmployeeScheduledOnDate(
           employee.rotationDaysOff < 0 || employee.rotationDaysOff > 31))
     ) return false;
 
-    // Evaluate at local midnight. NOT_STARTED is valid when the first shift
-    // begins later on this same date; later dates in the same work block are
-    // deliberately excluded from the monthly roster.
+    // Evaluate at local midnight. Include the first day even when the shift
+    // starts later that day, and every subsequent calendar day in the work
+    // block. getRotationInfo switches to OFF at midnight on the handover date,
+    // so the outgoing employee is not shown on the same date as the incoming
+    // employee's start.
     const info = getRotationInfo(employee, dayStart, timeZone);
-    if (!info || (info.phase !== "WORK" && info.phase !== "NOT_STARTED")) return false;
-    const shiftStart = info.phase === "NOT_STARTED" ? info.firstStart : info.periodStart;
-    return dayKey(shiftStart, timeZone) === day;
+    if (!info) return false;
+    if (info.phase === "NOT_STARTED")
+      return dayKey(info.firstStart, timeZone) === day;
+    return info.phase === "WORK";
   } catch {
     // Invalid dates, invalid time zones, and malformed schedule values fail closed.
     return false;
