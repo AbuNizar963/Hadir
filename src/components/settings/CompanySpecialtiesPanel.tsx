@@ -414,7 +414,7 @@ export default function CompanySpecialtiesPanel() {
               </div>
               <div className="mt-3 flex items-center justify-center gap-2">
                 <label
-                  className={`grid h-9 w-9 cursor-pointer place-items-center rounded-lg bg-background text-emerald-600 shadow-sm ring-1 ring-border transition hover:bg-emerald-500 hover:text-white ${saving || !hydrated ? "pointer-events-none opacity-50" : ""}`}
+                  className={`grid h-9 w-9 cursor-pointer place-items-center rounded-lg bg-background text-primary shadow-sm ring-1 ring-border transition hover:bg-primary hover:text-primary-foreground ${saving || !hydrated ? "pointer-events-none opacity-50" : ""}`}
                   title="تعديل الشعار"
                   aria-label="تعديل الشعار"
                 >

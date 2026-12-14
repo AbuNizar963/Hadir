@@ -241,11 +241,11 @@ export default function LocationPicker({
         className="h-64 w-full sm:h-80"
         aria-label="خريطة القمر الصناعي لتحديد الموقع"
       />
-      <div className="flex items-center justify-between gap-2 border-t border-border/60 bg-card/90 px-3 py-2 text-[10px] text-muted-foreground">
+      <div className="flex flex-col items-start gap-2 border-t border-border/60 bg-card/90 px-3 py-2 text-[11px] leading-5 text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
         <span>
           اضغط زر ⌾ للحصول على GPS دقيق، أو اضغط على الخريطة لاختيار النقطة
         </span>
-        <span className="mono">
+        <span className="mono break-all sm:whitespace-nowrap">
           {validCoordinate(lat, lng)
             ? `${Number(lat).toFixed(6)}, ${Number(lng).toFixed(6)}`
             : "—"}

@@ -310,7 +310,7 @@ export default function AdminAccountsPanel() {
             إضافة المديرين والمشرفين متاحة للمالك فقط.
             {backendEnabled && " البيانات محفوظة على الخادم."}
           </p>
-          <div className="grid md:grid-cols-4 gap-3 items-end mb-5">
+          <div className="grid grid-cols-1 gap-3 items-end mb-5 sm:grid-cols-2 xl:grid-cols-4">
             <label className="text-xs">
               الاسم
               <input
@@ -341,7 +341,7 @@ export default function AdminAccountsPanel() {
             </label>
             <div className="flex gap-2">
               <select
-                className="input"
+                className="input min-w-0 flex-1"
                 value={role}
                 onChange={(e) =>
                   setRole(e.target.value as "manager" | "supervisor")
@@ -353,7 +353,7 @@ export default function AdminAccountsPanel() {
               <button
                 type="button"
                 onClick={() => void addAccount()}
-                className="btn-primary whitespace-nowrap"
+                className="btn-primary shrink-0 whitespace-nowrap"
               >
                 + إضافة
               </button>
@@ -517,33 +517,73 @@ export default function AdminAccountsPanel() {
           )}
 
           <div className="space-y-2">
-            <div className="grid grid-cols-4 gap-2 text-[11px] text-muted-foreground px-3">
+            <div className="hidden md:grid md:grid-cols-4 gap-2 text-[11px] text-muted-foreground px-3">
               <span>الاسم</span>
               <span>المستخدم</span>
               <span>الدور</span>
               <span>الحالة / إجراء</span>
             </div>
-            <div className="grid grid-cols-4 gap-2 p-3 rounded-xl bg-secondary/30 text-sm items-center">
-              <span className="font-bold">
-                {owner?.name || settings.ownerName || "المالك"}
+            <div
+              className="grid min-w-0 grid-cols-2 items-center gap-x-3 gap-y-3 rounded-xl bg-secondary/30 p-4 text-sm md:grid-cols-4 sm:p-3"
+            >
+              <span className="min-w-0 break-words">
+                <span className="block text-[10px] text-muted-foreground md:hidden">
+                  الاسم
+                </span>
+                <span className="font-bold">
+                  {owner?.name || settings.ownerName || "المالك"}
+                </span>
               </span>
-              <span className="mono">
-                {owner?.username || settings.ownerUsername || "AbuNizar"}
+              <span className="min-w-0 break-all">
+                <span className="block text-[10px] text-muted-foreground md:hidden">
+                  اسم المستخدم
+                </span>
+                <span className="mono break-all">
+                  {owner?.username || settings.ownerUsername || "AbuNizar"}
+                </span>
               </span>
-              <span className="text-primary font-bold">مالك</span>
-              <span className="text-xs">دائمًا فعال</span>
+              <span className="min-w-0">
+                <span className="block text-[10px] text-muted-foreground md:hidden">
+                  الدور
+                </span>
+                <span className="text-primary font-bold">مالك</span>
+              </span>
+              <span className="min-w-0 text-xs">
+                <span className="block text-[10px] text-muted-foreground md:hidden">
+                  الحالة
+                </span>
+                دائمًا فعال
+              </span>
             </div>
             {displayAccounts.map((account) => (
               <div
                 key={account.id}
-                className="grid grid-cols-4 gap-2 p-3 rounded-xl bg-secondary/30 text-sm items-center"
+                className="grid min-w-0 grid-cols-2 items-center gap-x-3 gap-y-3 rounded-xl bg-secondary/30 p-4 text-sm md:grid-cols-4 sm:p-3"
               >
-                <span className="font-bold">{account.name}</span>
-                <span className="mono">{account.username}</span>
-                <span className="text-primary">
-                  {account.role === "manager" ? "مدير" : "مشرف"}
+                <span className="min-w-0 break-words">
+                  <span className="block text-[10px] text-muted-foreground md:hidden">
+                    الاسم
+                  </span>
+                  <span className="font-bold">{account.name}</span>
                 </span>
-                <span className="flex gap-2 items-center">
+                <span className="min-w-0 break-all">
+                  <span className="block text-[10px] text-muted-foreground md:hidden">
+                    اسم المستخدم
+                  </span>
+                  <span className="mono break-all">{account.username}</span>
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[10px] text-muted-foreground md:hidden">
+                    الدور
+                  </span>
+                  <span className="text-primary">
+                    {account.role === "manager" ? "مدير" : "مشرف"}
+                  </span>
+                </span>
+                <span className="flex min-w-0 flex-wrap gap-2 items-center">
+                  <span className="w-full text-[10px] text-muted-foreground md:hidden">
+                    الحالة والإجراءات
+                  </span>
                   <button
                     type="button"
                     onClick={() => void toggle(account.id, account.active)}

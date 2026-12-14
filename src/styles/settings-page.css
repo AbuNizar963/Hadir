@@ -53,8 +53,8 @@
   place-items: center;
   border: 2px solid hsl(var(--background));
   border-radius: 50%;
-  background: #15803d;
-  color: white;
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
 }
 .settings-brand-upload:hover { filter: brightness(1.08); }
 .settings-brand-copy { min-width: 0; text-align: center; }
@@ -108,13 +108,13 @@
   place-items: center;
   border: 0;
   border-radius: 12px;
-  background: #15803d;
-  color: white;
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
 }
 .settings-nav-icon svg { width: 22px; height: 22px; }
-.settings-nav-item[data-settings-tab="general"] .settings-nav-icon { background: #15803d; }
+.settings-nav-item[data-settings-tab="general"] .settings-nav-icon { background: #2563eb; }
 .settings-nav-item[data-settings-tab="locations"] .settings-nav-icon { background: #ee9f18; }
-.settings-nav-item[data-settings-tab="security"] .settings-nav-icon { background: #42bb64; }
+.settings-nav-item[data-settings-tab="security"] .settings-nav-icon { background: #06b6d4; }
 .settings-nav-item[data-settings-tab="updates"] .settings-nav-icon { background: #2d8cff; }
 .settings-nav-item[data-settings-tab="advanced"] .settings-nav-icon { background: #9c61da; }
 .settings-nav-copy { display: flex; min-width: 0; flex-direction: column; gap: 4px; text-align: right; }
@@ -281,9 +281,6 @@ main > section.hud-card { width: 100%; min-width: 0; }
 /* Settings categories stay in one clear vertical column on every viewport. */
 .settings-navigation-list { grid-template-columns: minmax(0, 1fr) !important; }
 
-/* Use the HADIR identity green consistently across settings categories. */
-.settings-page .settings-nav-icon { background: #15803d !important; color: #fff !important; }
-
 /* Safe-save state: keep the action visible while making unsaved work unmistakable. */
 .settings-save-bar[data-dirty="true"] {
   border-top-color: hsl(var(--primary) / .42);
@@ -308,20 +305,20 @@ main > section.hud-card { width: 100%; min-width: 0; }
 .settings-navigation-heading h2 { margin: 0; color: hsl(var(--foreground)); font-size: clamp(20px, 4vw, 26px); font-weight: 850; }
 .settings-navigation-heading p { margin-top: 5px; color: hsl(var(--muted-foreground)); font-size: 13px; line-height: 1.6; }
 .settings-navigation-list { display: flex !important; flex-direction: column; gap: 12px; overflow: visible; border: 0; background: transparent; }
-.settings-nav-item { min-height: 82px; grid-template-columns: 44px minmax(0, 1fr) 20px; gap: 14px; padding: 14px 16px; border: 1px solid hsl(0 0% 100% / .06); border-radius: 16px; background: #15202e; box-shadow: 0 3px 12px hsl(222 40% 3% / .10); }
-.settings-nav-item:hover, .settings-nav-item:focus-visible { border-color: hsl(var(--primary) / .45); background: #192737; }
+.settings-nav-item { min-height: 82px; grid-template-columns: 44px minmax(0, 1fr) 20px; gap: 14px; padding: 14px 16px; border: 1px solid hsl(var(--border) / .75); border-radius: 16px; background: hsl(var(--card)); box-shadow: 0 3px 12px hsl(222 40% 3% / .06); }
+.settings-nav-item:hover, .settings-nav-item:focus-visible { border-color: hsl(var(--primary) / .45); background: hsl(var(--accent)); }
 .settings-nav-icon { width: 44px; height: 44px; border-radius: 12px; color: #fff; }
 .settings-nav-icon svg { width: 22px; height: 22px; }
 .settings-nav-copy { gap: 4px; }
 .settings-nav-label { font-size: 15px; font-weight: 750; line-height: 1.35; }
-.settings-nav-hint { display: block !important; color: #9ca3af; font-size: 12px; line-height: 1.5; white-space: normal; }
-.settings-nav-chevron { display: block !important; width: 19px; height: 19px; color: #9ca3af; transform: rotate(180deg); }
+.settings-nav-hint { display: block !important; color: hsl(var(--muted-foreground)); font-size: 12px; line-height: 1.5; white-space: normal; }
+.settings-nav-chevron { display: block !important; width: 19px; height: 19px; color: hsl(var(--muted-foreground)); transform: rotate(180deg); }
 .settings-nav-item[data-settings-tab="profile"] .settings-nav-icon { background: #2563eb !important; }
-.settings-nav-item[data-settings-tab="locations"] .settings-nav-icon { background: #f97316 !important; }
-.settings-nav-item[data-settings-tab="employees"] .settings-nav-icon { background: #10b981 !important; }
-.settings-nav-item[data-settings-tab="updates"] .settings-nav-icon { background: #8b5cf6 !important; }
-.settings-nav-item[data-settings-tab="advanced"] .settings-nav-icon { background: #ef4444 !important; }
-.settings-nav-item[data-settings-tab="security"] .settings-nav-icon { background: #06b6d4 !important; }
+.settings-nav-item[data-settings-tab="locations"] .settings-nav-icon { background: #ea580c !important; }
+.settings-nav-item[data-settings-tab="employees"] .settings-nav-icon { background: #4f46e5 !important; }
+.settings-nav-item[data-settings-tab="updates"] .settings-nav-icon { background: #7c3aed !important; }
+.settings-nav-item[data-settings-tab="advanced"] .settings-nav-icon { background: #dc2626 !important; }
+.settings-nav-item[data-settings-tab="security"] .settings-nav-icon { background: #0891b2 !important; }
 @media (max-width: 560px) {
   .settings-navigation-heading { padding: 14px 4px 10px; }
   .settings-navigation-heading p { font-size: 12px; }
