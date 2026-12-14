@@ -1165,8 +1165,12 @@ export type BackendDailyRosterApproval = {
   rejectionReason: string;
 };
 
-export async function getBackendDailyRosterApproval(month: string) {
+export async function getBackendDailyRosterApproval(
+  month: string,
+  specialties: string[] = [],
+) {
   const query = new URLSearchParams({ month });
+  if (specialties.length) query.set("specialties", JSON.stringify(specialties));
   return request<BackendDailyRosterApproval>(
     `/api/enterprise/rosters/daily/approval?${query.toString()}`,
     {},
