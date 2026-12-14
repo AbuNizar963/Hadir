@@ -36,9 +36,9 @@ if (isDeviceSecurityMigrationRelocation) {
       oldPathStillExists = false;
     }
     const normalizedSql = productionSql
-      .split("\\n")
+      .split("\n")
       .filter((line) => !line.trim().startsWith("--"))
-      .join("\\n");
+      .join("\n");
     const statements = normalizedSql.split(";").map((statement) => statement.trim()).filter(Boolean);
     const idempotentCreateOnly = statements.length > 0 && statements.every((statement) =>
       statement.startsWith("CREATE TABLE IF NOT EXISTS")
