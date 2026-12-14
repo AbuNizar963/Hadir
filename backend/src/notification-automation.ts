@@ -340,7 +340,7 @@ async function processLateRosterApprovals(env: Env, now: Date): Promise<number> 
 
   for (const monthRow of monthRows.results || []) {
     const month = String(monthRow.rosterMonth || "");
-    if (!/^\\d{4}-(0[1-9]|1[0-2])$/.test(month)) continue;
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) continue;
     const state = await env.DB
       .prepare(
         `SELECT status,specialties_json AS specialtiesJson,
