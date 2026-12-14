@@ -1,4 +1,9 @@
-import { enqueueNotificationOnce, getNotificationRecipients, getNotificationRule } from "./notification-settings-api";
+import {
+  enqueueNotificationOnce,
+  getNotificationRecipients,
+  getNotificationRule,
+  type NotificationRole,
+} from "./notification-settings-api";
 import { dailyRosterSnapshot } from "./daily-roster-approval";
 import { evaluateEmployee, systemTimeZone } from "./enterprise/service";
 import { addDays, dayKey } from "./enterprise/time";
@@ -345,16 +350,15 @@ async function processLateRosterApprovals(env: Env, now: Date): Promise<number> 
       `SELECT DISTINCT employee_id AS employeeId FROM daily_roster_assignments
         WHERE substr(roster_date,1,7)=? AND specialty IN (${specialties.map(() => "?").join(",")})`,
     ).bind(month, ...specialties).all<{ employeeId: string }>();
-    const recipientMap = new Map<string, { id: string; role: "owner" | "manager" }>();
+    const recipientMap = new Map<string, { id: string; role: NotificationRole }>();
     for (const assignment of assigned.results || []) {
       const scoped = await getNotificationRecipients(
         env.DB,
         String(assignment.employeeId || ""),
-        rule.recipients.filter((role) => role === "owner" || role === "manager"),
+        rule.recipients.filter((role) => role !== "employee"),
       );
       for (const recipient of scoped) {
-        if (recipient.role === "owner" || recipient.role === "manager")
-          recipientMap.set(recipient.id, { id: recipient.id, role: recipient.role });
+        recipientMap.set(recipient.id, { id: recipient.id, role: recipient.role });
       }
     }
     for (const recipient of recipientMap.values()) {
