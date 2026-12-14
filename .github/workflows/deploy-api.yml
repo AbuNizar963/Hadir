@@ -176,6 +176,7 @@ jobs:
           applied = {str(row.get("name")) for row in rows}
           expected = [
               "0004_consistency.sql",
+              "0004_secure_device_binding.sql",
               "0004_z_device_security.sql",
               "0019_repair_attendance_reporting_facts_status.sql",
               "0036_operational_organizational_scope.sql",
