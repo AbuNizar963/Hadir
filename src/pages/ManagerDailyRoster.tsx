@@ -494,6 +494,11 @@ export default function ManagerDailyRoster() {
             }
             return Array.from(merged.values());
           });
+          const refreshedApproval = await getBackendDailyRosterApproval(
+            month,
+            selectedSpecialties,
+          ).catch(() => null);
+          if (refreshedApproval) setApproval(refreshedApproval);
           setNotice("");
           setError("");
         } catch (cause) {
