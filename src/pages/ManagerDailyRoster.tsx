@@ -387,6 +387,19 @@ export default function ManagerDailyRoster() {
   }, [load]);
 
   useEffect(() => {
+    if (!templateLoaded.current) return;
+    let active = true;
+    getBackendDailyRosterApproval(month, selectedSpecialties)
+      .then((result) => {
+        if (active) setApproval(result);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [month, selectedSpecialties]);
+
+  useEffect(() => {
     let alive = true;
     getBackendEmployees()
       .then((rows) => { if (alive && Array.isArray(rows)) setEmployees(rows as Employee[]); })
