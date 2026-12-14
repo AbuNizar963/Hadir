@@ -6,7 +6,7 @@
  * endpoints remain the production write path.
  */
 import { CONTRACT_VERSION, DEFAULT_POLICY, ENGINE_VERSION } from "./types";
-import { addDays, dayKey, isDateKey, isValidTimeZone } from "./time";
+import { dayKey, isDateKey, isValidTimeZone } from "./time";
 import { dailyRosterApprovalDeadline, dailyRosterSnapshot } from "../daily-roster-approval";
 import {
   appendEmployeeLifecycleEvent,
@@ -121,13 +121,13 @@ export async function handleEnterpriseApi(
 
   const rosterApprovalPath = "/api/enterprise/rosters/daily/approval";
   const rosterApprovalAction = path.match(
-    /^\\/api\\/enterprise\\/rosters\\/daily\\/approval\\/(submit|approve|reject)$/,
+    /^\/api\/enterprise\/rosters\/daily\/approval\/(submit|approve|reject)$/,
   );
   if (path === rosterApprovalPath && req.method === "GET") {
     if (!canManage(currentActor))
       return json({ error: "غير مصرح" }, 403, origin);
     const month = String(url.searchParams.get("month") || "").trim();
-    if (!/^\\d{4}-(0[1-9]|1[0-2])$/.test(month))
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
       return json({ error: "الشهر غير صالح" }, 400, origin);
     const [state, snapshot] = await Promise.all([
       env.DB.prepare(
@@ -177,7 +177,7 @@ export async function handleEnterpriseApi(
       return json({ error: "اعتماد جدول المناوبات متاح للمالك فقط." }, 403, origin);
     const input = await body(req);
     const month = String(input.month || "").trim();
-    if (!/^\\d{4}-(0[1-9]|1[0-2])$/.test(month))
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
       return json({ error: "الشهر غير صالح" }, 400, origin);
     const rosterEmployees = await env.DB.prepare(
       "SELECT DISTINCT employee_id AS employeeId FROM daily_roster_assignments WHERE substr(roster_date,1,7)=? ORDER BY employee_id",
