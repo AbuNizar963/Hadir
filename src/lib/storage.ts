@@ -17,7 +17,10 @@ import {
 } from "@/lib/backend";
 import { syncEmployeesToCloud, removeEmployeeFromCloud } from "@/lib/cloudSync";
 import { getD1View } from "@/lib/d1View";
-import { hydrateLocalData } from "@/lib/cloudDataSync";
+import {
+  hydrateLocalData,
+  restoreLocalCloudDataCache,
+} from "@/lib/cloudDataSync";
 import { DEFAULT_SYSTEM_TIME_ZONE } from "@/lib/systemTimezone";
 
 export type { EmployeeRequest, RequestType } from "@/types";
@@ -219,6 +222,9 @@ export function setManagerSession(session: ManagerSession | null): void {
 
 export function seedIfEmpty(): void {
   if (backendEnabled) {
+    // Restore only a fresh cache scoped to the previously authenticated manager.
+    // The remote hydration below replaces it when the server is reachable.
+    restoreLocalCloudDataCache();
     void hydrateLocalData();
   }
 }
