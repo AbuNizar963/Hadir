@@ -29,6 +29,7 @@ EXPECTED_TAIL = [
     "0051_remove_redundant_indexes.sql",
     "0052_daily_roster_documents.sql",
     "0053_daily_roster_document_cancellations.sql",
+    "0054_notification_preferences_and_roster_approval.sql",
 ]
 
 
@@ -60,7 +61,7 @@ def verify_worker_deployment_migration_gate() -> None:
     require(
         configured == required,
         "deploy-api.yml migration preflight must require every runtime migration "
-        "from 0036 through 0050 plus 0052-0053, while leaving optional index cleanup "
+        "from 0036 through 0050 plus 0052-0054, while leaving optional index cleanup "
         "0051 outside the Worker runtime gate; "
         f"configured={configured}, required={required}",
     )
@@ -135,10 +136,10 @@ def main() -> None:
     missing = [name for name in EXPECTED_TAIL if name not in names]
     require(not missing, f"Required migration sequence is incomplete: {missing}")
 
-    tail = [name for name in names if re.match(r"^(003[6-9]|004[0-9]|005[0-3])_", name)]
-    require(tail == EXPECTED_TAIL, f"Unexpected 0036-0053 migration order: {tail}")
+    tail = [name for name in names if re.match(r"^(003[6-9]|004[0-9]|005[0-4])_", name)]
+    require(tail == EXPECTED_TAIL, f"Unexpected 0036-0054 migration order: {tail}")
     prefixes = [name[:4] for name in tail]
-    require(len(prefixes) == len(set(prefixes)), "Duplicate numeric prefixes exist in 0036-0053")
+    require(len(prefixes) == len(set(prefixes)), "Duplicate numeric prefixes exist in 0036-0054")
 
     legacy_prefixes: dict[str, list[str]] = {}
     for name in names:
