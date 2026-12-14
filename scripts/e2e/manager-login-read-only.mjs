@@ -113,9 +113,34 @@ try {
       formCount: document.querySelectorAll("form").length,
     };
   });
-  assert.equal(formState.username, "manager-e2e", "username field must be filled");
-  assert.equal(formState.passwordFilled, true, "password field must be filled");
-  assert.equal(formState.submitDisabled, false, "login submit button must be enabled");
+  if (
+    formState.username !== "manager-e2e" ||
+    !formState.passwordFilled ||
+    formState.submitDisabled !== false
+  ) {
+    const inputSnapshot = await page.locator("input").evaluateAll((inputs) =>
+      inputs.map((input) => ({
+        id: input.id,
+        name: input.name,
+        type: input.type,
+        value: input.type === "password" ? "[redacted]" : input.value,
+        required: input.required,
+        disabled: input.disabled,
+      })),
+    );
+    const formSnapshot = await page.locator("form").evaluateAll((forms) =>
+      forms.map((form) => ({
+        id: form.id,
+        action: form.action,
+        method: form.method,
+        text: form.innerText,
+        inputIds: Array.from(form.querySelectorAll("input")).map((input) => input.id),
+      })),
+    );
+    throw new Error(
+      `Login form inputs were not retained. Form state: ${JSON.stringify(formState)}\\nInputs: ${JSON.stringify(inputSnapshot)}\\nForms: ${JSON.stringify(formSnapshot)}`,
+    );
+  }
 
   await loginForm.evaluate((form) => {
     if (!(form instanceof HTMLFormElement)) {
