@@ -4,7 +4,7 @@ import {
   getNotificationRule,
   type NotificationRole,
 } from "./notification-settings-api";
-import { dailyRosterSnapshot } from "./daily-roster-approval";
+import { dailyRosterApprovalDeadline, dailyRosterSnapshot } from "./daily-roster-approval";
 import { evaluateEmployee, systemTimeZone } from "./enterprise/service";
 import { addDays, dayKey } from "./enterprise/time";
 
@@ -322,45 +322,108 @@ async function processAnomalies(env: Env, now: Date): Promise<number> {
 async function processLateRosterApprovals(env: Env, now: Date): Promise<number> {
   const rule = await getNotificationRule(env.DB, "roster_approval_late");
   if (!rule?.enabled) return 0;
-  const rows = await env.DB
+  const timeZone = await systemTimeZone(env);
+  const today = dayKey(now, timeZone);
+  const fromDay = addDays(today, -31);
+  const toDay = addDays(today, 62);
+  const monthRows = await env.DB
     .prepare(
-      `SELECT roster_month AS rosterMonth,status,specialties_json AS specialtiesJson,
-              snapshot_hash AS snapshotHash,deadline_at AS deadlineAt
-         FROM daily_roster_approval_state
-        WHERE status='pending' AND deadline_at<=?
-        ORDER BY deadline_at,roster_month
-        LIMIT 24`,
+      `SELECT DISTINCT substr(roster_date,1,7) AS rosterMonth
+         FROM daily_roster_assignments
+        WHERE roster_date>=? AND roster_date<=?
+        ORDER BY rosterMonth
+        LIMIT 6`,
     )
-    .bind(now.toISOString())
-    .all<any>();
+    .bind(fromDay, toDay)
+    .all<{ rosterMonth: string }>();
   let sent = 0;
-  for (const row of rows.results || []) {
-    const month = String(row.rosterMonth || "");
+
+  for (const monthRow of monthRows.results || []) {
+    const month = String(monthRow.rosterMonth || "");
+    if (!/^\\d{4}-(0[1-9]|1[0-2])$/.test(month)) continue;
+    const state = await env.DB
+      .prepare(
+        `SELECT status,specialties_json AS specialtiesJson,
+                snapshot_hash AS snapshotHash,deadline_at AS deadlineAt
+           FROM daily_roster_approval_state
+          WHERE roster_month=? LIMIT 1`,
+      )
+      .bind(month)
+      .first<any>();
     let specialties: string[] = [];
-    try {
-      const parsed = JSON.parse(String(row.specialtiesJson || "[]"));
-      specialties = Array.isArray(parsed) ? parsed.map(String) : [];
-    } catch {
-      continue;
+    if (state) {
+      try {
+        const parsed = JSON.parse(String(state.specialtiesJson || "[]"));
+        specialties = Array.isArray(parsed) ? parsed.map(String) : [];
+      } catch {
+        continue;
+      }
     }
     const snapshot = await dailyRosterSnapshot(env.DB, month, specialties);
     if (!snapshot.count) continue;
-    const stale = snapshot.hash !== String(row.snapshotHash || "");
-    const assigned = await env.DB.prepare(
-      `SELECT DISTINCT employee_id AS employeeId FROM daily_roster_assignments
-        WHERE substr(roster_date,1,7)=? AND specialty IN (${specialties.map(() => "?").join(",")})`,
-    ).bind(month, ...specialties).all<{ employeeId: string }>();
+    const deadlineAt = String(state?.deadlineAt || await dailyRosterApprovalDeadline(
+      env.DB,
+      month,
+      rule.deadlineTime,
+      timeZone,
+    ));
+    const deadlineMs = Date.parse(deadlineAt);
+    if (!Number.isFinite(deadlineMs) || now.getTime() < deadlineMs) continue;
+
+    const stale = Boolean(state && snapshot.hash !== String(state.snapshotHash || ""));
+    if (state?.status === "approved" && !stale) continue;
+
+    const specialtyFilter = specialties.length
+      ? ` AND specialty IN (${specialties.map(() => "?").join(",")})`
+      : "";
+    const assigned = await env.DB
+      .prepare(
+        `SELECT DISTINCT employee_id AS employeeId
+           FROM daily_roster_assignments
+          WHERE substr(roster_date,1,7)=?${specialtyFilter}
+          ORDER BY employee_id`,
+      )
+      .bind(month, ...specialties)
+      .all<{ employeeId: string }>();
+    const employeeIds = (assigned.results || [])
+      .map((row) => String(row.employeeId || ""))
+      .filter(Boolean);
     const recipientMap = new Map<string, { id: string; role: NotificationRole }>();
-    for (const assignment of assigned.results || []) {
+    for (const employeeId of employeeIds) {
+      if (rule.recipients.includes("employee")) {
+        const queued = await enqueueNotificationOnce(env.DB, {
+          eventKey: "roster_approval_late",
+          dedupeKey: `roster-approval-late:${month}:${snapshot.hash}`,
+          recipientId: employeeId,
+          recipientRole: "employee",
+          rule,
+          payload: {
+            title: "تأخر اعتماد جدول المناوبات",
+            body: `لم يعتمد جدول المناوبات لشهر ${month} بعد الموعد المحدد.`,
+            url: "/employee/attendance",
+            type: "roster-approval-late",
+          },
+          severity: "warning",
+        });
+        if (queued) sent += 1;
+      }
       const scoped = await getNotificationRecipients(
         env.DB,
-        String(assignment.employeeId || ""),
+        employeeId,
         rule.recipients.filter((role) => role !== "employee"),
       );
-      for (const recipient of scoped) {
-        recipientMap.set(recipient.id, { id: recipient.id, role: recipient.role });
-      }
+      for (const recipient of scoped)
+        recipientMap.set(recipient.id, recipient);
     }
+
+    const body = stale
+      ? `تغيرت تكليفات جدول المناوبات لشهر ${month} بعد إرساله، ويجب إعادة إرساله للاعتماد.`
+      : state?.status === "rejected"
+        ? `رُفض جدول المناوبات لشهر ${month} ولم تُرسل نسخة جديدة للاعتماد.`
+        : state?.status === "pending"
+          ? `جدول المناوبات لشهر ${month} ما زال بانتظار الاعتماد بعد الموعد المحدد.`
+          : `لم يُرسل جدول المناوبات لشهر ${month} للاعتماد قبل الموعد المحدد.`;
+
     for (const recipient of recipientMap.values()) {
       const queued = await enqueueNotificationOnce(env.DB, {
         eventKey: "roster_approval_late",
@@ -370,9 +433,7 @@ async function processLateRosterApprovals(env: Env, now: Date): Promise<number> 
         rule,
         payload: {
           title: "تأخر اعتماد جدول المناوبات",
-          body: stale
-            ? `تغيرت تكليفات جدول المناوبات لشهر ${month} بعد إرساله، ويجب إعادة إرساله للاعتماد.`
-            : `جدول المناوبات لشهر ${month} ما زال بانتظار الاعتماد بعد الموعد المحدد.`,
+          body,
           url: "/manager/daily-roster",
           type: "roster-approval-late",
         },
