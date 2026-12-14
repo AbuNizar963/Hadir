@@ -31,6 +31,7 @@ async function notifyEmployeeAndManagers(
     dedupeKey: string;
     employeeId: string;
     employeeName: string;
+    employeeBody: string;
     title: string;
     body: string;
     url: string;
@@ -47,7 +48,7 @@ async function notifyEmployeeAndManagers(
       rule,
       payload: {
         title: input.title,
-        body: input.body,
+        body: input.employeeBody,
         url: input.url,
         type: input.eventKey,
       },
@@ -165,6 +166,7 @@ async function processEmployeeShifts(env: Env, now: Date): Promise<number> {
           dedupeKey: `missing-checkout:${shift.shiftId}`,
           employeeId: employee.id,
           employeeName: evaluation.employee.name,
+          employeeBody: "انتهى وقت مناوبتك ولم تسجل الانصراف بعد. يرجى تسجيل الانصراف أو مراجعة المسؤول.",
           title: "لم يتم تسجيل الانصراف",
           body: `لم يُسجل انصراف ${evaluation.employee.name} بعد نهاية المناوبة المحددة.`,
           url: "/employee/attendance",
