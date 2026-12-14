@@ -251,3 +251,59 @@ body {
 }
 .manager-page-header:not(:has(.manager-page-header-actions)) { display: none !important; }
 .manager-page-header:has(.manager-page-header-actions) { padding-top: 10px !important; padding-bottom: 10px !important; }
+
+
+/* Settings-only visual system: a calm blue accent replaces the app-wide green
+   without changing attendance status colors or the rest of the application. */
+.settings-page {
+  --primary: 215 82% 56%;
+  --primary-foreground: 0 0% 100%;
+  --ring: 215 82% 56%;
+  --accent: 225 72% 96%;
+  --accent-foreground: 222 47% 20%;
+}
+.dark .settings-page {
+  --primary: 213 90% 68%;
+  --primary-foreground: 222 47% 11%;
+  --ring: 213 90% 68%;
+  --accent: 222 35% 18%;
+  --accent-foreground: 210 25% 96%;
+}
+.settings-page,
+.settings-page * {
+  min-width: 0;
+}
+.settings-page .settings-tab-panel {
+  width: 100%;
+  min-width: 0;
+}
+.settings-page .settings-tab-panel img,
+.settings-page .settings-tab-panel svg {
+  max-width: 100%;
+}
+.settings-page .settings-tab-panel input,
+.settings-page .settings-tab-panel select,
+.settings-page .settings-tab-panel textarea {
+  max-width: 100%;
+}
+@media (max-width: 639px) {
+  .settings-page .settings-tab-panel > * {
+    min-width: 0;
+  }
+  .settings-page .settings-tab-panel .rounded-3xl,
+  .settings-page .settings-tab-panel .rounded-2xl {
+    max-width: 100%;
+  }
+  .settings-page .settings-tab-panel button {
+    min-height: 2.5rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-page *,
+  .settings-page *::before,
+  .settings-page *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
