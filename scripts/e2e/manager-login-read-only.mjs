@@ -1,0 +1,136 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+
+const baseUrl = process.env.BASE_URL || "http://127.0.0.1:4173";
+const browser = await chromium.launch({ headless: true });
+const requests = [];
+
+try {
+  const page = await browser.newPage();
+
+  await page.route("**/api/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const method = request.method().toUpperCase();
+    requests.push({ path: url.pathname, method });
+
+    if (url.pathname === "/api/auth/login" && method === "POST") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          token: "e2e-manager-token",
+          kind: "admin",
+          user: {
+            id: "e2e-manager",
+            name: "مدير الاختبار",
+            username: "manager-e2e",
+            role: "owner",
+          },
+        }),
+      });
+      return;
+    }
+
+    if (url.pathname === "/api/employees" && method === "GET") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify([
+          {
+            id: "employee-1",
+            name: "موظف الاختبار",
+            jobNumber: "1001",
+            role: "staff",
+            avatar: null,
+          },
+        ]),
+      });
+      return;
+    }
+
+    if (url.pathname === "/api/manager/workforce-controls" && method === "GET") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: "[]",
+      });
+      return;
+    }
+
+    if (url.pathname === "/api/me" && method === "GET") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          user: {
+            id: "e2e-manager",
+            name: "مدير الاختبار",
+            username: "manager-e2e",
+            role: "owner",
+          },
+        }),
+      });
+      return;
+    }
+
+    if (
+      url.pathname === "/api/audit" ||
+      url.pathname === "/api/requests"
+    ) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: "[]",
+      });
+      return;
+    }
+
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: "[]",
+    });
+  });
+
+  await page.goto(`${baseUrl}/manager/login`, { waitUntil: "domcontentloaded" });
+  await page.getByLabel("اسم المستخدم").fill("manager-e2e");
+  await page.getByLabel("كلمة المرور").fill("e2e-only-password");
+  await page.getByRole("button", { name: "دخول الإدارة" }).click();
+  await page.waitForURL((url) => url.pathname.endsWith("/manager"), {
+    timeout: 15000,
+  });
+
+  const loginRequests = requests.filter(
+    ({ path }) => path === "/api/auth/login" && methodIsPost(requests, path),
+  );
+  assert.ok(loginRequests.length > 0, "manager login endpoint must be called");
+
+  const employeeWrites = requests.filter(
+    ({ path, method }) =>
+      /^\/api\/employees(?:\/|$)/.test(path) &&
+      ["POST", "PUT", "PATCH", "DELETE"].includes(method),
+  );
+  assert.deepEqual(
+    employeeWrites,
+    [],
+    "manager login must not create, update, or delete employees",
+  );
+
+  assert.ok(
+    requests.some(
+      ({ path, method }) => path === "/api/employees" && method === "GET",
+    ),
+    "manager login must fetch the employee list",
+  );
+
+  console.log(
+    "PASS: authenticated manager login hydrates employees without employee mutation requests.",
+  );
+} finally {
+  await browser.close();
+}
+
+function methodIsPost(entries, path) {
+  return entries.some((entry) => entry.path === path && entry.method === "POST");
+}
