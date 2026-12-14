@@ -100,8 +100,12 @@ try {
 
   await page.goto(`${baseUrl}/manager/login`, { waitUntil: "domcontentloaded" });
   const loginForm = page.locator("form").first();
-  await loginForm.locator("#manager-password").fill("e2e-only-password");
-  await loginForm.locator("#manager-username").fill("manager-e2e");
+  const passwordInput = loginForm.locator("#manager-password");
+  const usernameInput = loginForm.locator("#manager-username");
+  await passwordInput.click();
+  await passwordInput.pressSequentially("e2e-only-password");
+  await usernameInput.click();
+  await usernameInput.pressSequentially("manager-e2e");
   const formState = await loginForm.evaluate((form) => {
     const username = form.querySelector("#manager-username");
     const password = form.querySelector("#manager-password");
