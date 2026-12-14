@@ -318,12 +318,11 @@ async function processLateRosterApprovals(env: Env, now: Date): Promise<number> 
   return sent;
 }
 
-export async function runAttendanceNotifications(env: Env): Promise<{
+export async function runAttendanceNotifications(env: Env, now = new Date()): Promise<{
   shiftNotifications: number;
   anomalyNotifications: number;
   rosterNotifications: number;
 }> {
-  const now = new Date();
   const [shiftNotifications, anomalyNotifications, rosterNotifications] =
     await Promise.all([
       processEmployeeShifts(env, now),
