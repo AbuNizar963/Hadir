@@ -14,7 +14,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test:attendance-pending-store": "bun test scripts/attendance-pending-store.test.ts",
-    "test:e2e:attendance-dashboard": "node scripts/e2e/manager-dashboard-attendance-consistency.mjs"
+    "test:e2e:attendance-dashboard": "node scripts/e2e/manager-dashboard-attendance-consistency.mjs",
+    "test:manager-login-read-only": "node scripts/test-manager-login-read-only.mjs"
   },
   "dependencies": {
     "@fingerprintjs/fingerprintjs": "^5.3.0",
