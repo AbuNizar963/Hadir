@@ -146,7 +146,7 @@ test("editing employee details does not rewrite an unchanged schedule or collide
     CREATE TABLE IF NOT EXISTS employee_checkout_policies (employee_id TEXT PRIMARY KEY,early_checkout_minutes INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL);
   `);
   d1.d1.exec("INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at) VALUES('owner-edit','owner-edit','x','مالك النظام','owner',1,'2026-01-01T00:00:00.000Z')");
-  d1.d1.exec("INSERT INTO employees(id,job_number,name,phone,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes,rotation_days_on,rotation_days_off) VALUES('emp-edit','201','قبل التعديل','111','active','ADMIN','09:00','16:00','[0,1,2,3,4]',10,4,4)");
+  d1.d1.exec("INSERT INTO employees(id,job_number,name,phone,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes,rotation_days_on,rotation_days_off) VALUES('emp-edit','201','قبل التعديل','111','active','ADMIN','09:00','16:00','[0,1,2,3,4]',10,NULL,NULL)");
   const today = dayKey(new Date(), "Asia/Damascus");
   const future = addDays(today, 30);
   const futureMinusOne = addDays(future, -1);
@@ -178,8 +178,8 @@ test("editing employee details does not rewrite an unchanged schedule or collide
         workEndTime: "16:00",
         gracePeriodMinutes: 10,
         workDays: [0, 1, 2, 3, 4],
-        rotationDaysOn: 4,
-        rotationDaysOff: 4,
+        rotationDaysOn: 7,
+        rotationDaysOff: 7,
       }),
     }),
     { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
