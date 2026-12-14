@@ -179,14 +179,26 @@ jobs:
           raw="$(npx wrangler d1 execute "$D1_DATABASE_NAME" --remote --json \
             --command 'SELECT name FROM d1_migrations ORDER BY name')"
           npx wrangler d1 execute hadir --remote --json --command 'PRAGMA table_info(attendance_reporting_facts)' > /tmp/hadir-attendance-reporting-columns.json
+          npx wrangler d1 execute hadir --remote --json --command 'PRAGMA table_info(employees)' > /tmp/hadir-employees-columns.json
           columns_raw="$(cat /tmp/hadir-attendance-reporting-columns.json)"
-          python - "$raw" "$columns_raw" <<'PY'
+          employee_columns_raw="$(cat /tmp/hadir-employees-columns.json)"
+          python - "$raw" "$columns_raw" "$employee_columns_raw" <<'PY'
           import json
           import sys
           from pathlib import Path
 
           payload = json.loads(sys.argv[1])
           columns_payload = json.loads(sys.argv[2])
+          employee_columns_payload = json.loads(sys.argv[3])
+          employee_column_rows = []
+          for item in employee_columns_payload if isinstance(employee_columns_payload, list) else [employee_columns_payload]:
+              employee_column_rows.extend(item.get("results") or [])
+          employee_columns = {str(row.get("name")) for row in employee_column_rows}
+          if not employee_columns or "device_fingerprint" not in employee_columns:
+              raise SystemExit(
+                  "Refusing to apply Production device-security migration: "
+                  "employees.device_fingerprint must already exist."
+              )
           column_rows = []
           for item in columns_payload if isinstance(columns_payload, list) else [columns_payload]:
               column_rows.extend(item.get("results") or [])
@@ -206,6 +218,12 @@ jobs:
                   "Refusing to apply Production migrations: the historical 0004_consistency.sql "
                   "bootstrap baseline must already be recorded. Its clean-install-only correction "
                   "must never be replayed against an existing Production database."
+              )
+          device_binding_baseline = "0004_secure_device_binding.sql"
+          if device_binding_baseline not in applied:
+              raise SystemExit(
+                  "Refusing to apply Production migrations: the historical device-binding "
+                  "column migration must already be recorded."
               )
           attendance_source_baseline = "0019_repair_attendance_reporting_facts_status.sql"
           if attendance_source_baseline not in applied:
