@@ -264,6 +264,7 @@ jobs:
               "0051_remove_redundant_indexes.sql",
               "0052_daily_roster_documents.sql",
               "0053_daily_roster_document_cancellations.sql",
+              "0054_notification_preferences_and_roster_approval.sql",
           ]
           missing = [name for name in expected if name not in applied]
           if missing:
