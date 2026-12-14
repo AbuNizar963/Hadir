@@ -149,8 +149,8 @@ DROP TRIGGER IF EXISTS trg_attendance_reporting_source_after_events_update;
   try {
     const historicalSnapshot = execFileSync("git", ["show", base + ":" + stageSystemSnapshotPath], { encoding: "utf8" });
     const updatedSnapshot = execFileSync("git", ["show", "HEAD:" + stageSystemSnapshotPath], { encoding: "utf8" });
-    const kvTable = /CREATE TABLE _cf_KV \([\\s\\S]*?\) WITHOUT ROWID;\\n\\n/;
-    const ledgerTable = /CREATE TABLE "d1_migrations"\([\\s\\S]*?\);\\n\\n/;
+    const kvTable = /CREATE TABLE _cf_KV \([\s\S]*?\) WITHOUT ROWID;\n\n/;
+    const ledgerTable = /CREATE TABLE "d1_migrations"\([\s\S]*?\);\n\n/;
     if (!kvTable.test(historicalSnapshot) || !ledgerTable.test(historicalSnapshot)) {
       findings.push("stage snapshot must contain the two known Cloudflare-owned system tables before their removal");
     } else {
