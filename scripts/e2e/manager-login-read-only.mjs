@@ -115,9 +115,10 @@ try {
     const submit = form.querySelector('button[type="submit"]');
     return {
       username: username instanceof HTMLInputElement ? username.value : null,
-      passwordFilled: password instanceof HTMLInputElement && password.value.length > 0,
-      submitDisabled: submit instanceof HTMLButtonElement ? submit.disabled : null,
-      formCount: document.querySelectorAll("form").length,
+      passwordFilled:
+        password instanceof HTMLInputElement && password.value.length > 0,
+      submitDisabled:
+        submit instanceof HTMLButtonElement ? submit.disabled : null,
     };
   });
   if (
@@ -141,7 +142,9 @@ try {
         action: form.action,
         method: form.method,
         text: form.innerText,
-        inputIds: Array.from(form.querySelectorAll("input")).map((input) => input.id),
+        inputIds: Array.from(form.querySelectorAll("input")).map(
+          (input) => input.id,
+        ),
       })),
     );
     throw new Error(
@@ -149,12 +152,7 @@ try {
     );
   }
 
-  await loginForm.evaluate((form) => {
-    if (!(form instanceof HTMLFormElement)) {
-      throw new Error("Manager login form was not found");
-    }
-    form.requestSubmit();
-  });
+  await page.getByRole("button", { name: "دخول الإدارة" }).click();
   try {
     await page.waitForURL((url) => url.pathname.endsWith("/manager"), {
       timeout: 10000,
@@ -167,7 +165,8 @@ try {
   }
 
   const loginRequests = requests.filter(
-    ({ path }) => path === "/api/auth/login" && methodIsPost(requests, path),
+    ({ path, method }) =>
+      path === "/api/auth/login" && method === "POST",
   );
   assert.ok(loginRequests.length > 0, "manager login endpoint must be called");
 
@@ -184,7 +183,9 @@ try {
 
   const employeeReads = requests.filter(
     ({ path, method }) =>
-      (path.endsWith("/") ? path.slice(0, -1) : path) === "/api/employees" && method === "GET",
+      (path.endsWith("/") ? path.slice(0, -1) : path) ===
+        "/api/employees" &&
+      method === "GET",
   );
   assert.ok(
     employeeReads.length > 0,
@@ -199,6 +200,3 @@ try {
   await browser.close();
 }
 
-function methodIsPost(entries, path) {
-  return entries.some((entry) => entry.path === path && entry.method === "POST");
-}
