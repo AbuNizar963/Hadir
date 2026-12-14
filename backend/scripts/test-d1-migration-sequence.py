@@ -63,7 +63,7 @@ def verify_worker_deployment_migration_gate() -> None:
     )
 
     configured = re.findall(r'"([^"]+\.sql)"', match.group(1))
-    required = ["0004_z_device_security.sql"] + [
+    required = ["0004_consistency.sql", "0004_z_device_security.sql"] + [
         name for name in EXPECTED_TAIL if name != "0051_remove_redundant_indexes.sql"
     ]
     require(
