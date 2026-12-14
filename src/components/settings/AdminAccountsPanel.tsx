@@ -527,21 +527,21 @@ export default function AdminAccountsPanel() {
               className="grid min-w-0 grid-cols-2 items-center gap-x-3 gap-y-3 rounded-xl bg-secondary/30 p-4 text-sm sm:grid-cols-4 sm:p-3"
             >
               <span className="min-w-0 break-words">
-                <span className="block text-[10px] text-muted-foreground sm:hidden">الاسم</span>
-                <span className="font-bold">{owner?.name || settings.ownerName || "المالك"}</span>
+                <span className="block text-[10px] text-muted-foreground sm:hidden">\n                  الاسم\n                </span>
+                <span className="font-bold">\n                  {owner?.name || settings.ownerName || "المالك"}\n                </span>
               </span>
               <span className="min-w-0 break-all">
                 <span className="block text-[10px] text-muted-foreground sm:hidden">
                   اسم المستخدم
                 </span>
-                <span className="mono break-all">{owner?.username || settings.ownerUsername || "AbuNizar"}</span>
+                <span className="mono break-all">\n                  {owner?.username || settings.ownerUsername || "AbuNizar"}\n                </span>
               </span>
               <span className="min-w-0">
-                <span className="block text-[10px] text-muted-foreground sm:hidden">الدور</span>
+                <span className="block text-[10px] text-muted-foreground sm:hidden">\n                  الدور\n                </span>
                 <span className="text-primary font-bold">مالك</span>
               </span>
               <span className="min-w-0 text-xs">
-                <span className="block text-[10px] text-muted-foreground sm:hidden">الحالة</span>
+                <span className="block text-[10px] text-muted-foreground sm:hidden">\n                  الحالة\n                </span>
                 دائمًا فعال
               </span>
             </div>
@@ -551,7 +551,7 @@ export default function AdminAccountsPanel() {
                 className="grid min-w-0 grid-cols-2 items-center gap-x-3 gap-y-3 rounded-xl bg-secondary/30 p-4 text-sm sm:grid-cols-4 sm:p-3"
               >
                 <span className="min-w-0 break-words">
-                  <span className="block text-[10px] text-muted-foreground sm:hidden">الاسم</span>
+                  <span className="block text-[10px] text-muted-foreground sm:hidden">\n                  الاسم\n                </span>
                   <span className="font-bold">{account.name}</span>
                 </span>
                 <span className="min-w-0 break-all">
@@ -561,7 +561,7 @@ export default function AdminAccountsPanel() {
                   <span className="mono break-all">{account.username}</span>
                 </span>
                 <span className="min-w-0">
-                  <span className="block text-[10px] text-muted-foreground sm:hidden">الدور</span>
+                  <span className="block text-[10px] text-muted-foreground sm:hidden">\n                  الدور\n                </span>
                   <span className="text-primary">
                     {account.role === "manager" ? "مدير" : "مشرف"}
                   </span>
