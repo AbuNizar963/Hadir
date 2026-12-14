@@ -24,6 +24,12 @@ const isDeviceSecurityMigrationRelocation =
   && stageMigrations.length === 1
   && stageMigrations[0] === deviceSecurityStagePath;
 
+const requestDateBootstrapRepairPath = "backend/migrations/0004_consistency.sql";
+const isRequestDateBootstrapRepair =
+  productionMigrations.length === 1
+  && productionMigrations[0] === requestDateBootstrapRepairPath
+  && stageMigrations.length === 0;
+
 if (isDeviceSecurityMigrationRelocation) {
   try {
     const historicalSql = execFileSync("git", ["show", base + ":" + deviceSecurityOldPath], { encoding: "utf8" });
@@ -59,6 +65,23 @@ if (isDeviceSecurityMigrationRelocation) {
       findings.push("device security migration must sort after the column-adding device binding migration");
   } catch {
     findings.push("device security migration relocation could not be verified against the base and head trees");
+  }
+} else if (isRequestDateBootstrapRepair) {
+  try {
+    const historicalSql = execFileSync("git", ["show", base + ":" + requestDateBootstrapRepairPath], { encoding: "utf8" });
+    const updatedSql = execFileSync("git", ["show", "HEAD:" + requestDateBootstrapRepairPath], { encoding: "utf8" });
+    const oldRequestSchema = "  created_at TEXT NOT NULL\\n);\\n\\nINSERT INTO requests_v2";
+    const newRequestSchema = "  created_at TEXT NOT NULL,\\n  start_date TEXT,\\n  end_date TEXT\\n);\\n\\nINSERT INTO requests_v2";
+    if (historicalSql.split(oldRequestSchema).length !== 2
+      || updatedSql !== historicalSql.replace(oldRequestSchema, newRequestSchema)) {
+      findings.push("0004_consistency.sql may only add nullable start_date/end_date columns to requests_v2 for clean bootstrap");
+    }
+    const stageSql = execFileSync("git", ["show", "HEAD:backend/migrations-stage/0000_production_tables_snapshot.sql"], { encoding: "utf8" });
+    if (!/CREATE TABLE "requests" \\([\\s\\S]*?start_date TEXT[\\s\\S]*?end_date TEXT[\\s\\S]*?\\);/.test(stageSql)) {
+      findings.push("stage production-schema snapshot must already include requests.start_date and requests.end_date");
+    }
+  } catch {
+    findings.push("request-date bootstrap repair could not be verified against the base and head trees");
   }
 } else if (productionMigrations.length || stageMigrations.length) {
   if (productionMigrations.length !== 1 || stageMigrations.length !== 1) {
@@ -237,4 +260,4 @@ if (findings.length) {
   process.exit(1);
 }
 
-console.log("Safe-PR guard passed: " + changed.length + " changed files; schema changes are absent or limited to one byte-identical next-sequence production/stage pair, the exact idempotent device-security migration relocation, or a checked-in index-only rollback; no remote operations or recognized secret patterns.");
+console.log("Safe-PR guard passed: " + changed.length + " changed files; schema changes are absent or limited to one byte-identical next-sequence production/stage pair, the exact idempotent device-security migration relocation, the exact clean-bootstrap request-date schema correction, or a checked-in index-only rollback; no remote operations or recognized secret patterns.");
