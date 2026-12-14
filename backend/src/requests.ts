@@ -164,7 +164,7 @@ async function adminCanAccessEmployee(
   );
 }
 
-export async function getRequestNotificationRecipients(
+export async function getRequestNotificationRecipientRoles(
   db: D1Database,
   employeeId: string,
 ): Promise<Array<{ id: string; role: NotificationRole }>> {
@@ -174,6 +174,15 @@ export async function getRequestNotificationRecipients(
     db,
     employeeId,
     rule.recipients.filter((role) => role !== "employee"),
+  );
+}
+
+export async function getRequestNotificationRecipients(
+  db: D1Database,
+  employeeId: string,
+): Promise<string[]> {
+  return (await getRequestNotificationRecipientRoles(db, employeeId)).map(
+    (recipient) => recipient.id,
   );
 }
 
