@@ -159,13 +159,17 @@ export function saveCloudDataCache(
   const resolved = resolveStorage(storage);
   if (!resolved || !isRecord(snapshot)) return false;
 
-  const accountId = snapshot.accountId.trim();
-  const cachedAt = Date.parse(snapshot.cachedAt);
   if (
-    !accountId ||
-    !Number.isFinite(cachedAt) ||
+    typeof snapshot.accountId !== "string" ||
+    typeof snapshot.cachedAt !== "string" ||
     !isValidSnapshotData(snapshot)
   ) {
+    return false;
+  }
+
+  const accountId = snapshot.accountId.trim();
+  const cachedAt = Date.parse(snapshot.cachedAt);
+  if (!accountId || !Number.isFinite(cachedAt)) {
     return false;
   }
 
