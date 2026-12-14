@@ -22,6 +22,7 @@ import {
   getConfiguredSystemTimeZone,
 } from "./system-timezone";
 import { runNotificationOutbox } from "./notification-outbox";
+import { runAttendanceNotifications } from "./notification-automation";
 import {
   enqueueMissingAttendanceFactRebuilds,
   processAttendanceDerivativeRebuildQueue,
@@ -384,6 +385,19 @@ export default {
   ) {
     if (typeof (base as any).scheduled === "function")
       await (base as any).scheduled(controller, env, ctx);
+
+    // Attendance reminders and overdue roster approvals are evaluated on the
+    // same bounded five-minute schedule as durable push delivery.
+    ctx.waitUntil(
+      runAttendanceNotifications(env)
+        .then((result) => {
+          if (result.shiftNotifications + result.anomalyNotifications + result.rosterNotifications > 0)
+            console.log("[attendance-notifications]", JSON.stringify(result));
+        })
+        .catch((error) =>
+          console.error("[attendance-notifications] failed", error),
+        ),
+    );
 
     // Durable push delivery is polled on every five-minute cron tick.
     ctx.waitUntil(
