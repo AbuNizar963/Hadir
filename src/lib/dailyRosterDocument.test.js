@@ -225,6 +225,6 @@ test("daily roster watermark text uses its own typography settings", () => {
       },
     },
   });
-  assert.match(built.html, /<span style="font-family:'Amiri';font-size:15pt;font-weight:700;">علامة أمنية<\\/span>/);
+  assert.match(built.html, /<span style="font-family:'Amiri';font-size:15pt;font-weight:700;">علامة أمنية<\/span>/);
   assert.match(built.html, /class="watermark-text-pattern"/);
 });
