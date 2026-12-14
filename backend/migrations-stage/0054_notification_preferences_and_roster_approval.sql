@@ -71,12 +71,14 @@ CREATE INDEX IF NOT EXISTS idx_daily_roster_approval_events_month
 
 CREATE TRIGGER IF NOT EXISTS daily_roster_approval_events_immutable_update
 BEFORE UPDATE ON daily_roster_approval_events
+FOR EACH ROW
 BEGIN
   SELECT RAISE(ABORT, 'daily roster approval events are append-only');
 END;
 
 CREATE TRIGGER IF NOT EXISTS daily_roster_approval_events_immutable_delete
 BEFORE DELETE ON daily_roster_approval_events
+FOR EACH ROW
 BEGIN
   SELECT RAISE(ABORT, 'daily roster approval events are append-only');
 END;
