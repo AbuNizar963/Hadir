@@ -16,7 +16,9 @@ CREATE TABLE requests_v2 (
   type TEXT NOT NULL CHECK (type IN ('permission','leave','checkout')),
   reason TEXT,
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','confirmed','cancelled')),
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  start_date TEXT,
+  end_date TEXT
 );
 
 INSERT INTO requests_v2 (id, employee_id, employee_name, job_number, type, reason, status, created_at)
