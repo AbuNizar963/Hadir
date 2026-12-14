@@ -178,12 +178,24 @@ jobs:
           set -euo pipefail
           raw="$(npx wrangler d1 execute "$D1_DATABASE_NAME" --remote --json \
             --command 'SELECT name FROM d1_migrations ORDER BY name')"
-          python - "$raw" <<'PY'
+          columns_raw="$(npx wrangler d1 execute "$D1_DATABASE_NAME" --remote --json \
+            --command 'PRAGMA table_info(attendance_reporting_facts)')"
+          python - "$raw" "$columns_raw" <<'PY'
           import json
           import sys
           from pathlib import Path
 
           payload = json.loads(sys.argv[1])
+          columns_payload = json.loads(sys.argv[2])
+          column_rows = []
+          for item in columns_payload if isinstance(columns_payload, list) else [columns_payload]:
+              column_rows.extend(item.get("results") or [])
+          columns = {str(row.get("name")) for row in column_rows}
+          if not columns or "attendance_source" in columns:
+              raise SystemExit(
+                  "Refusing to apply Production attendance-source repair: "
+                  "attendance_reporting_facts must exist and attendance_source must be absent."
+              )
           rows = []
           for item in payload if isinstance(payload, list) else [payload]:
               rows.extend(item.get("results") or [])
@@ -194,6 +206,12 @@ jobs:
                   "Refusing to apply Production migrations: the historical 0004_consistency.sql "
                   "bootstrap baseline must already be recorded. Its clean-install-only correction "
                   "must never be replayed against an existing Production database."
+              )
+          attendance_source_baseline = "0019_repair_attendance_reporting_facts_status.sql"
+          if attendance_source_baseline not in applied:
+              raise SystemExit(
+                  "Refusing to apply Production migrations: the historical 0019 reporting-facts "
+                  "baseline must already be recorded before the attendance-source repair."
               )
           historical = "0036_operational_organizational_scope.sql"
           if historical not in applied:
@@ -225,6 +243,7 @@ jobs:
               "0052_daily_roster_documents.sql",
               "0053_daily_roster_document_cancellations.sql",
               "0054_notification_preferences_and_roster_approval.sql",
+              "0055_attendance_reporting_source_repair.sql",
           ]
           files = {path.name for path in Path("migrations").glob("*.sql")}
           missing_files = sorted(set(expected) - files)
@@ -274,6 +293,7 @@ jobs:
               "0052_daily_roster_documents.sql",
               "0053_daily_roster_document_cancellations.sql",
               "0054_notification_preferences_and_roster_approval.sql",
+              "0055_attendance_reporting_source_repair.sql",
           ]
           missing = [name for name in expected if name not in applied]
           if missing:
