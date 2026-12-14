@@ -523,27 +523,45 @@ export default function AdminAccountsPanel() {
               <span>الدور</span>
               <span>الحالة / إجراء</span>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-xl bg-secondary/30 text-sm items-center min-w-0 [&>span]:min-w-0 [&>span]:break-words">
-              <span className="font-bold">
-                {owner?.name || settings.ownerName || "المالك"}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-3 p-4 sm:p-3 rounded-xl bg-secondary/30 text-sm items-center min-w-0">
+              <span className="min-w-0 break-words">
+                <span className="block text-[10px] text-muted-foreground sm:hidden">الاسم</span>
+                <span className="font-bold">{owner?.name || settings.ownerName || "المالك"}</span>
               </span>
-              <span className="mono">
-                {owner?.username || settings.ownerUsername || "AbuNizar"}
+              <span className="min-w-0 break-all">
+                <span className="block text-[10px] text-muted-foreground sm:hidden">اسم المستخدم</span>
+                <span className="mono break-all">{owner?.username || settings.ownerUsername || "AbuNizar"}</span>
               </span>
-              <span className="text-primary font-bold">مالك</span>
-              <span className="text-xs">دائمًا فعال</span>
+              <span className="min-w-0">
+                <span className="block text-[10px] text-muted-foreground sm:hidden">الدور</span>
+                <span className="text-primary font-bold">مالك</span>
+              </span>
+              <span className="min-w-0 text-xs">
+                <span className="block text-[10px] text-muted-foreground sm:hidden">الحالة</span>
+                دائمًا فعال
+              </span>
             </div>
             {displayAccounts.map((account) => (
               <div
                 key={account.id}
-                className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-xl bg-secondary/30 text-sm items-center min-w-0 [&>span]:min-w-0 [&>span]:break-words"
+                className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-3 p-4 sm:p-3 rounded-xl bg-secondary/30 text-sm items-center min-w-0"
               >
-                <span className="font-bold">{account.name}</span>
-                <span className="mono break-all">{account.username}</span>
-                <span className="text-primary">
-                  {account.role === "manager" ? "مدير" : "مشرف"}
+                <span className="min-w-0 break-words">
+                  <span className="block text-[10px] text-muted-foreground sm:hidden">الاسم</span>
+                  <span className="font-bold">{account.name}</span>
                 </span>
-                <span className="flex flex-wrap gap-2 items-center">
+                <span className="min-w-0 break-all">
+                  <span className="block text-[10px] text-muted-foreground sm:hidden">اسم المستخدم</span>
+                  <span className="mono break-all">{account.username}</span>
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[10px] text-muted-foreground sm:hidden">الدور</span>
+                  <span className="text-primary">
+                    {account.role === "manager" ? "مدير" : "مشرف"}
+                  </span>
+                </span>
+                <span className="flex min-w-0 flex-wrap gap-2 items-center">
+                  <span className="w-full text-[10px] text-muted-foreground sm:hidden">الحالة والإجراءات</span>
                   <button
                     type="button"
                     onClick={() => void toggle(account.id, account.active)}
