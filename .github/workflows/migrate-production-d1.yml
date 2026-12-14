@@ -199,6 +199,7 @@ jobs:
                   "Refusing to apply: the conflicting new 0036 name is already in the Production ledger."
               )
           expected = [
+              "0004_z_device_security.sql",
               "0037_hr_leave_completion.sql",
               "0038_employee_lifecycle_immutable.sql",
               "0039_hr_leave_attachment_retention.sql",
@@ -246,6 +247,7 @@ jobs:
               rows.extend(item.get("results") or [])
           applied = {str(row.get("name")) for row in rows}
           expected = [
+              "0004_z_device_security.sql",
               "0036_operational_organizational_scope.sql",
               "0037_hr_leave_completion.sql",
               "0038_employee_lifecycle_immutable.sql",
