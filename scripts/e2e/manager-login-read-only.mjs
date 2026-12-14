@@ -103,9 +103,11 @@ try {
   const passwordInput = loginForm.locator("#manager-password");
   const usernameInput = loginForm.locator("#manager-username");
   await passwordInput.click();
-  await passwordInput.pressSequentially("e2e-only-password");
+  await passwordInput.pressSequentially("e2e-only-password", { delay: 35 });
+  await page.waitForTimeout(150);
   await usernameInput.click();
-  await usernameInput.pressSequentially("manager-e2e");
+  await usernameInput.pressSequentially("manager-e2e", { delay: 35 });
+  await page.waitForTimeout(150);
   const formState = await loginForm.evaluate((form) => {
     const username = form.querySelector("#manager-username");
     const password = form.querySelector("#manager-password");
