@@ -34,14 +34,14 @@ const attendanceSourceHistoryPath = "backend/migrations/0019_repair_attendance_r
 const attendanceSourceRepairName = "0055_attendance_reporting_source_repair.sql";
 const attendanceSourceRepairPath = "backend/migrations/" + attendanceSourceRepairName;
 const attendanceSourceStagePath = "backend/migrations-stage/" + attendanceSourceRepairName;
+const stageSystemSnapshotPath = "backend/migrations-stage/0000_production_tables_snapshot.sql";
 const isAttendanceSourceBootstrapRepair =
   productionMigrations.length === 2
   && productionMigrations.includes(attendanceSourceHistoryPath)
   && productionMigrations.includes(attendanceSourceRepairPath)
-  && stageMigrations.length === 1
-  && stageMigrations[0] === attendanceSourceStagePath;
-
-const stageSystemSnapshotPath = "backend/migrations-stage/0000_production_tables_snapshot.sql";
+  && stageMigrations.includes(attendanceSourceStagePath)
+  && stageMigrations.length <= 2
+  && stageMigrations.every((path) => path === attendanceSourceStagePath || path === stageSystemSnapshotPath);
 const isStageSnapshotSystemTablesCleanup =
   productionMigrations.length === 0
   && stageMigrations.length === 1
@@ -141,6 +141,16 @@ DROP TRIGGER IF EXISTS trg_attendance_reporting_source_after_events_update;
     const stageRepairSql = execFileSync("git", ["show", "HEAD:" + attendanceSourceStagePath], { encoding: "utf8" });
     if (productionRepairSql !== expectedRepairSql || stageRepairSql !== productionRepairSql) {
       findings.push("0055 attendance-source repair must be the exact guarded ALTER/index/trigger restoration and byte-identical in production/stage");
+    }
+    if (stageMigrations.includes(stageSystemSnapshotPath)) {
+      const historicalSnapshot = execFileSync("git", ["show", base + ":" + stageSystemSnapshotPath], { encoding: "utf8" });
+      const updatedSnapshot = execFileSync("git", ["show", "HEAD:" + stageSystemSnapshotPath], { encoding: "utf8" });
+      const kvTable = /CREATE TABLE _cf_KV \([\s\S]*?\) WITHOUT ROWID;\n\n/;
+      const ledgerTable = /CREATE TABLE "d1_migrations"\([\s\S]*?\);\n\n/;
+      if (!kvTable.test(historicalSnapshot) || !ledgerTable.test(historicalSnapshot)
+        || updatedSnapshot !== historicalSnapshot.replace(kvTable, "").replace(ledgerTable, "")) {
+        findings.push("stage snapshot may only omit the Cloudflare-owned _cf_KV and d1_migrations tables");
+      }
     }
   } catch {
     findings.push("attendance-source bootstrap repair could not be verified against the base and head trees");
