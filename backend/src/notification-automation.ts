@@ -74,7 +74,7 @@ async function notifyEmployeeAndManagers(
       payload: {
         title: input.title,
         body: input.body,
-        url: "/manager/attendance",
+        url: "/manager",
         type: input.eventKey,
       },
       severity: "warning",
@@ -243,7 +243,7 @@ async function processEmployeeShifts(env: Env, now: Date): Promise<number> {
             payload: {
               title: "غياب موظف",
               body: `لم يُسجل حضور ${evaluation.employee.name} للمناوبة المجدولة.`,
-              url: "/manager/attendance",
+              url: "/manager",
               type: "employee-absence",
             },
             severity: "warning",
@@ -308,7 +308,7 @@ async function processAnomalies(env: Env, now: Date): Promise<number> {
         payload: {
           title: "تسجيل حضور غير طبيعي",
           body: `رُصدت حالة ${row.type} للموظف ${row.employeeName || employeeId}.`,
-          url: "/manager/audit",
+          url: "/manager",
           type: "attendance-anomaly",
         },
         severity: "warning",
