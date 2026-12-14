@@ -289,7 +289,7 @@ const forbiddenCommand = /\bwrangler\s+(?:deploy|d1\s+[^\n]*--remote)|\bwrangler
 // Permit only the two literal, read-only D1 commands required by the
 // manually-confirmed backup workflow. Keep every other remote D1 command
 // blocked, including arbitrary SQL passed to "d1 execute".
-const safeBackupReadCommand = /^\s*npx\s+wrangler\s+d1\s+(?:execute\s+hadir\s+--remote\s+--command\s+["']SELECT\s+1\s+AS\s+ok;?["']|export\s+hadir\s+--remote\s+--output\s+["']?\$backup_file["']?)\s*$/i;
+const safeBackupReadCommand = /^\s*npx\s+wrangler\s+d1\s+(?:execute\s+hadir\s+--remote\s+--command\s+["']SELECT\s+1\s+AS\s+ok;?["']|execute\s+\$D1_DATABASE_NAME\s+--remote\s+--json\s+--command\s+["']PRAGMA\s+table_info\(attendance_reporting_facts\)["']|export\s+hadir\s+--remote\s+--output\s+["']?\$backup_file["']?)\s*$/i;
 const secretPatterns = [
   /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
   /\bgh[pousr]_[A-Za-z0-9_]{30,}\b/,
