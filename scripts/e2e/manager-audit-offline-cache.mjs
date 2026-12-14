@@ -83,7 +83,7 @@ try {
   );
 
   console.log(
-    "PASS: an authenticated manager can view only their fresh cached audit snapshot while the API is offline.",
+    "PASS: the audit page restores a fresh cached snapshot only for the matching manager session while the API is offline.",
   );
 } finally {
   await context.close();
