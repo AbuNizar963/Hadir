@@ -318,16 +318,49 @@ async function saveEmployee(
     body.rotationStartDate = value;
   }
 
-  const scheduleChanged = [
-    "scheduleType",
-    "rotationStartDate",
-    "workStartTime",
-    "workEndTime",
-    "rotationDaysOn",
-    "rotationDaysOff",
-    "gracePeriodMinutes",
-    "workDays",
-  ].some((key) => body[key] !== undefined);
+  const scheduleChanged =
+    (body.scheduleType !== undefined &&
+      String(body.scheduleType ?? "ADMIN").trim().toUpperCase() !==
+        String(current.schedule_type ?? "ADMIN").trim().toUpperCase()) ||
+    (body.rotationStartDate !== undefined &&
+      (String(body.rotationStartDate ?? "").trim() || null) !==
+        (String(current.rotation_start_date ?? "").trim() || null)) ||
+    (body.workStartTime !== undefined &&
+      normalizeClockTime(body.workStartTime) !==
+        normalizeClockTime(current.work_start_time)) ||
+    (body.workEndTime !== undefined &&
+      normalizeClockTime(body.workEndTime) !==
+        normalizeClockTime(current.work_end_time)) ||
+    (body.rotationDaysOn !== undefined &&
+      (body.rotationDaysOn == null || body.rotationDaysOn === ""
+        ? null
+        : Number(body.rotationDaysOn)) !==
+        (current.rotation_days_on == null
+          ? null
+          : Number(current.rotation_days_on))) ||
+    (body.rotationDaysOff !== undefined &&
+      (body.rotationDaysOff == null || body.rotationDaysOff === ""
+        ? null
+        : Number(body.rotationDaysOff)) !==
+        (current.rotation_days_off == null
+          ? null
+          : Number(current.rotation_days_off))) ||
+    (body.gracePeriodMinutes !== undefined &&
+      Number(body.gracePeriodMinutes) !==
+        Number(current.grace_period_minutes ?? 10)) ||
+    (body.workDays !== undefined &&
+      JSON.stringify(
+        (Array.isArray(body.workDays) ? body.workDays : [])
+          .map(Number)
+          .filter((day) => Number.isInteger(day) && day >= 0 && day <= 6)
+          .sort((left, right) => left - right),
+      ) !==
+        JSON.stringify(
+          jsonArray(current.work_days_json)
+            .map(Number)
+            .filter((day) => Number.isInteger(day) && day >= 0 && day <= 6)
+            .sort((left, right) => left - right),
+        ));
 
   if (scheduleChanged) {
     const startTime = Object.prototype.hasOwnProperty.call(body, "workStartTime")
@@ -601,36 +634,75 @@ async function saveEmployee(
         const previous = await env.DB.prepare(
           "SELECT id,effective_from AS effectiveFrom,effective_to AS effectiveTo FROM schedule_assignments WHERE employee_id=? AND effective_from<=? AND (effective_to IS NULL OR effective_to>=?) ORDER BY effective_from DESC LIMIT 1",
         ).bind(id, systemDay, systemDay).first<any>();
+        const next = await env.DB.prepare(
+          "SELECT id,effective_from AS effectiveFrom FROM schedule_assignments WHERE employee_id=? AND effective_from>? ORDER BY effective_from ASC LIMIT 1",
+        ).bind(id, systemDay).first<any>();
+        const nextEffectiveTo = next?.effectiveFrom
+          ? addDays(String(next.effectiveFrom), -1)
+          : null;
         const snapshot = JSON.stringify(scheduleSnapshot(current, body));
+        const reason =
+          String(body.scheduleReason || body.reason || "تغيير جدول الموظف").trim() ||
+          "تغيير جدول الموظف";
+
         if (previous?.effectiveFrom === systemDay) {
           statements.push(
             env.DB.prepare(
-              "UPDATE schedule_assignments SET schedule_json=?,policy_version=?,created_at=?,created_by=?,reason=? WHERE id=?",
-            ).bind(snapshot, DEFAULT_POLICY_VERSION, timestamp, a.id, String(body.scheduleReason || body.reason || "تغيير جدول الموظف").trim() || "تغيير جدول الموظف", previous.id),
+              "UPDATE schedule_assignments SET effective_to=?,schedule_json=?,policy_version=?,created_at=?,created_by=?,reason=? WHERE id=?",
+            ).bind(
+              nextEffectiveTo,
+              snapshot,
+              DEFAULT_POLICY_VERSION,
+              timestamp,
+              a.id,
+              reason,
+              previous.id,
+            ),
           );
         } else {
           if (previous) {
             statements.push(
-              env.DB.prepare("UPDATE schedule_assignments SET effective_to=? WHERE id=?")
-                .bind(addDays(systemDay, -1), previous.id),
+              env.DB.prepare(
+                "UPDATE schedule_assignments SET effective_to=? WHERE id=?",
+              ).bind(addDays(systemDay, -1), previous.id),
             );
           } else {
-            statements.push(
-              env.DB.prepare(
-                "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason,supersedes_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
-              ).bind(
-                crypto.randomUUID(), id, "2000-01-01", addDays(systemDay, -1),
-                JSON.stringify(scheduleSnapshot(current, {})), DEFAULT_POLICY_VERSION,
-                timestamp, a.id, "لقطة تاريخية قبل أول تغيير لجدول الموظف", null,
-              ),
-            );
+            const historical = await env.DB.prepare(
+              "SELECT id FROM schedule_assignments WHERE employee_id=? AND effective_from<? LIMIT 1",
+            ).bind(id, systemDay).first<any>();
+            if (!historical) {
+              statements.push(
+                env.DB.prepare(
+                  "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason,supersedes_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                ).bind(
+                  crypto.randomUUID(),
+                  id,
+                  "2000-01-01",
+                  addDays(systemDay, -1),
+                  JSON.stringify(scheduleSnapshot(current, {})),
+                  DEFAULT_POLICY_VERSION,
+                  timestamp,
+                  a.id,
+                  "لقطة تاريخية قبل أول تغيير لجدول الموظف",
+                  null,
+                ),
+              );
+            }
           }
           statements.push(
             env.DB.prepare(
               "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason,supersedes_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
             ).bind(
-              crypto.randomUUID(), id, systemDay, null, snapshot, DEFAULT_POLICY_VERSION,
-              timestamp, a.id, String(body.scheduleReason || body.reason || "تغيير جدول الموظف").trim() || "تغيير جدول الموظف", previous?.id || null,
+              crypto.randomUUID(),
+              id,
+              systemDay,
+              nextEffectiveTo,
+              snapshot,
+              DEFAULT_POLICY_VERSION,
+              timestamp,
+              a.id,
+              reason,
+              previous?.id || null,
             ),
           );
         }
