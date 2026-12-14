@@ -50,7 +50,7 @@ jobs:
       - name: Test attendance-source repair across fresh and stage migrations
         run: python3 scripts/test-attendance-source-bootstrap.py
       - name: Test full D1 migration chain from an empty SQLite database
-        run: python3 scripts/diagnose-clean-d1-bootstrap.py
+        run: python3 scripts/test-clean-d1-bootstrap.py
       - name: Verify Wrangler production migrations on a fresh local D1 database
         run: npx wrangler d1 migrations apply hadir --local
       - name: Verify Wrangler stage migrations on a fresh local D1 database
