@@ -208,8 +208,8 @@ test("daily roster sizes cells to content, keeps phone numbers on one line, and 
       },
     ],
   });
-  assert.match(built.html, /<td class="phone-cell"><bdi dir="ltr">0940099320<\\/bdi><\\/td>/);
-  assert.match(built.html, /<td class="phone-cell"><bdi dir="ltr">0932363880<\\/bdi><\\/td>/);
-  assert.match(built.css, /\\.daily-page td\\.phone-cell\\{white-space:nowrap;direction:ltr;unicode-bidi:isolate;overflow-wrap:normal;word-break:keep-all\\}/);
-  assert.match(built.css, /\\.daily-page th,\\.daily-page td\\{padding:1\\.8mm 2\\.2mm;line-height:1\\.35;vertical-align:middle\\}/);
+  assert.match(built.html, /<td class="phone-cell"><bdi dir="ltr">0940099320<\/bdi><\/td>/);
+  assert.match(built.html, /<td class="phone-cell"><bdi dir="ltr">0932363880<\/bdi><\/td>/);
+  assert.match(built.css, /\.daily-page td\.phone-cell\{white-space:nowrap;direction:ltr;unicode-bidi:isolate;overflow-wrap:normal;word-break:keep-all\}/);
+  assert.match(built.css, /\.daily-page th,\.daily-page td\{padding:1\.8mm 2\.2mm;line-height:1\.35;vertical-align:middle\}/);
 });
