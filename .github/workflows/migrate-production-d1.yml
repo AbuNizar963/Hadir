@@ -328,7 +328,7 @@ jobs:
         run: |
           set -euo pipefail
           npx wrangler d1 execute hadir --remote --json --command 'PRAGMA table_info(attendance_reporting_facts)' > /tmp/hadir-attendance-reporting-columns.json
-          npx wrangler d1 execute hadir --remote --json --command "SELECT name FROM sqlite_master WHERE name IN ('idx_attendance_reporting_facts_source', 'trg_attendance_reporting_source_after_insert', 'trg_attendance_reporting_source_after_events_update') ORDER BY name" > /tmp/hadir-attendance-source-objects-post.json
+          npx wrangler d1 execute hadir --remote --json --command "SELECT name FROM sqlite_master WHERE name IN ('employee_passkeys', 'webauthn_challenges', 'idx_employees_device_fingerprint', 'idx_employee_passkeys_employee', 'idx_webauthn_challenges_employee_kind', 'idx_attendance_reporting_facts_source', 'trg_attendance_reporting_source_after_insert', 'trg_attendance_reporting_source_after_events_update') ORDER BY name" > /tmp/hadir-attendance-source-objects-post.json
           python - <<'PY'
           import json
           from pathlib import Path
@@ -346,6 +346,11 @@ jobs:
 
           objects = {str(row.get("name")) for row in result_rows("/tmp/hadir-attendance-source-objects-post.json")}
           expected = {
+              "employee_passkeys",
+              "webauthn_challenges",
+              "idx_employees_device_fingerprint",
+              "idx_employee_passkeys_employee",
+              "idx_webauthn_challenges_employee_kind",
               "idx_attendance_reporting_facts_source",
               "trg_attendance_reporting_source_after_insert",
               "trg_attendance_reporting_source_after_events_update",
