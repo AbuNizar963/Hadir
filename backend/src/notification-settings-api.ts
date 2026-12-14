@@ -71,7 +71,7 @@ function toRule(row: any): NotificationRule {
     recipients: parseRecipients(row.recipients_json),
     leadMinutes: Math.min(1440, Math.max(0, Number(row.lead_minutes) || 0)),
     graceMinutes: Math.min(1440, Math.max(0, Number(row.grace_minutes) || 0)),
-    deadlineTime: /^([01]\\d|2[0-3]):[0-5]\\d$/.test(String(row.deadline_time || ""))
+    deadlineTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(String(row.deadline_time || ""))
       ? String(row.deadline_time)
       : "18:00",
   };
@@ -214,7 +214,7 @@ export async function handleNotificationSettingsApi(
   actor: Actor | null,
   origin: string,
 ): Promise<Response | null> {
-  const path = new URL(req.url).pathname.replace(/\\/$/, "");
+  const path = new URL(req.url).pathname.replace(/\/$/, "");
   if (path !== "/api/notification-settings") return null;
   const json = (data: unknown, status = 200) =>
     new Response(JSON.stringify(data), {
@@ -273,7 +273,7 @@ export async function handleNotificationSettingsApi(
       !Number.isInteger(graceMinutes) ||
       graceMinutes < 0 ||
       graceMinutes > 1440 ||
-      !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(deadlineTime)
+      !/^([01]\d|2[0-3]):[0-5]\d$/.test(deadlineTime)
     )
       return json({ error: "قيم التوقيت أو مهلة السماح غير صالحة." }, 400);
     submitted.set(eventKey, {
