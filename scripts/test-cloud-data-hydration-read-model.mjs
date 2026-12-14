@@ -60,6 +60,11 @@ assert.match(
   /clearLocalCloudDataCache\(\)[\s\S]*?clearD1View\(\)/,
   "an invalid manager token must clear the scoped offline cache and in-memory read model",
 );
+assert.match(
+  protectedManager,
+  /else \{[\s\S]*?localStorage\.removeItem\(ADMIN_TOKEN_KEY\)[\s\S]*?setManagerSession\(null\)[\s\S]*?clearLocalCloudDataCache\(\)[\s\S]*?clearD1View\(\)[\s\S]*?setState\("employee"\)/,
+  "when the server identifies a non-admin identity, stale manager credentials and cached manager data must be cleared while preserving employee access",
+);
 assert.match(d1View, /attendance:\s*AttendanceRecord\[\]/);
 assert.match(d1View, /requests:\s*EmployeeRequest\[\]/);
 assert.match(d1View, /audit:\s*AuditEntry\[\]/);
