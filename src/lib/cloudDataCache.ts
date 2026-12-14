@@ -62,9 +62,9 @@ export function saveCloudDataCache(
     !resolved ||
     !accountId ||
     !Number.isFinite(cachedAt) ||
-    !Array.isArray(snapshot.attendance) ||
-    !Array.isArray(snapshot.requests) ||
-    !Array.isArray(snapshot.audit)
+    !isObjectArray(snapshot.attendance) ||
+    !isObjectArray(snapshot.requests) ||
+    !isObjectArray(snapshot.audit)
   ) {
     return false;
   }
