@@ -199,8 +199,8 @@ export async function handleEnterpriseApi(
     const action = rosterApprovalAction[1];
     if (!canManage(currentActor))
       return json({ error: "غير مصرح" }, 403, origin);
-    if (action === "approve" && currentActor.role !== "owner")
-      return json({ error: "اعتماد جدول المناوبات متاح للمالك فقط." }, 403, origin);
+    if ((action === "approve" || action === "reject") && currentActor.role !== "owner")
+      return json({ error: "اعتماد أو رفض جدول المناوبات متاح للمالك فقط." }, 403, origin);
     const input = await body(req);
     const month = String(input.month || "").trim();
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
