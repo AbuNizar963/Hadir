@@ -1,8 +1,7 @@
-import { enqueueNotification } from "./notification-outbox";
+import { enqueueNotificationOnce } from "./notification-settings-api";
 import {
   getNotificationRecipients,
   getNotificationRule,
-  isNotificationEnabledForRole,
   type NotificationEventKey,
   type NotificationRole,
 } from "./notification-settings-api";
@@ -187,15 +186,16 @@ async function notify(
   body: string,
   type: "info" | "success" | "warning",
   url = "/manager/requests",
+  dedupeKey: string,
 ) {
-  if (!(await isNotificationEnabledForRole(env.DB, eventKey, recipientRole)))
-    return;
-  await enqueueNotification(
-    env.DB,
+  await enqueueNotificationOnce(env.DB, {
+    eventKey,
+    dedupeKey,
     recipientId,
-    { title, body, url, type, tag: `hadir-request-${type}` },
-    type,
-  );
+    recipientRole,
+    payload: { title, body, url, type, tag: `hadir-request-${type}-${dedupeKey}` },
+    severity: type,
+  });
 }
 
 async function refreshEmployeeDailyStatus(
@@ -407,6 +407,7 @@ export async function handleRequests(
           `${typeLabel(type)} من ${startDate} إلى ${endDate}.`,
           "success",
           "/employee/notifications",
+          `request-created:${requestId}`,
         );
       } catch {}
       return json(
@@ -443,6 +444,7 @@ export async function handleRequests(
           `${employee.name} أرسل طلب ${typeLabel(type)} من ${startDate} إلى ${endDate}.`,
           "info",
           "/manager/requests",
+          `request-created:${requestId}`,
         );
     } catch (error) {
       return json(
@@ -522,6 +524,7 @@ export async function handleRequests(
           : "تم رفض طلبك من قبل الإدارة.",
         status === "approved" ? "success" : "warning",
         "/employee/notifications",
+        `request-decision:${requestMatch[1]}:${status}`,
       );
     } catch (error) {
       notificationWarning =
