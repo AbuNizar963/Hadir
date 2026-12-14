@@ -1441,7 +1441,7 @@ export default {
             adminScope.department_id || null,
           )
           .all<any>();
-        return json(rows.results.map(employeeOut), 200, origin);
+        return json(await employeesOutWithLifecycle(env, rows.results), 200, origin);
       }
       if (path === "/api/employees" && req.method === "POST") {
         if (!["owner", "manager", "supervisor"].includes(actor.role))
