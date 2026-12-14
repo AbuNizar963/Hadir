@@ -1736,19 +1736,19 @@ export default function ManagerSettings() {
                 <div className="space-y-6">
                   <div className="rounded-3xl border border-border/70 bg-card p-5 shadow-sm sm:p-6">
                     <div className="flex items-start gap-4">
-                    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-emerald-500 text-white">
-                      <SectionIcon type="accounts" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <h3 className="text-base font-black">إدارة الموظفين</h3>
-                      <p className="mt-1 text-sm leading-6 text-muted-foreground">
-                        إضافة الموظفين وتعديل بياناتهم، وإدارة الصلاحيات والتخصصات والمجموعات والأرشيف.
-                      </p>
-                      <button type="button" className="btn-primary mt-4 inline-flex items-center gap-2" onClick={() => navigate("/manager/employees")}>
-                        فتح إدارة الموظفين
-                        <svg viewBox="0 0 24 24" aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>
-                      </button>
-                    </div>
+                      <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-emerald-500 text-white">
+                        <SectionIcon type="accounts" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="text-base font-black">إدارة الموظفين</h3>
+                        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+                          إضافة الموظفين وتعديل بياناتهم، وإدارة الصلاحيات والتخصصات والمجموعات والأرشيف.
+                        </p>
+                        <button type="button" className="btn-primary mt-4 inline-flex items-center gap-2" onClick={() => navigate("/manager/employees")}>
+                          فتح إدارة الموظفين
+                          <svg viewBox="0 0 24 24" aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>
+                        </button>
+                      </div>
                     </div>
                   </div>
                   {isOwner && (
@@ -1931,7 +1931,6 @@ export default function ManagerSettings() {
                       </div>
                     </div>
                   </div>
-
                 </div>,
               )}
 
