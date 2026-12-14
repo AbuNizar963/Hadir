@@ -1152,6 +1152,52 @@ export async function issueBackendDailyRosterDocument(input: {
   );
 }
 
+export type BackendDailyRosterApproval = {
+  month: string;
+  status: "draft" | "pending" | "approved" | "rejected";
+  stale: boolean;
+  assignmentCount: number;
+  specialties: string[];
+  deadlineAt: string;
+  submittedAt: string | null;
+  approvedAt: string | null;
+  rejectedAt: string | null;
+  rejectionReason: string;
+};
+
+export async function getBackendDailyRosterApproval(month: string) {
+  const query = new URLSearchParams({ month });
+  return request<BackendDailyRosterApproval>(
+    `/api/enterprise/rosters/daily/approval?${query.toString()}`,
+    {},
+    "admin",
+  );
+}
+
+export async function submitBackendDailyRosterForApproval(month: string) {
+  return request<{ ok: true; status: "pending"; deadlineAt: string }>(
+    "/api/enterprise/rosters/daily/approval/submit",
+    { method: "POST", body: JSON.stringify({ month }) },
+    "admin",
+  );
+}
+
+export async function approveBackendDailyRoster(month: string) {
+  return request<{ ok: true; status: "approved"; approvedAt: string }>(
+    "/api/enterprise/rosters/daily/approval/approve",
+    { method: "POST", body: JSON.stringify({ month }) },
+    "admin",
+  );
+}
+
+export async function rejectBackendDailyRoster(month: string, reason: string) {
+  return request<{ ok: true; status: "rejected"; rejectedAt: string }>(
+    "/api/enterprise/rosters/daily/approval/reject",
+    { method: "POST", body: JSON.stringify({ month, reason }) },
+    "admin",
+  );
+}
+
 export async function saveBackendDailyRosterAssignment(input: {
   id?: string;
   rosterDate?: string;
