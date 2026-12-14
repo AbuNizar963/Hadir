@@ -99,9 +99,10 @@ try {
   });
 
   await page.goto(`${baseUrl}/manager/login`, { waitUntil: "domcontentloaded" });
-  await page.locator("#manager-username").fill("manager-e2e");
-  await page.locator("#manager-password").fill("e2e-only-password");
-  const formState = await page.locator("form").first().evaluate((form) => {
+  const loginForm = page.locator("form").first();
+  await loginForm.locator("#manager-username").fill("manager-e2e");
+  await loginForm.locator("#manager-password").fill("e2e-only-password");
+  const formState = await loginForm.evaluate((form) => {
     const username = form.querySelector("#manager-username");
     const password = form.querySelector("#manager-password");
     const submit = form.querySelector('button[type="submit"]');
@@ -116,7 +117,7 @@ try {
   assert.equal(formState.passwordFilled, true, "password field must be filled");
   assert.equal(formState.submitDisabled, false, "login submit button must be enabled");
 
-  await page.locator("form").first().evaluate((form) => {
+  await loginForm.evaluate((form) => {
     if (!(form instanceof HTMLFormElement)) {
       throw new Error("Manager login form was not found");
     }
