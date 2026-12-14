@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import employeeSaveGateway from "../../src/employee-save-production-gateway";
 import { createTestDb } from "./d1";
+import { addDays, dayKey } from "../../src/enterprise/time";
 
 async function tokenHash(token: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
@@ -138,6 +139,132 @@ test("employee schedule changes are effective-dated and preserve the previous as
 });
 
 
+test("editing employee details does not rewrite an unchanged schedule or collide with a future assignment", async () => {
+  const d1 = createTestDb();
+  d1.d1.exec("ALTER TABLE employees ADD COLUMN phone TEXT;");
+  d1.d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (id TEXT PRIMARY KEY,user_id TEXT NOT NULL,user_type TEXT NOT NULL,role TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL,last_seen_at TEXT NOT NULL,revoked_at TEXT);
+    CREATE TABLE IF NOT EXISTS employee_checkout_policies (employee_id TEXT PRIMARY KEY,early_checkout_minutes INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL);
+  `);
+  d1.d1.exec("INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at) VALUES('owner-edit','owner-edit','x','مالك النظام','owner',1,'2026-01-01T00:00:00.000Z')");
+  d1.d1.exec("INSERT INTO employees(id,job_number,name,phone,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes,rotation_days_on,rotation_days_off) VALUES('emp-edit','201','قبل التعديل','111','active','ADMIN','09:00','16:00','[0,1,2,3,4]',10,NULL,NULL)");
+  const today = dayKey(new Date(), "Asia/Damascus");
+  const future = addDays(today, 30);
+  const futureMinusOne = addDays(future, -1);
+  await d1.DB.prepare(
+    "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason,supersedes_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
+  ).bind("edit-current", "emp-edit", "2020-01-01", futureMinusOne, JSON.stringify({ kind: "FIXED" }), "p1", "2026-01-01T00:00:00.000Z", "owner-edit", "جدول قائم", null).run();
+  await d1.DB.prepare(
+    "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason,supersedes_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
+  ).bind("edit-future", "emp-edit", future, null, JSON.stringify({ kind: "ROTATION" }), "p1", "2026-01-01T00:00:00.000Z", "owner-edit", "جدول مستقبلي", "edit-current").run();
+
+  const token = "employee-edit-details-future-schedule-token";
+  const hash = await tokenHash(token);
+  await d1.DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind("session-edit", "owner-edit", "admin", "owner", hash, "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z").run();
+
+  const response = await employeeSaveGateway.fetch(
+    new Request("https://hadir.test/api/employees/emp-edit", {
+      method: "PATCH",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "بعد التعديل",
+        jobNumber: "201",
+        phone: "222",
+        status: "active",
+        scheduleType: "ADMIN",
+        rotationStartDate: null,
+        workStartTime: "09:00",
+        workEndTime: "16:00",
+        gracePeriodMinutes: 10,
+        workDays: [0, 1, 2, 3, 4],
+        rotationDaysOn: 7,
+        rotationDaysOff: 7,
+      }),
+    }),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(response.status, 200, await response.text());
+  const employee = await d1.DB.prepare("SELECT name,phone FROM employees WHERE id='emp-edit'").first<any>();
+  assert.equal(employee?.name, "بعد التعديل");
+  assert.equal(employee?.phone, "222");
+  const schedules = await d1.DB.prepare(
+    "SELECT id,effective_from AS effectiveFrom,effective_to AS effectiveTo FROM schedule_assignments WHERE employee_id='emp-edit' ORDER BY effective_from",
+  ).all<any>();
+  assert.deepEqual(
+    schedules.results.map((row: any) => ({
+      id: row.id,
+      effectiveFrom: row.effectiveFrom,
+      effectiveTo: row.effectiveTo,
+    })),
+    [
+      { id: "edit-current", effectiveFrom: "2020-01-01", effectiveTo: futureMinusOne },
+      { id: "edit-future", effectiveFrom: future, effectiveTo: null },
+    ],
+  );
+});
+
+test("a real schedule change ends before the next future assignment instead of overlapping it", async () => {
+  const d1 = createTestDb();
+  d1.d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (id TEXT PRIMARY KEY,user_id TEXT NOT NULL,user_type TEXT NOT NULL,role TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL,last_seen_at TEXT NOT NULL,revoked_at TEXT);
+    CREATE TABLE IF NOT EXISTS employee_checkout_policies (employee_id TEXT PRIMARY KEY,early_checkout_minutes INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL);
+  `);
+  d1.d1.exec("INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at) VALUES('owner-schedule-future','owner-schedule-future','x','مالك النظام','owner',1,'2026-01-01T00:00:00.000Z')");
+  d1.d1.exec("INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes,rotation_days_on,rotation_days_off) VALUES('emp-schedule-future','202','جدول مستقبلي','active','ADMIN','09:00','16:00','[0,1,2,3,4]',10,4,4)");
+  const today = dayKey(new Date(), "Asia/Damascus");
+  const yesterday = addDays(today, -1);
+  const future = addDays(today, 30);
+  const futureMinusOne = addDays(future, -1);
+  await d1.DB.prepare(
+    "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason,supersedes_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
+  ).bind("schedule-current", "emp-schedule-future", "2020-01-01", futureMinusOne, JSON.stringify({ kind: "FIXED" }), "p1", "2026-01-01T00:00:00.000Z", "owner-schedule-future", "جدول قائم", null).run();
+  await d1.DB.prepare(
+    "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason,supersedes_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
+  ).bind("schedule-next", "emp-schedule-future", future, null, JSON.stringify({ kind: "ROTATION" }), "p1", "2026-01-01T00:00:00.000Z", "owner-schedule-future", "جدول مستقبلي", "schedule-current").run();
+
+  const token = "employee-schedule-future-update-token";
+  const hash = await tokenHash(token);
+  await d1.DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind("session-schedule-future", "owner-schedule-future", "admin", "owner", hash, "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z").run();
+
+  const response = await employeeSaveGateway.fetch(
+    new Request("https://hadir.test/api/employees/emp-schedule-future", {
+      method: "PATCH",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        scheduleType: "ADMIN",
+        rotationStartDate: null,
+        workStartTime: "08:00",
+        workEndTime: "16:00",
+        gracePeriodMinutes: 10,
+        workDays: [0, 1, 2, 3, 4],
+        rotationDaysOn: 4,
+        rotationDaysOff: 4,
+      }),
+    }),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(response.status, 200, await response.text());
+  const schedules = await d1.DB.prepare(
+    "SELECT id,effective_from AS effectiveFrom,effective_to AS effectiveTo,schedule_json AS schedule FROM schedule_assignments WHERE employee_id='emp-schedule-future' ORDER BY effective_from",
+  ).all<any>();
+  assert.equal(schedules.results.length, 3);
+  assert.equal(schedules.results[0].effectiveTo, yesterday);
+  assert.equal(schedules.results[1].effectiveFrom, today);
+  assert.equal(schedules.results[1].effectiveTo, futureMinusOne);
+  assert.equal(JSON.parse(schedules.results[1].schedule).segments[0].start, "08:00");
+  assert.equal(schedules.results[2].id, "schedule-next");
+  assert.equal(schedules.results[2].effectiveFrom, future);
+  assert.equal(schedules.results[2].effectiveTo, null);
+});
+
 test("rotation schedule updates reject missing or invalid start times and invalid dates", async () => {
   const d1 = createTestDb();
   d1.d1.exec(`
@@ -195,7 +322,7 @@ test("rotation schedule updates reject missing or invalid start times and invali
   const missingStart = await request({
     scheduleType: "ROTATION",
     rotationStartDate: "2026-01-01",
-    rotationDaysOn: 4,
+    rotationDaysOn: 5,
     rotationDaysOff: 4,
   });
   assert.equal(missingStart.status, 400);
