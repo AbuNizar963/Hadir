@@ -40,13 +40,115 @@ function resolveStorage(
   }
 }
 
-function isObjectArray(value: unknown): value is Record<string, unknown>[] {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function isValidTimestamp(value: unknown): value is string {
+  return typeof value === "string" && Number.isFinite(Date.parse(value));
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isAttendanceRecord(value: unknown): value is AttendanceRecord {
   return (
-    Array.isArray(value) &&
-    value.every(
-      (entry) =>
-        entry !== null && typeof entry === "object" && !Array.isArray(entry),
-    )
+    isRecord(value) &&
+    isNonEmptyString(value.id) &&
+    isNonEmptyString(value.employeeId) &&
+    isNonEmptyString(value.jobNumber) &&
+    isNonEmptyString(value.employeeName) &&
+    (value.type === "check-in" || value.type === "check-out") &&
+    isValidTimestamp(value.timestamp) &&
+    isFiniteNumber(value.lat) &&
+    isFiniteNumber(value.lng) &&
+    isFiniteNumber(value.distanceMeters) &&
+    isNonEmptyString(value.deviceId) &&
+    typeof value.ip === "string" &&
+    isNonEmptyString(value.qrCode) &&
+    (value.locationId === undefined || typeof value.locationId === "string")
+  );
+}
+
+function isEmployeeRequest(value: unknown): value is EmployeeRequest {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.id) &&
+    isNonEmptyString(value.employeeId) &&
+    isNonEmptyString(value.employeeName) &&
+    isNonEmptyString(value.jobNumber) &&
+    (value.type === "permission" ||
+      value.type === "leave" ||
+      value.type === "checkout") &&
+    (value.status === "pending" ||
+      value.status === "approved" ||
+      value.status === "rejected" ||
+      value.status === "confirmed") &&
+    isValidTimestamp(value.createdAt)
+  );
+}
+
+const AUDIT_ACTIONS = new Set([
+  "login",
+  "login-failed",
+  "check-in",
+  "check-out",
+  "device-bound",
+  "device-bind",
+  "workforce-controls",
+  "manager-login",
+  "manager-login-failed",
+  "supervisor-login",
+  "supervisor-login-failed",
+  "owner-login",
+  "owner-login-failed",
+  "admin-login",
+  "admin-login-failed",
+]);
+
+function isAuditEntry(value: unknown): value is AuditEntry {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.id) &&
+    (value.employeeId === null || isNonEmptyString(value.employeeId)) &&
+    typeof value.jobNumber === "string" &&
+    typeof value.actorName === "string" &&
+    typeof value.action === "string" &&
+    AUDIT_ACTIONS.has(value.action) &&
+    (value.result === "success" || value.result === "rejected") &&
+    isValidTimestamp(value.timestamp) &&
+    isNonEmptyString(value.deviceId) &&
+    typeof value.ip === "string" &&
+    (value.lat === undefined || isFiniteNumber(value.lat)) &&
+    (value.lng === undefined || isFiniteNumber(value.lng)) &&
+    (value.distanceMeters === undefined ||
+      isFiniteNumber(value.distanceMeters))
+  );
+}
+
+function isRecordArray<T>(
+  value: unknown,
+  validator: (entry: unknown) => entry is T,
+): value is T[] {
+  return Array.isArray(value) && value.every(validator);
+}
+
+function isValidSnapshotData(
+  value: Record<string, unknown>,
+): value is Record<string, unknown> & {
+  attendance: AttendanceRecord[];
+  requests: EmployeeRequest[];
+  audit: AuditEntry[];
+} {
+  return (
+    isRecordArray(value.attendance, isAttendanceRecord) &&
+    isRecordArray(value.requests, isEmployeeRequest) &&
+    isRecordArray(value.audit, isAuditEntry)
   );
 }
 
@@ -55,16 +157,14 @@ export function saveCloudDataCache(
   storage?: CloudDataCacheStorage,
 ): boolean {
   const resolved = resolveStorage(storage);
+  if (!resolved || !isRecord(snapshot)) return false;
+
   const accountId = snapshot.accountId.trim();
   const cachedAt = Date.parse(snapshot.cachedAt);
-
   if (
-    !resolved ||
     !accountId ||
     !Number.isFinite(cachedAt) ||
-    !isObjectArray(snapshot.attendance) ||
-    !isObjectArray(snapshot.requests) ||
-    !isObjectArray(snapshot.audit)
+    !isValidSnapshotData(snapshot)
   ) {
     return false;
   }
@@ -101,14 +201,13 @@ export function readCloudDataCache(
     const raw = resolved.getItem(CACHE_KEY);
     if (!raw) return null;
 
-    const parsed = JSON.parse(raw) as Partial<StoredCloudDataCache>;
+    const parsed: unknown = JSON.parse(raw);
     if (
+      !isRecord(parsed) ||
       parsed.schemaVersion !== CACHE_SCHEMA_VERSION ||
       parsed.accountId !== scope ||
       typeof parsed.cachedAt !== "string" ||
-      !isObjectArray(parsed.attendance) ||
-      !isObjectArray(parsed.requests) ||
-      !isObjectArray(parsed.audit)
+      !isValidSnapshotData(parsed)
     ) {
       return null;
     }
@@ -126,9 +225,9 @@ export function readCloudDataCache(
     return {
       accountId: scope,
       cachedAt: new Date(cachedAtMs).toISOString(),
-      attendance: parsed.attendance as AttendanceRecord[],
-      requests: parsed.requests as EmployeeRequest[],
-      audit: parsed.audit as AuditEntry[],
+      attendance: parsed.attendance,
+      requests: parsed.requests,
+      audit: parsed.audit,
     };
   } catch {
     return null;
