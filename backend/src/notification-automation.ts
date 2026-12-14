@@ -257,8 +257,8 @@ async function processLateRosterApprovals(env: Env, now: Date): Promise<number> 
   if (!rule?.enabled) return 0;
   const rows = await env.DB
     .prepare(
-      `SELECT roster_month AS rosterMonth,status,snapshot_hash AS snapshotHash,
-              deadline_at AS deadlineAt
+      `SELECT roster_month AS rosterMonth,status,specialties_json AS specialtiesJson,
+              snapshot_hash AS snapshotHash,deadline_at AS deadlineAt
          FROM daily_roster_approval_state
         WHERE status='pending' AND deadline_at<=?
         ORDER BY deadline_at,roster_month
@@ -269,17 +269,32 @@ async function processLateRosterApprovals(env: Env, now: Date): Promise<number> 
   let sent = 0;
   for (const row of rows.results || []) {
     const month = String(row.rosterMonth || "");
-    const snapshot = await dailyRosterSnapshot(env.DB, month);
+    let specialties: string[] = [];
+    try {
+      const parsed = JSON.parse(String(row.specialtiesJson || "[]"));
+      specialties = Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      continue;
+    }
+    const snapshot = await dailyRosterSnapshot(env.DB, month, specialties);
     if (!snapshot.count || snapshot.hash !== String(row.snapshotHash || "")) continue;
-    const recipients = await env.DB
-      .prepare(
-        `SELECT id,role FROM admin_accounts
-          WHERE active=1 AND role IN ('owner','manager')
-          ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END,id`,
-      )
-      .all<{ id: string; role: "owner" | "manager" }>();
-    for (const recipient of recipients.results || []) {
-      if (!rule.recipients.includes(recipient.role)) continue;
+    const assigned = await env.DB.prepare(
+      `SELECT DISTINCT employee_id AS employeeId FROM daily_roster_assignments
+        WHERE substr(roster_date,1,7)=? AND specialty IN (${specialties.map(() => "?").join(",")})`,
+    ).bind(month, ...specialties).all<{ employeeId: string }>();
+    const recipientMap = new Map<string, { id: string; role: "owner" | "manager" }>();
+    for (const assignment of assigned.results || []) {
+      const scoped = await getNotificationRecipients(
+        env.DB,
+        String(assignment.employeeId || ""),
+        rule.recipients.filter((role) => role === "owner" || role === "manager"),
+      );
+      for (const recipient of scoped) {
+        if (recipient.role === "owner" || recipient.role === "manager")
+          recipientMap.set(recipient.id, { id: recipient.id, role: recipient.role });
+      }
+    }
+    for (const recipient of recipientMap.values()) {
       const queued = await enqueueNotificationOnce(env.DB, {
         eventKey: "roster_approval_late",
         dedupeKey: `roster-approval-late:${month}:${row.snapshotHash}`,
