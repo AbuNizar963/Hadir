@@ -1,0 +1,461 @@
+import {
+  enqueueNotificationOnce,
+  getNotificationRecipients,
+  getNotificationRule,
+  type NotificationRole,
+} from "./notification-settings-api";
+import { dailyRosterApprovalDeadline, dailyRosterSnapshot } from "./daily-roster-approval";
+import { evaluateEmployee, systemTimeZone } from "./enterprise/service";
+import { addDays, dayKey } from "./enterprise/time";
+
+type Env = { DB: D1Database; APP_TIMEZONE?: string };
+
+async function mapLimit<T>(
+  values: T[],
+  limit: number,
+  worker: (value: T) => Promise<void>,
+): Promise<void> {
+  let cursor = 0;
+  const runners = Array.from({ length: Math.min(limit, values.length) }, async () => {
+    while (cursor < values.length) {
+      const index = cursor++;
+      try {
+        await worker(values[index]);
+      } catch (error) {
+        console.error("[notification-automation:item-failed]", error);
+      }
+    }
+  });
+  await Promise.all(runners);
+}
+
+async function notifyEmployeeAndManagers(
+  env: Env,
+  input: {
+    eventKey: "missing_checkout" | "employee_absence";
+    dedupeKey: string;
+    employeeId: string;
+    employeeBody: string;
+    title: string;
+    body: string;
+    url: string;
+  },
+) {
+  const rule = await getNotificationRule(env.DB, input.eventKey);
+  if (!rule?.enabled) return;
+  if (rule.recipients.includes("employee")) {
+    await enqueueNotificationOnce(env.DB, {
+      eventKey: input.eventKey,
+      dedupeKey: input.dedupeKey,
+      recipientId: input.employeeId,
+      recipientRole: "employee",
+      rule,
+      payload: {
+        title: input.title,
+        body: input.employeeBody,
+        url: input.url,
+        type: input.eventKey,
+      },
+      severity: "warning",
+    });
+  }
+  const recipients = await getNotificationRecipients(
+    env.DB,
+    input.employeeId,
+    rule.recipients,
+  );
+  for (const recipient of recipients) {
+    await enqueueNotificationOnce(env.DB, {
+      eventKey: input.eventKey,
+      dedupeKey: input.dedupeKey,
+      recipientId: recipient.id,
+      recipientRole: recipient.role,
+      rule,
+      payload: {
+        title: input.title,
+        body: input.body,
+        url: "/manager",
+        type: input.eventKey,
+      },
+      severity: "warning",
+    });
+  }
+}
+
+async function processEmployeeShifts(env: Env, now: Date): Promise<number> {
+  const timeZone = await systemTimeZone(env);
+  const today = dayKey(now, timeZone);
+  const tomorrow = addDays(today, 1);
+  const employeeRows = await env.DB
+    .prepare(
+      `SELECT DISTINCT e.id,e.name
+         FROM employees e
+         LEFT JOIN schedule_assignments s
+           ON s.employee_id=e.id
+          AND s.effective_from<=?
+          AND (s.effective_to IS NULL OR s.effective_to>=?)
+        WHERE e.status='active'
+          AND (s.id IS NOT NULL OR (e.work_start_time IS NOT NULL AND e.work_end_time IS NOT NULL))
+        ORDER BY e.id
+        LIMIT 150`,
+    )
+    .bind(tomorrow, today)
+    .all<{ id: string; name: string }>();
+  const employees = employeeRows.results || [];
+  const rules = await Promise.all([
+    getNotificationRule(env.DB, "shift_reminder"),
+    getNotificationRule(env.DB, "missing_checkout"),
+    getNotificationRule(env.DB, "employee_absence"),
+  ]);
+  const [reminderRule, checkoutRule, absenceRule] = rules;
+  let sent = 0;
+
+  await mapLimit(employees, 6, async (employee) => {
+    const evaluation = await evaluateEmployee(env, employee.id, today, tomorrow, {
+      asOf: now,
+    });
+    if (!evaluation) return;
+    const shifts = evaluation.shifts || [];
+    const evaluations = new Map(
+      (evaluation.evaluations || []).map((item) => [
+        item.evaluation.shiftId,
+        item.evaluation,
+      ]),
+    );
+
+    for (const shift of shifts) {
+      const start = Date.parse(shift.scheduledStart);
+      const end = Date.parse(shift.scheduledEnd);
+      if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
+      const shiftEvaluation = evaluations.get(shift.shiftId)
+        || Array.from(evaluations.values()).find((item) => item.shiftId.startsWith(shift.shiftId));
+      if (
+        shiftEvaluation?.status === "LEAVE" ||
+        shiftEvaluation?.status === "HOLIDAY" ||
+        shiftEvaluation?.status === "REST" ||
+        shiftEvaluation?.status === "INVALID"
+      ) continue;
+
+      if (
+        reminderRule?.enabled &&
+        !shift.actualStart &&
+        start > now.getTime() &&
+        start <= now.getTime() + reminderRule.leadMinutes * 60_000
+      ) {
+        const localStart = new Intl.DateTimeFormat("ar", {
+          timeZone,
+          hour: "2-digit",
+          minute: "2-digit",
+        }).format(new Date(start));
+        if (reminderRule.recipients.includes("employee")) {
+          const queued = await enqueueNotificationOnce(env.DB, {
+            eventKey: "shift_reminder",
+            dedupeKey: `shift-reminder:${shift.shiftId}`,
+            recipientId: employee.id,
+            recipientRole: "employee",
+            rule: reminderRule,
+            payload: {
+              title: "تذكير بموعد الدوام",
+              body: `يبدأ دوامك في ${localStart}.`,
+              url: "/employee/attendance",
+              type: "shift-reminder",
+            },
+            severity: "info",
+          });
+          if (queued) sent += 1;
+        }
+        const reminderRecipients = await getNotificationRecipients(
+          env.DB,
+          employee.id,
+          reminderRule.recipients,
+        );
+        for (const recipient of reminderRecipients) {
+          const queued = await enqueueNotificationOnce(env.DB, {
+            eventKey: "shift_reminder",
+            dedupeKey: `shift-reminder:${shift.shiftId}`,
+            recipientId: recipient.id,
+            recipientRole: recipient.role,
+            rule: reminderRule,
+            payload: {
+              title: "اقتراب موعد دوام موظف",
+              body: `سيبدأ دوام ${evaluation.employee.name} في ${localStart}.`,
+              url: "/manager/daily-roster",
+              type: "shift-reminder",
+            },
+            severity: "info",
+          });
+          if (queued) sent += 1;
+        }
+      }
+
+      if (
+        checkoutRule?.enabled &&
+        shift.actualStart &&
+        !shift.actualEnd &&
+        now.getTime() >= end + checkoutRule.graceMinutes * 60_000
+      ) {
+        await notifyEmployeeAndManagers(env, {
+          eventKey: "missing_checkout",
+          dedupeKey: `missing-checkout:${shift.shiftId}`,
+          employeeId: employee.id,
+          employeeBody: "انتهى وقت مناوبتك ولم تسجل الانصراف بعد. يرجى تسجيل الانصراف أو مراجعة المسؤول.",
+          title: "لم يتم تسجيل الانصراف",
+          body: `لم يُسجل انصراف ${evaluation.employee.name} بعد نهاية المناوبة المحددة.`,
+          url: "/employee/attendance",
+        });
+        sent += 1;
+      }
+
+      if (
+        absenceRule?.enabled &&
+        !shift.actualStart &&
+        dayKey(new Date(start), timeZone) === today &&
+        now.getTime() >= start + absenceRule.graceMinutes * 60_000
+      ) {
+        if (absenceRule.recipients.includes("employee")) {
+          const queued = await enqueueNotificationOnce(env.DB, {
+            eventKey: "employee_absence",
+            dedupeKey: `employee-absence:${shift.shiftId}`,
+            recipientId: employee.id,
+            recipientRole: "employee",
+            rule: absenceRule,
+            payload: {
+              title: "لم يتم تسجيل حضورك",
+              body: "لم يظهر تسجيل حضورك للمناوبة المجدولة بعد انتهاء مهلة السماح. يرجى مراجعة المسؤول.",
+              url: "/employee/attendance",
+              type: "employee-absence",
+            },
+            severity: "warning",
+          });
+          if (queued) sent += 1;
+        }
+        const recipients = await getNotificationRecipients(
+          env.DB,
+          employee.id,
+          absenceRule.recipients,
+        );
+        for (const recipient of recipients) {
+          const queued = await enqueueNotificationOnce(env.DB, {
+            eventKey: "employee_absence",
+            dedupeKey: `employee-absence:${shift.shiftId}`,
+            recipientId: recipient.id,
+            recipientRole: recipient.role,
+            rule: absenceRule,
+            payload: {
+              title: "غياب موظف",
+              body: `لم يُسجل حضور ${evaluation.employee.name} للمناوبة المجدولة.`,
+              url: "/manager",
+              type: "employee-absence",
+            },
+            severity: "warning",
+          });
+          if (queued) sent += 1;
+        }
+      }
+    }
+  });
+  return sent;
+}
+
+async function processAnomalies(env: Env, now: Date): Promise<number> {
+  const rule = await getNotificationRule(env.DB, "attendance_anomaly");
+  if (!rule?.enabled) return 0;
+  const since = new Date(now.getTime() - 24 * 60 * 60_000).toISOString();
+  const rows = await env.DB
+    .prepare(
+      `SELECT a.id,a.employee_id AS employeeId,a.type,a.score,a.evidence,
+              a.detected_at AS detectedAt,e.name AS employeeName
+         FROM anomaly_events a
+         LEFT JOIN employees e ON e.id=a.employee_id
+        WHERE a.status='new' AND a.detected_at>=?
+        ORDER BY a.detected_at,a.id
+        LIMIT 100`,
+    )
+    .bind(since)
+    .all<any>();
+  let sent = 0;
+  for (const row of rows.results || []) {
+    const employeeId = String(row.employeeId || "");
+    if (!employeeId) continue;
+    if (rule.recipients.includes("employee")) {
+      const queued = await enqueueNotificationOnce(env.DB, {
+        eventKey: "attendance_anomaly",
+        dedupeKey: `attendance-anomaly:${row.id}`,
+        recipientId: employeeId,
+        recipientRole: "employee",
+        rule,
+        payload: {
+          title: "تنبيه بخصوص تسجيل حضور",
+          body: "رُصد تسجيل غير طبيعي مرتبط بسجل حضورك. يرجى مراجعة الإدارة.",
+          url: "/employee/attendance",
+          type: "attendance-anomaly",
+        },
+        severity: "warning",
+      });
+      if (queued) sent += 1;
+    }
+    const recipients = await getNotificationRecipients(
+      env.DB,
+      employeeId,
+      rule.recipients,
+    );
+    for (const recipient of recipients) {
+      const queued = await enqueueNotificationOnce(env.DB, {
+        eventKey: "attendance_anomaly",
+        dedupeKey: `attendance-anomaly:${row.id}`,
+        recipientId: recipient.id,
+        recipientRole: recipient.role,
+        rule,
+        payload: {
+          title: "تسجيل حضور غير طبيعي",
+          body: `رُصدت حالة ${row.type} للموظف ${row.employeeName || employeeId}.`,
+          url: "/manager",
+          type: "attendance-anomaly",
+        },
+        severity: "warning",
+      });
+      if (queued) sent += 1;
+    }
+  }
+  return sent;
+}
+
+async function processLateRosterApprovals(env: Env, now: Date): Promise<number> {
+  const rule = await getNotificationRule(env.DB, "roster_approval_late");
+  if (!rule?.enabled) return 0;
+  const timeZone = await systemTimeZone(env);
+  const today = dayKey(now, timeZone);
+  const fromDay = addDays(today, -31);
+  const toDay = addDays(today, 62);
+  const monthRows = await env.DB
+    .prepare(
+      `SELECT DISTINCT substr(roster_date,1,7) AS rosterMonth
+         FROM daily_roster_assignments
+        WHERE roster_date>=? AND roster_date<=?
+        ORDER BY rosterMonth
+        LIMIT 6`,
+    )
+    .bind(fromDay, toDay)
+    .all<{ rosterMonth: string }>();
+  let sent = 0;
+
+  for (const monthRow of monthRows.results || []) {
+    const month = String(monthRow.rosterMonth || "");
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) continue;
+    const state = await env.DB
+      .prepare(
+        `SELECT status,specialties_json AS specialtiesJson,
+                snapshot_hash AS snapshotHash,deadline_at AS deadlineAt
+           FROM daily_roster_approval_state
+          WHERE roster_month=? LIMIT 1`,
+      )
+      .bind(month)
+      .first<any>();
+    let specialties: string[] = [];
+    if (state) {
+      try {
+        const parsed = JSON.parse(String(state.specialtiesJson || "[]"));
+        specialties = Array.isArray(parsed) ? parsed.map(String) : [];
+      } catch {
+        continue;
+      }
+    }
+    const snapshot = await dailyRosterSnapshot(env.DB, month, specialties);
+    if (!snapshot.count) continue;
+    const deadlineAt = String(state?.deadlineAt || await dailyRosterApprovalDeadline(
+      env.DB,
+      month,
+      rule.deadlineTime,
+      timeZone,
+    ));
+    const deadlineMs = Date.parse(deadlineAt);
+    if (!Number.isFinite(deadlineMs) || now.getTime() < deadlineMs) continue;
+
+    const stale = Boolean(state && snapshot.hash !== String(state.snapshotHash || ""));
+    if (state?.status === "approved" && !stale) continue;
+
+    const specialtyFilter = specialties.length
+      ? ` AND specialty IN (${specialties.map(() => "?").join(",")})`
+      : "";
+    const assigned = await env.DB
+      .prepare(
+        `SELECT DISTINCT employee_id AS employeeId
+           FROM daily_roster_assignments
+          WHERE substr(roster_date,1,7)=?${specialtyFilter}
+          ORDER BY employee_id`,
+      )
+      .bind(month, ...specialties)
+      .all<{ employeeId: string }>();
+    const employeeIds = (assigned.results || [])
+      .map((row) => String(row.employeeId || ""))
+      .filter(Boolean);
+    const recipientMap = new Map<string, { id: string; role: NotificationRole }>();
+    for (const employeeId of employeeIds) {
+      if (rule.recipients.includes("employee")) {
+        const queued = await enqueueNotificationOnce(env.DB, {
+          eventKey: "roster_approval_late",
+          dedupeKey: `roster-approval-late:${month}:${snapshot.hash}`,
+          recipientId: employeeId,
+          recipientRole: "employee",
+          rule,
+          payload: {
+            title: "تأخر اعتماد جدول المناوبات",
+            body: `لم يعتمد جدول المناوبات لشهر ${month} بعد الموعد المحدد.`,
+            url: "/employee/attendance",
+            type: "roster-approval-late",
+          },
+          severity: "warning",
+        });
+        if (queued) sent += 1;
+      }
+      const scoped = await getNotificationRecipients(
+        env.DB,
+        employeeId,
+        rule.recipients.filter((role) => role !== "employee"),
+      );
+      for (const recipient of scoped)
+        recipientMap.set(recipient.id, recipient);
+    }
+
+    const body = stale
+      ? `تغيرت تكليفات جدول المناوبات لشهر ${month} بعد إرساله، ويجب إعادة إرساله للاعتماد.`
+      : state?.status === "rejected"
+        ? `رُفض جدول المناوبات لشهر ${month} ولم تُرسل نسخة جديدة للاعتماد.`
+        : state?.status === "pending"
+          ? `جدول المناوبات لشهر ${month} ما زال بانتظار الاعتماد بعد الموعد المحدد.`
+          : `لم يُرسل جدول المناوبات لشهر ${month} للاعتماد قبل الموعد المحدد.`;
+
+    for (const recipient of recipientMap.values()) {
+      const queued = await enqueueNotificationOnce(env.DB, {
+        eventKey: "roster_approval_late",
+        dedupeKey: `roster-approval-late:${month}:${snapshot.hash}`,
+        recipientId: recipient.id,
+        recipientRole: recipient.role,
+        rule,
+        payload: {
+          title: "تأخر اعتماد جدول المناوبات",
+          body,
+          url: "/manager/daily-roster",
+          type: "roster-approval-late",
+        },
+        severity: "warning",
+      });
+      if (queued) sent += 1;
+    }
+  }
+  return sent;
+}
+
+export async function runAttendanceNotifications(env: Env, now = new Date()): Promise<{
+  shiftNotifications: number;
+  anomalyNotifications: number;
+  rosterNotifications: number;
+}> {
+  const [shiftNotifications, anomalyNotifications, rosterNotifications] =
+    await Promise.all([
+      processEmployeeShifts(env, now),
+      processAnomalies(env, now),
+      processLateRosterApprovals(env, now),
+    ]);
+  return { shiftNotifications, anomalyNotifications, rosterNotifications };
+}

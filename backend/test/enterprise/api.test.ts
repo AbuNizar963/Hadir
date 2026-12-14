@@ -388,6 +388,15 @@ test("leave request approval consumes the ledger once and rejects a duplicate de
   const repeated = await handleHrLeaveApi(request(`/api/hr/leave-requests/${created.id}`, { method: "PATCH", body: JSON.stringify({ status: "approved" }) }), { DB: d1.DB as any }, manager, "*");
   assert.equal(approved?.status, 200);
   assert.equal(repeated?.status, 409);
+  const decisionNotice = await d1.DB.prepare(
+    "SELECT type,title FROM notifications WHERE recipient_id='emp-1' ORDER BY created_at DESC LIMIT 1",
+  ).first<any>();
+  assert.equal(decisionNotice?.type, "hr-leave-approved");
+  assert.equal(decisionNotice?.title, "تمت الموافقة على طلب الإجازة");
+  assert.equal(
+    Number((await d1.DB.prepare("SELECT COUNT(*) AS count FROM notifications WHERE recipient_id='emp-1'").first<any>())?.count),
+    1,
+  );
   assert.equal((await d1.DB.prepare("SELECT COUNT(*) AS count FROM hr_leave_ledger WHERE event_type='consumption'").first<any>())?.count, 1);
   assert.equal((await d1.DB.prepare("SELECT closing_minutes AS closing FROM hr_leave_balances WHERE employee_id='emp-1'").first<any>())?.closing, 0);
 });

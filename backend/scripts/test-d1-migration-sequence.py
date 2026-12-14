@@ -5,6 +5,7 @@ This test uses synthetic rows only. It never connects to Cloudflare or Productio
 """
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from pathlib import Path
@@ -29,6 +30,7 @@ EXPECTED_TAIL = [
     "0051_remove_redundant_indexes.sql",
     "0052_daily_roster_documents.sql",
     "0053_daily_roster_document_cancellations.sql",
+    "0054_notification_preferences_and_roster_approval.sql",
 ]
 
 
@@ -56,11 +58,11 @@ def verify_worker_deployment_migration_gate() -> None:
     )
 
     configured = re.findall(r'"([^"]+\.sql)"', match.group(1))
-    required = [*EXPECTED_TAIL[:-3], *EXPECTED_TAIL[-2:]]
+    required = [name for name in EXPECTED_TAIL if name != "0051_remove_redundant_indexes.sql"]
     require(
         configured == required,
         "deploy-api.yml migration preflight must require every runtime migration "
-        "from 0036 through 0050 plus 0052-0053, while leaving optional index cleanup "
+        "from 0036 through 0050 plus 0052-0054, while leaving optional index cleanup "
         "0051 outside the Worker runtime gate; "
         f"configured={configured}, required={required}",
     )
@@ -135,10 +137,10 @@ def main() -> None:
     missing = [name for name in EXPECTED_TAIL if name not in names]
     require(not missing, f"Required migration sequence is incomplete: {missing}")
 
-    tail = [name for name in names if re.match(r"^(003[6-9]|004[0-9]|005[0-3])_", name)]
-    require(tail == EXPECTED_TAIL, f"Unexpected 0036-0053 migration order: {tail}")
+    tail = [name for name in names if re.match(r"^(003[6-9]|004[0-9]|005[0-4])_", name)]
+    require(tail == EXPECTED_TAIL, f"Unexpected 0036-0054 migration order: {tail}")
     prefixes = [name[:4] for name in tail]
-    require(len(prefixes) == len(set(prefixes)), "Duplicate numeric prefixes exist in 0036-0053")
+    require(len(prefixes) == len(set(prefixes)), "Duplicate numeric prefixes exist in 0036-0054")
 
     legacy_prefixes: dict[str, list[str]] = {}
     for name in names:
@@ -708,6 +710,54 @@ def main() -> None:
                 "0053 cancellation retention",
             )
             print("0053 daily-roster document cancellations: append-only audit records OK.")
+            continue
+
+        if name == "0054_notification_preferences_and_roster_approval.sql":
+            db.executescript(sql)
+            stage_notifications = stage_dir / name
+            require(stage_notifications.is_file(), "Missing staged 0054 notification settings migration")
+            require(
+                stage_notifications.read_text(encoding="utf-8") == sql,
+                "0054 production/stage migrations differ",
+            )
+            rules = db.execute(
+                "SELECT event_key,enabled,recipients_json FROM notification_preferences ORDER BY event_key"
+            ).fetchall()
+            require(len(rules) == 7, "0054 must seed all seven notification event rules")
+            require(
+                all(row[1] == 1 and json.loads(row[2]) for row in rules),
+                "0054 notification defaults must be enabled with recipients",
+            )
+            db.execute(
+                "INSERT INTO daily_roster_approval_state(roster_month,status,specialties_json,snapshot_hash,deadline_at,updated_at) "
+                "VALUES('2026-12','pending','[\"تمريض\"]','snapshot-1','2026-11-30T15:00:00Z','2026-11-01T00:00:00Z')"
+            )
+            db.execute(
+                "INSERT INTO daily_roster_approval_events(id,roster_month,action,actor_id,actor_role,reason,snapshot_hash,created_at) "
+                "VALUES('approval-event-1','2026-12','submitted','manager-1','manager','','snapshot-1','2026-11-01T00:00:00Z')"
+            )
+            expect_trigger_rejection(
+                db,
+                "UPDATE daily_roster_approval_events SET reason='changed' WHERE id='approval-event-1'",
+                (),
+                "0054 approval event immutability",
+            )
+            expect_trigger_rejection(
+                db,
+                "DELETE FROM daily_roster_approval_events WHERE id='approval-event-1'",
+                (),
+                "0054 approval event retention",
+            )
+            try:
+                db.execute(
+                    "INSERT INTO daily_roster_approval_state(roster_month,status,specialties_json,snapshot_hash,deadline_at,updated_at) "
+                    "VALUES('2026-13','pending','[]','bad','2026-12-31T15:00:00Z','2026-12-01T00:00:00Z')"
+                )
+            except sqlite3.IntegrityError:
+                pass
+            else:
+                raise AssertionError("0054 accepted an invalid roster month")
+            print("0054 notification preferences and roster approval: defaults, month validation and append-only history OK.")
             continue
 
         try:

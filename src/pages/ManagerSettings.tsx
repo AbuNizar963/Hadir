@@ -7,6 +7,7 @@ import CompanySpecialtiesPanel from "@/components/settings/CompanySpecialtiesPan
 import AdminAccountsPanel from "@/components/AdminAccountsPanel";
 import OwnerBulkSettingsPanel from "@/components/OwnerBulkSettingsPanel";
 import LocationPicker from "@/components/settings/LocationPicker";
+import NotificationSettingsPanel from "@/components/settings/NotificationSettingsPanel";
 import ReleaseDownloadStatsPanel from "@/components/settings/ReleaseDownloadStatsPanel";
 import { getCurrentPosition } from "@/lib/geo";
 import {
@@ -224,6 +225,7 @@ type SettingsTab =
   | "locations"
   | "employees"
   | "security"
+  | "notifications"
   | "updates"
   | "advanced";
 type SettingsIcon =
@@ -233,7 +235,8 @@ type SettingsIcon =
   | "diagnostics"
   | "updates"
   | "danger"
-  | "clock";
+  | "clock"
+  | "bell";
 const tabs: Array<{
   id: SettingsTab;
   label: string;
@@ -283,9 +286,32 @@ const tabs: Array<{
     icon: "danger",
     code: "06",
   },
+  {
+    id: "notifications",
+    label: "التنبيهات والإشعارات",
+    hint: "تخصيص تنبيهات الحضور والغياب والطلبات واعتماد المناوبات",
+    icon: "bell",
+    code: "07",
+  },
 ];
 
 function TabIcon({ type }: { type: SettingsIcon }) {
+  if (type === "bell")
+    return (
+      <svg
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+        className="h-5 w-5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
+        <path d="M10 21h4" />
+      </svg>
+    );
   if (type === "clock")
     return (
       <svg
@@ -2065,6 +2091,35 @@ export default function ManagerSettings() {
                         يتم تطبيق بيانات المالك من خلال مسار الحفظ المركزي نفسه؛
                         لن يتم تعديل الحساب بمجرد الكتابة.
                       </div>
+                    </div>
+                  </div>
+                </div>,
+              )}
+
+              {section(
+                "notifications",
+                <div className="space-y-6">
+                  <div className="rounded-3xl border border-border/70 bg-card shadow-sm">
+                    <div className="border-b border-border/60 px-5 py-5 sm:px-6">
+                      <div className="flex items-center gap-3">
+                        <span className="grid h-11 w-11 place-items-center rounded-2xl bg-primary/10 text-primary">
+                          <TabIcon type="bell" />
+                        </span>
+                        <div>
+                          <div className="text-[10px] font-black text-primary mono">
+                            07 · NOTIFICATION RULES
+                          </div>
+                          <h2 className="mt-0.5 text-lg font-black">
+                            التنبيهات والإشعارات
+                          </h2>
+                          <p className="settings-card-description mt-1 text-xs text-muted-foreground">
+                            تحكم في كل حدث، والمستلمين، ومواعيد التذكير ومهل السماح.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="p-4 sm:p-6">
+                      <NotificationSettingsPanel />
                     </div>
                   </div>
                 </div>,

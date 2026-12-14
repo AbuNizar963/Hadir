@@ -7,6 +7,7 @@
  */
 import { CONTRACT_VERSION, DEFAULT_POLICY, ENGINE_VERSION } from "./types";
 import { dayKey, isDateKey, isValidTimeZone } from "./time";
+import { dailyRosterApprovalDeadline, dailyRosterSnapshot } from "../daily-roster-approval";
 import {
   appendEmployeeLifecycleEvent,
   employeeStatusFromLifecycle,
@@ -117,6 +118,199 @@ export async function handleEnterpriseApi(
     });
   if (!canRead(actor)) return json({ error: "غير مصرح" }, 401, origin);
   const currentActor = actor as Actor;
+
+  const rosterApprovalPath = "/api/enterprise/rosters/daily/approval";
+  const rosterApprovalAction = path.match(
+    /^\/api\/enterprise\/rosters\/daily\/approval\/(submit|approve|reject)$/,
+  );
+  if (path === rosterApprovalPath && req.method === "GET") {
+    if (!canManage(currentActor))
+      return json({ error: "غير مصرح" }, 403, origin);
+    const month = String(url.searchParams.get("month") || "").trim();
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
+      return json({ error: "الشهر غير صالح" }, 400, origin);
+    const state = await env.DB.prepare(
+      `SELECT roster_month AS rosterMonth,status,specialties_json AS specialtiesJson,
+              snapshot_hash AS snapshotHash,deadline_at AS deadlineAt,
+              submitted_at AS submittedAt,submitted_by AS submittedBy,
+              approved_at AS approvedAt,approved_by AS approvedBy,
+              rejected_at AS rejectedAt,rejected_by AS rejectedBy,
+              rejection_reason AS rejectionReason,updated_at AS updatedAt
+         FROM daily_roster_approval_state WHERE roster_month=? LIMIT 1`,
+    ).bind(month).first<any>();
+    let approvedSpecialties: string[] = [];
+    try {
+      const parsed = state ? JSON.parse(String(state.specialtiesJson || "[]")) : [];
+      approvedSpecialties = Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      approvedSpecialties = [];
+    }
+    let requestedSpecialties: string[] = [];
+    const requestedSpecialtiesRaw = url.searchParams.get("specialties");
+    if (requestedSpecialtiesRaw) {
+      try {
+        const parsed = JSON.parse(requestedSpecialtiesRaw);
+        if (!Array.isArray(parsed)) throw new Error("invalid-specialties");
+        requestedSpecialties = Array.from(
+          new Set(parsed.map((value: unknown) => String(value || "").trim()).filter(Boolean)),
+        ).sort();
+      } catch {
+        return json({ error: "قائمة الاختصاصات غير صالحة" }, 400, origin);
+      }
+    }
+    const snapshot = await dailyRosterSnapshot(env.DB, month, approvedSpecialties);
+    const requestedSnapshot = requestedSpecialties.length
+      ? await dailyRosterSnapshot(env.DB, month, requestedSpecialties)
+      : snapshot;
+    const selectionChanged = Boolean(
+      state &&
+      requestedSpecialties.length &&
+      JSON.stringify([...approvedSpecialties].sort()) !== JSON.stringify(requestedSpecialties),
+    );
+    const stale = Boolean(
+      state &&
+      (snapshot.hash !== String(state.snapshotHash || "") || selectionChanged),
+    );
+    const currentStatus = !state ? "draft" : stale ? "draft" : String(state.status);
+    const deadlineTime = await env.DB.prepare(
+      "SELECT deadline_time AS deadlineTime FROM notification_preferences WHERE event_key='roster_approval_late' LIMIT 1",
+    ).first<{ deadlineTime: string }>();
+    const deadlineAt = state?.deadlineAt || await dailyRosterApprovalDeadline(
+      env.DB,
+      month,
+      String(deadlineTime?.deadlineTime || "18:00"),
+      DEFAULT_SYSTEM_TIME_ZONE,
+    );
+    return json({
+      month,
+      status: currentStatus,
+      stale,
+      assignmentCount: requestedSnapshot.count,
+      specialties: approvedSpecialties,
+      deadlineAt,
+      submittedAt: state?.submittedAt || null,
+      approvedAt: state?.approvedAt || null,
+      rejectedAt: state?.rejectedAt || null,
+      rejectionReason: state?.rejectionReason || "",
+    }, 200, origin);
+  }
+
+  if (rosterApprovalAction && req.method === "POST") {
+    const action = rosterApprovalAction[1];
+    if (!canManage(currentActor))
+      return json({ error: "غير مصرح" }, 403, origin);
+    if ((action === "approve" || action === "reject") && currentActor.role !== "owner")
+      return json({ error: "اعتماد أو رفض جدول المناوبات متاح للمالك فقط." }, 403, origin);
+    const input = await body(req);
+    const month = String(input.month || "").trim();
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
+      return json({ error: "الشهر غير صالح" }, 400, origin);
+    const currentState = await env.DB.prepare(
+      "SELECT status,specialties_json AS specialtiesJson,snapshot_hash AS snapshotHash FROM daily_roster_approval_state WHERE roster_month=? LIMIT 1",
+    ).bind(month).first<any>();
+    let specialties: string[] = [];
+    if (action === "submit") {
+      specialties = Array.isArray(input.specialties)
+        ? Array.from(new Set(input.specialties.map((value: unknown) => String(value || "").trim()).filter(Boolean)))
+        : [];
+    } else {
+      try {
+        const parsed = currentState ? JSON.parse(String(currentState.specialtiesJson || "[]")) : [];
+        specialties = Array.isArray(parsed) ? parsed.map(String) : [];
+      } catch {
+        specialties = [];
+      }
+    }
+    if (!specialties.length || specialties.some((value: string) => !value || value.length > 200))
+      return json({ error: "حدد اختصاصاً واحداً على الأقل لاعتماد الجدول." }, 400, origin);
+    const specialtyPlaceholders = specialties.map(() => "?").join(",");
+    const rosterEmployees = await env.DB.prepare(
+      `SELECT DISTINCT employee_id AS employeeId FROM daily_roster_assignments
+        WHERE substr(roster_date,1,7)=? AND specialty IN (${specialtyPlaceholders})
+        ORDER BY employee_id`,
+    ).bind(month, ...specialties).all<{ employeeId: string }>();
+    const employeeIds = (rosterEmployees.results || []).map((row) => String(row.employeeId || ""));
+    if (!employeeIds.length)
+      return json({ error: "لا يمكن إرسال جدول فارغ للاعتماد." }, 409, origin);
+    if (currentActor.role !== "owner") {
+      for (const employeeId of employeeIds) {
+        if (!(await canAccessEmployee(env, currentActor, employeeId)))
+          return json({ error: "لا يمكنك اعتماد جدول يحتوي على موظفين خارج نطاقك الإداري." }, 403, origin);
+      }
+    }
+    const snapshot = await dailyRosterSnapshot(env.DB, month, specialties);
+    if (!snapshot.count)
+      return json({ error: "لا توجد تكليفات في هذا الشهر." }, 409, origin);
+    if (action === "submit") {
+      if (
+        currentState?.status === "approved" &&
+        String(currentState.snapshotHash || "") === snapshot.hash
+      )
+        return json({ error: "هذا الجدول معتمد بالفعل ولم تتغير تكليفاته." }, 409, origin);
+      const specialtiesRows = specialties;
+      const preference = await env.DB.prepare(
+        "SELECT deadline_time AS deadlineTime FROM notification_preferences WHERE event_key='roster_approval_late' LIMIT 1",
+      ).first<{ deadlineTime: string }>();
+      const deadlineAt = await dailyRosterApprovalDeadline(
+        env.DB,
+        month,
+        String(preference?.deadlineTime || "18:00"),
+        DEFAULT_SYSTEM_TIME_ZONE,
+      );
+      const submittedAt = new Date().toISOString();
+      await env.DB.batch([
+        env.DB.prepare(
+          `INSERT INTO daily_roster_approval_state
+            (roster_month,status,specialties_json,snapshot_hash,deadline_at,
+             submitted_at,submitted_by,approved_at,approved_by,rejected_at,
+             rejected_by,rejection_reason,updated_at)
+           VALUES(?,'pending',?,?,?,?,?,NULL,NULL,NULL,NULL,NULL,?)
+           ON CONFLICT(roster_month) DO UPDATE SET
+             status='pending',specialties_json=excluded.specialties_json,
+             snapshot_hash=excluded.snapshot_hash,deadline_at=excluded.deadline_at,
+             submitted_at=excluded.submitted_at,submitted_by=excluded.submitted_by,
+             approved_at=NULL,approved_by=NULL,rejected_at=NULL,rejected_by=NULL,
+             rejection_reason=NULL,updated_at=excluded.updated_at`,
+        ).bind(month, JSON.stringify(specialtiesRows), snapshot.hash, deadlineAt, submittedAt, currentActor.id, submittedAt),
+        env.DB.prepare(
+          "INSERT INTO daily_roster_approval_events(id,roster_month,action,actor_id,actor_role,reason,snapshot_hash,created_at) VALUES(?,?,?,?,?,?,?,?)",
+        ).bind(crypto.randomUUID(), month, "submitted", currentActor.id, currentActor.role, "", snapshot.hash, submittedAt),
+      ]);
+      return json({ ok: true, status: "pending", deadlineAt }, 200, origin);
+    }
+    if (!currentState || currentState.status !== "pending")
+      return json({ error: "لا يوجد جدول بانتظار الاعتماد." }, 409, origin);
+    if (String(currentState.snapshotHash || "") !== snapshot.hash)
+      return json({ error: "تغيرت تكليفات الجدول بعد إرساله. أعد إرساله للاعتماد." }, 409, origin);
+    const changedAt = new Date().toISOString();
+    if (action === "approve") {
+      const results = await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE daily_roster_approval_state SET status='approved',approved_at=?,approved_by=?,rejected_at=NULL,rejected_by=NULL,rejection_reason=NULL,updated_at=? WHERE roster_month=? AND status='pending' AND snapshot_hash=?",
+        ).bind(changedAt, currentActor.id, changedAt, month, snapshot.hash),
+        env.DB.prepare(
+          "INSERT INTO daily_roster_approval_events(id,roster_month,action,actor_id,actor_role,reason,snapshot_hash,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1",
+        ).bind(crypto.randomUUID(), month, "approved", currentActor.id, currentActor.role, "", snapshot.hash, changedAt),
+      ]);
+      if (Number(results[0]?.meta?.changes || 0) !== 1)
+        return json({ error: "تغيرت حالة الاعتماد أثناء تنفيذ العملية." }, 409, origin);
+      return json({ ok: true, status: "approved", approvedAt: changedAt }, 200, origin);
+    }
+    const reason = String(input.reason || "").trim().slice(0, 500);
+    if (!reason)
+      return json({ error: "سبب رفض الجدول مطلوب." }, 400, origin);
+    const results = await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE daily_roster_approval_state SET status='rejected',rejected_at=?,rejected_by=?,rejection_reason=?,approved_at=NULL,approved_by=NULL,updated_at=? WHERE roster_month=? AND status='pending' AND snapshot_hash=?",
+      ).bind(changedAt, currentActor.id, reason, changedAt, month, snapshot.hash),
+      env.DB.prepare(
+        "INSERT INTO daily_roster_approval_events(id,roster_month,action,actor_id,actor_role,reason,snapshot_hash,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1",
+      ).bind(crypto.randomUUID(), month, "rejected", currentActor.id, currentActor.role, reason, snapshot.hash, changedAt),
+    ]);
+    if (Number(results[0]?.meta?.changes || 0) !== 1)
+      return json({ error: "تغيرت حالة الاعتماد أثناء تنفيذ العملية." }, 409, origin);
+    return json({ ok: true, status: "rejected", rejectedAt: changedAt }, 200, origin);
+  }
 
   if (path === "/api/enterprise/contract" && req.method === "GET") {
     return json(

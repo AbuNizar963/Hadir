@@ -1,4 +1,10 @@
-import { enqueueNotification } from "./notification-outbox";
+import { enqueueNotificationOnce } from "./notification-settings-api";
+import {
+  getNotificationRecipients,
+  getNotificationRule,
+  type NotificationEventKey,
+  type NotificationRole,
+} from "./notification-settings-api";
 import { handleDailyStatus } from "./attendance-engine";
 import { refreshProfessionalAttendanceFacts } from "./professional-attendance-fact-builder";
 import {
@@ -158,42 +164,72 @@ async function adminCanAccessEmployee(
   );
 }
 
+export async function getRequestNotificationRecipientRoles(
+  db: D1Database,
+  employeeId: string,
+): Promise<Array<{ id: string; role: NotificationRole }>> {
+  const rule = await getNotificationRule(db, "correction_request");
+  if (!rule?.enabled) return [];
+  return getNotificationRecipients(
+    db,
+    employeeId,
+    rule.recipients.filter((role) => role !== "employee"),
+  );
+}
+
 export async function getRequestNotificationRecipients(
   db: D1Database,
   employeeId: string,
 ): Promise<string[]> {
-  const administrators = await db
-    .prepare(
-      "SELECT id, role FROM admin_accounts WHERE active = 1 AND role IN ('owner','manager') ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END",
-    )
-    .all<{ id: string; role: string }>();
-
-  const eligible = await Promise.all(
-    (administrators.results || []).map(async (administrator) => {
-      const id = String(administrator.id || "").trim();
-      if (!id) return null;
-      const actor: Actor = { id, role: administrator.role };
-      return (await adminCanAccessEmployee(db, actor, employeeId)) ? id : null;
-    }),
+  return (await getRequestNotificationRecipientRoles(db, employeeId)).map(
+    (recipient) => recipient.id,
   );
-
-  return eligible.filter((id): id is string => id !== null);
 }
 
 async function notify(
   env: Env,
   recipientId: string,
+  recipientRole: NotificationRole,
+  eventKey: NotificationEventKey,
   title: string,
   body: string,
   type: "info" | "success" | "warning",
   url = "/manager/requests",
+  dedupeKey: string,
 ) {
-  await enqueueNotification(
-    env.DB,
+  const rule = await getNotificationRule(env.DB, eventKey);
+  await enqueueNotificationOnce(env.DB, {
+    eventKey,
+    dedupeKey,
     recipientId,
-    { title, body, url, type, tag: `hadir-request-${type}` },
-    type,
-  );
+    recipientRole,
+    rule,
+    payload: { title, body, url, type, tag: `hadir-request-${type}-${dedupeKey}` },
+    severity: type,
+  });
+  if (eventKey === "request_decision" && rule?.enabled) {
+    const managers = await getNotificationRecipients(
+      env.DB,
+      recipientId,
+      rule.recipients.filter((role) => role !== "employee"),
+    );
+    for (const managerRecipient of managers) {
+      await enqueueNotificationOnce(env.DB, {
+        eventKey,
+        dedupeKey,
+        recipientId: managerRecipient.id,
+        recipientRole: managerRecipient.role,
+        rule,
+        payload: {
+          title: "تم اتخاذ قرار بشأن طلب موظف",
+          body: "تم اتخاذ قرار بشأن أحد طلبات الموظفين.",
+          url: "/manager/requests",
+          type: "request-decision",
+        },
+        severity: type,
+      });
+    }
+  }
 }
 
 async function refreshEmployeeDailyStatus(
@@ -399,10 +435,13 @@ export async function handleRequests(
         await notify(
           env,
           employee.id,
+          "employee",
+          "request_decision",
           type === "leave" ? "تم تسجيل إجازة" : "تم تسجيل استئذان",
           `${typeLabel(type)} من ${startDate} إلى ${endDate}.`,
           "success",
           "/employee/notifications",
+          `request-created:${requestId}`,
         );
       } catch {}
       return json(
@@ -429,15 +468,29 @@ export async function handleRequests(
         origin,
       );
     try {
-      for (const recipientId of recipients)
+      for (const recipient of recipients)
         await notify(
           env,
-          recipientId,
+          recipient.id,
+          recipient.role,
+          "correction_request",
           "طلب موظف جديد",
           `${employee.name} أرسل طلب ${typeLabel(type)} من ${startDate} إلى ${endDate}.`,
           "info",
           "/manager/requests",
+          `request-created:${requestId}`,
         );
+      await notify(
+        env,
+        employee.id,
+        "employee",
+        "correction_request",
+        "تم استلام طلبك",
+        "تم إرسال طلبك إلى الإدارة للمراجعة.",
+        "info",
+        "/employee/notifications",
+        `request-created:${requestId}`,
+      );
     } catch (error) {
       return json(
         {
@@ -508,12 +561,15 @@ export async function handleRequests(
       await notify(
         env,
         row.employeeId,
+        "employee",
+        "request_decision",
         status === "approved" ? "تمت الموافقة على طلبك" : "تم رفض طلبك",
         status === "approved"
           ? "تمت الموافقة على طلبك من قبل الإدارة."
           : "تم رفض طلبك من قبل الإدارة.",
         status === "approved" ? "success" : "warning",
         "/employee/notifications",
+        `request-decision:${requestMatch[1]}:${status}`,
       );
     } catch (error) {
       notificationWarning =

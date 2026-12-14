@@ -38,6 +38,125 @@ function seedAssignment(d1: ReturnType<typeof createTestDb>["d1"]) {
   );
 }
 
+
+test("daily roster approval requires a scoped manager submission and owner decision, then invalidates on edits", async () => {
+  const { DB, d1 } = createTestDb();
+  seedEmployee(d1);
+  seedAssignment(d1);
+  d1.exec(`
+    INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,branch_id,department_id,created_at)
+      VALUES('manager-1','manager-1','hash','Manager','manager',1,'org-1','branch-1',NULL,'2026-12-01');
+    INSERT INTO settings(key,value) VALUES('timezone','"Asia/Damascus"');
+  `);
+
+  const submit = await handleEnterpriseApi(
+    jsonRequest("https://hadir.test/api/enterprise/rosters/daily/approval/submit", "POST", {
+      month: "2026-12",
+      specialties: ["تمريض"],
+    }),
+    { DB: DB as any },
+    manager,
+    origin,
+  );
+  assert.equal(submit?.status, 200);
+  assert.equal(((await submit!.json()) as any).status, "pending");
+
+  const managerApprovalAttempt = await handleEnterpriseApi(
+    jsonRequest("https://hadir.test/api/enterprise/rosters/daily/approval/approve", "POST", {
+      month: "2026-12",
+    }),
+    { DB: DB as any },
+    manager,
+    origin,
+  );
+  assert.equal(managerApprovalAttempt?.status, 403);
+  const managerRejectAttempt = await handleEnterpriseApi(
+    jsonRequest("https://hadir.test/api/enterprise/rosters/daily/approval/reject", "POST", {
+      month: "2026-12",
+      reason: "اختبار",
+    }),
+    { DB: DB as any },
+    manager,
+    origin,
+  );
+  assert.equal(managerRejectAttempt?.status, 403);
+
+  const ownerApproval = await handleEnterpriseApi(
+    jsonRequest("https://hadir.test/api/enterprise/rosters/daily/approval/approve", "POST", {
+      month: "2026-12",
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(ownerApproval?.status, 200);
+  assert.equal(((await ownerApproval!.json()) as any).status, "approved");
+
+  const approvedState = await handleEnterpriseApi(
+    new Request("https://hadir.test/api/enterprise/rosters/daily/approval?month=2026-12"),
+    { DB: DB as any },
+    manager,
+    origin,
+  );
+  assert.equal(approvedState?.status, 200);
+  assert.equal(((await approvedState!.json()) as any).status, "approved");
+
+  const changedSelection = await handleEnterpriseApi(
+    new Request("https://hadir.test/api/enterprise/rosters/daily/approval?month=2026-12&specialties=%5B%22%D8%B7%D9%88%D8%A7%D8%B1%D8%A6%22%5D"),
+    { DB: DB as any },
+    manager,
+    origin,
+  );
+  const changedSelectionState = (await changedSelection!.json()) as any;
+  assert.equal(changedSelectionState.status, "draft");
+  assert.equal(changedSelectionState.stale, true);
+
+  await d1.prepare(
+    "UPDATE daily_roster_assignments SET notes='تعديل بعد الاعتماد' WHERE roster_date='2026-12-01'",
+  ).run();
+  const staleState = await handleEnterpriseApi(
+    new Request("https://hadir.test/api/enterprise/rosters/daily/approval?month=2026-12"),
+    { DB: DB as any },
+    manager,
+    origin,
+  );
+  const stale = (await staleState!.json()) as any;
+  assert.equal(stale.status, "draft");
+  assert.equal(stale.stale, true);
+
+  const resubmit = await handleEnterpriseApi(
+    jsonRequest("https://hadir.test/api/enterprise/rosters/daily/approval/submit", "POST", {
+      month: "2026-12",
+      specialties: ["تمريض"],
+    }),
+    { DB: DB as any },
+    manager,
+    origin,
+  );
+  assert.equal(resubmit?.status, 200);
+
+  const rejected = await handleEnterpriseApi(
+    jsonRequest("https://hadir.test/api/enterprise/rosters/daily/approval/reject", "POST", {
+      month: "2026-12",
+      reason: "يرجى مراجعة توزيع المناوبات",
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(rejected?.status, 200);
+  assert.equal(((await rejected!.json()) as any).status, "rejected");
+  const history = await d1.prepare(
+    "SELECT action,actor_id FROM daily_roster_approval_events WHERE roster_month='2026-12' ORDER BY created_at,id",
+  ).all<any>();
+  assert.deepEqual(history.results.map((row: any) => row.action), [
+    "submitted",
+    "approved",
+    "submitted",
+    "rejected",
+  ]);
+});
+
 test("daily roster API denies staff reads and writes", async () => {
   const { DB } = createTestDb();
   const staff = { id: "employee-1", name: "Employee", role: "staff" as const };

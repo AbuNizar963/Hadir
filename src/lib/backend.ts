@@ -839,6 +839,46 @@ export async function createBackendAttendance(
       : new Error("تعذر تأكيد تسجيل الحضور.");
   }
 }
+export type NotificationPreferenceRole =
+  | "employee"
+  | "manager"
+  | "supervisor"
+  | "owner";
+
+export type BackendNotificationRule = {
+  eventKey:
+    | "shift_reminder"
+    | "missing_checkout"
+    | "employee_absence"
+    | "attendance_anomaly"
+    | "correction_request"
+    | "request_decision"
+    | "roster_approval_late";
+  enabled: boolean;
+  recipients: NotificationPreferenceRole[];
+  leadMinutes: number;
+  graceMinutes: number;
+  deadlineTime: string;
+};
+
+export async function getBackendNotificationSettings() {
+  return request<{ rules: BackendNotificationRule[] }>(
+    "/api/notification-settings",
+    {},
+    "admin",
+  );
+}
+
+export async function saveBackendNotificationSettings(
+  rules: BackendNotificationRule[],
+) {
+  return request<{ ok: true; savedAt: string; rules: BackendNotificationRule[] }>(
+    "/api/notification-settings",
+    { method: "PUT", body: JSON.stringify({ rules }) },
+    "admin",
+  );
+}
+
 export async function getBackendRequests(role?: RoleHint) {
   return request<EmployeeRequest[]>("/api/requests", {}, role || activeRole());
 }
@@ -1108,6 +1148,59 @@ export async function issueBackendDailyRosterDocument(input: {
   return request<{ ok: true; document: DailyRosterIssuedDocument }>(
     "/api/enterprise/rosters/daily/documents",
     { method: "POST", body: JSON.stringify(input) },
+    "admin",
+  );
+}
+
+export type BackendDailyRosterApproval = {
+  month: string;
+  status: "draft" | "pending" | "approved" | "rejected";
+  stale: boolean;
+  assignmentCount: number;
+  specialties: string[];
+  deadlineAt: string;
+  submittedAt: string | null;
+  approvedAt: string | null;
+  rejectedAt: string | null;
+  rejectionReason: string;
+};
+
+export async function getBackendDailyRosterApproval(
+  month: string,
+  specialties: string[] = [],
+) {
+  const query = new URLSearchParams({ month });
+  if (specialties.length) query.set("specialties", JSON.stringify(specialties));
+  return request<BackendDailyRosterApproval>(
+    `/api/enterprise/rosters/daily/approval?${query.toString()}`,
+    {},
+    "admin",
+  );
+}
+
+export async function submitBackendDailyRosterForApproval(
+  month: string,
+  specialties: string[],
+) {
+  return request<{ ok: true; status: "pending"; deadlineAt: string }>(
+    "/api/enterprise/rosters/daily/approval/submit",
+    { method: "POST", body: JSON.stringify({ month, specialties }) },
+    "admin",
+  );
+}
+
+export async function approveBackendDailyRoster(month: string) {
+  return request<{ ok: true; status: "approved"; approvedAt: string }>(
+    "/api/enterprise/rosters/daily/approval/approve",
+    { method: "POST", body: JSON.stringify({ month }) },
+    "admin",
+  );
+}
+
+export async function rejectBackendDailyRoster(month: string, reason: string) {
+  return request<{ ok: true; status: "rejected"; rejectedAt: string }>(
+    "/api/enterprise/rosters/daily/approval/reject",
+    { method: "POST", body: JSON.stringify({ month, reason }) },
     "admin",
   );
 }

@@ -264,6 +264,12 @@ export class TestD1 {
         "utf8",
       ),
     );
+    this.exec(
+      readFileSync(
+        resolve(process.cwd(), "migrations/0054_notification_preferences_and_roster_approval.sql"),
+        "utf8",
+      ),
+    );
   }
 
   exec(sql: string): void {
