@@ -74,7 +74,39 @@ if (productionMigrations.length || stageMigrations.length) {
         && actualCancellationTriggers.length === cancellationTriggerStatements.length
         && cancellationTriggerEnds === cancellationTriggerStatements.length
         && cancellationTriggerStatements.every((expected) => actualCancellationTriggers.includes(expected));
-      // These exact allowlists permit only the issued-document serial and append-only cancellation guards.
+      const notificationApprovalTriggerStatements = [
+        "CREATE TRIGGER IF NOT EXISTS daily_roster_approval_events_immutable_update BEFORE UPDATE ON daily_roster_approval_events FOR EACH ROW BEGIN SELECT RAISE(ABORT, 'daily roster approval events are append-only')",
+        "CREATE TRIGGER IF NOT EXISTS daily_roster_approval_events_immutable_delete BEFORE DELETE ON daily_roster_approval_events FOR EACH ROW BEGIN SELECT RAISE(ABORT, 'daily roster approval events are append-only')",
+      ];
+      const actualNotificationApprovalTriggers = statements
+        .map(normalizeStatement)
+        .filter((statement) => statement.startsWith("CREATE TRIGGER IF NOT EXISTS daily_roster_approval_events_"));
+      const notificationApprovalTriggerEnds = statements
+        .map(normalizeStatement)
+        .filter((statement) => statement === "END").length;
+      const safeNotificationApprovalTriggers = productionName === "0054_notification_preferences_and_roster_approval.sql"
+        && stageName === productionName
+        && actualNotificationApprovalTriggers.length === notificationApprovalTriggerStatements.length
+        && notificationApprovalTriggerEnds === notificationApprovalTriggerStatements.length
+        && notificationApprovalTriggerStatements.every((expected) => actualNotificationApprovalTriggers.includes(expected));
+      const notificationSeedStatements = statements
+        .map(normalizeStatement)
+        .filter((statement) =>
+          statement.startsWith("INSERT INTO notification_preferences (event_key, enabled, recipients_json, lead_minutes, grace_minutes, deadline_time, updated_at, updated_by) VALUES")
+          && statement.includes("('shift_reminder'")
+          && statement.includes("('missing_checkout'")
+          && statement.includes("('employee_absence'")
+          && statement.includes("('attendance_anomaly'")
+          && statement.includes("('correction_request'")
+          && statement.includes("('request_decision'")
+          && statement.includes("('roster_approval_late'")
+          && statement.endsWith("ON CONFLICT(event_key) DO NOTHING")
+        );
+      const safeNotificationSeed = productionName === "0054_notification_preferences_and_roster_approval.sql"
+        && stageName === productionName
+        && notificationSeedStatements.length === 1;
+      // Exact trigger and seed allowlists keep append-only approval history and default rules additive.
+      // Arbitrary migration DML remains blocked.
       // Arbitrary trigger DML remains blocked.
       const safeRosterDocumentTriggers = productionName === "0052_daily_roster_documents.sql"
         && stageName === productionName
@@ -89,7 +121,11 @@ if (productionMigrations.length || stageMigrations.length) {
           || (safeRosterDocumentTriggers
             && (rosterDocumentTriggerStatements.includes(normalized) || normalized === "END"))
           || (safeCancellationTriggers
-            && (cancellationTriggerStatements.includes(normalized) || normalized === "END"));
+            && (cancellationTriggerStatements.includes(normalized) || normalized === "END"))
+          || (safeNotificationApprovalTriggers
+            && (notificationApprovalTriggerStatements.includes(normalized) || normalized === "END"))
+          || (safeNotificationSeed
+            && notificationSeedStatements.includes(normalized));
       });
 
       // Permit a narrowly-scoped index-only cleanup only when a separate,
