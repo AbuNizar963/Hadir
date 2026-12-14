@@ -79,6 +79,49 @@ This protection is specific to the verified Production ledger. Any other
 existing database that has not recorded `0004_consistency.sql` must be
 reviewed before applying this changed historical migration.
 
+## Third confirmed blocker: attendance reporting source
+
+After the request-date correction, the empty-database replay reached 47
+successful migrations and stopped at
+`0019_repair_attendance_reporting_facts_status.sql` with
+`no such column: attendance_source`.
+
+The cause is another table rebuild:
+
+- `0012_attendance_reporting_source.sql` adds `attendance_source`, its
+  index, and the initial refresh trigger.
+- `0013_attendance_reporting_source_refresh.sql` refreshes the insert
+  trigger and adds the event-update trigger.
+- `0018_attendance_open_status.sql` rebuilds
+  `attendance_reporting_facts` but omits `attendance_source`, so the
+  column and table-attached source triggers are lost.
+- `0019_repair_attendance_reporting_facts_status.sql` then selects the
+  missing column and recreates its index, so a clean replay fails.
+
+A read-only Production D1 inspection confirmed:
+- `0012_attendance_reporting_source.sql`,
+  `0018_attendance_open_status.sql`, and
+  `0019_repair_attendance_reporting_facts_status.sql` are all recorded in
+  `d1_migrations`.
+- The live `attendance_reporting_facts` table currently has no
+  `attendance_source` column.
+- The source index and both source-refresh triggers are absent.
+- The table currently contains zero rows.
+
+The repair keeps the existing 0019 ledger identity and changes only the
+clean-install version of that historical file: it no longer assumes the
+source column survived the 0018 rebuild. New migration
+`0055_attendance_reporting_source_repair.sql` then adds the column and index,
+reinstalls both source-refresh triggers, and reruns the established source
+classification refresh. The exact same SQL is mirrored in
+`migrations-stage`.
+
+The Production migration workflow now requires the existing 0019 ledger entry
+and verifies that the table exists while `attendance_source` is absent before
+it can apply 0055. It refuses to run if the column is already present. The
+Worker deployment gate requires 0055 to be recorded before a production
+Worker release.
+
 ## Existing database safety
 
 The SQL is intentionally idempotent:
