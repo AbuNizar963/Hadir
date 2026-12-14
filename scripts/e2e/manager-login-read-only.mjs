@@ -97,9 +97,16 @@ try {
   await page.getByLabel("اسم المستخدم").fill("manager-e2e");
   await page.getByLabel("كلمة المرور").fill("e2e-only-password");
   await page.getByRole("button", { name: "دخول الإدارة" }).click();
-  await page.waitForURL((url) => url.pathname.endsWith("/manager"), {
-    timeout: 15000,
-  });
+  try {
+    await page.waitForURL((url) => url.pathname.endsWith("/manager"), {
+      timeout: 10000,
+    });
+  } catch (error) {
+    const visibleText = await page.locator("body").innerText().catch(() => "");
+    throw new Error(
+      `Manager login did not reach the protected dashboard. URL: ${page.url()}\\nAPI requests: ${JSON.stringify(requests)}\\nVisible page: ${visibleText}\\nCause: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
 
   const loginRequests = requests.filter(
     ({ path }) => path === "/api/auth/login" && methodIsPost(requests, path),
