@@ -861,7 +861,7 @@ export default function ManagerSettings() {
     direction: ltr !important;
     white-space: nowrap !important;
   }
-}`
+}`;
     document.head.appendChild(style);
 
     let cleaned = false;
