@@ -28,12 +28,13 @@ assert.match(
 );
 assert.ok(
   cloudSync.indexOf("setD1View({ attendance, requests, audit })") <
-    cloudSync.indexOf('localStorage.setItem("hadir.attendance"'),
+    cloudSync.indexOf("saveCloudDataCache({"),
   "fresh server data must update the in-memory read model before optional cache persistence",
 );
-assert.match(
+assert.doesNotMatch(
   cloudSync,
-  /catch\s*\(storageError\)[\s\S]*?local cache persistence deferred/,
+  /localStorage\.setItem\("hadir\.(attendance|requests|audit)"/,
+  "cloud data must not be duplicated into unscoped legacy cache keys",
 );
 assert.match(d1View, /attendance:\s*AttendanceRecord\[\]/);
 assert.match(d1View, /requests:\s*EmployeeRequest\[\]/);
