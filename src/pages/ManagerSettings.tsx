@@ -267,7 +267,7 @@ const tabs: Array<{
     label: "الأمان والخصوصية",
     hint: "حسابات الإدارة، الصلاحيات، وحماية الوصول",
     icon: "danger",
-    code: "07",
+    code: "06",
   },
   {
     id: "updates",
