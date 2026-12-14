@@ -101,10 +101,7 @@ try {
   await page.goto(`${baseUrl}/manager/login`, { waitUntil: "domcontentloaded" });
   await page.locator("#manager-username").fill("manager-e2e");
   await page.locator("#manager-password").fill("e2e-only-password");
-  await page.locator('form').first().evaluate((form) => {
-    if (!(form instanceof HTMLFormElement)) throw new Error("Manager login form was not found");
-    form.requestSubmit();
-  });
+  await page.getByRole("button", { name: "دخول الإدارة" }).click();
   try {
     await page.waitForURL((url) => url.pathname.endsWith("/manager"), {
       timeout: 10000,
