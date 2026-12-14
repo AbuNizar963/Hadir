@@ -281,9 +281,6 @@ main > section.hud-card { width: 100%; min-width: 0; }
 /* Settings categories stay in one clear vertical column on every viewport. */
 .settings-navigation-list { grid-template-columns: minmax(0, 1fr) !important; }
 
-/* Use the HADIR identity green consistently across settings categories. */
-.settings-page .settings-nav-icon { background: #15803d !important; color: #fff !important; }
-
 /* Safe-save state: keep the action visible while making unsaved work unmistakable. */
 .settings-save-bar[data-dirty="true"] {
   border-top-color: hsl(var(--primary) / .42);
