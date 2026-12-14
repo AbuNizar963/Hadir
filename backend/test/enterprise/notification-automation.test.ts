@@ -22,6 +22,15 @@ test("scheduled shift reminders use effective schedules and deduplicate repeated
       '{"kind":"FIXED","workDays":[0,1,2,3,4,5,6],"segments":[{"start":"09:20","end":"17:20"}],"timezone":"UTC","graceMinutes":10}',
       'policy-default-1.0.0','2026-12-01T00:00:00.000Z','owner-1','اختبار التذكير'
     );
+    CREATE TABLE IF NOT EXISTS anomaly_events(
+      id TEXT PRIMARY KEY,
+      employee_id TEXT,
+      type TEXT NOT NULL,
+      score REAL,
+      evidence TEXT,
+      detected_at TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'new'
+    );
   `);
 
   const now = new Date("2026-12-14T09:00:00.000Z");
