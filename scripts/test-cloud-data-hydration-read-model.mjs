@@ -13,6 +13,10 @@ const storage = readFileSync(
   new URL("../src/lib/storage.ts", import.meta.url),
   "utf8",
 );
+const protectedManager = readFileSync(
+  new URL("../src/components/ProtectedManager.tsx", import.meta.url),
+  "utf8",
+);
 
 assert.match(
   cloudSync,
@@ -45,6 +49,16 @@ assert.doesNotMatch(
   cloudSync,
   /localStorage\.setItem\("hadir\.(attendance|requests|audit)"/,
   "cloud data must not be duplicated into unscoped legacy cache keys",
+);
+assert.match(
+  protectedManager,
+  /status === 401[\s\S]*?status === 403/,
+  "revoked manager tokens must be detected by HTTP status even when the API appends a request ID to the error message",
+);
+assert.match(
+  protectedManager,
+  /clearLocalCloudDataCache\(\)[\s\S]*?clearD1View\(\)/,
+  "an invalid manager token must clear the scoped offline cache and in-memory read model",
 );
 assert.match(d1View, /attendance:\s*AttendanceRecord\[\]/);
 assert.match(d1View, /requests:\s*EmployeeRequest\[\]/);
