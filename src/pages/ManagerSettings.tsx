@@ -244,44 +244,44 @@ const tabs: Array<{
   {
     id: "profile",
     label: "الملف الشخصي للشركة",
-    hint: "الاسم والشعار والتخصصات والوقت والعطل",
+    hint: "بيانات المنشأة وشعارها والتخصصات والمنطقة الزمنية والعطل الرسمية",
     icon: "profile",
     code: "01",
   },
   {
     id: "locations",
     label: "مواقع الدوام",
-    hint: "المقر والفروع",
+    hint: "إدارة المقر والفروع وإحداثيات GPS ونطاق التحقق ورمز الحضور",
     icon: "locations",
     code: "02",
   },
   {
     id: "employees",
     label: "إدارة الموظفين",
-    hint: "إضافة الموظفين، الصلاحيات، والمجموعات",
+    hint: "ملفات الموظفين والتخصصات وإعدادات الدوام الجماعية",
     icon: "accounts",
     code: "03",
   },
   {
-    id: "security",
-    label: "الأمان والخصوصية",
-    hint: "حسابات الإدارة، الصلاحيات، وحماية الوصول",
-    icon: "danger",
-    code: "06",
-  },
-  {
     id: "updates",
     label: "التحديثات والإصدارات",
-    hint: "تنزيلات الإصدارات ودعم الأجهزة",
+    hint: "سجل الإصدارات وملفات التثبيت وإحصاءات التنزيل",
     icon: "updates",
     code: "04",
   },
   {
     id: "advanced",
     label: "صيانة النظام",
-    hint: "التشخيص والصيانة",
+    hint: "سجل الأخطاء وفحوصات النظام وإجراءات الصيانة الحساسة",
     icon: "diagnostics",
     code: "05",
+  },
+  {
+    id: "security",
+    label: "الأمان والخصوصية",
+    hint: "حسابات المالك والمديرين والمشرفين وحماية الوصول",
+    icon: "danger",
+    code: "06",
   },
 ];
 
@@ -1733,7 +1733,7 @@ export default function ManagerSettings() {
 
               {section(
                 "employees",
-                <div className="rounded-3xl border border-border/70 bg-card p-5 shadow-sm sm:p-6">
+                <div className="space-y-6">
                   <div className="flex items-start gap-4">
                     <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-emerald-500 text-white">
                       <SectionIcon type="accounts" />
@@ -1749,6 +1749,44 @@ export default function ManagerSettings() {
                       </button>
                     </div>
                   </div>
+                  {isOwner && (
+                    <div className="rounded-3xl border border-border/70 bg-card shadow-sm">
+                      <div className="border-b border-border/60 px-5 py-5 sm:px-6">
+                        <div className="flex items-center gap-3">
+                          <span className="grid h-11 w-11 place-items-center rounded-2xl bg-primary/10 text-primary">
+                            <svg
+                              viewBox="0 0 24 24"
+                              aria-hidden="true"
+                              className="h-5 w-5"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.8"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            >
+                              <path d="M4 7h16M4 12h16M4 17h10" />
+                              <path d="M18 15v5M15.5 17.5h5" />
+                            </svg>
+                          </span>
+                          <div>
+                            <div className="text-[10px] font-black text-primary mono">
+                              03 · BULK OPERATIONS
+                            </div>
+                            <h2 className="mt-0.5 text-lg font-black">
+                              ضوابط الموظفين الجماعية
+                            </h2>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              تطبيق إعدادات الدوام والحسابات على مجموعة
+                              الموظفين.
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="p-4 sm:p-6">
+                        <OwnerBulkSettingsPanel />
+                      </div>
+                    </div>
+                  )}
                 </div>,
               )}
 
@@ -1891,44 +1929,7 @@ export default function ManagerSettings() {
                       </div>
                     </div>
                   </div>
-                  {isOwner && (
-                    <div className="rounded-3xl border border-border/70 bg-card shadow-sm">
-                      <div className="border-b border-border/60 px-5 py-5 sm:px-6">
-                        <div className="flex items-center gap-3">
-                          <span className="grid h-11 w-11 place-items-center rounded-2xl bg-primary/10 text-primary">
-                            <svg
-                              viewBox="0 0 24 24"
-                              aria-hidden="true"
-                              className="h-5 w-5"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="1.8"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            >
-                              <path d="M4 7h16M4 12h16M4 17h10" />
-                              <path d="M18 15v5M15.5 17.5h5" />
-                            </svg>
-                          </span>
-                          <div>
-                            <div className="text-[10px] font-black text-primary mono">
-                              03 · BULK OPERATIONS
-                            </div>
-                            <h2 className="mt-0.5 text-lg font-black">
-                              ضوابط الموظفين الجماعية
-                            </h2>
-                            <p className="mt-1 text-xs text-muted-foreground">
-                              تطبيق إعدادات الدوام والحسابات على مجموعة
-                              الموظفين.
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                      <div className="p-4 sm:p-6">
-                        <OwnerBulkSettingsPanel />
-                      </div>
-                    </div>
-                  )}
+
                 </div>,
               )}
 
