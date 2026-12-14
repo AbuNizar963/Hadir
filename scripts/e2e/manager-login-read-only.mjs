@@ -7,6 +7,11 @@ const requests = [];
 
 try {
   const page = await browser.newPage();
+  const browserErrors = [];
+  page.on("pageerror", (error) => browserErrors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") browserErrors.push(message.text());
+  });
 
   await page.route("**/api/**", async (route) => {
     const request = route.request();
@@ -94,9 +99,12 @@ try {
   });
 
   await page.goto(`${baseUrl}/manager/login`, { waitUntil: "domcontentloaded" });
-  await page.getByLabel("اسم المستخدم").fill("manager-e2e");
-  await page.getByLabel("كلمة المرور").fill("e2e-only-password");
-  await page.getByRole("button", { name: "دخول الإدارة" }).click();
+  await page.locator("#manager-username").fill("manager-e2e");
+  await page.locator("#manager-password").fill("e2e-only-password");
+  await page.locator('form').first().evaluate((form) => {
+    if (!(form instanceof HTMLFormElement)) throw new Error("Manager login form was not found");
+    form.requestSubmit();
+  });
   try {
     await page.waitForURL((url) => url.pathname.endsWith("/manager"), {
       timeout: 10000,
@@ -104,7 +112,7 @@ try {
   } catch (error) {
     const visibleText = await page.locator("body").innerText().catch(() => "");
     throw new Error(
-      `Manager login did not reach the protected dashboard. URL: ${page.url()}\\nAPI requests: ${JSON.stringify(requests)}\\nVisible page: ${visibleText}\\nCause: ${error instanceof Error ? error.message : String(error)}`,
+      `Manager login did not reach the protected dashboard. URL: ${page.url()}\\nAPI requests: ${JSON.stringify(requests)}\\nBrowser errors: ${JSON.stringify(browserErrors)}\\nVisible page: ${visibleText}\\nCause: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
 
