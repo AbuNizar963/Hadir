@@ -132,6 +132,7 @@ async function processEmployeeShifts(env: Env, now: Date): Promise<number> {
       if (
         shiftEvaluation?.status === "LEAVE" ||
         shiftEvaluation?.status === "HOLIDAY" ||
+        shiftEvaluation?.status === "REST" ||
         shiftEvaluation?.status === "INVALID"
       ) continue;
 
@@ -208,8 +209,7 @@ async function processEmployeeShifts(env: Env, now: Date): Promise<number> {
       if (
         absenceRule?.enabled &&
         !shift.actualStart &&
-        now.getTime() >= start + absenceRule.graceMinutes * 60_000 &&
-        (shift.status === "NO_SHOW" || shiftEvaluation?.status === "ABSENT")
+        now.getTime() >= start + absenceRule.graceMinutes * 60_000
       ) {
         if (absenceRule.recipients.includes("employee")) {
           const queued = await enqueueNotificationOnce(env.DB, {
