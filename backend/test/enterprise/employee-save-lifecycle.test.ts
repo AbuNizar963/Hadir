@@ -194,10 +194,17 @@ test("editing employee details does not rewrite an unchanged schedule or collide
   const schedules = await d1.DB.prepare(
     "SELECT id,effective_from AS effectiveFrom,effective_to AS effectiveTo FROM schedule_assignments WHERE employee_id='emp-edit' ORDER BY effective_from",
   ).all<any>();
-  assert.deepEqual(schedules.results, [
-    { id: "edit-current", effectiveFrom: "2020-01-01", effectiveTo: futureMinusOne },
-    { id: "edit-future", effectiveFrom: future, effectiveTo: null },
-  ]);
+  assert.deepEqual(
+    schedules.results.map((row: any) => ({
+      id: row.id,
+      effectiveFrom: row.effectiveFrom,
+      effectiveTo: row.effectiveTo,
+    })),
+    [
+      { id: "edit-current", effectiveFrom: "2020-01-01", effectiveTo: futureMinusOne },
+      { id: "edit-future", effectiveFrom: future, effectiveTo: null },
+    ],
+  );
 });
 
 test("a real schedule change ends before the next future assignment instead of overlapping it", async () => {
