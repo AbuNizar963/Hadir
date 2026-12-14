@@ -7,6 +7,7 @@ import {
 } from "./system-timezone";
 import { handleRequests } from "./requests";
 import { handleNotificationApi } from "./notification-api";
+import { handleNotificationSettingsApi } from "./notification-settings-api";
 import { handleDeviceRebind } from "./device-rebind-api";
 import { handlePushSubscriptionApi } from "./push-subscription-api";
 import {
@@ -339,6 +340,14 @@ export default {
     }
 
     const routeActor = await getActor(request, env);
+    const notificationSettingsResponse = await handleNotificationSettingsApi(
+      request,
+      env,
+      routeActor,
+      origin,
+    );
+    if (notificationSettingsResponse) return notificationSettingsResponse;
+
     const pushSubscriptionResponse = await handlePushSubscriptionApi(
       request,
       env,
