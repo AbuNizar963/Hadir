@@ -2,7 +2,7 @@ name: Dependency Review
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, fix/manager-login-read-only-hydration]
     types: [opened, synchronize, reopened]
 
 permissions:
