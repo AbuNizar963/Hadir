@@ -30,6 +30,17 @@ const isRequestDateBootstrapRepair =
   && productionMigrations[0] === requestDateBootstrapRepairPath
   && stageMigrations.length === 0;
 
+const attendanceSourceHistoryPath = "backend/migrations/0019_repair_attendance_reporting_facts_status.sql";
+const attendanceSourceRepairName = "0055_attendance_reporting_source_repair.sql";
+const attendanceSourceRepairPath = "backend/migrations/" + attendanceSourceRepairName;
+const attendanceSourceStagePath = "backend/migrations-stage/" + attendanceSourceRepairName;
+const isAttendanceSourceBootstrapRepair =
+  productionMigrations.length === 2
+  && productionMigrations.includes(attendanceSourceHistoryPath)
+  && productionMigrations.includes(attendanceSourceRepairPath)
+  && stageMigrations.length === 1
+  && stageMigrations[0] === attendanceSourceStagePath;
+
 if (isDeviceSecurityMigrationRelocation) {
   try {
     const historicalSql = execFileSync("git", ["show", base + ":" + deviceSecurityOldPath], { encoding: "utf8" });
@@ -82,6 +93,51 @@ if (isDeviceSecurityMigrationRelocation) {
     }
   } catch {
     findings.push("request-date bootstrap repair could not be verified against the base and head trees");
+  }
+} else if (isAttendanceSourceBootstrapRepair) {
+  try {
+    const historicalBefore = execFileSync("git", ["show", base + ":" + attendanceSourceHistoryPath], { encoding: "utf8" });
+    const historicalAfter = execFileSync("git", ["show", "HEAD:" + attendanceSourceHistoryPath], { encoding: "utf8" });
+    const oldColumn = `  attendance_source TEXT NOT NULL DEFAULT 'UNKNOWN',
+`;
+    const oldInsert = "computed_at, attendance_source, schedule_snapshot_json";
+    const newInsert = "computed_at, schedule_snapshot_json";
+    const oldIndex = `CREATE INDEX IF NOT EXISTS idx_attendance_reporting_facts_source
+  ON attendance_reporting_facts(attendance_day, attendance_source);
+`;
+    const expectedHistorical = historicalBefore
+      .replace(oldColumn, "")
+      .replace(oldInsert, newInsert)
+      .replace(oldIndex, "");
+    if (historicalBefore.split(oldColumn).length !== 2
+      || historicalBefore.split(oldInsert).length !== 3
+      || historicalBefore.split(oldIndex).length !== 2
+      || historicalAfter !== expectedHistorical
+      || historicalAfter.includes("attendance_source")) {
+      findings.push("0019 historical repair may only defer attendance_source to the new guarded migration");
+    }
+
+    const refreshSql = execFileSync("git", ["show", base + ":backend/migrations/0013_attendance_reporting_source_refresh.sql"], { encoding: "utf8" });
+    const expectedPrefix = `-- Restore the reporting-source column after the historical reporting-facts rebuild.
+-- The live Production schema was verified to have the table but not this column.
+-- The migration workflow checks that the column is absent before applying this file.
+ALTER TABLE attendance_reporting_facts
+  ADD COLUMN attendance_source TEXT NOT NULL DEFAULT 'UNKNOWN';
+
+CREATE INDEX IF NOT EXISTS idx_attendance_reporting_facts_source
+  ON attendance_reporting_facts(attendance_day, attendance_source);
+
+DROP TRIGGER IF EXISTS trg_attendance_reporting_source_after_events_update;
+
+`;
+    const expectedRepairSql = expectedPrefix + refreshSql;
+    const productionRepairSql = execFileSync("git", ["show", "HEAD:" + attendanceSourceRepairPath], { encoding: "utf8" });
+    const stageRepairSql = execFileSync("git", ["show", "HEAD:" + attendanceSourceStagePath], { encoding: "utf8" });
+    if (productionRepairSql !== expectedRepairSql || stageRepairSql !== productionRepairSql) {
+      findings.push("0055 attendance-source repair must be the exact guarded ALTER/index/trigger restoration and byte-identical in production/stage");
+    }
+  } catch {
+    findings.push("attendance-source bootstrap repair could not be verified against the base and head trees");
   }
 } else if (productionMigrations.length || stageMigrations.length) {
   if (productionMigrations.length !== 1 || stageMigrations.length !== 1) {
@@ -260,4 +316,4 @@ if (findings.length) {
   process.exit(1);
 }
 
-console.log("Safe-PR guard passed: " + changed.length + " changed files; schema changes are absent or limited to one byte-identical next-sequence production/stage pair, the exact idempotent device-security migration relocation, the exact clean-bootstrap request-date schema correction, or a checked-in index-only rollback; no remote operations or recognized secret patterns.");
+console.log("Safe-PR guard passed: " + changed.length + " changed files; schema changes are absent or limited to one byte-identical next-sequence production/stage pair, the exact idempotent device-security migration relocation, the exact clean-bootstrap request-date schema correction, the exact guarded attendance-source repair, or a checked-in index-only rollback; no remote operations or recognized secret patterns.");
