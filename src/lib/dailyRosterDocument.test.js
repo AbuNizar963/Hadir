@@ -183,3 +183,33 @@ test("legacy specialty filters and column selections no longer hide document con
   assert.match(built.html, /رقم الهاتف/);
   assert.match(built.html, /ملاحظات/);
 });
+
+test("daily roster sizes cells to content, keeps phone numbers on one line, and uses compact professional cell padding", () => {
+  const built = buildDailyRosterDocument({
+    ...emptyRoster,
+    assignments: [
+      {
+        id: "phone-one-line",
+        rosterDate: "2026-12-01",
+        specialty: "برقيات",
+        employeeId: "1",
+        employeeName: "عبد الحميد نزار محمد القدور",
+        phone: "0940099320",
+        notes: "—",
+      },
+      {
+        id: "short-specialty",
+        rosterDate: "2026-12-01",
+        specialty: "نظارة",
+        employeeId: "2",
+        employeeName: "فادي محمود سباط",
+        phone: "0932363880",
+        notes: "—",
+      },
+    ],
+  });
+  assert.match(built.html, /<td class="phone-cell"><bdi dir="ltr">0940099320<\/bdi><\/td>/);
+  assert.match(built.html, /<td class="phone-cell"><bdi dir="ltr">0932363880<\/bdi><\/td>/);
+  assert.match(built.css, /\.daily-page td\.phone-cell\{white-space:nowrap;direction:ltr;unicode-bidi:isolate;overflow-wrap:normal;word-break:keep-all\}/);
+  assert.match(built.css, /\.daily-page th,\.daily-page td\{padding:1\.8mm 2\.2mm;line-height:1\.35;vertical-align:middle\}/);
+});
