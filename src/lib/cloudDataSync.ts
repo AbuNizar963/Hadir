@@ -81,12 +81,24 @@ export function clearLocalCloudDataCache(): void {
 export async function hydrateLocalData() {
   if (!backendEnabled || typeof window === "undefined") return;
 
+  const scopeAtStart = currentManagerCacheScope();
+
   try {
     const [attendance, requests, audit] = await Promise.all([
       getBackendAttendance(2000),
       getBackendRequests(),
       getBackendAudit(2000),
     ]);
+
+    const scopeAtCompletion = currentManagerCacheScope();
+    if (
+      (scopeAtStart?.accountId ?? null) !==
+      (scopeAtCompletion?.accountId ?? null)
+    ) {
+      // A manager may have logged out or switched accounts while the reads
+      // were in flight. Never repopulate another session's read model.
+      return;
+    }
 
     // Update the in-memory read model before optional browser-cache writes.
     setD1View({ attendance, requests, audit });
@@ -101,10 +113,9 @@ export async function hydrateLocalData() {
       console.warn("Hadir legacy local cache persistence deferred:", storageError);
     }
 
-    const scope = currentManagerCacheScope();
-    if (scope) {
+    if (scopeAtCompletion) {
       const saved = saveCloudDataCache({
-        accountId: scope.accountId,
+        accountId: scopeAtCompletion.accountId,
         cachedAt: new Date().toISOString(),
         attendance,
         requests,
