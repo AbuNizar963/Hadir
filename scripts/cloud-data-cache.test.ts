@@ -188,8 +188,10 @@ describe("scoped cloud data cache", () => {
       ...snapshot,
       audit: [{}],
     } as unknown as CloudDataCacheSnapshot;
-    expect(saveCloudDataCache(invalidSnapshot, storage)).toBe(false);
-    expect(storage.has("hadir.cloud-data-cache.v1")).toBe(false);
+    const invalidSaveStorage = new MemoryStorage();
+
+    expect(saveCloudDataCache(invalidSnapshot, invalidSaveStorage)).toBe(false);
+    expect(invalidSaveStorage.has("hadir.cloud-data-cache.v1")).toBe(false);
   });
 
   it("rejects malformed envelope identity and timestamp values without throwing", () => {
