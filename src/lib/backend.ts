@@ -839,6 +839,46 @@ export async function createBackendAttendance(
       : new Error("تعذر تأكيد تسجيل الحضور.");
   }
 }
+export type NotificationPreferenceRole =
+  | "employee"
+  | "manager"
+  | "supervisor"
+  | "owner";
+
+export type BackendNotificationRule = {
+  eventKey:
+    | "shift_reminder"
+    | "missing_checkout"
+    | "employee_absence"
+    | "attendance_anomaly"
+    | "correction_request"
+    | "request_decision"
+    | "roster_approval_late";
+  enabled: boolean;
+  recipients: NotificationPreferenceRole[];
+  leadMinutes: number;
+  graceMinutes: number;
+  deadlineTime: string;
+};
+
+export async function getBackendNotificationSettings() {
+  return request<{ rules: BackendNotificationRule[] }>(
+    "/api/notification-settings",
+    {},
+    "admin",
+  );
+}
+
+export async function saveBackendNotificationSettings(
+  rules: BackendNotificationRule[],
+) {
+  return request<{ ok: true; savedAt: string; rules: BackendNotificationRule[] }>(
+    "/api/notification-settings",
+    { method: "PUT", body: JSON.stringify({ rules }) },
+    "admin",
+  );
+}
+
 export async function getBackendRequests(role?: RoleHint) {
   return request<EmployeeRequest[]>("/api/requests", {}, role || activeRole());
 }
