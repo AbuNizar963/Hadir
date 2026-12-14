@@ -1,10 +1,5 @@
 -- Reconstructed from live production sqlite_master on 2026-12-03. Schema only; isolated validation only.
 
-CREATE TABLE _cf_KV (
-        key TEXT PRIMARY KEY,
-        value BLOB
-      ) WITHOUT ROWID;
-
 CREATE TABLE admin_accounts (   id TEXT PRIMARY KEY,   username TEXT NOT NULL UNIQUE,   password_hash TEXT NOT NULL,   name TEXT NOT NULL,   role TEXT NOT NULL CHECK (role IN ('owner','manager','supervisor')),   active INTEGER NOT NULL DEFAULT 1,   created_at TEXT NOT NULL , organization_id TEXT, branch_id TEXT, department_id TEXT);
 
 CREATE TABLE ai_insights (
@@ -112,12 +107,6 @@ CREATE TABLE auth_sessions (
 );
 
 CREATE TABLE branches (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL REFERENCES organizations(id), code TEXT NOT NULL, name TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)), created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(organization_id, code));
-
-CREATE TABLE "d1_migrations"(
-		id         INTEGER PRIMARY KEY AUTOINCREMENT,
-		name       TEXT UNIQUE,
-		applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
-);
 
 CREATE TABLE "daily_attendance_status" (
   attendance_day TEXT NOT NULL,
