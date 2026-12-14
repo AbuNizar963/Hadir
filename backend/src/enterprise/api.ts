@@ -165,7 +165,7 @@ export async function handleEnterpriseApi(
       status: currentStatus,
       stale: Boolean(state && snapshot.hash !== String(state.snapshotHash || "")),
       assignmentCount: snapshot.count,
-      specialties: state ? JSON.parse(String(state.specialtiesJson || "[]")) : [],
+      specialties: approvedSpecialties,
       deadlineAt,
       submittedAt: state?.submittedAt || null,
       approvedAt: state?.approvedAt || null,
@@ -184,10 +184,23 @@ export async function handleEnterpriseApi(
     const month = String(input.month || "").trim();
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
       return json({ error: "الشهر غير صالح" }, 400, origin);
-    const specialties = Array.isArray(input.specialties)
-      ? Array.from(new Set(input.specialties.map((value: unknown) => String(value || "").trim()).filter(Boolean)))
-      : [];
-    if (!specialties.length || specialties.some((value: string) => value.length > 200))
+    const currentState = await env.DB.prepare(
+      "SELECT status,specialties_json AS specialtiesJson,snapshot_hash AS snapshotHash FROM daily_roster_approval_state WHERE roster_month=? LIMIT 1",
+    ).bind(month).first<any>();
+    let specialties: string[] = [];
+    if (action === "submit") {
+      specialties = Array.isArray(input.specialties)
+        ? Array.from(new Set(input.specialties.map((value: unknown) => String(value || "").trim()).filter(Boolean)))
+        : [];
+    } else {
+      try {
+        const parsed = currentState ? JSON.parse(String(currentState.specialtiesJson || "[]")) : [];
+        specialties = Array.isArray(parsed) ? parsed.map(String) : [];
+      } catch {
+        specialties = [];
+      }
+    }
+    if (!specialties.length || specialties.some((value: string) => !value || value.length > 200))
       return json({ error: "حدد اختصاصاً واحداً على الأقل لاعتماد الجدول." }, 400, origin);
     const specialtyPlaceholders = specialties.map(() => "?").join(",");
     const rosterEmployees = await env.DB.prepare(
@@ -207,9 +220,6 @@ export async function handleEnterpriseApi(
     const snapshot = await dailyRosterSnapshot(env.DB, month, specialties);
     if (!snapshot.count)
       return json({ error: "لا توجد تكليفات في هذا الشهر." }, 409, origin);
-    const currentState = await env.DB.prepare(
-      "SELECT status,snapshot_hash AS snapshotHash FROM daily_roster_approval_state WHERE roster_month=? LIMIT 1",
-    ).bind(month).first<any>();
     if (action === "submit") {
       if (
         currentState?.status === "approved" &&
