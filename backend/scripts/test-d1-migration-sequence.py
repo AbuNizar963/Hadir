@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
-"""Exercise the complete checked-in D1 migration chain against an empty SQLite DB.
+"""Validate the production-schema baseline and forward D1 migration tail.
 
-This test uses synthetic rows only. It never connects to Cloudflare or Production.
+This test starts from a checked-in, schema-only snapshot of production and applies
+selected enterprise/HR prerequisites plus migrations 0036-0054. It does NOT replay
+all historical migration files from an empty database and does NOT prove that a
+brand-new D1 database can be bootstrapped from the legacy migration directory.
+
+Only synthetic rows are used. The test never connects to Cloudflare or production.
 """
 from __future__ import annotations
 
