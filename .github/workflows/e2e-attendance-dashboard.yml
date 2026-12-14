@@ -2,7 +2,7 @@ name: E2E Attendance Dashboard Consistency
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, fix/manager-login-read-only-hydration]
     paths:
       - "src/**"
       - "scripts/e2e/**"
