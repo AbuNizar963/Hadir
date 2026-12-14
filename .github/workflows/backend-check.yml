@@ -43,5 +43,7 @@ jobs:
         run: npm run check
       - name: Test production-schema baseline and forward migration tail on isolated SQLite
         run: python3 scripts/test-d1-migration-sequence.py
+      - name: Diagnose full D1 migration replay from an empty SQLite database (non-blocking)
+        run: python3 scripts/diagnose-clean-d1-bootstrap.py
       - name: Test partial-production migration recovery
         run: node scripts/test-isolated-upgrade-recovery.mjs
