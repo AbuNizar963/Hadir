@@ -70,6 +70,16 @@ test("daily roster approval requires a scoped manager submission and owner decis
     origin,
   );
   assert.equal(managerApprovalAttempt?.status, 403);
+  const managerRejectAttempt = await handleEnterpriseApi(
+    jsonRequest("https://hadir.test/api/enterprise/rosters/daily/approval/reject", "POST", {
+      month: "2026-12",
+      reason: "اختبار",
+    }),
+    { DB: DB as any },
+    manager,
+    origin,
+  );
+  assert.equal(managerRejectAttempt?.status, 403);
 
   const ownerApproval = await handleEnterpriseApi(
     jsonRequest("https://hadir.test/api/enterprise/rosters/daily/approval/approve", "POST", {
