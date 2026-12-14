@@ -103,16 +103,8 @@ export async function hydrateLocalData() {
     // Update the in-memory read model before optional browser-cache writes.
     setD1View({ attendance, requests, audit });
 
-    try {
-      localStorage.setItem("hadir.attendance", JSON.stringify(attendance));
-      localStorage.setItem("hadir.requests", JSON.stringify(requests));
-      localStorage.setItem("hadir.audit", JSON.stringify(audit));
-    } catch (storageError) {
-      // A blocked or full browser storage must not discard the fresh
-      // in-memory server snapshot.
-      console.warn("Hadir legacy local cache persistence deferred:", storageError);
-    }
-
+    // Persist one manager-scoped envelope instead of three unscoped copies.
+    // The in-memory snapshot remains usable if browser storage is unavailable.
     if (scopeAtCompletion) {
       const saved = saveCloudDataCache({
         accountId: scopeAtCompletion.accountId,
