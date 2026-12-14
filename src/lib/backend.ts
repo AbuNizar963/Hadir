@@ -1174,10 +1174,13 @@ export async function getBackendDailyRosterApproval(month: string) {
   );
 }
 
-export async function submitBackendDailyRosterForApproval(month: string) {
+export async function submitBackendDailyRosterForApproval(
+  month: string,
+  specialties: string[],
+) {
   return request<{ ok: true; status: "pending"; deadlineAt: string }>(
     "/api/enterprise/rosters/daily/approval/submit",
-    { method: "POST", body: JSON.stringify({ month }) },
+    { method: "POST", body: JSON.stringify({ month, specialties }) },
     "admin",
   );
 }
