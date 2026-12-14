@@ -310,7 +310,7 @@ export default function AdminAccountsPanel() {
             إضافة المديرين والمشرفين متاحة للمالك فقط.
             {backendEnabled && " البيانات محفوظة على الخادم."}
           </p>
-          <div className="grid md:grid-cols-4 gap-3 items-end mb-5">
+          <div className="grid grid-cols-1 gap-3 items-end mb-5 sm:grid-cols-2 xl:grid-cols-4">
             <label className="text-xs">
               الاسم
               <input
@@ -517,13 +517,13 @@ export default function AdminAccountsPanel() {
           )}
 
           <div className="space-y-2">
-            <div className="grid grid-cols-4 gap-2 text-[11px] text-muted-foreground px-3">
+            <div className="hidden sm:grid sm:grid-cols-4 gap-2 text-[11px] text-muted-foreground px-3">
               <span>الاسم</span>
               <span>المستخدم</span>
               <span>الدور</span>
               <span>الحالة / إجراء</span>
             </div>
-            <div className="grid grid-cols-4 gap-2 p-3 rounded-xl bg-secondary/30 text-sm items-center">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-xl bg-secondary/30 text-sm items-center min-w-0 [&>span]:min-w-0 [&>span]:break-words">
               <span className="font-bold">
                 {owner?.name || settings.ownerName || "المالك"}
               </span>
@@ -536,14 +536,14 @@ export default function AdminAccountsPanel() {
             {displayAccounts.map((account) => (
               <div
                 key={account.id}
-                className="grid grid-cols-4 gap-2 p-3 rounded-xl bg-secondary/30 text-sm items-center"
+                className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-xl bg-secondary/30 text-sm items-center min-w-0 [&>span]:min-w-0 [&>span]:break-words"
               >
                 <span className="font-bold">{account.name}</span>
-                <span className="mono">{account.username}</span>
+                <span className="mono break-all">{account.username}</span>
                 <span className="text-primary">
                   {account.role === "manager" ? "مدير" : "مشرف"}
                 </span>
-                <span className="flex gap-2 items-center">
+                <span className="flex flex-wrap gap-2 items-center">
                   <button
                     type="button"
                     onClick={() => void toggle(account.id, account.active)}
