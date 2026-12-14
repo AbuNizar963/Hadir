@@ -30,7 +30,7 @@ type RosterTemplate = {
   showLogo?: boolean;
   showWatermarkText?: boolean;
   visiblePositions?: string[];
-  sectionTypography?: Partial<Record<"header" | "table" | "text" | "date", {
+  sectionTypography?: Partial<Record<"header" | "table" | "text" | "date" | "watermark", {
     fontFamily?: "Amiri" | "Aref Ruqaa";
     fontSize?: number;
     fontWeight?: "400" | "700";
@@ -198,6 +198,7 @@ export function buildDailyRosterDocument(
     table: { fontFamily: "Amiri" as const, fontSize: 10.5, fontWeight: "400" as const },
     text: { fontFamily: "Amiri" as const, fontSize: 16, fontWeight: "700" as const },
     date: { fontFamily: "Amiri" as const, fontSize: 14, fontWeight: "700" as const },
+    watermark: { fontFamily: "Aref Ruqaa" as const, fontSize: 11, fontWeight: "400" as const },
   };
   const legacyDate = {
     fontFamily: (template as RosterTemplate & { dateFontFamily?: "Amiri" | "Aref Ruqaa" }).dateFontFamily === "Aref Ruqaa" ? "Aref Ruqaa" : "Amiri",
@@ -209,6 +210,7 @@ export function buildDailyRosterDocument(
     table: { ...defaultTypography.table, ...template.sectionTypography?.table },
     text: { ...defaultTypography.text, ...template.sectionTypography?.text },
     date: { ...defaultTypography.date, ...legacyDate, ...template.sectionTypography?.date },
+    watermark: { ...defaultTypography.watermark, ...template.sectionTypography?.watermark },
   };
   const textStyle = (section: keyof typeof typography) => {
     const style = typography[section];
@@ -221,6 +223,7 @@ export function buildDailyRosterDocument(
   const tableTextStyle = textStyle("table");
   const bodyTextStyle = textStyle("text");
   const dateTextStyle = `${textStyle("date")}direction:rtl;unicode-bidi:isolate;`;
+  const watermarkTextStyle = textStyle("watermark");
   const brandName = String(branding.brandName || "حاضِر").trim();
   const companyName = String(branding.companyName || "").trim();
   const departmentName = String(branding.departmentName || "").trim();
@@ -269,7 +272,7 @@ export function buildDailyRosterDocument(
     }).join("");
     const dailyEmpty = `<tr><td colspan="${columns.length + 1}" class="empty-row">&nbsp;</td></tr>`;
     const watermark = showWatermark || showLogo
-      ? `<div class="document-watermark-layer" aria-hidden="true" style="--document-watermark-opacity:${opacity};--document-watermark-scale:${scale}"><div class="page-watermark" style="top:0;width:100%;height:100%;">${showWatermark ? `<div class="watermark-text-pattern">${Array.from({ length: 33 }, (_, rowIndex) => `<div class="watermark-text-row${rowIndex % 2 ? " watermark-text-row-offset" : ""}">${Array.from({ length: 13 }, () => `<span>${escapeHtml(watermarkText)}</span>`).join("")}</div>`).join("")}</div>` : ""}${showLogo ? `<img class="watermark-logo" src="${escapeHtml(logoUrl)}" alt="">` : ""}</div></div>`
+      ? `<div class="document-watermark-layer" aria-hidden="true" style="--document-watermark-opacity:${opacity};--document-watermark-scale:${scale}"><div class="page-watermark" style="top:0;width:100%;height:100%;">${showWatermark ? `<div class="watermark-text-pattern">${Array.from({ length: 33 }, (_, rowIndex) => `<div class="watermark-text-row${rowIndex % 2 ? " watermark-text-row-offset" : ""}">${Array.from({ length: 13 }, () => `<span style="${watermarkTextStyle}">${escapeHtml(watermarkText)}</span>`).join("")}</div>`).join("")}</div>` : ""}${showLogo ? `<img class="watermark-logo" src="${escapeHtml(logoUrl)}" alt="">` : ""}</div></div>`
       : "";
     return `<section class="document-a4-page service-report daily-page${pageIndex === dailyKeys.length - 1 ? " last-daily-page" : ""}" dir="rtl">${watermark}<div class="daily-content"><header class="document-letterhead" dir="rtl" style="${headerTextStyle}"><div class="document-letterhead__row"><div class="document-letterhead__cell document-letterhead__side document-letterhead__side--right" dir="rtl">${escapeLines(headerRight).split("<br>").map((line) => `<p class="document-letterhead__side-line">${line || "&nbsp;"}</p>`).join("")}</div><div class="document-letterhead__cell document-letterhead__logo-cell">${showLogo ? `<img src="${escapeHtml(logoUrl)}" alt="الشعار الرسمي" width="120" height="120">` : ""}</div><div class="document-letterhead__cell document-letterhead__side document-letterhead__side--left" dir="ltr">${escapeLines(headerLeft).split("<br>").map((line) => `<p class="document-letterhead__side-line">${line || "&nbsp;"}</p>`).join("")}</div></div><div class="document-tricolor-stars-divider"><span class="document-tricolor-stars-divider__line document-tricolor-stars-divider__line--black"></span><svg class="document-tricolor-stars-divider__stars" viewBox="0 0 58 18" aria-hidden="true" focusable="false"><path d="M8.5 1.2 10.4 6l5.8.4-4.4 3.7 1.4 5.6-4.7-3-4.7 3 1.4-5.6L.8 6.4 6.6 6l1.9-4.8Z"/><path d="M29 1.2 30.9 6l5.8.4-4.4 3.7 1.4 5.6-4.7-3-4.7 3 1.4-5.6-4.4-3.7 5.8-.4L29 1.2Z"/><path d="M49.5 1.2 51.4 6l5.8.4-4.4 3.7 1.4 5.6-4.7-3-4.7 3 1.4-5.6-4.4-3.7 5.8-.4 1.9-4.8Z"/></svg><span class="document-tricolor-stars-divider__line document-tricolor-stars-divider__line--green"></span></div></header>${recipient ? `<p class="recipient-line" style="${bodyTextStyle}">${escapeLines(recipient)}</p>` : ""}${title ? `<h1 class="daily-document-title" style="${bodyTextStyle}">${escapeLines(title)}</h1>` : ""}<section class="table-wrap"><table style="${tableTextStyle}"><colgroup><col style="width:7%">${columns.map((column) => `<col style="width:${dailyWidths[column]}%">`).join("")}</colgroup><caption class="daily-date"><span class="daily-date-value" style="${dateTextStyle}">${escapeHtml(formatDailyCaptionDate(dateKey, timezone))}</span></caption><thead><tr><th class="row-number">م</th>${columns.map((column) => `<th class="${column}-cell">${escapeHtml(COLUMN_LABELS[column])}</th>`).join("")}</tr></thead><tbody>${dailyRows || dailyEmpty}</tbody></table></section>${hasSignature ? `<footer class="signature-area" dir="rtl"><div class="signature-label" style="${bodyTextStyle}">${signatureFirstLine ? `<p>${escapeLines(signatureFirstLine)}</p>` : ""}${signatureSecondLine ? `<p>${escapeLines(signatureSecondLine)}</p>` : ""}</div></footer>` : ""}</div></section>`;
   }).join("") : "";
