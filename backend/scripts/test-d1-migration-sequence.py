@@ -5,6 +5,7 @@ This test uses synthetic rows only. It never connects to Cloudflare or Productio
 """
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from pathlib import Path
