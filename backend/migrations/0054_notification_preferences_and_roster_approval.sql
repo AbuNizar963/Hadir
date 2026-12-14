@@ -32,7 +32,7 @@ CREATE INDEX IF NOT EXISTS idx_notification_event_dedup_created
   ON notification_event_dedup(created_at DESC);
 
 CREATE TABLE IF NOT EXISTS daily_roster_approval_state (
-  roster_month TEXT PRIMARY KEY CHECK (roster_month GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]'),
+  roster_month TEXT PRIMARY KEY CHECK (length(roster_month) = 7 AND substr(roster_month, 5, 1) = '-' AND substr(roster_month, 1, 4) NOT GLOB '*[^0-9]*' AND substr(roster_month, 6, 2) BETWEEN '01' AND '12'),
   status TEXT NOT NULL CHECK (status IN ('draft', 'pending', 'approved', 'rejected')),
   specialties_json TEXT NOT NULL CHECK (json_valid(specialties_json)),
   snapshot_hash TEXT NOT NULL,
