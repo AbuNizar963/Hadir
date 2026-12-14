@@ -90,6 +90,16 @@ test("employee deletion endpoint archives and revokes sessions without deleting 
   assert.match(route, /enterprise_audit_log/);
 });
 
+test("scoped administrator employee directory resolves archived lifecycle status", () => {
+  const routeStart = source.indexOf('if (path === "/api/employees" && req.method === "GET")');
+  const routeEnd = source.indexOf('if (path === "/api/employees" && req.method === "POST")', routeStart);
+  assert.ok(routeStart >= 0 && routeEnd > routeStart);
+  const route = source.slice(routeStart, routeEnd);
+  assert.match(route, /WHERE organization_id=\?/);
+  assert.match(route, /employeesOutWithLifecycle\(env, rows\.results\)/);
+  assert.doesNotMatch(route, /rows\.results\.map\(employeeOut\)/);
+});
+
 test("legacy employee directory also resolves effective lifecycle status", () => {
   assert.match(source, /employeesOutWithLifecycle/);
   assert.match(source, /employeeStatusFromLifecycle/);
