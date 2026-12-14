@@ -1658,7 +1658,7 @@ export default function ManagerSettings() {
                             <b className="block text-xl mb-3">
                               {s.brandName || "حاضِر"}
                             </b>
-                            <div className="relative mx-auto w-64 h-64 sm:w-72 sm:h-72 p-2 rounded-2xl border-[3mm] border-green-600 bg-white shadow-[0_8px_24px_rgba(22,163,74,.12)]">
+                            <div className="relative mx-auto w-64 h-64 sm:w-72 sm:h-72 p-2 rounded-2xl border-[3mm] border-blue-600 bg-white shadow-[0_8px_24px_rgba(37,99,235,.12)]">
                               <div className="relative w-full h-full overflow-hidden">
                                 <QRCodeSVG
                                   value={s.qrCode || loginUrl}
