@@ -10,6 +10,8 @@ import { verify } from "@/lib/hash";
 import { log } from "@/lib/audit";
 import { backendLogout } from "@/lib/backend";
 import { revokeServerSession } from "@/lib/serverSession";
+import { clearLocalCloudDataCache } from "@/lib/cloudDataSync";
+import { clearD1View } from "@/lib/d1View";
 
 export interface LoginResult {
   ok: boolean;
@@ -186,6 +188,8 @@ export function loginManager(password: string, username: string): LoginResult {
 export function logoutManager() {
   const token = savedToken("admin");
   setManagerSession(null);
+  clearLocalCloudDataCache();
+  clearD1View();
   backendLogout("admin");
   void revokeServerSession(token);
 }
