@@ -48,10 +48,19 @@ new 0036-0046 sequence has unique numeric prefixes and unique filenames.
 
 ## CI validation
 
-`backend/scripts/test-d1-migration-sequence.py` loads the checked-in
-production-schema snapshot, applies the required enterprise/HR baseline
-migrations, then applies 0036 through 0046 to an in-memory SQLite database.
-It uses synthetic rows only and validates:
+`backend/scripts/test-d1-migration-sequence.py` loads the checked-in,
+schema-only production snapshot, applies selected enterprise/HR prerequisite
+migrations, then applies the ordered forward tail from 0036 through 0054 to an
+in-memory SQLite database. It uses synthetic rows only and validates the
+forward migration behavior listed below.
+
+**Scope limitation:** this is not a clean-room bootstrap test. It does not replay
+every historical file in `backend/migrations/` from `0001_initial.sql`, and it
+does not establish that a brand-new D1 database can be created by applying the
+legacy migration directory in filename order. The production snapshot already
+contains schema that some historical migrations assume. Clean-install bootstrap
+reproducibility remains unresolved; do not describe this CI check as a complete
+migration-chain replay.
 
 - the restored organizational-scope migration, backfill, indexes and triggers;
 - challenge-ID duplicate precheck and unique-index enforcement;
