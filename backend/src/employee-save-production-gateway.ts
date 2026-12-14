@@ -318,11 +318,18 @@ async function saveEmployee(
     body.rotationStartDate = value;
   }
 
+  const currentScheduleType = String(
+    current.schedule_type ?? "ADMIN",
+  ).trim().toUpperCase();
+  const rotationScheduleRelevant =
+    currentScheduleType === "ROTATION" || nextScheduleType === "ROTATION";
+  const fixedScheduleRelevant =
+    currentScheduleType === "ADMIN" && nextScheduleType === "ADMIN";
   const scheduleChanged =
     (body.scheduleType !== undefined &&
-      String(body.scheduleType ?? "ADMIN").trim().toUpperCase() !==
-        String(current.schedule_type ?? "ADMIN").trim().toUpperCase()) ||
-    (body.rotationStartDate !== undefined &&
+      nextScheduleType !== currentScheduleType) ||
+    (rotationScheduleRelevant &&
+      body.rotationStartDate !== undefined &&
       (String(body.rotationStartDate ?? "").trim() || null) !==
         (String(current.rotation_start_date ?? "").trim() || null)) ||
     (body.workStartTime !== undefined &&
@@ -331,14 +338,16 @@ async function saveEmployee(
     (body.workEndTime !== undefined &&
       normalizeClockTime(body.workEndTime) !==
         normalizeClockTime(current.work_end_time)) ||
-    (body.rotationDaysOn !== undefined &&
+    (rotationScheduleRelevant &&
+      body.rotationDaysOn !== undefined &&
       (body.rotationDaysOn == null || body.rotationDaysOn === ""
         ? null
         : Number(body.rotationDaysOn)) !==
         (current.rotation_days_on == null
           ? null
           : Number(current.rotation_days_on))) ||
-    (body.rotationDaysOff !== undefined &&
+    (rotationScheduleRelevant &&
+      body.rotationDaysOff !== undefined &&
       (body.rotationDaysOff == null || body.rotationDaysOff === ""
         ? null
         : Number(body.rotationDaysOff)) !==
@@ -348,7 +357,8 @@ async function saveEmployee(
     (body.gracePeriodMinutes !== undefined &&
       Number(body.gracePeriodMinutes) !==
         Number(current.grace_period_minutes ?? 10)) ||
-    (body.workDays !== undefined &&
+    (fixedScheduleRelevant &&
+      body.workDays !== undefined &&
       JSON.stringify(
         (Array.isArray(body.workDays) ? body.workDays : [])
           .map(Number)
