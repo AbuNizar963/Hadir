@@ -181,7 +181,7 @@ try {
 
   const employeeReads = requests.filter(
     ({ path, method }) =>
-      path.replace(/\\/+$/, "") === "/api/employees" && method === "GET",
+      (path.endsWith("/") ? path.slice(0, -1) : path) === "/api/employees" && method === "GET",
   );
   assert.ok(
     employeeReads.length > 0,
