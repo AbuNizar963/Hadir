@@ -47,6 +47,8 @@ jobs:
         run: python3 scripts/test-device-security-migration-order.py
       - name: Test request date columns across clean migration bootstrap
         run: python3 scripts/test-request-date-bootstrap-compatibility.py
+      - name: Test attendance-source repair across fresh and stage migrations
+        run: python3 scripts/test-attendance-source-bootstrap.py
       - name: Diagnose full D1 migration replay from an empty SQLite database (non-blocking)
         run: python3 scripts/diagnose-clean-d1-bootstrap.py
       - name: Test partial-production migration recovery
