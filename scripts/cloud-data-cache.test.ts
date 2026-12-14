@@ -80,6 +80,18 @@ describe("scoped cloud data cache", () => {
     ],
   };
 
+  function seedEnvelope(storage: MemoryStorage, data: Record<string, unknown>) {
+    storage.seed(
+      "hadir.cloud-data-cache.v1",
+      JSON.stringify({
+        schemaVersion: 1,
+        accountId,
+        cachedAt: cachedAt.toISOString(),
+        ...data,
+      }),
+    );
+  }
+
   it("round-trips one complete snapshot for its owning manager", () => {
     const storage = new MemoryStorage();
 
@@ -121,9 +133,7 @@ describe("scoped cloud data cache", () => {
       storage,
     );
 
-    expect(
-      readCloudDataCache(accountId, storage, cachedAt),
-    ).toBeNull();
+    expect(readCloudDataCache(accountId, storage, cachedAt)).toBeNull();
   });
 
   it("rejects malformed or partial cache envelopes", () => {
@@ -132,17 +142,54 @@ describe("scoped cloud data cache", () => {
     storage.seed("hadir.cloud-data-cache.v1", "{not-json");
     expect(readCloudDataCache(accountId, storage, cachedAt)).toBeNull();
 
-    storage.seed(
-      "hadir.cloud-data-cache.v1",
-      JSON.stringify({
-        schemaVersion: 1,
-        accountId,
-        cachedAt: cachedAt.toISOString(),
-        attendance: [],
-        requests: [],
-      }),
-    );
+    seedEnvelope(storage, {
+      attendance: [],
+      requests: [],
+    });
     expect(readCloudDataCache(accountId, storage, cachedAt)).toBeNull();
+  });
+
+  it("rejects object-shaped rows that do not match the record schemas", () => {
+    const storage = new MemoryStorage();
+
+    seedEnvelope(storage, {
+      attendance: [{}],
+      requests: snapshot.requests,
+      audit: snapshot.audit,
+    });
+    expect(readCloudDataCache(accountId, storage, cachedAt)).toBeNull();
+
+    seedEnvelope(storage, {
+      attendance: snapshot.attendance,
+      requests: [{ ...snapshot.requests[0], status: "unknown" }],
+      audit: snapshot.audit,
+    });
+    expect(readCloudDataCache(accountId, storage, cachedAt)).toBeNull();
+
+    seedEnvelope(storage, {
+      attendance: snapshot.attendance,
+      requests: snapshot.requests,
+      audit: [{ ...snapshot.audit[0], action: "privilege-escalation" }],
+    });
+    expect(readCloudDataCache(accountId, storage, cachedAt)).toBeNull();
+  });
+
+  it("rejects invalid numeric fields and refuses to persist invalid snapshots", () => {
+    const storage = new MemoryStorage();
+
+    seedEnvelope(storage, {
+      attendance: [{ ...snapshot.attendance[0], lat: "not-a-number" }],
+      requests: snapshot.requests,
+      audit: snapshot.audit,
+    });
+    expect(readCloudDataCache(accountId, storage, cachedAt)).toBeNull();
+
+    const invalidSnapshot = {
+      ...snapshot,
+      audit: [{}],
+    } as unknown as CloudDataCacheSnapshot;
+    expect(saveCloudDataCache(invalidSnapshot, storage)).toBe(false);
+    expect(storage.has("hadir.cloud-data-cache.v1")).toBe(false);
   });
 
   it("clears current and legacy cache keys without throwing", () => {
