@@ -179,11 +179,13 @@ try {
     "manager login must not create, update, or delete employees",
   );
 
+  const employeeReads = requests.filter(
+    ({ path, method }) =>
+      path.replace(/\\/+$/, "") === "/api/employees" && method === "GET",
+  );
   assert.ok(
-    requests.some(
-      ({ path, method }) => path === "/api/employees" && method === "GET",
-    ),
-    "manager login must fetch the employee list",
+    employeeReads.length > 0,
+    `manager login must fetch the employee list. Observed API requests: ${JSON.stringify(requests)}`,
   );
 
   console.log(
