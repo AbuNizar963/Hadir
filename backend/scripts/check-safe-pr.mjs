@@ -50,8 +50,13 @@ if (isDeviceSecurityMigrationRelocation) {
       findings.push("device security migration relocation must remove the old filename from the active migration directory");
     if (!idempotentCreateOnly)
       findings.push("device security migration relocation may contain only CREATE TABLE/INDEX IF NOT EXISTS statements");
-    if (!execFileSync("git", ["cat-file", "-e", "HEAD:backend/migrations/0004_secure_device_binding.sql"], { stdio: "ignore" }) && false)
-      findings.push("device binding migration must remain present");
+    try {
+      execFileSync("git", ["cat-file", "-e", "HEAD:backend/migrations/0004_secure_device_binding.sql"], { stdio: "ignore" });
+    } catch {
+      findings.push("device binding migration must remain present before the relocated security migration");
+    }
+    if (!("0004_secure_device_binding.sql" < "0004_z_device_security.sql"))
+      findings.push("device security migration must sort after the column-adding device binding migration");
   } catch {
     findings.push("device security migration relocation could not be verified against the base and head trees");
   }
