@@ -122,6 +122,17 @@ it can apply 0055. It refuses to run if the column is already present. The
 Worker deployment gate requires 0055 to be recorded before a production
 Worker release.
 
+## Stage snapshot and Wrangler-owned tables
+
+The stage schema snapshot was captured from a live D1 database and included
+Cloudflare-owned `_cf_KV` and `d1_migrations` table definitions. Replaying
+those definitions through Wrangler's local D1 migration runner failed with
+`SQLITE_AUTH`. The stage snapshot now omits only those two internal table
+definitions; Wrangler creates and manages its own migration ledger. All
+application tables, indexes, and triggers remain unchanged. The full stage
+migration directory now passes both the isolated SQLite test and Wrangler's
+local migration runner.
+
 ## Existing database safety
 
 The SQL is intentionally idempotent:
