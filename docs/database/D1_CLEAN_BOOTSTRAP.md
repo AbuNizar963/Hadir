@@ -41,6 +41,14 @@ The production migration workflow is updated to verify the new filename after
 the explicitly approved migration run. The Worker deployment preflight also
 requires the new ledger entry.
 
+A read-only Production schema query confirmed that `employees.device_fingerprint`
+exists, and the `employee_passkeys` and `webauthn_challenges` tables plus
+their employee indexes exist. The specific
+`idx_employees_device_fingerprint` index is absent, so the newly named
+migration will create that missing index while its existing-table statements
+remain no-ops. The migration workflow verifies the column before applying and
+checks the device index, both security tables, and their indexes afterward.
+
 ## Second confirmed blocker: request date columns
 
 After the device-security ordering repair, the same empty-database replay
