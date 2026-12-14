@@ -65,3 +65,8 @@ jobs:
         env:
           BASE_URL: http://127.0.0.1:4173
         run: npm run test:e2e:manager-login-read-only
+
+      - name: Run offline manager audit cache E2E
+        env:
+          BASE_URL: http://127.0.0.1:4173
+        run: npm run test:e2e:manager-audit-offline-cache
