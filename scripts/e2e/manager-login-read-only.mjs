@@ -101,7 +101,27 @@ try {
   await page.goto(`${baseUrl}/manager/login`, { waitUntil: "domcontentloaded" });
   await page.locator("#manager-username").fill("manager-e2e");
   await page.locator("#manager-password").fill("e2e-only-password");
-  await page.getByRole("button", { name: "دخول الإدارة" }).click();
+  const formState = await page.locator("form").first().evaluate((form) => {
+    const username = form.querySelector("#manager-username");
+    const password = form.querySelector("#manager-password");
+    const submit = form.querySelector('button[type="submit"]');
+    return {
+      username: username instanceof HTMLInputElement ? username.value : null,
+      passwordFilled: password instanceof HTMLInputElement && password.value.length > 0,
+      submitDisabled: submit instanceof HTMLButtonElement ? submit.disabled : null,
+      formCount: document.querySelectorAll("form").length,
+    };
+  });
+  assert.equal(formState.username, "manager-e2e", "username field must be filled");
+  assert.equal(formState.passwordFilled, true, "password field must be filled");
+  assert.equal(formState.submitDisabled, false, "login submit button must be enabled");
+
+  await page.locator("form").first().evaluate((form) => {
+    if (!(form instanceof HTMLFormElement)) {
+      throw new Error("Manager login form was not found");
+    }
+    form.requestSubmit();
+  });
   try {
     await page.waitForURL((url) => url.pathname.endsWith("/manager"), {
       timeout: 10000,
@@ -109,7 +129,7 @@ try {
   } catch (error) {
     const visibleText = await page.locator("body").innerText().catch(() => "");
     throw new Error(
-      `Manager login did not reach the protected dashboard. URL: ${page.url()}\\nAPI requests: ${JSON.stringify(requests)}\\nBrowser errors: ${JSON.stringify(browserErrors)}\\nVisible page: ${visibleText}\\nCause: ${error instanceof Error ? error.message : String(error)}`,
+      `Manager login did not reach the protected dashboard. URL: ${page.url()}\\nForm state: ${JSON.stringify(formState)}\\nAPI requests: ${JSON.stringify(requests)}\\nBrowser errors: ${JSON.stringify(browserErrors)}\\nVisible page: ${visibleText}\\nCause: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
 
