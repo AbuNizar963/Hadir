@@ -269,6 +269,7 @@ jobs:
               raise SystemExit(f"Migration files missing from this commit: {missing_files}")
           print("Historical 0036 ledger row confirmed; renumbered migrations are present.")
           PY
+          rm -f /tmp/hadir-attendance-reporting-columns.json /tmp/hadir-employees-columns.json
 
       - name: Apply pending Production D1 migrations only
         working-directory: backend
