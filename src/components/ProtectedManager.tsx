@@ -142,6 +142,13 @@ export default function ProtectedManager({
           });
           setState("authorized");
         } else {
+          // A valid employee identity is not an administrator session. Remove any
+          // stale manager credentials and cached manager data before showing the
+          // employee-only access state; preserve the employee session itself.
+          localStorage.removeItem(ADMIN_TOKEN_KEY);
+          setManagerSession(null);
+          clearLocalCloudDataCache();
+          clearD1View();
           setState("employee");
         }
       } catch (error) {
