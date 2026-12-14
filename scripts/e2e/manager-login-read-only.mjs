@@ -3,10 +3,11 @@ import { chromium } from "playwright";
 
 const baseUrl = process.env.BASE_URL || "http://127.0.0.1:4173";
 const browser = await chromium.launch({ headless: true });
+const context = await browser.newContext({ serviceWorkers: "block" });
 const requests = [];
 
 try {
-  const page = await browser.newPage();
+  const page = await context.newPage();
   const browserErrors = [];
   page.on("pageerror", (error) => browserErrors.push(error.message));
   page.on("console", (message) => {
@@ -194,6 +195,7 @@ try {
     "PASS: authenticated manager login hydrates employees without employee mutation requests.",
   );
 } finally {
+  await context.close();
   await browser.close();
 }
 
