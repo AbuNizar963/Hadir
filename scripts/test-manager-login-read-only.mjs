@@ -1,8 +1,5 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-
-const root = fileURLToPath(new URL("..", import.meta.url));
 const login = readFileSync(new URL("../src/pages/ManagerLogin.tsx", import.meta.url), "utf8");
 const storage = readFileSync(new URL("../src/lib/storage.ts", import.meta.url), "utf8");
 const backend = readFileSync(new URL("../src/lib/backend.ts", import.meta.url), "utf8");
