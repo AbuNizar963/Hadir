@@ -341,7 +341,7 @@ export default function AdminAccountsPanel() {
             </label>
             <div className="flex gap-2">
               <select
-                className="input"
+                className="input min-w-0 flex-1"
                 value={role}
                 onChange={(e) =>
                   setRole(e.target.value as "manager" | "supervisor")
@@ -353,7 +353,7 @@ export default function AdminAccountsPanel() {
               <button
                 type="button"
                 onClick={() => void addAccount()}
-                className="btn-primary whitespace-nowrap"
+                className="btn-primary shrink-0 whitespace-nowrap"
               >
                 + إضافة
               </button>
