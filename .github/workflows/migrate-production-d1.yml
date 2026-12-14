@@ -188,6 +188,13 @@ jobs:
           for item in payload if isinstance(payload, list) else [payload]:
               rows.extend(item.get("results") or [])
           applied = {str(row.get("name")) for row in rows}
+          bootstrap_baseline = "0004_consistency.sql"
+          if bootstrap_baseline not in applied:
+              raise SystemExit(
+                  "Refusing to apply Production migrations: the historical 0004_consistency.sql "
+                  "bootstrap baseline must already be recorded. Its clean-install-only correction "
+                  "must never be replayed against an existing Production database."
+              )
           historical = "0036_operational_organizational_scope.sql"
           if historical not in applied:
               raise SystemExit(
