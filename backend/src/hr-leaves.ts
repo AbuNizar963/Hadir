@@ -11,9 +11,37 @@ import { getAttendanceShiftForDay, dateKey } from "./attendance-period";
 import { requestWithBodyLimit } from "./request-body-limit.js";
 import { systemTimeZone } from "./enterprise/service";
 import { startOfLocalDay, endOfLocalDay } from "./enterprise/time";
+import { enqueueNotificationOnce } from "./notification-settings-api";
 
 const uid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
+
+async function notifyLeaveDecision(
+  env: Env,
+  request: { id: string; employee_id: string; version: number },
+  status: "approved" | "rejected",
+  reason: string,
+) {
+  try {
+    await enqueueNotificationOnce(env.DB, {
+      eventKey: "request_decision",
+      dedupeKey: `hr-leave-decision:${request.id}:${request.version + 1}:${status}`,
+      recipientId: request.employee_id,
+      recipientRole: "employee",
+      payload: {
+        title: status === "approved" ? "تمت الموافقة على طلب الإجازة" : "تم رفض طلب الإجازة",
+        body: status === "approved"
+          ? "تمت الموافقة على طلب الإجازة من قبل الإدارة."
+          : `تم رفض طلب الإجازة. السبب: ${reason || "لم يُذكر سبب"}`,
+        url: "/employee/notifications",
+        type: `hr-leave-${status}`,
+      },
+      severity: status === "approved" ? "success" : "warning",
+    });
+  } catch (error) {
+    console.error("[hr-leave] decision notification failed", error);
+  }
+}
 
 export function isValidHrLeaveAttachmentPayload(contentType: string, bytes: ArrayBuffer): boolean {
   const data = new Uint8Array(bytes);
@@ -1920,6 +1948,7 @@ export async function handleHrLeaveApi(
           timestamp,
         ),
       ]);
+      await notifyLeaveDecision(env, request, "rejected", String(body.reason || "").trim() || "تم الرفض");
       return json({ ok: true, status: "rejected" }, 200, origin);
     }
     const remainingApprovals = await env.DB.prepare(
@@ -2037,6 +2066,7 @@ export async function handleHrLeaveApi(
         409,
         origin,
       );
+    await notifyLeaveDecision(env, request, "approved", String(body.reason || "").trim());
     return json({ ok: true, status: "approved", ledgerId }, 200, origin);
   }
 
