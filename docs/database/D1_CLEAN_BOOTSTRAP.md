@@ -41,6 +41,44 @@ The production migration workflow is updated to verify the new filename after
 the explicitly approved migration run. The Worker deployment preflight also
 requires the new ledger entry.
 
+## Second confirmed blocker: request date columns
+
+After the device-security ordering repair, the same empty-database replay
+successfully applied 39 migrations and then stopped at
+`0014_requests_date_columns.sql` with `no such column: start_date`.
+
+The cause is the earlier `0004_consistency.sql` table rebuild:
+
+- It creates `requests_v2` without `start_date` and `end_date`.
+- It copies the legacy `requests` rows, drops the old table, and renames
+  `requests_v2` to `requests`.
+- The later `0004_requests_compatibility.sql` uses
+  `CREATE TABLE IF NOT EXISTS`; it cannot add columns to the table that
+  `0004_consistency.sql` has already created.
+- `0014_requests_date_columns.sql` then attempts to index those missing
+  columns.
+
+The clean-install correction adds nullable `start_date` and `end_date`
+columns to the `requests_v2` definition in `0004_consistency.sql`. The
+existing insert column list remains unchanged, so new databases start with
+null date ranges where no legacy values exist. The production-shaped stage
+snapshot already includes both columns.
+
+A read-only query against Production confirmed that
+`d1_migrations` already contains `0004_consistency.sql`,
+`0004_device_security.sql`, and `0004_secure_device_binding.sql`, and that
+the live `requests` table has both date columns. The query returned
+`changed_db=false` and `rows_written=0`. Because Wrangler records applied
+migration filenames, Production will skip the already-recorded
+`0004_consistency.sql` and will not execute the clean-install-only content
+correction. The manual Production migration workflow now refuses to proceed
+unless that historical ledger entry is present; the Worker deployment gate
+also requires it.
+
+This protection is specific to the verified Production ledger. Any other
+existing database that has not recorded `0004_consistency.sql` must be
+reviewed before applying this changed historical migration.
+
 ## Existing database safety
 
 The SQL is intentionally idempotent:
