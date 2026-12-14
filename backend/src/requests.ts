@@ -1,6 +1,7 @@
 import { enqueueNotification } from "./notification-outbox";
 import {
   getNotificationRecipients,
+  getNotificationRule,
   isNotificationEnabledForRole,
   type NotificationEventKey,
   type NotificationRole,
@@ -168,28 +169,13 @@ export async function getRequestNotificationRecipients(
   db: D1Database,
   employeeId: string,
 ): Promise<Array<{ id: string; role: NotificationRole }>> {
-  const enabled = await isNotificationEnabledForRole(
+  const rule = await getNotificationRule(db, "correction_request");
+  if (!rule?.enabled) return [];
+  return getNotificationRecipients(
     db,
-    "correction_request",
-    "manager",
+    employeeId,
+    rule.recipients.filter((role) => role !== "employee"),
   );
-  const rule = await db
-    .prepare(
-      "SELECT recipients_json FROM notification_preferences WHERE event_key='correction_request' LIMIT 1",
-    )
-    .first<{ recipients_json: string }>();
-  if (!enabled || !rule) return [];
-  let roles: NotificationRole[] = [];
-  try {
-    const parsed = JSON.parse(rule.recipients_json);
-    if (Array.isArray(parsed))
-      roles = parsed.filter((role): role is NotificationRole =>
-        ["owner", "manager", "supervisor"].includes(String(role)),
-      );
-  } catch {
-    return [];
-  }
-  return getNotificationRecipients(db, employeeId, roles);
 }
 
 async function notify(
