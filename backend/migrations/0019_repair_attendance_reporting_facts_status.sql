@@ -32,7 +32,6 @@ CREATE TABLE IF NOT EXISTS attendance_reporting_facts__final (
   historical_data_quality TEXT NOT NULL DEFAULT 'exact' CHECK (historical_data_quality IN ('exact','reconstructed','incomplete')),
   timezone TEXT NOT NULL,
   computed_at TEXT NOT NULL,
-  attendance_source TEXT NOT NULL DEFAULT 'UNKNOWN',
   schedule_snapshot_json TEXT NOT NULL DEFAULT '{}',
   data_quality_reason TEXT,
   PRIMARY KEY (attendance_day, employee_id)
@@ -44,13 +43,13 @@ INSERT OR REPLACE INTO attendance_reporting_facts__final
    check_out_at, worked_minutes, late_minutes, early_leave_minutes, overtime_minutes,
    open, exception_code, attendance_event_ids_json, request_ids_json, audit_ids_json,
    calculation_source, calculation_version, historical_data_quality, timezone,
-   computed_at, attendance_source, schedule_snapshot_json, data_quality_reason)
+   computed_at, schedule_snapshot_json, data_quality_reason)
 SELECT attendance_day, employee_id, job_number, employee_name, location_id, status,
        schedule_type, scheduled_start, scheduled_end, expected_minutes, check_in_at,
        check_out_at, worked_minutes, late_minutes, early_leave_minutes, overtime_minutes,
        open, exception_code, attendance_event_ids_json, request_ids_json, audit_ids_json,
        calculation_source, calculation_version, historical_data_quality, timezone,
-       computed_at, attendance_source, schedule_snapshot_json, data_quality_reason
+       computed_at, schedule_snapshot_json, data_quality_reason
 FROM attendance_reporting_facts;
 
 DROP TABLE attendance_reporting_facts;
@@ -64,8 +63,6 @@ CREATE INDEX IF NOT EXISTS idx_attendance_reporting_facts_exception
   ON attendance_reporting_facts(attendance_day, exception_code);
 CREATE INDEX IF NOT EXISTS idx_attendance_reporting_facts_location_day
   ON attendance_reporting_facts(location_id, attendance_day);
-CREATE INDEX IF NOT EXISTS idx_attendance_reporting_facts_source
-  ON attendance_reporting_facts(attendance_day, attendance_source);
 CREATE INDEX IF NOT EXISTS idx_attendance_reporting_facts_quality
   ON attendance_reporting_facts(attendance_day, historical_data_quality);
 

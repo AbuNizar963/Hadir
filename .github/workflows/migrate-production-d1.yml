@@ -178,12 +178,36 @@ jobs:
           set -euo pipefail
           raw="$(npx wrangler d1 execute "$D1_DATABASE_NAME" --remote --json \
             --command 'SELECT name FROM d1_migrations ORDER BY name')"
-          python - "$raw" <<'PY'
+          npx wrangler d1 execute "$D1_DATABASE_NAME" --remote --json --command 'PRAGMA table_info(attendance_reporting_facts)' > /tmp/hadir-attendance-reporting-columns.json
+          npx wrangler d1 execute "$D1_DATABASE_NAME" --remote --json --command 'PRAGMA table_info(employees)' > /tmp/hadir-employees-columns.json
+          columns_raw="$(cat /tmp/hadir-attendance-reporting-columns.json)"
+          employee_columns_raw="$(cat /tmp/hadir-employees-columns.json)"
+          python - "$raw" "$columns_raw" "$employee_columns_raw" <<'PY'
           import json
           import sys
           from pathlib import Path
 
           payload = json.loads(sys.argv[1])
+          columns_payload = json.loads(sys.argv[2])
+          employee_columns_payload = json.loads(sys.argv[3])
+          employee_column_rows = []
+          for item in employee_columns_payload if isinstance(employee_columns_payload, list) else [employee_columns_payload]:
+              employee_column_rows.extend(item.get("results") or [])
+          employee_columns = {str(row.get("name")) for row in employee_column_rows}
+          if not employee_columns or "device_fingerprint" not in employee_columns:
+              raise SystemExit(
+                  "Refusing to apply Production device-security migration: "
+                  "employees.device_fingerprint must already exist."
+              )
+          column_rows = []
+          for item in columns_payload if isinstance(columns_payload, list) else [columns_payload]:
+              column_rows.extend(item.get("results") or [])
+          columns = {str(row.get("name")) for row in column_rows}
+          if not columns or "attendance_source" in columns:
+              raise SystemExit(
+                  "Refusing to apply Production attendance-source repair: "
+                  "attendance_reporting_facts must exist and attendance_source must be absent."
+              )
           rows = []
           for item in payload if isinstance(payload, list) else [payload]:
               rows.extend(item.get("results") or [])
@@ -194,6 +218,18 @@ jobs:
                   "Refusing to apply Production migrations: the historical 0004_consistency.sql "
                   "bootstrap baseline must already be recorded. Its clean-install-only correction "
                   "must never be replayed against an existing Production database."
+              )
+          device_binding_baseline = "0004_secure_device_binding.sql"
+          if device_binding_baseline not in applied:
+              raise SystemExit(
+                  "Refusing to apply Production migrations: the historical device-binding "
+                  "column migration must already be recorded."
+              )
+          attendance_source_baseline = "0019_repair_attendance_reporting_facts_status.sql"
+          if attendance_source_baseline not in applied:
+              raise SystemExit(
+                  "Refusing to apply Production migrations: the historical 0019 reporting-facts "
+                  "baseline must already be recorded before the attendance-source repair."
               )
           historical = "0036_operational_organizational_scope.sql"
           if historical not in applied:
@@ -225,6 +261,7 @@ jobs:
               "0052_daily_roster_documents.sql",
               "0053_daily_roster_document_cancellations.sql",
               "0054_notification_preferences_and_roster_approval.sql",
+              "0055_attendance_reporting_source_repair.sql",
           ]
           files = {path.name for path in Path("migrations").glob("*.sql")}
           missing_files = sorted(set(expected) - files)
@@ -232,6 +269,7 @@ jobs:
               raise SystemExit(f"Migration files missing from this commit: {missing_files}")
           print("Historical 0036 ledger row confirmed; renumbered migrations are present.")
           PY
+          rm -f /tmp/hadir-attendance-reporting-columns.json /tmp/hadir-employees-columns.json
 
       - name: Apply pending Production D1 migrations only
         working-directory: backend
@@ -274,6 +312,7 @@ jobs:
               "0052_daily_roster_documents.sql",
               "0053_daily_roster_document_cancellations.sql",
               "0054_notification_preferences_and_roster_approval.sql",
+              "0055_attendance_reporting_source_repair.sql",
           ]
           missing = [name for name in expected if name not in applied]
           if missing:
@@ -282,6 +321,46 @@ jobs:
               raise SystemExit("Unexpected conflicting 0036_hr_leave_completion.sql ledger entry.")
           print("Production D1 migration ledger postflight passed.")
           PY
+
+      - name: Verify attendance-source schema and refresh triggers after migration
+        working-directory: backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx wrangler d1 execute "$D1_DATABASE_NAME" --remote --json --command 'PRAGMA table_info(attendance_reporting_facts)' > /tmp/hadir-attendance-reporting-columns.json
+          npx wrangler d1 execute "$D1_DATABASE_NAME" --remote --json --command "SELECT name FROM sqlite_master WHERE name IN ('employee_passkeys', 'webauthn_challenges', 'idx_employees_device_fingerprint', 'idx_employee_passkeys_employee', 'idx_webauthn_challenges_employee_kind', 'idx_attendance_reporting_facts_source', 'trg_attendance_reporting_source_after_insert', 'trg_attendance_reporting_source_after_events_update') ORDER BY name" > /tmp/hadir-attendance-source-objects-post.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          def result_rows(path):
+              payload = json.loads(Path(path).read_text(encoding="utf-8"))
+              rows = []
+              for item in payload if isinstance(payload, list) else [payload]:
+                  rows.extend(item.get("results") or [])
+              return rows
+
+          columns = {str(row.get("name")) for row in result_rows("/tmp/hadir-attendance-reporting-columns.json")}
+          if "attendance_source" not in columns:
+              raise SystemExit("Postflight failed: attendance_reporting_facts.attendance_source is missing.")
+
+          objects = {str(row.get("name")) for row in result_rows("/tmp/hadir-attendance-source-objects-post.json")}
+          expected = {
+              "employee_passkeys",
+              "webauthn_challenges",
+              "idx_employees_device_fingerprint",
+              "idx_employee_passkeys_employee",
+              "idx_webauthn_challenges_employee_kind",
+              "idx_attendance_reporting_facts_source",
+              "trg_attendance_reporting_source_after_insert",
+              "trg_attendance_reporting_source_after_events_update",
+          }
+          missing = sorted(expected - objects)
+          if missing:
+              raise SystemExit(f"Postflight failed: attendance-source index/triggers are missing: {missing}")
+          print("Attendance-source column, index, and both refresh triggers verified.")
+          PY
+          rm -f /tmp/hadir-attendance-reporting-columns.json /tmp/hadir-attendance-source-objects-post.json
 
       - name: Verify Production D1 quick and foreign-key checks
         working-directory: backend

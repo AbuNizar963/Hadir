@@ -30,6 +30,23 @@ const isRequestDateBootstrapRepair =
   && productionMigrations[0] === requestDateBootstrapRepairPath
   && stageMigrations.length === 0;
 
+const attendanceSourceHistoryPath = "backend/migrations/0019_repair_attendance_reporting_facts_status.sql";
+const attendanceSourceRepairName = "0055_attendance_reporting_source_repair.sql";
+const attendanceSourceRepairPath = "backend/migrations/" + attendanceSourceRepairName;
+const attendanceSourceStagePath = "backend/migrations-stage/" + attendanceSourceRepairName;
+const stageSystemSnapshotPath = "backend/migrations-stage/0000_production_tables_snapshot.sql";
+const isAttendanceSourceBootstrapRepair =
+  productionMigrations.length === 2
+  && productionMigrations.includes(attendanceSourceHistoryPath)
+  && productionMigrations.includes(attendanceSourceRepairPath)
+  && stageMigrations.includes(attendanceSourceStagePath)
+  && stageMigrations.length <= 2
+  && stageMigrations.every((path) => path === attendanceSourceStagePath || path === stageSystemSnapshotPath);
+const isStageSnapshotSystemTablesCleanup =
+  productionMigrations.length === 0
+  && stageMigrations.length === 1
+  && stageMigrations[0] === stageSystemSnapshotPath;
+
 if (isDeviceSecurityMigrationRelocation) {
   try {
     const historicalSql = execFileSync("git", ["show", base + ":" + deviceSecurityOldPath], { encoding: "utf8" });
@@ -82,6 +99,78 @@ if (isDeviceSecurityMigrationRelocation) {
     }
   } catch {
     findings.push("request-date bootstrap repair could not be verified against the base and head trees");
+  }
+} else if (isAttendanceSourceBootstrapRepair) {
+  try {
+    const historicalBefore = execFileSync("git", ["show", base + ":" + attendanceSourceHistoryPath], { encoding: "utf8" });
+    const historicalAfter = execFileSync("git", ["show", "HEAD:" + attendanceSourceHistoryPath], { encoding: "utf8" });
+    const oldColumn = `  attendance_source TEXT NOT NULL DEFAULT 'UNKNOWN',
+`;
+    const oldInsert = "computed_at, attendance_source, schedule_snapshot_json";
+    const newInsert = "computed_at, schedule_snapshot_json";
+    const oldIndex = `CREATE INDEX IF NOT EXISTS idx_attendance_reporting_facts_source
+  ON attendance_reporting_facts(attendance_day, attendance_source);
+`;
+    const expectedHistorical = historicalBefore
+      .replace(oldColumn, "")
+      .replaceAll(oldInsert, newInsert)
+      .replace(oldIndex, "");
+    if (historicalBefore.split(oldColumn).length !== 2
+      || historicalBefore.split(oldInsert).length !== 3
+      || historicalBefore.split(oldIndex).length !== 2
+      || historicalAfter !== expectedHistorical
+      || historicalAfter.includes("attendance_source")) {
+      findings.push("0019 historical repair may only defer attendance_source to the new guarded migration");
+    }
+
+    const refreshSql = execFileSync("git", ["show", base + ":backend/migrations/0013_attendance_reporting_source_refresh.sql"], { encoding: "utf8" });
+    const expectedPrefix = `-- Restore the reporting-source column after the historical reporting-facts rebuild.
+-- The live Production schema was verified to have the table but not this column.
+-- The migration workflow checks that the column is absent before applying this file.
+ALTER TABLE attendance_reporting_facts
+  ADD COLUMN attendance_source TEXT NOT NULL DEFAULT 'UNKNOWN';
+
+CREATE INDEX IF NOT EXISTS idx_attendance_reporting_facts_source
+  ON attendance_reporting_facts(attendance_day, attendance_source);
+
+DROP TRIGGER IF EXISTS trg_attendance_reporting_source_after_events_update;
+
+`;
+    const expectedRepairSql = expectedPrefix + refreshSql;
+    const productionRepairSql = execFileSync("git", ["show", "HEAD:" + attendanceSourceRepairPath], { encoding: "utf8" });
+    const stageRepairSql = execFileSync("git", ["show", "HEAD:" + attendanceSourceStagePath], { encoding: "utf8" });
+    if (productionRepairSql !== expectedRepairSql || stageRepairSql !== productionRepairSql) {
+      findings.push("0055 attendance-source repair must be the exact guarded ALTER/index/trigger restoration and byte-identical in production/stage");
+    }
+    if (stageMigrations.includes(stageSystemSnapshotPath)) {
+      const historicalSnapshot = execFileSync("git", ["show", base + ":" + stageSystemSnapshotPath], { encoding: "utf8" });
+      const updatedSnapshot = execFileSync("git", ["show", "HEAD:" + stageSystemSnapshotPath], { encoding: "utf8" });
+      const kvTable = /CREATE TABLE _cf_KV \([\s\S]*?\) WITHOUT ROWID;\n\n/;
+      const ledgerTable = /CREATE TABLE "d1_migrations"\([\s\S]*?\);\n\n/;
+      if (!kvTable.test(historicalSnapshot) || !ledgerTable.test(historicalSnapshot)
+        || updatedSnapshot !== historicalSnapshot.replace(kvTable, "").replace(ledgerTable, "")) {
+        findings.push("stage snapshot may only omit the Cloudflare-owned _cf_KV and d1_migrations tables");
+      }
+    }
+  } catch {
+    findings.push("attendance-source bootstrap repair could not be verified against the base and head trees");
+  }
+} else if (isStageSnapshotSystemTablesCleanup) {
+  try {
+    const historicalSnapshot = execFileSync("git", ["show", base + ":" + stageSystemSnapshotPath], { encoding: "utf8" });
+    const updatedSnapshot = execFileSync("git", ["show", "HEAD:" + stageSystemSnapshotPath], { encoding: "utf8" });
+    const kvTable = /CREATE TABLE _cf_KV \([\s\S]*?\) WITHOUT ROWID;\n\n/;
+    const ledgerTable = /CREATE TABLE "d1_migrations"\([\s\S]*?\);\n\n/;
+    if (!kvTable.test(historicalSnapshot) || !ledgerTable.test(historicalSnapshot)) {
+      findings.push("stage snapshot must contain the two known Cloudflare-owned system tables before their removal");
+    } else {
+      const expectedSnapshot = historicalSnapshot.replace(kvTable, "").replace(ledgerTable, "");
+      if (updatedSnapshot !== expectedSnapshot) {
+        findings.push("stage snapshot may only omit the Cloudflare-owned _cf_KV and d1_migrations tables");
+      }
+    }
+  } catch {
+    findings.push("stage system-table cleanup could not be verified against the base and head trees");
   }
 } else if (productionMigrations.length || stageMigrations.length) {
   if (productionMigrations.length !== 1 || stageMigrations.length !== 1) {
@@ -230,10 +319,10 @@ if (isDeviceSecurityMigrationRelocation) {
 }
 
 const forbiddenCommand = /\bwrangler\s+(?:deploy|d1\s+[^\n]*--remote)|\bwrangler\s+d1\s+migrations\s+apply\s+--remote/i;
-// Permit only the two literal, read-only D1 commands required by the
-// manually-confirmed backup workflow. Keep every other remote D1 command
-// blocked, including arbitrary SQL passed to "d1 execute".
-const safeBackupReadCommand = /^\s*npx\s+wrangler\s+d1\s+(?:execute\s+hadir\s+--remote\s+--command\s+["']SELECT\s+1\s+AS\s+ok;?["']|export\s+hadir\s+--remote\s+--output\s+["']?\$backup_file["']?)\s*$/i;
+// Permit only explicitly allowlisted read-only D1 schema checks and backup
+// operations required by the manual workflow. Keep every other remote D1
+// command blocked, including arbitrary SQL passed to "d1 execute".
+const safeReadOnlyD1Command = /^\s*npx\s+wrangler\s+d1\s+(?:execute\s+["']?\$D1_DATABASE_NAME["']?\s+--remote\s+--command\s+["']SELECT\s+1\s+AS\s+ok;?["']|execute\s+["']?\$D1_DATABASE_NAME["']?\s+--remote\s+--json\s+--command\s+["']PRAGMA\s+table_info\((?:attendance_reporting_facts|employees)\)["']\s*>\s*\/tmp\/hadir-(?:attendance-reporting|employees)-columns\.json|execute\s+["']?\$D1_DATABASE_NAME["']?\s+--remote\s+--json\s+--command\s+["']SELECT\s+name\s+FROM\s+sqlite_master\s+WHERE\s+name\s+IN\s*\('employee_passkeys',\s*'webauthn_challenges',\s*'idx_employees_device_fingerprint',\s*'idx_employee_passkeys_employee',\s*'idx_webauthn_challenges_employee_kind',\s*'idx_attendance_reporting_facts_source',\s*'trg_attendance_reporting_source_after_insert',\s*'trg_attendance_reporting_source_after_events_update'\)\s+ORDER\s+BY\s+name["']\s*>\s*\/tmp\/hadir-attendance-source-objects-post\.json|export\s+hadir\s+--remote\s+--output\s+["']?\$backup_file["']?)\s*$/i;
 const secretPatterns = [
   /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
   /\bgh[pousr]_[A-Za-z0-9_]{30,}\b/,
@@ -250,7 +339,7 @@ for (const path of changed) {
     .map((line) => line.slice(1));
 
   for (const [index, line] of addedLines.entries()) {
-    if (forbiddenCommand.test(line) && !safeBackupReadCommand.test(line)) findings.push(path + ":added-line-" + (index + 1) + ": remote deploy/migration command");
+    if (forbiddenCommand.test(line) && !safeReadOnlyD1Command.test(line)) findings.push(path + ":added-line-" + (index + 1) + ": remote deploy/migration command");
     if (secretPatterns.some((pattern) => pattern.test(line))) findings.push(path + ":added-line-" + (index + 1) + ": possible secret pattern");
   }
 }
@@ -260,4 +349,4 @@ if (findings.length) {
   process.exit(1);
 }
 
-console.log("Safe-PR guard passed: " + changed.length + " changed files; schema changes are absent or limited to one byte-identical next-sequence production/stage pair, the exact idempotent device-security migration relocation, the exact clean-bootstrap request-date schema correction, or a checked-in index-only rollback; no remote operations or recognized secret patterns.");
+console.log("Safe-PR guard passed: " + changed.length + " changed files; schema changes are absent or limited to one byte-identical next-sequence production/stage pair, the exact idempotent device-security migration relocation, the exact clean-bootstrap request-date schema correction, the exact guarded attendance-source repair, the exact stage snapshot system-table cleanup, or a checked-in index-only rollback; no remote operations or recognized secret patterns.");

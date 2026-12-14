@@ -176,7 +176,9 @@ jobs:
           applied = {str(row.get("name")) for row in rows}
           expected = [
               "0004_consistency.sql",
+              "0004_secure_device_binding.sql",
               "0004_z_device_security.sql",
+              "0019_repair_attendance_reporting_facts_status.sql",
               "0036_operational_organizational_scope.sql",
               "0037_hr_leave_completion.sql",
               "0038_employee_lifecycle_immutable.sql",
@@ -195,6 +197,7 @@ jobs:
               "0052_daily_roster_documents.sql",
               "0053_daily_roster_document_cancellations.sql",
               "0054_notification_preferences_and_roster_approval.sql",
+              "0055_attendance_reporting_source_repair.sql",
           ]
           missing = [name for name in expected if name not in applied]
           if missing:

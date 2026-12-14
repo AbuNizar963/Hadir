@@ -47,7 +47,13 @@ jobs:
         run: python3 scripts/test-device-security-migration-order.py
       - name: Test request date columns across clean migration bootstrap
         run: python3 scripts/test-request-date-bootstrap-compatibility.py
-      - name: Diagnose full D1 migration replay from an empty SQLite database (non-blocking)
-        run: python3 scripts/diagnose-clean-d1-bootstrap.py
+      - name: Test attendance-source repair across fresh and stage migrations
+        run: python3 scripts/test-attendance-source-bootstrap.py
+      - name: Test full D1 migration chain from an empty SQLite database
+        run: python3 scripts/test-clean-d1-bootstrap.py
+      - name: Verify Wrangler production migrations on a fresh local D1 database
+        run: npx wrangler d1 migrations apply hadir --local
+      - name: Verify Wrangler stage migrations on a fresh local D1 database
+        run: npx wrangler d1 migrations apply hadir-rollout-stage-20261203 --local --config wrangler.stage.jsonc
       - name: Test partial-production migration recovery
         run: node scripts/test-isolated-upgrade-recovery.mjs

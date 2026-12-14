@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Diagnostic-only replay of every checked-in D1 migration on a fresh SQLite DB.
+"""Blocking replay test for every checked-in D1 migration on a fresh SQLite DB.
 
-This is deliberately non-blocking until the repository's historical migration
-lineage has been reconciled. It never connects to Cloudflare or writes to D1.
-It reports the first failure without pretending that a partial replay succeeded.
+This test uses only an empty in-memory SQLite database. It never connects to
+Cloudflare or writes to D1. Any migration or integrity failure fails CI with
+the exact migration filename.
 """
 from __future__ import annotations
 
@@ -26,15 +26,15 @@ def report(message: str) -> None:
 def main() -> int:
     files = sorted(MIGRATIONS.glob("*.sql"), key=lambda path: path.name)
     if not files:
-        report("::warning::Clean D1 bootstrap diagnostic found no migration files.")
-        return 0
+        report("::error::Clean D1 bootstrap test found no migration files.")
+        return 1
 
     db = sqlite3.connect(":memory:")
     db.execute("PRAGMA foreign_keys = ON")
     applied: list[str] = []
 
     report(
-        f"Clean D1 bootstrap diagnostic: replaying {len(files)} checked-in "
+        f"Clean D1 bootstrap test: replaying {len(files)} checked-in "
         "backend/migrations/*.sql files in lexical filename order against "
         "an empty in-memory SQLite database. No seed data or production access."
     )
@@ -45,29 +45,30 @@ def main() -> int:
             applied.append(path.name)
         except sqlite3.Error as error:
             report(
-                "::warning::Fresh-database migration replay stopped at "
+                "::error::Fresh-database migration replay stopped at "
                 f"{path.name} after {len(applied)} successful files: "
                 f"{type(error).__name__}: {error}. "
-                "This diagnostic is non-blocking and does not alter migration files."
+                "The test uses only an isolated in-memory database."
             )
             report("Last successful migrations: " + ", ".join(applied[-5:]))
             db.close()
-            return 0
+            return 1
 
     integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
     foreign_key_violations = db.execute("PRAGMA foreign_key_check").fetchall()
     if integrity != "ok" or foreign_key_violations:
         report(
-            "::warning::Fresh-database replay executed all files but validation "
+            "::error::Fresh-database replay executed all files but validation "
             f"reported integrity_check={integrity!r}, "
             f"foreign_key_violations={len(foreign_key_violations)}."
         )
-    else:
-        report(
-            f"Fresh-database replay completed: all {len(applied)} migrations "
-            "applied; SQLite integrity and foreign-key checks passed."
-        )
+        db.close()
+        return 1
 
+    report(
+        f"Fresh-database replay passed: all {len(applied)} migrations "
+        "applied; SQLite integrity and foreign-key checks passed."
+    )
     db.close()
     return 0
 
