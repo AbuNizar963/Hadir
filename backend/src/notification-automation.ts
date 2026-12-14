@@ -277,7 +277,8 @@ async function processLateRosterApprovals(env: Env, now: Date): Promise<number> 
       continue;
     }
     const snapshot = await dailyRosterSnapshot(env.DB, month, specialties);
-    if (!snapshot.count || snapshot.hash !== String(row.snapshotHash || "")) continue;
+    if (!snapshot.count) continue;
+    const stale = snapshot.hash !== String(row.snapshotHash || "");
     const assigned = await env.DB.prepare(
       `SELECT DISTINCT employee_id AS employeeId FROM daily_roster_assignments
         WHERE substr(roster_date,1,7)=? AND specialty IN (${specialties.map(() => "?").join(",")})`,
@@ -297,13 +298,15 @@ async function processLateRosterApprovals(env: Env, now: Date): Promise<number> 
     for (const recipient of recipientMap.values()) {
       const queued = await enqueueNotificationOnce(env.DB, {
         eventKey: "roster_approval_late",
-        dedupeKey: `roster-approval-late:${month}:${row.snapshotHash}`,
+        dedupeKey: `roster-approval-late:${month}:${snapshot.hash}`,
         recipientId: recipient.id,
         recipientRole: recipient.role,
         rule,
         payload: {
           title: "تأخر اعتماد جدول المناوبات",
-          body: `جدول المناوبات لشهر ${month} ما زال بانتظار الاعتماد بعد الموعد المحدد.`,
+          body: stale
+            ? `تغيرت تكليفات جدول المناوبات لشهر ${month} بعد إرساله، ويجب إعادة إرساله للاعتماد.`
+            : `جدول المناوبات لشهر ${month} ما زال بانتظار الاعتماد بعد الموعد المحدد.`,
           url: "/manager/daily-roster",
           type: "roster-approval-late",
         },
