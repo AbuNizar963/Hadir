@@ -724,8 +724,144 @@ export default function ManagerSettings() {
 
     const style = document.createElement("style");
     style.id = "hadir-qr-print-style";
-    style.textContent =
-      "@page {\n  size: A4 portrait;\n  margin: 0;\n}\n\n@media print {\n  html,\n  body {\n    margin: 0 !important;\n    padding: 0 !important;\n    width: 100% !important;\n    min-width: 0 !important;\n    height: auto !important;\n    min-height: 0 !important;\n    overflow: hidden !important;\n    background: #fff !important;\n  }\n\n  body {\n    color: #111 !important;\n    font-family: 'Cairo', system-ui, sans-serif !important;\n  }\n\n  body > *:not(#hadir-qr-print-sheet) {\n    display: none !important;\n  }\n\n  #hadir-qr-print-sheet,\n  #hadir-qr-print-sheet * {\n    visibility: visible !important;\n  }\n\n  body > #hadir-qr-print-sheet {\n    position: relative !important;\n    width: 100% !important;\n    min-width: 0 !important;\n    max-width: none !important;\n    height: auto !important;\n    min-height: 0 !important;\n    max-height: none !important;\n    margin: 0 !important;\n    padding: 80mm 0 0 !important;\n    box-sizing: border-box !important;\n    display: flex !important;\n    flex-direction: column !important;\n    align-items: stretch !important;\n    justify-content: flex-start !important;\n    overflow: hidden !important;\n    border: 0 !important;\n    border-radius: 0 !important;\n    box-shadow: none !important;\n    background: #fff !important;\n    color: #111 !important;\n    font-family: 'Cairo', system-ui, sans-serif !important;\n    text-align: center !important;\n    break-before: avoid !important;\n    break-after: avoid !important;\n    break-inside: avoid !important;\n    page-break-before: avoid !important;\n    page-break-after: avoid !important;\n    page-break-inside: avoid !important;\n  }\n\n  #hadir-qr-print-sheet > b {\n    display: block !important;\n    width: max-content !important;\n    height: auto !important;\n    margin: 0 auto 8mm !important;\n    padding: 0 !important;\n    font-family: 'Cairo', system-ui, sans-serif !important;\n    font-size: 24px !important;\n    line-height: 1.35 !important;\n    font-weight: 800 !important;\n    white-space: nowrap !important;\n  }\n\n  #hadir-qr-print-sheet > div {\n    display: block !important;\n    width: 122mm !important;\n    height: 122mm !important;\n    min-width: 122mm !important;\n    min-height: 122mm !important;\n    max-width: 122mm !important;\n    max-height: 122mm !important;\n    margin: 0 auto !important;\n    padding: 4mm !important;\n    box-sizing: border-box !important;\n    border: 3mm solid #2563eb !important;\n    border-radius: 8mm !important;\n    background: #fff !important;\n    box-shadow: 0 2mm 8mm rgba(37, 99, 235, 0.12) !important;\n    overflow: hidden !important;\n    flex: 0 0 122mm !important;\n    break-inside: avoid !important;\n    page-break-inside: avoid !important;\n  }\n\n  #hadir-qr-print-sheet > div > div {\n    width: 100% !important;\n    height: 100% !important;\n    min-width: 0 !important;\n    min-height: 0 !important;\n  }\n\n  #hadir-qr-print-sheet svg {\n    width: 100% !important;\n    height: 100% !important;\n    display: block !important;\n  }\n\n  #hadir-qr-print-sheet > div > div > div {\n    width: 15mm !important;\n    height: 15mm !important;\n    border-radius: 4mm !important;\n    border-width: 2mm !important;\n    box-shadow: 0 1mm 4mm rgba(0, 0, 0, 0.18) !important;\n  }\n\n  #hadir-qr-print-sheet > div > div > div img {\n    width: 100% !important;\n    height: 100% !important;\n    object-fit: contain !important;\n  }\n\n  #hadir-qr-print-sheet > small {\n    display: block !important;\n    width: max-content !important;\n    height: auto !important;\n    margin: 2mm auto 0 !important;\n    padding: 0 !important;\n    font-family: 'Cairo', system-ui, sans-serif !important;\n    font-size: 15px !important;\n    line-height: 1.5 !important;\n    font-weight: 600 !important;\n    direction: ltr !important;\n    white-space: nowrap !important;\n  }\n}";
+    style.textContent = `@page {
+  size: A4 portrait;
+  margin: 0;
+}
+
+@media print {
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+    background: #fff !important;
+  }
+
+  body {
+    color: #111 !important;
+    font-family: 'Cairo', system-ui, sans-serif !important;
+  }
+
+  body > *:not(#hadir-qr-print-sheet) {
+    display: none !important;
+  }
+
+  #hadir-qr-print-sheet,
+  #hadir-qr-print-sheet * {
+    visibility: visible !important;
+  }
+
+  body > #hadir-qr-print-sheet {
+    position: relative !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 80mm 0 0 !important;
+    box-sizing: border-box !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    overflow: hidden !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #fff !important;
+    color: #111 !important;
+    font-family: 'Cairo', system-ui, sans-serif !important;
+    text-align: center !important;
+    break-before: avoid !important;
+    break-after: avoid !important;
+    break-inside: avoid !important;
+    page-break-before: avoid !important;
+    page-break-after: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  #hadir-qr-print-sheet > b {
+    display: block !important;
+    width: max-content !important;
+    height: auto !important;
+    margin: 0 auto 8mm !important;
+    padding: 0 !important;
+    font-family: 'Cairo', system-ui, sans-serif !important;
+    font-size: 24px !important;
+    line-height: 1.35 !important;
+    font-weight: 800 !important;
+    white-space: nowrap !important;
+  }
+
+  #hadir-qr-print-sheet > div {
+    display: block !important;
+    width: 122mm !important;
+    height: 122mm !important;
+    min-width: 122mm !important;
+    min-height: 122mm !important;
+    max-width: 122mm !important;
+    max-height: 122mm !important;
+    margin: 0 auto !important;
+    padding: 4mm !important;
+    box-sizing: border-box !important;
+    border: 3mm solid #2563eb !important;
+    border-radius: 8mm !important;
+    background: #fff !important;
+    box-shadow: 0 2mm 8mm rgba(37, 99, 235, 0.12) !important;
+    overflow: hidden !important;
+    flex: 0 0 122mm !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  #hadir-qr-print-sheet > div > div {
+    width: 100% !important;
+    height: 100% !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+  }
+
+  #hadir-qr-print-sheet svg {
+    width: 100% !important;
+    height: 100% !important;
+    display: block !important;
+  }
+
+  #hadir-qr-print-sheet > div > div > div {
+    width: 15mm !important;
+    height: 15mm !important;
+    border-radius: 4mm !important;
+    border-width: 2mm !important;
+    box-shadow: 0 1mm 4mm rgba(0, 0, 0, 0.18) !important;
+  }
+
+  #hadir-qr-print-sheet > div > div > div img {
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: contain !important;
+  }
+
+  #hadir-qr-print-sheet > small {
+    display: block !important;
+    width: max-content !important;
+    height: auto !important;
+    margin: 2mm auto 0 !important;
+    padding: 0 !important;
+    font-family: 'Cairo', system-ui, sans-serif !important;
+    font-size: 15px !important;
+    line-height: 1.5 !important;
+    font-weight: 600 !important;
+    direction: ltr !important;
+    white-space: nowrap !important;
+  }
+}`
     document.head.appendChild(style);
 
     let cleaned = false;
