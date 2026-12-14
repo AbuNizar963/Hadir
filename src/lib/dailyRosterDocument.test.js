@@ -233,3 +233,18 @@ test("daily roster header cells use matching column widths and remain on one lin
   assert.match(built.html, /<th class="notes-cell">ملاحظات<\/th>/);
   assert.match(built.css, /\.daily-page thead th\{white-space:nowrap;text-align:center;overflow-wrap:normal;word-break:keep-all\}/);
 });
+
+test("daily roster watermark text uses its own typography settings", () => {
+  const built = buildDailyRosterDocument({
+    ...emptyRoster,
+    template: {
+      ...emptyRoster.template,
+      watermarkText: "علامة أمنية",
+      sectionTypography: {
+        watermark: { fontFamily: "Amiri", fontSize: 15, fontWeight: "700" },
+      },
+    },
+  });
+  assert.match(built.html, /<span style="font-family:'Amiri';font-size:15pt;font-weight:700;">علامة أمنية<\/span>/);
+  assert.match(built.html, /class="watermark-text-pattern"/);
+});
