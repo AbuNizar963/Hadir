@@ -107,7 +107,7 @@ if (isDeviceSecurityMigrationRelocation) {
 `;
     const expectedHistorical = historicalBefore
       .replace(oldColumn, "")
-      .replace(oldInsert, newInsert)
+      .replaceAll(oldInsert, newInsert)
       .replace(oldIndex, "");
     if (historicalBefore.split(oldColumn).length !== 2
       || historicalBefore.split(oldInsert).length !== 3
