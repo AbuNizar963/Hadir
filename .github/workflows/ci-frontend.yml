@@ -47,6 +47,8 @@ jobs:
         run: bun run verify:parity
       - name: Test durable attendance replay storage
         run: bun run test:attendance-pending-store
+      - name: Prevent employee writes during manager login
+        run: bun run test:manager-login-read-only
       - name: Test employee countdown display units
         run: bun test scripts/countdown-display.test.ts
       - name: Verify canonical attendance report integrity
