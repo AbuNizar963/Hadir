@@ -24,6 +24,16 @@ assert.match(
 );
 assert.match(
   cloudSync,
+  /const scopeAtStart = currentManagerCacheScope\(\);[\s\S]*?if \(!scopeAtStart\) return;/,
+  "manager-only hydration must not run for employee or anonymous sessions",
+);
+assert.match(
+  cloudSync,
+  /scopeAtStart\.accountId !== scopeAtCompletion\.accountId[\s\S]*?scopeAtStart\.token !== scopeAtCompletion\.token/,
+  "a response started under an earlier manager session must not overwrite the current read model",
+);
+assert.match(
+  cloudSync,
   /setD1View\(\{\s*attendance,\s*requests,\s*audit\s*\}\)/,
 );
 assert.ok(
