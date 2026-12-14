@@ -213,7 +213,7 @@ async function notify(
         rule,
         payload: {
           title: "تم اتخاذ قرار بشأن طلب موظف",
-          body: `تم ${type === "success" ? "قبول" : "رفض"} طلب الموظف ${recipientId}.`,
+          body: "تم اتخاذ قرار بشأن أحد طلبات الموظفين.",
           url: "/manager/requests",
           type: "request-decision",
         },
