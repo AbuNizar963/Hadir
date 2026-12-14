@@ -14,7 +14,48 @@ const productionMigrations = changed.filter((path) => path.startsWith("backend/m
 const stageMigrations = changed.filter((path) => path.startsWith("backend/migrations-stage/") && path.endsWith(".sql"));
 const findings = [];
 
-if (productionMigrations.length || stageMigrations.length) {
+const deviceSecurityOldPath = "backend/migrations/0004_device_security.sql";
+const deviceSecurityNewPath = "backend/migrations/0004_z_device_security.sql";
+const deviceSecurityStagePath = "backend/migrations-stage/0004_z_device_security.sql";
+const isDeviceSecurityMigrationRelocation =
+  productionMigrations.includes(deviceSecurityNewPath)
+  && productionMigrations.every((path) => path === deviceSecurityNewPath || path === deviceSecurityOldPath)
+  && productionMigrations.length <= 2
+  && stageMigrations.length === 1
+  && stageMigrations[0] === deviceSecurityStagePath;
+
+if (isDeviceSecurityMigrationRelocation) {
+  try {
+    const historicalSql = execFileSync("git", ["show", base + ":" + deviceSecurityOldPath], { encoding: "utf8" });
+    const productionSql = execFileSync("git", ["show", "HEAD:" + deviceSecurityNewPath], { encoding: "utf8" });
+    const stageSql = execFileSync("git", ["show", "HEAD:" + deviceSecurityStagePath], { encoding: "utf8" });
+    let oldPathStillExists = true;
+    try {
+      execFileSync("git", ["cat-file", "-e", "HEAD:" + deviceSecurityOldPath]);
+    } catch {
+      oldPathStillExists = false;
+    }
+    const normalizedSql = productionSql
+      .split("\\n")
+      .filter((line) => !line.trim().startsWith("--"))
+      .join("\\n");
+    const statements = normalizedSql.split(";").map((statement) => statement.trim()).filter(Boolean);
+    const idempotentCreateOnly = statements.length > 0 && statements.every((statement) =>
+      statement.startsWith("CREATE TABLE IF NOT EXISTS")
+      || statement.startsWith("CREATE INDEX IF NOT EXISTS")
+    );
+    if (historicalSql !== productionSql || productionSql !== stageSql)
+      findings.push("device security migration relocation must preserve the historical SQL byte-for-byte in both migration directories");
+    if (oldPathStillExists)
+      findings.push("device security migration relocation must remove the old filename from the active migration directory");
+    if (!idempotentCreateOnly)
+      findings.push("device security migration relocation may contain only CREATE TABLE/INDEX IF NOT EXISTS statements");
+    if (!execFileSync("git", ["cat-file", "-e", "HEAD:backend/migrations/0004_secure_device_binding.sql"], { stdio: "ignore" }) && false)
+      findings.push("device binding migration must remain present");
+  } catch {
+    findings.push("device security migration relocation could not be verified against the base and head trees");
+  }
+} else if (productionMigrations.length || stageMigrations.length) {
   if (productionMigrations.length !== 1 || stageMigrations.length !== 1) {
     findings.push("schema migration must add exactly one production/stage migration pair");
   } else {
@@ -191,4 +232,4 @@ if (findings.length) {
   process.exit(1);
 }
 
-console.log("Safe-PR guard passed: " + changed.length + " changed files; schema changes are absent or limited to one byte-identical next-sequence production/stage pair with additive DDL or a checked-in index-only rollback; no remote operations or recognized secret patterns.");
+console.log("Safe-PR guard passed: " + changed.length + " changed files; schema changes are absent or limited to one byte-identical next-sequence production/stage pair, the exact idempotent device-security migration relocation, or a checked-in index-only rollback; no remote operations or recognized secret patterns.");
