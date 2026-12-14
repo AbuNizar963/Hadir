@@ -91,6 +91,16 @@ test("daily roster approval requires a scoped manager submission and owner decis
   assert.equal(approvedState?.status, 200);
   assert.equal(((await approvedState!.json()) as any).status, "approved");
 
+  const changedSelection = await handleEnterpriseApi(
+    new Request("https://hadir.test/api/enterprise/rosters/daily/approval?month=2026-12&specialties=%5B%22%D8%B7%D9%88%D8%A7%D8%B1%D8%A6%22%5D"),
+    { DB: DB as any },
+    manager,
+    origin,
+  );
+  const changedSelectionState = (await changedSelection!.json()) as any;
+  assert.equal(changedSelectionState.status, "draft");
+  assert.equal(changedSelectionState.stale, true);
+
   await d1.prepare(
     "UPDATE daily_roster_assignments SET notes='تعديل بعد الاعتماد' WHERE roster_date='2026-12-01'",
   ).run();
