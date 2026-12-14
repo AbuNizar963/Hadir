@@ -14,10 +14,10 @@ export async function dailyRosterSnapshot(
       `SELECT roster_date AS rosterDate,specialty,employee_id AS employeeId,
               position,phone,notes,sort_order AS sortOrder
          FROM daily_roster_assignments
-        WHERE roster_date>=? AND roster_date<?
+        WHERE substr(roster_date,1,7)=?
         ORDER BY roster_date,specialty,sort_order,employee_id`,
     )
-    .bind(`${month}-01`, `${month}-32`)
+    .bind(month)
     .all<any>();
   const normalized = (rows.results || []).map((row: any) => ({
     rosterDate: String(row.rosterDate || ""),
