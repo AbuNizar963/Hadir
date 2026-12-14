@@ -146,8 +146,12 @@ migration approval gate.
   production confirmation input and approval input, verifies a restorable
   backup, and runs behind the `production-d1-migrations` environment gate.
 - No Worker or Pages deployment is part of this repair.
-- The full 87-file replay remains diagnostic until every subsequent failure
-  has been resolved and the entire sequence passes from an empty database.
+- The full clean-install replay is now a blocking CI test. The latest
+  isolated run applied all 88 production migration files and passed SQLite
+  integrity and foreign-key checks. The complete stage migration directory
+  also passed. CI additionally runs Wrangler's actual production and stage
+  migration runners with `--local` against fresh local databases; those checks
+  must pass before this repair is considered complete.
 - Do not edit `d1_migrations` manually and do not delete the historical
   production ledger row.
 
