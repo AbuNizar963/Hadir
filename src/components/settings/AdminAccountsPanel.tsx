@@ -562,8 +562,8 @@ export default function AdminAccountsPanel() {
               >
                 <span className="min-w-0 break-words">
                   <span className="block text-[10px] text-muted-foreground sm:hidden">
-                  الاسم
-                </span>
+                    الاسم
+                  </span>
                   <span className="font-bold">{account.name}</span>
                 </span>
                 <span className="min-w-0 break-all">
@@ -574,14 +574,16 @@ export default function AdminAccountsPanel() {
                 </span>
                 <span className="min-w-0">
                   <span className="block text-[10px] text-muted-foreground sm:hidden">
-                  الدور
-                </span>
+                    الدور
+                  </span>
                   <span className="text-primary">
                     {account.role === "manager" ? "مدير" : "مشرف"}
                   </span>
                 </span>
                 <span className="flex min-w-0 flex-wrap gap-2 items-center">
-                  <span className="w-full text-[10px] text-muted-foreground sm:hidden">الحالة والإجراءات</span>
+                  <span className="w-full text-[10px] text-muted-foreground sm:hidden">
+                    الحالة والإجراءات
+                  </span>
                   <button
                     type="button"
                     onClick={() => void toggle(account.id, account.active)}
