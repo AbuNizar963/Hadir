@@ -314,11 +314,11 @@ main > section.hud-card { width: 100%; min-width: 0; }
 .settings-nav-hint { display: block !important; color: hsl(var(--muted-foreground)); font-size: 12px; line-height: 1.5; white-space: normal; }
 .settings-nav-chevron { display: block !important; width: 19px; height: 19px; color: hsl(var(--muted-foreground)); transform: rotate(180deg); }
 .settings-nav-item[data-settings-tab="profile"] .settings-nav-icon { background: #2563eb !important; }
-.settings-nav-item[data-settings-tab="locations"] .settings-nav-icon { background: #f97316 !important; }
+.settings-nav-item[data-settings-tab="locations"] .settings-nav-icon { background: #ea580c !important; }
 .settings-nav-item[data-settings-tab="employees"] .settings-nav-icon { background: #4f46e5 !important; }
-.settings-nav-item[data-settings-tab="updates"] .settings-nav-icon { background: #8b5cf6 !important; }
-.settings-nav-item[data-settings-tab="advanced"] .settings-nav-icon { background: #ef4444 !important; }
-.settings-nav-item[data-settings-tab="security"] .settings-nav-icon { background: #06b6d4 !important; }
+.settings-nav-item[data-settings-tab="updates"] .settings-nav-icon { background: #7c3aed !important; }
+.settings-nav-item[data-settings-tab="advanced"] .settings-nav-icon { background: #dc2626 !important; }
+.settings-nav-item[data-settings-tab="security"] .settings-nav-icon { background: #0891b2 !important; }
 @media (max-width: 560px) {
   .settings-navigation-heading { padding: 14px 4px 10px; }
   .settings-navigation-heading p { font-size: 12px; }
