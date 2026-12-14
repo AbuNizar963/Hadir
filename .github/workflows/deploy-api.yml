@@ -194,7 +194,6 @@ jobs:
               "0048_attendance_derivative_rebuild_queue.sql",
               "0049_daily_roster_assignments.sql",
               "0050_employee_phone.sql",
-              "0051_remove_redundant_indexes.sql",
               "0052_daily_roster_documents.sql",
               "0053_daily_roster_document_cancellations.sql",
               "0054_notification_preferences_and_roster_approval.sql",
