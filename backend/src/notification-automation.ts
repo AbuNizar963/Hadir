@@ -30,7 +30,6 @@ async function notifyEmployeeAndManagers(
     eventKey: "missing_checkout" | "employee_absence";
     dedupeKey: string;
     employeeId: string;
-    employeeName: string;
     employeeBody: string;
     title: string;
     body: string;
@@ -165,7 +164,6 @@ async function processEmployeeShifts(env: Env, now: Date): Promise<number> {
           eventKey: "missing_checkout",
           dedupeKey: `missing-checkout:${shift.shiftId}`,
           employeeId: employee.id,
-          employeeName: evaluation.employee.name,
           employeeBody: "انتهى وقت مناوبتك ولم تسجل الانصراف بعد. يرجى تسجيل الانصراف أو مراجعة المسؤول.",
           title: "لم يتم تسجيل الانصراف",
           body: `لم يُسجل انصراف ${evaluation.employee.name} بعد نهاية المناوبة المحددة.`,
