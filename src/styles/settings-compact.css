@@ -122,6 +122,15 @@ html.dark .manager-shell:has(.settings-page) .settings-page { color-scheme: dark
 .settings-page .settings-tab-panel [class*="text-[10px]"][class*="text-destructive"][class*="mono"] { display: none !important; }
 
 /* Settings-only palette and responsive safeguards. */
+.settings-page .hud-card::before {
+  background: linear-gradient(
+    140deg,
+    hsl(var(--primary) / 0.22),
+    transparent 45%,
+    hsl(var(--accent) / 0.18)
+  );
+}
+
 .settings-page {
   --primary: 215 85% 45%;
   --primary-foreground: 0 0% 100%;
