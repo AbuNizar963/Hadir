@@ -70,14 +70,14 @@ if (isDeviceSecurityMigrationRelocation) {
   try {
     const historicalSql = execFileSync("git", ["show", base + ":" + requestDateBootstrapRepairPath], { encoding: "utf8" });
     const updatedSql = execFileSync("git", ["show", "HEAD:" + requestDateBootstrapRepairPath], { encoding: "utf8" });
-    const oldRequestSchema = "  created_at TEXT NOT NULL\\n);\\n\\nINSERT INTO requests_v2";
-    const newRequestSchema = "  created_at TEXT NOT NULL,\\n  start_date TEXT,\\n  end_date TEXT\\n);\\n\\nINSERT INTO requests_v2";
+    const oldRequestSchema = "  created_at TEXT NOT NULL\n);\n\nINSERT INTO requests_v2";
+    const newRequestSchema = "  created_at TEXT NOT NULL,\n  start_date TEXT,\n  end_date TEXT\n);\n\nINSERT INTO requests_v2";
     if (historicalSql.split(oldRequestSchema).length !== 2
       || updatedSql !== historicalSql.replace(oldRequestSchema, newRequestSchema)) {
       findings.push("0004_consistency.sql may only add nullable start_date/end_date columns to requests_v2 for clean bootstrap");
     }
     const stageSql = execFileSync("git", ["show", "HEAD:backend/migrations-stage/0000_production_tables_snapshot.sql"], { encoding: "utf8" });
-    if (!/CREATE TABLE "requests" \\([\\s\\S]*?start_date TEXT[\\s\\S]*?end_date TEXT[\\s\\S]*?\\);/.test(stageSql)) {
+    if (!/CREATE TABLE "requests" \([\s\S]*?start_date TEXT[\s\S]*?end_date TEXT[\s\S]*?\);/.test(stageSql)) {
       findings.push("stage production-schema snapshot must already include requests.start_date and requests.end_date");
     }
   } catch {
