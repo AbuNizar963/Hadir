@@ -22,10 +22,7 @@ export type NotificationRule = {
   deadlineTime: string;
 };
 
-type NotificationDatabase = {
-  prepare(sql: string): any;
-  batch(statements: any[]): Promise<Array<{ meta?: { changes?: number } }>>;
-};
+type NotificationDatabase = D1Database;
 
 type Actor = { id: string; role: string; name?: string };
 
