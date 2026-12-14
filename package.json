@@ -17,7 +17,9 @@
     "test:e2e:attendance-dashboard": "node scripts/e2e/manager-dashboard-attendance-consistency.mjs",
     "test:manager-login-read-only": "node scripts/test-manager-login-read-only.mjs",
     "test:cloud-data-hydration-read-model": "node scripts/test-cloud-data-hydration-read-model.mjs",
-    "test:e2e:manager-login-read-only": "node scripts/e2e/manager-login-read-only.mjs"
+    "test:e2e:manager-login-read-only": "node scripts/e2e/manager-login-read-only.mjs",
+    "test:cloud-data-cache": "bun test scripts/cloud-data-cache.test.ts",
+    "test:e2e:manager-audit-offline-cache": "node scripts/e2e/manager-audit-offline-cache.mjs"
   },
   "dependencies": {
     "@fingerprintjs/fingerprintjs": "^5.3.0",

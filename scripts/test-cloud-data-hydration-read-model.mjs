@@ -13,6 +13,10 @@ const storage = readFileSync(
   new URL("../src/lib/storage.ts", import.meta.url),
   "utf8",
 );
+const protectedManager = readFileSync(
+  new URL("../src/components/ProtectedManager.tsx", import.meta.url),
+  "utf8",
+);
 
 assert.match(
   cloudSync,
@@ -24,16 +28,42 @@ assert.match(
 );
 assert.match(
   cloudSync,
+  /const scopeAtStart = currentManagerCacheScope\(\);[\s\S]*?if \(!scopeAtStart\) return;/,
+  "manager-only hydration must not run for employee or anonymous sessions",
+);
+assert.match(
+  cloudSync,
+  /scopeAtStart\.accountId !== scopeAtCompletion\.accountId[\s\S]*?scopeAtStart\.token !== scopeAtCompletion\.token/,
+  "a response started under an earlier manager session must not overwrite the current read model",
+);
+assert.match(
+  cloudSync,
   /setD1View\(\{\s*attendance,\s*requests,\s*audit\s*\}\)/,
 );
 assert.ok(
   cloudSync.indexOf("setD1View({ attendance, requests, audit })") <
-    cloudSync.indexOf('localStorage.setItem("hadir.attendance"'),
+    cloudSync.indexOf("saveCloudDataCache({"),
   "fresh server data must update the in-memory read model before optional cache persistence",
 );
-assert.match(
+assert.doesNotMatch(
   cloudSync,
-  /catch\s*\(storageError\)[\s\S]*?local cache persistence deferred/,
+  /localStorage\.setItem\("hadir\.(attendance|requests|audit)"/,
+  "cloud data must not be duplicated into unscoped legacy cache keys",
+);
+assert.match(
+  protectedManager,
+  /status === 401[\s\S]*?status === 403/,
+  "revoked manager tokens must be detected by HTTP status even when the API appends a request ID to the error message",
+);
+assert.match(
+  protectedManager,
+  /clearLocalCloudDataCache\(\)[\s\S]*?clearD1View\(\)/,
+  "an invalid manager token must clear the scoped offline cache and in-memory read model",
+);
+assert.match(
+  protectedManager,
+  /else \{[\s\S]*?localStorage\.removeItem\(ADMIN_TOKEN_KEY\)[\s\S]*?setManagerSession\(null\)[\s\S]*?clearLocalCloudDataCache\(\)[\s\S]*?clearD1View\(\)[\s\S]*?setState\("employee"\)/,
+  "when the server identifies a non-admin identity, stale manager credentials and cached manager data must be cleared while preserving employee access",
 );
 assert.match(d1View, /attendance:\s*AttendanceRecord\[\]/);
 assert.match(d1View, /requests:\s*EmployeeRequest\[\]/);
