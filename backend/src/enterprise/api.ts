@@ -129,18 +129,23 @@ export async function handleEnterpriseApi(
     const month = String(url.searchParams.get("month") || "").trim();
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
       return json({ error: "الشهر غير صالح" }, 400, origin);
-    const [state, snapshot] = await Promise.all([
-      env.DB.prepare(
-        `SELECT roster_month AS rosterMonth,status,specialties_json AS specialtiesJson,
-                snapshot_hash AS snapshotHash,deadline_at AS deadlineAt,
-                submitted_at AS submittedAt,submitted_by AS submittedBy,
-                approved_at AS approvedAt,approved_by AS approvedBy,
-                rejected_at AS rejectedAt,rejected_by AS rejectedBy,
-                rejection_reason AS rejectionReason,updated_at AS updatedAt
-           FROM daily_roster_approval_state WHERE roster_month=? LIMIT 1`,
-      ).bind(month).first<any>(),
-      dailyRosterSnapshot(env.DB, month),
-    ]);
+    const state = await env.DB.prepare(
+      `SELECT roster_month AS rosterMonth,status,specialties_json AS specialtiesJson,
+              snapshot_hash AS snapshotHash,deadline_at AS deadlineAt,
+              submitted_at AS submittedAt,submitted_by AS submittedBy,
+              approved_at AS approvedAt,approved_by AS approvedBy,
+              rejected_at AS rejectedAt,rejected_by AS rejectedBy,
+              rejection_reason AS rejectionReason,updated_at AS updatedAt
+         FROM daily_roster_approval_state WHERE roster_month=? LIMIT 1`,
+    ).bind(month).first<any>();
+    let approvedSpecialties: string[] = [];
+    try {
+      const parsed = state ? JSON.parse(String(state.specialtiesJson || "[]")) : [];
+      approvedSpecialties = Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      approvedSpecialties = [];
+    }
+    const snapshot = await dailyRosterSnapshot(env.DB, month, approvedSpecialties);
     const currentStatus = !state
       ? "draft"
       : snapshot.hash !== String(state.snapshotHash || "")
@@ -179,9 +184,17 @@ export async function handleEnterpriseApi(
     const month = String(input.month || "").trim();
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
       return json({ error: "الشهر غير صالح" }, 400, origin);
+    const specialties = Array.isArray(input.specialties)
+      ? Array.from(new Set(input.specialties.map((value: unknown) => String(value || "").trim()).filter(Boolean)))
+      : [];
+    if (!specialties.length || specialties.some((value: string) => value.length > 200))
+      return json({ error: "حدد اختصاصاً واحداً على الأقل لاعتماد الجدول." }, 400, origin);
+    const specialtyPlaceholders = specialties.map(() => "?").join(",");
     const rosterEmployees = await env.DB.prepare(
-      "SELECT DISTINCT employee_id AS employeeId FROM daily_roster_assignments WHERE substr(roster_date,1,7)=? ORDER BY employee_id",
-    ).bind(month).all<{ employeeId: string }>();
+      `SELECT DISTINCT employee_id AS employeeId FROM daily_roster_assignments
+        WHERE substr(roster_date,1,7)=? AND specialty IN (${specialtyPlaceholders})
+        ORDER BY employee_id`,
+    ).bind(month, ...specialties).all<{ employeeId: string }>();
     const employeeIds = (rosterEmployees.results || []).map((row) => String(row.employeeId || ""));
     if (!employeeIds.length)
       return json({ error: "لا يمكن إرسال جدول فارغ للاعتماد." }, 409, origin);
@@ -191,7 +204,7 @@ export async function handleEnterpriseApi(
           return json({ error: "لا يمكنك اعتماد جدول يحتوي على موظفين خارج نطاقك الإداري." }, 403, origin);
       }
     }
-    const snapshot = await dailyRosterSnapshot(env.DB, month);
+    const snapshot = await dailyRosterSnapshot(env.DB, month, specialties);
     if (!snapshot.count)
       return json({ error: "لا توجد تكليفات في هذا الشهر." }, 409, origin);
     const currentState = await env.DB.prepare(
@@ -203,10 +216,7 @@ export async function handleEnterpriseApi(
         String(currentState.snapshotHash || "") === snapshot.hash
       )
         return json({ error: "هذا الجدول معتمد بالفعل ولم تتغير تكليفاته." }, 409, origin);
-      const specialtiesRows = await env.DB.prepare(
-        "SELECT DISTINCT specialty FROM daily_roster_assignments WHERE substr(roster_date,1,7)=? ORDER BY specialty",
-      ).bind(month).all<{ specialty: string }>();
-      const specialties = (specialtiesRows.results || []).map((row) => String(row.specialty || ""));
+      const specialtiesRows = specialties;
       const preference = await env.DB.prepare(
         "SELECT deadline_time AS deadlineTime FROM notification_preferences WHERE event_key='roster_approval_late' LIMIT 1",
       ).first<{ deadlineTime: string }>();
@@ -230,7 +240,7 @@ export async function handleEnterpriseApi(
              submitted_at=excluded.submitted_at,submitted_by=excluded.submitted_by,
              approved_at=NULL,approved_by=NULL,rejected_at=NULL,rejected_by=NULL,
              rejection_reason=NULL,updated_at=excluded.updated_at`,
-        ).bind(month, JSON.stringify(specialties), snapshot.hash, deadlineAt, submittedAt, currentActor.id, submittedAt),
+        ).bind(month, JSON.stringify(specialtiesRows), snapshot.hash, deadlineAt, submittedAt, currentActor.id, submittedAt),
         env.DB.prepare(
           "INSERT INTO daily_roster_approval_events(id,roster_month,action,actor_id,actor_role,reason,snapshot_hash,created_at) VALUES(?,?,?,?,?,?,?,?)",
         ).bind(crypto.randomUUID(), month, "submitted", currentActor.id, currentActor.role, "", snapshot.hash, submittedAt),
