@@ -338,12 +338,8 @@ export default function ManagerDailyRoster() {
     setLoading(true);
     setError("");
     try {
-      const [result, approvalResult] = await Promise.all([
-        getBackendDailyRoster(month),
-        getBackendDailyRosterApproval(month).catch(() => null),
-      ]);
+      const result = await getBackendDailyRoster(month);
       if (sequence !== loadSequence.current) return;
-      setApproval(approvalResult);
       const loadedAssignments = result.assignments || [];
       setAssignments(loadedAssignments);
       const savedTemplate = result.templates?.find((item) => item.specialty === "__default__")?.configJson;
@@ -369,6 +365,12 @@ export default function ManagerDailyRoster() {
       }
       setTemplate(normalizedTemplate);
       setSelectedSpecialties(normalizedTemplate.savedSpecialties);
+      const approvalResult = await getBackendDailyRosterApproval(
+        month,
+        normalizedTemplate.savedSpecialties,
+      ).catch(() => null);
+      if (sequence !== loadSequence.current) return;
+      setApproval(approvalResult);
       templateLoaded.current = true;
     } catch (cause) {
       if (sequence !== loadSequence.current) return;
@@ -550,7 +552,7 @@ export default function ManagerDailyRoster() {
     setError("");
     try {
       await submitBackendDailyRosterForApproval(month, selectedSpecialties);
-      setApproval(await getBackendDailyRosterApproval(month));
+      setApproval(await getBackendDailyRosterApproval(month, selectedSpecialties));
       setNotice("تم إرسال جدول المناوبات للاعتماد.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "تعذر إرسال الجدول للاعتماد.");
@@ -767,7 +769,7 @@ export default function ManagerDailyRoster() {
                   </Button>
                 </>
               )}
-              <Button variant="outline" onClick={() => void getBackendDailyRosterApproval(month).then(setApproval).catch((cause) => setError(cause instanceof Error ? cause.message : "تعذر تحديث حالة الاعتماد."))} disabled={approvalBusy || loading}>
+              <Button variant="outline" onClick={() => void getBackendDailyRosterApproval(month, selectedSpecialties).then(setApproval).catch((cause) => setError(cause instanceof Error ? cause.message : "تعذر تحديث حالة الاعتماد."))} disabled={approvalBusy || loading}>
                 تحديث حالة الاعتماد
               </Button>
             </div>
