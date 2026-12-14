@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createTestDb } from "./d1";
+import { runAttendanceNotifications } from "../../src/notification-automation";
+
+test("scheduled shift reminders use effective schedules and deduplicate repeated cron ticks", async () => {
+  const { DB } = createTestDb();
+  DB.exec(`
+    INSERT INTO employees(
+      id,job_number,name,status,schedule_type,work_start_time,work_end_time,
+      work_days_json,grace_period_minutes
+    ) VALUES(
+      'employee-1','1001','موظف الاختبار','active','ADMIN',
+      '09:20','17:20','[0,1,2,3,4,5,6]',10
+    );
+    INSERT INTO settings(key,value) VALUES('timezone','"UTC"');
+    INSERT INTO schedule_assignments(
+      id,employee_id,effective_from,effective_to,schedule_json,
+      policy_version,created_at,created_by,reason
+    ) VALUES(
+      'schedule-1','employee-1','2026-12-14',NULL,
+      '{"kind":"FIXED","workDays":[0,1,2,3,4,5,6],"segments":[{"start":"09:20","end":"17:20"}],"timezone":"UTC","graceMinutes":10}',
+      'policy-default-1.0.0','2026-12-01T00:00:00.000Z','owner-1','اختبار التذكير'
+    );
+  `);
+
+  const now = new Date("2026-12-14T09:00:00.000Z");
+  const first = await runAttendanceNotifications({ DB: DB as any }, now);
+  const second = await runAttendanceNotifications({ DB: DB as any }, now);
+  assert.ok(first.shiftNotifications >= 1);
+  assert.equal(second.shiftNotifications, 0);
+
+  const notice = await DB.prepare(
+    "SELECT recipient_id AS recipientId,title,type FROM notifications WHERE recipient_id='employee-1' LIMIT 1",
+  ).first<any>();
+  assert.equal(notice?.recipientId, "employee-1");
+  assert.equal(notice?.title, "تذكير بموعد الدوام");
+  assert.equal(notice?.type, "shift-reminder");
+  assert.equal(
+    Number((await DB.prepare("SELECT COUNT(*) AS count FROM notifications").first<any>())?.count),
+    1,
+  );
+});
