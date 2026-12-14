@@ -2,7 +2,7 @@ name: OSV Dependency Vulnerability Scan
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, fix/manager-login-read-only-hydration]
   merge_group:
     branches: [main]
   push:

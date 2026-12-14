@@ -10,6 +10,7 @@ import {
 import ManagerLayout from "@/components/layout/ManagerLayout";
 import { getAudit } from "@/lib/storage";
 import { getBackendAudit } from "@/lib/backend";
+import { getLocalCloudDataCacheInfo } from "@/lib/cloudDataSync";
 import { formatDateTime } from "@/lib/utils";
 import { downloadCSV, type CsvCell } from "@/lib/csv";
 import type { AuditEntry } from "@/types";
@@ -151,10 +152,14 @@ export default function ManagerAudit() {
     } catch (remoteError) {
       console.warn("Hadir audit log backend read deferred:", remoteError);
       const fallback = safeAudit(getAudit());
+      const cacheInfo = getLocalCloudDataCacheInfo();
+      const cachedAt = cacheInfo ? formatDateTime(cacheInfo.cachedAt) : null;
       setData(fallback);
       setError(
         fallback.length > 0
-          ? "تعذر تحديث سجل التدقيق من الخادم؛ يتم عرض آخر بيانات متاحة."
+          ? cachedAt
+            ? `تعذر تحديث سجل التدقيق من الخادم؛ يتم عرض نسخة محفوظة بتاريخ ${cachedAt}.`
+            : "تعذر تحديث سجل التدقيق من الخادم؛ يتم عرض آخر بيانات متاحة."
           : "تعذر تحميل سجل التدقيق من الخادم.",
       );
     } finally {
