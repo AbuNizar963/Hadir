@@ -35,13 +35,50 @@ class MemoryStorage implements CloudDataCacheStorage {
 describe("scoped cloud data cache", () => {
   const accountId = "manager-1";
   const cachedAt = new Date("2026-12-15T10:00:00.000Z");
-  const snapshot = {
+  const snapshot: CloudDataCacheSnapshot = {
     accountId,
     cachedAt: cachedAt.toISOString(),
-    attendance: [{ id: "attendance-1", employeeId: "employee-1" }],
-    requests: [{ id: "request-1", status: "pending" }],
-    audit: [{ id: "audit-1", action: "check-in" }],
-  } as unknown as CloudDataCacheSnapshot;
+    attendance: [
+      {
+        id: "attendance-1",
+        employeeId: "employee-1",
+        jobNumber: "9001",
+        employeeName: "موظف اختبار",
+        type: "check-in",
+        timestamp: cachedAt.toISOString(),
+        lat: 0,
+        lng: 0,
+        distanceMeters: 0,
+        deviceId: "test-device",
+        ip: "127.0.0.1",
+        qrCode: "test-qr",
+      },
+    ],
+    requests: [
+      {
+        id: "request-1",
+        employeeId: "employee-1",
+        employeeName: "موظف اختبار",
+        jobNumber: "9001",
+        type: "permission",
+        status: "pending",
+        createdAt: cachedAt.toISOString(),
+      },
+    ],
+    audit: [
+      {
+        id: "audit-1",
+        employeeId: "employee-1",
+        jobNumber: "9001",
+        actorName: "موظف اختبار",
+        action: "check-in",
+        result: "success",
+        timestamp: cachedAt.toISOString(),
+        deviceId: "test-device",
+        ip: "127.0.0.1",
+      },
+    ],
+  };
 
   it("round-trips one complete snapshot for its owning manager", () => {
     const storage = new MemoryStorage();
