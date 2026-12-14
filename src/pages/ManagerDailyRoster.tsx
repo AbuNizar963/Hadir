@@ -37,7 +37,7 @@ import {
 import type { Employee } from "@/types";
 
 type ColumnKey = "name" | "position" | "phone" | "notes";
-type TypographySection = "header" | "table" | "text" | "date";
+type TypographySection = "header" | "table" | "text" | "date" | "watermark";
 type TypographyStyle = { fontFamily: "Amiri" | "Aref Ruqaa"; fontSize: number; fontWeight: "400" | "700" };
 type NumericSettingInputProps = {
   value: number;
@@ -104,6 +104,7 @@ const defaultTypography: Record<TypographySection, TypographyStyle> = {
   table: { fontFamily: "Amiri", fontSize: 10.5, fontWeight: "400" },
   text: { fontFamily: "Amiri", fontSize: 16, fontWeight: "700" },
   date: { fontFamily: "Amiri", fontSize: 14, fontWeight: "700" },
+  watermark: { fontFamily: "Aref Ruqaa", fontSize: 11, fontWeight: "400" },
 };
 type RosterTemplate = {
   title: string;
@@ -221,6 +222,7 @@ function normalizeTemplate(value: unknown): RosterTemplate {
         table: normalizeStyle(configured.table, defaultTypography.table),
         text: normalizeStyle(configured.text, defaultTypography.text),
         date: normalizeStyle(configured.date, legacyDate),
+        watermark: normalizeStyle(configured.watermark, defaultTypography.watermark),
       };
     })(),
   };
@@ -879,6 +881,7 @@ export default function ManagerDailyRoster() {
                       <option value="table">الجدول</option>
                       <option value="text">النص</option>
                       <option value="date">التاريخ</option>
+                      <option value="watermark">نص العلامة الأمنية</option>
                     </select>
                   </label>
                   <div className="grid gap-3 sm:grid-cols-3">
