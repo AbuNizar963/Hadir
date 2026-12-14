@@ -17,6 +17,7 @@ const ADMIN_ROLES = new Set(["owner", "manager", "supervisor"]);
 
 type ManagerCacheScope = {
   accountId: string;
+  token: string;
 };
 
 function currentManagerCacheScope(): ManagerCacheScope | null {
@@ -36,7 +37,7 @@ function currentManagerCacheScope(): ManagerCacheScope | null {
     const role = typeof session.role === "string" ? session.role : "";
 
     if (!accountId || !ADMIN_ROLES.has(role)) return null;
-    return { accountId };
+    return { accountId, token };
   } catch {
     return null;
   }
@@ -83,6 +84,10 @@ export async function hydrateLocalData() {
 
   const scopeAtStart = currentManagerCacheScope();
 
+  // This read model includes the manager-only audit endpoint. Employee and
+  // anonymous sessions must not trigger privileged hydration attempts.
+  if (!scopeAtStart) return;
+
   try {
     const [attendance, requests, audit] = await Promise.all([
       getBackendAttendance(2000),
@@ -92,8 +97,9 @@ export async function hydrateLocalData() {
 
     const scopeAtCompletion = currentManagerCacheScope();
     if (
-      (scopeAtStart?.accountId ?? null) !==
-      (scopeAtCompletion?.accountId ?? null)
+      !scopeAtCompletion ||
+      scopeAtStart.accountId !== scopeAtCompletion.accountId ||
+      scopeAtStart.token !== scopeAtCompletion.token
     ) {
       // A manager may have logged out or switched accounts while the reads
       // were in flight. Never repopulate another session's read model.
