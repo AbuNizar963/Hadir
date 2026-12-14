@@ -51,6 +51,8 @@ jobs:
         run: bun run test:manager-login-read-only
       - name: Verify cloud hydration updates the in-memory read model
         run: bun run test:cloud-data-hydration-read-model
+      - name: Test scoped offline cloud data cache
+        run: bun run test:cloud-data-cache
       - name: Test employee countdown display units
         run: bun test scripts/countdown-display.test.ts
       - name: Verify canonical attendance report integrity
