@@ -9,7 +9,8 @@ import {
   getBackendEmployees,
 } from "@/lib/backend";
 import { hydrateLocalData } from "@/lib/cloudDataSync";
-import { setManagerSession, setSession, saveEmployees } from "@/lib/storage";
+import { setManagerSession, setSession } from "@/lib/storage";
+import { setD1View } from "@/lib/d1View";
 
 const API_URL = getBackendApiUrl();
 
@@ -47,7 +48,8 @@ export default function ManagerLogin() {
         });
         try {
           const employees = await getBackendEmployees();
-          saveEmployees(employees);
+          // Login hydration is read-only: never write every employee back to D1.
+          setD1View({ employees });
           await hydrateLocalData();
         } catch {}
         navigate("/manager", { replace: true });
