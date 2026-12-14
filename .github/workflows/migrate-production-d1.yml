@@ -178,8 +178,7 @@ jobs:
           set -euo pipefail
           raw="$(npx wrangler d1 execute "$D1_DATABASE_NAME" --remote --json \
             --command 'SELECT name FROM d1_migrations ORDER BY name')"
-          columns_raw="$(npx wrangler d1 execute "$D1_DATABASE_NAME" --remote --json \
-            --command 'PRAGMA table_info(attendance_reporting_facts)')"
+          columns_raw="$(npx wrangler d1 execute "$D1_DATABASE_NAME" --remote --json --command 'PRAGMA table_info(attendance_reporting_facts)')"
           python - "$raw" "$columns_raw" <<'PY'
           import json
           import sys
