@@ -260,6 +260,14 @@ body {
   --ring: 215 85% 45%;
   --accent: 225 72% 96%;
   --accent-foreground: 222 47% 20%;
+  background-color: hsl(var(--background));
+  background-image: radial-gradient(
+    circle at 15% 0%,
+    hsl(var(--primary) / 0.045),
+    transparent 42%
+  );
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
 }
 
 .dark .settings-page {
