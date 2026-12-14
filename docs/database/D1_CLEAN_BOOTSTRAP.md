@@ -118,9 +118,13 @@ classification refresh. The exact same SQL is mirrored in
 
 The Production migration workflow now requires the existing 0019 ledger entry
 and verifies that the table exists while `attendance_source` is absent before
-it can apply 0055. It refuses to run if the column is already present. The
-Worker deployment gate requires 0055 to be recorded before a production
-Worker release.
+it can apply 0055. It also verifies `employees.device_fingerprint` and its
+historical binding migration before the relocated security index is applied.
+After migration, it verifies the attendance-source column, index, both refresh
+triggers, and D1 quick/foreign-key checks. It refuses to run if the source
+column is already present. The Worker deployment gate requires the historical
+baselines and new repair migration to be recorded before a production Worker
+release.
 
 ## Stage snapshot and Wrangler-owned tables
 
