@@ -41,6 +41,12 @@ const isAttendanceSourceBootstrapRepair =
   && stageMigrations.length === 1
   && stageMigrations[0] === attendanceSourceStagePath;
 
+const stageSystemSnapshotPath = "backend/migrations-stage/0000_production_tables_snapshot.sql";
+const isStageSnapshotSystemTablesCleanup =
+  productionMigrations.length === 0
+  && stageMigrations.length === 1
+  && stageMigrations[0] === stageSystemSnapshotPath;
+
 if (isDeviceSecurityMigrationRelocation) {
   try {
     const historicalSql = execFileSync("git", ["show", base + ":" + deviceSecurityOldPath], { encoding: "utf8" });
@@ -138,6 +144,23 @@ DROP TRIGGER IF EXISTS trg_attendance_reporting_source_after_events_update;
     }
   } catch {
     findings.push("attendance-source bootstrap repair could not be verified against the base and head trees");
+  }
+} else if (isStageSnapshotSystemTablesCleanup) {
+  try {
+    const historicalSnapshot = execFileSync("git", ["show", base + ":" + stageSystemSnapshotPath], { encoding: "utf8" });
+    const updatedSnapshot = execFileSync("git", ["show", "HEAD:" + stageSystemSnapshotPath], { encoding: "utf8" });
+    const kvTable = /CREATE TABLE _cf_KV \([\\s\\S]*?\) WITHOUT ROWID;\\n\\n/;
+    const ledgerTable = /CREATE TABLE "d1_migrations"\([\\s\\S]*?\);\\n\\n/;
+    if (!kvTable.test(historicalSnapshot) || !ledgerTable.test(historicalSnapshot)) {
+      findings.push("stage snapshot must contain the two known Cloudflare-owned system tables before their removal");
+    } else {
+      const expectedSnapshot = historicalSnapshot.replace(kvTable, "").replace(ledgerTable, "");
+      if (updatedSnapshot !== expectedSnapshot) {
+        findings.push("stage snapshot may only omit the Cloudflare-owned _cf_KV and d1_migrations tables");
+      }
+    }
+  } catch {
+    findings.push("stage system-table cleanup could not be verified against the base and head trees");
   }
 } else if (productionMigrations.length || stageMigrations.length) {
   if (productionMigrations.length !== 1 || stageMigrations.length !== 1) {
@@ -316,4 +339,4 @@ if (findings.length) {
   process.exit(1);
 }
 
-console.log("Safe-PR guard passed: " + changed.length + " changed files; schema changes are absent or limited to one byte-identical next-sequence production/stage pair, the exact idempotent device-security migration relocation, the exact clean-bootstrap request-date schema correction, the exact guarded attendance-source repair, or a checked-in index-only rollback; no remote operations or recognized secret patterns.");
+console.log("Safe-PR guard passed: " + changed.length + " changed files; schema changes are absent or limited to one byte-identical next-sequence production/stage pair, the exact idempotent device-security migration relocation, the exact clean-bootstrap request-date schema correction, the exact guarded attendance-source repair, the exact stage snapshot system-table cleanup, or a checked-in index-only rollback; no remote operations or recognized secret patterns.");
