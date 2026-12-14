@@ -132,26 +132,54 @@ async function processEmployeeShifts(env: Env, now: Date): Promise<number> {
 
       if (
         reminderRule?.enabled &&
-        reminderRule.recipients.includes("employee") &&
         !shift.actualStart &&
         start > now.getTime() &&
         start <= now.getTime() + reminderRule.leadMinutes * 60_000
       ) {
-        const queued = await enqueueNotificationOnce(env.DB, {
-          eventKey: "shift_reminder",
-          dedupeKey: `shift-reminder:${shift.shiftId}`,
-          recipientId: employee.id,
-          recipientRole: "employee",
-          rule: reminderRule,
-          payload: {
-            title: "تذكير بموعد الدوام",
-            body: `يبدأ دوامك في ${new Intl.DateTimeFormat("ar", { timeZone, hour: "2-digit", minute: "2-digit" }).format(new Date(start))}.`,
-            url: "/employee/attendance",
-            type: "shift-reminder",
-          },
-          severity: "info",
-        });
-        if (queued) sent += 1;
+        const localStart = new Intl.DateTimeFormat("ar", {
+          timeZone,
+          hour: "2-digit",
+          minute: "2-digit",
+        }).format(new Date(start));
+        if (reminderRule.recipients.includes("employee")) {
+          const queued = await enqueueNotificationOnce(env.DB, {
+            eventKey: "shift_reminder",
+            dedupeKey: `shift-reminder:${shift.shiftId}`,
+            recipientId: employee.id,
+            recipientRole: "employee",
+            rule: reminderRule,
+            payload: {
+              title: "تذكير بموعد الدوام",
+              body: `يبدأ دوامك في ${localStart}.`,
+              url: "/employee/attendance",
+              type: "shift-reminder",
+            },
+            severity: "info",
+          });
+          if (queued) sent += 1;
+        }
+        const reminderRecipients = await getNotificationRecipients(
+          env.DB,
+          employee.id,
+          reminderRule.recipients,
+        );
+        for (const recipient of reminderRecipients) {
+          const queued = await enqueueNotificationOnce(env.DB, {
+            eventKey: "shift_reminder",
+            dedupeKey: `shift-reminder:${shift.shiftId}`,
+            recipientId: recipient.id,
+            recipientRole: recipient.role,
+            rule: reminderRule,
+            payload: {
+              title: "اقتراب موعد دوام موظف",
+              body: `سيبدأ دوام ${evaluation.employee.name} في ${localStart}.`,
+              url: "/manager/daily-roster",
+              type: "shift-reminder",
+            },
+            severity: "info",
+          });
+          if (queued) sent += 1;
+        }
       }
 
       if (
@@ -178,6 +206,23 @@ async function processEmployeeShifts(env: Env, now: Date): Promise<number> {
         now.getTime() >= start + absenceRule.graceMinutes * 60_000 &&
         (shift.status === "NO_SHOW" || shiftEvaluation?.status === "ABSENT")
       ) {
+        if (absenceRule.recipients.includes("employee")) {
+          const queued = await enqueueNotificationOnce(env.DB, {
+            eventKey: "employee_absence",
+            dedupeKey: `employee-absence:${shift.shiftId}`,
+            recipientId: employee.id,
+            recipientRole: "employee",
+            rule: absenceRule,
+            payload: {
+              title: "لم يتم تسجيل حضورك",
+              body: "لم يظهر تسجيل حضورك للمناوبة المجدولة بعد انتهاء مهلة السماح. يرجى مراجعة المسؤول.",
+              url: "/employee/attendance",
+              type: "employee-absence",
+            },
+            severity: "warning",
+          });
+          if (queued) sent += 1;
+        }
         const recipients = await getNotificationRecipients(
           env.DB,
           employee.id,
@@ -226,6 +271,23 @@ async function processAnomalies(env: Env, now: Date): Promise<number> {
   for (const row of rows.results || []) {
     const employeeId = String(row.employeeId || "");
     if (!employeeId) continue;
+    if (rule.recipients.includes("employee")) {
+      const queued = await enqueueNotificationOnce(env.DB, {
+        eventKey: "attendance_anomaly",
+        dedupeKey: `attendance-anomaly:${row.id}`,
+        recipientId: employeeId,
+        recipientRole: "employee",
+        rule,
+        payload: {
+          title: "تنبيه بخصوص تسجيل حضور",
+          body: "رُصد تسجيل غير طبيعي مرتبط بسجل حضورك. يرجى مراجعة الإدارة.",
+          url: "/employee/attendance",
+          type: "attendance-anomaly",
+        },
+        severity: "warning",
+      });
+      if (queued) sent += 1;
+    }
     const recipients = await getNotificationRecipients(
       env.DB,
       employeeId,
