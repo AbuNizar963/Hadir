@@ -209,6 +209,7 @@ async function processEmployeeShifts(env: Env, now: Date): Promise<number> {
       if (
         absenceRule?.enabled &&
         !shift.actualStart &&
+        dayKey(new Date(start), timeZone) === today &&
         now.getTime() >= start + absenceRule.graceMinutes * 60_000
       ) {
         if (absenceRule.recipients.includes("employee")) {
