@@ -322,7 +322,7 @@ const forbiddenCommand = /\bwrangler\s+(?:deploy|d1\s+[^\n]*--remote)|\bwrangler
 // Permit only the two literal, read-only D1 commands required by the
 // manually-confirmed backup workflow. Keep every other remote D1 command
 // blocked, including arbitrary SQL passed to "d1 execute".
-const safeBackupReadCommand = /^\s*npx\s+wrangler\s+d1\s+(?:execute\s+hadir\s+--remote\s+--command\s+["']SELECT\s+1\s+AS\s+ok;?["']|execute\s+hadir\s+--remote\s+--json\s+--command\s+["']PRAGMA\s+table_info\((?:attendance_reporting_facts|employees)\)["']\s*>\s*\/tmp\/hadir-(?:attendance-reporting|employees)-columns\.json|export\s+hadir\s+--remote\s+--output\s+["']?\$backup_file["']?)\s*$/i;
+const safeBackupReadCommand = /^\s*npx\s+wrangler\s+d1\s+(?:execute\s+hadir\s+--remote\s+--command\s+["']SELECT\s+1\s+AS\s+ok;?["']|execute\s+hadir\s+--remote\s+--json\s+--command\s+["']PRAGMA\s+table_info\((?:attendance_reporting_facts|employees)\)["']\s*>\s*\/tmp\/hadir-(?:attendance-reporting|employees)-columns\.json|execute\s+hadir\s+--remote\s+--json\s+--command\s+["']SELECT\s+name\s+FROM\s+sqlite_master\s+WHERE\s+name\s+IN\s*\('idx_attendance_reporting_facts_source',\s*'trg_attendance_reporting_source_after_insert',\s*'trg_attendance_reporting_source_after_events_update'\)\s+ORDER\s+BY\s+name["']\s*>\s*\/tmp\/hadir-attendance-source-objects-post\.json|export\s+hadir\s+--remote\s+--output\s+["']?\$backup_file["']?)\s*$/i;
 const secretPatterns = [
   /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
   /\bgh[pousr]_[A-Za-z0-9_]{30,}\b/,
