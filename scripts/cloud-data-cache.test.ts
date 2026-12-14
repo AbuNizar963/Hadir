@@ -4,6 +4,7 @@ import {
   CLOUD_DATA_CACHE_MAX_AGE_MS,
   readCloudDataCache,
   saveCloudDataCache,
+  type CloudDataCacheSnapshot,
   type CloudDataCacheStorage,
 } from "../src/lib/cloudDataCache";
 
@@ -40,7 +41,7 @@ describe("scoped cloud data cache", () => {
     attendance: [{ id: "attendance-1", employeeId: "employee-1" }],
     requests: [{ id: "request-1", status: "pending" }],
     audit: [{ id: "audit-1", action: "check-in" }],
-  };
+  } as unknown as CloudDataCacheSnapshot;
 
   it("round-trips one complete snapshot for its owning manager", () => {
     const storage = new MemoryStorage();
