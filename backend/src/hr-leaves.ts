@@ -11,7 +11,11 @@ import { getAttendanceShiftForDay, dateKey } from "./attendance-period";
 import { requestWithBodyLimit } from "./request-body-limit.js";
 import { systemTimeZone } from "./enterprise/service";
 import { startOfLocalDay, endOfLocalDay } from "./enterprise/time";
-import { enqueueNotificationOnce } from "./notification-settings-api";
+import {
+  enqueueNotificationOnce,
+  getNotificationRecipients,
+  getNotificationRule,
+} from "./notification-settings-api";
 
 const uid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
@@ -23,11 +27,14 @@ async function notifyLeaveDecision(
   reason: string,
 ) {
   try {
+    const rule = await getNotificationRule(env.DB, "request_decision");
+    const dedupeKey = `hr-leave-decision:${request.id}:${request.version + 1}:${status}`;
     await enqueueNotificationOnce(env.DB, {
       eventKey: "request_decision",
-      dedupeKey: `hr-leave-decision:${request.id}:${request.version + 1}:${status}`,
+      dedupeKey,
       recipientId: request.employee_id,
       recipientRole: "employee",
+      rule,
       payload: {
         title: status === "approved" ? "تمت الموافقة على طلب الإجازة" : "تم رفض طلب الإجازة",
         body: status === "approved"
@@ -38,6 +45,31 @@ async function notifyLeaveDecision(
       },
       severity: status === "approved" ? "success" : "warning",
     });
+    if (rule?.enabled) {
+      const recipients = await getNotificationRecipients(
+        env.DB,
+        request.employee_id,
+        rule.recipients.filter((role) => role !== "employee"),
+      );
+      for (const recipient of recipients) {
+        await enqueueNotificationOnce(env.DB, {
+          eventKey: "request_decision",
+          dedupeKey,
+          recipientId: recipient.id,
+          recipientRole: recipient.role,
+          rule,
+          payload: {
+            title: "تم اتخاذ قرار بشأن طلب إجازة",
+            body: status === "approved"
+              ? "تمت الموافقة على طلب إجازة أحد الموظفين."
+              : "تم رفض طلب إجازة أحد الموظفين.",
+            url: "/manager/requests",
+            type: `hr-leave-${status}`,
+          },
+          severity: status === "approved" ? "success" : "warning",
+        });
+      }
+    }
   } catch (error) {
     console.error("[hr-leave] decision notification failed", error);
   }
