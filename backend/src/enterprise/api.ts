@@ -145,12 +145,33 @@ export async function handleEnterpriseApi(
     } catch {
       approvedSpecialties = [];
     }
+    let requestedSpecialties: string[] = [];
+    const requestedSpecialtiesRaw = url.searchParams.get("specialties");
+    if (requestedSpecialtiesRaw) {
+      try {
+        const parsed = JSON.parse(requestedSpecialtiesRaw);
+        if (!Array.isArray(parsed)) throw new Error("invalid-specialties");
+        requestedSpecialties = Array.from(
+          new Set(parsed.map((value: unknown) => String(value || "").trim()).filter(Boolean)),
+        ).sort();
+      } catch {
+        return json({ error: "قائمة الاختصاصات غير صالحة" }, 400, origin);
+      }
+    }
     const snapshot = await dailyRosterSnapshot(env.DB, month, approvedSpecialties);
-    const currentStatus = !state
-      ? "draft"
-      : snapshot.hash !== String(state.snapshotHash || "")
-        ? "draft"
-        : String(state.status);
+    const requestedSnapshot = requestedSpecialties.length
+      ? await dailyRosterSnapshot(env.DB, month, requestedSpecialties)
+      : snapshot;
+    const selectionChanged = Boolean(
+      state &&
+      requestedSpecialties.length &&
+      JSON.stringify([...approvedSpecialties].sort()) !== JSON.stringify(requestedSpecialties),
+    );
+    const stale = Boolean(
+      state &&
+      (snapshot.hash !== String(state.snapshotHash || "") || selectionChanged),
+    );
+    const currentStatus = !state ? "draft" : stale ? "draft" : String(state.status);
     const deadlineTime = await env.DB.prepare(
       "SELECT deadline_time AS deadlineTime FROM notification_preferences WHERE event_key='roster_approval_late' LIMIT 1",
     ).first<{ deadlineTime: string }>();
@@ -163,8 +184,8 @@ export async function handleEnterpriseApi(
     return json({
       month,
       status: currentStatus,
-      stale: Boolean(state && snapshot.hash !== String(state.snapshotHash || "")),
-      assignmentCount: snapshot.count,
+      stale,
+      assignmentCount: requestedSnapshot.count,
       specialties: approvedSpecialties,
       deadlineAt,
       submittedAt: state?.submittedAt || null,
