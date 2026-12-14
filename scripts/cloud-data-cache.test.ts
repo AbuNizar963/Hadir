@@ -192,6 +192,22 @@ describe("scoped cloud data cache", () => {
     expect(storage.has("hadir.cloud-data-cache.v1")).toBe(false);
   });
 
+  it("rejects malformed envelope identity and timestamp values without throwing", () => {
+    const storage = new MemoryStorage();
+    const malformedIdentity = {
+      ...snapshot,
+      accountId: 42,
+    } as unknown as CloudDataCacheSnapshot;
+    const malformedTimestamp = {
+      ...snapshot,
+      cachedAt: null,
+    } as unknown as CloudDataCacheSnapshot;
+
+    expect(saveCloudDataCache(malformedIdentity, storage)).toBe(false);
+    expect(saveCloudDataCache(malformedTimestamp, storage)).toBe(false);
+    expect(storage.has("hadir.cloud-data-cache.v1")).toBe(false);
+  });
+
   it("clears current and legacy cache keys without throwing", () => {
     const storage = new MemoryStorage();
 
