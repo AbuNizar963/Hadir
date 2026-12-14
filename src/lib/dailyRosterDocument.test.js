@@ -213,3 +213,23 @@ test("daily roster sizes cells to content, keeps phone numbers on one line, and 
   assert.match(built.css, /\.daily-page td\.phone-cell\{white-space:nowrap;direction:ltr;unicode-bidi:isolate;overflow-wrap:normal;word-break:keep-all\}/);
   assert.match(built.css, /\.daily-page th,\.daily-page td\{padding:1\.8mm 2\.2mm;line-height:1\.35;vertical-align:middle\}/);
 });
+
+test("daily roster header cells use matching column widths and remain on one line", () => {
+  const built = buildDailyRosterDocument({
+    ...emptyRoster,
+    assignments: [{
+      id: "header-sizing",
+      rosterDate: "2026-12-01",
+      specialty: "نظارة",
+      employeeId: "1",
+      employeeName: "أ",
+      phone: "—",
+      notes: "—",
+    }],
+  });
+  assert.match(built.html, /<th class="name-cell">اسم الموظف<\/th>/);
+  assert.match(built.html, /<th class="position-cell">الاختصاص<\/th>/);
+  assert.match(built.html, /<th class="phone-cell">رقم الهاتف<\/th>/);
+  assert.match(built.html, /<th class="notes-cell">ملاحظات<\/th>/);
+  assert.match(built.css, /\.daily-page thead th\{white-space:nowrap;text-align:center;overflow-wrap:normal;word-break:keep-all\}/);
+});
