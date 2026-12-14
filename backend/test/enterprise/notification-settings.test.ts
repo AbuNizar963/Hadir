@@ -89,7 +89,7 @@ test("one event creates one in-app notification and one push row per recipient",
   const { DB } = createTestDb();
   const now = new Date().toISOString();
   await DB.prepare(
-    "INSERT INTO push_subscriptions(id,user_id,endpoint,p256dh,auth,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+    "INSERT INTO push_subscriptions(id,user_id,endpoint,p256dh,auth,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
   ).bind(
     "sub-1",
     "employee-1",
