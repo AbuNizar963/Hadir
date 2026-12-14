@@ -213,3 +213,18 @@ test("daily roster sizes cells to content, keeps phone numbers on one line, and 
   assert.match(built.css, /\.daily-page td\.phone-cell\{white-space:nowrap;direction:ltr;unicode-bidi:isolate;overflow-wrap:normal;word-break:keep-all\}/);
   assert.match(built.css, /\.daily-page th,\.daily-page td\{padding:1\.8mm 2\.2mm;line-height:1\.35;vertical-align:middle\}/);
 });
+
+test("daily roster watermark text uses its own typography settings", () => {
+  const built = buildDailyRosterDocument({
+    ...emptyRoster,
+    template: {
+      ...emptyRoster.template,
+      watermarkText: "علامة أمنية",
+      sectionTypography: {
+        watermark: { fontFamily: "Amiri", fontSize: 15, fontWeight: "700" },
+      },
+    },
+  });
+  assert.match(built.html, /<span style="font-family:'Amiri';font-size:15pt;font-weight:700;">علامة أمنية<\\/span>/);
+  assert.match(built.html, /class="watermark-text-pattern"/);
+});
