@@ -3,6 +3,8 @@ import { Navigate, useNavigate } from "react-router-dom";
 import { currentManager, currentSession } from "@/lib/auth";
 import { backendMe, bootstrapBackend, backendEnabled } from "@/lib/backend";
 import { setManagerSession } from "@/lib/storage";
+import { clearLocalCloudDataCache } from "@/lib/cloudDataSync";
+import { clearD1View } from "@/lib/d1View";
 
 const ADMIN_TOKEN_KEY = "hadir.api.token.admin";
 const EMPLOYEE_TOKEN_KEY = "hadir.api.token.employee";
@@ -140,15 +142,32 @@ export default function ProtectedManager({
           });
           setState("authorized");
         } else {
+          // A valid employee identity is not an administrator session. Remove any
+          // stale manager credentials and cached manager data before showing the
+          // employee-only access state; preserve the employee session itself.
+          localStorage.removeItem(ADMIN_TOKEN_KEY);
+          setManagerSession(null);
+          clearLocalCloudDataCache();
+          clearD1View();
           setState("employee");
         }
       } catch (error) {
         if (!alive) return;
         // 401/403 من الخادم تعني أن الجلسة القديمة غير صالحة، وليست انقطاع شبكة.
         // يجب حذفها وإجبار المستخدم على تسجيل دخول جديد بدل إبقاء لوحة الإدارة ظاهرياً.
-        if (error instanceof Error && error.message === "غير مصرح") {
+        const status =
+          error instanceof Error
+            ? (error as Error & { status?: unknown }).status
+            : undefined;
+        if (
+          status === 401 ||
+          status === 403 ||
+          (error instanceof Error && error.message === "غير مصرح")
+        ) {
           localStorage.removeItem(ADMIN_TOKEN_KEY);
           setManagerSession(null);
+          clearLocalCloudDataCache();
+          clearD1View();
           setState("unauthorized");
           return;
         }
