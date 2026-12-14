@@ -4,8 +4,8 @@ import { createTestDb } from "./d1";
 import { runAttendanceNotifications } from "../../src/notification-automation";
 
 test("scheduled shift reminders use effective schedules and deduplicate repeated cron ticks", async () => {
-  const { DB } = createTestDb();
-  DB.exec(`
+  const { DB, d1 } = createTestDb();
+  d1.exec(`
     INSERT INTO employees(
       id,job_number,name,status,schedule_type,work_start_time,work_end_time,
       work_days_json,grace_period_minutes
