@@ -188,14 +188,39 @@ async function notify(
   url = "/manager/requests",
   dedupeKey: string,
 ) {
+  const rule = await getNotificationRule(env.DB, eventKey);
   await enqueueNotificationOnce(env.DB, {
     eventKey,
     dedupeKey,
     recipientId,
     recipientRole,
+    rule,
     payload: { title, body, url, type, tag: `hadir-request-${type}-${dedupeKey}` },
     severity: type,
   });
+  if (eventKey === "request_decision" && rule?.enabled) {
+    const managers = await getNotificationRecipients(
+      env.DB,
+      recipientId,
+      rule.recipients.filter((role) => role !== "employee"),
+    );
+    for (const managerRecipient of managers) {
+      await enqueueNotificationOnce(env.DB, {
+        eventKey,
+        dedupeKey,
+        recipientId: managerRecipient.id,
+        recipientRole: managerRecipient.role,
+        rule,
+        payload: {
+          title: "تم اتخاذ قرار بشأن طلب موظف",
+          body: `تم ${type === "success" ? "قبول" : "رفض"} طلب الموظف ${recipientId}.`,
+          url: "/manager/requests",
+          type: "request-decision",
+        },
+        severity: type,
+      });
+    }
+  }
 }
 
 async function refreshEmployeeDailyStatus(
@@ -446,6 +471,17 @@ export async function handleRequests(
           "/manager/requests",
           `request-created:${requestId}`,
         );
+      await notify(
+        env,
+        employee.id,
+        "employee",
+        "correction_request",
+        "تم استلام طلبك",
+        "تم إرسال طلبك إلى الإدارة للمراجعة.",
+        "info",
+        "/employee/notifications",
+        `request-created:${requestId}`,
+      );
     } catch (error) {
       return json(
         {
