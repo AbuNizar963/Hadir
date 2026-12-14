@@ -523,13 +523,17 @@ export default function AdminAccountsPanel() {
               <span>الدور</span>
               <span>الحالة / إجراء</span>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-3 p-4 sm:p-3 rounded-xl bg-secondary/30 text-sm items-center min-w-0">
+            <div
+              className="grid min-w-0 grid-cols-2 items-center gap-x-3 gap-y-3 rounded-xl bg-secondary/30 p-4 text-sm sm:grid-cols-4 sm:p-3"
+            >
               <span className="min-w-0 break-words">
                 <span className="block text-[10px] text-muted-foreground sm:hidden">الاسم</span>
                 <span className="font-bold">{owner?.name || settings.ownerName || "المالك"}</span>
               </span>
               <span className="min-w-0 break-all">
-                <span className="block text-[10px] text-muted-foreground sm:hidden">اسم المستخدم</span>
+                <span className="block text-[10px] text-muted-foreground sm:hidden">
+                  اسم المستخدم
+                </span>
                 <span className="mono break-all">{owner?.username || settings.ownerUsername || "AbuNizar"}</span>
               </span>
               <span className="min-w-0">
@@ -544,14 +548,16 @@ export default function AdminAccountsPanel() {
             {displayAccounts.map((account) => (
               <div
                 key={account.id}
-                className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-3 p-4 sm:p-3 rounded-xl bg-secondary/30 text-sm items-center min-w-0"
+                className="grid min-w-0 grid-cols-2 items-center gap-x-3 gap-y-3 rounded-xl bg-secondary/30 p-4 text-sm sm:grid-cols-4 sm:p-3"
               >
                 <span className="min-w-0 break-words">
                   <span className="block text-[10px] text-muted-foreground sm:hidden">الاسم</span>
                   <span className="font-bold">{account.name}</span>
                 </span>
                 <span className="min-w-0 break-all">
-                  <span className="block text-[10px] text-muted-foreground sm:hidden">اسم المستخدم</span>
+                  <span className="block text-[10px] text-muted-foreground sm:hidden">
+                    اسم المستخدم
+                  </span>
                   <span className="mono break-all">{account.username}</span>
                 </span>
                 <span className="min-w-0">
