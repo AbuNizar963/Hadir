@@ -1,16 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ManagerLayout from "@/components/layout/ManagerLayout";
+import { currentManager } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getEmployees, getSettings } from "@/lib/storage";
 import {
   getBackendCompanyLogoUrl,
   getBackendDailyRoster,
+  getBackendDailyRosterApproval,
+  submitBackendDailyRosterForApproval,
+  approveBackendDailyRoster,
+  rejectBackendDailyRoster,
   getBackendEmployees,
   saveBackendDailyRosterAssignment,
   saveBackendDailyRosterMonth,
   deleteBackendDailyRosterAssignment,
   type DailyRosterAssignment,
+  type BackendDailyRosterApproval,
 } from "@/lib/backend";
 import { isEmployeeScheduledOnDate } from "@/lib/schedule";
 import {
@@ -242,6 +248,9 @@ export default function ManagerDailyRoster() {
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [approval, setApproval] = useState<BackendDailyRosterApproval | null>(null);
+  const [approvalBusy, setApprovalBusy] = useState(false);
+  const isOwner = currentManager()?.role === "owner";
   const [specialtySearch, setSpecialtySearch] = useState("");
   const [employeeSearch, setEmployeeSearch] = useState("");
   const loadSequence = useRef(0);
@@ -329,8 +338,12 @@ export default function ManagerDailyRoster() {
     setLoading(true);
     setError("");
     try {
-      const result = await getBackendDailyRoster(month);
+      const [result, approvalResult] = await Promise.all([
+        getBackendDailyRoster(month),
+        getBackendDailyRosterApproval(month).catch(() => null),
+      ]);
       if (sequence !== loadSequence.current) return;
+      setApproval(approvalResult);
       const loadedAssignments = result.assignments || [];
       setAssignments(loadedAssignments);
       const savedTemplate = result.templates?.find((item) => item.specialty === "__default__")?.configJson;
@@ -528,6 +541,64 @@ export default function ManagerDailyRoster() {
     }
   };
 
+  const submitForApproval = async () => {
+    if (approvalBusy || !selectedSpecialties.length || !calculatedAssignments.length) {
+      setError("اختر اختصاصاً وتأكد من وجود تكليفات قبل إرسال الجدول للاعتماد.");
+      return;
+    }
+    setApprovalBusy(true);
+    setError("");
+    try {
+      await submitBackendDailyRosterForApproval(month, selectedSpecialties);
+      setApproval(await getBackendDailyRosterApproval(month));
+      setNotice("تم إرسال جدول المناوبات للاعتماد.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر إرسال الجدول للاعتماد.");
+    } finally {
+      setApprovalBusy(false);
+    }
+  };
+
+  const approveRoster = async () => {
+    if (approvalBusy || !isOwner) return;
+    setApprovalBusy(true);
+    setError("");
+    try {
+      await approveBackendDailyRoster(month);
+      setApproval(await getBackendDailyRosterApproval(month));
+      setNotice("تم اعتماد جدول المناوبات وتسجيل المسؤول ووقت الاعتماد.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر اعتماد جدول المناوبات.");
+    } finally {
+      setApprovalBusy(false);
+    }
+  };
+
+  const rejectRoster = async () => {
+    if (approvalBusy || !isOwner) return;
+    const reason = window.prompt("اكتب سبب رفض جدول المناوبات:");
+    if (!reason?.trim()) return;
+    setApprovalBusy(true);
+    setError("");
+    try {
+      await rejectBackendDailyRoster(month, reason.trim());
+      setApproval(await getBackendDailyRosterApproval(month));
+      setNotice("تم رفض جدول المناوبات وحفظ سبب الرفض.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر رفض جدول المناوبات.");
+    } finally {
+      setApprovalBusy(false);
+    }
+  };
+
+  const approvalStatusLabel = approval?.status === "approved"
+    ? "معتمد"
+    : approval?.status === "pending"
+      ? "بانتظار اعتماد المالك"
+      : approval?.status === "rejected"
+        ? "مرفوض"
+        : "مسودة / يحتاج إلى إرسال";
+
   return (
     <ManagerLayout
       title="المناوبون يومياً"
@@ -632,6 +703,76 @@ export default function ManagerDailyRoster() {
             <span>{notice}</span>
           </div>
         )}
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex flex-wrap items-center justify-between gap-3">
+              <span className="flex items-center gap-2">
+                <Check className="h-5 w-5 text-primary" />
+                اعتماد جدول المناوبات
+              </span>
+              <span className={`rounded-full border px-3 py-1 text-xs font-bold ${approval?.status === "approved" ? "border-primary/30 bg-primary/10 text-primary" : approval?.status === "rejected" ? "border-destructive/30 bg-destructive/5 text-destructive" : "border-border bg-muted/40 text-muted-foreground"}`}>
+                {approvalStatusLabel}
+              </span>
+            </CardTitle>
+            <CardDescription>
+              الإرسال للاعتماد يحفظ بصمة التكليفات المختارة. أي تعديل لاحق على هذه التكليفات يجعل الاعتماد السابق غير صالح تلقائياً.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="rounded-xl border border-border/70 bg-muted/20 p-3">
+                <div className="text-xs text-muted-foreground">موعد الاعتماد</div>
+                <div className="mt-1 text-sm font-bold" dir="ltr">
+                  {approval?.deadlineAt
+                    ? new Date(approval.deadlineAt).toLocaleString("ar", { timeZone: getSystemTimeZone() })
+                    : "18:00 · اليوم السابق لبداية الشهر"}
+                </div>
+              </div>
+              <div className="rounded-xl border border-border/70 bg-muted/20 p-3">
+                <div className="text-xs text-muted-foreground">التكليفات ضمن الاعتماد</div>
+                <div className="mt-1 text-sm font-bold">
+                  {approval?.assignmentCount ?? calculatedAssignments.length} تكليف
+                </div>
+              </div>
+            </div>
+            {approval?.stale && (
+              <p className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-700 dark:text-amber-300">
+                تغيرت التكليفات بعد إرسالها. يجب إرسال النسخة الحالية للاعتماد من جديد.
+              </p>
+            )}
+            {approval?.status === "rejected" && approval.rejectionReason && (
+              <p className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+                سبب الرفض: {approval.rejectionReason}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              {(approval?.status === "draft" || approval?.status === "rejected" || !approval) && (
+                <Button onClick={() => void submitForApproval()} disabled={approvalBusy || loading || !selectedSpecialties.length || !calculatedAssignments.length}>
+                  {approvalBusy ? "جارٍ الإرسال…" : "إرسال للاعتماد"}
+                </Button>
+              )}
+              {approval?.status === "pending" && !isOwner && (
+                <span className="rounded-xl border border-border/70 bg-muted/20 px-3 py-2 text-sm text-muted-foreground">
+                  أُرسل الجدول، وهو بانتظار اعتماد المالك.
+                </span>
+              )}
+              {approval?.status === "pending" && isOwner && (
+                <>
+                  <Button onClick={() => void approveRoster()} disabled={approvalBusy}>
+                    {approvalBusy ? "جارٍ التنفيذ…" : "اعتماد الجدول"}
+                  </Button>
+                  <Button variant="outline" onClick={() => void rejectRoster()} disabled={approvalBusy}>
+                    رفض مع ذكر السبب
+                  </Button>
+                </>
+              )}
+              <Button variant="outline" onClick={() => void getBackendDailyRosterApproval(month).then(setApproval).catch((cause) => setError(cause instanceof Error ? cause.message : "تعذر تحديث حالة الاعتماد."))} disabled={approvalBusy || loading}>
+                تحديث حالة الاعتماد
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
 
         <Card>
           <CardHeader>
