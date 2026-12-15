@@ -536,6 +536,47 @@ test("daily roster permits multiple eligible employees in one specialty on the s
   );
 });
 
+test("daily roster uses the effective-dated schedule instead of stale employee schedule columns", async () => {
+  const { DB, d1 } = createTestDb();
+  seedEmployee(d1);
+  d1.exec(`
+    INSERT INTO schedule_assignments(
+      id,employee_id,effective_from,effective_to,schedule_json,
+      policy_version,created_at,created_by,reason
+    ) VALUES(
+      'effective-schedule-1','employee-1','2026-12-01',NULL,
+      '{"kind":"FIXED","timezone":"UTC","workDays":[1],"segments":[{"start":"08:00","end":"16:00"}],"graceMinutes":10}',
+      'p1','2026-12-01T00:00:00.000Z','owner-1','Effective roster test'
+    );
+  `);
+
+  const endpoint = "https://hadir.test/api/enterprise/rosters/daily";
+  const nonWorkingDay = await handleEnterpriseApi(
+    jsonRequest(endpoint, "PUT", {
+      rosterDate: "2026-12-02",
+      specialty: "تمريض",
+      employeeId: "employee-1",
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(nonWorkingDay?.status, 400);
+  assert.match(String(((await nonWorkingDay!.json()) as any).error), /جدول دوامه/);
+
+  const workingDay = await handleEnterpriseApi(
+    jsonRequest(endpoint, "PUT", {
+      rosterDate: "2026-12-07",
+      specialty: "تمريض",
+      employeeId: "employee-1",
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(workingDay?.status, 200);
+});
+
 test("daily roster server rejects employees outside the specialty or scheduled workdays", async () => {
   const { DB, d1 } = createTestDb();
   seedEmployee(d1);
