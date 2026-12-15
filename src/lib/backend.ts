@@ -255,6 +255,7 @@ async function request<T>(
     if (error instanceof DOMException && error.name === "AbortError")
       throw new Error(
         "انتهت مهلة الاتصال بخادم حاضر. سيتم إعادة المحاولة تلقائيًا عند عودة الاتصال.",
+        { cause: error },
       );
     if (
       error instanceof TypeError ||
@@ -265,6 +266,7 @@ async function request<T>(
     )
       throw new Error(
         `تعذر الاتصال بخادم حاضر (${API_URL}). تحقق من اتصال الإنترنت وCloudflare Worker.`,
+        { cause: error },
       );
     throw error;
   } finally {
@@ -765,7 +767,7 @@ export async function createBackendAttendance(
       deviceId,
     });
     if (!challenge?.ok || !challenge.challengeId)
-      throw new Error("تعذر إنشاء تحقق الحضور. أعد المحاولة.");
+      throw new Error("تعذر إنشاء تحقق الحضور. أعد المحاولة.", { cause: error });
 
     const employeeId = String(record.employeeId || "").trim();
     const pendingSaved = savePendingAttendanceAttempt(employeeId, {
@@ -826,10 +828,12 @@ export async function createBackendAttendance(
           if (!pendingSaved) {
             throw new Error(
               "تعذر تأكيد تسجيل الحضور، كما تعذر حفظ محاولة الاستعادة محلياً. ابقَ متصلاً وأعد المحاولة.",
+              { cause: submitError },
             );
           }
           throw new Error(
             "تعذر تأكيد تسجيل الحضور بسبب انقطاع الاتصال. ستتم محاولة استعادته تلقائياً عند عودة الاتصال.",
+            { cause: submitError },
           );
         }
         await new Promise((resolve) => window.setTimeout(resolve, 500));
