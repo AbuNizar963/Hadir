@@ -541,6 +541,7 @@ export default function ManagerSettings() {
           role: "owner",
           jobNumber: owner.username,
           accountId: owner.id,
+          cacheScopeId: currentManager()?.cacheScopeId,
         });
       } else if (backendEnabled) {
         const remote = await backendMe();
