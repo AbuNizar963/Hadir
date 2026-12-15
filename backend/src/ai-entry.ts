@@ -1,6 +1,7 @@
 import entry, { HadirRealtime } from "./entry";
 import { handleAI } from "./ai";
 import { resolveAllowedOrigin } from "./cors";
+import { isSessionExpired } from "./session-expiry";
 import { employeeFactAnswer } from "./employee-ai-facts";
 import {
   DEFAULT_SYSTEM_TIME_ZONE,
@@ -107,12 +108,17 @@ async function getActor(request: Request, env: Env) {
   try {
     const tokenHash = await hashToken(token);
     const session = await env.DB.prepare(
-      "SELECT user_id AS userId,user_type AS userType,role FROM auth_sessions WHERE token_hash=? AND revoked_at IS NULL LIMIT 1",
+      "SELECT user_id AS userId,user_type AS userType,role,created_at AS createdAt,last_seen_at AS lastSeenAt,revoked_at AS revokedAt FROM auth_sessions WHERE token_hash=? LIMIT 1",
     )
       .bind(tokenHash)
       .first<any>();
 
-    if (!session) return null;
+    if (!session || session.revokedAt) return null;
+    if (isSessionExpired(session.createdAt, session.lastSeenAt)) {
+      await env.DB.prepare("UPDATE auth_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL")
+        .bind(new Date().toISOString(), tokenHash).run().catch(() => undefined);
+      return null;
+    }
 
     if (session.userType === "employee") {
       return await env.DB.prepare(
