@@ -112,7 +112,13 @@ function dailyRosterEligibility(
   rosterDate: string,
   specialty: string,
 ) {
-  if (!employee || !(employee.id || employee.employeeRecordId))
+  const employeeId = Object.prototype.hasOwnProperty.call(
+    employee || {},
+    "employeeRecordId",
+  )
+    ? employee?.employeeRecordId
+    : employee?.id;
+  if (!employeeId)
     return { ok: false as const, reason: "employee-missing" as const };
   const fallbackStatus: EmployeeRecord["status"] =
     employee.status === "active" ? "active"
