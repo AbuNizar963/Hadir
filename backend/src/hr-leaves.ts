@@ -119,7 +119,7 @@ export async function cleanupExpiredHrLeaveAttachments(
   if (!env.LEAVE_ATTACHMENTS)
     return { scanned: 0, deleted: 0, failed: 0, skipped: "R2_NOT_CONFIGURED" };
   const cutoff = at.toISOString();
-  let rows: { id: string; objectKey: string }[] = [];
+  let rows: { id: string; objectKey: string }[];
   try {
     const result = await env.DB.prepare(
       "SELECT id,object_key AS objectKey FROM hr_leave_attachments WHERE deleted_at IS NULL AND expires_at IS NOT NULL AND expires_at<=? ORDER BY expires_at,id LIMIT 200",
