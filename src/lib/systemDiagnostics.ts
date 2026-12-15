@@ -88,7 +88,11 @@ function read(): DiagnosticEntry[] {
     });
     // Rewrite old records immediately so stack traces are not left at rest.
     if (JSON.stringify(safeEntries) !== JSON.stringify(parsed)) {
-      localStorage.setItem(KEY, JSON.stringify(safeEntries));
+      try {
+        localStorage.setItem(KEY, JSON.stringify(safeEntries));
+      } catch {
+        // Sanitized records remain available in memory when storage is blocked.
+      }
     }
     return safeEntries;
   } catch {
