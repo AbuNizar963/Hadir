@@ -62,14 +62,11 @@ function readStoredJson<T>(key: string): T | null {
   }
 }
 function hasEmployeeSession(): boolean {
-  const session = readStoredJson<{ employeeId?: string }>(EMPLOYEE_SESSION_KEY);
-  return Boolean(session?.employeeId);
+  return Boolean(readStoredToken(EMPLOYEE_TOKEN_KEY));
 }
 function hasManagerSession(): boolean {
-  const session = readStoredJson<{ accountId?: string; role?: string }>(
-    MANAGER_SESSION_KEY,
-  );
-  return Boolean(session?.accountId || session?.role);
+  const session = readStoredJson<{ role?: string }>(MANAGER_SESSION_KEY);
+  return Boolean(session?.role && ADMIN_ROLES.has(session.role));
 }
 function tokenForRole(role: RoleHint): string {
   if (typeof window === "undefined") return "";
