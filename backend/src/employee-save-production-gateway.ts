@@ -886,6 +886,10 @@ export default {
         console.error("employee save failed", {
           employeeId: decodeURIComponent(match[1]),
           errorName: error instanceof Error ? error.name : "UnknownError",
+          errorMessage:
+            error instanceof Error
+              ? error.message.slice(0, 500)
+              : "Unknown employee save failure",
         });
         return json(
           {
