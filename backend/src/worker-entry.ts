@@ -370,8 +370,9 @@ export default {
           "content-length": String(meta.file_size),
           "content-disposition": `attachment; filename="${meta.file_name.replace(/[^A-Za-z0-9._-]/g, "_")}"`,
           "cache-control": "private, max-age=300",
-          "access-control-allow-origin": o,
+          ...(o ? { "access-control-allow-origin": o } : {}),
           "access-control-allow-credentials": "true",
+          vary: "Origin",
         },
       });
     }
