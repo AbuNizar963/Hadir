@@ -183,6 +183,7 @@ export default function ManagerLayout({
   const currentRole = managerSession?.role || "manager";
   const currentUserId = String(
     (managerSession as any)?.accountId ||
+      (managerSession as any)?.cacheScopeId ||
       (managerSession as any)?.id ||
       (managerSession as any)?.userId ||
       "",
