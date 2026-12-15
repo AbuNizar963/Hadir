@@ -1,4 +1,4 @@
-import { closeSync, constants as fsConstants, existsSync, fstatSync, ftruncateSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, constants as fsConstants, existsSync, fstatSync, ftruncateSync, mkdirSync, openSync, readFileSync, writeFileSync, writeSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 
 const vitePackage = new URL("../node_modules/vite/package.json", import.meta.url);
@@ -26,7 +26,7 @@ function updateRegularFile(path, update) {
     }
     if (next !== current) {
       ftruncateSync(descriptor, 0);
-      writeFileSync(descriptor, next, "utf8");
+      writeSync(descriptor, next, 0, "utf8");
     }
     return next;
   } finally {
