@@ -557,6 +557,35 @@ test("daily roster permits multiple eligible employees in one specialty on the s
   );
 });
 
+test("daily roster rejects malformed effective rotation schedules", async () => {
+  const { DB, d1 } = createTestDb();
+  seedEmployee(d1);
+  d1.exec(`
+    INSERT INTO schedule_assignments(
+      id,employee_id,effective_from,effective_to,schedule_json,
+      policy_version,created_at,created_by,reason
+    ) VALUES(
+      'invalid-rotation-schedule','employee-1','2026-12-01',NULL,
+      '{"kind":"ROTATION","timezone":"UTC","workDays":[],"segments":[],"rotation":{"anchorDate":"invalid","onDays":4,"offDays":4,"startTime":"08:00","shiftDurationMinutes":1440}}',
+      'p1','2026-12-01T00:00:00.000Z','owner-1','Invalid rotation test'
+    );
+  `);
+
+  const response = await handleEnterpriseApi(
+    jsonRequest("https://hadir.test/api/enterprise/rosters/daily", "PUT", {
+      rosterDate: "2026-12-04",
+      specialty: "تمريض",
+      employeeId: "employee-1",
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+
+  assert.equal(response?.status, 400);
+  assert.match(String(((await response!.json()) as any).error), /جدول دوامه/);
+});
+
 test("daily roster uses the effective-dated schedule instead of stale employee schedule columns", async () => {
   const { DB, d1 } = createTestDb();
   seedEmployee(d1);
