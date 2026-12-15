@@ -52,7 +52,10 @@ self.addEventListener("activate", (event) =>
 );
 
 self.addEventListener("message", (event) => {
-  if (event.data?.type === "SKIP_WAITING") {
+  // A service worker may only act on messages originating from its own origin.
+  if (event.origin !== self.location.origin) return;
+  if (!event.source || !event.data || typeof event.data !== "object") return;
+  if (event.data.type === "SKIP_WAITING") {
     void self.skipWaiting();
   }
 });
