@@ -81,7 +81,13 @@ async function actorIdFromSession(
   try {
     const tokenHash = await hashToken(token);
     const row = await env.DB.prepare(
-      "SELECT user_id AS userId,created_at AS createdAt,last_seen_at AS lastSeenAt,revoked_at AS revokedAt FROM auth_sessions WHERE token_hash=? LIMIT 1",
+      `SELECT user_id AS userId,
+              created_at AS createdAt,
+              last_seen_at AS lastSeenAt,
+              revoked_at AS revokedAt
+         FROM auth_sessions
+        WHERE token_hash=?
+        LIMIT 1`,
     )
       .bind(tokenHash)
       .first<{ userId: string; createdAt: string; lastSeenAt: string; revokedAt: string | null }>();
