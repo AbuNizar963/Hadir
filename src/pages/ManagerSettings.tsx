@@ -2244,8 +2244,6 @@ export default function ManagerSettings() {
                                         page: d.page,
                                         message: d.message,
                                         errorMessage: d.errorMessage,
-                                        stack: d.stack,
-                                        componentStack: d.componentStack,
                                         context: d.context,
                                       },
                                       null,
