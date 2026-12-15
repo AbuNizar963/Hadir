@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, constants as fsConstants, fstatSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 
 const vitePackage = new URL("../node_modules/vite/package.json", import.meta.url);
@@ -8,6 +8,34 @@ function run(command, args) {
   if (result.error) return false;
   if (result.status !== 0) process.exit(result.status ?? 1);
   return true;
+}
+
+// Open the already-known build output files without following symlinks. Keep
+// the descriptor open for the operation so a path swap cannot redirect I/O.
+function readRegularFile(path) {
+  const flags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW || 0);
+  const descriptor = openSync(path, flags);
+  try {
+    if (!fstatSync(descriptor).isFile()) {
+      throw new Error(`Refusing to read a non-regular build file: ${path}`);
+    }
+    return readFileSync(descriptor, "utf8");
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
+function writeRegularFile(path, content) {
+  const flags = fsConstants.O_WRONLY | fsConstants.O_TRUNC | (fsConstants.O_NOFOLLOW || 0);
+  const descriptor = openSync(path, flags);
+  try {
+    if (!fstatSync(descriptor).isFile()) {
+      throw new Error(`Refusing to write a non-regular build file: ${path}`);
+    }
+    writeFileSync(descriptor, content, "utf8");
+  } finally {
+    closeSync(descriptor);
+  }
 }
 
 if (!existsSync(vitePackage)) {
@@ -37,12 +65,14 @@ run("npx", ["vite", "build"]);
 const configuredBasePath = process.env.VITE_BASE_PATH || "/";
 const basePath = `/${configuredBasePath.replace(/^\/+|\/+$/g, "")}/`.replace("//", "/");
 const manifestUrl = new URL("../dist/manifest.webmanifest", import.meta.url);
-if (existsSync(manifestUrl)) {
-  const manifest = JSON.parse(readFileSync(manifestUrl, "utf8"));
+try {
+  const manifest = JSON.parse(readRegularFile(manifestUrl));
   manifest.id = basePath;
   manifest.start_url = basePath;
   manifest.scope = basePath;
-  writeFileSync(manifestUrl, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+  writeRegularFile(manifestUrl, `${JSON.stringify(manifest, null, 2)}\n`);
+} catch (error) {
+  if (error?.code !== "ENOENT") throw error;
 }
 
 const sourceHeaderScan = spawnSync("grep", ["-RIlE", "خدمة الدوام اليومية|reportSettings\\.brandName", "src/pages/DailyAttendanceReports.tsx", "dist"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -74,23 +104,30 @@ const faviconVersion = encodeURIComponent(commitSha);
 const emittedFiles = ["index.html", "manifest.webmanifest", "sw.js"];
 for (const fileName of emittedFiles) {
   const fileUrl = new URL(`../dist/${fileName}`, import.meta.url);
-  if (!existsSync(fileUrl)) continue;
-  const content = readFileSync(fileUrl, "utf8");
+  let content;
+  try {
+    content = readRegularFile(fileUrl);
+  } catch (error) {
+    if (error?.code === "ENOENT") continue;
+    throw error;
+  }
   const versioned = content
     .replaceAll("./manifest.webmanifest", `./manifest.webmanifest?v=${faviconVersion}`)
     .replaceAll("./favicon.svg", `./favicon.svg?v=${faviconVersion}`)
     .replaceAll("/favicon.svg", `/favicon.svg?v=${faviconVersion}`);
-  if (versioned !== content) writeFileSync(fileUrl, versioned, "utf8");
+  if (versioned !== content) writeRegularFile(fileUrl, versioned);
 }
 
 const serviceWorkerUrl = new URL("../dist/sw.js", import.meta.url);
-if (existsSync(serviceWorkerUrl)) {
-  const serviceWorker = readFileSync(serviceWorkerUrl, "utf8");
+try {
+  const serviceWorker = readRegularFile(serviceWorkerUrl);
   const versionedServiceWorker = serviceWorker.replace(
     '"__HADIR_BUILD_VERSION__"',
     JSON.stringify(commitSha),
   );
-  if (versionedServiceWorker !== serviceWorker) writeFileSync(serviceWorkerUrl, versionedServiceWorker, "utf8");
+  if (versionedServiceWorker !== serviceWorker) writeRegularFile(serviceWorkerUrl, versionedServiceWorker);
+} catch (error) {
+  if (error?.code !== "ENOENT") throw error;
 }
 
 mkdirSync(new URL("../dist/", import.meta.url), { recursive: true });
