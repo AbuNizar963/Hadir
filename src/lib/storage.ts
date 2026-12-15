@@ -299,14 +299,18 @@ function writeSession<T>(key: string, value: T | null): void {
         : createManagerCacheScopeId();
     const inMemorySession = { ...session, cacheScopeId };
     sessionMemory.set(key, inMemorySession);
-    localStorage.setItem(
-      key,
-      JSON.stringify({
-        loginAt: session.loginAt,
-        role: session.role,
-        cacheScopeId,
-      }),
-    );
+    try {
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          loginAt: session.loginAt,
+          role: session.role,
+          cacheScopeId,
+        }),
+      );
+    } catch {
+      // The manager session remains usable in memory; offline restore needs storage.
+    }
     return;
   }
 
