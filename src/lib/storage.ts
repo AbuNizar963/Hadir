@@ -190,6 +190,13 @@ export interface ManagerSession {
 
 const sessionMemory = new Map<string, unknown>();
 
+function normalizePersistedManagerRole(role: unknown): string {
+  if (role === "owner") return "owner";
+  if (role === "manager") return "manager";
+  if (role === "supervisor") return "supervisor";
+  return "manager";
+}
+
 function createManagerCacheScopeId(): string {
   if (typeof crypto === "undefined") {
     throw new Error("Secure random generation is unavailable");
@@ -293,18 +300,35 @@ function writeSession<T>(key: string, value: T | null): void {
 
   if (key === K.MANAGER_SESSION) {
     const session = value as ManagerSession;
+    let existing: Record<string, unknown> = {};
+    try {
+      const raw = localStorage.getItem(key);
+      existing = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    } catch {
+      existing = {};
+    }
+
     const cacheScopeId =
-      typeof session.cacheScopeId === "string" && session.cacheScopeId.trim()
-        ? session.cacheScopeId.trim()
+      typeof existing.cacheScopeId === "string" && existing.cacheScopeId.trim()
+        ? existing.cacheScopeId.trim()
         : createManagerCacheScopeId();
-    const inMemorySession = { ...session, cacheScopeId };
-    sessionMemory.set(key, inMemorySession);
+    const persistedRole =
+      typeof existing.role === "string" &&
+      ["owner", "manager", "supervisor"].includes(existing.role)
+        ? existing.role
+        : normalizePersistedManagerRole(session.role);
+    const persistedLoginAt =
+      typeof existing.loginAt === "string" && existing.loginAt
+        ? existing.loginAt
+        : new Date().toISOString();
+
+    sessionMemory.set(key, { ...session, cacheScopeId });
     try {
       localStorage.setItem(
         key,
         JSON.stringify({
-          loginAt: session.loginAt,
-          role: session.role,
+          loginAt: persistedLoginAt,
+          role: persistedRole,
           cacheScopeId,
         }),
       );
