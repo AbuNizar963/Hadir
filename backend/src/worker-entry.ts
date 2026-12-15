@@ -76,7 +76,14 @@ async function archiveActor(request: Request, env: Env) {
   try {
     const h = await hashToken(token);
     const s = await env.DB.prepare(
-      "SELECT user_id AS userId,user_type AS userType,created_at AS createdAt,last_seen_at AS lastSeenAt,revoked_at AS revokedAt FROM auth_sessions WHERE token_hash=? LIMIT 1",
+      `SELECT user_id AS userId,
+              user_type AS userType,
+              created_at AS createdAt,
+              last_seen_at AS lastSeenAt,
+              revoked_at AS revokedAt
+         FROM auth_sessions
+        WHERE token_hash=?
+        LIMIT 1`,
     )
       .bind(h)
       .first<any>();
