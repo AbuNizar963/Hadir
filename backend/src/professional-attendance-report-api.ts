@@ -318,9 +318,10 @@ export async function handleProfessionalAttendanceReport(
     // from disagreeing with /attendance-center about unfinished shifts.
     return json(completeReport, 200, origin);
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "تعذر بناء التقرير";
-    console.error("professional attendance report failed", error);
-    return json({ error: message }, 400, origin);
+    console.error(
+      "professional attendance report failed",
+      error instanceof Error ? error.name : "UnknownError",
+    );
+    return json({ error: "تعذر بناء التقرير" }, 500, origin);
   }
 }
