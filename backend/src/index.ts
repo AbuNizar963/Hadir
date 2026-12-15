@@ -623,7 +623,6 @@ export default {
           return json(
             {
               error: "تعذر إنشاء حساب المالك في قاعدة D1",
-              detail: error instanceof Error ? error.message : String(error),
             },
             500,
             origin,
@@ -1043,7 +1042,6 @@ export default {
           return json(
             {
               error: "تعذر إنشاء الحساب",
-              detail: error instanceof Error ? error.message : String(error),
             },
             409,
             origin,
@@ -1287,7 +1285,6 @@ export default {
           return json(
             {
               error: "تعذر تحديث بيانات الموظف",
-              detail: error instanceof Error ? error.message : String(error),
             },
             409,
             origin,
@@ -1632,7 +1629,6 @@ export default {
           return json(
             {
               error: "تعذر إنشاء الموظف",
-              detail: error instanceof Error ? error.message : String(error),
             },
             409,
             origin,
@@ -1746,12 +1742,10 @@ export default {
             "Employee archived; historical records retained",
           );
         } catch (error) {
-          const message =
-            error instanceof Error ? error.message : String(error || "");
           console.error("employee-archive-failed", {
             employeeId,
             requestId: archiveRequestId,
-            message,
+            errorName: error instanceof Error ? error.name : "UnknownError",
           });
           return json(
             {
@@ -1961,7 +1955,7 @@ export default {
       return json({ error: "المسار غير موجود" }, 404, origin);
     } catch (error) {
       return json(
-        { error: error instanceof Error ? error.message : "حدث خطأ غير متوقع" },
+        { error: "تعذر تنفيذ الطلب. أعد المحاولة لاحقًا." },
         500,
         origin,
       );
