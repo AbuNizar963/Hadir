@@ -1,4 +1,5 @@
 import base, { HadirRealtime } from "./worker-entry";
+import { resolveAllowedOrigin } from "./cors";
 import {
   claimAttendanceChallenge,
   createAttendanceChallenge,
@@ -21,26 +22,7 @@ type Env = {
 };
 
 function allowedOrigin(request: Request, env: Env) {
-  const incoming = String(request.headers.get("origin") || "")
-    .trim()
-    .replace(/\/$/, "");
-  const configured = [
-    String(env.APP_ORIGIN || ""),
-    String(env.APP_ORIGINS || ""),
-  ]
-    .flatMap((value) => value.split(","))
-    .map((value) => value.trim().replace(/\/$/, ""))
-    .filter(Boolean);
-
-  if (!incoming) return configured[0] || "";
-  if (configured.includes(incoming)) return incoming;
-  if (
-    !configured.length &&
-    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(incoming)
-  ) {
-    return incoming;
-  }
-  return "";
+  return resolveAllowedOrigin(request, env, true);
 }
 
 function json(data: unknown, status: number, request: Request, env: Env) {
