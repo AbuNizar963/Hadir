@@ -100,7 +100,13 @@ export class TestD1 {
         id TEXT PRIMARY KEY,
         job_number TEXT NOT NULL UNIQUE,
         name TEXT NOT NULL,
-        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended'${options.allowInactiveEmployeeStatus ? ",'inactive'" : ""})),
+        status TEXT NOT NULL DEFAULT 'active' CHECK (
+          status IN (
+            'active',
+            'suspended'
+            ${options.allowInactiveEmployeeStatus ? ", 'inactive'" : ""}
+          )
+        ),
         location_id TEXT,
         organization_id TEXT,
         branch_id TEXT,

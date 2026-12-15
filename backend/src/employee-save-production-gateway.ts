@@ -437,16 +437,15 @@ async function saveEmployee(
   // Older production schemas constrain employees.status to active/suspended.
   // The immutable lifecycle event is authoritative for termination; mirror the
   // same schema-aware fallback used by the DELETE archive route.
-  const employeeSchema = requestedStatus === "terminated"
-    ? await env.DB.prepare(
-        "SELECT sql FROM sqlite_master WHERE type='table' AND name='employees' LIMIT 1",
-      ).first<{ sql: string }>()
-    : null;
-  const storedStatus = requestedStatus === "terminated"
-    ? String(employeeSchema?.sql || "").includes("'inactive'")
+  let storedStatus = requestedStatus;
+  if (requestedStatus === "terminated") {
+    const employeeSchema = await env.DB.prepare(
+      "SELECT sql FROM sqlite_master WHERE type='table' AND name='employees' LIMIT 1",
+    ).first<{ sql: string }>();
+    storedStatus = String(employeeSchema?.sql || "").includes("'inactive'")
       ? "inactive"
-      : "suspended"
-    : requestedStatus;
+      : "suspended";
+  }
   if (currentStatus === "terminated" && requestedStatus === "suspended") {
     return json({ error: "يجب إعادة تعيين الموظف قبل إيقافه" }, 400, o);
   }
