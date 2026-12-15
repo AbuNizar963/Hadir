@@ -466,10 +466,7 @@ export default {
       } catch (error) {
         return json(
           {
-            error:
-              error instanceof Error
-                ? error.message
-                : "تعذر تنفيذ إعداد الموظفين الجماعي",
+            error: "تعذر تنفيذ إعداد الموظفين الجماعي",
           },
           500,
           o,
@@ -516,10 +513,7 @@ export default {
           {
             ok: false,
             mode,
-            error:
-              error instanceof Error
-                ? error.message
-                : "تعذر تنفيذ إعادة ضبط النظام.",
+            error: "تعذر تنفيذ إعادة ضبط النظام.",
             message: "فشلت عملية إعادة الضبط. راجع الخطأ قبل إعادة المحاولة.",
           },
           500,
