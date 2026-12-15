@@ -66,7 +66,11 @@ function hasEmployeeSession(): boolean {
 }
 function hasManagerSession(): boolean {
   const session = readStoredJson<{ role?: string }>(MANAGER_SESSION_KEY);
-  return Boolean(session?.role && ADMIN_ROLES.has(session.role));
+  return Boolean(
+    readStoredToken(ADMIN_TOKEN_KEY) &&
+      session?.role &&
+      ADMIN_ROLES.has(session.role),
+  );
 }
 function tokenForRole(role: RoleHint): string {
   if (typeof window === "undefined") return "";
