@@ -1,5 +1,6 @@
 import base from "./attendance-safety-gateway";
 import { HadirRealtime } from "./realtime";
+import { resolveAllowedOrigin } from "./cors";
 import {
   archiveClosedMonth,
   deleteReportArchive,
@@ -89,15 +90,7 @@ async function archiveActor(request: Request, env: Env) {
   }
 }
 function cors(request: Request, env: Env) {
-  const allowed = [env.APP_ORIGIN || "", env.APP_ORIGINS || ""]
-    .flatMap((value) => value.split(","))
-    .map((value) => value.trim().replace(/\/$/, ""))
-    .filter(Boolean);
-  const incoming = String(request.headers.get("origin") || "")
-    .trim()
-    .replace(/\/$/, "");
-  if (!incoming) return allowed[0] || "";
-  return allowed.includes(incoming) ? incoming : "";
+  return resolveAllowedOrigin(request, env);
 }
 function json(data: unknown, status: number, o: string) {
   return new Response(JSON.stringify(data), {
