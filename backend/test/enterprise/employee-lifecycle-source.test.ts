@@ -169,7 +169,7 @@ test("disabling an administrator revokes existing sessions immediately", () => {
 });
 
 const managerEmployeesSource = readFileSync(
-  resolve(process.cwd(), "../../src/pages/ManagerEmployees.tsx"),
+  resolve(process.cwd(), "../src/pages/ManagerEmployees.tsx"),
   "utf8",
 );
 
