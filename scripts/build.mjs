@@ -1,4 +1,4 @@
-import { closeSync, constants as fsConstants, fstatSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, constants as fsConstants, existsSync, fstatSync, ftruncateSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 
 const vitePackage = new URL("../node_modules/vite/package.json", import.meta.url);
@@ -10,24 +10,37 @@ function run(command, args) {
   return true;
 }
 
-// Open the already-known build output files without following symlinks. Keep
-// the descriptor open for the operation so a path swap cannot redirect I/O.
-function readRegularFile(path) {
-  const flags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW || 0);
+// Keep each read/modify/write operation on one descriptor and refuse
+// symlink targets so a path swap cannot redirect build output I/O.
+function updateRegularFile(path, update) {
+  const flags = fsConstants.O_RDWR | (fsConstants.O_NOFOLLOW || 0);
   const descriptor = openSync(path, flags);
   try {
     if (!fstatSync(descriptor).isFile()) {
-      throw new Error(`Refusing to read a non-regular build file: ${path}`);
+      throw new Error(`Refusing to update a non-regular build file: ${path}`);
     }
-    return readFileSync(descriptor, "utf8");
+    const current = readFileSync(descriptor, "utf8");
+    const next = update(current);
+    if (typeof next !== "string") {
+      throw new TypeError(`Build file updater must return text: ${path}`);
+    }
+    if (next !== current) {
+      ftruncateSync(descriptor, 0);
+      writeFileSync(descriptor, next, "utf8");
+    }
+    return next;
   } finally {
     closeSync(descriptor);
   }
 }
 
 function writeRegularFile(path, content) {
-  const flags = fsConstants.O_WRONLY | fsConstants.O_TRUNC | (fsConstants.O_NOFOLLOW || 0);
-  const descriptor = openSync(path, flags);
+  const flags =
+    fsConstants.O_WRONLY |
+    fsConstants.O_CREAT |
+    fsConstants.O_TRUNC |
+    (fsConstants.O_NOFOLLOW || 0);
+  const descriptor = openSync(path, flags, 0o644);
   try {
     if (!fstatSync(descriptor).isFile()) {
       throw new Error(`Refusing to write a non-regular build file: ${path}`);
@@ -66,11 +79,13 @@ const configuredBasePath = process.env.VITE_BASE_PATH || "/";
 const basePath = `/${configuredBasePath.replace(/^\/+|\/+$/g, "")}/`.replace("//", "/");
 const manifestUrl = new URL("../dist/manifest.webmanifest", import.meta.url);
 try {
-  const manifest = JSON.parse(readRegularFile(manifestUrl));
-  manifest.id = basePath;
-  manifest.start_url = basePath;
-  manifest.scope = basePath;
-  writeRegularFile(manifestUrl, `${JSON.stringify(manifest, null, 2)}\n`);
+  updateRegularFile(manifestUrl, (content) => {
+    const manifest = JSON.parse(content);
+    manifest.id = basePath;
+    manifest.start_url = basePath;
+    manifest.scope = basePath;
+    return `${JSON.stringify(manifest, null, 2)}\n`;
+  });
 } catch (error) {
   if (error?.code !== "ENOENT") throw error;
 }
@@ -104,28 +119,26 @@ const faviconVersion = encodeURIComponent(commitSha);
 const emittedFiles = ["index.html", "manifest.webmanifest", "sw.js"];
 for (const fileName of emittedFiles) {
   const fileUrl = new URL(`../dist/${fileName}`, import.meta.url);
-  let content;
   try {
-    content = readRegularFile(fileUrl);
+    updateRegularFile(fileUrl, (content) =>
+      content
+        .replaceAll("./manifest.webmanifest", `./manifest.webmanifest?v=${faviconVersion}`)
+        .replaceAll("./favicon.svg", `./favicon.svg?v=${faviconVersion}`)
+        .replaceAll("/favicon.svg", `/favicon.svg?v=${faviconVersion}`),
+    );
   } catch (error) {
-    if (error?.code === "ENOENT") continue;
-    throw error;
+    if (error?.code !== "ENOENT") throw error;
   }
-  const versioned = content
-    .replaceAll("./manifest.webmanifest", `./manifest.webmanifest?v=${faviconVersion}`)
-    .replaceAll("./favicon.svg", `./favicon.svg?v=${faviconVersion}`)
-    .replaceAll("/favicon.svg", `/favicon.svg?v=${faviconVersion}`);
-  if (versioned !== content) writeRegularFile(fileUrl, versioned);
 }
 
 const serviceWorkerUrl = new URL("../dist/sw.js", import.meta.url);
 try {
-  const serviceWorker = readRegularFile(serviceWorkerUrl);
-  const versionedServiceWorker = serviceWorker.replace(
-    '"__HADIR_BUILD_VERSION__"',
-    JSON.stringify(commitSha),
+  updateRegularFile(serviceWorkerUrl, (serviceWorker) =>
+    serviceWorker.replace(
+      '"__HADIR_BUILD_VERSION__"',
+      JSON.stringify(commitSha),
+    ),
   );
-  if (versionedServiceWorker !== serviceWorker) writeRegularFile(serviceWorkerUrl, versionedServiceWorker);
 } catch (error) {
   if (error?.code !== "ENOENT") throw error;
 }
