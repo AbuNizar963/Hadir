@@ -32,17 +32,15 @@ function allowedOrigin(request: Request, env: Env) {
     .map((value) => value.trim().replace(/\/$/, ""))
     .filter(Boolean);
 
-  if (incoming && configured.includes(incoming)) return incoming;
-
+  if (!incoming) return configured[0] || "";
+  if (configured.includes(incoming)) return incoming;
   if (
     !configured.length &&
-    incoming &&
     /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(incoming)
   ) {
     return incoming;
   }
-
-  return configured[0] || "*";
+  return "";
 }
 
 function json(data: unknown, status: number, request: Request, env: Env) {
@@ -50,8 +48,11 @@ function json(data: unknown, status: number, request: Request, env: Env) {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
-      "access-control-allow-origin": allowedOrigin(request, env),
+      ...(allowedOrigin(request, env)
+        ? { "access-control-allow-origin": allowedOrigin(request, env) }
+        : {}),
       "access-control-allow-credentials": "true",
+      vary: "Origin",
       "access-control-allow-headers":
         "content-type, authorization, x-device-id",
       "access-control-allow-methods": "GET,POST,PATCH,PUT,DELETE,OPTIONS",
