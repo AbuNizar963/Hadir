@@ -762,12 +762,28 @@ async function saveEmployee(
       );
     }
     await env.DB.batch(statements);
-  } catch {
+  } catch (error) {
+    const requestId =
+      req.headers.get("x-request-id")?.trim() || crypto.randomUUID();
+    const errorName =
+      error instanceof Error ? error.name : "UnknownDatabaseError";
+    const errorMessage =
+      error instanceof Error
+        ? error.message.slice(0, 500)
+        : "Unknown database failure";
+    console.error("[employee-save] database batch failed", {
+      requestId,
+      employeeId: id,
+      actorId: a.id,
+      errorName,
+      errorMessage,
+    });
     return json(
       {
         error: "تعذر تحديث بيانات الموظف",
+        requestId,
       },
-      409,
+      500,
       o,
     );
   }
