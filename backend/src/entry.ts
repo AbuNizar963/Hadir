@@ -13,7 +13,7 @@ import { handleWorkforce } from "./workforce";
 import { handleEmployeeAttendance } from "./employee-attendance-gateway";
 import { handleAdministrativeAttendancePreparation } from "./attendance-engine-admin-commands";
 import { normalizeRequestId } from "./diagnostics";
-import { resolveAllowedOrigin } from "./cors";
+import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
 import { isSessionExpired } from "./session-expiry";
 import { getAttendanceDerivativeRebuildStatus } from "./attendance-engine-central";
 
@@ -255,6 +255,8 @@ async function handleRequest(
     ctx: ExecutionContext,
   ): Promise<Response> {
     const origin = responseOrigin(request, env);
+    const originRejection = rejectUntrustedOrigin(request, env, true);
+    if (originRejection) return originRejection;
     if (request.method === "OPTIONS")
       return new Response(null, { status: 204, headers: cors(origin) });
     try {
