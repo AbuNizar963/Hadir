@@ -64,15 +64,15 @@ function scheduledOnDate(employee: DailyRosterEmployee, date: string): boolean {
     // An administrative shift may continue past midnight from the previous day.
     if (end <= start) {
       const previousWeekday = new Date((dayNumber(date) - 1) * DAY_MS).getUTCDay();
-      return workDays.has(previousWeekday);
+      return end !== "00:00" && workDays.has(previousWeekday);
     }
     return false;
   }
 
   if (scheduleType !== "ROTATION") return false;
   const startDate = String(employee.rotationStartDate ?? "").slice(0, 10);
-  const daysOn = Number(employee.rotationDaysOn);
-  const daysOff = Number(employee.rotationDaysOff);
+  const daysOn = Number(employee.rotationDaysOn ?? 4);
+  const daysOff = Number(employee.rotationDaysOff ?? 4);
   if (
     !validDateKey(startDate) ||
     !Number.isInteger(daysOn) || daysOn < 1 || daysOn > 31 ||
