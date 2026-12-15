@@ -930,9 +930,20 @@ export async function handleEnterpriseApi(
         !(await canAccessEmployee(env, currentActor, employeeId))
       )
         return json({ error: "لا يمكنك تعديل هذا التكليف" }, 403, origin);
-      const editEligibility = await dailyRosterEligibility(
-        env,
-        employeeId,
+      const targetEmployee = await env.DB.prepare(
+        `SELECT id,name,job_number AS jobNumber,phone,status,
+                specialties_json AS specialtiesJson,schedule_type AS scheduleType,
+                rotation_start_date AS rotationStartDate,work_start_time AS workStartTime,
+                work_end_time AS workEndTime,rotation_days_on AS rotationDaysOn,
+                rotation_days_off AS rotationDaysOff,work_days_json AS workDaysJson
+           FROM employees WHERE id=? LIMIT 1`,
+      )
+        .bind(employeeId)
+        .first<any>();
+      const lifecycleEvents = await listEmployeeLifecycleEvents(env.DB, employeeId);
+      const editEligibility = dailyRosterEligibility(
+        targetEmployee,
+        lifecycleEvents,
         rosterDate,
         String(existing.specialty),
       );
@@ -940,12 +951,6 @@ export async function handleEnterpriseApi(
         const status = editEligibility.reason === "employee-missing" ? 404 : 400;
         return json({ error: dailyRosterEligibilityMessage(editEligibility.reason) }, status, origin);
       }
-      const targetEmployee = await env.DB.prepare(
-        "SELECT id,name,job_number AS jobNumber,phone FROM employees WHERE id=? LIMIT 1",
-      )
-        .bind(employeeId)
-        .first<any>();
-      if (!targetEmployee) return json({ error: "الموظف غير موجود" }, 404, origin);
       const duplicate = await env.DB.prepare(
         `SELECT id FROM daily_roster_assignments
           WHERE roster_date=? AND specialty=? AND employee_id=? AND id<>? LIMIT 1`,
@@ -976,9 +981,18 @@ export async function handleEnterpriseApi(
       return json({ error: "التاريخ والاختصاص والمناوب مطلوبة" }, 400, origin);
     if (!(await canAccessEmployee(env, currentActor, employeeId)))
       return json({ error: "لا يمكنك إسناد هذا الموظف" }, 403, origin);
-    const singleEligibility = await dailyRosterEligibility(
-      env,
-      employeeId,
+    const employee = await env.DB.prepare(
+      `SELECT id,name,job_number AS jobNumber,phone,status,
+              specialties_json AS specialtiesJson,schedule_type AS scheduleType,
+              rotation_start_date AS rotationStartDate,work_start_time AS workStartTime,
+              work_end_time AS workEndTime,rotation_days_on AS rotationDaysOn,
+              rotation_days_off AS rotationDaysOff,work_days_json AS workDaysJson
+         FROM employees WHERE id=? LIMIT 1`,
+    ).bind(employeeId).first<any>();
+    const lifecycleEvents = await listEmployeeLifecycleEvents(env.DB, employeeId);
+    const singleEligibility = dailyRosterEligibility(
+      employee,
+      lifecycleEvents,
       rosterDate,
       specialty,
     );
@@ -986,8 +1000,6 @@ export async function handleEnterpriseApi(
       const status = singleEligibility.reason === "employee-missing" ? 404 : 400;
       return json({ error: dailyRosterEligibilityMessage(singleEligibility.reason) }, status, origin);
     }
-    const employee = await env.DB.prepare("SELECT name,job_number AS jobNumber,phone FROM employees WHERE id=? LIMIT 1").bind(employeeId).first<any>();
-    if (!employee) return json({ error: "الموظف غير موجود" }, 404, origin);
     const now = new Date().toISOString();
     const id = String(input.id || `${rosterDate}:${specialty}:${employeeId}`);
     await env.DB.prepare(
