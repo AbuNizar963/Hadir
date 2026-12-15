@@ -40,7 +40,7 @@ test("employee status updates atomically append suspend and resume lifecycle eve
   const hash = await tokenHash(token);
   await d1.d1.prepare(
     "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
-  ).bind("session-1","owner-1","admin","owner",hash,"2026-01-01T00:00:00.000Z","2026-01-01T00:00:00.000Z").run();
+  ).bind("session-1","owner-1","admin","owner",hash,new Date().toISOString(),new Date().toISOString()).run();
 
   const env = { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" };
   const suspended = await employeeSaveGateway.fetch(
@@ -120,7 +120,7 @@ test("employee schedule changes are effective-dated and preserve the previous as
   d1.d1.exec("INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json,rotation_days_on,rotation_days_off) VALUES('emp-schedule','102','جدول الاختبار','active','ADMIN','09:00','16:00','[0,1,2,3,4]',4,4)");
   const token = "employee-schedule-history-test-token";
   const hash = await tokenHash(token);
-  await d1.DB.prepare("INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)").bind("session-schedule","owner-1","admin","owner",hash,"2026-01-01T00:00:00.000Z","2026-01-01T00:00:00.000Z").run();
+  await d1.DB.prepare("INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)").bind("session-schedule","owner-1","admin","owner",hash,new Date().toISOString(),new Date().toISOString()).run();
   const env = { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" };
   const response = await employeeSaveGateway.fetch(new Request("https://hadir.test/api/employees/emp-schedule", {
     method: "PATCH",
@@ -162,7 +162,7 @@ test("editing employee details does not rewrite an unchanged schedule or collide
   const hash = await tokenHash(token);
   await d1.DB.prepare(
     "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
-  ).bind("session-edit", "owner-edit", "admin", "owner", hash, "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z").run();
+  ).bind("session-edit", "owner-edit", "admin", "owner", hash, new Date().toISOString(), new Date().toISOString()).run();
 
   const response = await employeeSaveGateway.fetch(
     new Request("https://hadir.test/api/employees/emp-edit", {
@@ -230,7 +230,7 @@ test("a real schedule change ends before the next future assignment instead of o
   const hash = await tokenHash(token);
   await d1.DB.prepare(
     "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
-  ).bind("session-schedule-future", "owner-schedule-future", "admin", "owner", hash, "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z").run();
+  ).bind("session-schedule-future", "owner-schedule-future", "admin", "owner", hash, new Date().toISOString(), new Date().toISOString()).run();
 
   const response = await employeeSaveGateway.fetch(
     new Request("https://hadir.test/api/employees/emp-schedule-future", {
@@ -300,8 +300,8 @@ test("rotation schedule updates reject missing or invalid start times and invali
     "admin",
     "owner",
     hash,
-    "2026-01-01T00:00:00.000Z",
-    "2026-01-01T00:00:00.000Z",
+    new Date().toISOString(),
+    new Date().toISOString(),
   ).run();
 
   const env = { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" };
