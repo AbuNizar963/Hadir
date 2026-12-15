@@ -33,7 +33,7 @@ assert.match(
 );
 assert.match(
   cloudSync,
-  /scopeAtStart\.accountId !== scopeAtCompletion\.accountId[\s\S]*?scopeAtStart\.token !== scopeAtCompletion\.token/,
+  /scopeAtStart\.scopeId !== scopeAtCompletion\.scopeId[\s\S]*?scopeAtStart\.token !== scopeAtCompletion\.token/,
   "a response started under an earlier manager session must not overwrite the current read model",
 );
 assert.match(
