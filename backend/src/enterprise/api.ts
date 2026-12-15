@@ -138,7 +138,7 @@ export async function handleEnterpriseApi(
               rejection_reason AS rejectionReason,updated_at AS updatedAt
          FROM daily_roster_approval_state WHERE roster_month=? LIMIT 1`,
     ).bind(month).first<any>();
-    let approvedSpecialties: string[] = [];
+    let approvedSpecialties: string[];
     try {
       const parsed = state ? JSON.parse(String(state.specialtiesJson || "[]")) : [];
       approvedSpecialties = Array.isArray(parsed) ? parsed.map(String) : [];
@@ -208,7 +208,7 @@ export async function handleEnterpriseApi(
     const currentState = await env.DB.prepare(
       "SELECT status,specialties_json AS specialtiesJson,snapshot_hash AS snapshotHash FROM daily_roster_approval_state WHERE roster_month=? LIMIT 1",
     ).bind(month).first<any>();
-    let specialties: string[] = [];
+    let specialties: string[];
     if (action === "submit") {
       specialties = Array.isArray(input.specialties)
         ? Array.from(new Set(input.specialties.map((value: unknown) => String(value || "").trim()).filter(Boolean)))
@@ -1698,7 +1698,7 @@ export async function handleEnterpriseApi(
       .bind(...bindings)
       .all();
     const policies = (rows.results || []).map((row: any) => {
-      let policy: unknown = null;
+      let policy: unknown;
       try {
         policy = JSON.parse(String(row.policyJson));
       } catch {
