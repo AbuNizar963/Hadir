@@ -152,10 +152,7 @@ export default {
         console.error("[report-archive] manual refresh failed", error);
         return json(
           {
-            error:
-              error instanceof Error
-                ? error.message
-                : "تعذر إنشاء أرشيف الشهر المغلق",
+            error: "تعذر إنشاء أرشيف الشهر المغلق",
           },
           500,
           o,
@@ -175,8 +172,7 @@ export default {
         console.error("[report-archive] safe manifest repair failed", error);
         return json(
           {
-            error:
-              error instanceof Error ? error.message : "تعذر التحقق من الأرشيف",
+            error: "تعذر التحقق من الأرشيف",
           },
           500,
           o,
@@ -297,10 +293,7 @@ export default {
         console.error("[report-archive] batch preparation failed", error);
         return json(
           {
-            error:
-              error instanceof Error
-                ? error.message
-                : "تعذر تجهيز دفعة الأرشيف",
+            error: "تعذر تجهيز دفعة الأرشيف",
           },
           500,
           o,
@@ -349,8 +342,7 @@ export default {
           console.error("[report-archive] delete failed", error);
           return json(
             {
-              error:
-                error instanceof Error ? error.message : "تعذر حذف الأرشيف",
+              error: "تعذر حذف الأرشيف",
             },
             500,
             o,
