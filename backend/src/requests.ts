@@ -491,7 +491,7 @@ export async function handleRequests(
         "/employee/notifications",
         `request-created:${requestId}`,
       );
-    } catch (error) {
+    } catch {
       return json(
         {
           ok: true,
@@ -570,7 +570,7 @@ export async function handleRequests(
         "/employee/notifications",
         `request-decision:${requestMatch[1]}:${status}`,
       );
-    } catch (error) {
+    } catch {
       notificationWarning = "notification-failed";
     }
     return json(
