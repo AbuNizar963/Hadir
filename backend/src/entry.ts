@@ -14,6 +14,7 @@ import { handleEmployeeAttendance } from "./employee-attendance-gateway";
 import { handleAdministrativeAttendancePreparation } from "./attendance-engine-admin-commands";
 import { normalizeRequestId } from "./diagnostics";
 import { resolveAllowedOrigin } from "./cors";
+import { isSessionExpired } from "./session-expiry";
 import { getAttendanceDerivativeRebuildStatus } from "./attendance-engine-central";
 
 type Env = {
@@ -33,8 +34,6 @@ type Env = {
   WORKER_VERSION?: string;
 };
 const SESSION_COOKIE = "hadir_session";
-const SESSION_IDLE_TIMEOUT_MS = 6 * 30 * 24 * 60 * 60 * 1000;
-const SESSION_MAX_AGE_MS = 365 * 24 * 60 * 60 * 1000;
 const cors = (origin: string) => ({
   ...(origin ? { "access-control-allow-origin": origin } : {}),
   "access-control-allow-credentials": "true",
@@ -87,15 +86,8 @@ async function actorIdFromSession(
       .bind(tokenHash)
       .first<{ userId: string; createdAt: string; lastSeenAt: string; revokedAt: string | null }>();
     if (!row || row.revokedAt) return null;
-    const createdAt = Date.parse(String(row.createdAt || ""));
-    const lastSeenAt = Date.parse(String(row.lastSeenAt || ""));
     const current = Date.now();
-    if (
-      !Number.isFinite(createdAt) ||
-      !Number.isFinite(lastSeenAt) ||
-      current - createdAt > SESSION_MAX_AGE_MS ||
-      current - lastSeenAt > SESSION_IDLE_TIMEOUT_MS
-    ) {
+    if (isSessionExpired(row.createdAt, row.lastSeenAt, current)) {
       await env.DB.prepare(
         "UPDATE auth_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL",
       ).bind(new Date(current).toISOString(), tokenHash).run().catch(() => undefined);
