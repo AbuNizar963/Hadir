@@ -132,7 +132,7 @@ async function getActor(request: Request, env: Env) {
   }
 }
 
-function json(data: unknown, status = 200, origin = "*") {
+function json(data: unknown, status = 200, origin = "") {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
