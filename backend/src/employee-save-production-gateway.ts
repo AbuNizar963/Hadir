@@ -779,7 +779,7 @@ async function saveEmployee(
       );
     }
     await env.DB.batch(statements);
-  } catch (error) {
+  } catch {
     return json(
       {
         error: "تعذر تحديث بيانات الموظف",
