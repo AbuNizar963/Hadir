@@ -1,6 +1,6 @@
 import base, { HadirRealtime } from "./employee-save-production-gateway";
 import { handleEmployeeAttendance } from "./employee-attendance-gateway";
-import { resolveAllowedOrigin } from "./cors";
+import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
 
 type Env = {
   DB: D1Database;
@@ -60,6 +60,9 @@ export { HadirRealtime };
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
+    const originRejection = rejectUntrustedOrigin(request, env, true);
+    if (originRejection) return originRejection;
+
     const url = new URL(request.url);
     if (
       (url.pathname === "/api/attendance" ||
