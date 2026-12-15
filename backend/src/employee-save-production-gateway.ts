@@ -10,6 +10,7 @@ import { addDays, dayKey } from "./enterprise/time";
 import { DEFAULT_POLICY_VERSION } from "./enterprise/types";
 import { resolveEmployeeStatusAt } from "./enterprise/repository";
 import { resolveAllowedOrigin } from "./cors";
+import { isSessionExpired } from "./session-expiry";
 
 type Env = {
   DB: D1Database;
@@ -114,11 +115,16 @@ async function actor(req: Request, env: Env): Promise<Actor | null> {
   try {
     const hash = await sha256(raw);
     const session = await env.DB.prepare(
-      "SELECT user_id AS userId,user_type AS userType FROM auth_sessions WHERE token_hash=? AND revoked_at IS NULL LIMIT 1",
+      "SELECT user_id AS userId,user_type AS userType,created_at AS createdAt,last_seen_at AS lastSeenAt,revoked_at AS revokedAt FROM auth_sessions WHERE token_hash=? LIMIT 1",
     )
       .bind(hash)
       .first<any>();
-    if (!session || session.userType !== "admin") return null;
+    if (!session || session.revokedAt || session.userType !== "admin") return null;
+    if (isSessionExpired(session.createdAt, session.lastSeenAt)) {
+      await env.DB.prepare("UPDATE auth_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL")
+        .bind(new Date().toISOString(), hash).run().catch(() => undefined);
+      return null;
+    }
     const row = await env.DB.prepare(
       "SELECT id,name,role,active FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
     )
