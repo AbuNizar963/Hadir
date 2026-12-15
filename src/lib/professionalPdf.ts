@@ -8,12 +8,12 @@ async function inlineCompanyLogo(html: string): Promise<string> {
   // Inspect only the logo tag's literal attributes. Do not reinterpret report
   // content as HTML in a live or detached document.
   const logoTag = html.match(
-    /<img\\b(?=[^>]*\\balt\\s*=\\s*(["'])شعار الشركة\\1)[^>]*>/i,
+    /<img\b(?=[^>]*\balt\s*=\s*(["'])شعار الشركة\1)[^>]*>/i,
   )?.[0];
   if (!logoTag) return html;
 
   const sourceMatch = logoTag.match(
-    /\\bsrc\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/i,
+    /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i,
   );
   const source = sourceMatch?.[1] ?? sourceMatch?.[2] ?? sourceMatch?.[3] ?? "";
   if (!source || source.startsWith("data:image/")) return html;
@@ -41,7 +41,7 @@ async function inlineCompanyLogo(html: string): Promise<string> {
     });
 
     const updatedTag = logoTag.replace(
-      /\\bsrc\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s>]+)/i,
+      /\bsrc\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i,
       `src="${dataUrl}"`,
     );
     return html.replace(logoTag, updatedTag);
