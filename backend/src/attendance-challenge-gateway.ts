@@ -179,7 +179,7 @@ export default {
           deviceId,
           allowedOrigin(request, env),
         );
-      } catch (error) {
+      } catch {
         return json(
           {
             ok: false,
