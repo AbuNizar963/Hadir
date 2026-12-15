@@ -498,7 +498,6 @@ export async function handleRequests(
           id: requestId,
           status: "pending",
           notification: "pending",
-          detail: error instanceof Error ? error.message : String(error),
           startDate,
           endDate,
         },
@@ -572,8 +571,7 @@ export async function handleRequests(
         `request-decision:${requestMatch[1]}:${status}`,
       );
     } catch (error) {
-      notificationWarning =
-        error instanceof Error ? error.message : String(error);
+      notificationWarning = "notification-failed";
     }
     return json(
       {
