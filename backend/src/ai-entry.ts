@@ -108,7 +108,15 @@ async function getActor(request: Request, env: Env) {
   try {
     const tokenHash = await hashToken(token);
     const session = await env.DB.prepare(
-      "SELECT user_id AS userId,user_type AS userType,role,created_at AS createdAt,last_seen_at AS lastSeenAt,revoked_at AS revokedAt FROM auth_sessions WHERE token_hash=? LIMIT 1",
+      `SELECT user_id AS userId,
+              user_type AS userType,
+              role,
+              created_at AS createdAt,
+              last_seen_at AS lastSeenAt,
+              revoked_at AS revokedAt
+         FROM auth_sessions
+        WHERE token_hash=?
+        LIMIT 1`,
     )
       .bind(tokenHash)
       .first<any>();
