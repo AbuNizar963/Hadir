@@ -18,8 +18,9 @@ function json(data: unknown, status: number, origin: string): Response {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
-      "access-control-allow-origin": origin,
+      ...(origin ? { "access-control-allow-origin": origin } : {}),
       "access-control-allow-credentials": "true",
+      vary: "Origin",
       "access-control-allow-headers":
         "content-type, authorization, x-device-id",
       "access-control-allow-methods": "GET,POST,DELETE,OPTIONS",
@@ -74,7 +75,13 @@ async function authenticatedActor(
       "SELECT user_id AS userId,user_type AS userType,created_at AS createdAt,last_seen_at AS lastSeenAt,revoked_at AS revokedAt FROM auth_sessions WHERE token_hash=? LIMIT 1",
     )
       .bind(tokenHash)
-      .first<{ userId: string; userType: string }>();
+      .first<{
+        userId: string;
+        userType: string;
+        createdAt: string;
+        lastSeenAt: string;
+        revokedAt: string | null;
+      }>();
     if (!session || session.revokedAt || session.userType !== "admin") return null;
     if (isSessionExpired(session.createdAt, session.lastSeenAt)) {
       await env.DB.prepare("UPDATE auth_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL")
@@ -120,8 +127,9 @@ export async function handleCompanyLogoRequest(
     const object = await env.PROFILE_IMAGES.get(CURRENT_LOGO_KEY);
     if (object) {
       const headers = new Headers({
-        "access-control-allow-origin": origin,
+        ...(origin ? { "access-control-allow-origin": origin } : {}),
         "access-control-allow-credentials": "true",
+        vary: "Origin",
         "cache-control": "no-store",
       });
       object.writeHttpMetadata(headers);
@@ -132,7 +140,8 @@ export async function handleCompanyLogoRequest(
     return new Response(null, {
       status: 404,
       headers: {
-        "access-control-allow-origin": origin,
+        ...(origin ? { "access-control-allow-origin": origin } : {}),
+        vary: "Origin",
         "cache-control": "no-store",
       },
     });
