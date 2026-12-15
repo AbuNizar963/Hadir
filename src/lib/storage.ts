@@ -191,10 +191,17 @@ export interface ManagerSession {
 const sessionMemory = new Map<string, unknown>();
 
 function createManagerCacheScopeId(): string {
-  const randomId =
-    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-      ? crypto.randomUUID()
-      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  if (typeof crypto === "undefined") {
+    throw new Error("Secure random generation is unavailable");
+  }
+  if (typeof crypto.randomUUID === "function") {
+    return `manager-cache-${crypto.randomUUID()}`;
+  }
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  const randomId = Array.from(bytes, (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
   return `manager-cache-${randomId}`;
 }
 
