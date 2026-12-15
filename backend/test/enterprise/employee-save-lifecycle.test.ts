@@ -201,11 +201,9 @@ test("employee save clears explicitly removed branch and department assignments"
   const employee = await d1.DB.prepare(
     "SELECT organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId FROM employees WHERE id='emp-scope-clear'",
   ).first<any>();
-  assert.deepEqual(employee, {
-    organizationId: "org-clear",
-    branchId: null,
-    departmentId: null,
-  });
+  assert.equal(employee?.organizationId, "org-clear");
+  assert.equal(employee?.branchId, null);
+  assert.equal(employee?.departmentId, null);
 
   const transfer = await d1.DB.prepare(
     "SELECT event_type AS eventType,data_json AS data FROM employee_lifecycle_events WHERE employee_id='emp-scope-clear'",
