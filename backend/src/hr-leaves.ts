@@ -451,7 +451,7 @@ export async function handleHrLeaveApi(
           now(),
         )
         .run();
-    } catch (error) {
+    } catch {
       return json(
         { error: "تعذر إنشاء نوع الإجازة" },
         409,
@@ -601,7 +601,7 @@ export async function handleHrLeaveApi(
             createdAt,
           ),
         ]);
-      } catch (error) {
+      } catch {
         await attachmentBucket.delete(key).catch(() => undefined);
         return json(
           { error: "تعذر تسجيل المرفق" },
