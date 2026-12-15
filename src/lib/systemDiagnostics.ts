@@ -76,7 +76,7 @@ function read(): DiagnosticEntry[] {
     const parsed: unknown = JSON.parse(localStorage.getItem(KEY) || "[]");
     if (!Array.isArray(parsed)) return [];
     // Drop legacy stack traces and component paths from previously persisted diagnostics.
-    return parsed.slice(0, MAX_ENTRIES).map((entry) => {
+    const safeEntries = parsed.slice(0, MAX_ENTRIES).map((entry) => {
       if (!entry || typeof entry !== "object") return entry;
       const { stack: _stack, componentStack: _componentStack, ...safeEntry } = entry as Record<string, unknown>;
       if (safeEntry.context && typeof safeEntry.context === "object") {
@@ -86,6 +86,11 @@ function read(): DiagnosticEntry[] {
       }
       return safeEntry as DiagnosticEntry;
     });
+    // Rewrite old records immediately so stack traces are not left at rest.
+    if (JSON.stringify(safeEntries) !== JSON.stringify(parsed)) {
+      localStorage.setItem(KEY, JSON.stringify(safeEntries));
+    }
+    return safeEntries;
   } catch {
     return [];
   }
