@@ -74,7 +74,7 @@ export async function sendUserPush(
       ok: false,
       configured: true,
       status,
-      error: error instanceof Error ? error.message : String(error),
+      error: "PUSH_PROVIDER_FAILED",
     };
   }
 }
