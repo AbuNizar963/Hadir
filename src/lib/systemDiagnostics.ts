@@ -79,6 +79,11 @@ function read(): DiagnosticEntry[] {
     return parsed.slice(0, MAX_ENTRIES).map((entry) => {
       if (!entry || typeof entry !== "object") return entry;
       const { stack: _stack, componentStack: _componentStack, ...safeEntry } = entry as Record<string, unknown>;
+      if (safeEntry.context && typeof safeEntry.context === "object") {
+        const { stack: _contextStack, componentStack: _contextComponentStack, ...safeContext } =
+          safeEntry.context as Record<string, unknown>;
+        safeEntry.context = safeContext;
+      }
       return safeEntry as DiagnosticEntry;
     });
   } catch {
@@ -99,7 +104,14 @@ export function recordDiagnostic(
   context?: DiagnosticContext,
 ): DiagnosticEntry {
   const normalized = normalizeError(error);
-  const safeContext = context ? (redact(context) as DiagnosticContext) : undefined;
+  const redactedContext = context ? (redact(context) as DiagnosticContext) : undefined;
+  const safeContext = redactedContext
+    ? Object.fromEntries(
+        Object.entries(redactedContext).filter(
+          ([key]) => key !== "stack" && key !== "componentStack",
+        ),
+      )
+    : undefined;
   const entry: DiagnosticEntry = {
     schemaVersion: 1,
     service: "frontend",
