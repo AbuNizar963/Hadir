@@ -138,7 +138,7 @@ async function actor(req: Request, env: Env): Promise<Actor | null> {
   }
 }
 
-function employeeOut(row: any, policyMinutes = 0) {
+function employeeOut(row: any, policyMinutes = 0, statusOverride?: string) {
   let specialties: string[] = [];
   let workDays: number[] = [];
   try {
@@ -153,7 +153,7 @@ function employeeOut(row: any, policyMinutes = 0) {
     name: String(row.name || ""),
     phone: String(row.phone || ""),
     pinHash: "",
-    status: row.status,
+    status: statusOverride ?? row.status,
     deviceId: row.device_id,
     deviceLabel: row.device_label,
     createdAt: row.created_at,
@@ -433,6 +433,20 @@ async function saveEmployee(
       : body.status === "suspended"
         ? "suspended"
         : "terminated";
+
+  // Older production schemas constrain employees.status to active/suspended.
+  // The immutable lifecycle event is authoritative for termination; mirror the
+  // same schema-aware fallback used by the DELETE archive route.
+  const employeeSchema = requestedStatus === "terminated"
+    ? await env.DB.prepare(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='employees' LIMIT 1",
+      ).first<{ sql: string }>()
+    : null;
+  const storedStatus = requestedStatus === "terminated"
+    ? String(employeeSchema?.sql || "").includes("'inactive'")
+      ? "inactive"
+      : "suspended"
+    : requestedStatus;
   if (currentStatus === "terminated" && requestedStatus === "suspended") {
     return json({ error: "يجب إعادة تعيين الموظف قبل إيقافه" }, 400, o);
   }
@@ -472,7 +486,9 @@ async function saveEmployee(
   for (const [key, column] of Object.entries(textMap))
     if (body[key] !== undefined) {
       sets.push(`${column}=?`);
-      values.push(body[key] === "" ? null : body[key]);
+      values.push(
+        key === "status" ? storedStatus : body[key] === "" ? null : body[key],
+      );
     }
   if (body.gracePeriodMinutes !== undefined) {
     const n = Number(body.gracePeriodMinutes);
@@ -798,7 +814,11 @@ async function saveEmployee(
   )
     .bind(id)
     .first<any>();
-  const result = employeeOut(updated, Number(policy?.minutes || 0));
+  const result = employeeOut(
+    updated,
+    Number(policy?.minutes || 0),
+    requestedStatus === "terminated" ? "inactive" : requestedStatus,
+  );
   try {
     await refreshProfessionalAttendanceFact(env, systemDay, a, id, timezone);
   } catch (error) {

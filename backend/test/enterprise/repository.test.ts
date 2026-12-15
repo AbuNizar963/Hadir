@@ -388,7 +388,7 @@ test("raw event ingestion snapshots the schedule assignment effective on its loc
 });
 
 test("archived inactive employee rows normalize to terminated engine status", async () => {
-  const d1 = createTestDb();
+  const d1 = createTestDb({ allowInactiveEmployeeStatus: true });
   seed(d1);
   d1.DB.exec("INSERT INTO employees(id,job_number,name,status) VALUES('emp-archived','102','موظف مؤرشف','inactive')");
   assert.equal((await getEmployee(d1.DB as any, "emp-archived"))?.status, "terminated");

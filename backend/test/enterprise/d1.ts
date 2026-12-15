@@ -50,7 +50,10 @@ export class TestD1 {
   readonly db: DatabaseSync;
   private batchTail: Promise<void> = Promise.resolve();
 
-  constructor(options: { includeLegacyReviewColumns?: boolean } = {}) {
+  constructor(options: {
+    includeLegacyReviewColumns?: boolean;
+    allowInactiveEmployeeStatus?: boolean;
+  } = {}) {
     this.db = new DatabaseSync(":memory:");
     this.db.exec("PRAGMA foreign_keys = ON;");
     this.exec(`
@@ -97,7 +100,7 @@ export class TestD1 {
         id TEXT PRIMARY KEY,
         job_number TEXT NOT NULL UNIQUE,
         name TEXT NOT NULL,
-        status TEXT NOT NULL DEFAULT 'active',
+        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended'${options.allowInactiveEmployeeStatus ? ",'inactive'" : ""})),
         location_id TEXT,
         organization_id TEXT,
         branch_id TEXT,
@@ -318,7 +321,10 @@ export class TestD1 {
 }
 
 export function createTestDb(
-  options: { includeLegacyReviewColumns?: boolean } = {},
+  options: {
+    includeLegacyReviewColumns?: boolean;
+    allowInactiveEmployeeStatus?: boolean;
+  } = {},
 ): { DB: TestD1; d1: TestD1 } {
   const d1 = new TestD1(options);
   return { DB: d1, d1 };

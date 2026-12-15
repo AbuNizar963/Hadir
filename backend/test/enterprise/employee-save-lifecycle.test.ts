@@ -83,6 +83,14 @@ test("employee status updates atomically append suspend and resume lifecycle eve
     {} as ExecutionContext,
   );
   assert.equal(archived.status, 200);
+  const archivedBody = await archived.json() as {
+    employee?: { status?: string };
+  };
+  assert.equal(archivedBody.employee?.status, "inactive");
+  const archivedStorageStatus = await d1.DB.prepare(
+    "SELECT status FROM employees WHERE id='emp-1'",
+  ).first<any>();
+  assert.equal(archivedStorageStatus?.status, "suspended");
 
   const rehired = await employeeSaveGateway.fetch(
     new Request("https://hadir.test/api/employees/emp-1", {
