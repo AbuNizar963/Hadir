@@ -467,6 +467,45 @@ test("monthly save validates actual dates, month membership, specialties, and du
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS count FROM daily_roster_assignments").get()?.count, 0);
 });
 
+test("daily roster validates rotation-cycle workdays on the server", async () => {
+  const { DB, d1 } = createTestDb();
+  seedEmployee(d1);
+  d1.exec("UPDATE employees SET schedule_type='ROTATION',rotation_start_date='2026-12-01',rotation_days_on=4,rotation_days_off=4 WHERE id='employee-1'");
+
+  const response = await handleEnterpriseApi(
+    jsonRequest("https://hadir.test/api/enterprise/rosters/daily", "PUT", {
+      rosterDate: "2026-12-06",
+      specialty: "تمريض",
+      employeeId: "employee-1",
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(response?.status, 400);
+  assert.match(String(((await response!.json()) as any).error), /جدول دوامه/);
+  assert.equal(d1.db.prepare("SELECT COUNT(*) AS count FROM daily_roster_assignments").get()?.count, 0);
+});
+
+test("official roster document issuance rejects legacy assignments that fail eligibility", async () => {
+  const { DB, d1 } = createTestDb();
+  seedEmployee(d1);
+  seedAssignment(d1);
+  d1.exec("UPDATE employees SET specialties_json='[]' WHERE id='employee-1'");
+
+  const response = await handleEnterpriseApi(
+    jsonRequest("https://hadir.test/api/enterprise/rosters/daily/documents", "POST", {
+      month: "2026-12",
+      specialties: ["تمريض"],
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(response?.status, 409);
+  assert.equal(d1.db.prepare("SELECT COUNT(*) AS count FROM daily_roster_documents").get()?.count, 0);
+});
+
 test("daily roster permits multiple eligible employees in one specialty on the same day", async () => {
   const { DB, d1 } = createTestDb();
   seedEmployee(d1);
