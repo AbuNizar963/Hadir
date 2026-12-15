@@ -463,7 +463,7 @@ export default {
           );
         }
         return json({ error: "إجراء غير مدعوم" }, 400, o);
-      } catch (error) {
+      } catch {
         return json(
           {
             error: "تعذر تنفيذ إعداد الموظفين الجماعي",
@@ -508,7 +508,7 @@ export default {
       try {
         const result = await resetSystemData(env, mode, a.id);
         return json(result, result.ok ? 200 : 207, o);
-      } catch (error) {
+      } catch {
         return json(
           {
             ok: false,
