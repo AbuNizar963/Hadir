@@ -111,8 +111,9 @@ export async function handleCompanyLogoRequest(
     return new Response(null, {
       status: 204,
       headers: {
-        "access-control-allow-origin": origin,
+        ...(origin ? { "access-control-allow-origin": origin } : {}),
         "access-control-allow-credentials": "true",
+        vary: "Origin",
         "access-control-allow-headers":
           "content-type, authorization, x-device-id",
         "access-control-allow-methods": "GET,POST,DELETE,OPTIONS",
