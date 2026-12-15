@@ -3,21 +3,33 @@ const API_URL = getBackendApiUrl();
 const ADMIN_TOKEN_KEY = "hadir.api.token.admin";
 
 async function inlineCompanyLogo(html: string): Promise<string> {
-  if (typeof DOMParser === "undefined" || typeof fetch === "undefined")
-    return html;
-  const document = new DOMParser().parseFromString(html, "text/html");
-  const logo = document.querySelector<HTMLImageElement>(
-    'img[alt="شعار الشركة"]',
+  if (typeof window === "undefined" || typeof fetch === "undefined") return html;
+
+  // Inspect only the logo tag's literal attributes. Do not reinterpret report
+  // content as HTML in a live or detached document.
+  const logoTag = html.match(
+    /<img\\b(?=[^>]*\\balt\\s*=\\s*(["'])شعار الشركة\\1)[^>]*>/i,
+  )?.[0];
+  if (!logoTag) return html;
+
+  const sourceMatch = logoTag.match(
+    /\\bsrc\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/i,
   );
-  if (!logo || !logo.src || logo.src.startsWith("data:image/")) return html;
+  const source = sourceMatch?.[1] ?? sourceMatch?.[2] ?? sourceMatch?.[3] ?? "";
+  if (!source || source.startsWith("data:image/")) return html;
+
   try {
-    const response = await fetch(logo.currentSrc || logo.src, {
-      credentials: "include",
+    const logoUrl = new URL(source, window.location.href);
+    if (logoUrl.origin !== window.location.origin) return html;
+
+    const response = await fetch(logoUrl.href, {
+      credentials: "same-origin",
       cache: "force-cache",
     });
     if (!response.ok) return html;
     const blob = await response.blob();
-    if (!blob.size || !blob.type.startsWith("image/")) return html;
+    if (!blob.size || !blob.type.toLowerCase().startsWith("image/")) return html;
+
     const dataUrl = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () =>
@@ -27,8 +39,12 @@ async function inlineCompanyLogo(html: string): Promise<string> {
       reader.onerror = () => reject(new Error("تعذر تجهيز شعار الشركة"));
       reader.readAsDataURL(blob);
     });
-    logo.setAttribute("src", dataUrl);
-    return document.documentElement.outerHTML;
+
+    const updatedTag = logoTag.replace(
+      /\\bsrc\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s>]+)/i,
+      `src="${dataUrl}"`,
+    );
+    return html.replace(logoTag, updatedTag);
   } catch {
     return html;
   }
