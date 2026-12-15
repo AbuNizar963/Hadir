@@ -408,7 +408,17 @@ test("employee save reports a safe request ID and rolls back the full batch on a
   const hash = await tokenHash(token);
   await d1.DB.prepare(
     "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
-  ).bind("session-failure", "owner-failure", "admin", "owner", hash, new Date().toISOString(), new Date().toISOString()).run();
+  )
+    .bind(
+      "session-failure",
+      "owner-failure",
+      "admin",
+      "owner",
+      hash,
+      new Date().toISOString(),
+      new Date().toISOString(),
+    )
+    .run();
 
   const requestId = "employee-save-test-request-901";
   const response = await employeeSaveGateway.fetch(
@@ -440,4 +450,9 @@ test("employee save reports a safe request ID and rolls back the full batch on a
     "SELECT COUNT(*) AS count FROM employee_lifecycle_events WHERE employee_id='emp-failure'",
   ).first<any>();
   assert.equal(Number(lifecycleEvents?.count || 0), 0);
+
+  const auditEvents = await d1.DB.prepare(
+    "SELECT COUNT(*) AS count FROM enterprise_audit_log WHERE subject='emp-failure'",
+  ).first<any>();
+  assert.equal(Number(auditEvents?.count || 0), 0);
 });
