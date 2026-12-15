@@ -19,6 +19,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       actions: read
+      checks: read
       contents: read
       security-events: write
     steps:
@@ -35,3 +36,25 @@ jobs:
         uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934
+      - name: Print CodeQL alert annotations
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          ANALYSIS_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          for attempt in 1 2 3 4 5; do
+            check_ids="$(gh api "repos/${REPOSITORY}/commits/${ANALYSIS_SHA}/check-runs" --jq '.check_runs[] | select(.name == "CodeQL") | .id' 2>/dev/null || true)"
+            if [[ -n "${check_ids}" ]]; then
+              while IFS= read -r check_id; do
+                [[ -z "${check_id}" ]] && continue
+                echo "CodeQL annotations for check run ${check_id}:"
+                gh api "repos/${REPOSITORY}/check-runs/${check_id}/annotations" \
+                  --jq '.[] | "(.annotation_level)\t(.path):(.start_line)\t(.message)"' || true
+              done <<< "${check_ids}"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "CodeQL annotations are not available yet.";
