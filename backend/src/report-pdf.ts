@@ -262,11 +262,11 @@ export async function generateDailyReportPdf(
         "cache-control": "no-store, no-cache, must-revalidate",
       },
     });
-  } catch (error) {
+  } catch {
+    // Keep internal renderer errors and stack details in server-side telemetry only.
     return new Response(
       JSON.stringify({
         error: "تعذر إنشاء PDF",
-        detail: error instanceof Error ? error.message : String(error),
       }),
       {
         status: 502,
