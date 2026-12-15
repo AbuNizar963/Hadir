@@ -450,6 +450,9 @@ export async function handleEnterpriseApi(
   if (path === "/api/enterprise/rosters/daily/documents" && req.method === "POST") {
     if (!canManage(currentActor))
       return json({ error: "غير مصرح" }, 403, origin);
+    const allowedEmployeeIds = currentActor.role === "owner"
+      ? null
+      : new Set((await listEmployeeIdsInScope(env.DB, currentActor)) || []);
     const input = await body(req);
     const month = String(input.month || "").trim();
     const specialty = String(input.specialty || "").trim();
@@ -492,7 +495,7 @@ export async function handleEnterpriseApi(
           return json({ error: "أحد صفوف المناوبة غير صالح أو خارج الشهر المحدد" }, 400, origin);
         if (allowedSpecialties && !allowedSpecialties.has(rowSpecialty))
           return json({ error: "اختصاص أحد الصفوف خارج الاختصاصات المحددة" }, 400, origin);
-        if (!(await canAccessEmployee(env, currentActor, rowEmployeeId)))
+        if (allowedEmployeeIds && !allowedEmployeeIds.has(rowEmployeeId))
           return json({ error: "لا يمكنك إصدار وثيقة تتضمن موظفاً خارج نطاقك" }, 403, origin);
         requestedKeys!.add(`${rowDate}\u0000${rowSpecialty}\u0000${rowEmployeeId}`);
       }
@@ -519,7 +522,7 @@ export async function handleEnterpriseApi(
       const key = `${row.rosterDate}\u0000${row.specialty}\u0000${row.employeeId}`;
       if (allowedSpecialties && !allowedSpecialties.has(String(row.specialty))) continue;
       if (requestedKeys && !requestedKeys.has(key)) continue;
-      if (!(await canAccessEmployee(env, currentActor, String(row.employeeId))))
+      if (allowedEmployeeIds && !allowedEmployeeIds.has(String(row.employeeId)))
         return json({ error: "لا يمكنك إصدار وثيقة تتضمن موظفاً خارج نطاقك" }, 403, origin);
       const eligibility = await dailyRosterEligibility(
         env,
@@ -780,6 +783,9 @@ export async function handleEnterpriseApi(
       )
         return json({ error: "الشهر والاختصاص أو قائمة الاختصاصات مطلوبة" }, 400, origin);
       const allowedSpecialties = hasSpecialties ? new Set<string>(specialties) : null;
+      const allowedEmployeeIds = currentActor.role === "owner"
+        ? null
+        : new Set((await listEmployeeIdsInScope(env.DB, currentActor)) || []);
       const rows = input.assignments as Array<Record<string, unknown>>;
       const preparedRows: Array<{ row: Record<string, unknown>; date: string; employeeId: string; specialty: string; employee?: any }> = [];
       const seen = new Set<string>();
@@ -801,7 +807,7 @@ export async function handleEnterpriseApi(
       }
 
       for (const item of preparedRows) {
-        if (!(await canAccessEmployee(env, currentActor, item.employeeId)))
+        if (allowedEmployeeIds && !allowedEmployeeIds.has(item.employeeId))
           return json({ error: "لا يمكنك إسناد أحد الموظفين المحددين" }, 403, origin);
         const eligibility = await dailyRosterEligibility(
           env,
