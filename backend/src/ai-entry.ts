@@ -1,5 +1,6 @@
 import entry, { HadirRealtime } from "./entry";
 import { handleAI } from "./ai";
+import { resolveAllowedOrigin } from "./cors";
 import { employeeFactAnswer } from "./employee-ai-facts";
 import {
   DEFAULT_SYSTEM_TIME_ZONE,
@@ -26,6 +27,7 @@ type Env = {
   AI?: { run(model: string, input: Record<string, unknown>): Promise<any> };
   JWT_SECRET?: string;
   APP_ORIGIN?: string;
+  APP_ORIGINS?: string;
   OWNER_RECOVERY_CODE?: string;
   PROFILE_IMAGES?: R2Bucket;
   LEAVE_ATTACHMENTS?: R2Bucket;
@@ -49,6 +51,19 @@ function currentYearRange(timeZone = DEFAULT_SYSTEM_TIME_ZONE) {
     parts.find((part) => part.type === type)?.value || "00";
   const year = value("year");
   return { from: `${year}-01-01`, to: `${year}-${value("month")}-${value("day")}` };
+}
+
+function withCors(response: Response, origin: string): Response {
+  const headers = new Headers(response.headers);
+  if (origin) headers.set("access-control-allow-origin", origin);
+  else headers.delete("access-control-allow-origin");
+  headers.set("access-control-allow-credentials", "true");
+  headers.set("vary", "Origin");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 }
 
 const SESSION_COOKIE = "hadir_session";
@@ -122,8 +137,9 @@ function json(data: unknown, status = 200, origin = "*") {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
-      "access-control-allow-origin": origin,
+      ...(origin ? { "access-control-allow-origin": origin } : {}),
       "access-control-allow-credentials": "true",
+      vary: "Origin",
       "access-control-allow-methods": "GET,POST,DELETE,OPTIONS",
       "access-control-allow-headers": "Content-Type, Authorization",
       "cache-control": "no-store",
@@ -262,16 +278,15 @@ async function cleanupNotifications(env: Env) {
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const url = new URL(request.url);
-    const origin = String(
-      env.APP_ORIGIN || request.headers.get("origin") || "*",
-    ).replace(/\/$/, "");
+    const origin = resolveAllowedOrigin(request, env, true);
 
     if (request.method === "OPTIONS") {
       return new Response(null, {
         status: 204,
         headers: {
-          "access-control-allow-origin": origin,
+          ...(origin ? { "access-control-allow-origin": origin } : {}),
           "access-control-allow-credentials": "true",
+          vary: "Origin",
           "access-control-allow-methods": "GET,POST,DELETE,OPTIONS",
           "access-control-allow-headers": "Content-Type, Authorization",
           "access-control-max-age": "86400",
@@ -331,12 +346,13 @@ export default {
         }
       }
 
-      return handleAI(
+      const aiResponse = await handleAI(
         new Request(request, {
           body: JSON.stringify({ role, question, data }),
         }),
         { ...env, GEMINI_API_KEY: env.GEMINI_API_KEY },
       );
+      return withCors(aiResponse, origin);
     }
 
     const routeActor = await getActor(request, env);
