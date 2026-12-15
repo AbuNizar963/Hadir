@@ -29,7 +29,16 @@ function seedEmployee(d1: ReturnType<typeof createTestDb>["d1"]) {
     `INSERT INTO employees(id,job_number,name,status,organization_id,branch_id,department_id)
      VALUES('employee-1','1001','موظف الاختبار','active','org-1','branch-1','dept-1')`,
   );
-  d1.exec("UPDATE employees SET phone='0501234567',specialties_json='[\"تمريض\",\"طوارئ\"]',schedule_type='ADMIN',work_start_time='08:00',work_end_time='16:00',work_days_json='[0,1,2,3,4,5,6]' WHERE id='employee-1'");
+  d1.exec(`
+    UPDATE employees
+       SET phone='0501234567',
+           specialties_json='["تمريض","طوارئ"]',
+           schedule_type='ADMIN',
+           work_start_time='08:00',
+           work_end_time='16:00',
+           work_days_json='[0,1,2,3,4,5,6]'
+     WHERE id='employee-1'
+  `);
 }
 
 function seedAssignment(d1: ReturnType<typeof createTestDb>["d1"]) {
