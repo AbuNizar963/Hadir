@@ -37,6 +37,7 @@ type Env = {
   PROFILE_IMAGES?: R2Bucket;
   APP_TIMEZONE?: string;
   APP_ORIGIN?: string;
+  APP_ORIGINS?: string;
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;
@@ -88,19 +89,24 @@ async function archiveActor(request: Request, env: Env) {
   }
 }
 function cors(request: Request, env: Env) {
-  return (
-    String(env.APP_ORIGIN || request.headers.get("origin") || "*")
-      .split(",")[0]
-      .trim() || "*"
-  );
+  const allowed = [env.APP_ORIGIN || "", env.APP_ORIGINS || ""]
+    .flatMap((value) => value.split(","))
+    .map((value) => value.trim().replace(/\/$/, ""))
+    .filter(Boolean);
+  const incoming = String(request.headers.get("origin") || "")
+    .trim()
+    .replace(/\/$/, "");
+  if (!incoming) return allowed[0] || "";
+  return allowed.includes(incoming) ? incoming : "";
 }
 function json(data: unknown, status: number, o: string) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
-      "access-control-allow-origin": o,
+      ...(o ? { "access-control-allow-origin": o } : {}),
       "access-control-allow-credentials": "true",
+      vary: "Origin",
       "cache-control": "no-store",
     },
   });
@@ -124,8 +130,9 @@ export default {
       return new Response(null, {
         status: 204,
         headers: {
-          "access-control-allow-origin": o,
+          ...(o ? { "access-control-allow-origin": o } : {}),
           "access-control-allow-credentials": "true",
+          vary: "Origin",
           "access-control-allow-methods": "GET,POST,PATCH,PUT,DELETE,OPTIONS",
           "access-control-allow-headers":
             "authorization,content-type,x-device-id,x-requested-with,x-request-id,x-idempotency-key",
