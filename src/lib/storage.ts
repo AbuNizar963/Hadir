@@ -21,6 +21,10 @@ import {
   hydrateLocalData,
   restoreLocalCloudDataCache,
 } from "@/lib/cloudDataSync";
+import {
+  clearCloudDataCache,
+  migrateLegacyCloudDataCache,
+} from "@/lib/cloudDataCache";
 import { DEFAULT_SYSTEM_TIME_ZONE } from "@/lib/systemTimezone";
 
 export type { EmployeeRequest, RequestType } from "@/types";
