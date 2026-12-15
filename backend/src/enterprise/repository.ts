@@ -110,7 +110,7 @@ export type EventRow = {
 };
 
 export function rowToEvent(row: EventRow): RawTimeEvent {
-  let provenance: RawTimeEvent["provenance"] = {};
+  let provenance: RawTimeEvent["provenance"];
   try {
     provenance = JSON.parse(row.provenance_json || "{}");
   } catch {
@@ -251,7 +251,7 @@ type CorrectionRow = {
 };
 
 export function rowToCorrection(row: CorrectionRow): EventCorrection {
-  let replacement: EventCorrection["replacement"] = null;
+  let replacement: EventCorrection["replacement"];
   try {
     replacement = row.replacement_json
       ? JSON.parse(row.replacement_json)
