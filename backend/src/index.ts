@@ -619,7 +619,7 @@ export default {
             201,
             origin,
           );
-        } catch (error) {
+        } catch {
           return json(
             {
               error: "تعذر إنشاء حساب المالك في قاعدة D1",
@@ -1038,7 +1038,7 @@ export default {
             )
             .run();
           return json({ ok: true }, 201, origin);
-        } catch (error) {
+        } catch {
           return json(
             {
               error: "تعذر إنشاء الحساب",
@@ -1281,7 +1281,7 @@ export default {
           )
             .bind(...values)
             .run();
-        } catch (error) {
+        } catch {
           return json(
             {
               error: "تعذر تحديث بيانات الموظف",
@@ -1625,7 +1625,7 @@ export default {
             201,
             origin,
           );
-        } catch (error) {
+        } catch {
           return json(
             {
               error: "تعذر إنشاء الموظف",
@@ -1953,7 +1953,7 @@ export default {
         );
       }
       return json({ error: "المسار غير موجود" }, 404, origin);
-    } catch (error) {
+    } catch {
       return json(
         { error: "تعذر تنفيذ الطلب. أعد المحاولة لاحقًا." },
         500,
