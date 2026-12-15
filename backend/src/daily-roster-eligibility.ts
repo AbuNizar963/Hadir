@@ -1,6 +1,9 @@
 import { legacyAssignment } from "./enterprise/service";
-import { expandScheduleOccurrences } from "./enterprise/schedules";
-import { isDateKey } from "./enterprise/time";
+import {
+  expandScheduleOccurrences,
+  resolveScheduleAssignment,
+} from "./enterprise/schedules";
+import { daysBetween, isDateKey } from "./enterprise/time";
 import type { ScheduleAssignment } from "./enterprise/types";
 
 export type DailyRosterEmployee = {
@@ -96,6 +99,36 @@ export function validateDailyRosterEmployee(
   const effectiveAssignments = scheduleAssignments.length
     ? scheduleAssignments
     : [legacyAssignment(legacyScheduleEmployee(employee))];
+  const resolved = resolveScheduleAssignment(effectiveAssignments, rosterDate);
+  const assignment = resolved.assignment;
+
+  if (!assignment) {
+    return { ok: false, reason: "schedule-ineligible" };
+  }
+
+  if (assignment.schedule.kind === "ROTATION") {
+    const rotation = assignment.schedule.rotation;
+    if (!rotation) {
+      return { ok: false, reason: "schedule-ineligible" };
+    }
+
+    const cycleLength = rotation.onDays + rotation.offDays;
+    const elapsedDays = daysBetween(rotation.anchorDate, rosterDate);
+    if (
+      !Number.isInteger(rotation.onDays) ||
+      rotation.onDays < 1 ||
+      !Number.isInteger(rotation.offDays) ||
+      rotation.offDays < 0 ||
+      cycleLength <= 0 ||
+      elapsedDays < 0 ||
+      elapsedDays % cycleLength >= rotation.onDays
+    ) {
+      return { ok: false, reason: "schedule-ineligible" };
+    }
+
+    return { ok: true };
+  }
+
   const occurrences = expandScheduleOccurrences(
     effectiveAssignments,
     rosterDate,
@@ -103,7 +136,6 @@ export function validateDailyRosterEmployee(
     timeZone,
     8,
   );
-
   if (occurrences.length === 0) {
     return { ok: false, reason: "schedule-ineligible" };
   }
