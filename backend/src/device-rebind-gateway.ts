@@ -9,7 +9,7 @@ import {
   DEFAULT_SYSTEM_TIME_ZONE,
   getConfiguredSystemTimeZone,
 } from "./system-timezone";
-import { resolveAllowedOrigin } from "./cors";
+import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
 
 type Env = {
   DB: D1Database;
@@ -23,13 +23,6 @@ type Env = {
   LEAVE_ATTACHMENTS?: R2Bucket;
   REPORT_ARCHIVES?: R2Bucket;
 };
-
-function isAllowedOrigin(request: Request, env: Env) {
-  const requestOrigin = String(request.headers.get("origin") || "")
-    .trim()
-    .replace(/\/$/, "");
-  return !requestOrigin || resolveAllowedOrigin(request, env, true) === requestOrigin;
-}
 
 function origin(request: Request, env: Env) {
   return resolveAllowedOrigin(request, env, true);
@@ -84,12 +77,8 @@ export { HadirRealtime };
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
-    const requestOrigin = String(request.headers.get("origin") || "")
-      .trim()
-      .replace(/\/$/, "");
-    if (requestOrigin && !isAllowedOrigin(request, env)) {
-      return dailyError("مصدر الطلب غير مسموح به.", request, env, 403);
-    }
+    const originRejection = rejectUntrustedOrigin(request, env, true);
+    if (originRejection) return originRejection;
 
     const response = await handleDeviceRebind(
       request,
