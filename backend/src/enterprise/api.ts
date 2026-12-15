@@ -816,12 +816,33 @@ export async function handleEnterpriseApi(
         preparedRows.push({ row, date: rowDate, employeeId: rowEmployeeId, specialty: rowSpecialty });
       }
 
+      const uniqueEmployeeIds = [...new Set(preparedRows.map((item) => item.employeeId))];
+      const employeeRows: any[] = [];
+      for (let offset = 0; offset < uniqueEmployeeIds.length; offset += 400) {
+        const batchIds = uniqueEmployeeIds.slice(offset, offset + 400);
+        const placeholders = batchIds.map(() => "?").join(",");
+        const batch = await env.DB.prepare(
+          `SELECT id,name,job_number AS jobNumber,phone,status,
+                  specialties_json AS specialtiesJson,schedule_type AS scheduleType,
+                  rotation_start_date AS rotationStartDate,work_start_time AS workStartTime,
+                  work_end_time AS workEndTime,rotation_days_on AS rotationDaysOn,
+                  rotation_days_off AS rotationDaysOff,work_days_json AS workDaysJson
+             FROM employees WHERE id IN (${placeholders})`,
+        ).bind(...batchIds).all<any>();
+        employeeRows.push(...(batch.results || []));
+      }
+      const employeeById = new Map(employeeRows.map((employee) => [String(employee.id), employee]));
+      const lifecycleByEmployee = await listEmployeeLifecycleEventsForEmployees(
+        env.DB,
+        uniqueEmployeeIds,
+      );
       for (const item of preparedRows) {
         if (allowedEmployeeIds && !allowedEmployeeIds.has(item.employeeId))
           return json({ error: "لا يمكنك إسناد أحد الموظفين المحددين" }, 403, origin);
-        const eligibility = await dailyRosterEligibility(
-          env,
-          item.employeeId,
+        item.employee = employeeById.get(item.employeeId);
+        const eligibility = dailyRosterEligibility(
+          item.employee,
+          lifecycleByEmployee[item.employeeId] || [],
           item.date,
           item.specialty,
         );
@@ -829,10 +850,6 @@ export async function handleEnterpriseApi(
           const status = eligibility.reason === "employee-missing" ? 404 : 400;
           return json({ error: dailyRosterEligibilityMessage(eligibility.reason) }, status, origin);
         }
-        item.employee = await env.DB.prepare(
-          "SELECT name,job_number AS jobNumber,phone FROM employees WHERE id=? LIMIT 1",
-        ).bind(item.employeeId).first<any>();
-        if (!item.employee) return json({ error: "الموظف غير موجود" }, 404, origin);
       }
 
       let count = 0;
