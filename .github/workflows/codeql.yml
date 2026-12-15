@@ -1,10 +1,11 @@
 name: CodeQL Security Analysis
 
 on:
+  # Run SAST on every branch push, not only after changes reach main.
   push:
-    branches: [main]
+    branches: ["**"]
   pull_request:
-    branches: [main, fix/manager-login-read-only-hydration]
+    branches: [main]
   schedule:
     - cron: "23 4 * * 1"
   workflow_dispatch:
