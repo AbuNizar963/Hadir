@@ -51,7 +51,7 @@ jobs:
                 [[ -z "${check_id}" ]] && continue
                 echo "CodeQL annotations for check run ${check_id}:"
                 gh api "repos/${REPOSITORY}/check-runs/${check_id}/annotations" \
-                  --jq '.[] | "\\(.annotation_level)\t\\(.path):\\(.start_line)\t\\(.message)"' || true
+                  --jq '.[] | "\(.annotation_level)\t\(.path):\(.start_line)\t\(.message)"' || true
               done <<< "${check_ids}"
               exit 0
             fi
