@@ -7,11 +7,13 @@ import {
 import { resetSystemData } from "./test-data-reset";
 import { handleProfileImageRequest } from "./r2";
 import { clearEmployeeDevice } from "./deviceSecurity";
+import { resolveAllowedOrigin } from "./cors";
 
 type Env = {
   DB: D1Database;
   REALTIME: DurableObjectNamespace;
   APP_ORIGIN?: string;
+  APP_ORIGINS?: string;
   APP_TIMEZONE?: string;
   JWT_SECRET?: string;
   OWNER_RECOVERY_CODE?: string;
@@ -139,19 +141,15 @@ async function profileImageActor(
   }
 }
 function origin(request: Request, env: Env) {
-  return (
-    String(env.APP_ORIGIN || request.headers.get("origin") || "*")
-      .split(",")[0]
-      .trim()
-      .replace(/\/$/, "") || "*"
-  );
+  return resolveAllowedOrigin(request, env, true);
 }
 function preflight(originValue: string) {
   return new Response(null, {
     status: 204,
     headers: {
-      "access-control-allow-origin": originValue,
+      ...(originValue ? { "access-control-allow-origin": originValue } : {}),
       "access-control-allow-credentials": "true",
+      vary: "Origin",
       "access-control-allow-methods": "GET,POST,PATCH,PUT,DELETE,OPTIONS",
       "access-control-allow-headers":
         "authorization,content-type,x-requested-with,x-device-id",
@@ -165,8 +163,9 @@ function json(data: unknown, status: number, originValue: string) {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
-      "access-control-allow-origin": originValue,
+      ...(originValue ? { "access-control-allow-origin": originValue } : {}),
       "access-control-allow-credentials": "true",
+      vary: "Origin",
       "cache-control": "no-store",
     },
   });
