@@ -19,6 +19,7 @@ jobs:
   build:
     name: Build signed production Android APK
     runs-on: ubuntu-latest
+    environment: production
     timeout-minutes: 45
     permissions:
       contents: read
@@ -254,6 +255,7 @@ jobs:
     name: Sign, attest, and publish release
     needs: build
     runs-on: ubuntu-latest
+    environment: production
     timeout-minutes: 15
     permissions:
       contents: write
