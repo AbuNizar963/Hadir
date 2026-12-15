@@ -7,7 +7,7 @@ import {
 import { resetSystemData } from "./test-data-reset";
 import { handleProfileImageRequest } from "./r2";
 import { clearEmployeeDevice } from "./deviceSecurity";
-import { resolveAllowedOrigin } from "./cors";
+import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
 import { isSessionExpired } from "./session-expiry";
 
 type Env = {
@@ -186,6 +186,8 @@ export { base, HadirRealtime };
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const o = origin(request, env);
+    const originRejection = rejectUntrustedOrigin(request, env, true);
+    if (originRejection) return originRejection;
     if (request.method === "OPTIONS") return preflight(o);
     const path = new URL(request.url).pathname;
     if (path.match(/^\/api\/employees\/[^/]+\/avatar$/)) {
