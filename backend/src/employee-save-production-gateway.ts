@@ -394,8 +394,18 @@ async function saveEmployee(
   ) {
     const assignment = await resolveOrganizationAssignment(env.DB, a, {
       organizationId: body.organizationId === "" ? current.organization_id : body.organizationId ?? current.organization_id,
-      branchId: body.branchId === "" ? null : body.branchId ?? current.branch_id,
-      departmentId: body.departmentId === "" ? null : body.departmentId ?? current.department_id,
+      branchId:
+        body.branchId === undefined
+          ? current.branch_id
+          : body.branchId === "" || body.branchId == null
+            ? null
+            : body.branchId,
+      departmentId:
+        body.departmentId === undefined
+          ? current.department_id
+          : body.departmentId === "" || body.departmentId == null
+            ? null
+            : body.departmentId,
     });
     if (!assignment)
       return json({ error: "لا يمكن نقل الموظف خارج النطاق المؤسسي المصرح به" }, 403, o);

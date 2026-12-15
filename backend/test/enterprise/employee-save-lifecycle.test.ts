@@ -118,6 +118,99 @@ test("employee status updates atomically append suspend and resume lifecycle eve
   assert.ok(finalEvents.results.every((row: any) => String(row.reason).trim().length > 0));
 });
 
+test("employee save clears explicitly removed branch and department assignments", async () => {
+  const d1 = createTestDb();
+  d1.d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_type TEXT NOT NULL,
+      role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS organizations (
+      id TEXT PRIMARY KEY,
+      active INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE IF NOT EXISTS branches (
+      id TEXT PRIMARY KEY,
+      organization_id TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE IF NOT EXISTS departments (
+      id TEXT PRIMARY KEY,
+      organization_id TEXT NOT NULL,
+      branch_id TEXT,
+      active INTEGER NOT NULL DEFAULT 1
+    );
+  `);
+  d1.d1.exec(
+    "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at) VALUES('owner-scope-clear','owner-scope-clear','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z')",
+  );
+  d1.d1.exec(
+    "INSERT INTO organizations(id,active) VALUES('org-clear',1)",
+  );
+  d1.d1.exec(
+    "INSERT INTO branches(id,organization_id,active) VALUES('branch-clear','org-clear',1)",
+  );
+  d1.d1.exec(
+    "INSERT INTO departments(id,organization_id,branch_id,active) VALUES('department-clear','org-clear','branch-clear',1)",
+  );
+  d1.d1.exec(
+    "INSERT INTO employees(id,job_number,name,status,organization_id,branch_id,department_id) VALUES('emp-scope-clear','903','موظف اختبار النطاق','active','org-clear','branch-clear','department-clear')",
+  );
+
+  const token = "employee-save-scope-clear-test-token";
+  const hash = await tokenHash(token);
+  await d1.DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  )
+    .bind(
+      "session-scope-clear",
+      "owner-scope-clear",
+      "admin",
+      "owner",
+      hash,
+      new Date().toISOString(),
+      new Date().toISOString(),
+    )
+    .run();
+
+  const response = await employeeSaveGateway.fetch(
+    new Request("https://hadir.test/api/employees/emp-scope-clear", {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ branchId: null, departmentId: null }),
+    }),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(response.status, 200, await response.text());
+  const employee = await d1.DB.prepare(
+    "SELECT organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId FROM employees WHERE id='emp-scope-clear'",
+  ).first<any>();
+  assert.deepEqual(employee, {
+    organizationId: "org-clear",
+    branchId: null,
+    departmentId: null,
+  });
+
+  const transfer = await d1.DB.prepare(
+    "SELECT event_type AS eventType,data_json AS data FROM employee_lifecycle_events WHERE employee_id='emp-scope-clear'",
+  ).first<any>();
+  assert.equal(transfer?.eventType, "TRANSFER");
+  const changes = JSON.parse(transfer.data).transferChanges;
+  assert.equal(changes.branch_id.to, null);
+  assert.equal(changes.department_id.to, null);
+});
+
 test("employee schedule changes are effective-dated and preserve the previous assignment", async () => {
   const d1 = createTestDb();
   d1.d1.exec(`

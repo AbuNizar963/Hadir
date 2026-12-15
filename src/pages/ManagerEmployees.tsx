@@ -929,7 +929,7 @@ export default function ManagerEmployees() {
         gracePeriodMinutes: grace,
         workDays: form.workDays,
         rotationDaysOn: Math.max(1, Number(form.rotationDaysOn) || 7),
-        rotationDaysOff: Math.max(0, Number(form.rotationDaysOff) || 7),
+        rotationDaysOff: Math.max(0, Number(form.rotationDaysOff || 7)),
         rotationStartDate: form.rotationStartDate || null,
         rotationDailyAttendanceEnabled:
           form.scheduleType === "ROTATION" &&

@@ -168,6 +168,11 @@ test("disabling an administrator revokes existing sessions immediately", () => {
   );
 });
 
+const managerEmployeesSource = readFileSync(
+  resolve(process.cwd(), "../../src/pages/ManagerEmployees.tsx"),
+  "utf8",
+);
+
 const employeeSaveSource = readFileSync(
   resolve(process.cwd(), "src/employee-save-production-gateway.ts"),
   "utf8",
@@ -190,4 +195,15 @@ test("employee status changes append effective-dated lifecycle events atomically
   assert.match(employeeSaveSource, /INSERT INTO employee_lifecycle_events/);
   assert.match(employeeSaveSource, /employee_lifecycle_immutable_delete/);
   assert.match(employeeSaveSource, /env\.DB\.batch\(statements\)/);
+});
+
+test("employee form preserves an explicit zero for rotation rest days", () => {
+  assert.match(
+    managerEmployeesSource,
+    /rotationDaysOff: Math\.max\(0, Number\(form\.rotationDaysOff \|\| 7\)\)/,
+  );
+  assert.doesNotMatch(
+    managerEmployeesSource,
+    /Number\(form\.rotationDaysOff\) \|\| 7/,
+  );
 });
