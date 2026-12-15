@@ -1047,8 +1047,6 @@ export default function ManagerLayout({
                           message: diagnostic.message,
                           errorName: diagnostic.errorName,
                           errorMessage: diagnostic.errorMessage,
-                          stack: diagnostic.stack,
-                          componentStack: diagnostic.componentStack,
                           context: diagnostic.context,
                         },
                         null,
