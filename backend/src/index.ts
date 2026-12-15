@@ -8,7 +8,7 @@ import {
   getConfiguredSystemTimeZone,
 } from "./system-timezone";
 import { dayKey } from "./enterprise/time";
-import { isSessionExpired, SESSION_IDLE_TIMEOUT_MS, SESSION_MAX_AGE_MS } from "./session-expiry";
+import { isSessionExpired } from "./session-expiry";
 import {
   employeeStatusFromLifecycle,
   listEmployeeLifecycleEventsForEmployees,
