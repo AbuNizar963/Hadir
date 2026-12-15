@@ -55,6 +55,7 @@ jobs:
               done <<< "${check_ids}"
               exit 0
             fi
+            echo "Waiting for CodeQL annotations (attempt ${attempt}/5)."
             sleep 2
           done
           echo "CodeQL annotations are not available yet.";
