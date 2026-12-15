@@ -14,6 +14,21 @@ function configuredOrigins(env: CorsEnvironment): string[] {
  * Resolve credentialed CORS origins using an explicit allowlist.
  * An empty result means the response must not expose Access-Control-Allow-Origin.
  */
+export function isRequestOriginAllowed(
+  request: Request,
+  env: CorsEnvironment,
+  allowLocalhostWithoutConfig = false,
+): boolean {
+  const incoming = String(request.headers.get("origin") || "")
+    .trim()
+    .replace(/\/$/, "");
+  return !incoming || resolveAllowedOrigin(
+    request,
+    env,
+    allowLocalhostWithoutConfig,
+  ) === incoming;
+}
+
 export function resolveAllowedOrigin(
   request: Request,
   env: CorsEnvironment,
