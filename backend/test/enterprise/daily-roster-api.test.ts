@@ -19,6 +19,8 @@ function ensureEmployeePhone(d1: ReturnType<typeof createTestDb>["d1"]) {
   const columns = d1.db.prepare("PRAGMA table_info(employees)").all() as Array<{ name: string }>;
   if (!columns.some((column) => column.name === "phone"))
     d1.exec("ALTER TABLE employees ADD COLUMN phone TEXT");
+  if (!columns.some((column) => column.name === "specialties_json"))
+    d1.exec("ALTER TABLE employees ADD COLUMN specialties_json TEXT NOT NULL DEFAULT '[]'");
 }
 
 function seedEmployee(d1: ReturnType<typeof createTestDb>["d1"]) {
@@ -27,7 +29,7 @@ function seedEmployee(d1: ReturnType<typeof createTestDb>["d1"]) {
     `INSERT INTO employees(id,job_number,name,status,organization_id,branch_id,department_id)
      VALUES('employee-1','1001','موظف الاختبار','active','org-1','branch-1','dept-1')`,
   );
-  d1.exec("UPDATE employees SET phone='0501234567' WHERE id='employee-1'");
+  d1.exec("UPDATE employees SET phone='0501234567',specialties_json='[\"تمريض\",\"طوارئ\"]',schedule_type='ADMIN',work_start_time='08:00',work_end_time='16:00',work_days_json='[0,1,2,3,4,5,6]' WHERE id='employee-1'");
 }
 
 function seedAssignment(d1: ReturnType<typeof createTestDb>["d1"]) {
@@ -462,6 +464,39 @@ test("monthly save validates actual dates, month membership, specialties, and du
     origin,
   );
   assert.equal(duplicate?.status, 409);
+  assert.equal(d1.db.prepare("SELECT COUNT(*) AS count FROM daily_roster_assignments").get()?.count, 0);
+});
+
+test("daily roster server rejects employees outside the specialty or scheduled workdays", async () => {
+  const { DB, d1 } = createTestDb();
+  seedEmployee(d1);
+  const endpoint = "https://hadir.test/api/enterprise/rosters/daily";
+  const wrongSpecialty = await handleEnterpriseApi(
+    jsonRequest(endpoint, "PUT", {
+      rosterDate: "2026-12-02",
+      specialty: "جراحة",
+      employeeId: "employee-1",
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(wrongSpecialty?.status, 400);
+  assert.match(String(((await wrongSpecialty!.json()) as any).error), /الاختصاص/);
+
+  d1.exec("UPDATE employees SET work_days_json='[0]' WHERE id='employee-1'");
+  const nonWorkday = await handleEnterpriseApi(
+    jsonRequest(endpoint, "PUT", {
+      rosterDate: "2026-12-02",
+      specialty: "تمريض",
+      employeeId: "employee-1",
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(nonWorkday?.status, 400);
+  assert.match(String(((await nonWorkday!.json()) as any).error), /جدول دوامه/);
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS count FROM daily_roster_assignments").get()?.count, 0);
 });
 
