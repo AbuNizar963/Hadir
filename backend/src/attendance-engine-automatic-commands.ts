@@ -468,7 +468,6 @@ export async function runAutomaticAttendance(
 
         if (record) {
           shiftRows.push({ type: record.type, timestamp: record.timestamp });
-          hasShiftIn = true;
           results.push(record);
         }
       }
