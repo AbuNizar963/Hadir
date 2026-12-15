@@ -38,6 +38,7 @@ export default function ManagerLogin() {
     try {
       if (backendEnabled) {
         setSession(null);
+        setManagerSession(null);
         const user = await backendLogin(username, password);
         setManagerSession({
           loginAt: new Date().toISOString(),

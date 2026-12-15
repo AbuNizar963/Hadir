@@ -15,18 +15,16 @@ try {
       "hadir.manager_session",
       JSON.stringify({
         loginAt: cachedAt,
-        name: "مدير الاختبار",
         role: "owner",
-        jobNumber: "manager-offline",
-        accountId: "manager-offline-1",
+        cacheScopeId: "opaque-manager-offline-1",
       }),
     );
     localStorage.setItem("hadir.api.token.admin", "offline-e2e-token");
     localStorage.setItem(
-      "hadir.cloud-data-cache.v1",
+      "hadir.cloud-data-cache.v2",
       JSON.stringify({
-        schemaVersion: 1,
-        accountId: "manager-offline-1",
+        schemaVersion: 2,
+        scopeId: "opaque-manager-offline-1",
         cachedAt,
         attendance: [
           {

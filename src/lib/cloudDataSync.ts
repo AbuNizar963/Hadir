@@ -7,6 +7,7 @@ import {
 import { setD1View } from "@/lib/d1View";
 import {
   clearCloudDataCache,
+  migrateLegacyCloudDataCache,
   readCloudDataCache,
   saveCloudDataCache,
 } from "@/lib/cloudDataCache";
@@ -16,9 +17,24 @@ const MANAGER_SESSION_KEY = "hadir.manager_session";
 const ADMIN_ROLES = new Set(["owner", "manager", "supervisor"]);
 
 type ManagerCacheScope = {
-  accountId: string;
+  scopeId: string;
   token: string;
 };
+
+function createManagerCacheScopeId(): string {
+  if (typeof crypto === "undefined") {
+    throw new Error("Secure random generation is unavailable");
+  }
+  if (typeof crypto.randomUUID === "function") {
+    return `manager-cache-${crypto.randomUUID()}`;
+  }
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  const randomId = Array.from(bytes, (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  return `manager-cache-${randomId}`;
+}
 
 function currentManagerCacheScope(): ManagerCacheScope | null {
   if (typeof window === "undefined") return null;
@@ -30,14 +46,34 @@ function currentManagerCacheScope(): ManagerCacheScope | null {
 
     const session = JSON.parse(rawSession) as {
       accountId?: unknown;
+      cacheScopeId?: unknown;
+      loginAt?: unknown;
       role?: unknown;
     };
-    const accountId =
+    const legacyAccountId =
       typeof session.accountId === "string" ? session.accountId.trim() : "";
+    let scopeId =
+      typeof session.cacheScopeId === "string" ? session.cacheScopeId.trim() : "";
     const role = typeof session.role === "string" ? session.role : "";
 
-    if (!accountId || !ADMIN_ROLES.has(role)) return null;
-    return { accountId, token };
+    if (!ADMIN_ROLES.has(role)) return null;
+
+    if (!scopeId) {
+      scopeId = createManagerCacheScopeId();
+      if (legacyAccountId) {
+        migrateLegacyCloudDataCache(legacyAccountId, scopeId);
+      }
+      localStorage.setItem(
+        MANAGER_SESSION_KEY,
+        JSON.stringify({
+          loginAt: typeof session.loginAt === "string" ? session.loginAt : "",
+          role,
+          cacheScopeId: scopeId,
+        }),
+      );
+    }
+
+    return { scopeId, token };
   } catch {
     return null;
   }
@@ -45,13 +81,13 @@ function currentManagerCacheScope(): ManagerCacheScope | null {
 
 /**
  * Restore only the current authenticated manager's recent cache.
- * The cache is deliberately scoped to an account and expires after 24 hours.
+ * The cache uses a random session scope and expires after 24 hours.
  */
 export function restoreLocalCloudDataCache(): { cachedAt: string } | null {
   const scope = currentManagerCacheScope();
   if (!scope) return null;
 
-  const cached = readCloudDataCache(scope.accountId);
+  const cached = readCloudDataCache(scope.scopeId);
   if (!cached) return null;
 
   setD1View({
@@ -71,7 +107,7 @@ export function getLocalCloudDataCacheInfo(): { cachedAt: string } | null {
   const scope = currentManagerCacheScope();
   if (!scope) return null;
 
-  const cached = readCloudDataCache(scope.accountId);
+  const cached = readCloudDataCache(scope.scopeId);
   return cached ? { cachedAt: cached.cachedAt } : null;
 }
 
@@ -98,7 +134,7 @@ export async function hydrateLocalData() {
     const scopeAtCompletion = currentManagerCacheScope();
     if (
       !scopeAtCompletion ||
-      scopeAtStart.accountId !== scopeAtCompletion.accountId ||
+      scopeAtStart.scopeId !== scopeAtCompletion.scopeId ||
       scopeAtStart.token !== scopeAtCompletion.token
     ) {
       // A manager may have logged out or switched accounts while the reads
@@ -113,7 +149,7 @@ export async function hydrateLocalData() {
     // The in-memory snapshot remains usable if browser storage is unavailable.
     if (scopeAtCompletion) {
       const saved = saveCloudDataCache({
-        accountId: scopeAtCompletion.accountId,
+        scopeId: scopeAtCompletion.scopeId,
         cachedAt: new Date().toISOString(),
         attendance,
         requests,

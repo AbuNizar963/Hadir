@@ -220,12 +220,12 @@ export default {
           ok ? 200 : 503,
           origin,
         );
-      } catch (error) {
+      } catch {
         return json(
           {
             ok: false,
             apiVersion: "hadir-api-0043",
-            error: error instanceof Error ? error.message : String(error),
+            error: "خدمة النظام غير متاحة مؤقتًا.",
           },
           503,
           origin,
@@ -373,7 +373,6 @@ export default {
         return json(
           {
             error: "AVATAR_DB_UPDATE_FAILED",
-            detail: error instanceof Error ? error.message : String(error),
           },
           500,
           origin,
@@ -690,11 +689,10 @@ export default {
           Number(payload.year || new Date().getUTCFullYear()),
         );
         return json(result, 200, origin);
-      } catch (error) {
+      } catch {
         return json(
           {
-            error:
-              error instanceof Error ? error.message : "تعذر تحديث تقويم العطل",
+            error: "تعذر تحديث تقويم العطل. تحقق من البيانات ثم أعد المحاولة.",
           },
           400,
           origin,

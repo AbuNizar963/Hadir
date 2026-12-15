@@ -283,12 +283,12 @@ export default {
       try {
         const row = await env.DB.prepare("SELECT 1 AS ok").first<any>();
         return json({ ok: true, d1: Boolean(row?.ok === 1) }, 200, origin);
-      } catch (error) {
+      } catch {
         return json(
           {
             ok: false,
             d1: false,
-            error: error instanceof Error ? error.message : String(error),
+            error: "خدمة قاعدة البيانات غير متاحة مؤقتًا.",
           },
           503,
           origin,

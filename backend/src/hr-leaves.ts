@@ -451,9 +451,9 @@ export async function handleHrLeaveApi(
           now(),
         )
         .run();
-    } catch (error) {
+    } catch {
       return json(
-        { error: "تعذر إنشاء نوع الإجازة", detail: String(error) },
+        { error: "تعذر إنشاء نوع الإجازة" },
         409,
         origin,
       );
@@ -601,10 +601,10 @@ export async function handleHrLeaveApi(
             createdAt,
           ),
         ]);
-      } catch (error) {
+      } catch {
         await attachmentBucket.delete(key).catch(() => undefined);
         return json(
-          { error: "تعذر تسجيل المرفق", detail: String(error) },
+          { error: "تعذر تسجيل المرفق" },
           409,
           origin,
         );
@@ -945,7 +945,7 @@ export async function handleHrLeaveApi(
           origin,
         );
       }
-    } catch (error) {
+    } catch {
       const existing = await env.DB.prepare(
         "SELECT id,status,employee_id,created_by FROM hr_leave_requests WHERE idempotency_key=? LIMIT 1",
       )
@@ -967,7 +967,7 @@ export async function handleHrLeaveApi(
           origin,
         );
       return json(
-        { error: "تعذر إنشاء طلب الإجازة", detail: String(error) },
+        { error: "تعذر إنشاء طلب الإجازة" },
         409,
         origin,
       );
@@ -1847,7 +1847,7 @@ export async function handleHrLeaveApi(
           .run();
       } catch (error) {
         return json(
-          { error: "يوجد تفويض نشط لهذه المرحلة", detail: String(error) },
+          { error: "يوجد تفويض نشط لهذه المرحلة" },
           409,
           origin,
         );

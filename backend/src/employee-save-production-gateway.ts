@@ -779,11 +779,10 @@ async function saveEmployee(
       );
     }
     await env.DB.batch(statements);
-  } catch (error) {
+  } catch {
     return json(
       {
         error: "تعذر تحديث بيانات الموظف",
-        detail: error instanceof Error ? error.message : String(error),
       },
       409,
       o,
@@ -858,12 +857,11 @@ export default {
       } catch (error) {
         console.error("employee save failed", {
           employeeId: decodeURIComponent(match[1]),
-          error,
+          errorName: error instanceof Error ? error.name : "UnknownError",
         });
         return json(
           {
             error: "تعذر حفظ بيانات الموظف",
-            detail: error instanceof Error ? error.message : String(error),
           },
           500,
           o,

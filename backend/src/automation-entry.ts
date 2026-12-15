@@ -463,13 +463,10 @@ export default {
           );
         }
         return json({ error: "إجراء غير مدعوم" }, 400, o);
-      } catch (error) {
+      } catch {
         return json(
           {
-            error:
-              error instanceof Error
-                ? error.message
-                : "تعذر تنفيذ إعداد الموظفين الجماعي",
+            error: "تعذر تنفيذ إعداد الموظفين الجماعي",
           },
           500,
           o,
@@ -511,15 +508,12 @@ export default {
       try {
         const result = await resetSystemData(env, mode, a.id);
         return json(result, result.ok ? 200 : 207, o);
-      } catch (error) {
+      } catch {
         return json(
           {
             ok: false,
             mode,
-            error:
-              error instanceof Error
-                ? error.message
-                : "تعذر تنفيذ إعادة ضبط النظام.",
+            error: "تعذر تنفيذ إعادة ضبط النظام.",
             message: "فشلت عملية إعادة الضبط. راجع الخطأ قبل إعادة المحاولة.",
           },
           500,

@@ -136,6 +136,7 @@ export default function ReportArchive() {
             batch.nextEmployeeCursor ?? employeeCursor + 1,
           );
         }
+        // Persist numeric pagination offsets only; no employee data, names, or tokens are stored.
         sessionStorage.setItem(
           archiveCursorKey,
           JSON.stringify({ cursor, employeeCursor }),

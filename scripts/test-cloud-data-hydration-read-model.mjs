@@ -33,7 +33,7 @@ assert.match(
 );
 assert.match(
   cloudSync,
-  /scopeAtStart\.accountId !== scopeAtCompletion\.accountId[\s\S]*?scopeAtStart\.token !== scopeAtCompletion\.token/,
+  /scopeAtStart\.scopeId !== scopeAtCompletion\.scopeId[\s\S]*?scopeAtStart\.token !== scopeAtCompletion\.token/,
   "a response started under an earlier manager session must not overwrite the current read model",
 );
 assert.match(
@@ -71,5 +71,16 @@ assert.match(d1View, /audit:\s*AuditEntry\[\]/);
 assert.match(storage, /getD1View\(\)\.attendance/);
 assert.match(storage, /getD1View\(\)\.requests/);
 assert.match(storage, /getD1View\(\)\.audit/);
+assert.doesNotMatch(
+  storage,
+  /localStorage\.setItem\([\s\S]{0,140}employeeId:/,
+  "employee identifiers must remain in memory and be rehydrated from the backend",
+);
+assert.doesNotMatch(
+  storage,
+  /localStorage\.setItem\([\s\S]{0,140}accountId:/,
+  "manager account identifiers must not be persisted in browser session storage",
+);
+assert.match(storage, /cacheScopeId/);
 
 console.log("Cloud hydration read-model regression checks passed.");

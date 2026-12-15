@@ -240,6 +240,7 @@ function LaunchGateway() {
             role: admin.role,
             jobNumber: admin.username,
             accountId: admin.id,
+            cacheScopeId: currentManager()?.cacheScopeId,
           });
           setState("manager");
           return;

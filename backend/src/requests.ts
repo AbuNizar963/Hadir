@@ -491,14 +491,13 @@ export async function handleRequests(
         "/employee/notifications",
         `request-created:${requestId}`,
       );
-    } catch (error) {
+    } catch {
       return json(
         {
           ok: true,
           id: requestId,
           status: "pending",
           notification: "pending",
-          detail: error instanceof Error ? error.message : String(error),
           startDate,
           endDate,
         },
@@ -571,9 +570,8 @@ export async function handleRequests(
         "/employee/notifications",
         `request-decision:${requestMatch[1]}:${status}`,
       );
-    } catch (error) {
-      notificationWarning =
-        error instanceof Error ? error.message : String(error);
+    } catch {
+      notificationWarning = "notification-failed";
     }
     return json(
       {

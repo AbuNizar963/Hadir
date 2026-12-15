@@ -16,7 +16,7 @@ Object.defineProperty(globalThis, "localStorage", {
   },
 });
 
-test("diagnostics retain standard and non-standard errors with React metadata", () => {
+test("diagnostics retain safe error metadata without persisting stack traces", () => {
   clearDiagnostics();
   const error = new Error("render failed");
   error.name = "RenderError";
@@ -30,8 +30,9 @@ test("diagnostics retain standard and non-standard errors with React metadata", 
   assert.equal(entry.outcome, "failed");
   assert.equal(entry.name, "RenderError");
   assert.equal(entry.message, "تعذر العرض");
-  assert.equal(entry.stack, error.stack);
-  assert.equal(entry.componentStack, " at BrokenWidget (Widget.tsx:10:2)");
+  assert.equal("stack" in entry, false);
+  assert.equal("componentStack" in entry, false);
+  assert.equal("componentStack" in (entry.context || {}), false);
   assert.equal(getDiagnostics()[0]?.code, "APP_RENDER_ERROR");
 
   const text = recordDiagnostic("error", "UNHANDLED_PROMISE", "Promise failed", "plain rejection");

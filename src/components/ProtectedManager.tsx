@@ -139,6 +139,7 @@ export default function ProtectedManager({
             role,
             jobNumber: user.username,
             accountId: user.id,
+            cacheScopeId: local?.cacheScopeId,
           });
           setState("authorized");
         } else {

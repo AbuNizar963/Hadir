@@ -233,11 +233,10 @@ export async function generateDailyReportPdf(
       actionTimeout: 90000,
     });
     if (!rendered.ok) {
-      const detail = await rendered.text().catch(() => "");
+      await rendered.body?.cancel().catch(() => undefined);
       return new Response(
         JSON.stringify({
           error: "تعذر إنشاء PDF",
-          detail: detail.slice(0, 1000),
         }),
         {
           status: 502,
@@ -262,11 +261,10 @@ export async function generateDailyReportPdf(
         "cache-control": "no-store, no-cache, must-revalidate",
       },
     });
-  } catch (error) {
+  } catch {
     return new Response(
       JSON.stringify({
         error: "تعذر إنشاء PDF",
-        detail: error instanceof Error ? error.message : String(error),
       }),
       {
         status: 502,

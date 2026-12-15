@@ -21,6 +21,10 @@ import {
   hydrateLocalData,
   restoreLocalCloudDataCache,
 } from "@/lib/cloudDataSync";
+import {
+  clearCloudDataCache,
+  migrateLegacyCloudDataCache,
+} from "@/lib/cloudDataCache";
 import { DEFAULT_SYSTEM_TIME_ZONE } from "@/lib/systemTimezone";
 
 export type { EmployeeRequest, RequestType } from "@/types";
@@ -181,14 +185,90 @@ export interface ManagerSession {
   role?: string;
   jobNumber?: string;
   accountId?: string;
+  cacheScopeId?: string;
+}
+
+const sessionMemory = new Map<string, unknown>();
+
+function normalizePersistedManagerRole(role: unknown): string {
+  if (role === "owner") return "owner";
+  if (role === "manager") return "manager";
+  if (role === "supervisor") return "supervisor";
+  return "manager";
+}
+
+function createManagerCacheScopeId(): string {
+  if (typeof crypto === "undefined") {
+    throw new Error("Secure random generation is unavailable");
+  }
+  if (typeof crypto.randomUUID === "function") {
+    return `manager-cache-${crypto.randomUUID()}`;
+  }
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  const randomId = Array.from(bytes, (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  return `manager-cache-${randomId}`;
 }
 
 function readSession<T>(key: string): T | null {
+  if (sessionMemory.has(key)) return (sessionMemory.get(key) as T | null) ?? null;
   if (typeof window === "undefined") return null;
+
+  // Employee identity is rehydrated from the authenticated backend session.
+  // Never persist employee identifiers, names, or job numbers in browser storage.
+  if (key === K.SESSION) {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      // The session remains unavailable until the backend can rehydrate it.
+    }
+    return null;
+  }
+
+  if (key !== K.MANAGER_SESSION) return null;
 
   try {
     const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (typeof parsed.role !== "string") return null;
+
+    const legacyAccountId =
+      typeof parsed.accountId === "string" ? parsed.accountId.trim() : "";
+    const cacheScopeId =
+      typeof parsed.cacheScopeId === "string" && parsed.cacheScopeId.trim()
+        ? parsed.cacheScopeId.trim()
+        : createManagerCacheScopeId();
+
+    // Preserve a valid pre-upgrade offline snapshot while replacing its
+    // account identifier with a random, non-identifying cache scope.
+    if (!parsed.cacheScopeId && legacyAccountId) {
+      migrateLegacyCloudDataCache(legacyAccountId, cacheScopeId);
+    }
+
+    const safeSession = {
+      loginAt: typeof parsed.loginAt === "string" ? parsed.loginAt : "",
+      role: parsed.role,
+      name: "الإدارة",
+      cacheScopeId,
+    };
+    const persistedSession = {
+      loginAt: safeSession.loginAt,
+      role: safeSession.role,
+      cacheScopeId: safeSession.cacheScopeId,
+    };
+
+    try {
+      if (raw !== JSON.stringify(persistedSession)) {
+        localStorage.setItem(key, JSON.stringify(persistedSession));
+      }
+    } catch {
+      // The sanitized in-memory identity remains usable when storage is blocked.
+    }
+
+    return safeSession as T;
   } catch {
     return null;
   }
@@ -198,10 +278,67 @@ function writeSession<T>(key: string, value: T | null): void {
   if (typeof window === "undefined") return;
 
   if (value === null) {
-    localStorage.removeItem(key);
-  } else {
-    localStorage.setItem(key, JSON.stringify(value));
+    sessionMemory.delete(key);
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      // Logout must continue even when browser storage is unavailable.
+    }
+    if (key === K.MANAGER_SESSION) clearCloudDataCache();
+    return;
   }
+
+  if (key === K.SESSION) {
+    sessionMemory.set(key, value);
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      // Employee session details remain in memory for the active tab only.
+    }
+    return;
+  }
+
+  if (key === K.MANAGER_SESSION) {
+    const session = value as ManagerSession;
+    let existing: Record<string, unknown> = {};
+    try {
+      const raw = localStorage.getItem(key);
+      existing = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    } catch {
+      existing = {};
+    }
+
+    const cacheScopeId =
+      typeof existing.cacheScopeId === "string" && existing.cacheScopeId.trim()
+        ? existing.cacheScopeId.trim()
+        : createManagerCacheScopeId();
+    const persistedRole =
+      typeof existing.role === "string" &&
+      ["owner", "manager", "supervisor"].includes(existing.role)
+        ? existing.role
+        : normalizePersistedManagerRole(session.role);
+    const persistedLoginAt =
+      typeof existing.loginAt === "string" && existing.loginAt
+        ? existing.loginAt
+        : new Date().toISOString();
+
+    sessionMemory.set(key, { ...session, cacheScopeId });
+    try {
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          loginAt: persistedLoginAt,
+          role: persistedRole,
+          cacheScopeId,
+        }),
+      );
+    } catch {
+      // The manager session remains usable in memory; offline restore needs storage.
+    }
+    return;
+  }
+
+  throw new Error("Unsupported session storage key");
 }
 
 export function getSession(): Session | null {

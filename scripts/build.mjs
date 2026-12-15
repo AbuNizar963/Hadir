@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, constants as fsConstants, existsSync, fstatSync, ftruncateSync, mkdirSync, openSync, readFileSync, writeFileSync, writeSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 
 const vitePackage = new URL("../node_modules/vite/package.json", import.meta.url);
@@ -8,6 +8,61 @@ function run(command, args) {
   if (result.error) return false;
   if (result.status !== 0) process.exit(result.status ?? 1);
   return true;
+}
+
+// Keep each read/modify/write operation on one descriptor and refuse
+// symlink targets so a path swap cannot redirect build output I/O.
+function updateRegularFile(path, update) {
+  const flags = fsConstants.O_RDWR | (fsConstants.O_NOFOLLOW || 0);
+  const descriptor = openSync(path, flags);
+  try {
+    if (!fstatSync(descriptor).isFile()) {
+      throw new Error(`Refusing to update a non-regular build file: ${path}`);
+    }
+    const current = readFileSync(descriptor, "utf8");
+    const next = update(current);
+    if (typeof next !== "string") {
+      throw new TypeError(`Build file updater must return text: ${path}`);
+    }
+    if (next !== current) {
+      ftruncateSync(descriptor, 0);
+      const buffer = Buffer.from(next, "utf8");
+      let offset = 0;
+      while (offset < buffer.length) {
+        const written = writeSync(
+          descriptor,
+          buffer,
+          offset,
+          buffer.length - offset,
+          offset,
+        );
+        if (written === 0) {
+          throw new Error(`Unable to finish writing build output: ${path}`);
+        }
+        offset += written;
+      }
+    }
+    return next;
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
+function writeRegularFile(path, content) {
+  const flags =
+    fsConstants.O_WRONLY |
+    fsConstants.O_CREAT |
+    fsConstants.O_TRUNC |
+    (fsConstants.O_NOFOLLOW || 0);
+  const descriptor = openSync(path, flags, 0o644);
+  try {
+    if (!fstatSync(descriptor).isFile()) {
+      throw new Error(`Refusing to write a non-regular build file: ${path}`);
+    }
+    writeFileSync(descriptor, content, "utf8");
+  } finally {
+    closeSync(descriptor);
+  }
 }
 
 if (!existsSync(vitePackage)) {
@@ -37,12 +92,16 @@ run("npx", ["vite", "build"]);
 const configuredBasePath = process.env.VITE_BASE_PATH || "/";
 const basePath = `/${configuredBasePath.replace(/^\/+|\/+$/g, "")}/`.replace("//", "/");
 const manifestUrl = new URL("../dist/manifest.webmanifest", import.meta.url);
-if (existsSync(manifestUrl)) {
-  const manifest = JSON.parse(readFileSync(manifestUrl, "utf8"));
-  manifest.id = basePath;
-  manifest.start_url = basePath;
-  manifest.scope = basePath;
-  writeFileSync(manifestUrl, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+try {
+  updateRegularFile(manifestUrl, (content) => {
+    const manifest = JSON.parse(content);
+    manifest.id = basePath;
+    manifest.start_url = basePath;
+    manifest.scope = basePath;
+    return `${JSON.stringify(manifest, null, 2)}\n`;
+  });
+} catch (error) {
+  if (error?.code !== "ENOENT") throw error;
 }
 
 const sourceHeaderScan = spawnSync("grep", ["-RIlE", "خدمة الدوام اليومية|reportSettings\\.brandName", "src/pages/DailyAttendanceReports.tsx", "dist"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -74,23 +133,28 @@ const faviconVersion = encodeURIComponent(commitSha);
 const emittedFiles = ["index.html", "manifest.webmanifest", "sw.js"];
 for (const fileName of emittedFiles) {
   const fileUrl = new URL(`../dist/${fileName}`, import.meta.url);
-  if (!existsSync(fileUrl)) continue;
-  const content = readFileSync(fileUrl, "utf8");
-  const versioned = content
-    .replaceAll("./manifest.webmanifest", `./manifest.webmanifest?v=${faviconVersion}`)
-    .replaceAll("./favicon.svg", `./favicon.svg?v=${faviconVersion}`)
-    .replaceAll("/favicon.svg", `/favicon.svg?v=${faviconVersion}`);
-  if (versioned !== content) writeFileSync(fileUrl, versioned, "utf8");
+  try {
+    updateRegularFile(fileUrl, (content) =>
+      content
+        .replaceAll("./manifest.webmanifest", `./manifest.webmanifest?v=${faviconVersion}`)
+        .replaceAll("./favicon.svg", `./favicon.svg?v=${faviconVersion}`)
+        .replaceAll("/favicon.svg", `/favicon.svg?v=${faviconVersion}`),
+    );
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
 }
 
 const serviceWorkerUrl = new URL("../dist/sw.js", import.meta.url);
-if (existsSync(serviceWorkerUrl)) {
-  const serviceWorker = readFileSync(serviceWorkerUrl, "utf8");
-  const versionedServiceWorker = serviceWorker.replace(
-    '"__HADIR_BUILD_VERSION__"',
-    JSON.stringify(commitSha),
+try {
+  updateRegularFile(serviceWorkerUrl, (serviceWorker) =>
+    serviceWorker.replace(
+      '"__HADIR_BUILD_VERSION__"',
+      JSON.stringify(commitSha),
+    ),
   );
-  if (versionedServiceWorker !== serviceWorker) writeFileSync(serviceWorkerUrl, versionedServiceWorker, "utf8");
+} catch (error) {
+  if (error?.code !== "ENOENT") throw error;
 }
 
 mkdirSync(new URL("../dist/", import.meta.url), { recursive: true });

@@ -234,9 +234,11 @@ function addDeviceCookie(
   });
 }
 function errorResponse(error: unknown, origin: string) {
-  const message =
-    error instanceof Error ? error.message : "Internal Worker error";
-  return new Response(JSON.stringify({ ok: false, error: message }), {
+  console.error(
+    "worker request failed",
+    error instanceof Error ? error.name : "UnknownError",
+  );
+  return new Response(JSON.stringify({ ok: false, error: "Internal Worker error" }), {
     status: 500,
     headers: {
       ...cors(origin),

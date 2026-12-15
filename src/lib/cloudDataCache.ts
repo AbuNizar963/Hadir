@@ -5,7 +5,7 @@ import type {
 } from "@/types";
 
 export type CloudDataCacheSnapshot = {
-  accountId: string;
+  scopeId: string;
   cachedAt: string;
   attendance: AttendanceRecord[];
   requests: EmployeeRequest[];
@@ -18,8 +18,9 @@ export interface CloudDataCacheStorage {
   removeItem(key: string): void;
 }
 
-const CACHE_KEY = "hadir.cloud-data-cache.v1";
-const CACHE_SCHEMA_VERSION = 1;
+const CACHE_KEY = "hadir.cloud-data-cache.v2";
+const LEGACY_CACHE_KEY = "hadir.cloud-data-cache.v1";
+const CACHE_SCHEMA_VERSION = 2;
 export const CLOUD_DATA_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
 
@@ -160,22 +161,22 @@ export function saveCloudDataCache(
   if (!resolved || !isRecord(snapshot)) return false;
 
   if (
-    typeof snapshot.accountId !== "string" ||
+    typeof snapshot.scopeId !== "string" ||
     typeof snapshot.cachedAt !== "string" ||
     !isValidSnapshotData(snapshot)
   ) {
     return false;
   }
 
-  const accountId = snapshot.accountId.trim();
+  const scopeId = snapshot.scopeId.trim();
   const cachedAt = Date.parse(snapshot.cachedAt);
-  if (!accountId || !Number.isFinite(cachedAt)) {
+  if (!scopeId || !Number.isFinite(cachedAt)) {
     return false;
   }
 
   const stored: StoredCloudDataCache = {
     schemaVersion: CACHE_SCHEMA_VERSION,
-    accountId,
+    scopeId,
     cachedAt: new Date(cachedAt).toISOString(),
     attendance: snapshot.attendance,
     requests: snapshot.requests,
@@ -193,12 +194,12 @@ export function saveCloudDataCache(
 }
 
 export function readCloudDataCache(
-  accountId: string,
+  scopeId: string,
   storage?: CloudDataCacheStorage,
   now = new Date(),
 ): CloudDataCacheSnapshot | null {
   const resolved = resolveStorage(storage);
-  const scope = accountId.trim();
+  const scope = scopeId.trim();
   if (!resolved || !scope) return null;
 
   try {
@@ -209,7 +210,7 @@ export function readCloudDataCache(
     if (
       !isRecord(parsed) ||
       parsed.schemaVersion !== CACHE_SCHEMA_VERSION ||
-      parsed.accountId !== scope ||
+      parsed.scopeId !== scope ||
       typeof parsed.cachedAt !== "string" ||
       !isValidSnapshotData(parsed)
     ) {
@@ -227,7 +228,7 @@ export function readCloudDataCache(
     }
 
     return {
-      accountId: scope,
+      scopeId: scope,
       cachedAt: new Date(cachedAtMs).toISOString(),
       attendance: parsed.attendance,
       requests: parsed.requests,
@@ -235,6 +236,61 @@ export function readCloudDataCache(
     };
   } catch {
     return null;
+  }
+}
+
+export function migrateLegacyCloudDataCache(
+  legacyAccountId: string,
+  scopeId: string,
+  storage?: CloudDataCacheStorage,
+  now = new Date(),
+): boolean {
+  const resolved = resolveStorage(storage);
+  const legacyScope = legacyAccountId.trim();
+  const nextScope = scopeId.trim();
+  if (!resolved || !legacyScope || !nextScope) return false;
+
+  try {
+    const raw = resolved.getItem(LEGACY_CACHE_KEY);
+    if (!raw) return false;
+
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      !isRecord(parsed) ||
+      parsed.schemaVersion !== 1 ||
+      parsed.accountId !== legacyScope ||
+      typeof parsed.cachedAt !== "string" ||
+      !isValidSnapshotData(parsed)
+    ) {
+      resolved.removeItem(LEGACY_CACHE_KEY);
+      return false;
+    }
+
+    const cachedAtMs = Date.parse(parsed.cachedAt);
+    const ageMs = now.getTime() - cachedAtMs;
+    if (
+      !Number.isFinite(cachedAtMs) ||
+      ageMs < -MAX_CLOCK_SKEW_MS ||
+      ageMs > CLOUD_DATA_CACHE_MAX_AGE_MS
+    ) {
+      resolved.removeItem(LEGACY_CACHE_KEY);
+      return false;
+    }
+
+    const migrated = saveCloudDataCache(
+      {
+        scopeId: nextScope,
+        cachedAt: new Date(cachedAtMs).toISOString(),
+        attendance: parsed.attendance,
+        requests: parsed.requests,
+        audit: parsed.audit,
+      },
+      resolved,
+    );
+    if (migrated) resolved.removeItem(LEGACY_CACHE_KEY);
+    return migrated;
+  } catch {
+    return false;
   }
 }
 
@@ -246,6 +302,7 @@ export function clearCloudDataCache(
 
   try {
     resolved.removeItem(CACHE_KEY);
+    resolved.removeItem(LEGACY_CACHE_KEY);
     // Remove the legacy split cache as well so logout clears all copies.
     resolved.removeItem("hadir.attendance");
     resolved.removeItem("hadir.requests");
