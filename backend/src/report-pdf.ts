@@ -233,7 +233,7 @@ export async function generateDailyReportPdf(
       actionTimeout: 90000,
     });
     if (!rendered.ok) {
-      const detail = await rendered.text().catch(() => "");
+      await rendered.body?.cancel().catch(() => undefined);
       return new Response(
         JSON.stringify({
           error: "تعذر إنشاء PDF",
