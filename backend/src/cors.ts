@@ -29,6 +29,31 @@ export function isRequestOriginAllowed(
   ) === incoming;
 }
 
+export function rejectUntrustedOrigin(
+  request: Request,
+  env: CorsEnvironment,
+  allowLocalhostWithoutConfig = false,
+): Response | null {
+  if (isRequestOriginAllowed(request, env, allowLocalhostWithoutConfig)) {
+    return null;
+  }
+
+  return new Response(
+    JSON.stringify({
+      ok: false,
+      error: "مصدر الطلب غير مسموح به.",
+    }),
+    {
+      status: 403,
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store",
+        vary: "Origin",
+      },
+    },
+  );
+}
+
 export function resolveAllowedOrigin(
   request: Request,
   env: CorsEnvironment,
