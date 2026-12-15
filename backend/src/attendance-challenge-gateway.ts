@@ -1,5 +1,5 @@
 import base, { HadirRealtime } from "./worker-entry";
-import { isRequestOriginAllowed, resolveAllowedOrigin } from "./cors";
+import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
 import {
   claimAttendanceChallenge,
   createAttendanceChallenge,
@@ -77,14 +77,8 @@ export { HadirRealtime };
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
-    if (!isRequestOriginAllowed(request, env, true)) {
-      return json(
-        { ok: false, error: "مصدر الطلب غير مسموح به." },
-        403,
-        request,
-        env,
-      );
-    }
+    const originRejection = rejectUntrustedOrigin(request, env, true);
+    if (originRejection) return originRejection;
 
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/$/, "") || "/";
