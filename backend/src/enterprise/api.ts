@@ -98,6 +98,14 @@ async function canAccessEmployee(env: Env, actor: Actor, employeeId: string) {
   return administratorCanAccessEmployee(env.DB, actor, employeeId);
 }
 
+async function scopedEmployeeIds(
+  env: Env,
+  actor: Actor,
+): Promise<Set<string> | null> {
+  const ids = await listEmployeeIdsInScope(env.DB, actor);
+  return ids === null ? null : new Set(ids || []);
+}
+
 async function dailyRosterEligibility(
   env: Env,
   employeeId: string,
@@ -273,9 +281,10 @@ export async function handleEnterpriseApi(
     const employeeIds = (rosterEmployees.results || []).map((row) => String(row.employeeId || ""));
     if (!employeeIds.length)
       return json({ error: "لا يمكن إرسال جدول فارغ للاعتماد." }, 409, origin);
-    if (currentActor.role !== "owner") {
+    const allowedEmployeeIds = await scopedEmployeeIds(env, currentActor);
+    if (allowedEmployeeIds) {
       for (const employeeId of employeeIds) {
-        if (!(await canAccessEmployee(env, currentActor, employeeId)))
+        if (!allowedEmployeeIds.has(employeeId))
           return json({ error: "لا يمكنك اعتماد جدول يحتوي على موظفين خارج نطاقك الإداري." }, 403, origin);
       }
     }
@@ -450,9 +459,7 @@ export async function handleEnterpriseApi(
   if (path === "/api/enterprise/rosters/daily/documents" && req.method === "POST") {
     if (!canManage(currentActor))
       return json({ error: "غير مصرح" }, 403, origin);
-    const allowedEmployeeIds = currentActor.role === "owner"
-      ? null
-      : new Set((await listEmployeeIdsInScope(env.DB, currentActor)) || []);
+    const allowedEmployeeIds = await scopedEmployeeIds(env, currentActor);
     const input = await body(req);
     const month = String(input.month || "").trim();
     const specialty = String(input.specialty || "").trim();
@@ -617,9 +624,10 @@ export async function handleEnterpriseApi(
       return json({ error: "تعذرت قراءة النسخة المحفوظة للتحقق من النطاق الإداري" }, 409, origin);
     }
     const rows = Array.isArray(snapshot.assignments) ? snapshot.assignments : [];
+    const allowedEmployeeIds = await scopedEmployeeIds(env, currentActor);
     for (const row of rows) {
       const employeeId = String(row?.employeeId || "").trim();
-      if (!employeeId || !(await canAccessEmployee(env, currentActor, employeeId)))
+      if (!employeeId || (allowedEmployeeIds && !allowedEmployeeIds.has(employeeId)))
         return json({ error: "لا يمكنك إلغاء إصدار يتضمن موظفين خارج نطاقك الإداري" }, 403, origin);
     }
     const existingCancellation = await env.DB.prepare(
@@ -661,9 +669,10 @@ export async function handleEnterpriseApi(
     )
       .bind(start, end, specialty, specialty)
       .all();
+    const allowedEmployeeIds = await scopedEmployeeIds(env, currentActor);
     const assignments: any[] = [];
     for (const row of result.results || []) {
-      if (await canAccessEmployee(env, currentActor, String(row.employeeId)))
+      if (!allowedEmployeeIds || allowedEmployeeIds.has(String(row.employeeId)))
         assignments.push(row);
     }
     const templates = await env.DB.prepare(
@@ -712,10 +721,12 @@ export async function handleEnterpriseApi(
           continue;
         const rows = Array.isArray(snapshot.assignments) ? snapshot.assignments : [];
         let inScope = true;
-        for (const row of rows) {
-          if (!(await canAccessEmployee(env, currentActor, String(row.employeeId || "")))) {
-            inScope = false;
-            break;
+        if (allowedEmployeeIds) {
+          for (const row of rows) {
+            if (!allowedEmployeeIds.has(String(row.employeeId || ""))) {
+              inScope = false;
+              break;
+            }
           }
         }
         if (inScope) {
@@ -783,9 +794,7 @@ export async function handleEnterpriseApi(
       )
         return json({ error: "الشهر والاختصاص أو قائمة الاختصاصات مطلوبة" }, 400, origin);
       const allowedSpecialties = hasSpecialties ? new Set<string>(specialties) : null;
-      const allowedEmployeeIds = currentActor.role === "owner"
-        ? null
-        : new Set((await listEmployeeIdsInScope(env.DB, currentActor)) || []);
+      const allowedEmployeeIds = await scopedEmployeeIds(env, currentActor);
       const rows = input.assignments as Array<Record<string, unknown>>;
       const preparedRows: Array<{ row: Record<string, unknown>; date: string; employeeId: string; specialty: string; employee?: any }> = [];
       const seen = new Set<string>();
