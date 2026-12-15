@@ -263,7 +263,6 @@ export async function generateDailyReportPdf(
       },
     });
   } catch {
-    // Keep internal renderer errors and stack details in server-side telemetry only.
     return new Response(
       JSON.stringify({
         error: "تعذر إنشاء PDF",
