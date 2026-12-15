@@ -106,29 +106,19 @@ async function scopedEmployeeIds(
   return ids === null ? null : new Set(ids || []);
 }
 
-async function dailyRosterEligibility(
-  env: Env,
-  employeeId: string,
+function dailyRosterEligibility(
+  employee: any | null | undefined,
+  lifecycleEvents: any[],
   rosterDate: string,
   specialty: string,
 ) {
-  const employee = await env.DB.prepare(
-    `SELECT id,status,specialties_json AS specialtiesJson,
-            schedule_type AS scheduleType,rotation_start_date AS rotationStartDate,
-            work_start_time AS workStartTime,work_end_time AS workEndTime,
-            rotation_days_on AS rotationDaysOn,rotation_days_off AS rotationDaysOff,
-            work_days_json AS workDaysJson
-       FROM employees WHERE id=? LIMIT 1`,
-  ).bind(employeeId).first<any>();
   if (!employee) return { ok: false as const, reason: "employee-missing" as const };
-
   const fallbackStatus: EmployeeRecord["status"] =
     employee.status === "active" ? "active"
       : employee.status === "suspended" ? "suspended"
         : "terminated";
-  const effectiveStatus = await resolveEmployeeStatusAt(
-    env.DB,
-    employeeId,
+  const effectiveStatus = employeeStatusFromLifecycle(
+    lifecycleEvents,
     rosterDate,
     fallbackStatus,
   );
