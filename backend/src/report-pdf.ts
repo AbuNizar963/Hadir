@@ -237,7 +237,6 @@ export async function generateDailyReportPdf(
       return new Response(
         JSON.stringify({
           error: "تعذر إنشاء PDF",
-          detail: detail.slice(0, 1000),
         }),
         {
           status: 502,
