@@ -816,6 +816,7 @@ export async function handleEnterpriseApi(
         item.employee = await env.DB.prepare(
           "SELECT name,job_number AS jobNumber,phone FROM employees WHERE id=? LIMIT 1",
         ).bind(item.employeeId).first<any>();
+        if (!item.employee) return json({ error: "الموظف غير موجود" }, 404, origin);
       }
 
       let count = 0;
@@ -911,6 +912,7 @@ export async function handleEnterpriseApi(
       )
         .bind(employeeId)
         .first<any>();
+      if (!targetEmployee) return json({ error: "الموظف غير موجود" }, 404, origin);
       const duplicate = await env.DB.prepare(
         `SELECT id FROM daily_roster_assignments
           WHERE roster_date=? AND specialty=? AND employee_id=? AND id<>? LIMIT 1`,
@@ -952,6 +954,7 @@ export async function handleEnterpriseApi(
       return json({ error: dailyRosterEligibilityMessage(singleEligibility.reason) }, status, origin);
     }
     const employee = await env.DB.prepare("SELECT name,job_number AS jobNumber,phone FROM employees WHERE id=? LIMIT 1").bind(employeeId).first<any>();
+    if (!employee) return json({ error: "الموظف غير موجود" }, 404, origin);
     const now = new Date().toISOString();
     const id = String(input.id || `${rosterDate}:${specialty}:${employeeId}`);
     await env.DB.prepare(
