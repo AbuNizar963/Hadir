@@ -111,4 +111,24 @@ test("production Worker rejects an untrusted Origin before attendance challenge 
 
   assert.equal(response.status, 403);
   assert.equal(response.headers.get("access-control-allow-origin"), null);
+
+  const preflightResponse = await attendanceChallengeWorker.fetch(
+    new Request("https://api.hadir.test/api/attendance/challenge", {
+      method: "OPTIONS",
+      headers: {
+        origin: "https://attacker.example",
+        "access-control-request-method": "POST",
+      },
+    }),
+    {
+      APP_ORIGIN: "https://hadir-9rq.pages.dev",
+    } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(preflightResponse.status, 403);
+  assert.equal(
+    preflightResponse.headers.get("access-control-allow-origin"),
+    null,
+  );
 });
