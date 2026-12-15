@@ -36,6 +36,7 @@ import { generateId } from "@/lib/utils";
 import { hash } from "@/lib/hash";
 import type { Employee, EscapeEvent, Location, ScheduleType } from "@/types";
 import { summarizeEmployeeConfigurationHealth } from "@/lib/employeeConfigurationHealth";
+import { normalizeRotationDaysOff } from "@/lib/employee-schedule";
 import {
   getSystemTimeZone,
   zonedDateTimeToIso,
@@ -929,7 +930,7 @@ export default function ManagerEmployees() {
         gracePeriodMinutes: grace,
         workDays: form.workDays,
         rotationDaysOn: Math.max(1, Number(form.rotationDaysOn) || 7),
-        rotationDaysOff: Math.max(0, Number(form.rotationDaysOff || 7)),
+        rotationDaysOff: normalizeRotationDaysOff(form.rotationDaysOff),
         rotationStartDate: form.rotationStartDate || null,
         rotationDailyAttendanceEnabled:
           form.scheduleType === "ROTATION" &&

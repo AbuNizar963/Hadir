@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { normalizeRotationDaysOff } from "../../../src/lib/employee-schedule";
 
 const source = readFileSync(resolve(process.cwd(), "src/index.ts"), "utf8");
 
@@ -168,11 +169,6 @@ test("disabling an administrator revokes existing sessions immediately", () => {
   );
 });
 
-const managerEmployeesSource = readFileSync(
-  resolve(process.cwd(), "../src/pages/ManagerEmployees.tsx"),
-  "utf8",
-);
-
 const employeeSaveSource = readFileSync(
   resolve(process.cwd(), "src/employee-save-production-gateway.ts"),
   "utf8",
@@ -197,13 +193,10 @@ test("employee status changes append effective-dated lifecycle events atomically
   assert.match(employeeSaveSource, /env\.DB\.batch\(statements\)/);
 });
 
-test("employee form preserves an explicit zero for rotation rest days", () => {
-  assert.match(
-    managerEmployeesSource,
-    /rotationDaysOff: Math\.max\(0, Number\(form\.rotationDaysOff \|\| 7\)\)/,
-  );
-  assert.doesNotMatch(
-    managerEmployeesSource,
-    /Number\(form\.rotationDaysOff\) \|\| 7/,
-  );
+test("rotation rest-day normalization preserves zero and defaults invalid values safely", () => {
+  assert.equal(normalizeRotationDaysOff(0), 0);
+  assert.equal(normalizeRotationDaysOff(7), 7);
+  assert.equal(normalizeRotationDaysOff(-2), 0);
+  assert.equal(normalizeRotationDaysOff(Number.NaN), 7);
+  assert.equal(normalizeRotationDaysOff(Number.POSITIVE_INFINITY), 7);
 });
