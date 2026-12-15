@@ -1,6 +1,7 @@
 import base from "./attendance-safety-gateway";
 import { HadirRealtime } from "./realtime";
 import { resolveAllowedOrigin } from "./cors";
+import { isSessionExpired } from "./session-expiry";
 import {
   archiveClosedMonth,
   deleteReportArchive,
@@ -75,11 +76,16 @@ async function archiveActor(request: Request, env: Env) {
   try {
     const h = await hashToken(token);
     const s = await env.DB.prepare(
-      "SELECT user_id AS userId,user_type AS userType FROM auth_sessions WHERE token_hash=? AND revoked_at IS NULL LIMIT 1",
+      "SELECT user_id AS userId,user_type AS userType,created_at AS createdAt,last_seen_at AS lastSeenAt,revoked_at AS revokedAt FROM auth_sessions WHERE token_hash=? LIMIT 1",
     )
       .bind(h)
       .first<any>();
-    if (!s || s.userType !== "admin") return null;
+    if (!s || s.revokedAt || s.userType !== "admin") return null;
+    if (isSessionExpired(s.createdAt, s.lastSeenAt)) {
+      await env.DB.prepare("UPDATE auth_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL")
+        .bind(new Date().toISOString(), h).run().catch(() => undefined);
+      return null;
+    }
     return await env.DB.prepare(
       "SELECT id,name,role FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
     )
