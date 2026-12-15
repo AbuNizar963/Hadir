@@ -119,6 +119,7 @@ export function validateDailyRosterEmployee(
       rotation.onDays < 1 ||
       !Number.isInteger(rotation.offDays) ||
       rotation.offDays < 0 ||
+      !isDateKey(rotation.anchorDate) ||
       cycleLength <= 0 ||
       elapsedDays < 0 ||
       elapsedDays % cycleLength >= rotation.onDays
