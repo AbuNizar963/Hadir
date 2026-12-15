@@ -26,7 +26,21 @@ function updateRegularFile(path, update) {
     }
     if (next !== current) {
       ftruncateSync(descriptor, 0);
-      writeSync(descriptor, next, 0, "utf8");
+      const buffer = Buffer.from(next, "utf8");
+      let offset = 0;
+      while (offset < buffer.length) {
+        const written = writeSync(
+          descriptor,
+          buffer,
+          offset,
+          buffer.length - offset,
+          offset,
+        );
+        if (written === 0) {
+          throw new Error(`Unable to finish writing build output: ${path}`);
+        }
+        offset += written;
+      }
     }
     return next;
   } finally {
