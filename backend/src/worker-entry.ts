@@ -90,7 +90,7 @@ async function archiveActor(request: Request, env: Env) {
   }
 }
 function cors(request: Request, env: Env) {
-  return resolveAllowedOrigin(request, env);
+  return resolveAllowedOrigin(request, env, true);
 }
 function json(data: unknown, status: number, o: string) {
   return new Response(JSON.stringify(data), {
