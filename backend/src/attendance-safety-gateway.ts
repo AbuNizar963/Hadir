@@ -1,6 +1,6 @@
 import production, { HadirRealtime } from "./attendance-production-gateway";
 import { handleAdministrativeAttendancePreparation } from "./attendance-engine-admin-commands";
-import { resolveAllowedOrigin } from "./cors";
+import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
 export { HadirRealtime };
 type Env = {
   DB: D1Database;
@@ -87,6 +87,9 @@ function sanitizeAttendanceResponse(response: Response) {
 }
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
+    const originRejection = rejectUntrustedOrigin(request, env, true);
+    if (originRejection) return originRejection;
+
     const url = new URL(request.url),
       attendanceGet =
         (url.pathname === "/api/attendance" ||
