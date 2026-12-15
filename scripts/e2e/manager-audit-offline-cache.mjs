@@ -23,7 +23,7 @@ try {
     );
     localStorage.setItem("hadir.api.token.admin", "offline-e2e-token");
     localStorage.setItem(
-      "hadir.cloud-data-cache.v1",
+      "hadir.cloud-data-cache.v2",
       JSON.stringify({
         schemaVersion: 1,
         accountId: "manager-offline-1",
