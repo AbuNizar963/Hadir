@@ -283,7 +283,7 @@ export default {
       try {
         const row = await env.DB.prepare("SELECT 1 AS ok").first<any>();
         return json({ ok: true, d1: Boolean(row?.ok === 1) }, 200, origin);
-      } catch (error) {
+      } catch {
         return json(
           {
             ok: false,
