@@ -781,7 +781,7 @@ export default {
         await env.DB.prepare("UPDATE employees SET job_number=? WHERE id=?")
           .bind(nextJobNumber, employeeId)
           .run();
-      } catch (error) {
+      } catch {
         return json(
           {
             error: "تعذر تحديث الرقم الوظيفي",
