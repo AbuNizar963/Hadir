@@ -785,7 +785,6 @@ export default {
         return json(
           {
             error: "تعذر تحديث الرقم الوظيفي",
-            detail: error instanceof Error ? error.message : String(error),
           },
           409,
           origin,
