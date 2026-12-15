@@ -22,6 +22,7 @@ import {
   listEmployees,
   listEvaluations,
   listScheduleAssignments,
+  listScheduleAssignmentsForEmployees,
   listTimeEvents,
   listTimeZoneHistory,
   logEnterpriseAudit,
@@ -111,6 +112,8 @@ function dailyRosterEligibility(
   lifecycleEvents: any[],
   rosterDate: string,
   specialty: string,
+  scheduleAssignments: any[] = [],
+  timeZone = "UTC",
 ) {
   const employeeId = Object.prototype.hasOwnProperty.call(
     employee || {},
@@ -133,6 +136,8 @@ function dailyRosterEligibility(
     { ...employee, status: effectiveStatus },
     specialty,
     rosterDate,
+    scheduleAssignments,
+    timeZone,
   );
 }
 
@@ -531,10 +536,12 @@ export async function handleEnterpriseApi(
         return json({ error: "لا يمكنك إصدار وثيقة تتضمن موظفاً خارج نطاقك" }, 403, origin);
     }
     const selectedEmployeeIds = [...new Set(selectedRows.map((row: any) => String(row.employeeId || "")).filter(Boolean))];
-    const lifecycleByEmployee = await listEmployeeLifecycleEventsForEmployees(
-      env.DB,
-      selectedEmployeeIds,
-    );
+    const [lifecycleByEmployee, schedulesByEmployee, rosterTimeZone] =
+      await Promise.all([
+        listEmployeeLifecycleEventsForEmployees(env.DB, selectedEmployeeIds),
+        listScheduleAssignmentsForEmployees(env.DB, selectedEmployeeIds),
+        systemTimeZone(env),
+      ]);
     const assignments: any[] = [];
     for (const row of selectedRows) {
       const key = `${row.rosterDate}\u0000${row.specialty}\u0000${row.employeeId}`;
@@ -543,6 +550,8 @@ export async function handleEnterpriseApi(
         lifecycleByEmployee[String(row.employeeId)] || [],
         String(row.rosterDate),
         String(row.specialty),
+        schedulesByEmployee[String(row.employeeId)] || [],
+        rosterTimeZone,
       );
       if (!eligibility.ok)
         return json({ error: dailyRosterEligibilityMessage(eligibility.reason) }, 409, origin);
@@ -838,10 +847,12 @@ export async function handleEnterpriseApi(
         employeeRows.push(...(batch.results || []));
       }
       const employeeById = new Map(employeeRows.map((employee) => [String(employee.id), employee]));
-      const lifecycleByEmployee = await listEmployeeLifecycleEventsForEmployees(
-        env.DB,
-        uniqueEmployeeIds,
-      );
+      const [lifecycleByEmployee, schedulesByEmployee, rosterTimeZone] =
+        await Promise.all([
+          listEmployeeLifecycleEventsForEmployees(env.DB, uniqueEmployeeIds),
+          listScheduleAssignmentsForEmployees(env.DB, uniqueEmployeeIds),
+          systemTimeZone(env),
+        ]);
       for (const item of preparedRows) {
         if (allowedEmployeeIds && !allowedEmployeeIds.has(item.employeeId))
           return json({ error: "لا يمكنك إسناد أحد الموظفين المحددين" }, 403, origin);
@@ -851,6 +862,8 @@ export async function handleEnterpriseApi(
           lifecycleByEmployee[item.employeeId] || [],
           item.date,
           item.specialty,
+          schedulesByEmployee[item.employeeId] || [],
+          rosterTimeZone,
         );
         if (!eligibility.ok) {
           const status = eligibility.reason === "employee-missing" ? 404 : 400;
@@ -946,12 +959,19 @@ export async function handleEnterpriseApi(
       )
         .bind(employeeId)
         .first<any>();
-      const lifecycleEvents = await listEmployeeLifecycleEvents(env.DB, employeeId);
+      const [lifecycleEvents, scheduleAssignments, rosterTimeZone] =
+        await Promise.all([
+          listEmployeeLifecycleEvents(env.DB, employeeId),
+          listScheduleAssignments(env.DB, employeeId),
+          systemTimeZone(env),
+        ]);
       const editEligibility = dailyRosterEligibility(
         targetEmployee,
         lifecycleEvents,
         rosterDate,
         String(existing.specialty),
+        scheduleAssignments,
+        rosterTimeZone,
       );
       if (!editEligibility.ok) {
         const status = editEligibility.reason === "employee-missing" ? 404 : 400;
@@ -995,12 +1015,19 @@ export async function handleEnterpriseApi(
               rotation_days_off AS rotationDaysOff,work_days_json AS workDaysJson
          FROM employees WHERE id=? LIMIT 1`,
     ).bind(employeeId).first<any>();
-    const lifecycleEvents = await listEmployeeLifecycleEvents(env.DB, employeeId);
+    const [lifecycleEvents, scheduleAssignments, rosterTimeZone] =
+      await Promise.all([
+        listEmployeeLifecycleEvents(env.DB, employeeId),
+        listScheduleAssignments(env.DB, employeeId),
+        systemTimeZone(env),
+      ]);
     const singleEligibility = dailyRosterEligibility(
       employee,
       lifecycleEvents,
       rosterDate,
       specialty,
+      scheduleAssignments,
+      rosterTimeZone,
     );
     if (!singleEligibility.ok) {
       const status = singleEligibility.reason === "employee-missing" ? 404 : 400;
