@@ -42,6 +42,7 @@ const ADMIN_TOKEN_KEY = "hadir.api.token.admin";
 const EMPLOYEE_TOKEN_KEY = "hadir.api.token.employee";
 const EMPLOYEE_SESSION_KEY = "hadir.session";
 const MANAGER_SESSION_KEY = "hadir.manager_session";
+const ADMIN_ROLES = new Set(["owner", "manager", "supervisor"]);
 function createRequestId(): string {
   try {
     return (
@@ -62,12 +63,12 @@ function readStoredJson<T>(key: string): T | null {
   }
 }
 function hasEmployeeSession(): boolean {
-  return Boolean(readStoredToken(EMPLOYEE_TOKEN_KEY));
+  return Boolean(tokenForRole("employee"));
 }
 function hasManagerSession(): boolean {
   const session = readStoredJson<{ role?: string }>(MANAGER_SESSION_KEY);
   return Boolean(
-    readStoredToken(ADMIN_TOKEN_KEY) &&
+    tokenForRole("admin") &&
       session?.role &&
       ADMIN_ROLES.has(session.role),
   );
