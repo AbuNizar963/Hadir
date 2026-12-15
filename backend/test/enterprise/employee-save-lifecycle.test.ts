@@ -367,3 +367,77 @@ test("rotation schedule updates reject missing or invalid start times and invali
   assert.equal(saved?.workStartTime, "08:00");
   assert.equal(saved?.workEndTime, "16:00");
 });
+
+test("employee save reports a safe request ID and rolls back the full batch on a database failure", async () => {
+  const d1 = createTestDb();
+  d1.d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_type TEXT NOT NULL,
+      role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS employee_checkout_policies (
+      employee_id TEXT PRIMARY KEY,
+      early_checkout_minutes INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
+  `);
+  d1.d1.exec(
+    "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at) VALUES('owner-failure','owner-failure','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z')",
+  );
+  d1.d1.exec(
+    "INSERT INTO employees(id,job_number,name,status) VALUES('emp-failure','901','موظف قبل الفشل','active')",
+  );
+
+  // Force the final audit statement in the transactional batch to fail,
+  // after the employee update and lifecycle-event insert have been attempted.
+  d1.d1.exec(`
+    CREATE TRIGGER reject_employee_save_audit
+    BEFORE INSERT ON enterprise_audit_log
+    BEGIN
+      SELECT RAISE(ABORT, 'forced employee-save test failure');
+    END;
+  `);
+
+  const token = "employee-save-failure-path-test-token";
+  const hash = await tokenHash(token);
+  await d1.DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind("session-failure", "owner-failure", "admin", "owner", hash, new Date().toISOString(), new Date().toISOString()).run();
+
+  const requestId = "employee-save-test-request-901";
+  const response = await employeeSaveGateway.fetch(
+    new Request("https://hadir.test/api/employees/emp-failure", {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+        "x-request-id": requestId,
+      },
+      body: JSON.stringify({ status: "suspended" }),
+    }),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(response.status, 500);
+  const body = await response.json() as { error?: string; requestId?: string };
+  assert.equal(body.error, "تعذر تحديث بيانات الموظف");
+  assert.equal(body.requestId, requestId);
+  assert.equal(JSON.stringify(body).includes("forced employee-save test failure"), false);
+
+  const employee = await d1.DB.prepare(
+    "SELECT status FROM employees WHERE id='emp-failure'",
+  ).first<any>();
+  assert.equal(employee?.status, "active");
+
+  const lifecycleEvents = await d1.DB.prepare(
+    "SELECT COUNT(*) AS count FROM employee_lifecycle_events WHERE employee_id='emp-failure'",
+  ).first<any>();
+  assert.equal(Number(lifecycleEvents?.count || 0), 0);
+});
