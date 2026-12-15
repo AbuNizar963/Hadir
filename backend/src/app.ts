@@ -220,7 +220,7 @@ export default {
           ok ? 200 : 503,
           origin,
         );
-      } catch (error) {
+      } catch {
         return json(
           {
             ok: false,
@@ -689,7 +689,7 @@ export default {
           Number(payload.year || new Date().getUTCFullYear()),
         );
         return json(result, 200, origin);
-      } catch (error) {
+      } catch {
         return json(
           {
             error: "تعذر تحديث تقويم العطل. تحقق من البيانات ثم أعد المحاولة.",
