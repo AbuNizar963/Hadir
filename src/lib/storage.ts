@@ -300,7 +300,7 @@ function writeSession<T>(key: string, value: T | null): void {
 
   if (key === K.MANAGER_SESSION) {
     const session = value as ManagerSession;
-    let existing: Record<string, unknown> = {};
+    let existing: Record<string, unknown>;
     try {
       const raw = localStorage.getItem(key);
       existing = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};

@@ -272,10 +272,10 @@ export async function recordAttendance(
       reason: "تعذّر التحقق من موقعك. يرجى تعطيل أدوات تغيير الموقع.",
     };
 
-  let targetLat = Number(settings.workSiteLat),
-    targetLng = Number(settings.workSiteLng),
-    targetRadius = Number(settings.radiusMeters),
-    targetLocationId = String(employee.locationId || "main");
+  let targetLat: number;
+  let targetLng: number;
+  let targetRadius: number;
+  let targetLocationId: string;
   if (backendEnabled) {
     try {
       const remote = await getBackendEmployeeLocation();

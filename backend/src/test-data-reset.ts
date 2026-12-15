@@ -281,7 +281,7 @@ async function verifyDatabase(db: D1Database): Promise<void> {
   try {
     quickCheck = await db.prepare("PRAGMA quick_check").first<Record<string, unknown>>();
   } catch (error) {
-    throw new Error(`RESET_DATABASE_QUICK_CHECK_ERROR:${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(`RESET_DATABASE_QUICK_CHECK_ERROR:${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
   const quickValue = quickCheck ? Object.values(quickCheck)[0] : null;
   if (String(quickValue || "").toLowerCase() !== "ok")
@@ -291,7 +291,7 @@ async function verifyDatabase(db: D1Database): Promise<void> {
   try {
     foreignKeys = await db.prepare("PRAGMA foreign_key_check").all<Record<string, unknown>>();
   } catch (error) {
-    throw new Error(`RESET_DATABASE_FOREIGN_KEY_CHECK_ERROR:${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(`RESET_DATABASE_FOREIGN_KEY_CHECK_ERROR:${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
   if ((foreignKeys.results || []).length)
     throw new Error(`RESET_FOREIGN_KEY_CHECK_FAILED:${JSON.stringify(foreignKeys.results.slice(0, 10))}`);
@@ -320,7 +320,7 @@ export async function resetSystemData(
       "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
     ).all<{ name: string }>());
   } catch (error) {
-    throw new Error(`RESET_SCHEMA_READ_FAILED:${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(`RESET_SCHEMA_READ_FAILED:${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
   // Cloudflare D1 exposes internal _cf_* tables in sqlite_master on some
   // deployments, but access to their PRAGMA metadata is intentionally denied.
@@ -363,7 +363,7 @@ export async function resetSystemData(
         `PRAGMA foreign_key_list(${quoteIdentifier(child)})`,
       ).all<{ table: string }>());
     } catch (error) {
-      throw new Error(`RESET_FOREIGN_KEY_SCHEMA_READ_FAILED:${child}:${error instanceof Error ? error.message : String(error)}`);
+      throw new Error(`RESET_FOREIGN_KEY_SCHEMA_READ_FAILED:${child}:${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
     for (const row of rows.results || []) {
       const parent = safeTableName(row.table);
@@ -403,6 +403,7 @@ export async function resetSystemData(
       throw new Error(
         "RESET_R2_PREFLIGHT_FAILED:" + job.name + ":" +
           (error instanceof Error ? error.message : String(error)),
+        { cause: error },
       );
     }
   }
@@ -492,7 +493,7 @@ export async function resetSystemData(
   try {
     results = await measureResetPhase(onPhase, "d1.batch", "execute_delete_batch", "d1", () => env.DB.batch(statements));
   } catch (error) {
-    throw new Error(`RESET_D1_BATCH_FAILED:${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(`RESET_D1_BATCH_FAILED:${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
   const deleted: Record<string, number> = {};
   operations.forEach((operation, index) => {
