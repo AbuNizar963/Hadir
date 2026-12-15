@@ -8,6 +8,7 @@ import { resetSystemData } from "./test-data-reset";
 import { handleProfileImageRequest } from "./r2";
 import { clearEmployeeDevice } from "./deviceSecurity";
 import { resolveAllowedOrigin } from "./cors";
+import { isSessionExpired } from "./session-expiry";
 
 type Env = {
   DB: D1Database;
@@ -86,11 +87,16 @@ async function actor(request: Request, env: Env) {
   try {
     const h = await hashToken(token);
     const s = await env.DB.prepare(
-      "SELECT user_id AS userId,user_type AS userType FROM auth_sessions WHERE token_hash=? AND revoked_at IS NULL LIMIT 1",
+      "SELECT user_id AS userId,user_type AS userType,created_at AS createdAt,last_seen_at AS lastSeenAt,revoked_at AS revokedAt FROM auth_sessions WHERE token_hash=? LIMIT 1",
     )
       .bind(h)
       .first<any>();
-    if (!s || s.userType !== "admin") return null;
+    if (!s || s.revokedAt || s.userType !== "admin") return null;
+    if (isSessionExpired(s.createdAt, s.lastSeenAt)) {
+      await env.DB.prepare("UPDATE auth_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL")
+        .bind(new Date().toISOString(), h).run().catch(() => undefined);
+      return null;
+    }
     return await env.DB.prepare(
       "SELECT id,name,role,active FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
     )
@@ -113,11 +119,16 @@ async function profileImageActor(
   try {
     const h = await hashToken(token);
     const s = await env.DB.prepare(
-      "SELECT user_id AS userId,user_type AS userType,role FROM auth_sessions WHERE token_hash=? AND revoked_at IS NULL LIMIT 1",
+      "SELECT user_id AS userId,user_type AS userType,role,created_at AS createdAt,last_seen_at AS lastSeenAt,revoked_at AS revokedAt FROM auth_sessions WHERE token_hash=? LIMIT 1",
     )
       .bind(h)
       .first<any>();
-    if (!s) return null;
+    if (!s || s.revokedAt) return null;
+    if (isSessionExpired(s.createdAt, s.lastSeenAt)) {
+      await env.DB.prepare("UPDATE auth_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL")
+        .bind(new Date().toISOString(), h).run().catch(() => undefined);
+      return null;
+    }
     if (s.userType === "admin") {
       const row = await env.DB.prepare(
         "SELECT id,username,name,role,active FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
