@@ -16,6 +16,7 @@ import {
 } from "./enterprise/service";
 import { dayKey } from "./enterprise/time";
 import { resolveEmployeeAttendanceLocation } from "./attendance-location";
+import { safeErrorSummary } from "./diagnostics";
 import type {
   EventProvenance,
   IngestEventInput,
@@ -67,12 +68,7 @@ async function enqueueDerivativeRebuild(
   },
 ) {
   const now = new Date().toISOString();
-  const errorText =
-    input.error instanceof Error
-      ? input.error.message
-      : input.error
-        ? String(input.error)
-        : null;
+  const errorText = input.error ? safeErrorSummary(input.error) : null;
   try {
     await env.DB.prepare(
       `INSERT INTO attendance_derivative_rebuild_queue
@@ -283,7 +279,7 @@ export async function processAttendanceDerivativeRebuildQueue(
       )
         .bind(
           availableAt,
-          error instanceof Error ? error.message : String(error),
+          safeErrorSummary(error),
           new Date().toISOString(),
           row.id,
         )
