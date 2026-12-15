@@ -1,6 +1,6 @@
 import base from "./attendance-safety-gateway";
 import { HadirRealtime } from "./realtime";
-import { resolveAllowedOrigin } from "./cors";
+import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
 import { isSessionExpired } from "./session-expiry";
 import {
   archiveClosedMonth,
@@ -125,6 +125,8 @@ export default {
     const url = new URL(request.url),
       path = url.pathname,
       o = cors(request, env);
+    const originRejection = rejectUntrustedOrigin(request, env, true);
+    if (originRejection) return originRejection;
     if (request.method === "OPTIONS")
       return new Response(null, {
         status: 204,
