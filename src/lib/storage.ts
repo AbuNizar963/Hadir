@@ -201,7 +201,7 @@ function readSession<T>(key: string): T | null {
       const safeSession = {
         employeeId: parsed.employeeId,
         jobNumber: parsed.employeeId,
-        name: "",
+        name: "الموظف",
         loginAt: typeof parsed.loginAt === "string" ? parsed.loginAt : "",
         role: typeof parsed.role === "string" ? parsed.role : undefined,
       };
@@ -224,7 +224,7 @@ function readSession<T>(key: string): T | null {
         loginAt: typeof parsed.loginAt === "string" ? parsed.loginAt : "",
         role: parsed.role,
         accountId: typeof parsed.accountId === "string" ? parsed.accountId : undefined,
-        name: "",
+        name: "الإدارة",
       };
       const persistedSession = {
         loginAt: safeSession.loginAt,
