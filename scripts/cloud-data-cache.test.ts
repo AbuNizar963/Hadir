@@ -151,7 +151,7 @@ describe("scoped cloud data cache", () => {
 
     expect(
       readCloudDataCache(
-        accountId,
+        scopeId,
         storage,
         new Date(cachedAt.getTime() + CLOUD_DATA_CACHE_MAX_AGE_MS + 1),
       ),
