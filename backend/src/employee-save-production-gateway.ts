@@ -9,7 +9,7 @@ import { administratorCanAccessEmployee, resolveOrganizationAssignment } from ".
 import { addDays, dayKey } from "./enterprise/time";
 import { DEFAULT_POLICY_VERSION } from "./enterprise/types";
 import { resolveEmployeeStatusAt } from "./enterprise/repository";
-import { resolveAllowedOrigin } from "./cors";
+import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
 import { isSessionExpired } from "./session-expiry";
 
 type Env = {
@@ -48,13 +48,6 @@ const json = (data: unknown, status = 200, origin = "") =>
       "cache-control": "no-store",
     },
   });
-
-function isAllowedOrigin(req: Request, env: Env) {
-  const incoming = String(req.headers.get("origin") || "")
-    .trim()
-    .replace(/\/$/, "");
-  return !incoming || resolveAllowedOrigin(req, env, true) === incoming;
-}
 
 function origin(req: Request, env: Env) {
   return resolveAllowedOrigin(req, env, true);
@@ -821,9 +814,9 @@ export { HadirRealtime };
 
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext) {
+    const originRejection = rejectUntrustedOrigin(req, env, true);
+    if (originRejection) return originRejection;
     const o = origin(req, env);
-    if (!isAllowedOrigin(req, env))
-      return json({ error: "مصدر الطلب غير مسموح به." }, 403, o);
     if (req.method === "OPTIONS") return preflight(req, env, o);
     const url = new URL(req.url);
     if (url.pathname.replace(/\/$/, "") === "/api/reports/daily/pdf") {
