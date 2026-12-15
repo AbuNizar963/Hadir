@@ -112,7 +112,8 @@ function dailyRosterEligibility(
   rosterDate: string,
   specialty: string,
 ) {
-  if (!employee) return { ok: false as const, reason: "employee-missing" as const };
+  if (!employee || !(employee.id || employee.employeeRecordId))
+    return { ok: false as const, reason: "employee-missing" as const };
   const fallbackStatus: EmployeeRecord["status"] =
     employee.status === "active" ? "active"
       : employee.status === "suspended" ? "suspended"
@@ -502,7 +503,7 @@ export async function handleEnterpriseApi(
       `SELECT r.id,r.roster_date AS rosterDate,r.specialty,r.employee_id AS employeeId,
               r.position,e.phone AS phone,r.notes,r.sort_order AS sortOrder,
               e.name AS employeeName,e.job_number AS jobNumber,
-              e.status AS employeeStatus,e.specialties_json AS specialtiesJson,
+              e.id AS employeeRecordId,e.status AS status,e.specialties_json AS specialtiesJson,
               e.schedule_type AS scheduleType,e.rotation_start_date AS rotationStartDate,
               e.work_start_time AS workStartTime,e.work_end_time AS workEndTime,
               e.rotation_days_on AS rotationDaysOn,e.rotation_days_off AS rotationDaysOff,
@@ -514,16 +515,26 @@ export async function handleEnterpriseApi(
     )
       .bind(start, end)
       .all<any>();
-    const assignments: any[] = [];
-    for (const row of result.results || []) {
+    const selectedRows = (result.results || []).filter((row: any) => {
       const key = `${row.rosterDate}\u0000${row.specialty}\u0000${row.employeeId}`;
-      if (allowedSpecialties && !allowedSpecialties.has(String(row.specialty))) continue;
-      if (requestedKeys && !requestedKeys.has(key)) continue;
+      return (!allowedSpecialties || allowedSpecialties.has(String(row.specialty)))
+        && (!requestedKeys || requestedKeys.has(key));
+    });
+    for (const row of selectedRows) {
       if (allowedEmployeeIds && !allowedEmployeeIds.has(String(row.employeeId)))
         return json({ error: "لا يمكنك إصدار وثيقة تتضمن موظفاً خارج نطاقك" }, 403, origin);
-      const eligibility = await dailyRosterEligibility(
-        env,
-        String(row.employeeId),
+    }
+    const selectedEmployeeIds = [...new Set(selectedRows.map((row: any) => String(row.employeeId || "")).filter(Boolean))];
+    const lifecycleByEmployee = await listEmployeeLifecycleEventsForEmployees(
+      env.DB,
+      selectedEmployeeIds,
+    );
+    const assignments: any[] = [];
+    for (const row of selectedRows) {
+      const key = `${row.rosterDate}\u0000${row.specialty}\u0000${row.employeeId}`;
+      const eligibility = dailyRosterEligibility(
+        row,
+        lifecycleByEmployee[String(row.employeeId)] || [],
         String(row.rosterDate),
         String(row.specialty),
       );
