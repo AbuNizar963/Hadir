@@ -41,7 +41,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
-          ANALYSIS_SHA: ${{ github.sha }}
+          ANALYSIS_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         shell: bash
         run: |
           for attempt in 1 2 3 4 5; do
@@ -51,7 +51,7 @@ jobs:
                 [[ -z "${check_id}" ]] && continue
                 echo "CodeQL annotations for check run ${check_id}:"
                 gh api "repos/${REPOSITORY}/check-runs/${check_id}/annotations" \
-                  --jq '.[] | "(.annotation_level)\t(.path):(.start_line)\t(.message)"' || true
+                  --jq '.[] | "\\(.annotation_level)\t\\(.path):\\(.start_line)\t\\(.message)"' || true
               done <<< "${check_ids}"
               exit 0
             fi
