@@ -28,6 +28,13 @@ test("session expiry uses the shared maximum age and idle timeout boundaries", (
   );
 });
 
+test("session timestamps too far in the future fail closed", () => {
+  const now = Date.UTC(2026, 11, 15, 12, 0, 0);
+  const future = new Date(now + 6 * 60 * 1000).toISOString();
+
+  assert.equal(isSessionExpired(future, future, now), true);
+});
+
 test("malformed or missing session timestamps fail closed", () => {
   const now = Date.UTC(2026, 11, 15, 12, 0, 0);
   assert.equal(isSessionExpired(null, new Date(now).toISOString(), now), true);
