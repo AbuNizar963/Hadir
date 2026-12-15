@@ -413,6 +413,37 @@ export async function listScheduleAssignments(
   return (rows.results || []).map(rowToSchedule);
 }
 
+export async function listScheduleAssignmentsForEmployees(
+  db: D1Database,
+  employeeIds: string[],
+): Promise<Record<string, ScheduleAssignment[]>> {
+  const grouped: Record<string, ScheduleAssignment[]> = {};
+  const uniqueIds = [
+    ...new Set(employeeIds.map((id) => String(id || "").trim()).filter(Boolean)),
+  ];
+
+  for (let offset = 0; offset < uniqueIds.length; offset += 400) {
+    const batch = uniqueIds.slice(offset, offset + 400);
+    if (!batch.length) continue;
+
+    const placeholders = batch.map(() => "?").join(",");
+    const rows = await db
+      .prepare(
+        `SELECT * FROM schedule_assignments
+          WHERE employee_id IN (${placeholders})
+          ORDER BY employee_id ASC,effective_from ASC`,
+      )
+      .bind(...batch)
+      .all<ScheduleRow>();
+
+    for (const row of rows.results || []) {
+      (grouped[row.employee_id] ||= []).push(rowToSchedule(row));
+    }
+  }
+
+  return grouped;
+}
+
 export async function createScheduleAssignment(
   db: D1Database,
   input: Omit<ScheduleAssignment, "createdAt"> & { createdAt?: string },
