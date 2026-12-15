@@ -288,7 +288,7 @@ export default {
           {
             ok: false,
             d1: false,
-            error: error instanceof Error ? error.message : String(error),
+            error: "خدمة قاعدة البيانات غير متاحة مؤقتًا.",
           },
           503,
           origin,
