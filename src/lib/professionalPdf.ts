@@ -102,7 +102,7 @@ export async function generateProfessionalReportPdf(
     return blob;
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError")
-      throw new Error("انتهت مهلة تجهيز PDF. أعد المحاولة بعد لحظات.");
+      throw new Error("انتهت مهلة تجهيز PDF. أعد المحاولة بعد لحظات.", { cause: error });
     throw error;
   } finally {
     window.clearTimeout(timer);
