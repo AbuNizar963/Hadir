@@ -143,12 +143,12 @@ export function legacyAssignment(employee: EmployeeRow): ScheduleAssignment {
                 Math.max(1, Math.floor(Number(employee.rotationDaysOn ?? 4))),
               ),
               employee.workStartTime || "09:00",
-              DEFAULT_TIME_ZONE,
+              DEFAULT_SYSTEM_TIME_ZONE,
             ).instant.getTime() -
               localDateTimeToInstant(
                 rotationStart,
                 employee.workStartTime || "09:00",
-                DEFAULT_TIME_ZONE,
+                DEFAULT_SYSTEM_TIME_ZONE,
               ).instant.getTime()) /
               60_000,
           ),
