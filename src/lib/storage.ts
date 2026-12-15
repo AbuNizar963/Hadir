@@ -198,21 +198,42 @@ function readSession<T>(key: string): T | null {
     // only the minimum identity needed to restore the authenticated session;
     // the full display profile is rehydrated from the backend after login.
     if (key === K.SESSION && parsed && typeof parsed.employeeId === "string") {
-      return {
+      const safeSession = {
         employeeId: parsed.employeeId,
         jobNumber: parsed.employeeId,
         name: "",
         loginAt: typeof parsed.loginAt === "string" ? parsed.loginAt : "",
         role: typeof parsed.role === "string" ? parsed.role : undefined,
-      } as T;
+      };
+      if (raw !== JSON.stringify({
+        employeeId: safeSession.employeeId,
+        loginAt: safeSession.loginAt,
+        role: safeSession.role,
+      })) {
+        localStorage.setItem(key, JSON.stringify({
+          employeeId: safeSession.employeeId,
+          loginAt: safeSession.loginAt,
+          role: safeSession.role,
+        }));
+      }
+      return safeSession as T;
     }
     if (key === K.MANAGER_SESSION && parsed && typeof parsed.role === "string") {
-      return {
+      const safeSession = {
         loginAt: typeof parsed.loginAt === "string" ? parsed.loginAt : "",
         role: parsed.role,
         accountId: typeof parsed.accountId === "string" ? parsed.accountId : undefined,
         name: "",
-      } as T;
+      };
+      const persistedSession = {
+        loginAt: safeSession.loginAt,
+        role: safeSession.role,
+        accountId: safeSession.accountId,
+      };
+      if (raw !== JSON.stringify(persistedSession)) {
+        localStorage.setItem(key, JSON.stringify(persistedSession));
+      }
+      return safeSession as T;
     }
     return null;
   } catch {
