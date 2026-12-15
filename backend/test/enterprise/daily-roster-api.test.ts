@@ -485,6 +485,18 @@ test("daily roster validates rotation-cycle workdays on the server", async () =>
   assert.equal(response?.status, 400);
   assert.match(String(((await response!.json()) as any).error), /جدول دوامه/);
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS count FROM daily_roster_assignments").get()?.count, 0);
+
+  const scheduledDay = await handleEnterpriseApi(
+    jsonRequest("https://hadir.test/api/enterprise/rosters/daily", "PUT", {
+      rosterDate: "2026-12-04",
+      specialty: "تمريض",
+      employeeId: "employee-1",
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(scheduledDay?.status, 200);
 });
 
 test("official roster document issuance rejects legacy assignments that fail eligibility", async () => {
