@@ -74,7 +74,7 @@ function currentManagerCacheScope(): ManagerCacheScope | null {
 
 /**
  * Restore only the current authenticated manager's recent cache.
- * The cache is deliberately scoped to an account and expires after 24 hours.
+ * The cache uses a random session scope and expires after 24 hours.
  */
 export function restoreLocalCloudDataCache(): { cachedAt: string } | null {
   const scope = currentManagerCacheScope();
