@@ -13,6 +13,7 @@ import { handleWorkforce } from "./workforce";
 import { handleEmployeeAttendance } from "./employee-attendance-gateway";
 import { handleAdministrativeAttendancePreparation } from "./attendance-engine-admin-commands";
 import { normalizeRequestId } from "./diagnostics";
+import { resolveAllowedOrigin } from "./cors";
 import { getAttendanceDerivativeRebuildStatus } from "./attendance-engine-central";
 
 type Env = {
@@ -44,19 +45,8 @@ const cors = (origin: string) => ({
   "access-control-max-age": "86400",
   "cache-control": "no-store",
 });
-function configuredOrigins(env: Env): string[] {
-  return [env.APP_ORIGIN || "", env.APP_ORIGINS || ""]
-    .flatMap((value) => value.split(","))
-    .map((value) => value.trim().replace(/\/$/, ""))
-    .filter(Boolean);
-}
 function responseOrigin(request: Request, env: Env): string {
-  const incoming = String(request.headers.get("origin") || "")
-    .trim()
-    .replace(/\/$/, "");
-  const allowed = configuredOrigins(env);
-  if (!incoming) return allowed[0] || "";
-  return allowed.includes(incoming) ? incoming : "";
+  return resolveAllowedOrigin(request, env);
 }
 function readCookie(request: Request, name: string): string | null {
   const cookies = request.headers.get("cookie") || "";
