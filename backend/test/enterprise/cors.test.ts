@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { resolveAllowedOrigin } from "../../src/cors";
+import {
+  isRequestOriginAllowed,
+  resolveAllowedOrigin,
+} from "../../src/cors";
 
 test("CORS accepts only explicitly configured origins", () => {
   const request = new Request("https://api.hadir.test/resource", {
@@ -51,4 +54,34 @@ test("localhost exception is opt-in and limited to loopback hosts", () => {
   assert.equal(resolveAllowedOrigin(local, {}), "");
   assert.equal(resolveAllowedOrigin(local, {}, true), "http://localhost:5173");
   assert.equal(resolveAllowedOrigin(external, {}, true), "");
+});
+
+
+test("request origin guard rejects untrusted origins before route execution", () => {
+  const trusted = new Request("https://api.hadir.test/resource", {
+    headers: { origin: "https://hadir-9rq.pages.dev" },
+  });
+  const untrusted = new Request("https://api.hadir.test/resource", {
+    headers: { origin: "https://attacker.example" },
+  });
+  const serverToServer = new Request("https://api.hadir.test/resource");
+
+  assert.equal(
+    isRequestOriginAllowed(trusted, {
+      APP_ORIGIN: "https://hadir-9rq.pages.dev",
+    }),
+    true,
+  );
+  assert.equal(isRequestOriginAllowed(untrusted, {}), false);
+  assert.equal(isRequestOriginAllowed(untrusted, {}, true), false);
+  assert.equal(isRequestOriginAllowed(serverToServer, {}), true);
+});
+
+test("production entry allows loopback only as an explicit development exception", () => {
+  const local = new Request("https://api.hadir.test/resource", {
+    headers: { origin: "http://127.0.0.1:5173" },
+  });
+
+  assert.equal(isRequestOriginAllowed(local, {}), false);
+  assert.equal(isRequestOriginAllowed(local, {}, true), true);
 });
