@@ -146,6 +146,11 @@ test("employee save clears explicitly removed branch and department assignments"
       branch_id TEXT,
       active INTEGER NOT NULL DEFAULT 1
     );
+    CREATE TABLE IF NOT EXISTS employee_checkout_policies (
+      employee_id TEXT PRIMARY KEY,
+      early_checkout_minutes INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
   `);
   d1.d1.exec(
     "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at) VALUES('owner-scope-clear','owner-scope-clear','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z')",
