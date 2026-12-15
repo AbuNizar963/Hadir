@@ -377,11 +377,10 @@ export async function handleAttendanceCenter(
       origin,
     );
   } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : "تعذر قراءة مركز الحضور والتقارير";
-    console.error("attendance center failed", error);
-    return json({ error: message }, 400, origin);
+    console.error(
+      "attendance center failed",
+      error instanceof Error ? error.name : "UnknownError",
+    );
+    return json({ error: "تعذر قراءة مركز الحضور والتقارير" }, 500, origin);
   }
 }
