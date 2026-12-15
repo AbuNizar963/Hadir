@@ -205,16 +205,17 @@ function readSession<T>(key: string): T | null {
         loginAt: typeof parsed.loginAt === "string" ? parsed.loginAt : "",
         role: typeof parsed.role === "string" ? parsed.role : undefined,
       };
-      if (raw !== JSON.stringify({
-        employeeId: safeSession.employeeId,
-        loginAt: safeSession.loginAt,
-        role: safeSession.role,
-      })) {
-        localStorage.setItem(key, JSON.stringify({
+      try {
+        const persistedSession = {
           employeeId: safeSession.employeeId,
           loginAt: safeSession.loginAt,
           role: safeSession.role,
-        }));
+        };
+        if (raw !== JSON.stringify(persistedSession)) {
+          localStorage.setItem(key, JSON.stringify(persistedSession));
+        }
+      } catch {
+        // The sanitized in-memory identity remains usable when storage is blocked.
       }
       return safeSession as T;
     }
@@ -230,8 +231,12 @@ function readSession<T>(key: string): T | null {
         role: safeSession.role,
         accountId: safeSession.accountId,
       };
-      if (raw !== JSON.stringify(persistedSession)) {
-        localStorage.setItem(key, JSON.stringify(persistedSession));
+      try {
+        if (raw !== JSON.stringify(persistedSession)) {
+          localStorage.setItem(key, JSON.stringify(persistedSession));
+        }
+      } catch {
+        // The sanitized in-memory identity remains usable when storage is blocked.
       }
       return safeSession as T;
     }
