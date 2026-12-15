@@ -467,6 +467,36 @@ test("monthly save validates actual dates, month membership, specialties, and du
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS count FROM daily_roster_assignments").get()?.count, 0);
 });
 
+test("daily roster permits multiple eligible employees in one specialty on the same day", async () => {
+  const { DB, d1 } = createTestDb();
+  seedEmployee(d1);
+  d1.exec(`
+    INSERT INTO employees(id,job_number,name,status,organization_id,branch_id,department_id,
+      specialties_json,schedule_type,work_start_time,work_end_time,work_days_json)
+    VALUES('employee-2','1002','موظف ثانٍ','active','org-1','branch-1','dept-1',
+      '["تمريض"]','ADMIN','08:00','16:00','[0,1,2,3,4,5,6]');
+  `);
+  const response = await handleEnterpriseApi(
+    jsonRequest("https://hadir.test/api/enterprise/rosters/daily", "PUT", {
+      month: "2026-12",
+      specialties: ["تمريض"],
+      assignments: [
+        { rosterDate: "2026-12-02", specialty: "تمريض", employeeId: "employee-1" },
+        { rosterDate: "2026-12-02", specialty: "تمريض", employeeId: "employee-2" },
+      ],
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(response?.status, 200);
+  assert.equal(((await response!.json()) as any).count, 2);
+  assert.equal(
+    d1.db.prepare("SELECT COUNT(*) AS count FROM daily_roster_assignments WHERE roster_date='2026-12-02' AND specialty='تمريض'").get()?.count,
+    2,
+  );
+});
+
 test("daily roster server rejects employees outside the specialty or scheduled workdays", async () => {
   const { DB, d1 } = createTestDb();
   seedEmployee(d1);
