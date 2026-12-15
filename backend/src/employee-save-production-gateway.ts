@@ -9,6 +9,7 @@ import { administratorCanAccessEmployee, resolveOrganizationAssignment } from ".
 import { addDays, dayKey } from "./enterprise/time";
 import { DEFAULT_POLICY_VERSION } from "./enterprise/types";
 import { resolveEmployeeStatusAt } from "./enterprise/repository";
+import { resolveAllowedOrigin } from "./cors";
 
 type Env = {
   DB: D1Database;
@@ -31,12 +32,12 @@ type Actor = {
 
 const SESSION_COOKIE = "hadir_session";
 const now = () => new Date().toISOString();
-const json = (data: unknown, status = 200, origin = "*") =>
+const json = (data: unknown, status = 200, origin = "") =>
   new Response(JSON.stringify(data), {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
-      "access-control-allow-origin": origin,
+      ...(origin ? { "access-control-allow-origin": origin } : {}),
       "access-control-allow-credentials": "true",
       "access-control-allow-headers":
         "content-type, authorization, x-device-id, x-requested-with",
@@ -47,39 +48,15 @@ const json = (data: unknown, status = 200, origin = "*") =>
     },
   });
 
-function configuredOrigins(env: Env) {
-  return String(env.APP_ORIGIN || env.APP_ORIGINS || "")
-    .split(",")
-    .map((v) => v.trim().replace(/\/$/, ""))
-    .filter(Boolean);
-}
-
 function isAllowedOrigin(req: Request, env: Env) {
   const incoming = String(req.headers.get("origin") || "")
     .trim()
     .replace(/\/$/, "");
-  if (!incoming) return true;
-  const configured = configuredOrigins(env);
-  if (configured.includes(incoming)) return true;
-  return (
-    !configured.length &&
-    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(incoming)
-  );
+  return !incoming || resolveAllowedOrigin(req, env, true) === incoming;
 }
 
 function origin(req: Request, env: Env) {
-  const incoming = String(req.headers.get("origin") || "")
-    .trim()
-    .replace(/\/$/, "");
-  const configured = configuredOrigins(env);
-  if (incoming && configured.includes(incoming)) return incoming;
-  if (
-    !configured.length &&
-    incoming &&
-    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(incoming)
-  )
-    return incoming;
-  return configured[0] || "*";
+  return resolveAllowedOrigin(req, env, true);
 }
 
 function preflight(req: Request, env: Env, o: string) {
@@ -89,7 +66,7 @@ function preflight(req: Request, env: Env, o: string) {
   return new Response(null, {
     status: 204,
     headers: {
-      "access-control-allow-origin": o,
+      ...(o ? { "access-control-allow-origin": o } : {}),
       "access-control-allow-credentials": "true",
       "access-control-allow-headers":
         requestedHeaders ||
