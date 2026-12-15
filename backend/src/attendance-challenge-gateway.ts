@@ -183,8 +183,7 @@ export default {
         return json(
           {
             ok: false,
-            error:
-              error instanceof Error ? error.message : "فشل إنشاء تحقق الحضور",
+            error: "فشل إنشاء تحقق الحضور",
           },
           500,
           request,
@@ -281,7 +280,7 @@ export default {
         return json(
           {
             ok: false,
-            error: error instanceof Error ? error.message : "فشل تسجيل الحضور",
+            error: "فشل تسجيل الحضور",
           },
           500,
           request,
