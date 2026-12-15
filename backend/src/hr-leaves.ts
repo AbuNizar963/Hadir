@@ -945,7 +945,7 @@ export async function handleHrLeaveApi(
           origin,
         );
       }
-    } catch (error) {
+    } catch {
       const existing = await env.DB.prepare(
         "SELECT id,status,employee_id,created_by FROM hr_leave_requests WHERE idempotency_key=? LIMIT 1",
       )
