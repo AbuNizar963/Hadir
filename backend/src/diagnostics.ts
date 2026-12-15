@@ -66,7 +66,16 @@ export function resetErrorCode(error: unknown): DiagnosticCode {
 
 export function safeErrorSummary(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error ?? "");
-  const known = ["SQLITE_AUTH", "SQLITE_BUSY", "SQLITE_CONSTRAINT", "SQLITE_ERROR", "D1_ERROR", "R2_ACCESS_DENIED", "TIMEOUT"];
+  const known = [
+    "RAW_EVENT_NOT_FOUND",
+    "SQLITE_AUTH",
+    "SQLITE_BUSY",
+    "SQLITE_CONSTRAINT",
+    "SQLITE_ERROR",
+    "D1_ERROR",
+    "R2_ACCESS_DENIED",
+    "TIMEOUT",
+  ];
   return known.find((marker) => message.toUpperCase().includes(marker)) || "PROVIDER_OPERATION_FAILED";
 }
 
