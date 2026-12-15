@@ -1,6 +1,6 @@
 import entry, { HadirRealtime } from "./entry";
 import { handleAI } from "./ai";
-import { resolveAllowedOrigin } from "./cors";
+import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
 import { isSessionExpired } from "./session-expiry";
 import { employeeFactAnswer } from "./employee-ai-facts";
 import {
@@ -285,6 +285,8 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const url = new URL(request.url);
     const origin = resolveAllowedOrigin(request, env, true);
+    const originRejection = rejectUntrustedOrigin(request, env, true);
+    if (originRejection) return originRejection;
 
     if (request.method === "OPTIONS") {
       return new Response(null, {
