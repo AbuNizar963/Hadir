@@ -4,6 +4,7 @@ import {
   isRequestOriginAllowed,
   resolveAllowedOrigin,
 } from "../../src/cors";
+import attendanceChallengeWorker from "../../src/attendance-challenge-gateway";
 
 test("CORS accepts only explicitly configured origins", () => {
   const request = new Request("https://api.hadir.test/resource", {
@@ -84,4 +85,30 @@ test("production entry allows loopback only as an explicit development exception
 
   assert.equal(isRequestOriginAllowed(local, {}), false);
   assert.equal(isRequestOriginAllowed(local, {}, true), true);
+});
+
+
+test("production Worker rejects an untrusted Origin before attendance challenge handling", async () => {
+  const request = new Request(
+    "https://api.hadir.test/api/attendance/challenge",
+    {
+      method: "POST",
+      headers: {
+        origin: "https://attacker.example",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({}),
+    },
+  );
+
+  const response = await attendanceChallengeWorker.fetch(
+    request,
+    {
+      APP_ORIGIN: "https://hadir-9rq.pages.dev",
+    } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(response.status, 403);
+  assert.equal(response.headers.get("access-control-allow-origin"), null);
 });
