@@ -45,7 +45,7 @@ const cors = (origin: string) => ({
   "cache-control": "no-store",
 });
 function responseOrigin(request: Request, env: Env): string {
-  return resolveAllowedOrigin(request, env);
+  return resolveAllowedOrigin(request, env, true);
 }
 function readCookie(request: Request, name: string): string | null {
   const cookies = request.headers.get("cookie") || "";
