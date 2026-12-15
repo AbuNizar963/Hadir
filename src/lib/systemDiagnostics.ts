@@ -14,8 +14,6 @@ export type DiagnosticEntry = {
   message: string;
   errorMessage?: string;
   name?: string;
-  stack?: string;
-  componentStack?: string;
   route?: string;
   page?: string;
   operation?: string;
@@ -28,7 +26,7 @@ export type DiagnosticEntry = {
 };
 
 type DiagnosticContext = Record<string, unknown>;
-type NormalizedError = { name?: string; message: string; stack?: string };
+type NormalizedError = { name?: string; message: string };
 const KEY = "hadir_diagnostics_v1";
 const MAX_ENTRIES = 300;
 const MAX_TEXT = 4000;
@@ -61,7 +59,7 @@ function redact(value: unknown, seen = new WeakSet<object>()): unknown {
 }
 
 function normalizeError(error: unknown): NormalizedError {
-  if (error instanceof Error) return { name: error.name, message: safeText(error.message || error.name || "Unknown error"), stack: error.stack ? safeText(error.stack) : undefined };
+  if (error instanceof Error) return { name: error.name, message: safeText(error.message || error.name || "Unknown error") };
   if (typeof error === "string") return { message: safeText(error) };
   if (error == null) return { message: "Unknown error" };
   try {
@@ -76,7 +74,13 @@ function read(): DiagnosticEntry[] {
   try {
     if (typeof localStorage === "undefined") return [];
     const parsed: unknown = JSON.parse(localStorage.getItem(KEY) || "[]");
-    return Array.isArray(parsed) ? (parsed.slice(0, MAX_ENTRIES) as DiagnosticEntry[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    // Drop legacy stack traces and component paths from previously persisted diagnostics.
+    return parsed.slice(0, MAX_ENTRIES).map((entry) => {
+      if (!entry || typeof entry !== "object") return entry;
+      const { stack: _stack, componentStack: _componentStack, ...safeEntry } = entry as Record<string, unknown>;
+      return safeEntry as DiagnosticEntry;
+    });
   } catch {
     return [];
   }
@@ -107,8 +111,7 @@ export function recordDiagnostic(
     id: createId(), timestamp: new Date().toISOString(), level,
     code: clip(String(code || "UNKNOWN_ERROR")), message: clip(String(message || normalized.message)),
     errorMessage: normalized.message,
-    name: normalized.name, stack: normalized.stack,
-    componentStack: typeof safeContext?.componentStack === "string" ? safeContext.componentStack : undefined,
+    name: normalized.name,
     route: typeof safeContext?.route === "string" ? safeContext.route : undefined,
     page: typeof safeContext?.page === "string" ? safeContext.page : undefined,
     operation: typeof safeContext?.operation === "string" ? safeContext.operation : undefined,
