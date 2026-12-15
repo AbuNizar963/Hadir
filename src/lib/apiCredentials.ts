@@ -9,7 +9,7 @@ export function installApiCredentials(): void {
   const nativeFetch = window.fetch.bind(window);
 
   window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
-    let url = "";
+    let url: string;
     try {
       url =
         typeof input === "string"
