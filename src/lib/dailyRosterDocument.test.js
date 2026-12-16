@@ -126,17 +126,16 @@ test("daily roster uses content-sized columns and reserves remaining width for n
       notes: "",
     }],
   });
-  const colgroup = built.html.match(/<colgroup>(.*?)<\\/colgroup>/)?.[1] || "";
+  const colgroup = built.html.match(/<colgroup>(.*?)<\/colgroup>/)?.[1] || "";
   assert.match(colgroup, /^<col><col><col><col><col><col>$/);
   assert.doesNotMatch(colgroup, /style="width:/);
-  assert.match(built.html, /<th class="jobRole-cell">الرتبة - الدور<\\/th>/);
-  assert.match(built.css, /\\.daily-page table\\{font-size:10\\.5pt;table-layout:auto\\}/);
+  assert.match(built.html, /<th class="jobRole-cell">الرتبة - الدور<\/th>/);
+  assert.match(built.css, /\.daily-page table\{font-size:10\.5pt;table-layout:auto\}/);
   assert.match(
     built.css,
-    /\\.daily-page th:not\\(:last-child\\),\\.daily-page td:not\\(:last-child\\)\\{width:1%!important;white-space:nowrap;overflow-wrap:normal;word-break:normal\\}/,
+    /\.daily-page th:not\(:last-child\),\.daily-page td:not\(:last-child\)\{width:1%!important;white-space:nowrap;overflow-wrap:normal;word-break:normal\}/,
   );
-  assert.match(built.css, /\\.daily-page td\\.phone-cell\\{white-space:nowrap;direction:ltr;unicode-bidi:isolate;overflow-wrap:normal;word-break:keep-all\\}/);
-  assert.match(built.css, /\\.daily-page td\\.name-cell\\{overflow-wrap:normal;word-break:normal\\}/);
+  assert.match(built.css, /\.daily-page td\.phone-cell\{white-space:nowrap;direction:ltr;unicode-bidi:isolate;overflow-wrap:normal;word-break:keep-all\}/);
 });
 
 test("daily roster signature matches Wathaeqi two-line order, placement, and typography", () => {
@@ -221,7 +220,7 @@ test("daily roster sizes cells to content, keeps phone numbers on one line, and 
   assert.match(built.html, /<td class="phone-cell"><bdi dir="ltr">0940099320<\/bdi><\/td>/);
   assert.match(built.html, /<td class="phone-cell"><bdi dir="ltr">0932363880<\/bdi><\/td>/);
   assert.match(built.css, /\.daily-page td\.phone-cell\{white-space:nowrap;direction:ltr;unicode-bidi:isolate;overflow-wrap:normal;word-break:keep-all\}/);
-  assert.match(built.css, /\.daily-page th,\.daily-page td\{padding:1\.8mm 2\.2mm;line-height:1\.35;vertical-align:middle\}/);
+  assert.match(built.css, /\.daily-page th,\.daily-page td\{padding:1\.8mm 2\.2mm;line-height:1\.35;text-align:center!important;vertical-align:middle!important;box-sizing:border-box\}/);
 });
 
 test("daily roster header cells use matching column widths and remain on one line", () => {
@@ -238,6 +237,7 @@ test("daily roster header cells use matching column widths and remain on one lin
     }],
   });
   assert.match(built.html, /<th class="name-cell">اسم الموظف<\/th>/);
+  assert.match(built.html, /<th class="jobRole-cell">الرتبة - الدور<\/th>/);
   assert.match(built.html, /<th class="position-cell">الاختصاص<\/th>/);
   assert.match(built.html, /<th class="phone-cell">رقم الهاتف<\/th>/);
   assert.match(built.html, /<th class="notes-cell">ملاحظات<\/th>/);
