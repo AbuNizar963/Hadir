@@ -1,5 +1,6 @@
 import production, { HadirRealtime } from "./attendance-production-gateway";
 import { handleAdministrativeAttendancePreparation } from "./attendance-engine-admin-commands";
+import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
 export { HadirRealtime };
 type Env = {
   DB: D1Database;
@@ -16,16 +17,7 @@ type Env = {
   BROWSER?: BrowserRun;
 };
 function origin(request: Request, env: Env) {
-  const incoming = String(request.headers.get("origin") || "")
-    .trim()
-    .replace(/\/$/, "");
-  const configured = String(env.APP_ORIGIN || env.APP_ORIGINS || "")
-    .split(",")
-    .map((v) => v.trim().replace(/\/$/, ""))
-    .filter(Boolean);
-  return incoming && configured.includes(incoming)
-    ? incoming
-    : configured[0] || "*";
+  return resolveAllowedOrigin(request, env, true);
 }
 async function currentUser(request: Request, env: Env, ctx: ExecutionContext) {
   const u = new URL(request.url);
@@ -57,8 +49,10 @@ async function prepareEmployee(
   );
   const headers = new Headers(response.headers);
   const responseOrigin = origin(request, env);
-  headers.set("access-control-allow-origin", responseOrigin);
+  if (responseOrigin) headers.set("access-control-allow-origin", responseOrigin);
+  else headers.delete("access-control-allow-origin");
   headers.set("access-control-allow-credentials", "true");
+  headers.set("vary", "Origin");
   headers.set(
     "access-control-allow-headers",
     "content-type, authorization, x-device-id",
@@ -93,6 +87,9 @@ function sanitizeAttendanceResponse(response: Response) {
 }
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
+    const originRejection = rejectUntrustedOrigin(request, env, true);
+    if (originRejection) return originRejection;
+
     const url = new URL(request.url),
       attendanceGet =
         (url.pathname === "/api/attendance" ||

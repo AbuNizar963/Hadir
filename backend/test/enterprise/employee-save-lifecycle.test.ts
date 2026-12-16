@@ -40,7 +40,7 @@ test("employee status updates atomically append suspend and resume lifecycle eve
   const hash = await tokenHash(token);
   await d1.d1.prepare(
     "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
-  ).bind("session-1","owner-1","admin","owner",hash,"2026-01-01T00:00:00.000Z","2026-01-01T00:00:00.000Z").run();
+  ).bind("session-1","owner-1","admin","owner",hash,new Date().toISOString(),new Date().toISOString()).run();
 
   const env = { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" };
   const suspended = await employeeSaveGateway.fetch(
@@ -83,6 +83,14 @@ test("employee status updates atomically append suspend and resume lifecycle eve
     {} as ExecutionContext,
   );
   assert.equal(archived.status, 200);
+  const archivedBody = await archived.json() as {
+    employee?: { status?: string };
+  };
+  assert.equal(archivedBody.employee?.status, "inactive");
+  const archivedStorageStatus = await d1.DB.prepare(
+    "SELECT status FROM employees WHERE id='emp-1'",
+  ).first<any>();
+  assert.equal(archivedStorageStatus?.status, "suspended");
 
   const rehired = await employeeSaveGateway.fetch(
     new Request("https://hadir.test/api/employees/emp-1", {
@@ -110,6 +118,102 @@ test("employee status updates atomically append suspend and resume lifecycle eve
   assert.ok(finalEvents.results.every((row: any) => String(row.reason).trim().length > 0));
 });
 
+test("employee save clears explicitly removed branch and department assignments", async () => {
+  const d1 = createTestDb();
+  d1.d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_type TEXT NOT NULL,
+      role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS organizations (
+      id TEXT PRIMARY KEY,
+      active INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE IF NOT EXISTS branches (
+      id TEXT PRIMARY KEY,
+      organization_id TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE IF NOT EXISTS departments (
+      id TEXT PRIMARY KEY,
+      organization_id TEXT NOT NULL,
+      branch_id TEXT,
+      active INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE IF NOT EXISTS employee_checkout_policies (
+      employee_id TEXT PRIMARY KEY,
+      early_checkout_minutes INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
+  `);
+  d1.d1.exec(
+    "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at) VALUES('owner-scope-clear','owner-scope-clear','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z')",
+  );
+  d1.d1.exec(
+    "INSERT INTO organizations(id,active) VALUES('org-clear',1)",
+  );
+  d1.d1.exec(
+    "INSERT INTO branches(id,organization_id,active) VALUES('branch-clear','org-clear',1)",
+  );
+  d1.d1.exec(
+    "INSERT INTO departments(id,organization_id,branch_id,active) VALUES('department-clear','org-clear','branch-clear',1)",
+  );
+  d1.d1.exec(
+    "INSERT INTO employees(id,job_number,name,status,organization_id,branch_id,department_id) VALUES('emp-scope-clear','903','موظف اختبار النطاق','active','org-clear','branch-clear','department-clear')",
+  );
+
+  const token = "employee-save-scope-clear-test-token";
+  const hash = await tokenHash(token);
+  await d1.DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  )
+    .bind(
+      "session-scope-clear",
+      "owner-scope-clear",
+      "admin",
+      "owner",
+      hash,
+      new Date().toISOString(),
+      new Date().toISOString(),
+    )
+    .run();
+
+  const response = await employeeSaveGateway.fetch(
+    new Request("https://hadir.test/api/employees/emp-scope-clear", {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ branchId: null, departmentId: null }),
+    }),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(response.status, 200, await response.text());
+  const employee = await d1.DB.prepare(
+    "SELECT organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId FROM employees WHERE id='emp-scope-clear'",
+  ).first<any>();
+  assert.equal(employee?.organizationId, "org-clear");
+  assert.equal(employee?.branchId, null);
+  assert.equal(employee?.departmentId, null);
+
+  const transfer = await d1.DB.prepare(
+    "SELECT event_type AS eventType,data_json AS data FROM employee_lifecycle_events WHERE employee_id='emp-scope-clear'",
+  ).first<any>();
+  assert.equal(transfer?.eventType, "TRANSFER");
+  const changes = JSON.parse(transfer.data).transferChanges;
+  assert.equal(changes.branch_id.to, null);
+  assert.equal(changes.department_id.to, null);
+});
+
 test("employee schedule changes are effective-dated and preserve the previous assignment", async () => {
   const d1 = createTestDb();
   d1.d1.exec(`
@@ -120,7 +224,7 @@ test("employee schedule changes are effective-dated and preserve the previous as
   d1.d1.exec("INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json,rotation_days_on,rotation_days_off) VALUES('emp-schedule','102','جدول الاختبار','active','ADMIN','09:00','16:00','[0,1,2,3,4]',4,4)");
   const token = "employee-schedule-history-test-token";
   const hash = await tokenHash(token);
-  await d1.DB.prepare("INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)").bind("session-schedule","owner-1","admin","owner",hash,"2026-01-01T00:00:00.000Z","2026-01-01T00:00:00.000Z").run();
+  await d1.DB.prepare("INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)").bind("session-schedule","owner-1","admin","owner",hash,new Date().toISOString(),new Date().toISOString()).run();
   const env = { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" };
   const response = await employeeSaveGateway.fetch(new Request("https://hadir.test/api/employees/emp-schedule", {
     method: "PATCH",
@@ -162,7 +266,7 @@ test("editing employee details does not rewrite an unchanged schedule or collide
   const hash = await tokenHash(token);
   await d1.DB.prepare(
     "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
-  ).bind("session-edit", "owner-edit", "admin", "owner", hash, "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z").run();
+  ).bind("session-edit", "owner-edit", "admin", "owner", hash, new Date().toISOString(), new Date().toISOString()).run();
 
   const response = await employeeSaveGateway.fetch(
     new Request("https://hadir.test/api/employees/emp-edit", {
@@ -230,7 +334,7 @@ test("a real schedule change ends before the next future assignment instead of o
   const hash = await tokenHash(token);
   await d1.DB.prepare(
     "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
-  ).bind("session-schedule-future", "owner-schedule-future", "admin", "owner", hash, "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z").run();
+  ).bind("session-schedule-future", "owner-schedule-future", "admin", "owner", hash, new Date().toISOString(), new Date().toISOString()).run();
 
   const response = await employeeSaveGateway.fetch(
     new Request("https://hadir.test/api/employees/emp-schedule-future", {
@@ -300,8 +404,8 @@ test("rotation schedule updates reject missing or invalid start times and invali
     "admin",
     "owner",
     hash,
-    "2026-01-01T00:00:00.000Z",
-    "2026-01-01T00:00:00.000Z",
+    new Date().toISOString(),
+    new Date().toISOString(),
   ).run();
 
   const env = { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" };
@@ -366,4 +470,93 @@ test("rotation schedule updates reject missing or invalid start times and invali
   ).first<any>();
   assert.equal(saved?.workStartTime, "08:00");
   assert.equal(saved?.workEndTime, "16:00");
+});
+
+test("employee save reports a safe request ID and rolls back the full batch on a database failure", async () => {
+  const d1 = createTestDb();
+  d1.d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_type TEXT NOT NULL,
+      role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS employee_checkout_policies (
+      employee_id TEXT PRIMARY KEY,
+      early_checkout_minutes INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
+  `);
+  d1.d1.exec(
+    "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at) VALUES('owner-failure','owner-failure','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z')",
+  );
+  d1.d1.exec(
+    "INSERT INTO employees(id,job_number,name,status) VALUES('emp-failure','901','موظف قبل الفشل','active')",
+  );
+
+  // Force the final audit statement in the transactional batch to fail,
+  // after the employee update and lifecycle-event insert have been attempted.
+  d1.d1.exec(`
+    CREATE TRIGGER reject_employee_save_audit
+    BEFORE INSERT ON enterprise_audit_log
+    BEGIN
+      SELECT RAISE(ABORT, 'forced employee-save test failure');
+    END;
+  `);
+
+  const token = "employee-save-failure-path-test-token";
+  const hash = await tokenHash(token);
+  await d1.DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  )
+    .bind(
+      "session-failure",
+      "owner-failure",
+      "admin",
+      "owner",
+      hash,
+      new Date().toISOString(),
+      new Date().toISOString(),
+    )
+    .run();
+
+  const requestId = "employee-save-test-request-901";
+  const response = await employeeSaveGateway.fetch(
+    new Request("https://hadir.test/api/employees/emp-failure", {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+        "x-request-id": requestId,
+      },
+      body: JSON.stringify({ status: "suspended" }),
+    }),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(response.status, 500);
+  const body = await response.json() as { error?: string; requestId?: string };
+  assert.equal(body.error, "تعذر تحديث بيانات الموظف");
+  assert.equal(body.requestId, requestId);
+  assert.equal(JSON.stringify(body).includes("forced employee-save test failure"), false);
+
+  const employee = await d1.DB.prepare(
+    "SELECT status FROM employees WHERE id='emp-failure'",
+  ).first<any>();
+  assert.equal(employee?.status, "active");
+
+  const lifecycleEvents = await d1.DB.prepare(
+    "SELECT COUNT(*) AS count FROM employee_lifecycle_events WHERE employee_id='emp-failure'",
+  ).first<any>();
+  assert.equal(Number(lifecycleEvents?.count || 0), 0);
+
+  const auditEvents = await d1.DB.prepare(
+    "SELECT COUNT(*) AS count FROM enterprise_audit_log WHERE subject='emp-failure'",
+  ).first<any>();
+  assert.equal(Number(auditEvents?.count || 0), 0);
 });

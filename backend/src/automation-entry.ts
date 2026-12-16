@@ -7,11 +7,14 @@ import {
 import { resetSystemData } from "./test-data-reset";
 import { handleProfileImageRequest } from "./r2";
 import { clearEmployeeDevice } from "./deviceSecurity";
+import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
+import { isSessionExpired } from "./session-expiry";
 
 type Env = {
   DB: D1Database;
   REALTIME: DurableObjectNamespace;
   APP_ORIGIN?: string;
+  APP_ORIGINS?: string;
   APP_TIMEZONE?: string;
   JWT_SECRET?: string;
   OWNER_RECOVERY_CODE?: string;
@@ -84,11 +87,23 @@ async function actor(request: Request, env: Env) {
   try {
     const h = await hashToken(token);
     const s = await env.DB.prepare(
-      "SELECT user_id AS userId,user_type AS userType FROM auth_sessions WHERE token_hash=? AND revoked_at IS NULL LIMIT 1",
+      `SELECT user_id AS userId,
+              user_type AS userType,
+              created_at AS createdAt,
+              last_seen_at AS lastSeenAt,
+              revoked_at AS revokedAt
+         FROM auth_sessions
+        WHERE token_hash=?
+        LIMIT 1`,
     )
       .bind(h)
       .first<any>();
-    if (!s || s.userType !== "admin") return null;
+    if (!s || s.revokedAt || s.userType !== "admin") return null;
+    if (isSessionExpired(s.createdAt, s.lastSeenAt)) {
+      await env.DB.prepare("UPDATE auth_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL")
+        .bind(new Date().toISOString(), h).run().catch(() => undefined);
+      return null;
+    }
     return await env.DB.prepare(
       "SELECT id,name,role,active FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
     )
@@ -111,11 +126,16 @@ async function profileImageActor(
   try {
     const h = await hashToken(token);
     const s = await env.DB.prepare(
-      "SELECT user_id AS userId,user_type AS userType,role FROM auth_sessions WHERE token_hash=? AND revoked_at IS NULL LIMIT 1",
+      "SELECT user_id AS userId,user_type AS userType,role,created_at AS createdAt,last_seen_at AS lastSeenAt,revoked_at AS revokedAt FROM auth_sessions WHERE token_hash=? LIMIT 1",
     )
       .bind(h)
       .first<any>();
-    if (!s) return null;
+    if (!s || s.revokedAt) return null;
+    if (isSessionExpired(s.createdAt, s.lastSeenAt)) {
+      await env.DB.prepare("UPDATE auth_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL")
+        .bind(new Date().toISOString(), h).run().catch(() => undefined);
+      return null;
+    }
     if (s.userType === "admin") {
       const row = await env.DB.prepare(
         "SELECT id,username,name,role,active FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
@@ -139,19 +159,15 @@ async function profileImageActor(
   }
 }
 function origin(request: Request, env: Env) {
-  return (
-    String(env.APP_ORIGIN || request.headers.get("origin") || "*")
-      .split(",")[0]
-      .trim()
-      .replace(/\/$/, "") || "*"
-  );
+  return resolveAllowedOrigin(request, env, true);
 }
 function preflight(originValue: string) {
   return new Response(null, {
     status: 204,
     headers: {
-      "access-control-allow-origin": originValue,
+      ...(originValue ? { "access-control-allow-origin": originValue } : {}),
       "access-control-allow-credentials": "true",
+      vary: "Origin",
       "access-control-allow-methods": "GET,POST,PATCH,PUT,DELETE,OPTIONS",
       "access-control-allow-headers":
         "authorization,content-type,x-requested-with,x-device-id",
@@ -165,8 +181,9 @@ function json(data: unknown, status: number, originValue: string) {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
-      "access-control-allow-origin": originValue,
+      ...(originValue ? { "access-control-allow-origin": originValue } : {}),
       "access-control-allow-credentials": "true",
+      vary: "Origin",
       "cache-control": "no-store",
     },
   });
@@ -176,6 +193,8 @@ export { base, HadirRealtime };
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const o = origin(request, env);
+    const originRejection = rejectUntrustedOrigin(request, env, true);
+    if (originRejection) return originRejection;
     if (request.method === "OPTIONS") return preflight(o);
     const path = new URL(request.url).pathname;
     if (path.match(/^\/api\/employees\/[^/]+\/avatar$/)) {

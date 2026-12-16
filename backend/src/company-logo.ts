@@ -1,4 +1,5 @@
 import { requestWithBodyLimit } from "./request-body-limit.js";
+import { isSessionExpired } from "./session-expiry";
 type Role = "owner" | "manager" | "supervisor" | "staff";
 type Actor = { id: string; role: Role };
 type Env = { DB: D1Database; PROFILE_IMAGES?: R2Bucket };
@@ -17,8 +18,9 @@ function json(data: unknown, status: number, origin: string): Response {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
-      "access-control-allow-origin": origin,
+      ...(origin ? { "access-control-allow-origin": origin } : {}),
       "access-control-allow-credentials": "true",
+      vary: "Origin",
       "access-control-allow-headers":
         "content-type, authorization, x-device-id",
       "access-control-allow-methods": "GET,POST,DELETE,OPTIONS",
@@ -70,11 +72,29 @@ async function authenticatedActor(
       .replace(/\//g, "_")
       .replace(/=+$/g, "");
     const session = await env.DB.prepare(
-      "SELECT user_id AS userId,user_type AS userType FROM auth_sessions WHERE token_hash=? AND revoked_at IS NULL LIMIT 1",
+      `SELECT user_id AS userId,
+              user_type AS userType,
+              created_at AS createdAt,
+              last_seen_at AS lastSeenAt,
+              revoked_at AS revokedAt
+         FROM auth_sessions
+        WHERE token_hash=?
+        LIMIT 1`,
     )
       .bind(tokenHash)
-      .first<{ userId: string; userType: string }>();
-    if (!session || session.userType !== "admin") return null;
+      .first<{
+        userId: string;
+        userType: string;
+        createdAt: string;
+        lastSeenAt: string;
+        revokedAt: string | null;
+      }>();
+    if (!session || session.revokedAt || session.userType !== "admin") return null;
+    if (isSessionExpired(session.createdAt, session.lastSeenAt)) {
+      await env.DB.prepare("UPDATE auth_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL")
+        .bind(new Date().toISOString(), tokenHash).run().catch(() => undefined);
+      return null;
+    }
     const row = await env.DB.prepare(
       "SELECT id,role,active FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
     )
@@ -98,8 +118,9 @@ export async function handleCompanyLogoRequest(
     return new Response(null, {
       status: 204,
       headers: {
-        "access-control-allow-origin": origin,
+        ...(origin ? { "access-control-allow-origin": origin } : {}),
         "access-control-allow-credentials": "true",
+        vary: "Origin",
         "access-control-allow-headers":
           "content-type, authorization, x-device-id",
         "access-control-allow-methods": "GET,POST,DELETE,OPTIONS",
@@ -114,8 +135,9 @@ export async function handleCompanyLogoRequest(
     const object = await env.PROFILE_IMAGES.get(CURRENT_LOGO_KEY);
     if (object) {
       const headers = new Headers({
-        "access-control-allow-origin": origin,
+        ...(origin ? { "access-control-allow-origin": origin } : {}),
         "access-control-allow-credentials": "true",
+        vary: "Origin",
         "cache-control": "no-store",
       });
       object.writeHttpMetadata(headers);
@@ -126,7 +148,8 @@ export async function handleCompanyLogoRequest(
     return new Response(null, {
       status: 404,
       headers: {
-        "access-control-allow-origin": origin,
+        ...(origin ? { "access-control-allow-origin": origin } : {}),
+        vary: "Origin",
         "cache-control": "no-store",
       },
     });

@@ -9,6 +9,7 @@ import {
   DEFAULT_SYSTEM_TIME_ZONE,
   getConfiguredSystemTimeZone,
 } from "./system-timezone";
+import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
 
 type Env = {
   DB: D1Database;
@@ -23,50 +24,14 @@ type Env = {
   REPORT_ARCHIVES?: R2Bucket;
 };
 
-function configuredOrigins(env: Env) {
-  return [String(env.APP_ORIGIN || ""), String(env.APP_ORIGINS || "")]
-    .flatMap((value) => value.split(","))
-    .map((value) => value.trim().replace(/\/$/, ""))
-    .filter(Boolean);
-}
-
-function isAllowedOrigin(request: Request, env: Env) {
-  const requestOrigin = String(request.headers.get("origin") || "")
-    .trim()
-    .replace(/\/$/, "");
-  if (!requestOrigin) return true;
-  const configured = configuredOrigins(env);
-  if (configured.includes(requestOrigin)) return true;
-  return (
-    !configured.length &&
-    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(requestOrigin)
-  );
-}
-
 function origin(request: Request, env: Env) {
-  const requestOrigin = String(request.headers.get("origin") || "")
-    .trim()
-    .replace(/\/$/, "");
-  const configured = configuredOrigins(env);
-  if (requestOrigin && configured.includes(requestOrigin)) return requestOrigin;
-  if (
-    !configured.length &&
-    requestOrigin &&
-    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(requestOrigin)
-  )
-    return requestOrigin;
-  return configured[0] || "*";
+  return resolveAllowedOrigin(request, env, true);
 }
 
 function dailyCors(request: Request, env: Env) {
-  const requestOrigin = String(request.headers.get("origin") || "")
-    .trim()
-    .replace(/\/$/, "");
-  const allowOrigin = requestOrigin
-    ? origin(request, env)
-    : origin(request, env);
+  const allowOrigin = origin(request, env);
   return {
-    "access-control-allow-origin": allowOrigin,
+    ...(allowOrigin ? { "access-control-allow-origin": allowOrigin } : {}),
     "access-control-allow-credentials": "true",
     "access-control-allow-headers": "authorization, content-type",
     "access-control-allow-methods": "GET, OPTIONS",
@@ -112,12 +77,8 @@ export { HadirRealtime };
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
-    const requestOrigin = String(request.headers.get("origin") || "")
-      .trim()
-      .replace(/\/$/, "");
-    if (requestOrigin && !isAllowedOrigin(request, env)) {
-      return dailyError("مصدر الطلب غير مسموح به.", request, env, 403);
-    }
+    const originRejection = rejectUntrustedOrigin(request, env, true);
+    if (originRejection) return originRejection;
 
     const response = await handleDeviceRebind(
       request,

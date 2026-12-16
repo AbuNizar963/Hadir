@@ -1,5 +1,7 @@
 import entry, { HadirRealtime } from "./entry";
 import { handleAI } from "./ai";
+import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
+import { isSessionExpired } from "./session-expiry";
 import { employeeFactAnswer } from "./employee-ai-facts";
 import {
   DEFAULT_SYSTEM_TIME_ZONE,
@@ -26,6 +28,7 @@ type Env = {
   AI?: { run(model: string, input: Record<string, unknown>): Promise<any> };
   JWT_SECRET?: string;
   APP_ORIGIN?: string;
+  APP_ORIGINS?: string;
   OWNER_RECOVERY_CODE?: string;
   PROFILE_IMAGES?: R2Bucket;
   LEAVE_ATTACHMENTS?: R2Bucket;
@@ -49,6 +52,19 @@ function currentYearRange(timeZone = DEFAULT_SYSTEM_TIME_ZONE) {
     parts.find((part) => part.type === type)?.value || "00";
   const year = value("year");
   return { from: `${year}-01-01`, to: `${year}-${value("month")}-${value("day")}` };
+}
+
+function withCors(response: Response, origin: string): Response {
+  const headers = new Headers(response.headers);
+  if (origin) headers.set("access-control-allow-origin", origin);
+  else headers.delete("access-control-allow-origin");
+  headers.set("access-control-allow-credentials", "true");
+  headers.set("vary", "Origin");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 }
 
 const SESSION_COOKIE = "hadir_session";
@@ -92,12 +108,25 @@ async function getActor(request: Request, env: Env) {
   try {
     const tokenHash = await hashToken(token);
     const session = await env.DB.prepare(
-      "SELECT user_id AS userId,user_type AS userType,role FROM auth_sessions WHERE token_hash=? AND revoked_at IS NULL LIMIT 1",
+      `SELECT user_id AS userId,
+              user_type AS userType,
+              role,
+              created_at AS createdAt,
+              last_seen_at AS lastSeenAt,
+              revoked_at AS revokedAt
+         FROM auth_sessions
+        WHERE token_hash=?
+        LIMIT 1`,
     )
       .bind(tokenHash)
       .first<any>();
 
-    if (!session) return null;
+    if (!session || session.revokedAt) return null;
+    if (isSessionExpired(session.createdAt, session.lastSeenAt)) {
+      await env.DB.prepare("UPDATE auth_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL")
+        .bind(new Date().toISOString(), tokenHash).run().catch(() => undefined);
+      return null;
+    }
 
     if (session.userType === "employee") {
       return await env.DB.prepare(
@@ -117,13 +146,14 @@ async function getActor(request: Request, env: Env) {
   }
 }
 
-function json(data: unknown, status = 200, origin = "*") {
+function json(data: unknown, status = 200, origin = "") {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
-      "access-control-allow-origin": origin,
+      ...(origin ? { "access-control-allow-origin": origin } : {}),
       "access-control-allow-credentials": "true",
+      vary: "Origin",
       "access-control-allow-methods": "GET,POST,DELETE,OPTIONS",
       "access-control-allow-headers": "Content-Type, Authorization",
       "cache-control": "no-store",
@@ -262,16 +292,17 @@ async function cleanupNotifications(env: Env) {
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const url = new URL(request.url);
-    const origin = String(
-      env.APP_ORIGIN || request.headers.get("origin") || "*",
-    ).replace(/\/$/, "");
+    const origin = resolveAllowedOrigin(request, env, true);
+    const originRejection = rejectUntrustedOrigin(request, env, true);
+    if (originRejection) return originRejection;
 
     if (request.method === "OPTIONS") {
       return new Response(null, {
         status: 204,
         headers: {
-          "access-control-allow-origin": origin,
+          ...(origin ? { "access-control-allow-origin": origin } : {}),
           "access-control-allow-credentials": "true",
+          vary: "Origin",
           "access-control-allow-methods": "GET,POST,DELETE,OPTIONS",
           "access-control-allow-headers": "Content-Type, Authorization",
           "access-control-max-age": "86400",
@@ -331,12 +362,13 @@ export default {
         }
       }
 
-      return handleAI(
+      const aiResponse = await handleAI(
         new Request(request, {
           body: JSON.stringify({ role, question, data }),
         }),
         { ...env, GEMINI_API_KEY: env.GEMINI_API_KEY },
       );
+      return withCors(aiResponse, origin);
     }
 
     const routeActor = await getActor(request, env);

@@ -22,6 +22,7 @@ import {
   listEmployees,
   listEvaluations,
   listScheduleAssignments,
+  listScheduleAssignmentsForEmployees,
   listTimeEvents,
   listTimeZoneHistory,
   logEnterpriseAudit,
@@ -41,6 +42,7 @@ import { evaluateEmployee, systemTimeZone, timeZoneResolver } from "./service";
 import { applyCorrections } from "./corrections";
 import { validateAttendancePolicy } from "./policies";
 import { DEFAULT_SYSTEM_TIME_ZONE } from "../system-timezone";
+import { validateDailyRosterEmployee } from "../daily-roster-eligibility";
 import { listCorrections } from "./repository";
 import {
   administratorCanAccessEmployee,
@@ -95,6 +97,55 @@ async function requireEmployee(
 async function canAccessEmployee(env: Env, actor: Actor, employeeId: string) {
   if (actor.role === "staff") return actor.id === employeeId;
   return administratorCanAccessEmployee(env.DB, actor, employeeId);
+}
+
+async function scopedEmployeeIds(
+  env: Env,
+  actor: Actor,
+): Promise<Set<string> | null> {
+  const ids = await listEmployeeIdsInScope(env.DB, actor);
+  return ids === null ? null : new Set(ids || []);
+}
+
+function dailyRosterEligibility(
+  employee: any | null | undefined,
+  lifecycleEvents: any[],
+  rosterDate: string,
+  specialty: string,
+  scheduleAssignments: any[] = [],
+  timeZone = "UTC",
+) {
+  const employeeId = Object.prototype.hasOwnProperty.call(
+    employee || {},
+    "employeeRecordId",
+  )
+    ? employee?.employeeRecordId
+    : employee?.id;
+  if (!employeeId)
+    return { ok: false as const, reason: "employee-missing" as const };
+  const fallbackStatus: EmployeeRecord["status"] =
+    employee.status === "active" ? "active"
+      : employee.status === "suspended" ? "suspended"
+        : "terminated";
+  const effectiveStatus = employeeStatusFromLifecycle(
+    lifecycleEvents,
+    rosterDate,
+    fallbackStatus,
+  );
+  return validateDailyRosterEmployee(
+    { ...employee, status: effectiveStatus },
+    specialty,
+    rosterDate,
+    scheduleAssignments,
+    timeZone,
+  );
+}
+
+function dailyRosterEligibilityMessage(reason: string): string {
+  if (reason === "employee-missing") return "الموظف غير موجود";
+  if (reason === "employee-inactive") return "الموظف غير نشط في تاريخ المناوبة";
+  if (reason === "specialty-mismatch") return "الموظف لا ينتمي إلى الاختصاص المحدد";
+  return "الموظف غير مؤهل للدوام في التاريخ المحدد وفق جدول دوامه";
 }
 
 export async function handleEnterpriseApi(
@@ -232,9 +283,10 @@ export async function handleEnterpriseApi(
     const employeeIds = (rosterEmployees.results || []).map((row) => String(row.employeeId || ""));
     if (!employeeIds.length)
       return json({ error: "لا يمكن إرسال جدول فارغ للاعتماد." }, 409, origin);
-    if (currentActor.role !== "owner") {
+    const allowedEmployeeIds = await scopedEmployeeIds(env, currentActor);
+    if (allowedEmployeeIds) {
       for (const employeeId of employeeIds) {
-        if (!(await canAccessEmployee(env, currentActor, employeeId)))
+        if (!allowedEmployeeIds.has(employeeId))
           return json({ error: "لا يمكنك اعتماد جدول يحتوي على موظفين خارج نطاقك الإداري." }, 403, origin);
       }
     }
@@ -409,6 +461,7 @@ export async function handleEnterpriseApi(
   if (path === "/api/enterprise/rosters/daily/documents" && req.method === "POST") {
     if (!canManage(currentActor))
       return json({ error: "غير مصرح" }, 403, origin);
+    const allowedEmployeeIds = await scopedEmployeeIds(env, currentActor);
     const input = await body(req);
     const month = String(input.month || "").trim();
     const specialty = String(input.specialty || "").trim();
@@ -451,7 +504,7 @@ export async function handleEnterpriseApi(
           return json({ error: "أحد صفوف المناوبة غير صالح أو خارج الشهر المحدد" }, 400, origin);
         if (allowedSpecialties && !allowedSpecialties.has(rowSpecialty))
           return json({ error: "اختصاص أحد الصفوف خارج الاختصاصات المحددة" }, 400, origin);
-        if (!(await canAccessEmployee(env, currentActor, rowEmployeeId)))
+        if (allowedEmployeeIds && !allowedEmployeeIds.has(rowEmployeeId))
           return json({ error: "لا يمكنك إصدار وثيقة تتضمن موظفاً خارج نطاقك" }, 403, origin);
         requestedKeys!.add(`${rowDate}\u0000${rowSpecialty}\u0000${rowEmployeeId}`);
       }
@@ -460,7 +513,12 @@ export async function handleEnterpriseApi(
     const result = await env.DB.prepare(
       `SELECT r.id,r.roster_date AS rosterDate,r.specialty,r.employee_id AS employeeId,
               r.position,e.phone AS phone,r.notes,r.sort_order AS sortOrder,
-              e.name AS employeeName,e.job_number AS jobNumber
+              e.name AS employeeName,e.job_number AS jobNumber,
+              e.id AS employeeRecordId,e.status AS status,e.specialties_json AS specialtiesJson,
+              e.schedule_type AS scheduleType,e.rotation_start_date AS rotationStartDate,
+              e.work_start_time AS workStartTime,e.work_end_time AS workEndTime,
+              e.rotation_days_on AS rotationDaysOn,e.rotation_days_off AS rotationDaysOff,
+              e.work_days_json AS workDaysJson
          FROM daily_roster_assignments r
          LEFT JOIN employees e ON e.id=r.employee_id
         WHERE r.roster_date>=? AND r.roster_date<=?
@@ -468,13 +526,35 @@ export async function handleEnterpriseApi(
     )
       .bind(start, end)
       .all<any>();
-    const assignments: any[] = [];
-    for (const row of result.results || []) {
+    const selectedRows = (result.results || []).filter((row: any) => {
       const key = `${row.rosterDate}\u0000${row.specialty}\u0000${row.employeeId}`;
-      if (allowedSpecialties && !allowedSpecialties.has(String(row.specialty))) continue;
-      if (requestedKeys && !requestedKeys.has(key)) continue;
-      if (!(await canAccessEmployee(env, currentActor, String(row.employeeId))) )
+      return (!allowedSpecialties || allowedSpecialties.has(String(row.specialty)))
+        && (!requestedKeys || requestedKeys.has(key));
+    });
+    for (const row of selectedRows) {
+      if (allowedEmployeeIds && !allowedEmployeeIds.has(String(row.employeeId)))
         return json({ error: "لا يمكنك إصدار وثيقة تتضمن موظفاً خارج نطاقك" }, 403, origin);
+    }
+    const selectedEmployeeIds = [...new Set(selectedRows.map((row: any) => String(row.employeeId || "")).filter(Boolean))];
+    const [lifecycleByEmployee, schedulesByEmployee, rosterTimeZone] =
+      await Promise.all([
+        listEmployeeLifecycleEventsForEmployees(env.DB, selectedEmployeeIds),
+        listScheduleAssignmentsForEmployees(env.DB, selectedEmployeeIds),
+        systemTimeZone(env),
+      ]);
+    const assignments: any[] = [];
+    for (const row of selectedRows) {
+      const key = `${row.rosterDate}\u0000${row.specialty}\u0000${row.employeeId}`;
+      const eligibility = dailyRosterEligibility(
+        row,
+        lifecycleByEmployee[String(row.employeeId)] || [],
+        String(row.rosterDate),
+        String(row.specialty),
+        schedulesByEmployee[String(row.employeeId)] || [],
+        rosterTimeZone,
+      );
+      if (!eligibility.ok)
+        return json({ error: dailyRosterEligibilityMessage(eligibility.reason) }, 409, origin);
       assignments.push(row);
       matchedRequestedKeys.add(key);
     }
@@ -560,9 +640,10 @@ export async function handleEnterpriseApi(
       return json({ error: "تعذرت قراءة النسخة المحفوظة للتحقق من النطاق الإداري" }, 409, origin);
     }
     const rows = Array.isArray(snapshot.assignments) ? snapshot.assignments : [];
+    const allowedEmployeeIds = await scopedEmployeeIds(env, currentActor);
     for (const row of rows) {
       const employeeId = String(row?.employeeId || "").trim();
-      if (!employeeId || !(await canAccessEmployee(env, currentActor, employeeId)))
+      if (!employeeId || (allowedEmployeeIds && !allowedEmployeeIds.has(employeeId)))
         return json({ error: "لا يمكنك إلغاء إصدار يتضمن موظفين خارج نطاقك الإداري" }, 403, origin);
     }
     const existingCancellation = await env.DB.prepare(
@@ -604,9 +685,10 @@ export async function handleEnterpriseApi(
     )
       .bind(start, end, specialty, specialty)
       .all();
+    const allowedEmployeeIds = await scopedEmployeeIds(env, currentActor);
     const assignments: any[] = [];
     for (const row of result.results || []) {
-      if (await canAccessEmployee(env, currentActor, String(row.employeeId)))
+      if (!allowedEmployeeIds || allowedEmployeeIds.has(String(row.employeeId)))
         assignments.push(row);
     }
     const templates = await env.DB.prepare(
@@ -655,10 +737,12 @@ export async function handleEnterpriseApi(
           continue;
         const rows = Array.isArray(snapshot.assignments) ? snapshot.assignments : [];
         let inScope = true;
-        for (const row of rows) {
-          if (!(await canAccessEmployee(env, currentActor, String(row.employeeId || "")))) {
-            inScope = false;
-            break;
+        if (allowedEmployeeIds) {
+          for (const row of rows) {
+            if (!allowedEmployeeIds.has(String(row.employeeId || ""))) {
+              inScope = false;
+              break;
+            }
           }
         }
         if (inScope) {
@@ -726,6 +810,7 @@ export async function handleEnterpriseApi(
       )
         return json({ error: "الشهر والاختصاص أو قائمة الاختصاصات مطلوبة" }, 400, origin);
       const allowedSpecialties = hasSpecialties ? new Set<string>(specialties) : null;
+      const allowedEmployeeIds = await scopedEmployeeIds(env, currentActor);
       const rows = input.assignments as Array<Record<string, unknown>>;
       const preparedRows: Array<{ row: Record<string, unknown>; date: string; employeeId: string; specialty: string; employee?: any }> = [];
       const seen = new Set<string>();
@@ -746,13 +831,44 @@ export async function handleEnterpriseApi(
         preparedRows.push({ row, date: rowDate, employeeId: rowEmployeeId, specialty: rowSpecialty });
       }
 
+      const uniqueEmployeeIds = [...new Set(preparedRows.map((item) => item.employeeId))];
+      const employeeRows: any[] = [];
+      for (let offset = 0; offset < uniqueEmployeeIds.length; offset += 400) {
+        const batchIds = uniqueEmployeeIds.slice(offset, offset + 400);
+        const placeholders = batchIds.map(() => "?").join(",");
+        const batch = await env.DB.prepare(
+          `SELECT id,name,job_number AS jobNumber,phone,status,
+                  specialties_json AS specialtiesJson,schedule_type AS scheduleType,
+                  rotation_start_date AS rotationStartDate,work_start_time AS workStartTime,
+                  work_end_time AS workEndTime,rotation_days_on AS rotationDaysOn,
+                  rotation_days_off AS rotationDaysOff,work_days_json AS workDaysJson
+             FROM employees WHERE id IN (${placeholders})`,
+        ).bind(...batchIds).all<any>();
+        employeeRows.push(...(batch.results || []));
+      }
+      const employeeById = new Map(employeeRows.map((employee) => [String(employee.id), employee]));
+      const [lifecycleByEmployee, schedulesByEmployee, rosterTimeZone] =
+        await Promise.all([
+          listEmployeeLifecycleEventsForEmployees(env.DB, uniqueEmployeeIds),
+          listScheduleAssignmentsForEmployees(env.DB, uniqueEmployeeIds),
+          systemTimeZone(env),
+        ]);
       for (const item of preparedRows) {
-        if (!(await canAccessEmployee(env, currentActor, item.employeeId)))
+        if (allowedEmployeeIds && !allowedEmployeeIds.has(item.employeeId))
           return json({ error: "لا يمكنك إسناد أحد الموظفين المحددين" }, 403, origin);
-        item.employee = await env.DB.prepare(
-          "SELECT name,job_number AS jobNumber,phone FROM employees WHERE id=? LIMIT 1",
-        ).bind(item.employeeId).first<any>();
-        if (!item.employee) return json({ error: "الموظف غير موجود" }, 404, origin);
+        item.employee = employeeById.get(item.employeeId);
+        const eligibility = dailyRosterEligibility(
+          item.employee,
+          lifecycleByEmployee[item.employeeId] || [],
+          item.date,
+          item.specialty,
+          schedulesByEmployee[item.employeeId] || [],
+          rosterTimeZone,
+        );
+        if (!eligibility.ok) {
+          const status = eligibility.reason === "employee-missing" ? 404 : 400;
+          return json({ error: dailyRosterEligibilityMessage(eligibility.reason) }, status, origin);
+        }
       }
 
       let count = 0;
@@ -834,11 +950,33 @@ export async function handleEnterpriseApi(
       )
         return json({ error: "لا يمكنك تعديل هذا التكليف" }, 403, origin);
       const targetEmployee = await env.DB.prepare(
-        "SELECT id,name,job_number AS jobNumber,phone FROM employees WHERE id=? LIMIT 1",
+        `SELECT id,name,job_number AS jobNumber,phone,status,
+                specialties_json AS specialtiesJson,schedule_type AS scheduleType,
+                rotation_start_date AS rotationStartDate,work_start_time AS workStartTime,
+                work_end_time AS workEndTime,rotation_days_on AS rotationDaysOn,
+                rotation_days_off AS rotationDaysOff,work_days_json AS workDaysJson
+           FROM employees WHERE id=? LIMIT 1`,
       )
         .bind(employeeId)
         .first<any>();
-      if (!targetEmployee) return json({ error: "الموظف غير موجود" }, 404, origin);
+      const [lifecycleEvents, scheduleAssignments, rosterTimeZone] =
+        await Promise.all([
+          listEmployeeLifecycleEvents(env.DB, employeeId),
+          listScheduleAssignments(env.DB, employeeId),
+          systemTimeZone(env),
+        ]);
+      const editEligibility = dailyRosterEligibility(
+        targetEmployee,
+        lifecycleEvents,
+        rosterDate,
+        String(existing.specialty),
+        scheduleAssignments,
+        rosterTimeZone,
+      );
+      if (!editEligibility.ok) {
+        const status = editEligibility.reason === "employee-missing" ? 404 : 400;
+        return json({ error: dailyRosterEligibilityMessage(editEligibility.reason) }, status, origin);
+      }
       const duplicate = await env.DB.prepare(
         `SELECT id FROM daily_roster_assignments
           WHERE roster_date=? AND specialty=? AND employee_id=? AND id<>? LIMIT 1`,
@@ -869,8 +1007,32 @@ export async function handleEnterpriseApi(
       return json({ error: "التاريخ والاختصاص والمناوب مطلوبة" }, 400, origin);
     if (!(await canAccessEmployee(env, currentActor, employeeId)))
       return json({ error: "لا يمكنك إسناد هذا الموظف" }, 403, origin);
-    const employee = await env.DB.prepare("SELECT name,job_number AS jobNumber,phone FROM employees WHERE id=? LIMIT 1").bind(employeeId).first<any>();
-    if (!employee) return json({ error: "الموظف غير موجود" }, 404, origin);
+    const employee = await env.DB.prepare(
+      `SELECT id,name,job_number AS jobNumber,phone,status,
+              specialties_json AS specialtiesJson,schedule_type AS scheduleType,
+              rotation_start_date AS rotationStartDate,work_start_time AS workStartTime,
+              work_end_time AS workEndTime,rotation_days_on AS rotationDaysOn,
+              rotation_days_off AS rotationDaysOff,work_days_json AS workDaysJson
+         FROM employees WHERE id=? LIMIT 1`,
+    ).bind(employeeId).first<any>();
+    const [lifecycleEvents, scheduleAssignments, rosterTimeZone] =
+      await Promise.all([
+        listEmployeeLifecycleEvents(env.DB, employeeId),
+        listScheduleAssignments(env.DB, employeeId),
+        systemTimeZone(env),
+      ]);
+    const singleEligibility = dailyRosterEligibility(
+      employee,
+      lifecycleEvents,
+      rosterDate,
+      specialty,
+      scheduleAssignments,
+      rosterTimeZone,
+    );
+    if (!singleEligibility.ok) {
+      const status = singleEligibility.reason === "employee-missing" ? 404 : 400;
+      return json({ error: dailyRosterEligibilityMessage(singleEligibility.reason) }, status, origin);
+    }
     const now = new Date().toISOString();
     const id = String(input.id || `${rosterDate}:${specialty}:${employeeId}`);
     await env.DB.prepare(

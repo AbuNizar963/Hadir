@@ -19,6 +19,8 @@ function ensureEmployeePhone(d1: ReturnType<typeof createTestDb>["d1"]) {
   const columns = d1.db.prepare("PRAGMA table_info(employees)").all() as Array<{ name: string }>;
   if (!columns.some((column) => column.name === "phone"))
     d1.exec("ALTER TABLE employees ADD COLUMN phone TEXT");
+  if (!columns.some((column) => column.name === "specialties_json"))
+    d1.exec("ALTER TABLE employees ADD COLUMN specialties_json TEXT NOT NULL DEFAULT '[]'");
 }
 
 function seedEmployee(d1: ReturnType<typeof createTestDb>["d1"]) {
@@ -27,7 +29,16 @@ function seedEmployee(d1: ReturnType<typeof createTestDb>["d1"]) {
     `INSERT INTO employees(id,job_number,name,status,organization_id,branch_id,department_id)
      VALUES('employee-1','1001','موظف الاختبار','active','org-1','branch-1','dept-1')`,
   );
-  d1.exec("UPDATE employees SET phone='0501234567' WHERE id='employee-1'");
+  d1.exec(`
+    UPDATE employees
+       SET phone='0501234567',
+           specialties_json='["تمريض","طوارئ"]',
+           schedule_type='ADMIN',
+           work_start_time='08:00',
+           work_end_time='16:00',
+           work_days_json='[0,1,2,3,4,5,6]'
+     WHERE id='employee-1'
+  `);
 }
 
 function seedAssignment(d1: ReturnType<typeof createTestDb>["d1"]) {
@@ -462,6 +473,230 @@ test("monthly save validates actual dates, month membership, specialties, and du
     origin,
   );
   assert.equal(duplicate?.status, 409);
+  assert.equal(d1.db.prepare("SELECT COUNT(*) AS count FROM daily_roster_assignments").get()?.count, 0);
+});
+
+test("daily roster validates rotation-cycle workdays on the server", async () => {
+  const { DB, d1 } = createTestDb();
+  seedEmployee(d1);
+  d1.exec("UPDATE employees SET schedule_type='ROTATION',rotation_start_date='2026-12-01',rotation_days_on=4,rotation_days_off=4 WHERE id='employee-1'");
+
+  const response = await handleEnterpriseApi(
+    jsonRequest("https://hadir.test/api/enterprise/rosters/daily", "PUT", {
+      rosterDate: "2026-12-06",
+      specialty: "تمريض",
+      employeeId: "employee-1",
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(response?.status, 400);
+  assert.match(String(((await response!.json()) as any).error), /جدول دوامه/);
+  assert.equal(d1.db.prepare("SELECT COUNT(*) AS count FROM daily_roster_assignments").get()?.count, 0);
+
+  const scheduledDay = await handleEnterpriseApi(
+    jsonRequest("https://hadir.test/api/enterprise/rosters/daily", "PUT", {
+      rosterDate: "2026-12-04",
+      specialty: "تمريض",
+      employeeId: "employee-1",
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(scheduledDay?.status, 200);
+});
+
+test("official roster document issuance rejects legacy assignments that fail eligibility", async () => {
+  const { DB, d1 } = createTestDb();
+  seedEmployee(d1);
+  seedAssignment(d1);
+  d1.exec("UPDATE employees SET specialties_json='[]' WHERE id='employee-1'");
+
+  const response = await handleEnterpriseApi(
+    jsonRequest("https://hadir.test/api/enterprise/rosters/daily/documents", "POST", {
+      month: "2026-12",
+      specialties: ["تمريض"],
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(response?.status, 409);
+  assert.equal(d1.db.prepare("SELECT COUNT(*) AS count FROM daily_roster_documents").get()?.count, 0);
+});
+
+test("daily roster permits multiple eligible employees in one specialty on the same day", async () => {
+  const { DB, d1 } = createTestDb();
+  seedEmployee(d1);
+  d1.exec(`
+    INSERT INTO employees(id,job_number,name,status,organization_id,branch_id,department_id,
+      specialties_json,schedule_type,work_start_time,work_end_time,work_days_json)
+    VALUES('employee-2','1002','موظف ثانٍ','active','org-1','branch-1','dept-1',
+      '["تمريض"]','ADMIN','08:00','16:00','[0,1,2,3,4,5,6]');
+  `);
+  const response = await handleEnterpriseApi(
+    jsonRequest("https://hadir.test/api/enterprise/rosters/daily", "PUT", {
+      month: "2026-12",
+      specialties: ["تمريض"],
+      assignments: [
+        { rosterDate: "2026-12-02", specialty: "تمريض", employeeId: "employee-1" },
+        { rosterDate: "2026-12-02", specialty: "تمريض", employeeId: "employee-2" },
+      ],
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(response?.status, 200);
+  assert.equal(((await response!.json()) as any).count, 2);
+  assert.equal(
+    d1.db.prepare("SELECT COUNT(*) AS count FROM daily_roster_assignments WHERE roster_date='2026-12-02' AND specialty='تمريض'").get()?.count,
+    2,
+  );
+});
+
+test("daily roster monthly save uses effective-dated schedules in its batch validation", async () => {
+  const { DB, d1 } = createTestDb();
+  seedEmployee(d1);
+  d1.exec(`
+    INSERT INTO schedule_assignments(
+      id,employee_id,effective_from,effective_to,schedule_json,
+      policy_version,created_at,created_by,reason
+    ) VALUES(
+      'monthly-effective-schedule','employee-1','2026-12-01',NULL,
+      '{"kind":"FIXED","timezone":"UTC","workDays":[1],"segments":[{"start":"08:00","end":"16:00"}],"graceMinutes":10}',
+      'p1','2026-12-01T00:00:00.000Z','owner-1','Monthly effective schedule test'
+    );
+  `);
+
+  const endpoint = "https://hadir.test/api/enterprise/rosters/daily";
+  const nonWorkingDay = await handleEnterpriseApi(
+    jsonRequest(endpoint, "PUT", {
+      month: "2026-12",
+      specialty: "تمريض",
+      assignments: [
+        {
+          rosterDate: "2026-12-02",
+          specialty: "تمريض",
+          employeeId: "employee-1",
+        },
+      ],
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+
+  assert.equal(nonWorkingDay?.status, 400);
+  assert.match(String(((await nonWorkingDay!.json()) as any).error), /جدول دوامه/);
+  assert.equal(
+    d1.db.prepare("SELECT COUNT(*) AS count FROM daily_roster_assignments").get()?.count,
+    0,
+  );
+});
+
+test("daily roster rejects malformed effective rotation schedules", async () => {
+  const { DB, d1 } = createTestDb();
+  seedEmployee(d1);
+  d1.exec(`
+    INSERT INTO schedule_assignments(
+      id,employee_id,effective_from,effective_to,schedule_json,
+      policy_version,created_at,created_by,reason
+    ) VALUES(
+      'invalid-rotation-schedule','employee-1','2026-12-01',NULL,
+      '{"kind":"ROTATION","timezone":"UTC","workDays":[],"segments":[],"rotation":{"anchorDate":"invalid","onDays":4,"offDays":4,"startTime":"08:00","shiftDurationMinutes":1440}}',
+      'p1','2026-12-01T00:00:00.000Z','owner-1','Invalid rotation test'
+    );
+  `);
+
+  const response = await handleEnterpriseApi(
+    jsonRequest("https://hadir.test/api/enterprise/rosters/daily", "PUT", {
+      rosterDate: "2026-12-04",
+      specialty: "تمريض",
+      employeeId: "employee-1",
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+
+  assert.equal(response?.status, 400);
+  assert.match(String(((await response!.json()) as any).error), /جدول دوامه/);
+});
+
+test("daily roster uses the effective-dated schedule instead of stale employee schedule columns", async () => {
+  const { DB, d1 } = createTestDb();
+  seedEmployee(d1);
+  d1.exec(`
+    INSERT INTO schedule_assignments(
+      id,employee_id,effective_from,effective_to,schedule_json,
+      policy_version,created_at,created_by,reason
+    ) VALUES(
+      'effective-schedule-1','employee-1','2026-12-01',NULL,
+      '{"kind":"FIXED","timezone":"UTC","workDays":[1],"segments":[{"start":"08:00","end":"16:00"}],"graceMinutes":10}',
+      'p1','2026-12-01T00:00:00.000Z','owner-1','Effective roster test'
+    );
+  `);
+
+  const endpoint = "https://hadir.test/api/enterprise/rosters/daily";
+  const nonWorkingDay = await handleEnterpriseApi(
+    jsonRequest(endpoint, "PUT", {
+      rosterDate: "2026-12-02",
+      specialty: "تمريض",
+      employeeId: "employee-1",
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(nonWorkingDay?.status, 400);
+  assert.match(String(((await nonWorkingDay!.json()) as any).error), /جدول دوامه/);
+
+  const workingDay = await handleEnterpriseApi(
+    jsonRequest(endpoint, "PUT", {
+      rosterDate: "2026-12-07",
+      specialty: "تمريض",
+      employeeId: "employee-1",
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(workingDay?.status, 200);
+});
+
+test("daily roster server rejects employees outside the specialty or scheduled workdays", async () => {
+  const { DB, d1 } = createTestDb();
+  seedEmployee(d1);
+  const endpoint = "https://hadir.test/api/enterprise/rosters/daily";
+  const wrongSpecialty = await handleEnterpriseApi(
+    jsonRequest(endpoint, "PUT", {
+      rosterDate: "2026-12-02",
+      specialty: "جراحة",
+      employeeId: "employee-1",
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(wrongSpecialty?.status, 400);
+  assert.match(String(((await wrongSpecialty!.json()) as any).error), /الاختصاص/);
+
+  d1.exec("UPDATE employees SET work_days_json='[0]' WHERE id='employee-1'");
+  const nonWorkday = await handleEnterpriseApi(
+    jsonRequest(endpoint, "PUT", {
+      rosterDate: "2026-12-02",
+      specialty: "تمريض",
+      employeeId: "employee-1",
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(nonWorkday?.status, 400);
+  assert.match(String(((await nonWorkday!.json()) as any).error), /جدول دوامه/);
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS count FROM daily_roster_assignments").get()?.count, 0);
 });
 

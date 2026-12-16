@@ -633,46 +633,43 @@ export async function handleWorkforce(
   }
   if (pathname === "/api/anomalies/scan" && method === "POST") {
     if (!manage(actor)) return J({ error: "غير مصرح" }, 403);
-    const es = await rows(
-      env.DB,
-      "SELECT id FROM employees WHERE status='active'",
-    );
+    // Aggregate recent rejected audit actions in one indexed query instead of
+    // issuing one COUNT query per active employee (the previous N+1 pattern).
+    const rejectedCounts = await env.DB.prepare(
+      "SELECT a.employee_id AS employeeId,COUNT(*) AS rejectedCount FROM audit a INNER JOIN employees e ON e.id=a.employee_id AND e.status='active' WHERE a.result='rejected' AND a.timestamp>=datetime('now','-7 day') GROUP BY a.employee_id HAVING COUNT(*)>=3",
+    ).all<any>();
     const created: any[] = [];
-    for (const e of es as any[]) {
-      const c = Number(
-        (
-          await env.DB.prepare(
-            "SELECT COUNT(*) c FROM audit WHERE employee_id=? AND result='rejected' AND timestamp>=datetime('now','-7 day')",
-          )
-            .bind(e.id)
-            .first<any>()
-        )?.c || 0,
-      );
-      if (c >= 3) {
-        const r = {
-          id: id(),
-          employeeId: e.id,
-          type: "repeated-rejected-actions",
-          score: Math.min(100, 50 + c * 10),
-          evidence: `${c} محاولات مرفوضة خلال 7 أيام`,
-          status: "new",
-          detectedAt: now(),
-        };
-        await env.DB.prepare(
+    const inserts: D1PreparedStatement[] = [];
+    for (const candidate of rejectedCounts.results || []) {
+      const count = Number(candidate.rejectedCount);
+      if (!Number.isSafeInteger(count) || count < 3) continue;
+      const anomaly = {
+        id: id(),
+        employeeId: String(candidate.employeeId),
+        type: "repeated-rejected-actions",
+        score: Math.min(100, 50 + count * 10),
+        evidence: `${count} محاولات مرفوضة خلال 7 أيام`,
+        status: "new",
+        detectedAt: now(),
+      };
+      inserts.push(
+        env.DB.prepare(
           "INSERT INTO anomaly_events(id,employee_id,type,score,evidence,status,detected_at) VALUES(?,?,?,?,?,?,?)",
-        )
-          .bind(
-            r.id,
-            r.employeeId,
-            r.type,
-            r.score,
-            r.evidence,
-            r.status,
-            r.detectedAt,
-          )
-          .run();
-        created.push(r);
-      }
+        ).bind(
+          anomaly.id,
+          anomaly.employeeId,
+          anomaly.type,
+          anomaly.score,
+          anomaly.evidence,
+          anomaly.status,
+          anomaly.detectedAt,
+        ),
+      );
+      created.push(anomaly);
+    }
+    // Keep D1 batches comfortably below the per-batch statement limit.
+    for (let offset = 0; offset < inserts.length; offset += 50) {
+      await env.DB.batch(inserts.slice(offset, offset + 50));
     }
     return J({ ok: true, created });
   }

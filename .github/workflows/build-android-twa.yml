@@ -2,9 +2,6 @@ name: Build Hadir Android TWA
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - fix/android-webapk-warning
 
 permissions:
   contents: read
@@ -12,7 +9,9 @@ permissions:
 jobs:
   build-android-twa:
     name: Build signed Android APK
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    environment: production
 
     steps:
       - name: Checkout

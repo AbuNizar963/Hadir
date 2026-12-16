@@ -1,5 +1,7 @@
 import base from "./attendance-safety-gateway";
 import { HadirRealtime } from "./realtime";
+import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
+import { isSessionExpired } from "./session-expiry";
 import {
   archiveClosedMonth,
   deleteReportArchive,
@@ -37,6 +39,7 @@ type Env = {
   PROFILE_IMAGES?: R2Bucket;
   APP_TIMEZONE?: string;
   APP_ORIGIN?: string;
+  APP_ORIGINS?: string;
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;
@@ -73,11 +76,23 @@ async function archiveActor(request: Request, env: Env) {
   try {
     const h = await hashToken(token);
     const s = await env.DB.prepare(
-      "SELECT user_id AS userId,user_type AS userType FROM auth_sessions WHERE token_hash=? AND revoked_at IS NULL LIMIT 1",
+      `SELECT user_id AS userId,
+              user_type AS userType,
+              created_at AS createdAt,
+              last_seen_at AS lastSeenAt,
+              revoked_at AS revokedAt
+         FROM auth_sessions
+        WHERE token_hash=?
+        LIMIT 1`,
     )
       .bind(h)
       .first<any>();
-    if (!s || s.userType !== "admin") return null;
+    if (!s || s.revokedAt || s.userType !== "admin") return null;
+    if (isSessionExpired(s.createdAt, s.lastSeenAt)) {
+      await env.DB.prepare("UPDATE auth_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL")
+        .bind(new Date().toISOString(), h).run().catch(() => undefined);
+      return null;
+    }
     return await env.DB.prepare(
       "SELECT id,name,role FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
     )
@@ -88,19 +103,16 @@ async function archiveActor(request: Request, env: Env) {
   }
 }
 function cors(request: Request, env: Env) {
-  return (
-    String(env.APP_ORIGIN || request.headers.get("origin") || "*")
-      .split(",")[0]
-      .trim() || "*"
-  );
+  return resolveAllowedOrigin(request, env, true);
 }
 function json(data: unknown, status: number, o: string) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
-      "access-control-allow-origin": o,
+      ...(o ? { "access-control-allow-origin": o } : {}),
       "access-control-allow-credentials": "true",
+      vary: "Origin",
       "cache-control": "no-store",
     },
   });
@@ -120,12 +132,15 @@ export default {
     const url = new URL(request.url),
       path = url.pathname,
       o = cors(request, env);
+    const originRejection = rejectUntrustedOrigin(request, env, true);
+    if (originRejection) return originRejection;
     if (request.method === "OPTIONS")
       return new Response(null, {
         status: 204,
         headers: {
-          "access-control-allow-origin": o,
+          ...(o ? { "access-control-allow-origin": o } : {}),
           "access-control-allow-credentials": "true",
+          vary: "Origin",
           "access-control-allow-methods": "GET,POST,PATCH,PUT,DELETE,OPTIONS",
           "access-control-allow-headers":
             "authorization,content-type,x-device-id,x-requested-with,x-request-id,x-idempotency-key",
@@ -363,8 +378,9 @@ export default {
           "content-length": String(meta.file_size),
           "content-disposition": `attachment; filename="${meta.file_name.replace(/[^A-Za-z0-9._-]/g, "_")}"`,
           "cache-control": "private, max-age=300",
-          "access-control-allow-origin": o,
+          ...(o ? { "access-control-allow-origin": o } : {}),
           "access-control-allow-credentials": "true",
+          vary: "Origin",
         },
       });
     }

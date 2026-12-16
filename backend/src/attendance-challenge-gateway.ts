@@ -1,4 +1,5 @@
 import base, { HadirRealtime } from "./worker-entry";
+import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
 import {
   claimAttendanceChallenge,
   createAttendanceChallenge,
@@ -21,28 +22,7 @@ type Env = {
 };
 
 function allowedOrigin(request: Request, env: Env) {
-  const incoming = String(request.headers.get("origin") || "")
-    .trim()
-    .replace(/\/$/, "");
-  const configured = [
-    String(env.APP_ORIGIN || ""),
-    String(env.APP_ORIGINS || ""),
-  ]
-    .flatMap((value) => value.split(","))
-    .map((value) => value.trim().replace(/\/$/, ""))
-    .filter(Boolean);
-
-  if (incoming && configured.includes(incoming)) return incoming;
-
-  if (
-    !configured.length &&
-    incoming &&
-    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(incoming)
-  ) {
-    return incoming;
-  }
-
-  return configured[0] || "*";
+  return resolveAllowedOrigin(request, env, true);
 }
 
 function json(data: unknown, status: number, request: Request, env: Env) {
@@ -50,8 +30,11 @@ function json(data: unknown, status: number, request: Request, env: Env) {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
-      "access-control-allow-origin": allowedOrigin(request, env),
+      ...(allowedOrigin(request, env)
+        ? { "access-control-allow-origin": allowedOrigin(request, env) }
+        : {}),
       "access-control-allow-credentials": "true",
+      vary: "Origin",
       "access-control-allow-headers":
         "content-type, authorization, x-device-id",
       "access-control-allow-methods": "GET,POST,PATCH,PUT,DELETE,OPTIONS",
@@ -94,6 +77,9 @@ export { HadirRealtime };
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
+    const originRejection = rejectUntrustedOrigin(request, env, true);
+    if (originRejection) return originRejection;
+
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/$/, "") || "/";
 

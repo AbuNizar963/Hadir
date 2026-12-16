@@ -13,6 +13,8 @@ import { handleWorkforce } from "./workforce";
 import { handleEmployeeAttendance } from "./employee-attendance-gateway";
 import { handleAdministrativeAttendancePreparation } from "./attendance-engine-admin-commands";
 import { normalizeRequestId } from "./diagnostics";
+import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
+import { isSessionExpired } from "./session-expiry";
 import { getAttendanceDerivativeRebuildStatus } from "./attendance-engine-central";
 
 type Env = {
@@ -20,6 +22,7 @@ type Env = {
   DB: D1Database;
   JWT_SECRET?: string;
   APP_ORIGIN?: string;
+  APP_ORIGINS?: string;
   OWNER_RECOVERY_CODE?: string;
   PROFILE_IMAGES?: R2Bucket;
   LEAVE_ATTACHMENTS?: R2Bucket;
@@ -32,29 +35,17 @@ type Env = {
 };
 const SESSION_COOKIE = "hadir_session";
 const cors = (origin: string) => ({
-  "access-control-allow-origin": origin,
+  ...(origin ? { "access-control-allow-origin": origin } : {}),
   "access-control-allow-credentials": "true",
+  vary: "Origin",
   "access-control-allow-headers": "content-type, authorization, x-device-id, x-request-id, x-idempotency-key",
   "access-control-expose-headers": "x-request-id",
   "access-control-allow-methods": "GET,POST,PATCH,PUT,DELETE,OPTIONS",
   "access-control-max-age": "86400",
   "cache-control": "no-store",
 });
-function configuredOrigins(env: Env): string[] {
-  return String(env.APP_ORIGIN || "")
-    .split(",")
-    .map((v) => v.trim().replace(/\/$/, ""))
-    .filter(Boolean);
-}
 function responseOrigin(request: Request, env: Env): string {
-  const incoming = String(request.headers.get("origin") || "")
-    .trim()
-    .replace(/\/$/, "");
-  const allowed = configuredOrigins(env);
-  if (!incoming) return allowed[0] || "*";
-  return allowed.length === 0 || allowed.includes(incoming)
-    ? incoming
-    : allowed[0] || "*";
+  return resolveAllowedOrigin(request, env, true);
 }
 function readCookie(request: Request, name: string): string | null {
   const cookies = request.headers.get("cookie") || "";
@@ -90,11 +81,25 @@ async function actorIdFromSession(
   try {
     const tokenHash = await hashToken(token);
     const row = await env.DB.prepare(
-      "SELECT user_id AS userId FROM auth_sessions WHERE token_hash=? AND revoked_at IS NULL LIMIT 1",
+      `SELECT user_id AS userId,
+              created_at AS createdAt,
+              last_seen_at AS lastSeenAt,
+              revoked_at AS revokedAt
+         FROM auth_sessions
+        WHERE token_hash=?
+        LIMIT 1`,
     )
       .bind(tokenHash)
-      .first<{ userId: string }>();
-    return row?.userId || null;
+      .first<{ userId: string; createdAt: string; lastSeenAt: string; revokedAt: string | null }>();
+    if (!row || row.revokedAt) return null;
+    const current = Date.now();
+    if (isSessionExpired(row.createdAt, row.lastSeenAt, current)) {
+      await env.DB.prepare(
+        "UPDATE auth_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL",
+      ).bind(new Date(current).toISOString(), tokenHash).run().catch(() => undefined);
+      return null;
+    }
+    return row.userId || null;
   } catch {
     return null;
   }
@@ -210,8 +215,10 @@ function addDeviceCookie(
   origin: string,
 ): Response {
   const headers = new Headers(response.headers);
-  headers.set("access-control-allow-origin", origin);
+  if (origin) headers.set("access-control-allow-origin", origin);
+  else headers.delete("access-control-allow-origin");
   headers.set("access-control-allow-credentials", "true");
+  headers.set("vary", "Origin");
   headers.set("access-control-expose-headers", "x-request-id");
   headers.set(
     "access-control-allow-headers",
@@ -254,6 +261,8 @@ async function handleRequest(
     ctx: ExecutionContext,
   ): Promise<Response> {
     const origin = responseOrigin(request, env);
+    const originRejection = rejectUntrustedOrigin(request, env, true);
+    if (originRejection) return originRejection;
     if (request.method === "OPTIONS")
       return new Response(null, { status: 204, headers: cors(origin) });
     try {

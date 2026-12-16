@@ -9,6 +9,12 @@ import { administratorCanAccessEmployee, resolveOrganizationAssignment } from ".
 import { addDays, dayKey } from "./enterprise/time";
 import { DEFAULT_POLICY_VERSION } from "./enterprise/types";
 import { resolveEmployeeStatusAt } from "./enterprise/repository";
+import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
+import { isSessionExpired } from "./session-expiry";
+import {
+  validateEmployeeArrayFields,
+  validateEmployeeBooleanFields,
+} from "./employee-input-validation";
 
 type Env = {
   DB: D1Database;
@@ -31,12 +37,12 @@ type Actor = {
 
 const SESSION_COOKIE = "hadir_session";
 const now = () => new Date().toISOString();
-const json = (data: unknown, status = 200, origin = "*") =>
+const json = (data: unknown, status = 200, origin = "") =>
   new Response(JSON.stringify(data), {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
-      "access-control-allow-origin": origin,
+      ...(origin ? { "access-control-allow-origin": origin } : {}),
       "access-control-allow-credentials": "true",
       "access-control-allow-headers":
         "content-type, authorization, x-device-id, x-requested-with",
@@ -47,39 +53,8 @@ const json = (data: unknown, status = 200, origin = "*") =>
     },
   });
 
-function configuredOrigins(env: Env) {
-  return String(env.APP_ORIGIN || env.APP_ORIGINS || "")
-    .split(",")
-    .map((v) => v.trim().replace(/\/$/, ""))
-    .filter(Boolean);
-}
-
-function isAllowedOrigin(req: Request, env: Env) {
-  const incoming = String(req.headers.get("origin") || "")
-    .trim()
-    .replace(/\/$/, "");
-  if (!incoming) return true;
-  const configured = configuredOrigins(env);
-  if (configured.includes(incoming)) return true;
-  return (
-    !configured.length &&
-    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(incoming)
-  );
-}
-
 function origin(req: Request, env: Env) {
-  const incoming = String(req.headers.get("origin") || "")
-    .trim()
-    .replace(/\/$/, "");
-  const configured = configuredOrigins(env);
-  if (incoming && configured.includes(incoming)) return incoming;
-  if (
-    !configured.length &&
-    incoming &&
-    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(incoming)
-  )
-    return incoming;
-  return configured[0] || "*";
+  return resolveAllowedOrigin(req, env, true);
 }
 
 function preflight(req: Request, env: Env, o: string) {
@@ -89,7 +64,7 @@ function preflight(req: Request, env: Env, o: string) {
   return new Response(null, {
     status: 204,
     headers: {
-      "access-control-allow-origin": o,
+      ...(o ? { "access-control-allow-origin": o } : {}),
       "access-control-allow-credentials": "true",
       "access-control-allow-headers":
         requestedHeaders ||
@@ -137,11 +112,23 @@ async function actor(req: Request, env: Env): Promise<Actor | null> {
   try {
     const hash = await sha256(raw);
     const session = await env.DB.prepare(
-      "SELECT user_id AS userId,user_type AS userType FROM auth_sessions WHERE token_hash=? AND revoked_at IS NULL LIMIT 1",
+      `SELECT user_id AS userId,
+              user_type AS userType,
+              created_at AS createdAt,
+              last_seen_at AS lastSeenAt,
+              revoked_at AS revokedAt
+         FROM auth_sessions
+        WHERE token_hash=?
+        LIMIT 1`,
     )
       .bind(hash)
       .first<any>();
-    if (!session || session.userType !== "admin") return null;
+    if (!session || session.revokedAt || session.userType !== "admin") return null;
+    if (isSessionExpired(session.createdAt, session.lastSeenAt)) {
+      await env.DB.prepare("UPDATE auth_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL")
+        .bind(new Date().toISOString(), hash).run().catch(() => undefined);
+      return null;
+    }
     const row = await env.DB.prepare(
       "SELECT id,name,role,active FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
     )
@@ -155,7 +142,7 @@ async function actor(req: Request, env: Env): Promise<Actor | null> {
   }
 }
 
-function employeeOut(row: any, policyMinutes = 0) {
+function employeeOut(row: any, policyMinutes = 0, statusOverride?: string) {
   let specialties: string[] = [];
   let workDays: number[] = [];
   try {
@@ -170,7 +157,7 @@ function employeeOut(row: any, policyMinutes = 0) {
     name: String(row.name || ""),
     phone: String(row.phone || ""),
     pinHash: "",
-    status: row.status,
+    status: statusOverride ?? row.status,
     deviceId: row.device_id,
     deviceLabel: row.device_label,
     createdAt: row.created_at,
@@ -268,7 +255,19 @@ async function saveEmployee(
 ) {
   if (!["owner", "manager"].includes(a.role))
     return json({ error: "لا تملك صلاحية الكتابة" }, 403, o);
-  const body = (await req.json().catch(() => ({}))) as Record<string, any>;
+  const parsedBody = await req.json().catch(() => null);
+  if (!parsedBody || typeof parsedBody !== "object" || Array.isArray(parsedBody))
+    return json({ error: "بيانات الموظف غير صالحة" }, 400, o);
+  const body = parsedBody as Record<string, any>;
+  const arrayValidation = validateEmployeeArrayFields(body);
+  if (!arrayValidation.ok) return json({ error: arrayValidation.error }, 400, o);
+  const booleanValidation = validateEmployeeBooleanFields(body);
+  if (!booleanValidation.ok)
+    return json({ error: booleanValidation.error }, 400, o);
+  if (arrayValidation.specialties !== undefined)
+    body.specialties = arrayValidation.specialties;
+  if (arrayValidation.workDays !== undefined)
+    body.workDays = arrayValidation.workDays;
   const current = await env.DB.prepare(
     "SELECT * FROM employees WHERE id=? LIMIT 1",
   )
@@ -411,8 +410,18 @@ async function saveEmployee(
   ) {
     const assignment = await resolveOrganizationAssignment(env.DB, a, {
       organizationId: body.organizationId === "" ? current.organization_id : body.organizationId ?? current.organization_id,
-      branchId: body.branchId === "" ? null : body.branchId ?? current.branch_id,
-      departmentId: body.departmentId === "" ? null : body.departmentId ?? current.department_id,
+      branchId:
+        body.branchId === undefined
+          ? current.branch_id
+          : body.branchId === "" || body.branchId == null
+            ? null
+            : body.branchId,
+      departmentId:
+        body.departmentId === undefined
+          ? current.department_id
+          : body.departmentId === "" || body.departmentId == null
+            ? null
+            : body.departmentId,
     });
     if (!assignment)
       return json({ error: "لا يمكن نقل الموظف خارج النطاق المؤسسي المصرح به" }, 403, o);
@@ -450,6 +459,19 @@ async function saveEmployee(
       : body.status === "suspended"
         ? "suspended"
         : "terminated";
+
+  // Older production schemas constrain employees.status to active/suspended.
+  // The immutable lifecycle event is authoritative for termination; mirror the
+  // same schema-aware fallback used by the DELETE archive route.
+  let storedStatus = requestedStatus;
+  if (requestedStatus === "terminated") {
+    const employeeSchema = await env.DB.prepare(
+      "SELECT sql FROM sqlite_master WHERE type='table' AND name='employees' LIMIT 1",
+    ).first<{ sql: string }>();
+    storedStatus = String(employeeSchema?.sql || "").includes("'inactive'")
+      ? "inactive"
+      : "suspended";
+  }
   if (currentStatus === "terminated" && requestedStatus === "suspended") {
     return json({ error: "يجب إعادة تعيين الموظف قبل إيقافه" }, 400, o);
   }
@@ -489,7 +511,9 @@ async function saveEmployee(
   for (const [key, column] of Object.entries(textMap))
     if (body[key] !== undefined) {
       sets.push(`${column}=?`);
-      values.push(body[key] === "" ? null : body[key]);
+      values.push(
+        key === "status" ? storedStatus : body[key] === "" ? null : body[key],
+      );
     }
   if (body.gracePeriodMinutes !== undefined) {
     const n = Number(body.gracePeriodMinutes);
@@ -545,13 +569,13 @@ async function saveEmployee(
   if (body.specialties !== undefined) {
     sets.push("specialties_json=?");
     values.push(
-      JSON.stringify(Array.isArray(body.specialties) ? body.specialties : []),
+      JSON.stringify(body.specialties),
     );
   }
   if (body.workDays !== undefined) {
     sets.push("work_days_json=?");
     values.push(
-      JSON.stringify(Array.isArray(body.workDays) ? body.workDays : []),
+      JSON.stringify(body.workDays),
     );
   }
   if (body.phone !== undefined) {
@@ -779,12 +803,28 @@ async function saveEmployee(
       );
     }
     await env.DB.batch(statements);
-  } catch {
+  } catch (error) {
+    const requestId =
+      req.headers.get("x-request-id")?.trim() || crypto.randomUUID();
+    const errorName =
+      error instanceof Error ? error.name : "UnknownDatabaseError";
+    const errorMessage =
+      error instanceof Error
+        ? error.message.slice(0, 500)
+        : "Unknown database failure";
+    console.error("[employee-save] database batch failed", {
+      requestId,
+      employeeId: id,
+      actorId: a.id,
+      errorName,
+      errorMessage,
+    });
     return json(
       {
         error: "تعذر تحديث بيانات الموظف",
+        requestId,
       },
-      409,
+      500,
       o,
     );
   }
@@ -799,7 +839,11 @@ async function saveEmployee(
   )
     .bind(id)
     .first<any>();
-  const result = employeeOut(updated, Number(policy?.minutes || 0));
+  const result = employeeOut(
+    updated,
+    Number(policy?.minutes || 0),
+    requestedStatus === "terminated" ? "inactive" : requestedStatus,
+  );
   try {
     await refreshProfessionalAttendanceFact(env, systemDay, a, id, timezone);
   } catch (error) {
@@ -809,6 +853,7 @@ async function saveEmployee(
     });
   }
   if (
+    body.rotationDailyAttendanceEnabled !== undefined ||
     body.isVip !== undefined ||
     body.autoCheckIn !== undefined ||
     body.autoCheckOut !== undefined
@@ -838,9 +883,9 @@ export { HadirRealtime };
 
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext) {
+    const originRejection = rejectUntrustedOrigin(req, env, true);
+    if (originRejection) return originRejection;
     const o = origin(req, env);
-    if (!isAllowedOrigin(req, env))
-      return json({ error: "مصدر الطلب غير مسموح به." }, 403, o);
     if (req.method === "OPTIONS") return preflight(req, env, o);
     const url = new URL(req.url);
     if (url.pathname.replace(/\/$/, "") === "/api/reports/daily/pdf") {
@@ -858,6 +903,10 @@ export default {
         console.error("employee save failed", {
           employeeId: decodeURIComponent(match[1]),
           errorName: error instanceof Error ? error.name : "UnknownError",
+          errorMessage:
+            error instanceof Error
+              ? error.message.slice(0, 500)
+              : "Unknown employee save failure",
         });
         return json(
           {

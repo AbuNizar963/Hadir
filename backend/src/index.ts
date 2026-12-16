@@ -8,6 +8,7 @@ import {
   getConfiguredSystemTimeZone,
 } from "./system-timezone";
 import { dayKey } from "./enterprise/time";
+import { isSessionExpired } from "./session-expiry";
 import {
   employeeStatusFromLifecycle,
   listEmployeeLifecycleEventsForEmployees,
@@ -19,8 +20,6 @@ const SESSION_COOKIE = "hadir_session";
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_LOCK_MS = 15 * 60 * 1000;
 const LOGIN_MAX_FAILURES = 5;
-const SESSION_IDLE_TIMEOUT_MS = 6 * 30 * 24 * 60 * 60 * 1000;
-const SESSION_MAX_AGE_MS = 365 * 24 * 60 * 60 * 1000;
 const SESSION_TOUCH_INTERVAL_SECONDS = 15 * 60;
 const now = () => new Date().toISOString();
 const uid = () => crypto.randomUUID();
@@ -227,15 +226,9 @@ async function readToken(req: Request, env: Env): Promise<Actor | null> {
       .bind(tokenHash)
       .first<any>();
     if (session) {
-      const createdAt = Date.parse(String(session.created_at || ""));
-      const lastSeenAt = Date.parse(String(session.last_seen_at || ""));
-      const current = Date.now();
       if (
         session.revoked_at ||
-        !Number.isFinite(createdAt) ||
-        !Number.isFinite(lastSeenAt) ||
-        current - createdAt > SESSION_MAX_AGE_MS ||
-        current - lastSeenAt > SESSION_IDLE_TIMEOUT_MS
+        isSessionExpired(session.created_at, session.last_seen_at)
       ) {
         await env.DB.prepare(
           "UPDATE auth_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL",
