@@ -203,10 +203,10 @@ jobs:
           for item in columns_payload if isinstance(columns_payload, list) else [columns_payload]:
               column_rows.extend(item.get("results") or [])
           columns = {str(row.get("name")) for row in column_rows}
-          if not columns or "attendance_source" in columns:
+          if not columns:
               raise SystemExit(
-                  "Refusing to apply Production attendance-source repair: "
-                  "attendance_reporting_facts must exist and attendance_source must be absent."
+                  "Refusing to apply Production migrations: "
+                  "attendance_reporting_facts must exist."
               )
           rows = []
           for item in payload if isinstance(payload, list) else [payload]:
@@ -262,6 +262,7 @@ jobs:
               "0053_daily_roster_document_cancellations.sql",
               "0054_notification_preferences_and_roster_approval.sql",
               "0055_attendance_reporting_source_repair.sql",
+              "0056_employee_job_role.sql",
           ]
           files = {path.name for path in Path("migrations").glob("*.sql")}
           missing_files = sorted(set(expected) - files)
@@ -313,6 +314,7 @@ jobs:
               "0053_daily_roster_document_cancellations.sql",
               "0054_notification_preferences_and_roster_approval.sql",
               "0055_attendance_reporting_source_repair.sql",
+              "0056_employee_job_role.sql",
           ]
           missing = [name for name in expected if name not in applied]
           if missing:
