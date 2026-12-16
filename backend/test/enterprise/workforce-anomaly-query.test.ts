@@ -43,6 +43,6 @@ test("anomaly aggregate query counts only active employees and the seven-day rej
     "('inactive-1', 'rejected', datetime('now', '-2 day'))," +
     "('inactive-1', 'rejected', datetime('now', '-3 day'));");
   const result = db.prepare(sql).all();
-  assert.deepEqual(result, [{ employeeId: "active-1", rejectedCount: 3 }]);
+  assert.deepEqual(result.map((row) => ({ ...row })), [{ employeeId: "active-1", rejectedCount: 3 }]);
   db.close();
 });
