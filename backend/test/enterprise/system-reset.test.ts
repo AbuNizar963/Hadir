@@ -223,7 +223,7 @@ test("operational reset preserves the owner, employees, work policies and core c
   assert.equal(assignmentRows.length, 2);
   assert.equal(assignmentRows[0].toDay, new Date(Date.parse(resetDay + "T00:00:00Z") - 86_400_000).toISOString().slice(0,10));
   assert.equal(assignmentRows[1].fromDay, resetDay);
-  assert.equal(JSON.parse(assignmentRows[1].scheduleJson).rotation.anchorDate, "2026-12-17");
+  assert.equal(JSON.parse(assignmentRows[1].scheduleJson).rotation.anchorDate, shiftedAnchor);
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM admin_accounts").get()?.n, 2);
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM attendance").get()?.n, 0);
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS n FROM notifications").get()?.n, 0);
