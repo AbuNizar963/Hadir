@@ -32,6 +32,7 @@ function seedEmployee(d1: ReturnType<typeof createTestDb>["d1"]) {
   d1.exec(`
     UPDATE employees
        SET phone='0501234567',
+           job_role='مقدم — مسؤول المناوبة',
            specialties_json='["تمريض","طوارئ"]',
            schedule_type='ADMIN',
            work_start_time='08:00',
@@ -239,6 +240,7 @@ test("issued roster snapshots get unique database-bound serials and remain retri
   assert.equal(firstBody.document.documentNumber, "HADIR-DYR-00000001");
   const snapshot = JSON.parse(firstBody.document.snapshotJson);
   assert.equal(snapshot.assignments[0].employeeName, "موظف الاختبار");
+  assert.equal(snapshot.assignments[0].jobRole, "مقدم — مسؤول المناوبة");
   assert.equal(snapshot.approval, null);
 
   const second = await handleEnterpriseApi(
@@ -433,6 +435,7 @@ test("monthly save accepts dated rows across specialties and uses the employee p
   const assignments = ((await read!.json()) as any).assignments;
   assert.equal(assignments[0].employeeName, "موظف الاختبار");
   assert.equal(assignments[0].jobNumber, "1001");
+  assert.equal(assignments[0].jobRole, "مقدم — مسؤول المناوبة");
   assert.equal(assignments[0].phone, "0501234567");
 });
 
