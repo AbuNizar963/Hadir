@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { normalizeRotationDaysOff } from "../../../src/lib/employee-schedule";
+import { validateEmployeeArrayFields } from "../../src/employee-input-validation";
 
 const source = readFileSync(resolve(process.cwd(), "src/index.ts"), "utf8");
 
@@ -199,4 +200,25 @@ test("rotation rest-day normalization preserves zero and defaults invalid values
   assert.equal(normalizeRotationDaysOff(-2), 0);
   assert.equal(normalizeRotationDaysOff(Number.NaN), 7);
   assert.equal(normalizeRotationDaysOff(Number.POSITIVE_INFINITY), 7);
+});
+
+test("employee array fields reject malformed payloads without clearing stored arrays", () => {
+  assert.deepEqual(validateEmployeeArrayFields({ specialties: "general" }), {
+    ok: false,
+    error: "قائمة التخصصات غير صالحة",
+  });
+  assert.deepEqual(validateEmployeeArrayFields({ workDays: "0,1,2" }), {
+    ok: false,
+    error: "أيام الدوام يجب أن تكون أيام أسبوع صحيحة دون تكرار",
+  });
+  assert.equal(validateEmployeeArrayFields({ workDays: [0, 1, 1] }).ok, false);
+  assert.equal(validateEmployeeArrayFields({ workDays: [0, 7] }).ok, false);
+});
+
+test("employee array fields preserve valid empty arrays and normalize specialties", () => {
+  assert.deepEqual(
+    validateEmployeeArrayFields({ specialties: [" general ", "", "nursing"], workDays: [] }),
+    { ok: true, specialties: ["general", "nursing"], workDays: [] },
+  );
+  assert.deepEqual(validateEmployeeArrayFields({}), { ok: true });
 });

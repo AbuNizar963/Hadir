@@ -11,6 +11,7 @@ import { DEFAULT_POLICY_VERSION } from "./enterprise/types";
 import { resolveEmployeeStatusAt } from "./enterprise/repository";
 import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
 import { isSessionExpired } from "./session-expiry";
+import { validateEmployeeArrayFields } from "./employee-input-validation";
 
 type Env = {
   DB: D1Database;
@@ -252,6 +253,12 @@ async function saveEmployee(
   if (!["owner", "manager"].includes(a.role))
     return json({ error: "لا تملك صلاحية الكتابة" }, 403, o);
   const body = (await req.json().catch(() => ({}))) as Record<string, any>;
+  const arrayValidation = validateEmployeeArrayFields(body);
+  if (!arrayValidation.ok) return json({ error: arrayValidation.error }, 400, o);
+  if (arrayValidation.specialties !== undefined)
+    body.specialties = arrayValidation.specialties;
+  if (arrayValidation.workDays !== undefined)
+    body.workDays = arrayValidation.workDays;
   const current = await env.DB.prepare(
     "SELECT * FROM employees WHERE id=? LIMIT 1",
   )
@@ -553,13 +560,13 @@ async function saveEmployee(
   if (body.specialties !== undefined) {
     sets.push("specialties_json=?");
     values.push(
-      JSON.stringify(Array.isArray(body.specialties) ? body.specialties : []),
+      JSON.stringify(body.specialties),
     );
   }
   if (body.workDays !== undefined) {
     sets.push("work_days_json=?");
     values.push(
-      JSON.stringify(Array.isArray(body.workDays) ? body.workDays : []),
+      JSON.stringify(body.workDays),
     );
   }
   if (body.phone !== undefined) {
