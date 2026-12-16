@@ -252,7 +252,10 @@ async function saveEmployee(
 ) {
   if (!["owner", "manager"].includes(a.role))
     return json({ error: "لا تملك صلاحية الكتابة" }, 403, o);
-  const body = (await req.json().catch(() => ({}))) as Record<string, any>;
+  const parsedBody = await req.json().catch(() => null);
+  if (!parsedBody || typeof parsedBody !== "object" || Array.isArray(parsedBody))
+    return json({ error: "بيانات الموظف غير صالحة" }, 400, o);
+  const body = parsedBody as Record<string, any>;
   const arrayValidation = validateEmployeeArrayFields(body);
   if (!arrayValidation.ok) return json({ error: arrayValidation.error }, 400, o);
   if (arrayValidation.specialties !== undefined)
