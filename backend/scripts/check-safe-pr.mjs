@@ -57,8 +57,9 @@ if (isJobRoleBootstrapRepair) {
   try {
     const historicalSql = execFileSync("git", ["show", base + ":" + jobRoleBootstrapRepairPath], { encoding: "utf8" });
     const restoredSql = execFileSync("git", ["show", "HEAD:" + jobRoleBootstrapRepairPath], { encoding: "utf8" });
-    const duplicatedColumn = "  role TEXT NOT NULL DEFAULT 'staff',\\n  job_role TEXT,\\n";
-    const originalColumn = "  role TEXT NOT NULL DEFAULT 'staff',\\n";
+    const newline = String.fromCharCode(10);
+    const duplicatedColumn = ["  role TEXT NOT NULL DEFAULT 'staff',", "  job_role TEXT,"].join(newline) + newline;
+    const originalColumn = "  role TEXT NOT NULL DEFAULT 'staff'," + newline;
     const productionJobRoleMigration = execFileSync("git", ["show", base + ":backend/migrations/0056_employee_job_role.sql"], { encoding: "utf8" });
     const stageJobRoleMigration = execFileSync("git", ["show", "HEAD:backend/migrations-stage/0056_employee_job_role.sql"], { encoding: "utf8" });
     const currentProductionJobRoleMigration = execFileSync("git", ["show", "HEAD:backend/migrations/0056_employee_job_role.sql"], { encoding: "utf8" });
