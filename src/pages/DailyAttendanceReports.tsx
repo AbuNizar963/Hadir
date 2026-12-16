@@ -626,9 +626,9 @@ export default function DailyAttendanceReports() {
         .global-attendance-print-company { font-size: 18pt; font-weight: 900; margin-bottom: 2mm; }
         .global-attendance-print-title { font-size: 13pt; font-weight: 900; padding-bottom: 4mm; border-bottom: 0.5mm solid #111; }
         .global-attendance-print-table { width: 100% !important; max-width: 100% !important; box-sizing: border-box !important; border-collapse: separate !important; border-spacing: 0 !important; table-layout: auto !important; font-size: 8pt; border: 0.8mm solid #111 !important; border-radius: 2mm !important; overflow: hidden !important; }
-        .global-attendance-print-table th, .global-attendance-print-table td { border: 0 !important; border-left: 0.25mm solid #111 !important; border-bottom: 0.25mm solid #111 !important; padding: 0.8mm 0.7mm; text-align: center !important; vertical-align: middle !important; box-sizing: border-box; }
-        .global-attendance-print-table th:not(:last-child), .global-attendance-print-table td:not(:last-child) { width: 1%; white-space: nowrap; overflow-wrap: normal; word-break: normal; }
-        .global-attendance-print-table th:last-child, .global-attendance-print-table td:last-child { width: auto; white-space: normal; overflow-wrap: anywhere; word-break: normal; }
+        .global-attendance-print-table th, .global-attendance-print-table td { border: 0 !important; border-left: 0.25mm solid #111 !important; border-bottom: 0.25mm solid #111 !important; padding: 0.6mm 0.6mm !important; text-align: center !important; vertical-align: middle !important; box-sizing: border-box !important; }
+        .global-attendance-print-table th:not(:last-child), .global-attendance-print-table td:not(:last-child) { width: 1% !important; white-space: nowrap !important; overflow-wrap: normal !important; word-break: normal !important; }
+        .global-attendance-print-table th:last-child, .global-attendance-print-table td:last-child { width: auto !important; white-space: normal !important; overflow-wrap: anywhere !important; word-break: normal !important; }
         .global-attendance-print-table th:last-child, .global-attendance-print-table td:last-child { border-left: 0 !important; }
         .global-attendance-print-table thead tr:first-child th { border-top: 0 !important; }
         .global-attendance-print-table tbody tr:last-child td { border-bottom: 0 !important; }
