@@ -853,6 +853,7 @@ async function saveEmployee(
     });
   }
   if (
+    body.rotationDailyAttendanceEnabled !== undefined ||
     body.isVip !== undefined ||
     body.autoCheckIn !== undefined ||
     body.autoCheckOut !== undefined

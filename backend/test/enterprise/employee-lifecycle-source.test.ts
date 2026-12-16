@@ -226,6 +226,13 @@ test("employee array fields preserve valid empty arrays and normalize specialtie
   assert.deepEqual(validateEmployeeArrayFields({}), { ok: true });
 });
 
+test("rotation daily attendance changes are included in the workforce audit trail", () => {
+  assert.match(
+    employeeSaveSource,
+    /body\\.rotationDailyAttendanceEnabled !== undefined \\|\\|[\\s\\S]*body\\.isVip !== undefined \\|\\|[\\s\\S]*body\\.autoCheckIn !== undefined/,
+  );
+});
+
 test("employee boolean controls reject malformed values instead of coercing truthy strings", () => {
   for (const field of [
     "rotationDailyAttendanceEnabled",
