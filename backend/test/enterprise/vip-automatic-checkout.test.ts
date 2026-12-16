@@ -121,7 +121,7 @@ test("VIP multi-day rotation does not checkout at an early permission boundary",
 test("VIP rotation with a legacy lowercase schedule type waits for the full multi-day block", async () => {
   const d1 = createTestDb();
   d1.DB.exec(
-    "INSERT INTO settings(key,value) VALUES('timezone','\\"Asia/Damascus\\"')",
+    "INSERT INTO settings(key,value) VALUES('timezone','\"Asia/Damascus\"')",
   );
   addEmployee(d1, {
     id: "vip-rotation-lowercase",
