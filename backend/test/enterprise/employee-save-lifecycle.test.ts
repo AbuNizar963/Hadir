@@ -67,6 +67,25 @@ test("employee status updates atomically append suspend and resume lifecycle eve
   );
   assert.equal(resumed.status, 200);
 
+  const roleUpdated = await employeeSaveGateway.fetch(
+    new Request("https://hadir.test/api/employees/emp-1", {
+      method: "PATCH",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ jobRole: "مقدم — مسؤول المناوبة" }),
+    }),
+    env as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(roleUpdated.status, 200);
+  const roleUpdatedBody = await roleUpdated.json() as {
+    employee?: { jobRole?: string | null };
+  };
+  assert.equal(roleUpdatedBody.employee?.jobRole, "مقدم — مسؤول المناوبة");
+  const storedJobRole = await d1.DB.prepare(
+    "SELECT job_role AS jobRole FROM employees WHERE id='emp-1'",
+  ).first<any>();
+  assert.equal(storedJobRole?.jobRole, "مقدم — مسؤول المناوبة");
+
   const events = await d1.DB.prepare(
     "SELECT event_type AS eventType,reason FROM employee_lifecycle_events WHERE employee_id='emp-1' ORDER BY created_at",
   ).all<any>();

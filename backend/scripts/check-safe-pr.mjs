@@ -24,6 +24,12 @@ const isDeviceSecurityMigrationRelocation =
   && stageMigrations.length === 1
   && stageMigrations[0] === deviceSecurityStagePath;
 
+const jobRoleBootstrapRepairPath = "backend/migrations/0001_initial.sql";
+const isJobRoleBootstrapRepair =
+  productionMigrations.length === 1
+  && productionMigrations[0] === jobRoleBootstrapRepairPath
+  && stageMigrations.length === 0;
+
 const requestDateBootstrapRepairPath = "backend/migrations/0004_consistency.sql";
 const isRequestDateBootstrapRepair =
   productionMigrations.length === 1
@@ -47,7 +53,27 @@ const isStageSnapshotSystemTablesCleanup =
   && stageMigrations.length === 1
   && stageMigrations[0] === stageSystemSnapshotPath;
 
-if (isDeviceSecurityMigrationRelocation) {
+if (isJobRoleBootstrapRepair) {
+  try {
+    const historicalSql = execFileSync("git", ["show", base + ":" + jobRoleBootstrapRepairPath], { encoding: "utf8" });
+    const restoredSql = execFileSync("git", ["show", "HEAD:" + jobRoleBootstrapRepairPath], { encoding: "utf8" });
+    const newline = String.fromCharCode(10);
+    const duplicatedColumn = ["  role TEXT NOT NULL DEFAULT 'staff',", "  job_role TEXT,"].join(newline) + newline;
+    const originalColumn = "  role TEXT NOT NULL DEFAULT 'staff'," + newline;
+    const productionJobRoleMigration = execFileSync("git", ["show", base + ":backend/migrations/0056_employee_job_role.sql"], { encoding: "utf8" });
+    const stageJobRoleMigration = execFileSync("git", ["show", "HEAD:backend/migrations-stage/0056_employee_job_role.sql"], { encoding: "utf8" });
+    const currentProductionJobRoleMigration = execFileSync("git", ["show", "HEAD:backend/migrations/0056_employee_job_role.sql"], { encoding: "utf8" });
+    if (historicalSql.split(duplicatedColumn).length !== 2
+      || restoredSql !== historicalSql.replace(duplicatedColumn, originalColumn)
+      || productionJobRoleMigration !== stageJobRoleMigration
+      || productionJobRoleMigration !== currentProductionJobRoleMigration
+      || !productionJobRoleMigration.includes("ALTER TABLE employees ADD COLUMN job_role TEXT;")) {
+      findings.push("job_role bootstrap repair may only revert the duplicate initial-schema column while preserving the identical additive 0056 production/stage migration pair");
+    }
+  } catch {
+    findings.push("job_role bootstrap repair could not be verified against the base and head trees");
+  }
+} else if (isDeviceSecurityMigrationRelocation) {
   try {
     const historicalSql = execFileSync("git", ["show", base + ":" + deviceSecurityOldPath], { encoding: "utf8" });
     const productionSql = execFileSync("git", ["show", "HEAD:" + deviceSecurityNewPath], { encoding: "utf8" });

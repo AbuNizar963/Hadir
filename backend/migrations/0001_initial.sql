@@ -25,7 +25,6 @@ CREATE TABLE IF NOT EXISTS employees (
   work_end_time TEXT,
   grace_period_minutes INTEGER NOT NULL DEFAULT 10,
   role TEXT NOT NULL DEFAULT 'staff',
-  job_role TEXT,
   location_id TEXT,
   rotation_days_on INTEGER,
   rotation_days_off INTEGER,

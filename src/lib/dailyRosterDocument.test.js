@@ -93,6 +93,7 @@ test("daily roster prints employee, specialty, phone, and notes", () => {
       specialty: "محقق",
       employeeId: "employee-1",
       employeeName: "أحمد محمد",
+      jobRole: "مقدم",
       position: "صفة بديلة",
       phone: "0999999999",
       notes: "ملاحظة داخلية",
@@ -103,6 +104,7 @@ test("daily roster prints employee, specialty, phone, and notes", () => {
   assert.match(built.html, /اسم الموظف/);
   assert.match(built.html, /الاختصاص/);
   assert.match(built.html, /أحمد محمد/);
+  assert.match(built.html, /مقدم/);
   assert.match(built.html, /محقق/);
   assert.match(built.html, /رقم الهاتف/);
   assert.match(built.html, /ملاحظات/);
@@ -110,7 +112,7 @@ test("daily roster prints employee, specialty, phone, and notes", () => {
   assert.match(built.html, /ملاحظة داخلية/);
 });
 
-test("daily roster gives long employee names more table width than short specialties", () => {
+test("daily roster uses content-sized columns and reserves remaining width for notes", () => {
   const built = buildDailyRosterDocument({
     ...emptyRoster,
     assignments: [{
@@ -119,14 +121,21 @@ test("daily roster gives long employee names more table width than short special
       specialty: "محقق",
       employeeId: "1",
       employeeName: "أحمد عبد الباسط الأحمد",
+      jobRole: "مقدم",
       phone: "0999999999",
       notes: "",
     }],
   });
   const colgroup = built.html.match(/<colgroup>(.*?)<\/colgroup>/)?.[1] || "";
-  const widths = [...colgroup.matchAll(/<col style="width:([\d.]+)%">/g)].map((match) => Number(match[1]));
-  assert.ok(widths[1] > widths[2]);
-  assert.match(built.css, /td\.name-cell\{overflow-wrap:normal;word-break:normal\}/);
+  assert.match(colgroup, /^<col><col><col><col><col><col>$/);
+  assert.doesNotMatch(colgroup, /style="width:/);
+  assert.match(built.html, /<th class="jobRole-cell">الرتبة - الدور<\/th>/);
+  assert.match(built.css, /\.daily-page table\{font-size:10\.5pt;table-layout:auto\}/);
+  assert.match(
+    built.css,
+    /\.daily-page th:not\(:last-child\),\.daily-page td:not\(:last-child\)\{width:1%!important;white-space:nowrap;overflow-wrap:normal;word-break:normal\}/,
+  );
+  assert.match(built.css, /\.daily-page td\.phone-cell\{white-space:nowrap;direction:ltr;unicode-bidi:isolate;overflow-wrap:normal;word-break:keep-all\}/);
 });
 
 test("daily roster signature matches Wathaeqi two-line order, placement, and typography", () => {
@@ -211,7 +220,7 @@ test("daily roster sizes cells to content, keeps phone numbers on one line, and 
   assert.match(built.html, /<td class="phone-cell"><bdi dir="ltr">0940099320<\/bdi><\/td>/);
   assert.match(built.html, /<td class="phone-cell"><bdi dir="ltr">0932363880<\/bdi><\/td>/);
   assert.match(built.css, /\.daily-page td\.phone-cell\{white-space:nowrap;direction:ltr;unicode-bidi:isolate;overflow-wrap:normal;word-break:keep-all\}/);
-  assert.match(built.css, /\.daily-page th,\.daily-page td\{padding:1\.8mm 2\.2mm;line-height:1\.35;vertical-align:middle\}/);
+  assert.match(built.css, /\.daily-page th,\.daily-page td\{padding:1\.8mm 2\.2mm;line-height:1\.35;text-align:center!important;vertical-align:middle!important;box-sizing:border-box\}/);
 });
 
 test("daily roster header cells use matching column widths and remain on one line", () => {
@@ -228,6 +237,7 @@ test("daily roster header cells use matching column widths and remain on one lin
     }],
   });
   assert.match(built.html, /<th class="name-cell">اسم الموظف<\/th>/);
+  assert.match(built.html, /<th class="jobRole-cell">الرتبة - الدور<\/th>/);
   assert.match(built.html, /<th class="position-cell">الاختصاص<\/th>/);
   assert.match(built.html, /<th class="phone-cell">رقم الهاتف<\/th>/);
   assert.match(built.html, /<th class="notes-cell">ملاحظات<\/th>/);
