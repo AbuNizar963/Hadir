@@ -9,19 +9,23 @@ const source = readFileSync(resolve(process.cwd(), "src/workforce.ts"), "utf8");
 function anomalyQuery() {
   const routeStart = source.indexOf('if (pathname === "/api/anomalies/scan" && method === "POST")');
   const routeEnd = source.indexOf('if (pathname === "/api/escape-events" && method === "POST")', routeStart);
-  assert.ok(routeStart >= 0 && routeEnd > routeStart);
+  assert.ok(routeStart >= 0 && routeEnd > routeStart, "anomaly scan route must exist");
   const route = source.slice(routeStart, routeEnd);
-  const match = route.match(/const rejectedCounts = await env\.DB\.prepare\(\s*"([^"]+)"\s*\)/);
-  assert.ok(match, "anomaly scan must use one grouped aggregate query");
-  return { route, sql: match[1] };
+  const statementMarker = "const rejectedCounts = await env.DB.prepare(";
+  const statementStart = route.indexOf(statementMarker);
+  assert.ok(statementStart >= 0, "anomaly scan must use one grouped aggregate query");
+  const sqlStart = route.indexOf('"', statementStart + statementMarker.length);
+  const sqlEnd = route.indexOf('"', sqlStart + 1);
+  assert.ok(sqlStart >= 0 && sqlEnd > sqlStart, "aggregate SQL must be a complete string literal");
+  return { route, sql: route.slice(sqlStart + 1, sqlEnd) };
 }
 
 test("anomaly scan aggregates rejected actions in one query and batches event inserts", () => {
   const { route, sql } = anomalyQuery();
-  assert.match(sql, /GROUP BY a\.employee_id HAVING COUNT\(\*\)>=3/);
-  assert.match(sql, /e\.status='active'/);
-  assert.match(route, /env\.DB\.batch\(inserts\.slice\(offset, offset \+ 50\)\)/);
-  assert.doesNotMatch(route, /for \(const e of es/);
+  assert.ok(sql.includes("GROUP BY a.employee_id HAVING COUNT(*)>=3"));
+  assert.ok(sql.includes("e.status='active'"));
+  assert.ok(route.includes("env.DB.batch(inserts.slice(offset, offset + 50))"));
+  assert.ok(!route.includes("for (const e of es"));
 });
 
 test("anomaly aggregate query counts only active employees and the seven-day rejection window", () => {
