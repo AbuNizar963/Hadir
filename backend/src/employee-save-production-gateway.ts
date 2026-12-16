@@ -11,7 +11,10 @@ import { DEFAULT_POLICY_VERSION } from "./enterprise/types";
 import { resolveEmployeeStatusAt } from "./enterprise/repository";
 import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
 import { isSessionExpired } from "./session-expiry";
-import { validateEmployeeArrayFields } from "./employee-input-validation";
+import {
+  validateEmployeeArrayFields,
+  validateEmployeeBooleanFields,
+} from "./employee-input-validation";
 
 type Env = {
   DB: D1Database;
@@ -258,6 +261,9 @@ async function saveEmployee(
   const body = parsedBody as Record<string, any>;
   const arrayValidation = validateEmployeeArrayFields(body);
   if (!arrayValidation.ok) return json({ error: arrayValidation.error }, 400, o);
+  const booleanValidation = validateEmployeeBooleanFields(body);
+  if (!booleanValidation.ok)
+    return json({ error: booleanValidation.error }, 400, o);
   if (arrayValidation.specialties !== undefined)
     body.specialties = arrayValidation.specialties;
   if (arrayValidation.workDays !== undefined)

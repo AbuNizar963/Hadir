@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { normalizeRotationDaysOff } from "../../../src/lib/employee-schedule";
-import { validateEmployeeArrayFields } from "../../src/employee-input-validation";
+import {
+  validateEmployeeArrayFields,
+  validateEmployeeBooleanFields,
+} from "../../src/employee-input-validation";
 
 const source = readFileSync(resolve(process.cwd(), "src/index.ts"), "utf8");
 
@@ -221,4 +224,28 @@ test("employee array fields preserve valid empty arrays and normalize specialtie
     { ok: true, specialties: ["general", "nursing"], workDays: [] },
   );
   assert.deepEqual(validateEmployeeArrayFields({}), { ok: true });
+});
+
+test("employee boolean controls reject malformed values instead of coercing truthy strings", () => {
+  for (const field of [
+    "rotationDailyAttendanceEnabled",
+    "isVip",
+    "autoCheckIn",
+    "autoCheckOut",
+  ]) {
+    assert.deepEqual(
+      validateEmployeeBooleanFields({ [field]: "false" }),
+      {
+        ok: false,
+        error: "إعدادات التفعيل يجب أن تكون قيماً منطقية صحيحة",
+      },
+    );
+    assert.deepEqual(validateEmployeeBooleanFields({ [field]: false }), {
+      ok: true,
+    });
+    assert.deepEqual(validateEmployeeBooleanFields({ [field]: true }), {
+      ok: true,
+    });
+  }
+  assert.deepEqual(validateEmployeeBooleanFields({}), { ok: true });
 });

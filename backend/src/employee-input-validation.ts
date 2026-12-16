@@ -41,3 +41,19 @@ export function validateEmployeeArrayFields(
 
   return result;
 }
+export function validateEmployeeBooleanFields(
+  body: Record<string, unknown>,
+): { ok: true } | { ok: false; error: string } {
+  const fields = [
+    "rotationDailyAttendanceEnabled",
+    "isVip",
+    "autoCheckIn",
+    "autoCheckOut",
+  ] as const;
+  for (const field of fields) {
+    if (body[field] !== undefined && typeof body[field] !== "boolean") {
+      return { ok: false, error: "إعدادات التفعيل يجب أن تكون قيماً منطقية صحيحة" };
+    }
+  }
+  return { ok: true };
+}
