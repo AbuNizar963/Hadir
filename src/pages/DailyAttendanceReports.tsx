@@ -68,20 +68,20 @@ import {
   getAttendanceStatusStyle,
 } from "@/lib/attendanceStatus";
 const labels: Record<string, string> = {
-  PRESENT: "حضر في الموعد",
-  CHECKOUT_ON_TIME: "انصرف فعلياً في الموعد",
-  SCHEDULED_CHECKOUT: "انصراف مجدول آلياً",
-  LATE: "حضر بعد الموعد",
-  EARLY_LEAVE: "انصرف قبل الموعد",
-  ABSENT: "غائب",
-  LEAVE: "في إجازة",
-  PERMISSION: "مأذون له",
-  REST: "يوم راحة",
-  ESCAPED: "هارب",
-  NOT_STARTED: "لم يحن موعد دوامه",
-  HOLIDAY: "عطلة رسمية",
-  INVALID: "خلل في جدول الدوام",
-  MISSING_CHECKOUT: "انصراف غير مسجل",
+  PRESENT: "حاضر",
+  CHECKOUT_ON_TIME: "انصراف",
+  SCHEDULED_CHECKOUT: "انصراف",
+  LATE: "متأخر",
+  EARLY_LEAVE: "انصراف مبكر",
+  ABSENT: "غياب",
+  LEAVE: "إجازة",
+  PERMISSION: "إذن",
+  REST: "راحة",
+  ESCAPED: "هروب",
+  NOT_STARTED: "لم يبدأ",
+  HOLIDAY: "عطلة",
+  INVALID: "خلل",
+  MISSING_CHECKOUT: "ناقص انصراف",
 };
 
 const reportStatus = getAttendanceDisplayStatus;
@@ -118,16 +118,16 @@ const getExceptionLabel = (
       : "—";
 
 const dailyPrintStatusNotes: Record<ProfessionalAttendanceRow["status"], string> = {
-  PRESENT: "حالة الحضور ضمن الموعد المحدد.",
-  LATE: "تم تسجيل الحضور بعد الموعد المحدد.",
-  ABSENT: "لم يُسجّل حضور خلال يوم العمل المحدد.",
-  LEAVE: "إجازة معتمدة تغطي فترة التقرير.",
-  PERMISSION: "استئذان معتمد يغطي فترة الدوام.",
-  REST: "هذا اليوم راحة مجدولة للموظف.",
-  ESCAPED: "سُجّلت حالة انصراف تحتاج إلى مراجعة الإدارة.",
-  NOT_STARTED: "لم يحن وقت بدء الدوام بعد.",
-  INVALID: "توجد مشكلة في جدول الدوام؛ يُرجى مراجعة إعداداته.",
-  HOLIDAY: "عطلة رسمية حسب التقويم المعتمد.",
+  PRESENT: "تم تسجيل حضور الموظف ضمن الوقت المحدد.",
+  LATE: "تم تسجيل حضور الموظف بعد بداية الدوام.",
+  ABSENT: "لم يُسجّل الموظف حضورًا خلال ساعات الدوام، ولا يوجد عذر معتمد يغطي هذا اليوم.",
+  LEAVE: "الموظف في إجازة معتمدة تغطي هذا اليوم.",
+  PERMISSION: "يوجد إذن معتمد للموظف خلال فترة الدوام.",
+  REST: "هذا اليوم ضمن أيام الراحة المحددة للموظف.",
+  ESCAPED: "رُصدت حالة هروب وتحتاج إلى مراجعة الإدارة.",
+  NOT_STARTED: "لم يبدأ وقت دوام الموظف بعد.",
+  INVALID: "تعذر تحديد حالة الدوام بسبب خلل في جدول الموظف؛ يلزم مراجعة الجدول.",
+  HOLIDAY: "هذا اليوم عطلة رسمية ولا يوجد دوام مقرر.",
 };
 
 const isPlaceholderNote = (value: string) =>
@@ -164,15 +164,16 @@ const durationLabel = (totalMinutes: number) => {
 const dailyPrintNote = (row: ProfessionalAttendanceRow) => {
   if (row.status === "ESCAPED") return dailyPrintStatusNotes.ESCAPED;
 
+  if (row.exceptionCode === "ABSENT_NO_APPROVED_REASON")
+    return dailyPrintStatusNotes.ABSENT;
+
   const note = String(row.notes ?? "").trim();
   if (!isPlaceholderNote(note)) return note;
 
   if (row.exceptionCode === "CHECKOUT_WITHOUT_CHECKIN")
     return "سُجّل الانصراف دون وجود تسجيل حضور لهذا اليوم.";
   if (row.exceptionCode === "MISSING_CHECKOUT")
-    return "سُجّل الحضور ولم يُسجّل الانصراف.";
-  if (row.exceptionCode === "ABSENT_NO_APPROVED_REASON")
-    return "لم يُسجّل حضور ولا يظهر عذر معتمد لهذا اليوم.";
+    return "تم تسجيل الحضور، لكن لم يُسجّل وقت الانصراف.";
   if (row.exceptionCode === "LATE_ARRIVAL" || row.status === "LATE")
     return row.lateMinutes > 0
       ? `تجاوز وقت بداية الدوام بـ ${durationLabel(row.lateMinutes)}.`
