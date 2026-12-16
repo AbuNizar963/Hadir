@@ -449,8 +449,11 @@ export async function runAutomaticAttendance(
       // A rotation is one continuous scheduled block across its active days.
       // A permission interval may shorten a daily view of that block, but it
       // must not make VIP automatic checkout close the rotation early.
-      const automaticCheckoutEnd =
-        employee.scheduleType === "ROTATION" ? shift.end : effectiveShiftEnd;
+      const isRotationSchedule =
+        String(employee.scheduleType || "").trim().toUpperCase() === "ROTATION";
+      const automaticCheckoutEnd = isRotationSchedule
+        ? shift.end
+        : effectiveShiftEnd;
 
       const shiftRows = attendanceRowsForShift(rows, shift);
 
