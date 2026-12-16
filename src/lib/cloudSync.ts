@@ -69,6 +69,7 @@ async function pushEmployees(list: Employee[], pins?: Record<string, string>) {
       status: employee.status,
       ...schedule,
       role: employee.role,
+      jobRole: employee.jobRole,
       locationId: employee.locationId,
       specialties: employee.specialties,
       avatar: employee.avatar,

@@ -61,6 +61,7 @@ export interface Employee {
   gracePeriodMinutes?: number;
   earlyCheckoutGraceMinutes?: number;
   role?: UserRole;
+  jobRole?: string | null;
   locationId?: string | null;
   organizationId?: string | null;
   branchId?: string | null;

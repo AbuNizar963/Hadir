@@ -100,6 +100,7 @@ export class TestD1 {
         id TEXT PRIMARY KEY,
         job_number TEXT NOT NULL UNIQUE,
         name TEXT NOT NULL,
+        job_role TEXT,
         status TEXT NOT NULL DEFAULT 'active' CHECK (
           status IN (
             'active',

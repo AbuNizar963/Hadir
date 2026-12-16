@@ -36,7 +36,7 @@ import {
 } from "lucide-react";
 import type { Employee } from "@/types";
 
-type ColumnKey = "name" | "position" | "phone" | "notes";
+type ColumnKey = "name" | "jobRole" | "position" | "phone" | "notes";
 type TypographySection = "header" | "table" | "text" | "date" | "watermark";
 type TypographyStyle = { fontFamily: "Amiri" | "Aref Ruqaa"; fontSize: number; fontWeight: "400" | "700" };
 type NumericSettingInputProps = {
@@ -135,13 +135,14 @@ const today = new Date();
 const monthKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
 const columnLabels: Record<ColumnKey, string> = {
   name: "اسم الموظف",
+  jobRole: "الرتبة - الدور",
   position: "الاختصاص",
   phone: "رقم الهاتف",
   notes: "ملاحظات",
 };
 const defaultTemplate: RosterTemplate = {
   title: "جدول المناوبات اليومية",
-  columns: ["name", "position", "phone", "notes"],
+  columns: ["name", "jobRole", "position", "phone", "notes"],
   headerRight: "",
   headerLeft: "",
   recipient: "",
@@ -168,12 +169,12 @@ function normalizeTemplate(value: unknown): RosterTemplate {
   const config = value as Record<string, unknown>;
   const validColumns = Array.isArray(config.columns)
     ? config.columns.filter((column): column is ColumnKey =>
-        column === "name" || column === "position" || column === "phone" || column === "notes",
+        column === "name" || column === "jobRole" || column === "position" || column === "phone" || column === "notes",
       )
     : defaultTemplate.columns;
   return {
     title: typeof config.title === "string" ? config.title : defaultTemplate.title,
-    columns: Array.from(new Set([...validColumns, "phone", "notes"])) as ColumnKey[],
+    columns: Array.from(new Set([...validColumns, "name", "jobRole", "phone", "notes"])) as ColumnKey[],
     headerRight: typeof config.headerRight === "string" ? config.headerRight : defaultTemplate.headerRight,
     headerLeft: typeof config.headerLeft === "string" ? config.headerLeft : defaultTemplate.headerLeft,
     recipient: typeof config.recipient === "string" ? config.recipient : defaultTemplate.recipient,
@@ -318,6 +319,7 @@ export default function ManagerDailyRoster() {
           ...assignment,
           employeeName: employee?.name || assignment.employeeName,
           jobNumber: employee?.jobNumber || assignment.jobNumber,
+          jobRole: employee?.jobRole || assignment.jobRole,
           phone: String(employee?.phone || assignment.phone || ""),
         };
       })

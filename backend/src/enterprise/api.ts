@@ -513,7 +513,7 @@ export async function handleEnterpriseApi(
     const result = await env.DB.prepare(
       `SELECT r.id,r.roster_date AS rosterDate,r.specialty,r.employee_id AS employeeId,
               r.position,e.phone AS phone,r.notes,r.sort_order AS sortOrder,
-              e.name AS employeeName,e.job_number AS jobNumber,
+              e.name AS employeeName,e.job_number AS jobNumber,e.job_role AS jobRole,
               e.id AS employeeRecordId,e.status AS status,e.specialties_json AS specialtiesJson,
               e.schedule_type AS scheduleType,e.rotation_start_date AS rotationStartDate,
               e.work_start_time AS workStartTime,e.work_end_time AS workEndTime,
@@ -676,7 +676,7 @@ export async function handleEnterpriseApi(
     const result = await env.DB.prepare(
       `SELECT r.id,r.roster_date AS rosterDate,r.specialty,r.employee_id AS employeeId,
               r.position,e.phone AS phone,r.notes,r.sort_order AS sortOrder,
-              e.name AS employeeName,e.job_number AS jobNumber
+              e.name AS employeeName,e.job_number AS jobNumber,e.job_role AS jobRole
          FROM daily_roster_assignments r
          LEFT JOIN employees e ON e.id=r.employee_id
         WHERE r.roster_date>=? AND r.roster_date<=?

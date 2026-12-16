@@ -52,6 +52,7 @@ type FormState = {
   workEndTime: string;
   grace: string;
   earlyCheckoutGrace: string;
+  jobRole: string;
   workDays: number[];
   rotationDaysOn: number;
   rotationDaysOff: number;
@@ -76,6 +77,7 @@ const emptyForm: FormState = {
   workEndTime: "",
   grace: "",
   earlyCheckoutGrace: "",
+  jobRole: "",
   workDays: [0, 1, 2, 3, 4],
   rotationDaysOn: 7,
   rotationDaysOff: 7,
@@ -126,6 +128,7 @@ function formFrom(e: Employee): FormState {
       e.earlyCheckoutGraceMinutes == null
         ? ""
         : String(e.earlyCheckoutGraceMinutes),
+    jobRole: e.jobRole || "",
     workDays: e.workDays || [0, 1, 2, 3, 4],
     rotationDaysOn: e.rotationDaysOn ?? 7,
     rotationDaysOff: e.rotationDaysOff ?? 7,
@@ -289,6 +292,11 @@ function EmployeeCardBase({
             <div className="mono mt-0.5 text-[11px] text-muted-foreground">
               {e.jobNumber}
             </div>
+            {e.jobRole && (
+              <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                {e.jobRole}
+              </div>
+            )}
           </div>
         </div>
         <div className="flex items-center gap-1.5">
@@ -520,6 +528,7 @@ const EmployeeCard = memo(
     a.e.id === b.e.id &&
     a.e.name === b.e.name &&
     a.e.jobNumber === b.e.jobNumber &&
+    a.e.jobRole === b.e.jobRole &&
     a.e.status === b.e.status &&
     a.e.scheduleType === b.e.scheduleType &&
     a.e.workStartTime === b.e.workStartTime &&
@@ -952,6 +961,7 @@ export default function ManagerEmployees() {
               )
             : 0,
         earlyCheckoutGraceMinutes: earlyCheckoutGrace,
+        jobRole: form.jobRole.trim() || null,
         locationId: form.locationId || null,
         organizationId: form.organizationId || null,
         branchId: form.branchId || null,
@@ -986,6 +996,7 @@ export default function ManagerEmployees() {
                   ...payload,
                   gracePeriodMinutes: grace,
                   earlyCheckoutGraceMinutes: earlyCheckoutGrace,
+                  jobRole: form.jobRole.trim() || null,
                   ...(pin ? { pinHash: hash(pin) } : {}),
                 } as Employee)
               : e,
@@ -1008,6 +1019,7 @@ export default function ManagerEmployees() {
           workEndTime: form.workEndTime,
           gracePeriodMinutes: grace,
           earlyCheckoutGraceMinutes: earlyCheckoutGrace,
+          jobRole: form.jobRole.trim() || null,
           workDays: form.workDays,
           rotationDaysOn: form.rotationDaysOn,
           rotationDaysOff: form.rotationDaysOff,
@@ -1446,6 +1458,18 @@ export default function ManagerEmployees() {
                   placeholder="مثال: D718075"
                   value={form.jobNumber}
                   onChange={(e) => setField("jobNumber", e.target.value)}
+                />
+              </Field>
+              <Field
+                label="الرتبة - الدور"
+                hint="اختياري — يظهر بجانب الموظف في جدول المناوبين اليومي."
+              >
+                <input
+                  className="input w-full"
+                  placeholder="مثال: رقيب — مسؤول المناوبة"
+                  value={form.jobRole}
+                  onChange={(e) => setField("jobRole", e.target.value)}
+                  maxLength={160}
                 />
               </Field>
               <Field

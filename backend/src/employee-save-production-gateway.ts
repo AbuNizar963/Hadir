@@ -176,6 +176,7 @@ function employeeOut(row: any, policyMinutes = 0, statusOverride?: string) {
     gracePeriodMinutes: Number(row.grace_period_minutes ?? 0),
     earlyCheckoutGraceMinutes: policyMinutes,
     role: row.role,
+    jobRole: row.job_role || null,
     locationId: row.location_id,
     organizationId: row.organization_id || null,
     branchId: row.branch_id || null,
@@ -507,6 +508,7 @@ async function saveEmployee(
     organizationId: "organization_id",
     branchId: "branch_id",
     departmentId: "department_id",
+    jobRole: "job_role",
   };
   for (const [key, column] of Object.entries(textMap))
     if (body[key] !== undefined) {

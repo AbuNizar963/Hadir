@@ -1092,6 +1092,7 @@ export type DailyRosterAssignment = {
   employeeId: string;
   employeeName?: string | null;
   jobNumber?: string | null;
+  jobRole?: string | null;
   position: string;
   phone: string;
   notes: string;
