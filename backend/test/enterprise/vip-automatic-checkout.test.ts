@@ -15,7 +15,7 @@ function addEmployee(
   db: ReturnType<typeof createTestDb>,
   employee: {
     id: string;
-    scheduleType: "ROTATION" | "ADMIN";
+    scheduleType: string;
     rotationStartDate?: string;
     rotationDaysOn?: number;
     rotationDaysOff?: number;
@@ -102,6 +102,44 @@ test("VIP multi-day rotation does not checkout at an early permission boundary",
   );
   d1.DB.exec(
     "INSERT INTO request_time_intervals(id,request_id,employee_id,start_at,end_at,timezone,created_at) VALUES('rotation-permission-interval','rotation-permission','vip-rotation-permission','2026-04-03T05:00:00.000Z','2026-04-04T06:00:00.000Z','Asia/Damascus','2026-04-01T00:00:00.000Z')",
+  );
+
+  const writes: Array<{ type: string; timestamp: string }> = [];
+  const result = await runAutomaticAttendance(
+    { DB: d1.DB as any } as any,
+    new Date("2026-04-03T05:05:00.000Z"),
+    async (_env, _employee, type, timestamp) => {
+      writes.push({ type, timestamp });
+      return { type, timestamp };
+    },
+  );
+
+  assert.equal(result.processed, 1);
+  assert.deepEqual(writes, []);
+});
+
+test("VIP rotation with a legacy lowercase schedule type waits for the full multi-day block", async () => {
+  const d1 = createTestDb();
+  d1.DB.exec(
+    "INSERT INTO settings(key,value) VALUES('timezone','\\"Asia/Damascus\\"')",
+  );
+  addEmployee(d1, {
+    id: "vip-rotation-lowercase",
+    scheduleType: "rotation",
+    rotationStartDate: "2026-04-01",
+    rotationDaysOn: 3,
+    rotationDaysOff: 3,
+  });
+  await addCheckIn(
+    d1,
+    "vip-rotation-lowercase",
+    "2026-04-01T06:00:00.000Z",
+  );
+  d1.DB.exec(
+    "INSERT INTO requests(id,employee_id,employee_name,job_number,type,reason,status,created_at,start_date,end_date) VALUES('rotation-lowercase-permission','vip-rotation-lowercase','اختبار VIP','100','permission','تصريح ممتد','approved','2026-04-01T00:00:00.000Z','2026-04-01','2026-04-04')",
+  );
+  d1.DB.exec(
+    "INSERT INTO request_time_intervals(id,request_id,employee_id,start_at,end_at,timezone,created_at) VALUES('rotation-lowercase-interval','rotation-lowercase-permission','vip-rotation-lowercase','2026-04-03T05:00:00.000Z','2026-04-04T06:00:00.000Z','Asia/Damascus','2026-04-01T00:00:00.000Z')",
   );
 
   const writes: Array<{ type: string; timestamp: string }> = [];
