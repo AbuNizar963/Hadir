@@ -1116,7 +1116,7 @@ export default function ManagerEmployees() {
         const nextEmployees = employees.map((item) =>
           item.id === e.id ? { ...item, status: "active" as const } : item,
         );
-        saveEmployees(nextEmployees);
+        await saveEmployees(nextEmployees);
         setEmployees(nextEmployees);
       }
       toast.success("تمت إعادة الموظف إلى العمل مع الاحتفاظ بسجله السابق");
