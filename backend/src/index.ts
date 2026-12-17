@@ -714,7 +714,6 @@ export default {
         ).trim();
         const incomingDeviceLabel =
           String(b.deviceLabel || "جهاز غير معروف").trim() || "جهاز غير معروف";
-        const rebindDevice = b.rebindDevice === true;
         if (!incomingDeviceId)
           return json(
             { error: "تعذر الحصول على معرف الجهاز من الهاتف. حاول مرة أخرى." },
@@ -724,31 +723,13 @@ export default {
         let boundDeviceId = String(employee.device_id || "").trim();
         let boundDeviceLabel = String(employee.device_label || "").trim();
         if (boundDeviceId && incomingDeviceId !== boundDeviceId) {
-          if (!rebindDevice)
-            return json(
-              {
-                error:
-                  "هذا الحساب مرتبط بجهاز آخر. إذا كنت تستخدم هاتفًا جديدًا، اضغط إعادة ربط الجهاز بعد التأكد من صحة رمز PIN.",
-              },
-              403,
-              origin,
-            );
-          await env.DB.prepare(
-            "UPDATE employees SET device_id=?,device_label=? WHERE id=?",
-          )
-            .bind(incomingDeviceId, incomingDeviceLabel, employee.id)
-            .run();
-          boundDeviceId = incomingDeviceId;
-          boundDeviceLabel = incomingDeviceLabel;
-          await audit(
-            env,
-            req,
-            employee.name,
-            "device-rebound",
-            "success",
-            employee.id,
-            employee.job_number,
-            "valid credentials on new device",
+          return json(
+            {
+              error:
+                "هذا الحساب مرتبط بجهاز معتمد آخر. لا يمكن تغيير الجهاز من شاشة الدخول؛ يجب إرسال طلب للإدارة وانتظار الموافقة.",
+            },
+            403,
+            origin,
           );
         }
         if (!boundDeviceId) {
