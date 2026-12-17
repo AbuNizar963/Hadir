@@ -258,7 +258,7 @@ export default function EmployeeProfile() {
     const digits = normalizedPhone.replace(/\D/g, "");
     if (
       normalizedPhone.length > 24 ||
-      !/^\+?[0-9\s().-]+$/.test(normalizedPhone) ||
+      !/^\+?[0-9](?:[0-9\s().-]*[0-9])$/.test(normalizedPhone) ||
       digits.length < 7 ||
       digits.length > 15
     ) {
