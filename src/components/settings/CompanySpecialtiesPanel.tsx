@@ -345,7 +345,12 @@ export default function CompanySpecialtiesPanel() {
       setMessage("اكتب اسم الاختصاص قبل الحفظ.");
       return;
     }
-    if (items.some((item, itemIndex) => itemIndex !== index && item.toLocaleLowerCase() === nextName.toLocaleLowerCase())) {
+    const normalizedName = nextName.toLocaleLowerCase();
+    const alreadyExists = items.some(
+      (item, itemIndex) =>
+        itemIndex !== index && item.toLocaleLowerCase() === normalizedName,
+    );
+    if (alreadyExists) {
       setMessage("هذا الاختصاص موجود بالفعل.");
       return;
     }
@@ -550,18 +555,67 @@ export default function CompanySpecialtiesPanel() {
                       </div>
                       {editingIndex === index ? (
                         <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                          <input autoFocus type="text" value={editingValue} maxLength={100} disabled={saving} onChange={(event) => setEditingValue(event.target.value)} onKeyDown={(event) => {
-                            if (event.key === "Enter") { event.preventDefault(); void saveSpecialtyEdit(index); }
-                            else if (event.key === "Escape") { setEditingIndex(null); setEditingValue(""); }
-                          }} aria-label={`تعديل اسم الاختصاص ${item}`} className="h-10 min-w-0 flex-1 rounded-lg border border-primary/50 bg-background px-2 text-sm font-semibold outline-none focus:ring-2 focus:ring-primary/20" />
-                          <button type="button" disabled={saving || !editingValue.trim()} onClick={() => void saveSpecialtyEdit(index)} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground disabled:opacity-40" aria-label="حفظ اسم الاختصاص" title="حفظ"><Check className="h-4 w-4" /></button>
-                          <button type="button" disabled={saving} onClick={() => { setEditingIndex(null); setEditingValue(""); }} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border bg-background text-muted-foreground" aria-label="إلغاء تعديل الاختصاص" title="إلغاء"><span aria-hidden="true" className="text-lg leading-none">×</span></button>
+                          <input
+                            autoFocus
+                            type="text"
+                            value={editingValue}
+                            maxLength={100}
+                            disabled={saving}
+                            onChange={(event) =>
+                              setEditingValue(event.target.value)
+                            }
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter") {
+                                event.preventDefault();
+                                void saveSpecialtyEdit(index);
+                              } else if (event.key === "Escape") {
+                                setEditingIndex(null);
+                                setEditingValue("");
+                              }
+                            }}
+                            aria-label={`تعديل اسم الاختصاص ${item}`}
+                            className="h-10 min-w-0 flex-1 rounded-lg border border-primary/50 bg-background px-2 text-sm font-semibold outline-none focus:ring-2 focus:ring-primary/20"
+                          />
+                          <button
+                            type="button"
+                            disabled={saving || !editingValue.trim()}
+                            onClick={() => void saveSpecialtyEdit(index)}
+                            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground disabled:opacity-40"
+                            aria-label="حفظ اسم الاختصاص"
+                            title="حفظ"
+                          >
+                            <Check className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => {
+                              setEditingIndex(null);
+                              setEditingValue("");
+                            }}
+                            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border bg-background text-muted-foreground"
+                            aria-label="إلغاء تعديل الاختصاص"
+                            title="إلغاء"
+                          >
+                            <span aria-hidden="true" className="text-lg leading-none">
+                              ×
+                            </span>
+                          </button>
                         </div>
                       ) : (
                         <div className="flex min-w-0 flex-1 items-center gap-2">
                           <span className="shrink-0 text-xs font-semibold tabular-nums text-muted-foreground">{index + 1}.</span>
                           <span className="min-w-0 flex-1 truncate whitespace-nowrap text-sm font-bold leading-6" title={item} dir="auto">{item}</span>
-                          <button type="button" disabled={saving || !hydrated} onClick={() => beginSpecialtyEdit(index)} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border bg-background text-primary transition-colors hover:bg-primary/10 disabled:opacity-40" aria-label={`تعديل تخصص ${item}`} title="تعديل الاسم"><Pencil className="h-4 w-4" /></button>
+                          <button
+                            type="button"
+                            disabled={saving || !hydrated}
+                            onClick={() => beginSpecialtyEdit(index)}
+                            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border bg-background text-primary transition-colors hover:bg-primary/10 disabled:opacity-40"
+                            aria-label={`تعديل تخصص ${item}`}
+                            title="تعديل الاسم"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
                         </div>
                       )}
                       <button
