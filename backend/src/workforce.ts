@@ -37,12 +37,6 @@ function b64(data: ArrayBuffer | Uint8Array) {
   for (const b of bytes) s += String.fromCharCode(b);
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
-function ub64(v: string) {
-  const p =
-    v.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((v.length + 3) % 4);
-  const s = atob(p);
-  return Uint8Array.from(s, (c) => c.charCodeAt(0));
-}
 async function hashPassword(password: string) {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const key = await crypto.subtle.importKey(
@@ -58,27 +52,6 @@ async function hashPassword(password: string) {
     256,
   );
   return `pbkdf2$${ITER}$${b64(salt)}$${b64(bits)}`;
-}
-async function verifyPassword(password: string, stored: string) {
-  try {
-    const [k, it, salt, hash] = String(stored || "").split("$");
-    if (k !== "pbkdf2" || Number(it) !== ITER || !salt || !hash) return false;
-    const key = await crypto.subtle.importKey(
-      "raw",
-      encoder.encode(password),
-      "PBKDF2",
-      false,
-      ["deriveBits"],
-    );
-    const bits = await crypto.subtle.deriveBits(
-      { name: "PBKDF2", salt: ub64(salt), iterations: ITER, hash: "SHA-256" },
-      key,
-      256,
-    );
-    return b64(bits) === hash;
-  } catch {
-    return false;
-  }
 }
 async function notify(
   env: Env,
@@ -143,78 +116,6 @@ export async function handleWorkforce(
       decodeURIComponent(deadLetterRetry[1]),
     );
     return J({ ok: retried }, retried ? 200 : 404);
-  }
-  if (pathname === "/api/workforce/live" && method === "POST" && !actor) {
-    const boundedRequest = await requestWithBodyLimit(req, 16 * 1024);
-    if (!boundedRequest)
-      return J({ error: "حجم طلب إعادة ربط الجهاز يتجاوز الحد المسموح" }, 413);
-    const b = (await boundedRequest.json().catch(() => ({}))) as any;
-    const action = String(b.action || "");
-    if (action !== "device-rebind-request")
-      return J({ error: "غير مصرح" }, 401);
-    const job = String(b.jobNumber || "").trim(),
-      password = String(b.password || "");
-    if (!job || !password)
-      return J({ error: "الرقم الوظيفي ورمز الدخول مطلوبان" }, 400);
-    const employee = await env.DB.prepare(
-      "SELECT id,job_number AS jobNumber,name,pin_hash AS pinHash,device_id AS deviceId FROM employees WHERE job_number=? AND status='active' LIMIT 1",
-    )
-      .bind(job)
-      .first<any>();
-    if (!employee || !(await verifyPassword(password, employee.pinHash)))
-      return J({ error: "بيانات الموظف غير صحيحة" }, 401);
-    if (!employee.deviceId)
-      return J({ error: "هذا الحساب لا يحتوي على جهاز مرتبط" }, 409);
-    const pending = await env.DB.prepare(
-      "SELECT id FROM device_rebind_requests WHERE employee_id=? AND status='pending' LIMIT 1",
-    )
-      .bind(employee.id)
-      .first();
-    if (pending)
-      return J({
-        ok: true,
-        pending: true,
-        message: "يوجد طلب إعادة ربط قيد المراجعة بالفعل",
-      });
-    const requestId = id();
-    await env.DB.prepare(
-      "INSERT INTO device_rebind_requests(id,employee_id,job_number,employee_name,device_label,device_id,reason,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
-    )
-      .bind(
-        requestId,
-        employee.id,
-        employee.jobNumber,
-        employee.name,
-        String(b.deviceLabel || "الهاتف الجديد"),
-        String(b.deviceId || ""),
-        String(b.reason || "يريد الموظف إعادة ربط حسابه بهاتف جديد"),
-        "pending",
-        now(),
-      )
-      .run();
-    const managers = await rows(
-      env.DB,
-      "SELECT id FROM admin_accounts WHERE role IN ('owner','manager','supervisor') AND active=1",
-    );
-    for (const m of managers as any[])
-      await notify(
-        env,
-        m.id,
-        "طلب إعادة ربط هاتف",
-        `الموظف ${employee.name} (${employee.jobNumber}) يريد إعادة ربط حسابه بهاتف جديد.`,
-        "warning",
-        "device-rebind",
-      );
-    return J(
-      {
-        ok: true,
-        pending: true,
-        requestId,
-        message:
-          "تم إرسال طلب إعادة ربط الهاتف، راجع الإدارة أو تواصل مع الإداريين",
-      },
-      201,
-    );
   }
   if (
     pathname === "/api/workforce/live" &&
@@ -495,13 +396,31 @@ export async function handleWorkforce(
       .bind(requestId)
       .first<any>();
     if (!r) return J({ error: "الطلب غير موجود أو تمت معالجته" }, 404);
+    const approvedDeviceId = String(r.device_id || "").trim();
+    if (
+      status === "approved" &&
+      (approvedDeviceId.length < 8 || approvedDeviceId.length > 200)
+    )
+      return J(
+        { error: "لا يمكن اعتماد الطلب لأن هوية الهاتف الجديد غير صالحة." },
+        409,
+      );
     const resolvedAt = now();
     const resolution = await env.DB.batch([
       env.DB.prepare(
         "UPDATE device_rebind_requests SET status=?,resolved_at=?,resolved_by=? WHERE id=? AND status='pending'",
       ).bind(status, resolvedAt, actor.id, requestId),
       env.DB.prepare(
-        "UPDATE employees SET device_id=NULL WHERE id=? AND EXISTS (SELECT 1 FROM device_rebind_requests WHERE id=? AND status='approved' AND resolved_by=? AND resolved_at=?)",
+        "UPDATE employees SET device_id=NULL, device_label=NULL, device_fingerprint=NULL, device_bound_at=NULL, device_last_seen_at=NULL, device_binding_reset_at=?, device_binding_allowed_id=? WHERE id=? AND EXISTS (SELECT 1 FROM device_rebind_requests WHERE id=? AND status='approved' AND resolved_by=? AND resolved_at=?)",
+      ).bind(resolvedAt, approvedDeviceId || null, r.employee_id, requestId, actor.id, resolvedAt),
+      env.DB.prepare(
+        "DELETE FROM employee_passkeys WHERE employee_id=? AND EXISTS (SELECT 1 FROM device_rebind_requests WHERE id=? AND status='approved' AND resolved_by=? AND resolved_at=?)",
+      ).bind(r.employee_id, requestId, actor.id, resolvedAt),
+      env.DB.prepare(
+        "DELETE FROM webauthn_challenges WHERE employee_id=? AND EXISTS (SELECT 1 FROM device_rebind_requests WHERE id=? AND status='approved' AND resolved_by=? AND resolved_at=?)",
+      ).bind(r.employee_id, requestId, actor.id, resolvedAt),
+      env.DB.prepare(
+        "DELETE FROM auth_sessions WHERE user_id=? AND user_type='employee' AND EXISTS (SELECT 1 FROM device_rebind_requests WHERE id=? AND status='approved' AND resolved_by=? AND resolved_at=?)",
       ).bind(r.employee_id, requestId, actor.id, resolvedAt),
     ]);
     const requestChanges = Number(resolution[0]?.meta?.changes ?? 0);
