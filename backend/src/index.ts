@@ -687,7 +687,7 @@ export default {
           );
         }
         const employee = await env.DB.prepare(
-          "SELECT employees.*, (SELECT device_id FROM employee_device_rebind_authorizations WHERE employee_id=employees.id LIMIT 1) AS device_binding_allowed_id FROM employees WHERE job_number=? LIMIT 1",
+          "SELECT employees.*, (SELECT device_id FROM employee_device_rebind_authorizations WHERE employee_id=employees.id LIMIT 1) AS approved_device_id FROM employees WHERE job_number=? LIMIT 1",
         )
           .bind(username)
           .first<any>();
@@ -725,7 +725,7 @@ export default {
           employee.device_binding_reset_at || "",
         ).trim();
         const approvedDeviceId = String(
-          employee.device_binding_allowed_id || "",
+          employee.approved_device_id || "",
         ).trim();
         if (
           !isDeviceAllowedForLogin(
