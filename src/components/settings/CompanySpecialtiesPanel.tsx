@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { getBackendApiUrl } from "@/lib/apiUrl";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type TouchEvent as ReactTouchEvent } from "react";
 import {
@@ -404,12 +405,9 @@ export default function CompanySpecialtiesPanel() {
         autoScrollFrameRef.current = null;
         return;
       }
-      if (!autoScrollDuringDrag(position.y)) {
-        autoScrollFrameRef.current = null;
-        return;
-      }
+      const scrolled = autoScrollDuringDrag(position.y);
       reorderSpecialtyAtPoint(position.x, position.y);
-      autoScrollFrameRef.current = requestAnimationFrame(tick);
+      autoScrollFrameRef.current = scrolled ? requestAnimationFrame(tick) : null;
     };
     autoScrollFrameRef.current = requestAnimationFrame(tick);
   }
@@ -498,9 +496,7 @@ export default function CompanySpecialtiesPanel() {
         if (!activeTouch || dragPointerIdRef.current !== touchId) return;
         if (touchEvent.cancelable) touchEvent.preventDefault();
         touchPositionRef.current = { x: activeTouch.clientX, y: activeTouch.clientY };
-        const scrolled = autoScrollDuringDrag(activeTouch.clientY);
-        reorderSpecialtyAtPoint(activeTouch.clientX, activeTouch.clientY);
-        if (scrolled) continueTouchAutoScroll(touchId);
+        continueTouchAutoScroll(touchId);
       }
       const onTouchEnd = (touchEvent: TouchEvent) => {
         const ended = Array.from(touchEvent.changedTouches).some((item) => item.identifier === touchId);
@@ -962,9 +958,9 @@ export default function CompanySpecialtiesPanel() {
         </div>
       )}
     </details>
-    {dragNotice && (
+    {dragNotice && createPortal(
       <div
-        className="pointer-events-none fixed inset-x-0 top-[max(0.75rem,env(safe-area-inset-top))] z-[1000] flex justify-center px-4"
+        className="pointer-events-none fixed inset-x-0 top-[max(0.75rem,env(safe-area-inset-top))] z-[2147483000] flex justify-center px-4"
         role="status"
         aria-live="polite"
         aria-atomic="true"
@@ -972,7 +968,8 @@ export default function CompanySpecialtiesPanel() {
         <div className="max-w-[min(94vw,38rem)] rounded-2xl border border-primary-foreground/20 bg-primary px-5 py-3 text-center text-sm font-extrabold leading-6 text-primary-foreground shadow-2xl shadow-black/30 backdrop-blur-md">
           {dragNotice}
         </div>
-      </div>
+      </div>,
+      document.body,
     )}
     </>
   );
