@@ -268,6 +268,7 @@ export default function ManagerLayout({
     if (!showNotifications) return;
 
     const panel = notificationPanelRef.current;
+    const notificationTrigger = notificationTriggerRef.current;
     const previousFocus =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
@@ -314,7 +315,7 @@ export default function ManagerLayout({
     document.addEventListener("keydown", handleDialogKeyDown);
     return () => {
       document.removeEventListener("keydown", handleDialogKeyDown);
-      const focusTarget = notificationTriggerRef.current || previousFocus;
+      const focusTarget = notificationTrigger || previousFocus;
       focusTarget?.focus();
     };
   }, [showNotifications]);
