@@ -10,15 +10,31 @@ test("attendance fallback cannot reserve a device outside an approved rebind tar
   const { d1 } = createTestDb();
   d1.exec("ALTER TABLE employees ADD COLUMN device_id TEXT");
   d1.exec("ALTER TABLE employees ADD COLUMN device_binding_reset_at TEXT");
-  d1.exec("ALTER TABLE employees ADD COLUMN device_binding_allowed_id TEXT");
+  d1.exec(`
+    CREATE TABLE employee_device_rebind_authorizations (
+      employee_id TEXT PRIMARY KEY,
+      request_id TEXT NOT NULL,
+      device_id TEXT NOT NULL,
+      approved_at TEXT NOT NULL,
+      approved_by TEXT NOT NULL
+    )
+  `);
   const approvedDeviceId = "approved-attendance-device";
   const resetAt = "2026-12-17T18:00:00.000Z";
   d1.exec(
     `INSERT INTO employees(
-       id,job_number,name,status,device_id,device_binding_reset_at,device_binding_allowed_id
+       id,job_number,name,status,device_id,device_binding_reset_at
      ) VALUES(
        'approved-attendance-employee','9017','موظف حضور معتمد','active',NULL,
-       '${resetAt}','${approvedDeviceId}'
+       '${resetAt}'
+     )`,
+  );
+  d1.exec(
+    `INSERT INTO employee_device_rebind_authorizations(
+       employee_id,request_id,device_id,approved_at,approved_by
+     ) VALUES(
+       'approved-attendance-employee','approved-attendance-request',
+       '${approvedDeviceId}','${resetAt}','manager-1'
      )`,
   );
 
@@ -39,7 +55,7 @@ test("attendance fallback cannot reserve a device outside an approved rebind tar
   });
 
   const unchanged = d1.db.prepare(
-    "SELECT device_id AS deviceId, device_binding_allowed_id AS allowedDeviceId FROM employees WHERE id='approved-attendance-employee'",
+    "SELECT employees.device_id AS deviceId, (SELECT device_id FROM employee_device_rebind_authorizations WHERE employee_id=employees.id LIMIT 1) AS allowedDeviceId FROM employees WHERE id='approved-attendance-employee'",
   ).get() as { deviceId: string | null; allowedDeviceId: string | null };
   assert.equal(unchanged.deviceId, null);
   assert.equal(unchanged.allowedDeviceId, approvedDeviceId);
@@ -52,7 +68,7 @@ test("attendance fallback cannot reserve a device outside an approved rebind tar
   assert.deepEqual(accepted, { allowed: true, firstBind: true });
 
   const enrolled = d1.db.prepare(
-    "SELECT device_id AS deviceId, device_binding_allowed_id AS allowedDeviceId, device_binding_reset_at AS resetAt FROM employees WHERE id='approved-attendance-employee'",
+    "SELECT employees.device_id AS deviceId, (SELECT device_id FROM employee_device_rebind_authorizations WHERE employee_id=employees.id LIMIT 1) AS allowedDeviceId, device_binding_reset_at AS resetAt FROM employees WHERE id='approved-attendance-employee'",
   ).get() as {
     deviceId: string | null;
     allowedDeviceId: string | null;
@@ -67,7 +83,15 @@ test("manual reset permits attendance recovery from a stale previous device id",
   const { d1 } = createTestDb();
   d1.exec("ALTER TABLE employees ADD COLUMN device_id TEXT");
   d1.exec("ALTER TABLE employees ADD COLUMN device_binding_reset_at TEXT");
-  d1.exec("ALTER TABLE employees ADD COLUMN device_binding_allowed_id TEXT");
+  d1.exec(`
+    CREATE TABLE employee_device_rebind_authorizations (
+      employee_id TEXT PRIMARY KEY,
+      request_id TEXT NOT NULL,
+      device_id TEXT NOT NULL,
+      approved_at TEXT NOT NULL,
+      approved_by TEXT NOT NULL
+    )
+  `);
   const resetAt = "2026-12-17T18:10:00.000Z";
   d1.exec(
     `INSERT INTO employees(
