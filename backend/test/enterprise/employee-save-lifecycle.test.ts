@@ -688,3 +688,77 @@ test("employee save reports a safe request ID and rolls back the full batch on a
   ).first<any>();
   assert.equal(Number(auditEvents?.count || 0), 0);
 });
+
+test("production employee save rejects device binding changes outside the approved rebind flow", async () => {
+  const d1 = createTestDb();
+  d1.d1.exec(`
+    CREATE TABLE auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_type TEXT NOT NULL,
+      role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+    ALTER TABLE employees ADD COLUMN device_id TEXT;
+    ALTER TABLE employees ADD COLUMN device_label TEXT;
+    ALTER TABLE employees ADD COLUMN device_fingerprint TEXT;
+    ALTER TABLE employees ADD COLUMN device_bound_at TEXT;
+    ALTER TABLE employees ADD COLUMN device_last_seen_at TEXT;
+    ALTER TABLE employees ADD COLUMN device_binding_reset_at TEXT;
+    INSERT INTO admin_accounts(
+      id,username,password_hash,name,role,active,created_at
+    ) VALUES(
+      'device-edit-owner','device-edit-owner','hash','مالك الاختبار','owner',1,
+      '2026-01-01T00:00:00.000Z'
+    );
+    INSERT INTO employees(
+      id,job_number,name,status,device_id,device_label,device_fingerprint
+    ) VALUES(
+      'device-edit-employee','905','موظف الجهاز','active',
+      'trusted-device-905','الهاتف الموثوق','trusted-fingerprint-905'
+    );
+  `);
+
+  const token = "production-device-edit-protection-token";
+  await d1.DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind(
+    "device-edit-session",
+    "device-edit-owner",
+    "admin",
+    "owner",
+    await tokenHash(token),
+    new Date().toISOString(),
+    new Date().toISOString(),
+  ).run();
+
+  const response = await employeeSaveGateway.fetch(
+    new Request("https://hadir.test/api/employees/device-edit-employee", {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        deviceId: "unapproved-replacement-device",
+        deviceLabel: "هاتف غير معتمد",
+      }),
+    }),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(response.status, 400);
+  const data = await response.json() as { code?: string };
+  assert.equal(data.code, "DEVICE_CHANGE_REQUIRES_APPROVAL");
+
+  const employee = await d1.DB.prepare(
+    "SELECT device_id AS deviceId,device_label AS deviceLabel,device_fingerprint AS fingerprint FROM employees WHERE id='device-edit-employee'",
+  ).first<any>();
+  assert.equal(employee?.deviceId, "trusted-device-905");
+  assert.equal(employee?.deviceLabel, "الهاتف الموثوق");
+  assert.equal(employee?.fingerprint, "trusted-fingerprint-905");
+});
