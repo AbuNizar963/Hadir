@@ -54,8 +54,8 @@ function prepareDeviceSchema(d1: ReturnType<typeof createTestDb>["d1"]) {
       resolved_at TEXT,
       resolved_by TEXT
     );
-    CREATE UNIQUE INDEX idx_test_device_rebind_pending
-      ON device_rebind_requests(employee_id) WHERE status='pending';
+    CREATE INDEX idx_test_device_rebind_pending
+      ON device_rebind_requests(employee_id, status, created_at DESC);
     CREATE TABLE device_rebind_rate_limits (
       subject_hash TEXT PRIMARY KEY,
       window_started_at INTEGER NOT NULL,
