@@ -116,6 +116,21 @@ export default function CompanySpecialtiesPanel() {
   const dragItemsRef = useRef<string[]>([]);
   const dragOriginalItemsRef = useRef<string[]>([]);
   const dragPointerIdRef = useRef<number | null>(null);
+  const pendingDragRef = useRef<{
+    pointerId: number;
+    index: number;
+    startX: number;
+    startY: number;
+  } | null>(null);
+  const dragHoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function clearPendingSpecialtyDrag() {
+    if (dragHoldTimerRef.current !== null) {
+      clearTimeout(dragHoldTimerRef.current);
+      dragHoldTimerRef.current = null;
+    }
+    pendingDragRef.current = null;
+  }
 
   const applyRemoteSettings = (remote: Settings) => {
     setD1View({
@@ -157,6 +172,11 @@ export default function CompanySpecialtiesPanel() {
     })();
     return () => {
       alive = false;
+      if (dragHoldTimerRef.current !== null) {
+        clearTimeout(dragHoldTimerRef.current);
+        dragHoldTimerRef.current = null;
+      }
+      pendingDragRef.current = null;
     };
   }, []);
 
@@ -268,17 +288,51 @@ export default function CompanySpecialtiesPanel() {
   }
 
   function beginSpecialtyDrag(event: PointerEvent<HTMLDivElement>, index: number) {
-    if (saving || !hydrated || event.button !== 0) return;
+    if (
+      saving ||
+      !hydrated ||
+      event.button !== 0 ||
+      dragPointerIdRef.current !== null ||
+      pendingDragRef.current !== null
+    ) return;
     event.preventDefault();
-    dragPointerIdRef.current = event.pointerId;
-    dragIndexRef.current = index;
-    dragItemsRef.current = [...items];
-    dragOriginalItemsRef.current = [...items];
-    setDraggingIndex(index);
-    event.currentTarget.setPointerCapture(event.pointerId);
-  }
+    clearPendingSpecialtyDrag();
 
+    const pointerId = event.pointerId;
+    const handle = event.currentTarget;
+    pendingDragRef.current = {
+      pointerId,
+      index,
+      startX: event.clientX,
+      startY: event.clientY,
+    };
+    handle.setPointerCapture(pointerId);
+
+    // Require a deliberate 500ms hold before the item becomes draggable.
+    dragHoldTimerRef.current = setTimeout(() => {
+      const pending = pendingDragRef.current;
+      if (!pending || pending.pointerId !== pointerId) return;
+      pendingDragRef.current = null;
+      dragHoldTimerRef.current = null;
+      dragPointerIdRef.current = pointerId;
+      dragIndexRef.current = index;
+      dragItemsRef.current = [...items];
+      dragOriginalItemsRef.current = [...items];
+      setDraggingIndex(index);
+    }, 500);
+  }
   function moveSpecialtyDrag(event: PointerEvent<HTMLDivElement>) {
+    const pending = pendingDragRef.current;
+    if (pending?.pointerId === event.pointerId) {
+      const distance = Math.hypot(
+        event.clientX - pending.startX,
+        event.clientY - pending.startY,
+      );
+      // A finger that moves before the hold completes is treated as an
+      // accidental gesture, not as a request to reorder the list.
+      if (distance > 8) clearPendingSpecialtyDrag();
+      return;
+    }
     if (dragPointerIdRef.current !== event.pointerId) return;
     const currentIndex = dragIndexRef.current;
     if (currentIndex === null) return;
@@ -307,6 +361,11 @@ export default function CompanySpecialtiesPanel() {
   }
 
   async function finishSpecialtyDrag(event?: PointerEvent<HTMLDivElement>) {
+    const pending = pendingDragRef.current;
+    if (event && pending?.pointerId === event.pointerId) {
+      clearPendingSpecialtyDrag();
+      return;
+    }
     if (event && dragPointerIdRef.current !== event.pointerId) return;
     if (dragIndexRef.current === null) return;
     const next = [...dragItemsRef.current];
@@ -318,6 +377,11 @@ export default function CompanySpecialtiesPanel() {
   }
 
   function cancelSpecialtyDrag(event?: PointerEvent<HTMLDivElement>) {
+    const pending = pendingDragRef.current;
+    if (event && pending?.pointerId === event.pointerId) {
+      clearPendingSpecialtyDrag();
+      return;
+    }
     if (event && dragPointerIdRef.current !== event.pointerId) return;
     if (dragIndexRef.current === null) return;
     setItems([...dragOriginalItemsRef.current]);
@@ -508,7 +572,7 @@ export default function CompanySpecialtiesPanel() {
             <div className="min-w-0 flex-1">
               <h3 className="text-sm font-black">تخصصات العمل</h3>
               <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                تُستخدم عند إضافة الموظفين وفي التقارير.
+                تُستخدم عند إضافة الموظفين وفي التقارير. رتّب الاختصاصات بالضغط المطوّل على مقبض السحب لمدة نصف ثانية ثم اسحب إلى الموضع المطلوب.
               </p>
             </div>
           </div>
@@ -552,7 +616,7 @@ export default function CompanySpecialtiesPanel() {
                     <div
                       key={item}
                       data-specialty-index={index}
-                      className={`flex w-full min-w-0 items-center gap-2 rounded-xl border border-border/60 bg-background/50 px-2.5 py-2 transition-[background-color,border-color,box-shadow] duration-200 ease-out sm:gap-3 sm:px-3 ${draggingIndex === index ? "border-primary bg-primary/10 shadow-lg ring-2 ring-primary/20" : "hover:border-primary/40 hover:bg-background"}`}
+                      className={`flex w-full min-w-0 items-center gap-2 rounded-xl border border-transparent bg-background/50 px-2.5 py-2 transition-[background-color,border-color,box-shadow] duration-200 ease-out sm:gap-3 sm:px-3 ${draggingIndex === index ? "border-primary bg-primary/10 shadow-lg ring-2 ring-primary/20" : "hover:border-border/70 hover:bg-background"}`}
                     >
                       <div
                         role="button"
@@ -569,7 +633,7 @@ export default function CompanySpecialtiesPanel() {
                           if (event.key === "Escape") cancelSpecialtyDrag();
                           else handleSpecialtyDragKeyDown(event, index);
                         }}
-                        title="اضغط باستمرار واسحب لتغيير الترتيب"
+                        title="اضغط مطولًا لمدة نصف ثانية ثم اسحب لتغيير الترتيب"
                       >
                         <GripVertical className="h-5 w-5" strokeWidth={2.5} />
                       </div>
