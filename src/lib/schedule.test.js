@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isEmployeeScheduledOnDate } from "./schedule.ts";
+import { getCalendarDayKey, isEmployeeScheduledOnDate } from "./schedule.ts";
 
 const admin = (overrides = {}) => ({
   scheduleType: "ADMIN",
@@ -124,4 +124,14 @@ test("invalid dates, schedules, and time zones fail closed", () => {
   );
   assert.equal(isEmployeeScheduledOnDate({ scheduleType: "UNKNOWN" }, "2024-01-01", "UTC"), false);
   assert.equal(isEmployeeScheduledOnDate(null, "2024-01-01", "UTC"), false);
+});
+
+
+test("calendar day keys follow the configured organization timezone at month boundaries", () => {
+  const instant = new Date("2026-12-31T22:30:00.000Z");
+
+  assert.equal(getCalendarDayKey(instant, "Asia/Damascus"), "2027-01-01");
+  assert.equal(getCalendarDayKey(instant, "America/Los_Angeles"), "2026-12-31");
+  assert.equal(getCalendarDayKey("2026-12-31", "Asia/Damascus"), "2026-12-31");
+  assert.equal(getCalendarDayKey(instant, "Invalid/TimeZone"), null);
 });
