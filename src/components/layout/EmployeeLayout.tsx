@@ -128,7 +128,9 @@ export default function EmployeeLayout({
 
     try {
       localStorage.setItem(THEME_KEY, theme);
-    } catch {}
+    } catch {
+      // Theme persistence is optional; the active theme remains applied in memory.
+    }
   }, [theme]);
 
   useEffect(() => {
@@ -229,14 +231,18 @@ export default function EmployeeLayout({
   const logout = async () => {
     try {
       await backendLogout();
-    } catch {}
+    } catch {
+      console.warn("تعذر إنهاء جلسة الخادم؛ سيتم تنظيف الجلسة المحلية على أي حال.");
+    }
 
     try {
       localStorage.removeItem("hadir.api.token.employee");
       localStorage.removeItem("hadir.employee.session");
       localStorage.removeItem("hadir.session");
       localStorage.removeItem("employeeAuth");
-    } catch {}
+    } catch {
+      // Local cleanup is best-effort when browser storage is unavailable.
+    }
 
     setMenuOpen(false);
     setThemeMenuOpen(false);
