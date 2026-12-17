@@ -127,6 +127,7 @@ export default function CompanySpecialtiesPanel() {
   const touchDragCleanupRef = useRef<(() => void) | null>(null);
   const touchPositionRef = useRef<{ x: number; y: number } | null>(null);
   const autoScrollFrameRef = useRef<number | null>(null);
+  const specialtyScrollContainerRef = useRef<HTMLElement | null>(null);
 
   function clearPendingSpecialtyDrag() {
     if (dragHoldTimerRef.current !== null) {
@@ -200,6 +201,7 @@ export default function CompanySpecialtiesPanel() {
       if (autoScrollFrameRef.current !== null) cancelAnimationFrame(autoScrollFrameRef.current);
       autoScrollFrameRef.current = null;
       touchPositionRef.current = null;
+      specialtyScrollContainerRef.current = null;
       if (dragNoticeTimerRef.current !== null) {
         clearTimeout(dragNoticeTimerRef.current);
         dragNoticeTimerRef.current = null;
@@ -356,25 +358,24 @@ export default function CompanySpecialtiesPanel() {
     }, 500);
   }
 
-  function autoScrollDuringDrag(clientY: number) {
-    const edgeSize = 88;
-    const maxSpeed = 18;
+  function findSpecialtyScrollContainer() {
     const list = document.querySelector<HTMLElement>("[data-specialty-list]");
     let ancestor = list?.parentElement ?? null;
-    let scrollContainer: HTMLElement | null = null;
-
     while (ancestor && ancestor !== document.body && ancestor !== document.documentElement) {
       const overflowY = window.getComputedStyle(ancestor).overflowY;
       if (
         /(auto|scroll|overlay)/.test(overflowY) &&
         ancestor.scrollHeight > ancestor.clientHeight + 2
-      ) {
-        scrollContainer = ancestor;
-        break;
-      }
+      ) return ancestor;
       ancestor = ancestor.parentElement;
     }
+    return null;
+  }
 
+  function autoScrollDuringDrag(clientY: number) {
+    const edgeSize = 88;
+    const maxSpeed = 18;
+    const scrollContainer = specialtyScrollContainerRef.current;
     const bounds = scrollContainer?.getBoundingClientRect();
     const visibleTop = Math.max(0, bounds?.top ?? 0);
     const visibleBottom = Math.min(window.innerHeight, bounds?.bottom ?? window.innerHeight);
@@ -517,12 +518,14 @@ export default function CompanySpecialtiesPanel() {
         if (autoScrollFrameRef.current !== null) cancelAnimationFrame(autoScrollFrameRef.current);
         autoScrollFrameRef.current = null;
         touchPositionRef.current = null;
+        specialtyScrollContainerRef.current = null;
         document.removeEventListener("touchmove", onTouchMove);
         document.removeEventListener("touchend", onTouchEnd);
         document.removeEventListener("touchcancel", onTouchCancel);
         if (touchDragCleanupRef.current === cleanupTouchListeners) touchDragCleanupRef.current = null;
       };
       touchDragCleanupRef.current?.();
+      specialtyScrollContainerRef.current = findSpecialtyScrollContainer();
       touchDragCleanupRef.current = cleanupTouchListeners;
       document.addEventListener("touchmove", onTouchMove, { passive: false });
       document.addEventListener("touchend", onTouchEnd);
