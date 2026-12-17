@@ -31,7 +31,7 @@ for (const relativePath of statusCopyFiles) {
   const source = await readFile(join(root, relativePath), "utf8");
   assert.ok(
     !/جاري\s+(?:التحقق|التحميل)/u.test(source),
-    \`Use the formal Arabic status wording in \${relativePath}.\`,
+    "Use the formal Arabic status wording in " + relativePath + ".",
   );
 }
 const routeSource = await readFile(join(root, "src/App.tsx"), "utf8");
