@@ -915,19 +915,20 @@ export async function handleEmployeeAttendance(
       )
         .bind(fresh.employee.id)
         .first<any>();
+      const deviceAllowed = isDeviceAllowedForLogin(
+        currentBinding?.resetAt,
+        currentBinding?.allowedDeviceId,
+        deviceId,
+      );
       if (
         String(currentBinding?.deviceId || "").trim() !== deviceId ||
-        !isDeviceAllowedForLogin(
-          currentBinding?.resetAt,
-          currentBinding?.allowedDeviceId,
-          deviceId,
-        )
+        !deviceAllowed
       )
         return json(
           {
-            code: currentBinding?.allowedDeviceId
-              ? "DEVICE_APPROVED_DEVICE_MISMATCH"
-              : "DEVICE_BINDING_CHANGED",
+            code: deviceAllowed
+              ? "DEVICE_BINDING_CHANGED"
+              : "DEVICE_APPROVED_DEVICE_MISMATCH",
             error:
               "تغير اعتماد جهاز الموظف أثناء تسجيل الحضور. أعد تسجيل الدخول من الجهاز المعتمد.",
           },
