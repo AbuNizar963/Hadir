@@ -1,6 +1,6 @@
 import { getBackendApiUrl } from "@/lib/apiUrl";
 import { PHONE_COUNTRIES, getPhoneCountryFlag } from "@/data/phoneCountries";
-import { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
+import { ChangeEvent, FormEvent, useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { createPortal } from "react-dom";
 import { currentSession } from "@/lib/auth";
@@ -41,6 +41,8 @@ function countryForPhone(value: string) {
 }
 
 function CountryFlag({ countryCode }: { countryCode: string }) {
+  const flagShapeId = useId().replace(/:/g, "");
+
   if (countryCode === "SY") {
     return (
       <svg
@@ -51,11 +53,11 @@ function CountryFlag({ countryCode }: { countryCode: string }) {
         xmlns="http://www.w3.org/2000/svg"
       >
         <defs>
-          <clipPath id="syrian-flag-shape">
+          <clipPath id={`${flagShapeId}-shape`}>
             <path d="M1 3.2 C8 0.5 14 1.8 21 3.1 C27 4.2 31 3.2 35 1.1 L35 21 C28 23.4 21 22.2 14 21 C8 20 4 21.5 1 23 Z" />
           </clipPath>
         </defs>
-        <g clipPath="url(#syrian-flag-shape)">
+        <g clipPath={`url(#${flagShapeId}-shape)`}>
           <path
             d="M0 0 H36 V8.1 C29 10.8 22 9.2 15 8 C9 7 4 8.5 0 10 Z"
             fill="#007A3D"
