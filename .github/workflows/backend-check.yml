@@ -32,7 +32,7 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
-          git fetch origin "$BASE_REF" --depth=1
+          git fetch origin "$BASE_REF"
           cd ..
           node backend/scripts/check-safe-pr.mjs "origin/$BASE_REF"
       - name: Install dependencies
