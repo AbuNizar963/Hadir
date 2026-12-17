@@ -246,7 +246,7 @@ async function request<T>(
           : response.headers.get("x-request-id");
       const apiError = new Error(
         requestId ? `${safeMessage}\nرمز المتابعة: ${requestId}` : safeMessage,
-      ) as Error & { status?: number; requestId?: string };
+      ) as Error & { status?: number; requestId?: string; code?: string };
       apiError.status = response.status;
       if (requestId) apiError.requestId = requestId;
       if (typeof error.code === "string") apiError.code = error.code;
