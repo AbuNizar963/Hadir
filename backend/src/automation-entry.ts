@@ -564,7 +564,11 @@ export default {
             o,
           );
 
-        const hasPassword = b.password !== undefined;
+        // An empty password field may be included by older clients while they
+        // update only the phone. It must not turn a phone update into a
+        // password validation failure.
+        const hasPassword =
+          typeof b.password === "string" && b.password.length > 0;
         const hasPhone = b.phone !== undefined;
         if (!hasPassword && !hasPhone)
           return json({ error: "لم يتم تحديد بيانات لتحديثها." }, 400, o);
