@@ -40,7 +40,15 @@ export default [
         "warn",
         { allowConstantExport: true },
       ],
-      "@typescript-eslint/no-unused-vars": "off",
+      "@typescript-eslint/no-unused-vars": [
+        "warn",
+        {
+          argsIgnorePattern: "^_",
+          varsIgnorePattern: "^_",
+          caughtErrorsIgnorePattern: "^_",
+          ignoreRestSiblings: true,
+        },
+      ],
       "@typescript-eslint/no-explicit-any": "off",
       "@typescript-eslint/no-empty-object-type": "off",
       "@typescript-eslint/no-unused-expressions": "off",
@@ -48,7 +56,7 @@ export default [
       // TypeScript owns identifier/type checking for browser and Worker code.
       "no-undef": "off",
       "no-redeclare": "off",
-      "no-empty": "off",
+      "no-empty": ["warn", { allowEmptyCatch: false }],
       "no-useless-escape": "off",
     },
   },
