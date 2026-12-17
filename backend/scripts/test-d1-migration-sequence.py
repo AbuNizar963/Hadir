@@ -65,14 +65,36 @@ def verify_worker_deployment_migration_gate() -> None:
     configured = re.findall(r'"([^"]+\.sql)"', match.group(1))
     required = ["0004_consistency.sql", "0004_secure_device_binding.sql", "0004_z_device_security.sql", "0019_repair_attendance_reporting_facts_status.sql"] + [
         name for name in EXPECTED_TAIL if name != "0051_remove_redundant_indexes.sql"
-    ] + ["0055_attendance_reporting_source_repair.sql", "0056_employee_job_role.sql"]
+    ] + [
+        "0055_attendance_reporting_source_repair.sql",
+        "0056_employee_job_role.sql",
+        "0057_employee_job_role_backfill.sql",
+        "0058_device_rebind_hardening.sql",
+        "0059_approved_device_target.sql",
+    ]
     require(
         configured == required,
         "deploy-api.yml migration preflight must require every runtime migration "
-        "from 0036 through 0050 plus 0052-0056, while leaving optional index cleanup "
+        "from 0036 through 0050 plus 0052-0059, while leaving optional index cleanup "
         "0051 outside the Worker runtime gate; "
         f"configured={configured}, required={required}",
     )
+    production_migration_workflow = (
+        Path(__file__).resolve().parents[2]
+        / ".github"
+        / "workflows"
+        / "migrate-production-d1.yml"
+    ).read_text(encoding="utf-8")
+    for migration in (
+        "0058_device_rebind_hardening.sql",
+        "0059_approved_device_target.sql",
+    ):
+        require(
+            production_migration_workflow.count(f'"{migration}"') == 2,
+            "production migration workflow must include each device-security "
+            "migration in both preflight and postflight allowlists; "
+            f"migration={migration}",
+        )
     require(
         "Require the main branch for production API deployment" in workflow
         and 'if [ "$GITHUB_REF" != "refs/heads/main" ]; then' in workflow,
