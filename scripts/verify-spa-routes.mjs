@@ -11,6 +11,14 @@ assert.ok(
   "The mobile viewport must not disable or restrict user zoom.",
 );
 
+const employeeLoginSource = await readFile(
+  join(root, "src/features/auth/employee/EmployeeLogin.tsx"),
+  "utf8",
+);
+assert.ok(
+  !employeeLoginSource.includes("text-semibold"),
+  "Employee login must use a valid Tailwind font-weight utility.",
+);
 const routeSource = await readFile(join(root, "src/App.tsx"), "utf8");
 const declaredRoutes = [...routeSource.matchAll(/<Route\s+path=["']([^"']+)["']/g)].map((match) => match[1]);
 assert.ok(declaredRoutes.includes("*"), "React Router must declare a not-found route.");
