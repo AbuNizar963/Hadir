@@ -258,7 +258,7 @@ test("approval creates an explicit reset when the old device id is already absen
 
   assert.equal(response.status, 200);
   const employee = d1.db.prepare(
-    "SELECT device_id AS deviceId, device_fingerprint AS fingerprint, device_binding_reset_at AS resetAt, device_binding_allowed_id AS allowedDeviceId FROM employees WHERE id='missing-old-device'",
+    "SELECT employees.device_id AS deviceId, employees.device_fingerprint AS fingerprint, employees.device_binding_reset_at AS resetAt, (SELECT device_id FROM employee_device_rebind_authorizations WHERE employee_id=employees.id LIMIT 1) AS allowedDeviceId FROM employees WHERE id='missing-old-device'",
   ).get() as {
     deviceId: string | null;
     fingerprint: string | null;
@@ -307,10 +307,18 @@ test("approved replacement login rejects other devices before reserving the bind
   const resetAt = "2026-12-17T18:00:00.000Z";
   d1.exec(
     `INSERT INTO employees(
-       id,job_number,name,pin_hash,status,device_binding_reset_at,device_binding_allowed_id
+       id,job_number,name,pin_hash,status,device_binding_reset_at
      ) VALUES(
        'approved-login-employee','9016','موظف الجهاز المعتمد',
-       '${await employeePinHash("1234")}','active','${resetAt}','${approvedDeviceId}'
+       '${await employeePinHash("1234")}','active','${resetAt}'
+     )`,
+  );
+  d1.exec(
+    `INSERT INTO employee_device_rebind_authorizations(
+       employee_id,request_id,device_id,approved_at,approved_by
+     ) VALUES(
+       'approved-login-employee','approved-login-request',
+       '${approvedDeviceId}','${resetAt}','manager-1'
      )`,
   );
 
@@ -331,7 +339,7 @@ test("approved replacement login rejects other devices before reserving the bind
   assert.equal(rejectedData.code, "DEVICE_APPROVED_DEVICE_MISMATCH");
 
   const unchanged = d1.db.prepare(
-    "SELECT device_id AS deviceId, device_binding_allowed_id AS allowedDeviceId, device_binding_reset_at AS resetAt FROM employees WHERE id='approved-login-employee'",
+    "SELECT employees.device_id AS deviceId, (SELECT device_id FROM employee_device_rebind_authorizations WHERE employee_id=employees.id LIMIT 1) AS allowedDeviceId, employees.device_binding_reset_at AS resetAt FROM employees WHERE id='approved-login-employee'",
   ).get() as {
     deviceId: string | null;
     allowedDeviceId: string | null;
@@ -364,7 +372,7 @@ test("approved replacement login rejects other devices before reserving the bind
   assert.deepEqual(binding, { bound: true, firstBind: true });
 
   const enrolled = d1.db.prepare(
-    "SELECT device_id AS deviceId, device_binding_allowed_id AS allowedDeviceId, device_binding_reset_at AS resetAt, device_fingerprint AS fingerprint FROM employees WHERE id='approved-login-employee'",
+    "SELECT employees.device_id AS deviceId, (SELECT device_id FROM employee_device_rebind_authorizations WHERE employee_id=employees.id LIMIT 1) AS allowedDeviceId, employees.device_binding_reset_at AS resetAt, employees.device_fingerprint AS fingerprint FROM employees WHERE id='approved-login-employee'",
   ).get() as {
     deviceId: string | null;
     allowedDeviceId: string | null;
@@ -569,7 +577,7 @@ test("device approval is single-winner and only the winner resets the binding", 
   );
 
   const employee = d1.db.prepare(
-    "SELECT device_id AS deviceId, device_label AS deviceLabel, device_fingerprint AS fingerprint, device_binding_reset_at AS resetAt, device_binding_allowed_id AS allowedDeviceId FROM employees WHERE id='employee-1'",
+    "SELECT employees.device_id AS deviceId, employees.device_label AS deviceLabel, employees.device_fingerprint AS fingerprint, employees.device_binding_reset_at AS resetAt, (SELECT device_id FROM employee_device_rebind_authorizations WHERE employee_id=employees.id LIMIT 1) AS allowedDeviceId FROM employees WHERE id='employee-1'",
   ).get() as {
     deviceId: string | null;
     deviceLabel: string | null;
