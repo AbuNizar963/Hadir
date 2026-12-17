@@ -180,7 +180,7 @@
     },
     {
       "path": "src/employee-save-production-gateway.ts",
-      "line": 278,
+      "line": 288,
       "column": 65,
       "code": "TS2339",
       "message": "Property 'error' does not exist on type 'EmployeeArrayValidation'.",
@@ -188,7 +188,7 @@
     },
     {
       "path": "src/employee-save-production-gateway.ts",
-      "line": 281,
+      "line": 291,
       "column": 44,
       "code": "TS2339",
       "message": "Property 'error' does not exist on type '{ ok: true; } | { ok: false; error: string; }'.",
@@ -196,7 +196,7 @@
     },
     {
       "path": "src/employee-save-production-gateway.ts",
-      "line": 517,
+      "line": 527,
       "column": 5,
       "code": "TS2322",
       "message": "Type '\"suspended\" | \"inactive\"' is not assignable to type '\"active\" | \"suspended\" | \"terminated\"'.",
@@ -356,7 +356,7 @@
     },
     {
       "path": "src/requests.ts",
-      "line": 474,
+      "line": 490,
       "column": 21,
       "code": "TS2339",
       "message": "Property 'id' does not exist on type 'string'.",
@@ -364,7 +364,7 @@
     },
     {
       "path": "src/requests.ts",
-      "line": 475,
+      "line": 491,
       "column": 21,
       "code": "TS2339",
       "message": "Property 'role' does not exist on type 'string'.",
