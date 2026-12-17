@@ -843,7 +843,6 @@ export default function EmployeeProfile() {
                   value={countrySearch}
                   onChange={(event) => setCountrySearch(event.target.value)}
                   dir="rtl"
-                  autoFocus
                 />
               </div>
               <div
