@@ -152,7 +152,7 @@ describe("durable attendance replay store", () => {
 
     expect(pruneCompletedAttendanceAttempts("employee-1", storage, now)).toBe(2);
     expect(listPendingAttendanceAttempts("employee-1", storage)).toEqual([
-      { ...attempt("old-pending"), status: "pending" },
+      { ...attempt("old-pending"), createdAt: "2026-10-01T00:00:00.000Z", status: "pending" },
       { ...attempt("recent-expired"), createdAt: "2026-12-01T00:00:00.000Z", status: "expired" },
     ]);
   });
