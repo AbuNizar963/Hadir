@@ -151,7 +151,7 @@ export async function ensureAttendanceDeviceBinding(
 
   const write = await db
     .prepare(
-      "UPDATE employees SET device_id=? WHERE id=? AND (device_id IS NULL OR TRIM(device_id)='' OR device_binding_reset_at IS NOT NULL) AND device_binding_reset_at IS ? AND (device_binding_allowed_id IS NULL OR device_binding_allowed_id=?)",
+      "UPDATE employees SET device_id=? WHERE id=? AND (device_id IS NULL OR TRIM(device_id)='' OR device_binding_reset_at IS NOT NULL) AND device_binding_reset_at IS ? AND (NOT EXISTS (SELECT 1 FROM employee_device_rebind_authorizations WHERE employee_id=employees.id) OR EXISTS (SELECT 1 FROM employee_device_rebind_authorizations WHERE employee_id=employees.id AND device_id=?))",
     )
     .bind(
       deviceId,
@@ -166,7 +166,7 @@ export async function ensureAttendanceDeviceBinding(
 
   const current = await db
     .prepare(
-      "SELECT device_id AS deviceId, device_binding_reset_at AS resetAt, device_binding_allowed_id AS allowedDeviceId FROM employees WHERE id=? AND status='active' LIMIT 1",
+      "SELECT device_id AS deviceId, device_binding_reset_at AS resetAt, (SELECT device_id FROM employee_device_rebind_authorizations WHERE employee_id=employees.id LIMIT 1) AS allowedDeviceId FROM employees WHERE id=? AND status='active' LIMIT 1",
     )
     .bind(employee.id)
     .first<any>();
@@ -197,7 +197,7 @@ export async function ensureAttendanceDeviceBinding(
 async function employeeLocation(db: D1Database, employeeId: string) {
   const employee = await db
     .prepare(
-      "SELECT id,job_number AS jobNumber,name,status,device_id AS deviceId,device_binding_reset_at AS deviceBindingResetAt,device_binding_allowed_id AS deviceBindingAllowedId,location_id AS locationId,schedule_type AS scheduleType,rotation_start_date AS rotationStartDate,rotation_days_on AS rotationDaysOn,rotation_days_off AS rotationDaysOff,work_start_time AS workStartTime,work_end_time AS workEndTime,work_days_json AS workDaysJson,rotation_daily_attendance_enabled AS rotationDailyAttendanceEnabled,rotation_daily_attendance_time AS rotationDailyAttendanceTime,rotation_daily_attendance_grace_minutes AS rotationDailyAttendanceGraceMinutes FROM employees WHERE id=? AND status='active' LIMIT 1",
+      "SELECT id,job_number AS jobNumber,name,status,device_id AS deviceId,device_binding_reset_at AS deviceBindingResetAt,(SELECT device_id FROM employee_device_rebind_authorizations WHERE employee_id=employees.id LIMIT 1) AS deviceBindingAllowedId,location_id AS locationId,schedule_type AS scheduleType,rotation_start_date AS rotationStartDate,rotation_days_on AS rotationDaysOn,rotation_days_off AS rotationDaysOff,work_start_time AS workStartTime,work_end_time AS workEndTime,work_days_json AS workDaysJson,rotation_daily_attendance_enabled AS rotationDailyAttendanceEnabled,rotation_daily_attendance_time AS rotationDailyAttendanceTime,rotation_daily_attendance_grace_minutes AS rotationDailyAttendanceGraceMinutes FROM employees WHERE id=? AND status='active' LIMIT 1",
     )
     .bind(employeeId)
     .first<any>();
@@ -772,14 +772,19 @@ export async function handleEmployeeAttendance(
           AND bound_employee.device_id=?
           AND (
             (
-              bound_employee.device_binding_reset_at IS NULL
-              AND bound_employee.device_binding_allowed_id IS NULL
+              NOT EXISTS (
+                SELECT 1
+                FROM employee_device_rebind_authorizations approved
+                WHERE approved.employee_id=bound_employee.id
+              )
             )
             OR (
               bound_employee.device_binding_reset_at IS NOT NULL
-              AND (
-                bound_employee.device_binding_allowed_id IS NULL
-                OR bound_employee.device_binding_allowed_id=?
+              AND EXISTS (
+                SELECT 1
+                FROM employee_device_rebind_authorizations approved
+                WHERE approved.employee_id=bound_employee.id
+                  AND approved.device_id=?
               )
             )
           )
@@ -862,7 +867,7 @@ export async function handleEmployeeAttendance(
   if (!Number(insertResult.meta?.changes || 0)) {
     if (!internal) {
       const currentBinding = await env.DB.prepare(
-        "SELECT device_id AS deviceId, device_binding_reset_at AS resetAt, device_binding_allowed_id AS allowedDeviceId FROM employees WHERE id=? AND status='active' LIMIT 1",
+        "SELECT device_id AS deviceId, device_binding_reset_at AS resetAt, (SELECT device_id FROM employee_device_rebind_authorizations WHERE employee_id=employees.id LIMIT 1) AS allowedDeviceId FROM employees WHERE id=? AND status='active' LIMIT 1",
       )
         .bind(fresh.employee.id)
         .first<any>();
