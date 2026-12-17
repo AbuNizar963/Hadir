@@ -76,7 +76,21 @@ export async function bindEmployeeDevice(
 
     await env.DB.batch([
       env.DB.prepare(
-        "UPDATE employees SET device_id=?, device_label=?, device_fingerprint=?, device_bound_at=?, device_last_seen_at=?, device_binding_reset_at=NULL WHERE id=? AND device_binding_reset_at=? AND (NOT EXISTS (SELECT 1 FROM employee_device_rebind_authorizations WHERE employee_id=employees.id) OR EXISTS (SELECT 1 FROM employee_device_rebind_authorizations WHERE employee_id=employees.id AND device_id=?))",
+        `UPDATE employees
+         SET device_id=?, device_label=?, device_fingerprint=?,
+             device_bound_at=?, device_last_seen_at=?, device_binding_reset_at=NULL
+         WHERE id=?
+           AND device_binding_reset_at=?
+           AND (
+             NOT EXISTS (
+               SELECT 1 FROM employee_device_rebind_authorizations
+               WHERE employee_id=employees.id
+             )
+             OR EXISTS (
+               SELECT 1 FROM employee_device_rebind_authorizations
+               WHERE employee_id=employees.id AND device_id=?
+             )
+           )`,
       ).bind(
         cleanDeviceId,
         deviceLabel.slice(0, 120),
@@ -116,7 +130,17 @@ export async function bindEmployeeDevice(
   );
   if (!hasBinding) {
     const write = await env.DB.prepare(
-      "UPDATE employees SET device_id=?, device_label=?, device_fingerprint=?, device_bound_at=?, device_last_seen_at=? WHERE id=? AND (device_id IS NULL OR TRIM(device_id)='') AND (device_fingerprint IS NULL OR TRIM(device_fingerprint)='') AND device_binding_reset_at IS NULL AND NOT EXISTS (SELECT 1 FROM employee_device_rebind_authorizations WHERE employee_id=employees.id)",
+      `UPDATE employees
+       SET device_id=?, device_label=?, device_fingerprint=?,
+           device_bound_at=?, device_last_seen_at=?
+       WHERE id=?
+         AND (device_id IS NULL OR TRIM(device_id)='')
+         AND (device_fingerprint IS NULL OR TRIM(device_fingerprint)='')
+         AND device_binding_reset_at IS NULL
+         AND NOT EXISTS (
+           SELECT 1 FROM employee_device_rebind_authorizations
+           WHERE employee_id=employees.id
+         )`,
     )
       .bind(
         cleanDeviceId,
@@ -159,7 +183,16 @@ export async function bindEmployeeDevice(
     !employee.allowedDeviceId
   ) {
     await env.DB.prepare(
-      "UPDATE employees SET device_label=?, device_fingerprint=?, device_bound_at=COALESCE(device_bound_at,?), device_last_seen_at=? WHERE id=? AND device_id=? AND (device_fingerprint IS NULL OR TRIM(device_fingerprint)='') AND device_binding_reset_at IS NULL AND NOT EXISTS (SELECT 1 FROM employee_device_rebind_authorizations WHERE employee_id=employees.id)",
+      `UPDATE employees
+       SET device_label=?, device_fingerprint=?,
+           device_bound_at=COALESCE(device_bound_at,?), device_last_seen_at=?
+       WHERE id=? AND device_id=?
+         AND (device_fingerprint IS NULL OR TRIM(device_fingerprint)='')
+         AND device_binding_reset_at IS NULL
+         AND NOT EXISTS (
+           SELECT 1 FROM employee_device_rebind_authorizations
+           WHERE employee_id=employees.id
+         )`,
     )
       .bind(
         deviceLabel.slice(0, 120),
