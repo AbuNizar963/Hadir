@@ -256,11 +256,68 @@ export default function ManagerLayout({
   const [notificationError, setNotificationError] = useState("");
   const [pendingRequestsCount, setPendingRequestsCount] = useState<number | null>(null);
   const [showNotifications, setShowNotifications] = useState(false);
+  const notificationTriggerRef = useRef<HTMLButtonElement>(null);
+  const notificationPanelRef = useRef<HTMLElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark" | "system">(readTheme());
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [diagnostics, setDiagnostics] = useState<DiagnosticEntry[]>([]);
+
+  useEffect(() => {
+    if (!showNotifications) return;
+
+    const panel = notificationPanelRef.current;
+    const previousFocus =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const getFocusableElements = () =>
+      Array.from(
+        panel?.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+        ) || [],
+      ).filter((element) => element.getAttribute("aria-hidden") !== "true");
+
+    const focusable = getFocusableElements();
+    (focusable[0] || panel)?.focus();
+
+    const handleDialogKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setShowNotifications(false);
+        return;
+      }
+
+      if (event.key !== "Tab") return;
+
+      const elements = getFocusableElements();
+      if (!elements.length) {
+        event.preventDefault();
+        panel?.focus();
+        return;
+      }
+
+      const first = elements[0];
+      const last = elements[elements.length - 1];
+      const active = document.activeElement;
+
+      if (event.shiftKey && (active === first || !panel?.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || !panel?.contains(active))) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener("keydown", handleDialogKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleDialogKeyDown);
+      const focusTarget = notificationTriggerRef.current || previousFocus;
+      focusTarget?.focus();
+    };
+  }, [showNotifications]);
 
   useEffect(() => {
     if (!currentUserId) return;
@@ -777,7 +834,10 @@ export default function ManagerLayout({
             </button>
 
             <button
+              ref={notificationTriggerRef}
               type="button"
+              aria-haspopup="dialog"
+              aria-expanded={showNotifications}
               onClick={() => {
                 setShowNotifications(true);
                 void reloadNotifications();
@@ -979,6 +1039,8 @@ export default function ManagerLayout({
           }}
         >
           <section
+            ref={notificationPanelRef}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-labelledby="manager-notification-title"
