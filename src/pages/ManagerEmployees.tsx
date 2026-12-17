@@ -992,7 +992,7 @@ export default function ManagerEmployees() {
       } else if (editingId) {
         const current = employees.find((e) => e.id === editingId);
         if (!current) throw new Error("الموظف غير موجود.");
-        saveEmployees(
+        await saveEmployees(
           employees.map((e) =>
             e.id === editingId
               ? ({
@@ -1041,7 +1041,7 @@ export default function ManagerEmployees() {
           specialties,
           avatar: null,
         };
-        saveEmployees([employee, ...employees]);
+        await saveEmployees([employee, ...employees]);
       }
       if (savedEmployee)
         setEmployees((prev) =>
@@ -1092,7 +1092,7 @@ export default function ManagerEmployees() {
         const nextEmployees = employees.map((item) =>
           item.id === e.id ? { ...item, status: "inactive" as const } : item,
         );
-        saveEmployees(nextEmployees);
+        await saveEmployees(nextEmployees);
         setEmployees(nextEmployees);
       }
       toast.success("تمت أرشفة الموظف؛ بقي سجله محفوظاً في دليل الموظفين");
@@ -1116,7 +1116,7 @@ export default function ManagerEmployees() {
         const nextEmployees = employees.map((item) =>
           item.id === e.id ? { ...item, status: "active" as const } : item,
         );
-        saveEmployees(nextEmployees);
+        await saveEmployees(nextEmployees);
         setEmployees(nextEmployees);
       }
       toast.success("تمت إعادة الموظف إلى العمل مع الاحتفاظ بسجله السابق");
@@ -1131,7 +1131,7 @@ export default function ManagerEmployees() {
     try {
       if (backendEnabled) await resetBackendEmployeeDevice(e.id);
       else
-        saveEmployees(
+        await saveEmployees(
           employees.map((x) =>
             x.id === e.id ? { ...x, deviceId: null, deviceLabel: null } : x,
           ),

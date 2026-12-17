@@ -5,6 +5,7 @@ import {
   savePendingAttendanceAttempt,
   updatePendingAttendanceAttempt,
   isAttendanceReplayOwner,
+  pruneCompletedAttendanceAttempts,
   type PendingAttendanceStorage,
 } from "../src/lib/attendancePendingStore";
 
@@ -134,6 +135,26 @@ describe("durable attendance replay store", () => {
       ),
     ).toBe(false);
     expect(listPendingAttendanceAttempts("employee-1", storage)).toHaveLength(20);
+  });
+
+  it("prunes old resolved attempts but never drops unresolved pending attempts", () => {
+    const storage = new MemoryStorage();
+    const now = Date.parse("2026-12-17T00:00:00.000Z");
+    storage.setItem(
+      "hadir.attendance.pending.v1:employee-1",
+      JSON.stringify([
+        { ...attempt("old-expired"), createdAt: "2026-10-01T00:00:00.000Z", status: "expired" },
+        { ...attempt("old-review"), createdAt: "2026-10-01T00:00:00.000Z", status: "needs-review" },
+        { ...attempt("old-pending"), createdAt: "2026-10-01T00:00:00.000Z", status: "pending" },
+        { ...attempt("recent-expired"), createdAt: "2026-12-01T00:00:00.000Z", status: "expired" },
+      ]),
+    );
+
+    expect(pruneCompletedAttendanceAttempts("employee-1", storage, now)).toBe(2);
+    expect(listPendingAttendanceAttempts("employee-1", storage)).toEqual([
+      { ...attempt("old-pending"), createdAt: "2026-10-01T00:00:00.000Z", status: "pending" },
+      { ...attempt("recent-expired"), createdAt: "2026-12-01T00:00:00.000Z", status: "expired" },
+    ]);
   });
 
   it("recovers safely from malformed browser storage", () => {

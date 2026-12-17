@@ -586,7 +586,7 @@ export default function SmartEmployeeImport({
             createdAt: new Date().toISOString(),
             ...common,
           };
-          saveEmployees([emp, ...getEmployees()], {
+          await saveEmployees([emp, ...getEmployees()], {
             [emp.id]: DEFAULT_EMPLOYEE_PIN,
           });
         }

@@ -241,14 +241,14 @@ export async function recordAttendance(
   }
 
   const deviceId = getDeviceId();
-  if (!employee.deviceId) {
+  if (!backendEnabled && !employee.deviceId) {
     const employees = getEmployees();
     const index = employees.findIndex((item) => item.id === employee!.id);
     if (index >= 0) {
       employees[index] = { ...employees[index], deviceId };
-      saveEmployees(employees);
+      await saveEmployees(employees);
     }
-  } else if (employee.deviceId !== deviceId) {
+  } else if (employee.deviceId && employee.deviceId !== deviceId) {
     return {
       ok: false,
       reason:
@@ -335,7 +335,7 @@ export async function recordAttendance(
 
   const periodForTiming =
     args.type === "check-out" && currentPeriodOpenSession
-      ? getActiveWorkPeriod(employee, now)
+      ? getActiveWorkPeriod(employee, now, timeZone)
       : currentPeriod;
   const start = periodForTiming.start;
   const end = periodForTiming.end;
@@ -438,7 +438,7 @@ export async function recordAttendance(
       return { ok: false, reason: `تعذر حفظ تسجيل الحضور في D1: ${reason}` };
     }
   }
-  addAttendance(record);
+  if (!backendEnabled) addAttendance(record);
   log({
     employeeId: employee.id,
     jobNumber: employee.jobNumber,

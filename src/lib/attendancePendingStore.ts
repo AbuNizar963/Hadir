@@ -21,6 +21,7 @@ export interface PendingAttendanceStorage {
 
 const STORAGE_PREFIX = "hadir.attendance.pending.v1";
 const MAX_PENDING_ATTEMPTS = 20;
+const COMPLETED_ATTEMPT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 function storageKey(employeeId: string): string {
   return `${STORAGE_PREFIX}:${encodeURIComponent(employeeId.trim())}`;
@@ -82,6 +83,29 @@ function readAttempts(
   }
 }
 
+/**
+ * Remove only resolved attempts after the retention window. Unresolved
+ * pending attempts are never discarded automatically because they may still
+ * require server reconciliation after a prolonged outage.
+ */
+export function pruneCompletedAttendanceAttempts(
+  employeeId: string,
+  storage?: PendingAttendanceStorage,
+  now = Date.now(),
+): number {
+  const resolved = resolveStorage(storage);
+  const scope = employeeId.trim();
+  if (!resolved || !scope || !Number.isFinite(now)) return 0;
+
+  const current = readAttempts(scope, resolved);
+  const next = current.filter((attempt) => {
+    if (attempt.status === "pending") return true;
+    return now - Date.parse(attempt.createdAt) <= COMPLETED_ATTEMPT_RETENTION_MS;
+  });
+  if (next.length === current.length) return 0;
+  return writeAttempts(scope, next, resolved) ? current.length - next.length : 0;
+}
+
 function writeAttempts(
   employeeId: string,
   attempts: PendingAttendanceAttempt[],
@@ -118,6 +142,7 @@ export function savePendingAttendanceAttempt(
     return false;
   }
 
+  pruneCompletedAttendanceAttempts(scope, resolved);
   const current = readAttempts(scope, resolved);
   const nextAttempt: PendingAttendanceAttempt = {
     challengeId: attempt.challengeId.trim(),
@@ -147,6 +172,7 @@ export function listPendingAttendanceAttempts(
   const resolved = resolveStorage(storage);
   const scope = employeeId.trim();
   if (!resolved || !scope) return [];
+  pruneCompletedAttendanceAttempts(scope, resolved);
   return readAttempts(scope, resolved);
 }
 
