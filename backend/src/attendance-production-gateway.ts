@@ -53,7 +53,9 @@ async function broadcastAttendance(
         method: "POST",
       }),
     });
-  } catch {}
+  } catch (error) {
+    console.warn("Attendance realtime broadcast failed; attendance response remains successful.", error);
+  }
 }
 
 export { HadirRealtime };

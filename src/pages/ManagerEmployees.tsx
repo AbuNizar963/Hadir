@@ -89,7 +89,7 @@ const emptyForm: FormState = {
   organizationId: "",
   branchId: "",
   departmentId: "",
-  specialties: "general",
+  specialties: "",
 };
 const days = [
   "الأحد",
@@ -113,6 +113,10 @@ function initials(name: string) {
       .join("") || "م"
   );
 }
+function isUnspecifiedSpecialty(value: unknown): boolean {
+  return String(value || "").trim().toLocaleLowerCase() === "general";
+}
+
 function formFrom(e: Employee): FormState {
   return {
     name: e.name,
@@ -143,7 +147,7 @@ function formFrom(e: Employee): FormState {
     organizationId: e.organizationId || "",
     branchId: e.branchId || "",
     departmentId: e.departmentId || "",
-    specialties: (e.specialties || []).join(", "),
+    specialties: (e.specialties || []).filter((value) => !isUnspecifiedSpecialty(value)).join(", "),
   };
 }
 function CompanySpecialtySelect({
@@ -154,9 +158,9 @@ function CompanySpecialtySelect({
   onChange: (value: string) => void;
 }) {
   const [options, setOptions] = useState<string[]>(
-    () => getSettings().specialties || [],
+    () => (getSettings().specialties || []).filter((item) => !isUnspecifiedSpecialty(item)),
   );
-  const current = value.trim();
+  const current = isUnspecifiedSpecialty(value) ? "" : value.trim();
   useEffect(() => {
     let alive = true;
     getBackendSettings()
@@ -165,7 +169,7 @@ function CompanySpecialtySelect({
           ? remote.specialties
               .map(String)
               .map((x) => x.trim())
-              .filter(Boolean)
+              .filter((x) => Boolean(x) && !isUnspecifiedSpecialty(x))
           : [];
         if (alive && remoteItems.length)
           setOptions(Array.from(new Set(remoteItems)));
@@ -183,7 +187,7 @@ function CompanySpecialtySelect({
       onChange={(e) => onChange(e.target.value)}
       className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
     >
-      <option value="">اختر نوع العمل</option>
+      <option value="">غير محدد</option>
       {merged.map((item) => (
         <option key={item} value={item}>
           {item}
@@ -582,6 +586,7 @@ export default function ManagerEmployees() {
   const [requestSaving, setRequestSaving] = useState(false);
   const load = useCallback(async (showSpinner = true) => {
     if (showSpinner) setLoading(true);
+    const supplementalLoadWarnings: string[] = [];
     try {
       if (backendEnabled) {
         try {
@@ -653,7 +658,9 @@ export default function ManagerEmployees() {
                 0,
             }));
           }
-        } catch {}
+        } catch {
+          supplementalLoadWarnings.push("تعذر تحديث ضوابط وسياسات الموظفين.");
+        }
       }
       setEmployees((prev) =>
         JSON.stringify(prev) === JSON.stringify(next) ? prev : next,
@@ -666,7 +673,9 @@ export default function ManagerEmployees() {
               ? prev
               : nextLocations,
           );
-        } catch {}
+        } catch {
+          supplementalLoadWarnings.push("تعذر تحديث قائمة مواقع العمل.");
+        }
         try {
           const nextEscapes = await getBackendEscapeEvents(undefined, 2000);
           setEscapeEvents((prev) =>
@@ -674,9 +683,15 @@ export default function ManagerEmployees() {
               ? prev
               : nextEscapes,
           );
-        } catch {}
+        } catch {
+          supplementalLoadWarnings.push("تعذر تحديث سجل الاستثناءات.");
+        }
       }
-      setError(null);
+      setError(
+        supplementalLoadWarnings.length
+          ? "تم تحميل الموظفين، لكن " + supplementalLoadWarnings.join(" و")
+          : null,
+      );
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "تعذر تحميل الموظفين من النظام.",
@@ -691,7 +706,9 @@ export default function ManagerEmployees() {
       const raw = localStorage.getItem("hadir.manager_session");
       const s = raw ? JSON.parse(raw) : null;
       if (s?.role) setRole(String(s.role));
-    } catch {}
+    } catch {
+      // A malformed or unavailable local session hint must not replace backend authorization.
+    }
     let disposed = false;
     let refreshTimer: number | undefined;
     const scheduleRefresh = () => {
@@ -988,7 +1005,7 @@ export default function ManagerEmployees() {
       } else if (editingId) {
         const current = employees.find((e) => e.id === editingId);
         if (!current) throw new Error("الموظف غير موجود.");
-        saveEmployees(
+        await saveEmployees(
           employees.map((e) =>
             e.id === editingId
               ? ({
@@ -1037,7 +1054,7 @@ export default function ManagerEmployees() {
           specialties,
           avatar: null,
         };
-        saveEmployees([employee, ...employees]);
+        await saveEmployees([employee, ...employees]);
       }
       if (savedEmployee)
         setEmployees((prev) =>
@@ -1088,7 +1105,7 @@ export default function ManagerEmployees() {
         const nextEmployees = employees.map((item) =>
           item.id === e.id ? { ...item, status: "inactive" as const } : item,
         );
-        saveEmployees(nextEmployees);
+        await saveEmployees(nextEmployees);
         setEmployees(nextEmployees);
       }
       toast.success("تمت أرشفة الموظف؛ بقي سجله محفوظاً في دليل الموظفين");
@@ -1112,7 +1129,7 @@ export default function ManagerEmployees() {
         const nextEmployees = employees.map((item) =>
           item.id === e.id ? { ...item, status: "active" as const } : item,
         );
-        saveEmployees(nextEmployees);
+        await saveEmployees(nextEmployees);
         setEmployees(nextEmployees);
       }
       toast.success("تمت إعادة الموظف إلى العمل مع الاحتفاظ بسجله السابق");
@@ -1127,7 +1144,7 @@ export default function ManagerEmployees() {
     try {
       if (backendEnabled) await resetBackendEmployeeDevice(e.id);
       else
-        saveEmployees(
+        await saveEmployees(
           employees.map((x) =>
             x.id === e.id ? { ...x, deviceId: null, deviceLabel: null } : x,
           ),

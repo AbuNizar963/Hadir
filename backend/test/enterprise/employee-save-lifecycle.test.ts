@@ -11,6 +11,115 @@ async function tokenHash(token: string): Promise<string> {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
+test("manager form can edit an employee without an organization assignment", async () => {
+  const d1 = createTestDb();
+  d1.d1.exec(` 
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_type TEXT NOT NULL,
+      role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS employee_checkout_policies (
+      employee_id TEXT PRIMARY KEY,
+      early_checkout_minutes INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
+    ALTER TABLE employees ADD COLUMN phone TEXT NOT NULL DEFAULT '';
+    ALTER TABLE employees ADD COLUMN specialties_json TEXT NOT NULL DEFAULT '[]';
+  `);
+  d1.d1.exec(
+    "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at) VALUES('owner-unassigned','owner-unassigned','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z')",
+  );
+  d1.d1.exec(
+    "INSERT INTO employees(id,job_number,name,status) VALUES('emp-unassigned','904','موظف دون مؤسسة','active')",
+  );
+
+  const token = "employee-save-unassigned-test-token";
+  const hash = await tokenHash(token);
+  await d1.DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  )
+    .bind(
+      "session-unassigned",
+      "owner-unassigned",
+      "admin",
+      "owner",
+      hash,
+      new Date().toISOString(),
+      new Date().toISOString(),
+    )
+    .run();
+
+  const response = await employeeSaveGateway.fetch(
+    new Request("https://hadir.test/api/employees/emp-unassigned", {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        name: "موظف دون مؤسسة - تم التحديث",
+        jobNumber: "904",
+        phone: "",
+        status: "active",
+        scheduleType: "ADMIN",
+        workStartTime: "08:00",
+        workEndTime: "16:00",
+        gracePeriodMinutes: 10,
+        workDays: [0, 1, 2, 3, 4],
+        rotationDaysOn: 7,
+        rotationDaysOff: 7,
+        rotationStartDate: null,
+        rotationDailyAttendanceEnabled: false,
+        rotationDailyAttendanceTime: null,
+        rotationDailyAttendanceGraceMinutes: 0,
+        earlyCheckoutGraceMinutes: 0,
+        jobRole: null,
+        locationId: null,
+        organizationId: null,
+        branchId: null,
+        departmentId: null,
+        specialties: ["general"],
+      }),
+    }),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(response.status, 200, await response.text());
+  const employee = await d1.DB.prepare(
+    "SELECT name,organization_id,branch_id,department_id FROM employees WHERE id='emp-unassigned'",
+  ).first<any>();
+  assert.equal(employee?.name, "موظف دون مؤسسة - تم التحديث");
+  assert.equal(employee?.organization_id, null);
+  assert.equal(employee?.branch_id, null);
+  assert.equal(employee?.department_id, null);
+
+  const policy = await d1.DB.prepare(
+    "SELECT early_checkout_minutes FROM employee_checkout_policies WHERE employee_id='emp-unassigned'",
+  ).first<any>();
+  assert.equal(policy?.early_checkout_minutes, 0);
+
+  const invalidScopeResponse = await employeeSaveGateway.fetch(
+    new Request("https://hadir.test/api/employees/emp-unassigned", {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ branchId: "branch-without-organization" }),
+    }),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(invalidScopeResponse.status, 403);
+});
+
 test("employee status updates atomically append suspend and resume lifecycle events", async () => {
   const d1 = createTestDb();
   d1.d1.exec(`
@@ -578,4 +687,78 @@ test("employee save reports a safe request ID and rolls back the full batch on a
     "SELECT COUNT(*) AS count FROM enterprise_audit_log WHERE subject='emp-failure'",
   ).first<any>();
   assert.equal(Number(auditEvents?.count || 0), 0);
+});
+
+test("production employee save rejects device binding changes outside the approved rebind flow", async () => {
+  const d1 = createTestDb();
+  d1.d1.exec(`
+    CREATE TABLE auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_type TEXT NOT NULL,
+      role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+    ALTER TABLE employees ADD COLUMN device_id TEXT;
+    ALTER TABLE employees ADD COLUMN device_label TEXT;
+    ALTER TABLE employees ADD COLUMN device_fingerprint TEXT;
+    ALTER TABLE employees ADD COLUMN device_bound_at TEXT;
+    ALTER TABLE employees ADD COLUMN device_last_seen_at TEXT;
+    ALTER TABLE employees ADD COLUMN device_binding_reset_at TEXT;
+    INSERT INTO admin_accounts(
+      id,username,password_hash,name,role,active,created_at
+    ) VALUES(
+      'device-edit-owner','device-edit-owner','hash','مالك الاختبار','owner',1,
+      '2026-01-01T00:00:00.000Z'
+    );
+    INSERT INTO employees(
+      id,job_number,name,status,device_id,device_label,device_fingerprint
+    ) VALUES(
+      'device-edit-employee','905','موظف الجهاز','active',
+      'trusted-device-905','الهاتف الموثوق','trusted-fingerprint-905'
+    );
+  `);
+
+  const token = "production-device-edit-protection-token";
+  await d1.DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind(
+    "device-edit-session",
+    "device-edit-owner",
+    "admin",
+    "owner",
+    await tokenHash(token),
+    new Date().toISOString(),
+    new Date().toISOString(),
+  ).run();
+
+  const response = await employeeSaveGateway.fetch(
+    new Request("https://hadir.test/api/employees/device-edit-employee", {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        deviceId: "unapproved-replacement-device",
+        deviceLabel: "هاتف غير معتمد",
+      }),
+    }),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(response.status, 400);
+  const data = await response.json() as { code?: string };
+  assert.equal(data.code, "DEVICE_CHANGE_REQUIRES_APPROVAL");
+
+  const employee = await d1.DB.prepare(
+    "SELECT device_id AS deviceId,device_label AS deviceLabel,device_fingerprint AS fingerprint FROM employees WHERE id='device-edit-employee'",
+  ).first<any>();
+  assert.equal(employee?.deviceId, "trusted-device-905");
+  assert.equal(employee?.deviceLabel, "الهاتف الموثوق");
+  assert.equal(employee?.fingerprint, "trusted-fingerprint-905");
 });

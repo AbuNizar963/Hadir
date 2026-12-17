@@ -124,7 +124,9 @@ export default function EmployeeLogin() {
       try {
         const device = await getEmployeeDeviceStatus();
         if (!device.passkeyCount) await registerEmployeePasskey();
-      } catch {}
+      } catch {
+        console.info("Employee login succeeded; optional passkey setup was skipped.");
+      }
       nav("/employee", { replace: true });
     } catch (error) {
       setErr(
@@ -220,7 +222,7 @@ export default function EmployeeLogin() {
                 className="btn-primary w-full py-3.5 rounded-2xl font-extrabold text-base"
                 disabled={loading}
               >
-                {loading ? "جاري التحقق…" : "تسجيل الدخول"}
+                {loading ? "جارٍ التحقق…" : "تسجيل الدخول"}
               </button>
             </form>
             <div className="mt-5 grid grid-cols-2 gap-2 text-center">

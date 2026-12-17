@@ -142,7 +142,7 @@ async function fetchDeletedIds(): Promise<Set<string>> {
   }
 }
 
-export async function syncNotificationsFromD1(): Promise<void> {
+export async function syncNotificationsFromD1(): Promise<boolean> {
   try {
     const [response, deletedIds] = await Promise.all([
       fetch(`${API_URL}/api/notifications`, {
@@ -154,7 +154,7 @@ export async function syncNotificationsFromD1(): Promise<void> {
     ]);
 
     if (!response.ok) {
-      return;
+      return false;
     }
 
     const rows = (await response.json()) as any[];
@@ -191,8 +191,10 @@ export async function syncNotificationsFromD1(): Promise<void> {
     }
 
     writeAll(mapped);
+    return true;
   } catch {
     // Notification sync is best-effort; the cached notification list remains usable.
+    return false;
   }
 }
 
@@ -308,11 +310,14 @@ export async function markAsRead(id: string): Promise<void> {
   writeAll(list);
 }
 
-export async function markAllAsRead(userId?: string): Promise<void> {
+export async function markAllAsRead(userId?: string | readonly string[]): Promise<void> {
   await requestMutation("/api/notifications/read", "POST");
 
   const list = readAll().map((notification) =>
-    !userId || notification.userId === userId
+    !userId ||
+    (typeof userId === "string"
+      ? notification.userId === userId
+      : userId.includes(notification.userId))
       ? { ...notification, read: true }
       : notification,
   );
@@ -326,12 +331,16 @@ export async function removeNotification(id: string): Promise<void> {
   writeAll(readAll().filter((notification) => notification.id !== id));
 }
 
-export async function clearNotifications(userId?: string): Promise<void> {
+export async function clearNotifications(userId?: string | readonly string[]): Promise<void> {
   await requestMutation("/api/notifications", "DELETE");
 
   writeAll(
     userId
-      ? readAll().filter((notification) => notification.userId !== userId)
+      ? readAll().filter((notification) =>
+          typeof userId === "string"
+            ? notification.userId !== userId
+            : !userId.includes(notification.userId),
+        )
       : [],
   );
 }

@@ -133,7 +133,12 @@ async function actorForAdministrativeAction(
       const data = (await probe.json().catch(() => ({}))) as any;
       if (data?.user) return data.user;
     }
-  } catch {}
+  } catch (error) {
+    console.warn(
+      "External identity probe failed; using the validated session fallback.",
+      error instanceof Error ? error.name : "UnknownError",
+    );
+  }
   return actorFromSession(request, env);
 }
 function realtimeId(env: Env) {
@@ -359,8 +364,12 @@ async function handleRequest(
               new Response(
                 JSON.stringify({
                   ok: false,
-                  error:
-                    "هذا الحساب مرتبط بهاتف آخر. راجع الإدارة لفك ربط الجهاز.",
+                  code: fingerprint
+                    ? "DEVICE_ALREADY_BOUND"
+                    : "DEVICE_IDENTITY_UNAVAILABLE",
+                  error: fingerprint
+                    ? "هذا الحساب مرتبط بهاتف آخر. راجع الإدارة لفك ربط الجهاز."
+                    : "تعذر التحقق من هوية هذا الجهاز. حدّث الصفحة ثم أعد المحاولة، ولا ترسل طلب فك ربط الجهاز.",
                 }),
                 {
                   status: 403,

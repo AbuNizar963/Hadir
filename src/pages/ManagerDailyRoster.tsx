@@ -18,7 +18,7 @@ import {
   type DailyRosterAssignment,
   type BackendDailyRosterApproval,
 } from "@/lib/backend";
-import { isEmployeeScheduledOnDate } from "@/lib/schedule";
+import { getCalendarDayKey, isEmployeeScheduledOnDate } from "@/lib/schedule";
 import {
   downloadDailyRosterPdf,
   openDailyRosterPrintPreview,
@@ -35,6 +35,7 @@ import {
   Users,
 } from "lucide-react";
 import type { Employee } from "@/types";
+import { canSyncDailyRosterEmployees } from "@/lib/dailyRosterSyncSafety";
 
 type ColumnKey = "name" | "jobRole" | "position" | "phone" | "notes";
 type TypographySection = "header" | "table" | "text" | "date" | "watermark";
@@ -131,8 +132,13 @@ type RosterTemplate = {
   sectionTypography: Record<TypographySection, TypographyStyle>;
 };
 
-const today = new Date();
-const monthKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
+function getCurrentMonthKey(): string {
+  const today = new Date();
+  const calendarDay = getCalendarDayKey(today, getSystemTimeZone());
+  if (calendarDay) return calendarDay.slice(0, 7);
+
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
+}
 const columnLabels: Record<ColumnKey, string> = {
   name: "اسم الموظف",
   jobRole: "الرتبة - الدور",
@@ -241,9 +247,11 @@ function getBranding(): Record<string, unknown> {
 }
 
 export default function ManagerDailyRoster() {
-  const [month, setMonth] = useState(monthKey);
+  const [month, setMonth] = useState(() => getCurrentMonthKey());
   const [selectedSpecialties, setSelectedSpecialties] = useState<string[]>([]);
   const [employees, setEmployees] = useState<Employee[]>(getEmployees());
+  const [employeeLoadStatus, setEmployeeLoadStatus] = useState<"loading" | "loaded" | "error">("loading");
+  const [employeeLoadError, setEmployeeLoadError] = useState("");
   const [assignments, setAssignments] = useState<DailyRosterAssignment[]>([]);
   const [template, setTemplate] = useState<RosterTemplate>(defaultTemplate);
   const [selectedTypographySection, setSelectedTypographySection] = useState<TypographySection>("header");
@@ -257,16 +265,30 @@ export default function ManagerDailyRoster() {
   const [specialtySearch, setSpecialtySearch] = useState("");
   const [employeeSearch, setEmployeeSearch] = useState("");
   const loadSequence = useRef(0);
+  const employeeLoadSequence = useRef(0);
   const templateLoaded = useRef(false);
+
+  useEffect(() => {
+    const handleTimeZoneChange = () => {
+      setMonth(getCurrentMonthKey());
+    };
+    window.addEventListener("hadir:timezone-changed", handleTimeZoneChange);
+    return () => {
+      window.removeEventListener("hadir:timezone-changed", handleTimeZoneChange);
+    };
+  }, []);
+
+  const isUnspecifiedSpecialty = (value: unknown) =>
+    String(value || "").trim().toLocaleLowerCase() === "general";
 
   const specialties = useMemo(() => {
     const configured = getSettings().specialties;
     const configuredOrder = Array.isArray(configured)
-      ? configured.map((item) => String(item).trim()).filter(Boolean)
+      ? configured.map((item) => String(item).trim()).filter((item) => Boolean(item) && !isUnspecifiedSpecialty(item))
       : [];
     const order = new Map(configuredOrder.map((item, index) => [item, index]));
     return Array.from(new Set(employees.flatMap((employee) =>
-      Array.isArray(employee.specialties) ? employee.specialties.map(String) : [],
+      Array.isArray(employee.specialties) ? employee.specialties.map(String).filter((item) => !isUnspecifiedSpecialty(item)) : [],
     ))).sort((left, right) =>
       (order.get(left) ?? Number.MAX_SAFE_INTEGER) - (order.get(right) ?? Number.MAX_SAFE_INTEGER)
       || left.localeCompare(right, "ar"),
@@ -275,7 +297,7 @@ export default function ManagerDailyRoster() {
   const specialtyOrder = useMemo(() => {
     const configured = getSettings().specialties;
     const configuredOrder = Array.isArray(configured)
-      ? configured.map((item) => String(item).trim()).filter(Boolean)
+      ? configured.map((item) => String(item).trim()).filter((item) => Boolean(item) && !isUnspecifiedSpecialty(item))
       : [];
     return Array.from(new Set([...configuredOrder, ...specialties]));
   }, [specialties]);
@@ -288,7 +310,7 @@ export default function ManagerDailyRoster() {
   const employeesForSpecialties = useMemo(
     () => selectedSpecialties.length
       ? employees.filter((employee) => Array.isArray(employee.specialties)
-          && employee.specialties.map(String).some((item) => selectedSpecialtySet.has(item)))
+          && employee.specialties.map(String).filter((item) => !isUnspecifiedSpecialty(item)).some((item) => selectedSpecialtySet.has(item)))
       : [],
     [employees, selectedSpecialties, selectedSpecialtySet],
   );
@@ -403,18 +425,41 @@ export default function ManagerDailyRoster() {
     };
   }, [month, selectedSpecialties]);
 
-  useEffect(() => {
-    let alive = true;
-    getBackendEmployees()
-      .then((rows) => { if (alive && Array.isArray(rows)) setEmployees(rows as Employee[]); })
-      .catch(() => undefined);
-    return () => { alive = false; };
+  const loadEmployees = useCallback(async () => {
+    const sequence = ++employeeLoadSequence.current;
+    setEmployeeLoadStatus("loading");
+    setEmployeeLoadError("");
+    try {
+      const rows = await getBackendEmployees();
+      if (sequence !== employeeLoadSequence.current) return;
+      if (!Array.isArray(rows)) {
+        throw new Error("استجابة قائمة الموظفين غير صالحة.");
+      }
+      setEmployees(rows as Employee[]);
+      setEmployeeLoadStatus("loaded");
+    } catch (cause) {
+      if (sequence !== employeeLoadSequence.current) return;
+      setEmployeeLoadStatus("error");
+      setEmployeeLoadError(cause instanceof Error ? cause.message : "تعذر تحميل قائمة الموظفين.");
+    }
   }, []);
+
+  useEffect(() => {
+    void loadEmployees();
+    return () => { employeeLoadSequence.current += 1; };
+  }, [loadEmployees]);
+
+  const employeeDirectoryReady = canSyncDailyRosterEmployees({
+    status: employeeLoadStatus,
+    selectedSpecialties,
+    savedEmployeesBySpecialty: template.savedEmployeesBySpecialty,
+    employees,
+  });
 
   const savedSelectionSync = useRef("");
 
   useEffect(() => {
-    if (!templateLoaded.current || loading || !monthDateKeys.length || !selectedSpecialties.length) return;
+    if (!templateLoaded.current || loading || !monthDateKeys.length || !selectedSpecialties.length || !employeeDirectoryReady) return;
     const signature = JSON.stringify({
       month,
       selectedSpecialties,
@@ -512,7 +557,7 @@ export default function ManagerDailyRoster() {
       })();
     }, 350);
     return () => window.clearTimeout(timeout);
-  }, [month, monthDateKeys, selectedSpecialties, template.savedEmployeesBySpecialty, employees, assignments, employeeById, loading]);
+  }, [month, monthDateKeys, selectedSpecialties, template.savedEmployeesBySpecialty, employees, assignments, employeeById, loading, employeeDirectoryReady]);
 
   const toggleAssignment = (employee: Employee, specialty: string, checked: boolean) => {
     const employeeId = String(employee.id);
@@ -806,8 +851,19 @@ export default function ManagerDailyRoster() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <input type="search" className="input w-full" value={employeeSearch} onChange={(event) => setEmployeeSearch(event.target.value)} placeholder="ابحث باسم الموظف أو رقم الهاتف..." aria-label="البحث عن موظف" disabled={!selectedSpecialties.length} />
-            {!selectedSpecialties.length ? (
+            <input type="search" className="input w-full" value={employeeSearch} onChange={(event) => setEmployeeSearch(event.target.value)} placeholder="ابحث باسم الموظف أو رقم الهاتف..." aria-label="البحث عن موظف" disabled={!selectedSpecialties.length || employeeLoadStatus !== "loaded"} />
+            {employeeLoadStatus === "loading" ? (
+              <p role="status" className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">جارٍ تحميل قائمة الموظفين؛ لن تُزامن التعيينات قبل اكتمال التحميل.</p>
+            ) : employeeLoadStatus === "error" ? (
+              <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm">
+                <span>{employeeLoadError || "تعذر تحميل قائمة الموظفين. تم إيقاف مزامنة التعيينات حفاظاً على البيانات."}</span>
+                <Button type="button" variant="outline" size="sm" onClick={() => void loadEmployees()}>
+                  <RefreshCw className="ml-2 h-4 w-4" />إعادة المحاولة
+                </Button>
+              </div>
+            ) : !employeeDirectoryReady ? (
+              <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm text-muted-foreground">لم تكتمل مطابقة الموظفين المحفوظين مع القائمة المحمّلة. أُوقفت المزامنة ولن تُحذف أي تعيينات تلقائياً.</p>
+            ) : !selectedSpecialties.length ? (
               <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">اختر اختصاصاً واحداً أو أكثر لعرض الموظفين المجدولين خلال الشهر.</p>
             ) : filteredScheduledEmployees.length === 0 ? (
               <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">لا يوجد موظفون مطابقون لبحثك ومجدولون خلال هذا الشهر.</p>
@@ -833,7 +889,7 @@ export default function ManagerDailyRoster() {
                           const key = specialty + "|" + employeeId;
                           return (
                             <label key={key} className={`flex min-w-0 cursor-pointer items-center gap-3 p-3 transition-colors hover:bg-muted/30 ${selected ? "bg-primary/[0.03]" : ""}`}>
-                              <input type="checkbox" className="h-5 w-5 shrink-0 accent-primary" checked={selected} disabled={loading} onChange={(event) => toggleAssignment(employee, specialty, event.target.checked)} aria-label={`اختيار ${employee.name} لاختصاص ${specialty}`} />
+                              <input type="checkbox" className="h-5 w-5 shrink-0 accent-primary" checked={selected} disabled={loading || employeeLoadStatus !== "loaded" || !employeeDirectoryReady} onChange={(event) => toggleAssignment(employee, specialty, event.target.checked)} aria-label={`اختيار ${employee.name} لاختصاص ${specialty}`} />
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate font-semibold">{employee.name}</span>
                                 <span className="mt-0.5 block truncate text-xs text-muted-foreground">

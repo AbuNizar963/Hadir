@@ -191,7 +191,9 @@ export function getDeviceLabel(): string {
   const label = getDeviceDetails().label;
   try {
     localStorage.setItem(DEVICE_LABEL_KEY, label);
-  } catch {}
+  } catch {
+    // Device labels are optional metadata; continue when browser storage is unavailable.
+  }
   return label;
 }
 
@@ -200,7 +202,9 @@ export function refreshDeviceLabel(): string {
   const label = getDeviceDetails().label;
   try {
     localStorage.setItem(DEVICE_LABEL_KEY, label);
-  } catch {}
+  } catch {
+    // Device labels are optional metadata; continue when browser storage is unavailable.
+  }
   return label;
 }
 
@@ -208,7 +212,9 @@ export function setDeviceLabel(label: string): void {
   try {
     if (typeof window !== "undefined")
       localStorage.setItem(DEVICE_LABEL_KEY, label.trim());
-  } catch {}
+  } catch {
+    // Updating a display label must not block device operations when storage is unavailable.
+  }
 }
 export function getClientIpPlaceholder(): string {
   return "browser";
@@ -229,12 +235,16 @@ class LocalStorageAdapter implements StorageAdapter {
   setItem(key: string, value: string) {
     try {
       if (typeof window !== "undefined") localStorage.setItem(key, value);
-    } catch {}
+    } catch {
+      // Local storage is a best-effort cache and may be disabled by the browser.
+    }
   }
   removeItem(key: string) {
     try {
       if (typeof window !== "undefined") localStorage.removeItem(key);
-    } catch {}
+    } catch {
+      // Local storage is a best-effort cache and may be disabled by the browser.
+    }
   }
 }
 export const storage: StorageAdapter = new LocalStorageAdapter();

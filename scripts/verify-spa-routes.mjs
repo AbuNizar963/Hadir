@@ -3,6 +3,37 @@ import { access, readdir, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 
 const root = process.cwd();
+const documentHtml = await readFile(join(root, "index.html"), "utf8");
+const viewportContent = documentHtml.match(/<meta\s+name=["\']viewport["\']\s+content=["\']([^"\']+)["\']/i)?.[1];
+assert.ok(viewportContent, "The document must declare a responsive viewport.");
+assert.ok(
+  !/\bmaximum-scale\s*=|\buser-scalable\s*=\s*(?:no|0)\b/i.test(viewportContent),
+  "The mobile viewport must not disable or restrict user zoom.",
+);
+
+const employeeLoginSource = await readFile(
+  join(root, "src/features/auth/employee/EmployeeLogin.tsx"),
+  "utf8",
+);
+assert.ok(
+  !employeeLoginSource.includes("text-semibold"),
+  "Employee login must use a valid Tailwind font-weight utility.",
+);
+const statusCopyFiles = [
+  "src/components/ProtectedEmployee.tsx",
+  "src/components/ProtectedManager.tsx",
+  "src/pages/EmployeeLogin.tsx",
+  "src/pages/ManagerLogin.tsx",
+  "src/pages/EmployeeProfile.tsx",
+  "src/features/auth/employee/EmployeeLogin.tsx",
+];
+for (const relativePath of statusCopyFiles) {
+  const source = await readFile(join(root, relativePath), "utf8");
+  assert.ok(
+    !/جاري\s+(?:التحقق|التحميل)/u.test(source),
+    "Use the formal Arabic status wording in " + relativePath + ".",
+  );
+}
 const routeSource = await readFile(join(root, "src/App.tsx"), "utf8");
 const declaredRoutes = [...routeSource.matchAll(/<Route\s+path=["']([^"']+)["']/g)].map((match) => match[1]);
 assert.ok(declaredRoutes.includes("*"), "React Router must declare a not-found route.");
@@ -22,7 +53,10 @@ for (const modulePath of lazyModules) {
       await access(candidate);
       found = true;
       break;
-    } catch {}
+    } catch {
+      // This candidate path is optional; continue probing the remaining candidates.
+      continue;
+    }
   }
   assert.ok(found, "Lazy route module does not exist: @/" + modulePath);
 }

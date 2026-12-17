@@ -10,6 +10,10 @@ import {
 import { dayKey } from "./enterprise/time";
 import { isSessionExpired } from "./session-expiry";
 import {
+  clearEmployeeDevice,
+  isDeviceAllowedForLogin,
+} from "./deviceSecurity";
+import {
   employeeStatusFromLifecycle,
   listEmployeeLifecycleEventsForEmployees,
 } from "./enterprise/repository";
@@ -342,7 +346,29 @@ async function ensureSchema(env: Env) {
         "CREATE TABLE IF NOT EXISTS admin_accounts(id TEXT PRIMARY KEY,username TEXT NOT NULL UNIQUE,password_hash TEXT NOT NULL,name TEXT NOT NULL,role TEXT NOT NULL CHECK(role IN ('owner','manager','supervisor')),active INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL)",
       ),
       env.DB.prepare(
-        "CREATE TABLE IF NOT EXISTS employees(id TEXT PRIMARY KEY,job_number TEXT NOT NULL UNIQUE,name TEXT NOT NULL,pin_hash TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'active',device_id TEXT,device_label TEXT,created_at TEXT NOT NULL,schedule_type TEXT NOT NULL DEFAULT 'ADMIN',rotation_start_date TEXT,work_start_time TEXT,work_end_time TEXT,grace_period_minutes INTEGER NOT NULL DEFAULT 10,role TEXT NOT NULL DEFAULT 'staff',job_role TEXT,location_id TEXT,rotation_days_on INTEGER,rotation_days_off INTEGER,specialties_json TEXT NOT NULL DEFAULT '[]',work_days_json TEXT NOT NULL DEFAULT '[]',avatar TEXT)",
+        `CREATE TABLE IF NOT EXISTS employees (
+          id TEXT PRIMARY KEY,
+          job_number TEXT NOT NULL UNIQUE,
+          name TEXT NOT NULL,
+          pin_hash TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'active',
+          device_id TEXT,
+          device_label TEXT,
+          created_at TEXT NOT NULL,
+          schedule_type TEXT NOT NULL DEFAULT 'ADMIN',
+          rotation_start_date TEXT,
+          work_start_time TEXT,
+          work_end_time TEXT,
+          grace_period_minutes INTEGER NOT NULL DEFAULT 10,
+          role TEXT NOT NULL DEFAULT 'staff',
+          job_role TEXT,
+          location_id TEXT,
+          rotation_days_on INTEGER,
+          rotation_days_off INTEGER,
+          specialties_json TEXT NOT NULL DEFAULT '[]',
+          work_days_json TEXT NOT NULL DEFAULT '[]',
+          avatar TEXT
+        )`,
       ),
       env.DB.prepare(
         "CREATE TABLE IF NOT EXISTS locations(id TEXT PRIMARY KEY,name TEXT NOT NULL,lat REAL NOT NULL,lng REAL NOT NULL,radius_meters REAL NOT NULL)",
@@ -714,68 +740,117 @@ export default {
         ).trim();
         const incomingDeviceLabel =
           String(b.deviceLabel || "جهاز غير معروف").trim() || "جهاز غير معروف";
-        const rebindDevice = b.rebindDevice === true;
         if (!incomingDeviceId)
           return json(
             { error: "تعذر الحصول على معرف الجهاز من الهاتف. حاول مرة أخرى." },
             400,
             origin,
           );
-        let boundDeviceId = String(employee.device_id || "").trim();
-        let boundDeviceLabel = String(employee.device_label || "").trim();
-        if (boundDeviceId && incomingDeviceId !== boundDeviceId) {
-          if (!rebindDevice)
-            return json(
-              {
-                error:
-                  "هذا الحساب مرتبط بجهاز آخر. إذا كنت تستخدم هاتفًا جديدًا، اضغط إعادة ربط الجهاز بعد التأكد من صحة رمز PIN.",
-              },
-              403,
-              origin,
-            );
-          await env.DB.prepare(
-            "UPDATE employees SET device_id=?,device_label=? WHERE id=?",
+        const resetPending = Boolean(employee.device_binding_reset_at);
+        const resetAuthorization = await env.DB.prepare(
+          "SELECT device_id AS deviceId FROM device_rebind_authorizations WHERE employee_id=? LIMIT 1",
+        )
+          .bind(employee.id)
+          .first<{ deviceId: string }>();
+        if (
+          !isDeviceAllowedForLogin(
+            employee.device_binding_reset_at,
+            resetAuthorization?.deviceId,
+            incomingDeviceId,
           )
-            .bind(incomingDeviceId, incomingDeviceLabel, employee.id)
-            .run();
-          boundDeviceId = incomingDeviceId;
-          boundDeviceLabel = incomingDeviceLabel;
-          await audit(
-            env,
-            req,
-            employee.name,
-            "device-rebound",
-            "success",
-            employee.id,
-            employee.job_number,
-            "valid credentials on new device",
+        ) {
+          return json(
+            {
+              code: "DEVICE_REBIND_DEVICE_MISMATCH",
+              error:
+                "هذا الهاتف ليس الهاتف المحدد في موافقة الإدارة. استخدم الهاتف المعتمد أو راجع الإدارة.",
+            },
+            403,
+            origin,
+          );
+        }
+        let boundDeviceId = resetPending
+          ? incomingDeviceId
+          : String(employee.device_id || "").trim();
+        let boundDeviceLabel = resetPending
+          ? incomingDeviceLabel
+          : String(employee.device_label || "").trim();
+        if (
+          !resetPending &&
+          boundDeviceId &&
+          incomingDeviceId !== boundDeviceId
+        ) {
+          return json(
+            {
+              code: "DEVICE_ALREADY_BOUND",
+              error:
+                "هذا الحساب مرتبط بجهاز معتمد آخر. لا يمكن تغيير الجهاز من شاشة الدخول؛ يجب إرسال طلب للإدارة وانتظار الموافقة.",
+            },
+            403,
+            origin,
           );
         }
         if (!boundDeviceId) {
           const saved = await env.DB.prepare(
-            "UPDATE employees SET device_id=?,device_label=? WHERE id=? AND (device_id IS NULL OR TRIM(device_id)='') RETURNING id,device_id,device_label",
+            "UPDATE employees SET device_id=?,device_label=? WHERE id=? AND (device_id IS NULL OR TRIM(device_id)='') AND device_binding_reset_at IS NULL AND NOT EXISTS (SELECT 1 FROM device_rebind_authorizations WHERE employee_id=employees.id) RETURNING id,device_id,device_label",
           )
             .bind(incomingDeviceId, incomingDeviceLabel, employee.id)
             .first<any>();
           if (!saved?.device_id) {
             const current = await env.DB.prepare(
-              "SELECT id,device_id,device_label FROM employees WHERE id=? LIMIT 1",
+              "SELECT id,device_id,device_label,device_binding_reset_at AS resetAt FROM employees WHERE id=? LIMIT 1",
             )
               .bind(employee.id)
               .first<any>();
-            if (!current?.device_id)
+            const currentAuthorization = await env.DB.prepare(
+              "SELECT device_id AS deviceId FROM device_rebind_authorizations WHERE employee_id=? LIMIT 1",
+            )
+              .bind(employee.id)
+              .first<{ deviceId: string }>();
+            if (
+              !isDeviceAllowedForLogin(
+                current?.resetAt,
+                currentAuthorization?.deviceId,
+                incomingDeviceId,
+              )
+            )
               return json(
                 {
+                  code: "DEVICE_REBIND_DEVICE_MISMATCH",
                   error:
-                    "تعذر حفظ جهاز هذا الموظف في D1. لم يتم تسجيل الدخول حتى لا يتم ربط حسابه بشكل غير صحيح.",
+                    "هذا الهاتف ليس الهاتف المحدد في موافقة الإدارة. استخدم الهاتف المعتمد أو راجع الإدارة.",
                 },
-                500,
+                403,
                 origin,
               );
-            boundDeviceId = String(current.device_id);
-            boundDeviceLabel = String(
-              current.device_label || incomingDeviceLabel,
-            );
+            if (current?.resetAt) {
+              boundDeviceId = incomingDeviceId;
+              boundDeviceLabel = incomingDeviceLabel;
+            } else {
+              if (!current?.device_id)
+                return json(
+                  {
+                    error:
+                      "تعذر حفظ جهاز هذا الموظف في D1. لم يتم تسجيل الدخول حتى لا يتم ربط حسابه بشكل غير صحيح.",
+                  },
+                  500,
+                  origin,
+                );
+              boundDeviceId = String(current.device_id);
+              if (boundDeviceId !== incomingDeviceId)
+                return json(
+                  {
+                    code: "DEVICE_ALREADY_BOUND",
+                    error:
+                      "هذا الحساب مرتبط بجهاز معتمد آخر. لا يمكن تغيير الجهاز من شاشة الدخول؛ يجب إرسال طلب للإدارة وانتظار الموافقة.",
+                  },
+                  403,
+                  origin,
+                );
+              boundDeviceLabel = String(
+                current.device_label || incomingDeviceLabel,
+              );
+            }
           } else {
             boundDeviceId = String(saved.device_id);
             boundDeviceLabel = String(
@@ -1115,6 +1190,16 @@ export default {
         if (!current) return json({ error: "الموظف غير موجود" }, 404, origin);
         if (!(await administratorCanAccessEmployee(env.DB, actor, id)))
           return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
+        if (b.deviceId !== undefined || b.deviceLabel !== undefined)
+          return json(
+            {
+              error:
+                "لا يمكن تغيير جهاز الموظف من نموذج تعديل البيانات. استخدم إجراء إعادة ضبط الجهاز أو طلب إعادة الربط المعتمد.",
+              code: "DEVICE_CHANGE_REQUIRES_APPROVAL",
+            },
+            400,
+            origin,
+          );
         const scheduleFieldsChanged = [
           "scheduleType",
           "rotationStartDate",
@@ -1245,14 +1330,6 @@ export default {
         if (b.pin || b.password) {
           sets.push("pin_hash=?");
           values.push(await hashPassword(String(b.pin || b.password)));
-        }
-        if (b.deviceId !== undefined) {
-          sets.push("device_id=?");
-          values.push(b.deviceId || null);
-        }
-        if (b.deviceLabel !== undefined) {
-          sets.push("device_label=?");
-          values.push(b.deviceLabel || null);
         }
         if (b.specialties !== undefined) {
           sets.push("specialties_json=?");
@@ -1509,7 +1586,40 @@ export default {
           const createdAt = now();
           const statements: D1PreparedStatement[] = [
             env.DB.prepare(
-              "INSERT INTO employees(id,job_number,name,phone,pin_hash,status,device_id,device_label,created_at,schedule_type,rotation_start_date,work_start_time,work_end_time,grace_period_minutes,role,job_role,location_id,organization_id,branch_id,department_id,rotation_days_on,rotation_days_off,rotation_daily_attendance_enabled,rotation_daily_attendance_time,rotation_daily_attendance_grace_minutes,early_checkout_grace_minutes,specialties_json,work_days_json,avatar) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              `INSERT INTO employees (
+                id,
+                job_number,
+                name,
+                phone,
+                pin_hash,
+                status,
+                device_id,
+                device_label,
+                created_at,
+                schedule_type,
+                rotation_start_date,
+                work_start_time,
+                work_end_time,
+                grace_period_minutes,
+                role,
+                job_role,
+                location_id,
+                organization_id,
+                branch_id,
+                department_id,
+                rotation_days_on,
+                rotation_days_off,
+                rotation_daily_attendance_enabled,
+                rotation_daily_attendance_time,
+                rotation_daily_attendance_grace_minutes,
+                early_checkout_grace_minutes,
+                specialties_json,
+                work_days_json,
+                avatar
+              ) VALUES (
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+              )`,
             ).bind(
               employeeId,
               jobNumber,
@@ -1670,11 +1780,20 @@ export default {
             : "suspended";
           const statements: D1PreparedStatement[] = [
             env.DB.prepare(
-              "UPDATE employees SET status=?,device_id=NULL,device_label=NULL WHERE id=?",
-            ).bind(archiveStatus, employeeId),
+              "UPDATE employees SET status=?,device_id=NULL,device_label=NULL,device_fingerprint=NULL,device_bound_at=NULL,device_last_seen_at=NULL,device_binding_reset_at=? WHERE id=?",
+            ).bind(archiveStatus, timestamp, employeeId),
             env.DB.prepare(
               "UPDATE auth_sessions SET revoked_at=? WHERE user_id=? AND user_type='employee' AND revoked_at IS NULL",
             ).bind(timestamp, employeeId),
+            env.DB.prepare(
+              "DELETE FROM device_rebind_authorizations WHERE employee_id=?",
+            ).bind(employeeId),
+            env.DB.prepare(
+              "DELETE FROM employee_passkeys WHERE employee_id=?",
+            ).bind(employeeId),
+            env.DB.prepare(
+              "DELETE FROM webauthn_challenges WHERE employee_id=?",
+            ).bind(employeeId),
           ];
           if (lifecycleTable && employee.status !== "inactive" && employee.status !== "terminated") {
             const triggers = await env.DB.prepare(
@@ -1782,11 +1901,13 @@ export default {
         const id = decodeURIComponent(path.split("/").slice(-2, -1)[0] || "");
         if (!id || !(await administratorCanAccessEmployee(env.DB, actor, id)))
           return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
-        await env.DB.prepare(
-          "UPDATE employees SET device_id=NULL,device_label=NULL WHERE id=?",
-        )
-          .bind(id)
-          .run();
+        const reset = await clearEmployeeDevice(env, id);
+        if (!reset.ok)
+          return json(
+            { error: "تعذر إعادة ضبط الجهاز. حاول مرة أخرى." },
+            409,
+            origin,
+          );
         await audit(env, req, actor.name, "device-reset", "success", id);
         return json({ ok: true }, 200, origin);
       }

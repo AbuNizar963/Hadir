@@ -147,10 +147,20 @@ function employeeOut(row: any, policyMinutes = 0, statusOverride?: string) {
   let workDays: number[] = [];
   try {
     specialties = JSON.parse(String(row.specialties_json || "[]"));
-  } catch {}
+  } catch (error) {
+    console.warn(
+      "Invalid employee specialties JSON in employee record.",
+      error instanceof Error ? error.name : "UnknownError",
+    );
+  }
   try {
     workDays = JSON.parse(String(row.work_days_json || "[]"));
-  } catch {}
+  } catch (error) {
+    console.warn(
+      "Invalid employee work-days JSON in employee record.",
+      error instanceof Error ? error.name : "UnknownError",
+    );
+  }
   return {
     id: String(row.id),
     jobNumber: String(row.job_number || ""),
@@ -260,10 +270,25 @@ async function saveEmployee(
   if (!parsedBody || typeof parsedBody !== "object" || Array.isArray(parsedBody))
     return json({ error: "بيانات الموظف غير صالحة" }, 400, o);
   const body = parsedBody as Record<string, any>;
+  if (
+    Object.prototype.hasOwnProperty.call(body, "deviceId") ||
+    Object.prototype.hasOwnProperty.call(body, "deviceLabel")
+  ) {
+    return json(
+      {
+        error:
+          "لا يمكن تغيير جهاز الموظف من نموذج تعديل البيانات. استخدم إجراء إعادة ضبط الجهاز أو طلب إعادة الربط المعتمد.",
+        code: "DEVICE_CHANGE_REQUIRES_APPROVAL",
+      },
+      400,
+      o,
+    );
+  }
   const arrayValidation = validateEmployeeArrayFields(body);
-  if (!arrayValidation.ok) return json({ error: arrayValidation.error }, 400, o);
+  if (arrayValidation.ok === false)
+    return json({ error: arrayValidation.error }, 400, o);
   const booleanValidation = validateEmployeeBooleanFields(body);
-  if (!booleanValidation.ok)
+  if (booleanValidation.ok === false)
     return json({ error: booleanValidation.error }, 400, o);
   if (arrayValidation.specialties !== undefined)
     body.specialties = arrayValidation.specialties;
@@ -409,26 +434,57 @@ async function saveEmployee(
     body.branchId !== undefined ||
     body.departmentId !== undefined
   ) {
-    const assignment = await resolveOrganizationAssignment(env.DB, a, {
-      organizationId: body.organizationId === "" ? current.organization_id : body.organizationId ?? current.organization_id,
-      branchId:
-        body.branchId === undefined
-          ? current.branch_id
-          : body.branchId === "" || body.branchId == null
-            ? null
-            : body.branchId,
-      departmentId:
-        body.departmentId === undefined
-          ? current.department_id
-          : body.departmentId === "" || body.departmentId == null
-            ? null
-            : body.departmentId,
-    });
-    if (!assignment)
-      return json({ error: "لا يمكن نقل الموظف خارج النطاق المؤسسي المصرح به" }, 403, o);
-    body.organizationId = assignment.organizationId;
-    body.branchId = assignment.branchId;
-    body.departmentId = assignment.departmentId;
+    const requestedOrganizationId =
+      body.organizationId === ""
+        ? current.organization_id
+        : body.organizationId ?? current.organization_id;
+    const requestedBranchId =
+      body.branchId === undefined
+        ? current.branch_id
+        : body.branchId === "" || body.branchId == null
+          ? null
+          : body.branchId;
+    const requestedDepartmentId =
+      body.departmentId === undefined
+        ? current.department_id
+        : body.departmentId === "" || body.departmentId == null
+          ? null
+          : body.departmentId;
+    const hasOrganization = Boolean(
+      String(requestedOrganizationId ?? "").trim(),
+    );
+
+    // Employees that have never been assigned to an organization are valid
+    // records. The manager form sends all three scope fields as null for them;
+    // do not interpret that unchanged, empty scope as an attempted transfer.
+    if (!hasOrganization) {
+      if (requestedBranchId || requestedDepartmentId) {
+        return json(
+          { error: "لا يمكن تعيين فرع أو قسم دون مؤسسة صالحة" },
+          403,
+          o,
+        );
+      }
+      body.organizationId = null;
+      body.branchId = null;
+      body.departmentId = null;
+    } else {
+      const assignment = await resolveOrganizationAssignment(env.DB, a, {
+        organizationId: requestedOrganizationId,
+        branchId: requestedBranchId,
+        departmentId: requestedDepartmentId,
+      });
+      if (!assignment) {
+        return json(
+          { error: "لا يمكن نقل الموظف خارج النطاق المؤسسي المصرح به" },
+          403,
+          o,
+        );
+      }
+      body.organizationId = assignment.organizationId;
+      body.branchId = assignment.branchId;
+      body.departmentId = assignment.departmentId;
+    }
   }
 
   const timezone = await getConfiguredSystemTimeZone(
@@ -464,7 +520,7 @@ async function saveEmployee(
   // Older production schemas constrain employees.status to active/suspended.
   // The immutable lifecycle event is authoritative for termination; mirror the
   // same schema-aware fallback used by the DELETE archive route.
-  let storedStatus = requestedStatus;
+  let storedStatus: string = requestedStatus;
   if (requestedStatus === "terminated") {
     const employeeSchema = await env.DB.prepare(
       "SELECT sql FROM sqlite_master WHERE type='table' AND name='employees' LIMIT 1",

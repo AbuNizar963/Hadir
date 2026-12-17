@@ -4,8 +4,24 @@ export const HADIR_PRODUCTION_API_ORIGIN = "https://hadir-api.abunizar963.worker
 
 export function resolveHadirApiOrigin(hostname, pageOrigin) {
   const host = String(hostname || "").trim().toLowerCase();
-  if (host === "localhost" || host === "127.0.0.1") {
-    return HADIR_PRODUCTION_API_ORIGIN;
-  }
-  return String(pageOrigin || HADIR_PRODUCTION_APP_ORIGIN).replace(/\/$/, "");
+  const isLocalDevelopmentHost = host === "localhost" || host === "127.0.0.1";
+  const fallbackOrigin = isLocalDevelopmentHost
+    ? `http://${host}:8080`
+    : HADIR_PRODUCTION_APP_ORIGIN;
+
+  // Local browser requests stay same-origin and are forwarded by Vite. Sending
+  // them directly to the production Worker would fail its production CORS list.
+  return String(pageOrigin || fallbackOrigin).replace(/\/$/, "");
+}
+
+export function createHadirDevApiProxyOptions() {
+  return {
+    target: HADIR_PRODUCTION_API_ORIGIN,
+    changeOrigin: true,
+    secure: true,
+    ws: true,
+    headers: {
+      origin: HADIR_PRODUCTION_APP_ORIGIN,
+    },
+  };
 }

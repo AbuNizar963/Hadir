@@ -8,9 +8,7 @@ import {
 } from "@/lib/backend";
 import { setD1View } from "@/lib/d1View";
 
-let running = false;
-let pending: { employees: Employee[]; pins?: Record<string, string> } | null =
-  null;
+let syncQueue: Promise<void> = Promise.resolve();
 
 /**
  * Build the complete schedule payload that is persisted in D1.
@@ -91,22 +89,11 @@ export async function syncEmployeesToCloud(
   pins?: Record<string, string>,
 ) {
   if (!backendEnabled) return;
-  pending = { employees, pins };
-  if (running) return;
-  running = true;
-  try {
-    while (pending) {
-      const current = pending;
-      pending = null;
-      try {
-        await pushEmployees(current.employees, current.pins);
-      } catch (error) {
-        console.warn("Hadir D1 employee write deferred:", error);
-      }
-    }
-  } finally {
-    running = false;
-  }
+  const operation = syncQueue
+    .catch(() => undefined)
+    .then(() => pushEmployees(employees, pins));
+  syncQueue = operation;
+  await operation;
 }
 
 export async function pullEmployeesFromCloud() {
@@ -120,10 +107,6 @@ export async function pullEmployeesFromCloud() {
 
 export async function removeEmployeeFromCloud(id: string) {
   if (!backendEnabled) return;
-  try {
-    await deleteBackendEmployee(id);
-    setD1View({ employees: await getBackendEmployees() });
-  } catch (error) {
-    console.warn("Hadir D1 delete deferred:", error);
-  }
+  await deleteBackendEmployee(id);
+  setD1View({ employees: await getBackendEmployees() });
 }

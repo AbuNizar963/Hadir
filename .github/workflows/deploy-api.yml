@@ -201,6 +201,9 @@ jobs:
               "0054_notification_preferences_and_roster_approval.sql",
               "0055_attendance_reporting_source_repair.sql",
               "0056_employee_job_role.sql",
+              "0057_employee_job_role_backfill.sql",
+              "0058_device_rebind_hardening.sql",
+              "0059_approved_device_target.sql",
           ]
           missing = [name for name in expected if name not in applied]
           if missing:

@@ -774,7 +774,7 @@ export default function DailyAttendanceReports() {
                         <td>
                           {employees.find(
                             (e) => String(e.id) === String(r.employeeId),
-                          )?.specialties?.[0] || "بيانات الاختصاص غير محددة"}
+                          )?.specialties?.map((specialty) => String(specialty).trim()).find((specialty) => specialty && specialty.toLocaleLowerCase() !== "general") || "غير محدد"}
                         </td>
                         <td className="global-attendance-print-center">
                           <span

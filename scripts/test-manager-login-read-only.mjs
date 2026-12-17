@@ -43,7 +43,7 @@ assert.match(
 );
 
 const saveEmployees = storage.slice(
-  storage.indexOf("export function saveEmployees("),
+  storage.indexOf("export async function saveEmployees("),
   storage.indexOf("export function getAttendance("),
 );
 assert.match(

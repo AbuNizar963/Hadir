@@ -96,27 +96,27 @@ export function getEmployees(): Employee[] {
   return backendEnabled ? getD1View().employees : [];
 }
 
-export function saveEmployees(
+export async function saveEmployees(
   list: Employee[],
   pins?: Record<string, string>,
-): void {
+): Promise<void> {
   if (!backendEnabled) return;
 
   const remote = getD1View().employees;
+  const retainedIds = new Set(list.map((employee) => employee.id));
+  const retainedJobNumbers = new Set(list.map((employee) => employee.jobNumber));
+  const removed = remote.filter(
+    (employee) =>
+      !retainedIds.has(employee.id) &&
+      !retainedJobNumbers.has(employee.jobNumber),
+  );
 
-  for (const oldEmployee of remote) {
-    if (
-      !list.some(
-        (employee) =>
-          employee.id === oldEmployee.id ||
-          employee.jobNumber === oldEmployee.jobNumber,
-      )
-    ) {
-      void removeEmployeeFromCloud(oldEmployee.id);
-    }
+  for (const employee of removed) {
+    await removeEmployeeFromCloud(employee.id);
   }
 
-  void syncEmployeesToCloud(list, pins).then(() => hydrateLocalData());
+  await syncEmployeesToCloud(list, pins);
+  await hydrateLocalData();
 }
 
 export function getAttendance(): AttendanceRecord[] {

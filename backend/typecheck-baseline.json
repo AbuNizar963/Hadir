@@ -1,0 +1,350 @@
+{
+  "generatedFrom": "53 existing diagnostics from GitHub Actions run 50157722340 (commit 38baea626340bafc7911d3090caa55d3524682d3), plus 17 diagnostics reproduced on PR head db115ecd33eea3bcbfb0ade1b69103be5fdd0722; all nine affected source files were verified byte-identical to main commit 9029afce97e4674b694deafec2a29929c32142ff. Corrected on 2026-12-18: removed 17 truncated duplicate entries that shared diagnostic coordinates with complete messages; 53 unique complete diagnostics remain.",
+  "diagnosticCount": 43,
+  "entries": [
+    {
+      "path": "src/ai.ts",
+      "line": 447,
+      "column": 52,
+      "code": "TS2339",
+      "message": "Property 'name' does not exist on type 'unknown'.",
+      "count": 1
+    },
+    {
+      "path": "src/ai.ts",
+      "line": 448,
+      "column": 54,
+      "code": "TS2339",
+      "message": "Property 'jobNumber' does not exist on type 'unknown'.",
+      "count": 1
+    },
+    {
+      "path": "src/ai.ts",
+      "line": 459,
+      "column": 51,
+      "code": "TS2339",
+      "message": "Property 'workStartTime' does not exist on type 'unknown'.",
+      "count": 1
+    },
+    {
+      "path": "src/ai.ts",
+      "line": 466,
+      "column": 41,
+      "code": "TS2339",
+      "message": "Property 'gracePeriodMinutes' does not exist on type 'unknown'.",
+      "count": 1
+    },
+    {
+      "path": "src/app.ts",
+      "line": 91,
+      "column": 5,
+      "code": "TS2345",
+      "message": "Argument of type 'Env' is not assignable to parameter of type 'Env'.",
+      "count": 1
+    },
+    {
+      "path": "src/app.ts",
+      "line": 299,
+      "column": 50,
+      "code": "TS2345",
+      "message": "Argument of type 'Env' is not assignable to parameter of type 'Env'.",
+      "count": 1
+    },
+    {
+      "path": "src/app.ts",
+      "line": 309,
+      "column": 50,
+      "code": "TS2345",
+      "message": "Argument of type 'Env' is not assignable to parameter of type 'Env'.",
+      "count": 1
+    },
+    {
+      "path": "src/app.ts",
+      "line": 766,
+      "column": 13,
+      "code": "TS2339",
+      "message": "Property 'id' does not exist on type 'unknown'.",
+      "count": 1
+    },
+    {
+      "path": "src/app.ts",
+      "line": 770,
+      "column": 52,
+      "code": "TS2339",
+      "message": "Property 'id' does not exist on type 'unknown'.",
+      "count": 1
+    },
+    {
+      "path": "src/app.ts",
+      "line": 931,
+      "column": 48,
+      "code": "TS2345",
+      "message": "Argument of type 'Env' is not assignable to parameter of type 'Env'.",
+      "count": 1
+    },
+    {
+      "path": "src/attendance-challenge-gateway.ts",
+      "line": 233,
+      "column": 39,
+      "code": "TS2339",
+      "message": "Property 'error' does not exist on type 'ChallengeResult'.",
+      "count": 1
+    },
+    {
+      "path": "src/attendance-challenge-gateway.ts",
+      "line": 234,
+      "column": 19,
+      "code": "TS2339",
+      "message": "Property 'status' does not exist on type 'ChallengeResult'.",
+      "count": 1
+    },
+    {
+      "path": "src/attendance-engine-central.ts",
+      "line": 530,
+      "column": 24,
+      "code": "TS2339",
+      "message": "Property 'event' does not exist on type 'ValidationFailure | { inserted: boolean; event: RawTimeEvent; }'.",
+      "count": 1
+    },
+    {
+      "path": "src/attendance-engine-central.ts",
+      "line": 548,
+      "column": 29,
+      "code": "TS2339",
+      "message": "Property 'inserted' does not exist on type 'ValidationFailure | { inserted: boolean; event: RawTimeEvent; }'.",
+      "count": 1
+    },
+    {
+      "path": "src/attendance-engine-commands.ts",
+      "line": 619,
+      "column": 17,
+      "code": "TS2339",
+      "message": "Property 'code' does not exist on type 'AttendanceDeviceBindingResult'.",
+      "count": 1
+    },
+    {
+      "path": "src/attendance-engine-commands.ts",
+      "line": 622,
+      "column": 25,
+      "code": "TS2339",
+      "message": "Property 'code' does not exist on type 'AttendanceDeviceBindingResult'.",
+      "count": 1
+    },
+    {
+      "path": "src/automation-entry.ts",
+      "line": 205,
+      "column": 9,
+      "code": "TS2345",
+      "message": "Argument of type 'Env' is not assignable to parameter of type 'Env'.",
+      "count": 1
+    },
+    {
+      "path": "src/automation-entry.ts",
+      "line": 592,
+      "column": 45,
+      "code": "TS2339",
+      "message": "Property 'error' does not exist on type 'EmployeePhoneValidation'.",
+      "count": 1
+    },
+    {
+      "path": "src/daily-roster-approval.ts",
+      "line": 19,
+      "column": 22,
+      "code": "TS2347",
+      "message": "Untyped function calls may not accept type arguments.",
+      "count": 1
+    },
+    {
+      "path": "src/device-rebind-gateway.ts",
+      "line": 111,
+      "column": 11,
+      "code": "TS2345",
+      "message": "Argument of type 'Env' is not assignable to parameter of type 'Env'.",
+      "count": 1
+    },
+    {
+      "path": "src/device-rebind-gateway.ts",
+      "line": 147,
+      "column": 11,
+      "code": "TS2345",
+      "message": "Argument of type 'Env' is not assignable to parameter of type 'Env'.",
+      "count": 1
+    },
+    {
+      "path": "src/device-rebind-gateway.ts",
+      "line": 192,
+      "column": 32,
+      "code": "TS2345",
+      "message": "Argument of type 'Env' is not assignable to parameter of type 'Env'.",
+      "count": 1
+    },
+    {
+      "path": "src/enterprise/repository.ts",
+      "line": 142,
+      "column": 22,
+      "code": "TS2322",
+      "message": "Type 'ValidationResult<RawTimeEvent>' is not assignable to type 'ValidationFailure | { inserted: boolean; event: RawTimeEvent; }'.",
+      "count": 1
+    },
+    {
+      "path": "src/index.ts",
+      "line": 1224,
+      "column": 45,
+      "code": "TS2339",
+      "message": "Property 'error' does not exist on type 'ScheduleValidationResult'.",
+      "count": 1
+    },
+    {
+      "path": "src/index.ts",
+      "line": 1569,
+      "column": 51,
+      "code": "TS2339",
+      "message": "Property 'error' does not exist on type 'ScheduleValidationResult'.",
+      "count": 1
+    },
+    {
+      "path": "src/notification-outbox.ts",
+      "line": 3,
+      "column": 8,
+      "code": "TS2459",
+      "message": "Module '\"./push\"' declares 'PushSubscriptionData' locally, but it is not exported.",
+      "count": 1
+    },
+    {
+      "path": "src/notification-outbox.ts",
+      "line": 236,
+      "column": 7,
+      "code": "TS2322",
+      "message": "Type '{ ok: false; configured: true; status: number; }' is not assignable to type '{ ok: boolean; configured: boolean; status?: undefined; error?: undefined; } | { ok: boolean; configured: boolean; status: number; error: string; }'.",
+      "count": 1
+    },
+    {
+      "path": "src/notification-settings-api.ts",
+      "line": 119,
+      "column": 36,
+      "code": "TS2345",
+      "message": "Argument of type 'NotificationRole' is not assignable to parameter of type '\"owner\" | \"manager\" | \"supervisor\"'.",
+      "count": 1
+    },
+    {
+      "path": "src/professional-attendance-report-engine.ts",
+      "line": 835,
+      "column": 28,
+      "code": "TS2345",
+      "message": "Argument of type '{ attendanceDay: string; status: string; scheduleType: string; checkInAt: any; checkOutAt: any; checkOutOrigin: \"ACTUAL\" | \"SCHEDULED_OR_DERIVED\"; scheduledEnd: any; exceptionCode: any; lateMinutes: number; timezone: string; }' is not assignable to parameter of type 'Pick<FactRow, \"scheduleType\" | \"status\" | \"attendanceDay\" | \"timezone\" | \"checkInAt\" | \"checkOutAt\" | \"scheduledEnd\" | \"lateMinutes\" | \"earlyLeaveMinutes\" | \"overtimeMinutes\" | \"exceptionCode\" | \"checkOutOrigin\">'.",
+      "count": 1
+    },
+    {
+      "path": "src/push.ts",
+      "line": 61,
+      "column": 9,
+      "code": "TS2353",
+      "message": "Object literal may only specify known properties, and 'icon' does not exist in type 'PushPayload | RawBytes'.",
+      "count": 1
+    },
+    {
+      "path": "src/recovery.ts",
+      "line": 158,
+      "column": 5,
+      "code": "TS2554",
+      "message": "Expected 2 arguments, but got 3.",
+      "count": 1
+    },
+    {
+      "path": "src/recovery.ts",
+      "line": 748,
+      "column": 41,
+      "code": "TS2554",
+      "message": "Expected 2 arguments, but got 3.",
+      "count": 1
+    },
+    {
+      "path": "src/recovery.ts",
+      "line": 827,
+      "column": 55,
+      "code": "TS2554",
+      "message": "Expected 2 arguments, but got 3.",
+      "count": 1
+    },
+    {
+      "path": "src/recovery.ts",
+      "line": 839,
+      "column": 37,
+      "code": "TS2554",
+      "message": "Expected 2 arguments, but got 3.",
+      "count": 1
+    },
+    {
+      "path": "src/requests.ts",
+      "line": 490,
+      "column": 21,
+      "code": "TS2339",
+      "message": "Property 'id' does not exist on type 'string'.",
+      "count": 1
+    },
+    {
+      "path": "src/requests.ts",
+      "line": 491,
+      "column": 21,
+      "code": "TS2339",
+      "message": "Property 'role' does not exist on type 'string'.",
+      "count": 1
+    },
+    {
+      "path": "src/worker-entry.ts",
+      "line": 184,
+      "column": 33,
+      "code": "TS2339",
+      "message": "Property 'reportId' does not exist on type 'unknown'.",
+      "count": 1
+    },
+    {
+      "path": "src/worker-entry.ts",
+      "line": 204,
+      "column": 60,
+      "code": "TS2339",
+      "message": "Property 'cursor' does not exist on type 'unknown'.",
+      "count": 1
+    },
+    {
+      "path": "src/worker-entry.ts",
+      "line": 207,
+      "column": 35,
+      "code": "TS2339",
+      "message": "Property 'employeeCursor' does not exist on type 'unknown'.",
+      "count": 1
+    },
+    {
+      "path": "src/worker-entry.ts",
+      "line": 387,
+      "column": 32,
+      "code": "TS2345",
+      "message": "Argument of type 'Env' is not assignable to parameter of type 'Env'.",
+      "count": 1
+    },
+    {
+      "path": "src/workforce.ts",
+      "line": 442,
+      "column": 7,
+      "code": "TS2345",
+      "message": "Argument of type 'string' is not assignable to parameter of type '\"check-in\" | \"check-out\"'.",
+      "count": 1
+    },
+    {
+      "path": "src/workforce.ts",
+      "line": 462,
+      "column": 11,
+      "code": "TS2339",
+      "message": "Property 'id' does not exist on type 'unknown'.",
+      "count": 1
+    },
+    {
+      "path": "src/workforce.ts",
+      "line": 466,
+      "column": 24,
+      "code": "TS2339",
+      "message": "Property 'id' does not exist on type 'unknown'.",
+      "count": 1
+    }
+  ]
+}

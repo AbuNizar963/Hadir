@@ -170,8 +170,10 @@ export function downloadProfessionalAttendanceReport(args: ExportArgs) {
   const brandName =
     String(getSettings().brandName || "HADIR").trim() || "HADIR";
   const specialtyOf = (employee: ProfessionalReportSummary["employee"]) =>
-    employee.specialties?.map((x) => String(x).trim()).filter(Boolean)[0] ||
-      "بيانات الاختصاص غير محددة";
+    employee.specialties
+      ?.map((value) => String(value).trim())
+      .find((value) => value && value.toLocaleLowerCase() !== "general") ||
+    "غير محدد";
   const total = summaries.reduce(
     (a, s) => ({
       workDays: a.workDays + s.workDays,

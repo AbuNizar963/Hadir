@@ -190,7 +190,7 @@
   padding-top: calc(var(--hadir-manager-topbar-h, var(--manager-topbar-h)) + 12px) !important;
   padding-right: max(12px, env(safe-area-inset-right));
   padding-left: max(12px, env(safe-area-inset-left));
-  pointer-events: none;
+  pointer-events: auto;
 }
 
 .manager-shell .manager-notification-panel {

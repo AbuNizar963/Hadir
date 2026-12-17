@@ -286,6 +286,7 @@ export async function openDailyRosterPrintPreview(
 ): Promise<void> {
   const popup = window.open("", "_blank", "width=980,height=1100");
   if (!popup) throw new Error("اسمح بفتح نافذة جديدة لمعاينة الوثيقة وطباعتها.");
+  popup.opener = null;
   const built = buildDailyRosterDocument(input);
   popup.document.open();
   popup.document.write(`${built.html.replace("</head>", `<style>${built.css}.document-preview-toolbar{position:sticky;top:0;z-index:10;display:flex;justify-content:center;gap:8px;padding:10px;background:#0f172a;color:#fff}.document-preview-toolbar button{border:1px solid #64748b;border-radius:8px;padding:8px 14px;background:#fff;color:#0f172a;font:inherit;cursor:pointer}@media print{.document-preview-toolbar{display:none!important}}</style></head>`)}`);
