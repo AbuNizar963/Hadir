@@ -242,12 +242,15 @@ test("public device rebind PIN verification is rate-limited", async () => {
       "https://hadir.local",
     );
 
-  for (let index = 0; index < 5; index += 1) {
-    const response = await attempt();
-    assert.equal(response.status, 401);
-  }
-  const locked = await attempt();
-  assert.equal(locked.status, 429);
+  const concurrentAttempts = await Promise.all(
+    Array.from({ length: 6 }, () => attempt()),
+  );
+  assert.deepEqual(
+    concurrentAttempts.map((response) => response.status).sort((a, b) => a - b),
+    [401, 401, 401, 401, 401, 429],
+  );
+  const locked = concurrentAttempts.find((response) => response.status === 429);
+  assert.ok(locked);
   assert.ok(Number(locked.headers.get("retry-after")) > 0);
 });
 
