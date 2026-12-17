@@ -38,6 +38,99 @@ EXPECTED_TAIL = [
     "0054_notification_preferences_and_roster_approval.sql",
 ]
 
+# Historical duplicate prefixes are retained because deployed D1 databases may
+# already have recorded these migration filenames. Any change to this allowlist
+# requires an explicit migration-compatibility review.
+LEGACY_DUPLICATE_MIGRATIONS = {
+    "0003": {
+        "0003_employee_requests_notifications.sql",
+        "0003_enable_employee_device_binding.sql",
+    },
+    "0004": {
+        "0004_consistency.sql",
+        "0004_daily_attendance_status.sql",
+        "0004_requests_compatibility.sql",
+        "0004_secure_device_binding.sql",
+        "0004_z_device_security.sql",
+    },
+    "0005": {
+        "0005_harden_device_rebind.sql",
+        "0005_location_dedup.sql",
+        "0005_server_sessions.sql",
+    },
+    "0006": {
+        "0006_device_reset_marker.sql",
+        "0006_fix_device_rebind_reset.sql",
+        "0006_location_write_guard.sql",
+        "0006_recovery_rate_limit.sql",
+    },
+    "0007": {
+        "0007_daily_status_dependencies.sql",
+        "0007_escape_events.sql",
+        "0007_fix_location_write_guard.sql",
+        "0007_location_dedup_no_temp.sql",
+        "0007_vip_automatic_attendance.sql",
+    },
+    "0008": {
+        "0008_location_delete_reassign.sql",
+        "0008_workforce_modules.sql",
+    },
+    "0009": {
+        "0009_notifications_legacy_compat.sql",
+        "0009_sync_location_deletions.sql",
+    },
+    "0010": {
+        "0010_fix_employee_fk_cascade.sql",
+        "0010_notifications_dual_contract.sql",
+        "0010_web_push.sql",
+    },
+    "0011": {
+        "0011_notifications_recipient_contract.sql",
+        "0011_professional_attendance_reporting.sql",
+    },
+    "0012": {
+        "0012_attendance_reporting_source.sql",
+        "0012_daily_attendance_status_open.sql",
+        "0012_notifications_recipient_contract_repair.sql",
+        "0012_professional_reporting_snapshots.sql",
+        "0012_push_subscription_contract.sql",
+    },
+    "0013": {
+        "0013_attendance_reporting_source_refresh.sql",
+        "0013_daily_attendance_status_escaped.sql",
+        "0013_report_archive.sql",
+    },
+    "0014": {
+        "0014_notification_user_state.sql",
+        "0014_requests_date_columns.sql",
+    },
+    "0015": {
+        "0015_d1_read_hotpaths.sql",
+        "0015_location_delete_guard.sql",
+    },
+    "0017": {
+        "0017_attendance_challenges.sql",
+        "0017_daily_attendance_status_escaped_repair.sql",
+    },
+    "0018": {
+        "0018_attendance_open_status.sql",
+        "0018_repair_daily_attendance_status_constraint.sql",
+    },
+    "0020": {
+        "0020_attendance_exceptions.sql",
+        "0020_report_archive_delete.sql",
+        "0020_rotation_daily_attendance.sql",
+    },
+    "0021": {
+        "0021_daily_attendance_employee_lookup.sql",
+        "0021_employee_checkout_policy.sql",
+    },
+    "0024": {
+        "0024_login_rate_limits.sql",
+        "0024_report_archive_preparation.sql",
+    },
+}
+
 
 def require(condition: bool, message: str) -> None:
     if not condition:
@@ -171,19 +264,28 @@ def main() -> None:
     prefixes = [name[:4] for name in tail]
     require(len(prefixes) == len(set(prefixes)), "Duplicate numeric prefixes exist in 0036-0054")
 
-    legacy_prefixes: dict[str, list[str]] = {}
+    migrations_by_prefix: dict[str, set[str]] = {}
     for name in names:
-        match = re.match(r"^(\d{4})_", name)
-        if match and int(match.group(1)) < 36:
-            legacy_prefixes.setdefault(match.group(1), []).append(name)
-    legacy_duplicates = {
-        prefix: entries for prefix, entries in legacy_prefixes.items() if len(entries) > 1
+        match = re.match(r"^(\\d{4})_", name)
+        if match:
+            migrations_by_prefix.setdefault(match.group(1), set()).add(name)
+
+    actual_duplicates = {
+        prefix: entries
+        for prefix, entries in migrations_by_prefix.items()
+        if len(entries) > 1
     }
-    if legacy_duplicates:
-        print(
-            "Existing pre-0036 duplicate numeric prefixes retained unchanged: "
-            + ", ".join(sorted(legacy_duplicates))
-        )
+    require(
+        actual_duplicates == LEGACY_DUPLICATE_MIGRATIONS,
+        "Unexpected duplicate D1 migration prefixes. Preserve deployed legacy "
+        "filenames and review any allowlist change explicitly; "
+        f"actual={actual_duplicates}, expected={LEGACY_DUPLICATE_MIGRATIONS}",
+    )
+    require(
+        "0049_daily_roster_assignments.sql" in names
+        and sum(name.startswith("0049_") for name in names) == 1,
+        "Daily roster assignments migration must remain the single canonical 0049 migration.",
+    )
 
     db = sqlite3.connect(":memory:")
     db.execute("PRAGMA foreign_keys = ON")
