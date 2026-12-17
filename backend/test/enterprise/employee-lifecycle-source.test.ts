@@ -111,6 +111,10 @@ test("legacy employee directory also resolves effective lifecycle status", () =>
   assert.match(source, /listEmployeeLifecycleEventsForEmployees/);
 });
 
+test("employee directory response preserves the human-facing job role", () => {
+  assert.match(source, /jobRole:\s*r\.job_role\s*\|\|\s*null/);
+});
+
 test("legacy employee and administrator reads are restricted to persisted scope", () => {
   assert.match(
     source,

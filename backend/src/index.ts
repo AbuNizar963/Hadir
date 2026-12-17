@@ -482,6 +482,7 @@ function employeeOut(r: any) {
     ),
     gracePeriodMinutes: r.grace_period_minutes,
     role: r.role,
+    jobRole: r.job_role || null,
     locationId: r.location_id,
     organizationId: r.organization_id || null,
     branchId: r.branch_id || null,
