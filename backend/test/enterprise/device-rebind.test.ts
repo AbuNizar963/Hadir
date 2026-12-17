@@ -11,7 +11,7 @@ import {
   isDeviceAllowedForLogin,
 } from "../../src/deviceSecurity";
 import deviceRebindGateway from "../../src/device-rebind-gateway";
-import coreApi from "../../src/index";
+import worker from "../../src/entry";
 
 const manager = { id: "manager-1", name: "مدير الاختبار", role: "manager" };
 
@@ -324,14 +324,16 @@ test("approved replacement login rejects other devices before reserving the bind
   );
 
   const login = (deviceId: string) =>
-    coreApi.fetch(
+    worker.fetch(
       request("/api/auth/login", "POST", {
         username: "9016",
         password: "1234",
         deviceId,
         deviceLabel: "هاتف الموظف",
+        deviceFingerprint: "approved-login-fingerprint",
       }),
       { DB: d1 as any, APP_ORIGIN: "https://hadir.local" } as any,
+      {} as any,
     );
 
   const rejected = await login("unapproved-login-device-9016");
@@ -362,15 +364,6 @@ test("approved replacement login rejects other devices before reserving the bind
   };
   assert.equal(acceptedData.kind, "employee");
   assert.equal(acceptedData.user?.id, "approved-login-employee");
-
-  const binding = await bindEmployeeDevice(
-    { DB: d1 as any },
-    "approved-login-employee",
-    approvedDeviceId,
-    "هاتف الموظف",
-    "approved-login-fingerprint",
-  );
-  assert.deepEqual(binding, { bound: true, firstBind: true });
 
   const enrolled = d1.db.prepare(
     "SELECT employees.device_id AS deviceId, (SELECT device_id FROM device_rebind_authorizations WHERE employee_id=employees.id LIMIT 1) AS allowedDeviceId, employees.device_binding_reset_at AS resetAt, employees.device_fingerprint AS fingerprint FROM employees WHERE id='approved-login-employee'",
