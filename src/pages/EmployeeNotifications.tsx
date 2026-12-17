@@ -17,16 +17,25 @@ export default function EmployeeNotifications() {
   const userId = session?.employeeId || "";
   const [items, setItems] = useState<AppNotification[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
 
   const refresh = useCallback(async () => {
     setLoading(true);
+    setLoadError("");
 
     try {
       await syncNotificationsFromD1();
       setItems(userId ? getNotifications(userId) : getNotifications());
-    } catch {
-      setItems(userId ? getNotifications(userId) : []);
+    } catch (error) {
+      setLoadError(
+        error instanceof Error ? error.message : "تعذر تحميل الإشعارات من الخادم.",
+      );
+      try {
+        setItems(userId ? getNotifications(userId) : getNotifications());
+      } catch {
+        setItems([]);
+      }
     } finally {
       setLoading(false);
     }
@@ -181,10 +190,24 @@ export default function EmployeeNotifications() {
         </div>
       )}
 
+      {loadError && (
+        <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
+          تعذر تحديث الإشعارات من الخادم. {loadError}
+          <button type="button" onClick={() => void refresh()} className="mr-2 font-bold underline">
+            إعادة المحاولة
+          </button>
+          {items.length > 0 && <span className="block mt-1 text-xs">تُعرض نسخة محفوظة محلياً وقد لا تكون محدثة.</span>}
+        </div>
+      )}
+
       <section className="hud-card overflow-hidden">
         {loading && items.length === 0 ? (
           <div className="p-8 text-center text-sm text-muted-foreground">
             جارٍ تحميل الإشعارات...
+          </div>
+        ) : loadError && items.length === 0 ? (
+          <div className="p-8 text-center text-sm text-muted-foreground">
+            تعذر التحقق من وجود إشعارات. أعد المحاولة بعد التأكد من اتصالك.
           </div>
         ) : items.length === 0 ? (
           <div className="p-10 text-center">
