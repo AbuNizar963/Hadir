@@ -3,6 +3,8 @@ import {
   type PushSubscriptionData,
 } from "@mmmike/web-push/send";
 
+export type { PushSubscriptionData };
+
 export type PushEnv = {
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
