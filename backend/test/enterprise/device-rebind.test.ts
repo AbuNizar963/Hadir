@@ -4,6 +4,7 @@ import { createTestDb } from "./d1";
 import { handleWorkforce } from "../../src/workforce";
 import { handleDeviceRebind } from "../../src/device-rebind-api";
 import { bindEmployeeDevice } from "../../src/deviceSecurity";
+import deviceRebindGateway from "../../src/device-rebind-gateway";
 
 const manager = { id: "manager-1", name: "مدير الاختبار", role: "manager" };
 
@@ -70,6 +71,50 @@ function prepareDeviceSchema(d1: ReturnType<typeof createTestDb>["d1"]) {
     );
   `);
 }
+
+test("production device-rebind gateway accepts a valid request through its configured route", async () => {
+  const { d1 } = createTestDb();
+  prepareDeviceSchema(d1);
+  d1.exec(
+    `INSERT INTO employees(id,job_number,name,pin_hash,status,device_id,device_label)
+     VALUES('gateway-employee','9010','موظف البوابة','${await employeePinHash("1234")}','active','trusted-gateway-device','الهاتف الموثوق')`,
+  );
+
+  const response = await deviceRebindGateway.fetch(
+    request("/api/workforce/live", "POST", {
+      action: "device-rebind-request",
+      jobNumber: "9010",
+      password: "1234",
+      deviceId: "replacement-gateway-device",
+      deviceLabel: "الهاتف الجديد",
+    }).then ? new Request("https://hadir.local/api/workforce/live", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "https://hadir.local",
+        "CF-Connecting-IP": "192.0.2.10",
+      },
+      body: JSON.stringify({
+        action: "device-rebind-request",
+        jobNumber: "9010",
+        password: "1234",
+        deviceId: "replacement-gateway-device",
+        deviceLabel: "الهاتف الجديد",
+      }),
+    }) : request("/api/workforce/live", "POST", {}),
+    { DB: d1 as any, APP_ORIGIN: "https://hadir.local" } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(response.status, 201);
+  const data = await response.json() as { ok?: boolean; pending?: boolean };
+  assert.equal(data.ok, true);
+  assert.equal(data.pending, true);
+  const pending = d1.db.prepare(
+    "SELECT COUNT(*) AS count FROM device_rebind_requests WHERE employee_id='gateway-employee' AND status='pending'",
+  ).get() as { count: number };
+  assert.equal(Number(pending.count), 1);
+});
 
 test("new employee is enrolled directly on the first trusted device", async () => {
   const { d1 } = createTestDb();
