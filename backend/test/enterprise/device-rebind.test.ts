@@ -81,13 +81,7 @@ test("production device-rebind gateway accepts a valid request through its confi
   );
 
   const response = await deviceRebindGateway.fetch(
-    request("/api/workforce/live", "POST", {
-      action: "device-rebind-request",
-      jobNumber: "9010",
-      password: "1234",
-      deviceId: "replacement-gateway-device",
-      deviceLabel: "الهاتف الجديد",
-    }).then ? new Request("https://hadir.local/api/workforce/live", {
+    new Request("https://hadir.local/api/workforce/live", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -101,7 +95,7 @@ test("production device-rebind gateway accepts a valid request through its confi
         deviceId: "replacement-gateway-device",
         deviceLabel: "الهاتف الجديد",
       }),
-    }) : request("/api/workforce/live", "POST", {}),
+    }),
     { DB: d1 as any, APP_ORIGIN: "https://hadir.local" } as any,
     {} as ExecutionContext,
   );
