@@ -144,15 +144,31 @@ export async function ensureAttendanceDeviceBinding(
 
   const currentDeviceId = String(employee.deviceId || "").trim();
   const resetPending = Boolean(employee.deviceBindingResetAt);
-  if (currentDeviceId && (!resetPending || currentDeviceId === deviceId))
+  if (currentDeviceId && (!resetPending || currentDeviceId === deviceId)) {
+    // A manual reset has no target authorization. If the old device id survived
+    // a partial reset, do not let that same device reuse the stale binding.
+    if (
+      resetPending &&
+      !employee.deviceBindingAllowedId &&
+      currentDeviceId === deviceId
+    )
+      return { allowed: false, code: "DEVICE_ALREADY_BOUND" };
     return currentDeviceId === deviceId
       ? { allowed: true, firstBind: false }
       : { allowed: false, code: "DEVICE_ALREADY_BOUND" };
+  }
 
   const write = await db
     .prepare(
       `UPDATE employees
-       SET device_id=?
+       SET device_id=?,
+           device_binding_reset_at=CASE
+             WHEN NOT EXISTS (
+               SELECT 1 FROM device_rebind_authorizations
+               WHERE employee_id=employees.id
+             ) THEN NULL
+             ELSE device_binding_reset_at
+           END
        WHERE id=?
          AND (
            device_id IS NULL
@@ -816,7 +832,8 @@ export async function handleEmployeeAttendance(
           AND bound_employee.device_id=?
           AND (
             (
-              NOT EXISTS (
+              bound_employee.device_binding_reset_at IS NULL
+              AND NOT EXISTS (
                 SELECT 1
                 FROM device_rebind_authorizations approved
                 WHERE approved.employee_id=bound_employee.id
