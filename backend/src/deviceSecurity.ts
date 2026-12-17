@@ -97,6 +97,7 @@ export async function bindEmployeeDevice(
       check?.deviceId === cleanDeviceId &&
       check?.deviceFingerprint === fingerprintHash &&
       !check?.resetAt &&
+      !check?.allowedDeviceId &&
       !check?.allowedDeviceId
     )
       return { bound: true, firstBind: true };
@@ -121,7 +122,7 @@ export async function bindEmployeeDevice(
       )
       .run();
     const check = await env.DB.prepare(
-      "SELECT device_id AS deviceId, device_fingerprint AS deviceFingerprint, device_binding_reset_at AS resetAt FROM employees WHERE id=? LIMIT 1",
+      "SELECT device_id AS deviceId, device_fingerprint AS deviceFingerprint, device_binding_reset_at AS resetAt, device_binding_allowed_id AS allowedDeviceId FROM employees WHERE id=? LIMIT 1",
     )
       .bind(employeeId)
       .first<any>();
@@ -152,7 +153,7 @@ export async function bindEmployeeDevice(
     !employee.allowedDeviceId
   ) {
     await env.DB.prepare(
-      "UPDATE employees SET device_label=?, device_fingerprint=?, device_bound_at=COALESCE(device_bound_at,?), device_last_seen_at=? WHERE id=? AND device_id=? AND (device_fingerprint IS NULL OR TRIM(device_fingerprint)='') AND device_binding_reset_at IS NULL",
+      "UPDATE employees SET device_label=?, device_fingerprint=?, device_bound_at=COALESCE(device_bound_at,?), device_last_seen_at=? WHERE id=? AND device_id=? AND (device_fingerprint IS NULL OR TRIM(device_fingerprint)='') AND device_binding_reset_at IS NULL AND device_binding_allowed_id IS NULL",
     )
       .bind(
         deviceLabel.slice(0, 120),
@@ -174,6 +175,7 @@ export async function bindEmployeeDevice(
       completed?.deviceId === cleanDeviceId &&
       completed?.deviceFingerprint === fingerprintHash &&
       !completed?.resetAt &&
+      !completed?.allowedDeviceId &&
       !completed?.allowedDeviceId
     ) {
       return { bound: true, firstBind: true };
