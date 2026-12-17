@@ -352,16 +352,61 @@ export default function CompanySpecialtiesPanel() {
   }
 
   function autoScrollDuringDrag(clientY: number) {
-    const edgeSize = 104;
-    const maxSpeed = 26;
-    if (clientY < edgeSize) {
-      const speed = Math.min(maxSpeed, Math.max(4, Math.ceil((edgeSize - clientY) / 4)));
-      window.scrollBy(0, -speed);
-    } else if (clientY > window.innerHeight - edgeSize) {
-      const distance = clientY - (window.innerHeight - edgeSize);
-      const speed = Math.min(maxSpeed, Math.max(4, Math.ceil(distance / 4)));
-      window.scrollBy(0, speed);
+    const edgeSize = 88;
+    const maxSpeed = 18;
+    const list = document.querySelector<HTMLElement>("[data-specialty-list]");
+    let ancestor = list?.parentElement ?? null;
+    let scrollContainer: HTMLElement | null = null;
+
+    while (ancestor && ancestor !== document.body && ancestor !== document.documentElement) {
+      const overflowY = window.getComputedStyle(ancestor).overflowY;
+      if (
+        /(auto|scroll|overlay)/.test(overflowY) &&
+        ancestor.scrollHeight > ancestor.clientHeight + 2
+      ) {
+        scrollContainer = ancestor;
+        break;
+      }
+      ancestor = ancestor.parentElement;
     }
+
+    const bounds = scrollContainer?.getBoundingClientRect();
+    const visibleTop = Math.max(0, bounds?.top ?? 0);
+    const visibleBottom = Math.min(window.innerHeight, bounds?.bottom ?? window.innerHeight);
+    if (clientY < visibleTop + edgeSize) {
+      const distance = visibleTop + edgeSize - clientY;
+      const speed = Math.min(maxSpeed, Math.max(2, Math.ceil(distance / 5)));
+      if (scrollContainer) scrollContainer.scrollBy({ top: -speed, behavior: "auto" });
+      else window.scrollBy({ top: -speed, behavior: "auto" });
+    } else if (clientY > visibleBottom - edgeSize) {
+      const distance = clientY - (visibleBottom - edgeSize);
+      const speed = Math.min(maxSpeed, Math.max(2, Math.ceil(distance / 5)));
+      if (scrollContainer) scrollContainer.scrollBy({ top: speed, behavior: "auto" });
+      else window.scrollBy({ top: speed, behavior: "auto" });
+    }
+  }
+
+  function animateSpecialtyReorder(fromIndex: number, toIndex: number) {
+    const list = document.querySelector<HTMLElement>("[data-specialty-list]");
+    if (!list) return;
+    const cards = Array.from(list.querySelectorAll<HTMLElement>("[data-specialty-index]"));
+    const first = new Map<HTMLElement, DOMRect>();
+    cards.forEach((card) => first.set(card, card.getBoundingClientRect()));
+
+    requestAnimationFrame(() => {
+      cards.forEach((card) => {
+        const before = first.get(card);
+        if (!before) return;
+        const after = card.getBoundingClientRect();
+        const deltaY = before.top - after.top;
+        if (Math.abs(deltaY) < 1 || after.bottom < -120 || after.top > window.innerHeight + 120) return;
+        card.getAnimations().forEach((animation) => animation.cancel());
+        card.animate(
+          [{ transform: `translate3d(0, ${deltaY}px, 0)` }, { transform: "translate3d(0, 0, 0)" }],
+          { duration: 150, easing: "cubic-bezier(0.2, 0, 0, 1)" },
+        );
+      });
+    });
   }
 
   function reorderSpecialtyAtPoint(clientX: number, clientY: number) {
@@ -385,6 +430,7 @@ export default function CompanySpecialtiesPanel() {
     const next = [...dragItemsRef.current];
     const [moved] = next.splice(currentIndex, 1);
     next.splice(insertionIndex, 0, moved);
+    animateSpecialtyReorder(currentIndex, insertionIndex);
     dragItemsRef.current = next;
     dragIndexRef.current = insertionIndex;
     setItems(next);
@@ -745,7 +791,7 @@ export default function CompanySpecialtiesPanel() {
                 <span className="mt-0.5 shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-black text-primary">ترتيب</span>
                 <span>للاستخدام العادي: مرّر الصفحة بحرية. لإعادة الترتيب: اضغط بثبات على بطاقة الاختصاص لمدة نصف ثانية حتى تظهر رسالة التفعيل، ثم حرّكها وأفلتها في الموضع المطلوب.</span>
               </div>
-              <div className="mt-3 grid w-full min-w-0 gap-2.5" aria-label="ترتيب تخصصات العمل">
+              <div className="mt-3 grid w-full min-w-0 gap-2.5" data-specialty-list aria-label="ترتيب تخصصات العمل">
                 {items.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
                     لا توجد تخصصات مضافة بعد.
@@ -760,7 +806,7 @@ export default function CompanySpecialtiesPanel() {
                       aria-label={`الاختصاص ${item}. اضغط مطولًا نصف ثانية لإعادة الترتيب. استخدم مفتاحي السهم للأعلى والأسفل عند التركيز.`}
                       aria-roledescription="عنصر قابل لإعادة الترتيب"
                       aria-keyshortcuts="ArrowUp ArrowDown"
-                      className={`flex w-full min-w-0 select-none items-center gap-2 rounded-xl border border-transparent bg-background/50 px-2.5 py-2 transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out sm:gap-3 sm:px-3 sm:cursor-grab ${draggingIndex === index ? "z-10 scale-[1.02] border-primary bg-primary/15 shadow-2xl ring-2 ring-primary/30 sm:cursor-grabbing" : "hover:border-border/70 hover:bg-background"}`}
+                      className={`flex w-full min-w-0 select-none items-center gap-2 rounded-xl border border-transparent bg-background/50 px-2.5 py-2 transition-[background-color,border-color,box-shadow] duration-150 ease-out sm:gap-3 sm:px-3 sm:cursor-grab ${draggingIndex === index ? "z-10 border-primary bg-primary/15 shadow-lg ring-1 ring-primary/20 sm:cursor-grabbing" : "hover:border-border/70 hover:bg-background"}`}
                       onPointerDown={(event) => beginSpecialtyDrag(event, index)}
                       onPointerMove={moveSpecialtyDrag}
                       onPointerUp={(event) => void finishSpecialtyDrag(event)}
@@ -770,6 +816,10 @@ export default function CompanySpecialtiesPanel() {
                       onTouchMove={trackPendingSpecialtyTouch}
                       onTouchEnd={endPendingSpecialtyTouch}
                       onTouchCancel={endPendingSpecialtyTouch}
+                      onContextMenu={(event) => {
+                        if (dragPointerIdRef.current !== null) event.preventDefault();
+                      }}
+                      style={{ touchAction: "pan-y pinch-zoom", WebkitTouchCallout: "none" }}
                       onKeyDown={(event) => {
                         if (event.target !== event.currentTarget) return;
                         if (event.key === "Escape") cancelSpecialtyDrag();
