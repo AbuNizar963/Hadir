@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Eye, Sunrise, Sunset } from "lucide-react";
+import { Sunrise, Sunset } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { currentSession } from "@/lib/auth";
 
 type Tab = "rain" | "wind" | "humidity";
 type Hour = {
@@ -159,7 +158,6 @@ async function getWeather(
 
 export default function WeatherPage() {
   const navigate = useNavigate();
-  const session = currentSession();
   const [w, setW] = useState<Weather | null>(null);
   const [tab, setTab] = useState<Tab>("rain");
   const [error, setError] = useState("");
