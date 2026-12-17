@@ -10,7 +10,6 @@ concurrency:
   cancel-in-progress: false
 jobs:
   apply:
-    if: github.event.head_commit.message != 'chore(deps): remove verified unused dependencies'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
