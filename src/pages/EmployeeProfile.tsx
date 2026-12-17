@@ -7,6 +7,79 @@ import { compressProfileImageDataUrl } from "@/lib/imageCompression";
 
 const API_URL = getBackendApiUrl();
 const deviceId = () => localStorage.getItem("hadir.device.id") || "";
+type PhoneCountry = { code: string; name: string; dialCode: string; flag: string };
+const PHONE_COUNTRIES: PhoneCountry[] = [
+  { code: "SY", name: "سوريا", dialCode: "963", flag: "🇸🇾" },
+  { code: "IQ", name: "العراق", dialCode: "964", flag: "🇮🇶" },
+  { code: "TR", name: "تركيا", dialCode: "90", flag: "🇹🇷" },
+  { code: "LB", name: "لبنان", dialCode: "961", flag: "🇱🇧" },
+  { code: "JO", name: "الأردن", dialCode: "962", flag: "🇯🇴" },
+  { code: "PS", name: "فلسطين", dialCode: "970", flag: "🇵🇸" },
+  { code: "SA", name: "السعودية", dialCode: "966", flag: "🇸🇦" },
+  { code: "AE", name: "الإمارات", dialCode: "971", flag: "🇦🇪" },
+  { code: "KW", name: "الكويت", dialCode: "965", flag: "🇰🇼" },
+  { code: "QA", name: "قطر", dialCode: "974", flag: "🇶🇦" },
+  { code: "BH", name: "البحرين", dialCode: "973", flag: "🇧🇭" },
+  { code: "OM", name: "عُمان", dialCode: "968", flag: "🇴🇲" },
+  { code: "YE", name: "اليمن", dialCode: "967", flag: "🇾🇪" },
+  { code: "EG", name: "مصر", dialCode: "20", flag: "🇪🇬" },
+  { code: "LY", name: "ليبيا", dialCode: "218", flag: "🇱🇾" },
+  { code: "TN", name: "تونس", dialCode: "216", flag: "🇹🇳" },
+  { code: "DZ", name: "الجزائر", dialCode: "213", flag: "🇩🇿" },
+  { code: "MA", name: "المغرب", dialCode: "212", flag: "🇲🇦" },
+  { code: "SD", name: "السودان", dialCode: "249", flag: "🇸🇩" },
+  { code: "MR", name: "موريتانيا", dialCode: "222", flag: "🇲🇷" },
+  { code: "US", name: "الولايات المتحدة", dialCode: "1", flag: "🇺🇸" },
+  { code: "CA", name: "كندا", dialCode: "1", flag: "🇨🇦" },
+  { code: "GB", name: "المملكة المتحدة", dialCode: "44", flag: "🇬🇧" },
+  { code: "DE", name: "ألمانيا", dialCode: "49", flag: "🇩🇪" },
+  { code: "FR", name: "فرنسا", dialCode: "33", flag: "🇫🇷" },
+  { code: "NL", name: "هولندا", dialCode: "31", flag: "🇳🇱" },
+  { code: "BE", name: "بلجيكا", dialCode: "32", flag: "🇧🇪" },
+  { code: "SE", name: "السويد", dialCode: "46", flag: "🇸🇪" },
+  { code: "NO", name: "النرويج", dialCode: "47", flag: "🇳🇴" },
+  { code: "DK", name: "الدنمارك", dialCode: "45", flag: "🇩🇰" },
+  { code: "FI", name: "فنلندا", dialCode: "358", flag: "🇫🇮" },
+  { code: "CH", name: "سويسرا", dialCode: "41", flag: "🇨🇭" },
+  { code: "AT", name: "النمسا", dialCode: "43", flag: "🇦🇹" },
+  { code: "IT", name: "إيطاليا", dialCode: "39", flag: "🇮🇹" },
+  { code: "ES", name: "إسبانيا", dialCode: "34", flag: "🇪🇸" },
+  { code: "GR", name: "اليونان", dialCode: "30", flag: "🇬🇷" },
+  { code: "CY", name: "قبرص", dialCode: "357", flag: "🇨🇾" },
+  { code: "RU", name: "روسيا", dialCode: "7", flag: "🇷🇺" },
+  { code: "UA", name: "أوكرانيا", dialCode: "380", flag: "🇺🇦" },
+  { code: "GE", name: "جورجيا", dialCode: "995", flag: "🇬🇪" },
+  { code: "AZ", name: "أذربيجان", dialCode: "994", flag: "🇦🇿" },
+  { code: "IR", name: "إيران", dialCode: "98", flag: "🇮🇷" },
+  { code: "PK", name: "باكستان", dialCode: "92", flag: "🇵🇰" },
+  { code: "IN", name: "الهند", dialCode: "91", flag: "🇮🇳" },
+  { code: "BD", name: "بنغلاديش", dialCode: "880", flag: "🇧🇩" },
+  { code: "ID", name: "إندونيسيا", dialCode: "62", flag: "🇮🇩" },
+  { code: "MY", name: "ماليزيا", dialCode: "60", flag: "🇲🇾" },
+  { code: "CN", name: "الصين", dialCode: "86", flag: "🇨🇳" },
+  { code: "JP", name: "اليابان", dialCode: "81", flag: "🇯🇵" },
+  { code: "KR", name: "كوريا الجنوبية", dialCode: "82", flag: "🇰🇷" },
+  { code: "AU", name: "أستراليا", dialCode: "61", flag: "🇦🇺" },
+  { code: "NZ", name: "نيوزيلندا", dialCode: "64", flag: "🇳🇿" },
+  { code: "ZA", name: "جنوب أفريقيا", dialCode: "27", flag: "🇿🇦" },
+  { code: "NG", name: "نيجيريا", dialCode: "234", flag: "🇳🇬" },
+  { code: "KE", name: "كينيا", dialCode: "254", flag: "🇰🇪" },
+  { code: "BR", name: "البرازيل", dialCode: "55", flag: "🇧🇷" },
+  { code: "MX", name: "المكسيك", dialCode: "52", flag: "🇲🇽" },
+];
+function phoneDigits(value: string) {
+  return value.replace(/[٠-٩۰-۹]/g, (digit) => {
+    const code = digit.charCodeAt(0);
+    return String(code - (code >= 0x06f0 ? 0x06f0 : 0x0660));
+  }).replace(/\D/g, "");
+}
+function countryForPhone(value: string) {
+  const digits = phoneDigits(value.trim().replace(/^(?:\+|00)/, ""));
+  return [...PHONE_COUNTRIES]
+    .filter((country) => digits.startsWith(country.dialCode))
+    .sort((a, b) => b.dialCode.length - a.dialCode.length)[0];
+}
+
 const EMPLOYEE_PASSWORD_MIN_LENGTH = 4;
 const EMPLOYEE_PASSWORD_PATTERN = /^[A-Za-z0-9]+$/;
 function isValidEmployeePassword(password: string) {
@@ -16,12 +89,6 @@ function isValidEmployeePassword(password: string) {
   );
 }
 
-function normalizePhoneNumber(value: string) {
-  return value.trim().replace(/[٠-٩۰-۹]/g, (digit) => {
-    const code = digit.charCodeAt(0);
-    return String(code - (code >= 0x06f0 ? 0x06f0 : 0x0660));
-  });
-}
 function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -122,6 +189,7 @@ export default function EmployeeProfile() {
   const [name, setName] = useState(session?.name || "");
   const [jobNumber, setJobNumber] = useState(session?.jobNumber || "");
   const [phone, setPhone] = useState("");
+  const [phoneCountry, setPhoneCountry] = useState("SY");
   const [phoneSaving, setPhoneSaving] = useState(false);
   const [phoneMessage, setPhoneMessage] = useState("");
   const [phoneError, setPhoneError] = useState("");
@@ -145,7 +213,11 @@ export default function EmployeeProfile() {
       const profile = await getBackendEmployeeProfile();
       setName(profile.name);
       setJobNumber(profile.jobNumber || session?.jobNumber || "");
-      setPhone(String(profile.phone || ""));
+      const savedPhone = String(profile.phone || "");
+      const detectedCountry = countryForPhone(savedPhone);
+      setPhoneCountry(detectedCountry?.code || "SY");
+      const savedDigits = phoneDigits(savedPhone);
+      setPhone(detectedCountry ? savedDigits.slice(detectedCountry.dialCode.length) : savedDigits);
       setProfileStatus(
         profile.status === "active" ||
           profile.status === "inactive" ||
@@ -254,22 +326,19 @@ export default function EmployeeProfile() {
     setPhoneError("");
     setPhoneMessage("");
 
-    const normalizedPhone = normalizePhoneNumber(phone);
-    const digits = normalizedPhone.replace(/\D/g, "");
-    if (
-      normalizedPhone.length > 24 ||
-      !/^\+?[0-9](?:[0-9\s().-]*[0-9])$/.test(normalizedPhone) ||
-      digits.length < 7 ||
-      digits.length > 15
-    ) {
-      setPhoneError("أدخل رقم هاتف صحيحًا يحتوي على 7 إلى 15 رقمًا.");
+    const selectedCountry = PHONE_COUNTRIES.find((country) => country.code === phoneCountry);
+    const localDigits = phoneDigits(phone).replace(/^0+/, "");
+    const normalizedPhone = selectedCountry ? "+" + selectedCountry.dialCode + localDigits : "";
+    const totalDigits = phoneDigits(normalizedPhone);
+    if (!selectedCountry || localDigits.length < 6 || totalDigits.length < 7 || totalDigits.length > 15) {
+      setPhoneError("أدخل رقمًا محليًا صحيحًا بعد اختيار الدولة.");
       return;
     }
 
     setPhoneSaving(true);
     try {
       await saveProfile({ phone: normalizedPhone });
-      setPhone(normalizedPhone);
+      setPhone(localDigits);
       window.dispatchEvent(new Event("hadir:cloud-data-changed"));
       window.dispatchEvent(new Event("hadir:d1-view-changed"));
       setPhoneMessage("تم حفظ رقم هاتفك بنجاح.");
@@ -473,23 +542,48 @@ export default function EmployeeProfile() {
             <label htmlFor="employee-profile-phone" className="block text-sm font-bold">
               رقم الهاتف
             </label>
-            <input
-              id="employee-profile-phone"
-              className="input w-full"
-              type="tel"
-              inputMode="tel"
-              autoComplete="tel"
-              maxLength={24}
-              placeholder="+964 7XX XXX XXXX"
-              value={phone}
-              onChange={(event) => {
-                setPhone(event.target.value);
-                setPhoneError("");
-                setPhoneMessage("");
-              }}
-              disabled={loading || phoneSaving || profileStatus !== "active"}
-              dir="ltr"
-            />
+            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] gap-2">
+              <label className="sr-only" htmlFor="employee-profile-phone-country">الدولة</label>
+              <select
+                id="employee-profile-phone-country"
+                className="input min-w-0 w-full"
+                value={phoneCountry}
+                onChange={(event) => {
+                  setPhoneCountry(event.target.value);
+                  setPhoneError("");
+                  setPhoneMessage("");
+                }}
+                disabled={loading || phoneSaving || profileStatus !== "active"}
+                aria-label="اختر دولة رقم الهاتف"
+              >
+                {PHONE_COUNTRIES.map((country) => (
+                  <option key={country.code} value={country.code}>
+                    {country.flag} {country.name} (+{country.dialCode})
+                  </option>
+                ))}
+              </select>
+              <label className="sr-only" htmlFor="employee-profile-phone">رقم الهاتف</label>
+              <input
+                id="employee-profile-phone"
+                className="input w-full min-w-0"
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel-national"
+                maxLength={18}
+                placeholder="رقم الهاتف المحلي"
+                value={phone}
+                onChange={(event) => {
+                  setPhone(event.target.value);
+                  setPhoneError("");
+                  setPhoneMessage("");
+                }}
+                disabled={loading || phoneSaving || profileStatus !== "active"}
+                dir="ltr"
+              />
+            </div>
+            <p className="text-xs text-muted-foreground" dir="rtl">
+              سيتم حفظ الرقم بالصيغة الدولية: +{PHONE_COUNTRIES.find((country) => country.code === phoneCountry)?.dialCode || "963"} ثم رقمك المحلي.
+            </p>
             <button
               type="submit"
               className="btn-primary w-full"
