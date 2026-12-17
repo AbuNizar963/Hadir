@@ -17,8 +17,21 @@ import { getBackendSettings, saveBackendSettings } from "@/lib/backend";
 import { setD1View } from "@/lib/d1View";
 import { compressProfileImageDataUrl } from "@/lib/imageCompression";
 
-const clean = (values: string[]) =>
-  Array.from(new Set(values.map((v) => v.trim()).filter(Boolean)));
+const normalizeSpecialtyName = (value: string) =>
+  value.normalize("NFC").trim().replace(/\\s+/g, " ").toLocaleLowerCase();
+
+const clean = (values: string[]) => {
+  const seen = new Set<string>();
+  return values.reduce<string[]>((result, value) => {
+    const trimmed = value.normalize("NFC").trim().replace(/\\s+/g, " ");
+    const key = normalizeSpecialtyName(trimmed);
+    if (trimmed && !seen.has(key)) {
+      seen.add(key);
+      result.push(trimmed);
+    }
+    return result;
+  }, []);
+};
 const COMPANY_LOGO_API = getBackendApiUrl("/api/company/logo");
 
 function currentCompanyLogoUrl(
@@ -325,12 +338,16 @@ export default function CompanySpecialtiesPanel() {
   }
 
   const add = () => {
-    const v = value.trim();
-    if (v && !items.includes(v)) {
-      void persist({ specialties: [...items, v] }).then((saved) => {
-        if (saved) setValue("");
-      });
+    const v = value.normalize("NFC").trim().replace(/\\s+/g, " ");
+    if (!v || saving || !hydrated) return;
+    const key = normalizeSpecialtyName(v);
+    if (items.some((item) => normalizeSpecialtyName(item) === key)) {
+      setMessage("هذا الاختصاص موجود بالفعل. لا يمكن إضافة الاسم نفسه مرتين.");
+      return;
     }
+    void persist({ specialties: [...items, v] }).then((saved) => {
+      if (saved) setValue("");
+    });
   };
 
   const beginSpecialtyEdit = (index: number) => {
@@ -345,10 +362,11 @@ export default function CompanySpecialtiesPanel() {
       setMessage("اكتب اسم الاختصاص قبل الحفظ.");
       return;
     }
-    const normalizedName = nextName.toLocaleLowerCase();
+    const normalizedName = normalizeSpecialtyName(nextName);
     const alreadyExists = items.some(
       (item, itemIndex) =>
-        itemIndex !== index && item.toLocaleLowerCase() === normalizedName,
+        itemIndex !== index &&
+        normalizeSpecialtyName(item) === normalizedName,
     );
     if (alreadyExists) {
       setMessage("هذا الاختصاص موجود بالفعل.");
