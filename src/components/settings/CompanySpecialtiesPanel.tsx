@@ -400,9 +400,55 @@ export default function CompanySpecialtiesPanel() {
         </div>
       </summary>
       <div className="border-t-0 p-5 sm:p-7">
-        <div className="space-y-4">
-          <div className="space-y-4">
-            <label className="block text-xs font-bold text-muted-foreground">
+        <section className="overflow-hidden rounded-2xl border border-border/70 bg-background/35 p-4 shadow-sm sm:p-5" aria-label="هوية الشركة">
+          <div className="flex flex-col items-center text-center">
+            <div className="grid h-28 w-28 place-items-center overflow-hidden rounded-2xl border border-primary/15 bg-gradient-to-br from-primary/10 via-background to-background shadow-inner sm:h-32 sm:w-32">
+              {displayedLogo ? (
+                <img
+                  src={displayedLogo}
+                  alt={brandName.trim() || "شعار الشركة"}
+                  className="h-full w-full object-contain p-3"
+                />
+              ) : (
+                <ImagePlus
+                  className="h-9 w-9 text-muted-foreground/40"
+                  aria-hidden="true"
+                />
+              )}
+            </div>
+            <div className="mt-3 text-sm font-black">شعار الشركة</div>
+            <div className="mt-3 flex items-center justify-center gap-2">
+              <label
+                className={`grid h-10 w-10 cursor-pointer place-items-center rounded-xl border border-border bg-background text-primary shadow-sm transition hover:border-primary/40 hover:bg-primary/10 ${saving || !hydrated ? "pointer-events-none opacity-50" : ""}`}
+                title="تعديل الشعار"
+                aria-label="تعديل الشعار"
+              >
+                <Pencil className="h-4 w-4" />
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="sr-only"
+                  disabled={saving || !hydrated}
+                  onChange={(e) => {
+                    const f = e.currentTarget.files?.[0];
+                    e.currentTarget.value = "";
+                    void handleLogo(f);
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                disabled={saving || !hydrated || !brandLogo}
+                onClick={() => void removeLogo()}
+                className="grid h-10 w-10 place-items-center rounded-xl border border-border bg-background text-destructive shadow-sm transition hover:border-destructive/40 hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-40"
+                title="حذف الشعار"
+                aria-label="حذف الشعار"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-5 h-px w-full bg-border/70" />
+            <label className="mt-4 block w-full text-right text-xs font-bold text-muted-foreground">
               اسم الشركة / الجهة
               <div className="relative mt-2">
                 <input
@@ -416,14 +462,14 @@ export default function CompanySpecialtiesPanel() {
                     }
                   }}
                   maxLength={120}
-                  className="input h-11 w-full rounded-xl pl-12"
+                  className="input h-12 w-full rounded-xl pl-12"
                   placeholder="مثال: شركة أو مؤسسة"
                 />
                 <button
                   type="button"
                   disabled={saving || !hydrated || !brandName.trim()}
                   onClick={() => void persist({ brandName: brandName.trim() })}
-                  className="absolute left-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-lg text-primary transition hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="absolute left-2 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-lg text-primary transition hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-40"
                   title="حفظ اسم الشركة"
                   aria-label="حفظ اسم الشركة"
                 >
@@ -431,61 +477,14 @@ export default function CompanySpecialtiesPanel() {
                 </button>
               </div>
             </label>
-            <div className="flex flex-col items-center rounded-2xl border border-border/70 bg-background/50 p-4 text-center">
-              <div className="text-sm font-black">شعار الشركة</div>
-              <div className="mt-3 grid h-24 w-24 place-items-center overflow-hidden rounded-2xl border border-border bg-background shadow-inner">
-                {displayedLogo ? (
-                  <img
-                    src={displayedLogo}
-                    alt={brandName.trim() || "شعار الشركة"}
-                    className="h-full w-full object-contain p-2"
-                  />
-                ) : (
-                  <ImagePlus
-                    className="h-8 w-8 text-muted-foreground/40"
-                    aria-hidden="true"
-                  />
-                )}
-              </div>
-              <div className="mt-3 flex items-center justify-center gap-2">
-                <label
-                  className={`grid h-9 w-9 cursor-pointer place-items-center rounded-lg bg-background text-primary shadow-sm ring-1 ring-border transition hover:bg-primary hover:text-primary-foreground ${saving || !hydrated ? "pointer-events-none opacity-50" : ""}`}
-                  title="تعديل الشعار"
-                  aria-label="تعديل الشعار"
-                >
-                  <Pencil className="h-4 w-4" />
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="sr-only"
-                    disabled={saving || !hydrated}
-                    onChange={(e) => {
-                      const f = e.currentTarget.files?.[0];
-                      e.currentTarget.value = "";
-                      void handleLogo(f);
-                    }}
-                  />
-                </label>
-                <button
-                  type="button"
-                  disabled={saving || !hydrated || !brandLogo}
-                  onClick={() => void removeLogo()}
-                  className="grid h-9 w-9 place-items-center rounded-lg bg-background text-destructive shadow-sm ring-1 ring-border transition hover:bg-destructive hover:text-destructive-foreground disabled:cursor-not-allowed disabled:opacity-40"
-                  title="حذف الشعار"
-                  aria-label="حذف الشعار"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-              {saving && (
-                <div className="mt-2 text-[11px] text-primary">جارٍ الحفظ…</div>
-              )}
-            </div>{" "}
+            {saving && (
+              <div className="mt-2 text-[11px] text-primary">جارٍ الحفظ…</div>
+            )}
           </div>
-        </div>
+        </section>
         <div className="mt-5 border-t border-border/60 pt-5">
-          <div className="flex items-start gap-3">
-            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
+          <div className="flex w-full min-w-0 items-center gap-3">
+            <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
               <BriefcaseBusiness className="h-5 w-5" />
             </div>
             <div className="min-w-0 flex-1">
@@ -493,7 +492,10 @@ export default function CompanySpecialtiesPanel() {
               <p className="mt-1 text-xs leading-5 text-muted-foreground">
                 تُستخدم عند إضافة الموظفين وفي التقارير.
               </p>
-              <div className="mt-3 flex gap-2">
+            </div>
+          </div>
+          <div className="mt-4 w-full min-w-0">
+              <div className="flex w-full min-w-0 gap-2">
                 <input
                   type="text"
                   value={value}
@@ -635,7 +637,6 @@ export default function CompanySpecialtiesPanel() {
                   ))
                 )}
               </div>
-            </div>
           </div>
         </div>
       </div>
