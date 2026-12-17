@@ -9,6 +9,7 @@ import {
 } from "./system-timezone";
 import { dayKey } from "./enterprise/time";
 import { isSessionExpired } from "./session-expiry";
+import { isDeviceAllowedForLogin } from "./deviceSecurity";
 import {
   employeeStatusFromLifecycle,
   listEmployeeLifecycleEventsForEmployees,
@@ -720,9 +721,35 @@ export default {
             400,
             origin,
           );
-        let boundDeviceId = String(employee.device_id || "").trim();
-        let boundDeviceLabel = String(employee.device_label || "").trim();
-        if (boundDeviceId && incomingDeviceId !== boundDeviceId) {
+        const resetPending = Boolean(employee.device_binding_reset_at);
+        if (
+          !isDeviceAllowedForLogin(
+            employee.device_binding_reset_at,
+            employee.device_binding_allowed_id,
+            incomingDeviceId,
+          )
+        ) {
+          return json(
+            {
+              code: "DEVICE_REBIND_DEVICE_MISMATCH",
+              error:
+                "هذا الهاتف ليس الهاتف المحدد في موافقة الإدارة. استخدم الهاتف المعتمد أو راجع الإدارة.",
+            },
+            403,
+            origin,
+          );
+        }
+        let boundDeviceId = resetPending
+          ? incomingDeviceId
+          : String(employee.device_id || "").trim();
+        let boundDeviceLabel = resetPending
+          ? incomingDeviceLabel
+          : String(employee.device_label || "").trim();
+        if (
+          !resetPending &&
+          boundDeviceId &&
+          incomingDeviceId !== boundDeviceId
+        ) {
           return json(
             {
               code: "DEVICE_ALREADY_BOUND",
