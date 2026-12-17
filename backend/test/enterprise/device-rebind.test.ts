@@ -323,6 +323,11 @@ test("approved replacement login rejects other devices before reserving the bind
      )`,
   );
 
+  const executionContext = {
+    waitUntil: (promise: Promise<unknown>) => {
+      void promise;
+    },
+  } as any;
   const login = (deviceId: string) =>
     worker.fetch(
       request("/api/auth/login", "POST", {
@@ -333,7 +338,7 @@ test("approved replacement login rejects other devices before reserving the bind
         deviceFingerprint: "approved-login-fingerprint",
       }),
       { DB: d1 as any, APP_ORIGIN: "https://hadir.local" } as any,
-      {} as any,
+      executionContext,
     );
 
   const rejected = await login("unapproved-login-device-9016");
