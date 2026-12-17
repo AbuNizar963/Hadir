@@ -91,7 +91,7 @@ def main() -> None:
     verify_directory(STAGE_MIGRATIONS, "stage migration directory")
     print(
         "Employee job-role backfill verified on isolated SQLite: all employees receive "
-        "the default rank, the four exact exceptions are preserved, surrounding name "
+        "rank شرطي for current employees without an exception, the four exact ranks are preserved, surrounding name "
         "whitespace is normalized, no other employee fields change, and production/stage "
         "migration SQL is identical."
     )
