@@ -3,6 +3,14 @@ import { access, readdir, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 
 const root = process.cwd();
+const documentHtml = await readFile(join(root, "index.html"), "utf8");
+const viewportContent = documentHtml.match(/<meta\\s+name=["\']viewport["\']\\s+content=["\']([^"\']+)["\']/i)?.[1];
+assert.ok(viewportContent, "The document must declare a responsive viewport.");
+assert.ok(
+  !/\\bmaximum-scale\\s*=|\\buser-scalable\\s*=\\s*(?:no|0)\\b/i.test(viewportContent),
+  "The mobile viewport must not disable or restrict user zoom.",
+);
+
 const routeSource = await readFile(join(root, "src/App.tsx"), "utf8");
 const declaredRoutes = [...routeSource.matchAll(/<Route\s+path=["']([^"']+)["']/g)].map((match) => match[1]);
 assert.ok(declaredRoutes.includes("*"), "React Router must declare a not-found route.");
