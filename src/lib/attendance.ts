@@ -246,7 +246,7 @@ export async function recordAttendance(
     const index = employees.findIndex((item) => item.id === employee!.id);
     if (index >= 0) {
       employees[index] = { ...employees[index], deviceId };
-      saveEmployees(employees);
+      await saveEmployees(employees);
     }
   } else if (employee.deviceId && employee.deviceId !== deviceId) {
     return {
