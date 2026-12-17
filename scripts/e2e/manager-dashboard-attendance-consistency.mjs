@@ -125,6 +125,14 @@ try {
       }
       if (requestPath === "/api/manager/attendance-center") {
         window.__attendanceCenterCalls += 1;
+        if (localStorage.getItem("e2e.failAttendanceCenter") === "true") {
+          return Promise.resolve(
+            new Response(JSON.stringify({ error: "تعذر تحميل بيانات الاختبار" }), {
+              status: 503,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
         return Promise.resolve(
           new Response(JSON.stringify(mockCenterResponse), {
             status: 200,
@@ -192,7 +200,18 @@ try {
   const centerFetchCalls = await page.evaluate(() => window.__attendanceCenterCalls || 0);
   if (centerCalls + centerFetchCalls < 1) throw new Error("لم تستدعِ اللوحة واجهة attendance-center");
 
-  console.log("PASS: manager dashboard cards match central attendance-engine classifications.");
+  await page.evaluate(() => localStorage.setItem("e2e.failAttendanceCenter", "true"));
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.getByText("تعذر تحميل بيانات الحضور").waitFor();
+  if (await page.getByText("لا توجد نتائج مطابقة.").count()) {
+    throw new Error("عرضت اللوحة حالة النتائج الفارغة بعد فشل التحميل.");
+  }
+
+  await page.evaluate(() => localStorage.removeItem("e2e.failAttendanceCenter"));
+  await page.getByRole("button", { name: "إعادة المحاولة" }).click();
+  await page.locator('span[title="حاضر الموظف"]').waitFor();
+
+  console.log("PASS: dashboard counts, failed-load state, and retry behavior are correct.");
 } finally {
   await browser.close();
 }

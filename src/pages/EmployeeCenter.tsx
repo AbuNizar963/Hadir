@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { currentSession } from "@/lib/auth";
 import EmployeeDigitalCard from "@/components/employee/EmployeeDigitalCard";
+import LoadFailureNotice from "@/components/LoadFailureNotice";
 import {
   getBackendAttendance,
   getBackendEmployeeProfile,
@@ -45,6 +46,22 @@ const tabs = [
   ["security", "الأمان", "الحساب والملف الشخصي", ShieldCheck],
 ] as const;
 type Tab = (typeof tabs)[number][0];
+type EmployeeLoadKey =
+  | "attendance"
+  | "requests"
+  | "leaveTypes"
+  | "leaveBalances"
+  | "leaveRequests"
+  | "timezone";
+
+const employeeLoadLabels: Record<EmployeeLoadKey, string> = {
+  attendance: "سجل الحضور",
+  requests: "طلبات الاستئذان والانصراف",
+  leaveTypes: "أنواع الإجازات",
+  leaveBalances: "أرصدة الإجازات",
+  leaveRequests: "طلبات الإجازة",
+  timezone: "المنطقة الزمنية للمؤسسة",
+};
 
 async function loadAvatarDataUrl(employeeId: string): Promise<string | null> {
   const token =
@@ -211,11 +228,15 @@ export default function EmployeeCenter() {
   );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [secondaryFailures, setSecondaryFailures] = useState<EmployeeLoadKey[]>([]);
+  const [retrying, setRetrying] = useState(false);
+  const [retryVersion, setRetryVersion] = useState(0);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (!session) return;
     let alive = true;
+    setRetrying(true);
     (async () => {
       try {
         // Load the profile independently: attendance/requests must never hide a valid employee session.
@@ -266,26 +287,49 @@ export default function EmployeeCenter() {
           setMonth(zonedMonthStart(new Date(), timezoneResult.value.timezone));
           setLeaveTimezoneLoaded(true);
         }
-        const secondaryErrors = [attendanceResult, requestsResult, leaveTypesResult, leaveBalancesResult, leaveRequestsResult, timezoneResult].filter(
-          (result) => result.status === "rejected",
-        );
-        if (secondaryErrors.length) {
+        const failedSources: EmployeeLoadKey[] = [];
+        if (attendanceResult.status === "rejected") failedSources.push("attendance");
+        if (requestsResult.status === "rejected") failedSources.push("requests");
+        if (leaveTypesResult.status === "rejected") failedSources.push("leaveTypes");
+        if (leaveBalancesResult.status === "rejected") failedSources.push("leaveBalances");
+        if (leaveRequestsResult.status === "rejected") failedSources.push("leaveRequests");
+        if (timezoneResult.status === "rejected") failedSources.push("timezone");
+        setSecondaryFailures(failedSources);
+        if (failedSources.length) {
           console.warn(
             "HADIR employee secondary data load failed",
-            secondaryErrors,
+            failedSources,
           );
         }
       } catch (e) {
         if (alive)
           setError(e instanceof Error ? e.message : "تعذر تحميل مركز الموظف");
       } finally {
-        if (alive) setLoading(false);
+        if (alive) {
+          setLoading(false);
+          setRetrying(false);
+        }
       }
     })();
     return () => {
       alive = false;
     };
-  }, [session, session?.employeeId]);
+  }, [session, session?.employeeId, retryVersion]);
+
+  const retrySecondaryData = () => {
+    setError("");
+    setSecondaryFailures([]);
+    setRetrying(true);
+    setRetryVersion((value) => value + 1);
+  };
+
+  const retryProfileLoad = () => {
+    setError("");
+    setSecondaryFailures([]);
+    setLoading(true);
+    setRetrying(true);
+    setRetryVersion((value) => value + 1);
+  };
 
   const submitLeave = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -465,9 +509,13 @@ export default function EmployeeCenter() {
   if (error || !employee)
     return (
       <div className="py-16 text-center">
-        <div className="text-destructive text-sm">
-          {error || "تعذر تحميل بيانات الموظف"}
-        </div>
+        <LoadFailureNotice
+          className="mx-auto max-w-xl text-right"
+          title="تعذر تحميل بيانات الموظف"
+          description={error || "تعذر العثور على ملف الموظف المرتبط بالجلسة."}
+          onRetry={retryProfileLoad}
+          retrying={retrying || loading}
+        />
         <Link className="btn-primary inline-flex mt-4" to="/employee">
           العودة
         </Link>
@@ -569,6 +617,15 @@ export default function EmployeeCenter() {
         />
       )}
 
+      {secondaryFailures.length > 0 && (
+        <LoadFailureNotice
+          title="تعذر تحميل بعض بيانات مركز الموظف"
+          description={`تعذر تحميل: ${secondaryFailures.map((key) => employeeLoadLabels[key]).join("، ")}. الأقسام المتأثرة لا تؤكد أن البيانات غير موجودة.`}
+          onRetry={retrySecondaryData}
+          retrying={retrying}
+        />
+      )}
+
       {tab === "overview" && (
         <>
           <section className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -605,7 +662,17 @@ export default function EmployeeCenter() {
                   </span>
                 </div>
               ))}
-              {!pairs.length && <Empty />}
+              {!pairs.length &&
+                (secondaryFailures.includes("attendance") ? (
+                  <LoadFailureNotice
+                    title="تعذر تحميل سجل الحضور"
+                    description="لا يمكن اعتبار سجل الحضور فارغًا قبل نجاح التحميل."
+                    onRetry={retrySecondaryData}
+                    retrying={retrying}
+                  />
+                ) : (
+                  <Empty />
+                ))}
             </div>
           </section>
         </>
@@ -653,6 +720,15 @@ export default function EmployeeCenter() {
               </button>
             </div>
           </div>
+          {secondaryFailures.includes("attendance") && (
+            <LoadFailureNotice
+              className="mt-5"
+              title="تعذر تحميل بيانات التقويم"
+              description="لا يمكن تأكيد خلو أيام الشهر من سجلات الحضور."
+              onRetry={retrySecondaryData}
+              retrying={retrying}
+            />
+          )}
           <div className="grid grid-cols-7 gap-2 mt-5">
             {["أحد", "اثن", "ثلث", "أرب", "خمي", "جمع", "سبت"].map((x) => (
               <div
@@ -732,7 +808,17 @@ export default function EmployeeCenter() {
                   </div>
                 </div>
               ))}
-            {!attendance.length && <Empty />}
+            {!attendance.length &&
+              (secondaryFailures.includes("attendance") ? (
+                <LoadFailureNotice
+                  title="تعذر تحميل سجل النشاط"
+                  description="لا يمكن تأكيد عدم وجود عمليات حضور أو انصراف."
+                  onRetry={retrySecondaryData}
+                  retrying={retrying}
+                />
+              ) : (
+                <Empty />
+              ))}
           </div>
         </section>
       )}
@@ -783,6 +869,16 @@ export default function EmployeeCenter() {
             </button>
           </div>
           {leaveError && <div className="mt-4 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{leaveError}</div>}
+          {secondaryFailures.includes("leaveTypes") && (
+            <div className="mt-3 text-sm text-destructive" role="status">
+              تعذر تحميل أنواع الإجازات، لذلك لا يمكن فتح نموذج طلب الإجازة. أعد المحاولة من التنبيه أعلاه.
+            </div>
+          )}
+          {secondaryFailures.includes("timezone") && (
+            <div className="mt-3 text-sm text-destructive" role="status">
+              تعذر تحميل المنطقة الزمنية للمؤسسة؛ لن يتم إرسال طلب إجازة حتى ينجح تحميلها.
+            </div>
+          )}
           {leaveFormOpen && <form onSubmit={submitLeave} className="mt-5 grid gap-3 rounded-2xl border border-primary/20 bg-primary/5 p-4 sm:grid-cols-2">
             <div className="font-black sm:col-span-2">{editingLeaveId ? "تعديل طلب الإجازة المعاد" : "طلب إجازة جديد"}</div>
             <label className="text-xs font-bold">نوع الإجازة
@@ -820,7 +916,13 @@ export default function EmployeeCenter() {
                     : "دقيقة";
               return <div key={`${balance.leave_type_id}:${balance.period_start}`} className="rounded-2xl border border-border/60 p-3"><div className="text-[10px] text-muted-foreground">{type?.name || "رصيد إجازة"}</div><div className="mt-1 text-lg font-black">{Number(amount.toFixed(2)).toLocaleString("ar-EG", { maximumFractionDigits: 2 })}<span className="mr-1 text-xs font-normal text-muted-foreground">{unitLabel}</span></div></div>;
             })}
-            {!leaveBalances.length && <div className="col-span-full rounded-xl border border-dashed p-3 text-center text-xs text-muted-foreground">لا يوجد رصيد إجازة مسجل بعد.</div>}
+            {!leaveBalances.length && (secondaryFailures.includes("leaveBalances") ? (
+              <div className="col-span-full rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-center text-xs text-destructive">
+                تعذر تحميل رصيد الإجازة؛ لا يمكن تأكيد عدم وجود رصيد.
+              </div>
+            ) : (
+              <div className="col-span-full rounded-xl border border-dashed p-3 text-center text-xs text-muted-foreground">لا يوجد رصيد إجازة مسجل بعد.</div>
+            ))}
           </div>
           <div className="mt-5 space-y-3">
             {[...leaveRequests, ...requests].map((r) => (
@@ -876,7 +978,15 @@ export default function EmployeeCenter() {
                 {r.leave_type_id && <LeaveAttachments requestId={String(r.id)} />}
               </div>
             ))}
-            {!requests.length && !leaveRequests.length && <Empty text="لا توجد طلبات حتى الآن." />}
+            {!requests.length && !leaveRequests.length && (
+              secondaryFailures.includes("requests") || secondaryFailures.includes("leaveRequests") ? (
+                <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-center text-sm text-destructive">
+                  تعذر تحميل الطلبات؛ لا يمكن تأكيد أن سجل الطلبات فارغ.
+                </div>
+              ) : (
+                <Empty text="لا توجد طلبات حتى الآن." />
+              )
+            )}
           </div>
           </div>
         </section>

@@ -1,6 +1,7 @@
 import { getBackendApiUrl } from "@/lib/apiUrl";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import ManagerLayout from "@/components/layout/ManagerLayout";
+import LoadFailureNotice from "@/components/LoadFailureNotice";
 import {
   getBackendAdmins,
   getBackendHrLeaveRequests,
@@ -147,8 +148,10 @@ async function markRelatedRequestNotificationsRead(request: any) {
 export default function ManagerRequests() {
   const [requests, setRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
   const loadingRef = useRef(false);
   const queuedRef = useRef(false);
 
@@ -160,6 +163,8 @@ export default function ManagerRequests() {
 
     loadingRef.current = true;
     queuedRef.current = false;
+    setRefreshing(true);
+    setLoadError("");
 
     try {
       setError("");
@@ -203,9 +208,10 @@ export default function ManagerRequests() {
         JSON.stringify(previous) === JSON.stringify(next) ? previous : next,
       );
     } catch (e) {
-      setError(e instanceof Error ? e.message : "تعذر تحميل الطلبات");
+      setLoadError(e instanceof Error ? e.message : "تعذر تحميل الطلبات");
     } finally {
       loadingRef.current = false;
+      setRefreshing(false);
       if (initial) setLoading(false);
 
       if (queuedRef.current) {
@@ -461,7 +467,9 @@ export default function ManagerRequests() {
             </p>
           </div>
           <span className="badge bg-primary/15 text-primary">
-            {pending.length} بانتظار المراجعة
+            {loadError
+              ? "تعذر التحقق من الطلبات"
+              : `${pending.length} بانتظار المراجعة`}
           </span>
         </div>
       </section>
@@ -473,11 +481,29 @@ export default function ManagerRequests() {
         </div>
       )}
 
+      {loadError && (
+        <LoadFailureNotice
+          className="mt-4"
+          title={requests.length ? "تعذر تحديث الطلبات" : "تعذر تحميل الطلبات"}
+          description={
+            requests.length
+              ? "تعذر جلب أحدث البيانات؛ المعروض هو آخر ما تم تحميله بنجاح."
+              : "لم نتمكن من التحقق من الطلبات، لذلك لا يمكن اعتبار القائمة فارغة."
+          }
+          onRetry={() => void load(false)}
+          retrying={refreshing}
+        />
+      )}
+
       {loading ? (
         <div className="hud-card p-5 text-center mt-4">جارٍ تحميل الطلبات…</div>
       ) : (
         <>
-          {pending.length === 0 ? (
+          {pending.length === 0 && loadError ? (
+            <div className="hud-card p-5 text-center text-sm text-muted-foreground mt-4">
+              تعذر التحقق من وجود طلبات بانتظار المراجعة.
+            </div>
+          ) : pending.length === 0 ? (
             <div className="hud-card p-5 text-center text-sm text-muted-foreground mt-4">
               لا توجد طلبات بانتظار المراجعة.
             </div>

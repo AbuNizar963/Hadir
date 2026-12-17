@@ -10,6 +10,7 @@ import {
   Search,
 } from "lucide-react";
 import ManagerLayout from "@/components/layout/ManagerLayout";
+import LoadFailureNotice from "@/components/LoadFailureNotice";
 import type { DailyStatusRow } from "@/lib/dailyStatus";
 import { getAttendanceCenter } from "@/lib/professionalAttendanceReport";
 import { todayKey } from "@/lib/utils";
@@ -85,6 +86,9 @@ export default function ManagerDashboard() {
   const [rows, setRows] = useState<DailyStatusRow[]>([]);
   const [restRows, setRestRows] = useState<DailyStatusRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [retryVersion, setRetryVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
@@ -104,6 +108,7 @@ export default function ManagerDashboard() {
 
       inFlight = true;
       queued = false;
+      setRefreshing(true);
 
       try {
         const center = await getAttendanceCenter(today, today);
@@ -112,6 +117,7 @@ export default function ManagerDashboard() {
         const employees = center.attendance?.employees || [];
         setRows(employees as DailyStatusRow[]);
         setRestRows((center.attendance?.restEmployees || []) as DailyStatusRow[]);
+        setHasLoaded(true);
         setError(null);
         setLoading(false);
       } catch (err) {
@@ -123,13 +129,13 @@ export default function ManagerDashboard() {
         setLoading(false);
       } finally {
         inFlight = false;
+        if (active) setRefreshing(false);
         if (active && queued) {
           window.setTimeout(() => void load(), 0);
         }
       }
     };
 
-    setLoading(true);
     void load();
 
     const refresh = () => {
@@ -152,7 +158,7 @@ export default function ManagerDashboard() {
       window.removeEventListener("focus", refresh);
       window.removeEventListener("online", refresh);
     };
-  }, [today]);
+  }, [today, retryVersion]);
 
   // The central attendance engine owns the live state. Do not reinterpret
   // NOT_STARTED/ABSENT in the browser using a separate clock or timezone.
@@ -281,6 +287,11 @@ export default function ManagerDashboard() {
     ["permission", "الاستئذانات المعتمدة"],
     ["escaped", "الهارب"],
   ];
+  const retryLoad = () => {
+    setError(null);
+    if (!hasLoaded) setLoading(true);
+    setRetryVersion((value) => value + 1);
+  };
 
   return (
     <ManagerLayout
@@ -293,15 +304,20 @@ export default function ManagerDashboard() {
       })}
     >
       {error ? (
-        <section className="hud-card mb-6 border border-destructive/30 bg-destructive/5 p-4">
-          <div className="font-bold text-destructive">
-            تعذر مزامنة حالة الدوام من D1
-          </div>
-          <div className="mt-1 text-xs text-muted-foreground">{error}</div>
-        </section>
+        <LoadFailureNotice
+          className="mb-6"
+          title={hasLoaded ? "تعذر تحديث بيانات الحضور" : "تعذر تحميل بيانات الحضور"}
+          description={
+            hasLoaded
+              ? `تعذر تحديث الحالة؛ المعروض هو آخر بيانات نجح تحميلها. ${error}`
+              : `لم يتم تحميل قائمة الموظفين، لذلك لا يمكن اعتبارها فارغة. ${error}`
+          }
+          onRetry={retryLoad}
+          retrying={refreshing}
+        />
       ) : null}
 
-      <section
+      {hasLoaded && <section
         className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4"
         aria-label="حالات الدوام"
       >
@@ -377,7 +393,7 @@ export default function ManagerDashboard() {
           onClick={() => setFilter("escaped")}
           active={filter === "escaped"}
         />
-      </section>
+      </section>}
 
       <section className="hud-card p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -427,6 +443,10 @@ export default function ManagerDashboard() {
         {loading ? (
           <div className="py-8 text-center text-sm text-muted-foreground">
             جاري مزامنة الحالة الحالية من D1…
+          </div>
+        ) : error && !hasLoaded ? (
+          <div className="py-8 text-center text-sm text-muted-foreground">
+            تعذر تحميل قائمة الموظفين؛ أعد المحاولة من التنبيه أعلاه.
           </div>
         ) : filteredRows.length === 0 ? (
           <div className="py-8 text-center text-sm text-muted-foreground">

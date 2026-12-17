@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { currentSession } from "@/lib/auth";
+import LoadFailureNotice from "@/components/LoadFailureNotice";
 import { getBackendAttendance, getBackendRequests } from "@/lib/backend";
 import { formatDate, formatTime, todayKey } from "@/lib/utils";
 import { getSystemTimeZone } from "@/lib/systemTimezone";
@@ -12,6 +13,7 @@ export default function EmployeeHistory() {
   const [requests, setRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [retryVersion, setRetryVersion] = useState(0);
 
   useEffect(() => {
     if (!session) {
@@ -19,6 +21,8 @@ export default function EmployeeHistory() {
       return;
     }
     let alive = true;
+    setLoading(true);
+    setError("");
     (async () => {
       try {
         const [a, r] = await Promise.all([
@@ -40,7 +44,13 @@ export default function EmployeeHistory() {
     return () => {
       alive = false;
     };
-  }, [session, nav]);
+  }, [session, nav, retryVersion]);
+
+  const retryLoad = () => {
+    setError("");
+    setLoading(true);
+    setRetryVersion((value) => value + 1);
+  };
 
   const systemTimeZone = getSystemTimeZone();
   const rows = useMemo(() => {
@@ -73,9 +83,12 @@ export default function EmployeeHistory() {
           </section>
         )}
         {error && (
-          <section className="hud-card p-5 text-sm text-destructive">
-            {error}
-          </section>
+          <LoadFailureNotice
+            title="تعذر تحميل السجل"
+            description={error}
+            onRetry={retryLoad}
+            retrying={loading}
+          />
         )}{" "}
         {!loading && !error && (
           <>

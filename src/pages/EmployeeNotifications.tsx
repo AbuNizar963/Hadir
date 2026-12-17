@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Bell, CheckCheck, RefreshCw, Trash2 } from "lucide-react";
 import { currentSession } from "@/lib/auth";
+import LoadFailureNotice from "@/components/LoadFailureNotice";
 import {
   getNotifications,
   markAllAsRead,
@@ -17,16 +18,19 @@ export default function EmployeeNotifications() {
   const userId = session?.employeeId || "";
   const [items, setItems] = useState<AppNotification[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
 
   const refresh = useCallback(async () => {
     setLoading(true);
+    setLoadError("");
 
     try {
       await syncNotificationsFromD1();
       setItems(userId ? getNotifications(userId) : getNotifications());
     } catch {
       setItems(userId ? getNotifications(userId) : []);
+      setLoadError("تعذر الاتصال بالخادم لمزامنة الإشعارات.");
     } finally {
       setLoading(false);
     }
@@ -158,7 +162,9 @@ export default function EmployeeNotifications() {
 
         <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
           <span>
-            {unread > 0
+            {loadError && items.length === 0
+              ? "تعذر التحقق من حالة الإشعارات"
+              : unread > 0
               ? `${unread} إشعار غير مقروء`
               : "لا توجد إشعارات غير مقروءة"}
           </span>
@@ -186,6 +192,15 @@ export default function EmployeeNotifications() {
           <div className="p-8 text-center text-sm text-muted-foreground">
             جارٍ تحميل الإشعارات...
           </div>
+        ) : loadError && items.length === 0 ? (
+          <div className="p-4">
+            <LoadFailureNotice
+              title="تعذر تحميل الإشعارات"
+              description="لا يمكن تأكيد أن صندوق الإشعارات فارغ الآن. تحقق من الاتصال ثم أعد المحاولة."
+              onRetry={() => void refresh()}
+              retrying={loading}
+            />
+          </div>
         ) : items.length === 0 ? (
           <div className="p-10 text-center">
             <Bell className="mx-auto h-9 w-9 text-muted-foreground/50" />
@@ -195,6 +210,17 @@ export default function EmployeeNotifications() {
             </div>
           </div>
         ) : (
+          <>
+          {loadError && (
+            <div className="p-4 pb-0">
+              <LoadFailureNotice
+                title="تعذر تحديث الإشعارات"
+                description="الإشعارات المعروضة محفوظة محليًا وقد لا تتضمن أحدث التغييرات."
+                onRetry={() => void refresh()}
+                retrying={loading}
+              />
+            </div>
+          )}
           <ul className="divide-y divide-border">
             {items.map((notification) => (
               <li
@@ -243,6 +269,7 @@ export default function EmployeeNotifications() {
               </li>
             ))}
           </ul>
+          </>
         )}
       </section>
     </div>
