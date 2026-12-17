@@ -720,7 +720,7 @@ export default function ManagerSettings() {
   const generateQr = () =>
     setS((prev) => ({
       ...prev,
-      qrCode: `HADIR-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
+      qrCode: `HADIR-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${(crypto.getRandomValues(new Uint32Array(1))[0] % 60466176).toString(36).padStart(5, "0").toUpperCase()}`,
     }));
   const printQr = () => {
     const sheet = printRef.current;
