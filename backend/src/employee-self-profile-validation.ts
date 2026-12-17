@@ -20,7 +20,7 @@ export function validateEmployeePhone(value: unknown): EmployeePhoneValidation {
     return { ok: false, error: "أدخل رقم هاتف صحيحًا لا يتجاوز 24 محرفًا." };
   }
 
-  if (!/^\+?[0-9\s().-]+$/.test(phone)) {
+  if (!/^\+?[0-9](?:[0-9\s().-]*[0-9])$/.test(phone)) {
     return { ok: false, error: "رقم الهاتف يحتوي على محارف غير مسموح بها." };
   }
 
