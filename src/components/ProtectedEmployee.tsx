@@ -96,7 +96,7 @@ export default function ProtectedEmployee({ children }: Props) {
         dir="rtl"
         className="min-h-screen flex items-center justify-center p-6"
       >
-        جاري التحقق من جلسة الموظف…
+        جارٍ التحقق من جلسة الموظف…
       </div>
     );
   }

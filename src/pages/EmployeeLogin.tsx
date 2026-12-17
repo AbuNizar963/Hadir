@@ -220,7 +220,7 @@ export default function EmployeeLogin() {
                 className="btn-primary w-full py-3.5 rounded-2xl font-extrabold text-base"
                 disabled={loading}
               >
-                {loading ? "جاري التحقق…" : "تسجيل الدخول"}
+                {loading ? "جارٍ التحقق…" : "تسجيل الدخول"}
               </button>
             </form>
             <div className="mt-5 grid grid-cols-2 gap-2 text-center">

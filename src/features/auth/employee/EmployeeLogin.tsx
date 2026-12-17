@@ -194,7 +194,7 @@ export default function EmployeeLogin() {
             <form onSubmit={submit} className="mt-5 space-y-4">
               <div>
                 <label
-                  className="block text-sm text-semibold mb-1.5"
+                  className="block text-sm font-semibold mb-1.5"
                   htmlFor="employee-job-number"
                 >
                   الرقم الوظيفي
@@ -272,7 +272,7 @@ export default function EmployeeLogin() {
                 disabled={loading}
                 aria-busy={loading}
               >
-                {loading ? "جاري التحقق..." : "دخول الموظف"}
+                {loading ? "جارٍ التحقق..." : "دخول الموظف"}
               </button>
             </form>
 
