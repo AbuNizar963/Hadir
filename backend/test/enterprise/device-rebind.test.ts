@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createTestDb } from "./d1";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { handleWorkforce } from "../../src/workforce";
 import { handleDeviceRebind } from "../../src/device-rebind-api";
 import { bindEmployeeDevice } from "../../src/deviceSecurity";
@@ -43,9 +45,20 @@ function prepareDeviceSchema(d1: ReturnType<typeof createTestDb>["d1"]) {
   d1.exec("ALTER TABLE employees ADD COLUMN device_id TEXT");
   d1.exec("ALTER TABLE employees ADD COLUMN device_label TEXT");
   d1.exec("ALTER TABLE employees ADD COLUMN device_fingerprint TEXT");
-  d1.exec("ALTER TABLE employees ADD COLUMN device_binding_reset_at TEXT");
   d1.exec("ALTER TABLE employees ADD COLUMN device_bound_at TEXT");
   d1.exec("ALTER TABLE employees ADD COLUMN device_last_seen_at TEXT");
+  d1.exec(
+    "CREATE TABLE auth_sessions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, user_type TEXT NOT NULL)",
+  );
+  d1.exec(
+    readFileSync(resolve(process.cwd(), "migrations/0004_z_device_security.sql"), "utf8"),
+  );
+  d1.exec(
+    readFileSync(resolve(process.cwd(), "migrations/0006_device_reset_marker.sql"), "utf8"),
+  );
+  d1.exec(
+    readFileSync(resolve(process.cwd(), "migrations/0006_fix_device_rebind_reset.sql"), "utf8"),
+  );
   d1.exec(`
     CREATE TABLE device_rebind_requests (
       id TEXT PRIMARY KEY,
@@ -242,7 +255,16 @@ test("device approval is single-winner and only the winner resets the binding", 
   const { d1 } = createTestDb();
   prepareDeviceSchema(d1);
   d1.exec(
-    "INSERT INTO employees(id,job_number,name,pin_hash,status,device_id,device_label) VALUES('employee-1','9002','موظف','hash','active','old-device','هاتف قديم')",
+    "INSERT INTO employees(id,job_number,name,pin_hash,status,device_id,device_label,device_fingerprint,device_bound_at,device_last_seen_at) VALUES('employee-1','9002','موظف','hash','active','old-device','هاتف قديم','old-fingerprint','2026-12-01T00:00:00.000Z','2026-12-17T00:00:00.000Z')",
+  );
+  d1.exec(
+    "INSERT INTO employee_passkeys(id,employee_id,credential_id,public_key,counter,created_at) VALUES('passkey-1','employee-1','credential-1',X'0102',0,'2026-12-01T00:00:00.000Z')",
+  );
+  d1.exec(
+    "INSERT INTO webauthn_challenges(id,employee_id,kind,challenge,expires_at,created_at) VALUES('challenge-1','employee-1','registration','challenge','2026-12-18T00:00:00.000Z','2026-12-17T00:00:00.000Z')",
+  );
+  d1.exec(
+    "INSERT INTO auth_sessions(id,user_id,user_type) VALUES('session-1','employee-1','employee')",
   );
   d1.exec(
     `INSERT INTO device_rebind_requests(id,employee_id,job_number,employee_name,device_label,device_id,reason,status,created_at)
@@ -267,14 +289,34 @@ test("device approval is single-winner and only the winner resets the binding", 
   );
 
   const employee = d1.db.prepare(
-    "SELECT device_id AS deviceId FROM employees WHERE id='employee-1'",
-  ).get() as { deviceId: string | null };
+    "SELECT device_id AS deviceId, device_label AS deviceLabel, device_fingerprint AS fingerprint, device_binding_reset_at AS resetAt FROM employees WHERE id='employee-1'",
+  ).get() as {
+    deviceId: string | null;
+    deviceLabel: string | null;
+    fingerprint: string | null;
+    resetAt: string | null;
+  };
   const requestRow = d1.db.prepare(
     "SELECT status,resolved_by AS resolvedBy FROM device_rebind_requests WHERE id='request-1'",
   ).get() as { status: string; resolvedBy: string | null };
   assert.equal(employee.deviceId, null);
+  assert.equal(employee.deviceLabel, null);
+  assert.equal(employee.fingerprint, null);
+  assert.ok(employee.resetAt);
   assert.equal(requestRow.status, "approved");
   assert.equal(requestRow.resolvedBy, manager.id);
+  assert.equal(
+    Number((d1.db.prepare("SELECT COUNT(*) AS count FROM employee_passkeys").get() as { count: number }).count),
+    0,
+  );
+  assert.equal(
+    Number((d1.db.prepare("SELECT COUNT(*) AS count FROM webauthn_challenges").get() as { count: number }).count),
+    0,
+  );
+  assert.equal(
+    Number((d1.db.prepare("SELECT COUNT(*) AS count FROM auth_sessions").get() as { count: number }).count),
+    0,
+  );
 });
 
 test("rejected device request leaves the existing device binding unchanged", async () => {
