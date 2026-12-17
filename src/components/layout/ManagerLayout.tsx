@@ -357,6 +357,7 @@ export default function ManagerLayout({
           setNotifications(
             server.filter((notification) => isManagerNotificationForUser(notification, currentUserId)),
           );
+          setNotificationError("");
         }
       } catch {
         try {
@@ -663,8 +664,8 @@ export default function ManagerLayout({
     try {
       await markNotificationAsRead(id);
     } catch {
-      setNotificationError("تعذر حفظ حالة القراءة. أعد المحاولة عند عودة الاتصال.");
       await reloadNotifications();
+      setNotificationError("تعذر حفظ حالة القراءة. أعد المحاولة عند عودة الاتصال.");
     }
   };
 
@@ -677,8 +678,8 @@ export default function ManagerLayout({
     try {
       await markAllAsRead([currentUserId, "manager", "admin", "all", ""]);
     } catch {
-      setNotificationError("تعذر تعليم جميع الإشعارات كمقروءة.");
       await reloadNotifications();
+      setNotificationError("تعذر تعليم جميع الإشعارات كمقروءة.");
     }
   };
 
@@ -696,8 +697,8 @@ export default function ManagerLayout({
         ),
       );
     } catch {
-      setNotificationError("تعذر حذف الإشعارات. لم يتم تأكيد الحذف من الخادم.");
       await reloadNotifications();
+      setNotificationError("تعذر حذف الإشعارات. لم يتم تأكيد الحذف من الخادم.");
     }
   };
 
@@ -709,8 +710,8 @@ export default function ManagerLayout({
         current.filter((notification) => notification.id !== id),
       );
     } catch {
-      setNotificationError("تعذر حذف هذا الإشعار.");
       await reloadNotifications();
+      setNotificationError("تعذر حذف هذا الإشعار.");
     }
   };
 
