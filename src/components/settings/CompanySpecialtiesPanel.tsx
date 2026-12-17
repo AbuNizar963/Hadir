@@ -172,6 +172,11 @@ export default function CompanySpecialtiesPanel() {
     })();
     return () => {
       alive = false;
+      if (dragHoldTimerRef.current !== null) {
+        clearTimeout(dragHoldTimerRef.current);
+        dragHoldTimerRef.current = null;
+      }
+      pendingDragRef.current = null;
     };
   }, []);
 
@@ -283,7 +288,13 @@ export default function CompanySpecialtiesPanel() {
   }
 
   function beginSpecialtyDrag(event: PointerEvent<HTMLDivElement>, index: number) {
-    if (saving || !hydrated || event.button !== 0 || dragPointerIdRef.current !== null) return;
+    if (
+      saving ||
+      !hydrated ||
+      event.button !== 0 ||
+      dragPointerIdRef.current !== null ||
+      pendingDragRef.current !== null
+    ) return;
     event.preventDefault();
     clearPendingSpecialtyDrag();
 
