@@ -37,7 +37,7 @@ if (result.status !== 0 && diagnostics.length === 0) {
 if (unexpected.length) {
   process.stderr.write(
     "New Worker TypeScript diagnostics (not in the reviewed baseline):\n" +
-      unexpected.map((item) => `- ${item.path}: ${item.code}: ${item.message}`).join("\n") +
+      unexpected.map((item) => `- ${item.path}:${item.line}:${item.column}: ${item.code}: ${item.message}`).join("\n") +
       "\n",
   );
   process.exit(1);
