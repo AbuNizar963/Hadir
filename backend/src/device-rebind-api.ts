@@ -27,36 +27,10 @@ async function rebindSubjectHash(request: Request, jobNumber: string) {
     .join("");
 }
 
-async function rebindRateState(env: Env, subjectHash: string) {
-  const row = await env.DB.prepare(
-    "SELECT window_started_at AS windowStartedAt, locked_until AS lockedUntil FROM device_rebind_rate_limits WHERE subject_hash=? LIMIT 1",
-  )
-    .bind(subjectHash)
-    .first<{ windowStartedAt: number; lockedUntil: number | null }>();
+async function reserveRebindAttempt(env: Env, subjectHash: string) {
   const current = Date.now();
-  if (Number(row?.lockedUntil || 0) > current)
-    return {
-      allowed: false,
-      retryAfterSeconds: Math.max(
-        1,
-        Math.ceil((Number(row!.lockedUntil) - current) / 1000),
-      ),
-    };
-  if (
-    row &&
-    current - Number(row.windowStartedAt || 0) >= REBIND_WINDOW_MS
-  )
-    await env.DB.prepare(
-      "DELETE FROM device_rebind_rate_limits WHERE subject_hash=?",
-    )
-      .bind(subjectHash)
-      .run();
-  return { allowed: true, retryAfterSeconds: 0 };
-}
-
-async function recordRebindFailure(env: Env, subjectHash: string) {
   const timestamp = now();
-  await env.DB.prepare(
+  const reservation = await env.DB.prepare(
     `INSERT INTO device_rebind_rate_limits(
        subject_hash,window_started_at,failed_attempts,locked_until,updated_at
      ) VALUES(?,?,1,NULL,?)
@@ -76,23 +50,55 @@ async function recordRebindFailure(env: Env, subjectHash: string) {
            WHEN excluded.window_started_at-device_rebind_rate_limits.window_started_at>=?
            THEN 1
            ELSE device_rebind_rate_limits.failed_attempts+1
-         END)>=?
+         END)>?
          THEN excluded.window_started_at+?
          ELSE NULL
        END,
-       updated_at=excluded.updated_at`,
+       updated_at=excluded.updated_at
+     WHERE COALESCE(device_rebind_rate_limits.locked_until,0)<=?
+     RETURNING failed_attempts AS failedAttempts, locked_until AS lockedUntil`,
   )
     .bind(
       subjectHash,
-      Date.now(),
+      current,
       timestamp,
       REBIND_WINDOW_MS,
       REBIND_WINDOW_MS,
       REBIND_WINDOW_MS,
       REBIND_MAX_FAILURES,
       REBIND_LOCK_MS,
+      current,
     )
-    .run();
+    .first<{ failedAttempts: number; lockedUntil: number | null }>();
+
+  if (!reservation) {
+    const locked = await env.DB.prepare(
+      "SELECT locked_until AS lockedUntil FROM device_rebind_rate_limits WHERE subject_hash=? LIMIT 1",
+    )
+      .bind(subjectHash)
+      .first<{ lockedUntil: number | null }>();
+    const lockedUntil = Number(locked?.lockedUntil || current + REBIND_LOCK_MS);
+    return {
+      allowed: false,
+      retryAfterSeconds: Math.max(
+        1,
+        Math.ceil((lockedUntil - current) / 1000),
+      ),
+    };
+  }
+
+  const lockedUntil = Number(reservation.lockedUntil || 0);
+  if (Number(reservation.failedAttempts) > REBIND_MAX_FAILURES) {
+    return {
+      allowed: false,
+      retryAfterSeconds: Math.max(
+        1,
+        Math.ceil((lockedUntil - current) / 1000),
+      ),
+    };
+  }
+
+  return { allowed: true, retryAfterSeconds: 0 };
 }
 
 async function clearRebindFailures(env: Env, subjectHash: string) {
@@ -186,7 +192,7 @@ export async function handleDeviceRebind(
     return json({ error: "تعذر التحقق من هوية الهاتف الجديد. أعد المحاولة." }, 400, origin);
 
   const subjectHash = await rebindSubjectHash(request, job);
-  const rate = await rebindRateState(env, subjectHash);
+  const rate = await reserveRebindAttempt(env, subjectHash);
   if (!rate.allowed)
     return new Response(
       JSON.stringify({
@@ -210,10 +216,8 @@ export async function handleDeviceRebind(
   )
     .bind(job)
     .first<any>();
-  if (!employee || !(await verifyPassword(password, employee.pinHash))) {
-    await recordRebindFailure(env, subjectHash);
+  if (!employee || !(await verifyPassword(password, employee.pinHash)))
     return json({ error: "بيانات الموظف غير صحيحة" }, 401, origin);
-  }
   await clearRebindFailures(env, subjectHash);
   if (!employee.deviceId)
     return json({ error: "هذا الحساب لا يحتوي على جهاز مرتبط" }, 409, origin);
