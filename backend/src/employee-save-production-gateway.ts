@@ -147,10 +147,14 @@ function employeeOut(row: any, policyMinutes = 0, statusOverride?: string) {
   let workDays: number[] = [];
   try {
     specialties = JSON.parse(String(row.specialties_json || "[]"));
-  } catch {}
+  } catch {
+    specialties = [];
+  }
   try {
     workDays = JSON.parse(String(row.work_days_json || "[]"));
-  } catch {}
+  } catch {
+    workDays = [];
+  }
   return {
     id: String(row.id),
     jobNumber: String(row.job_number || ""),
