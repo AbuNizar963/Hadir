@@ -1,10 +1,13 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { NavLink, useLocation, useNavigate, Link } from "react-router-dom";
 import {
   Archive,
   BarChart3,
   Bell,
   Bot,
+  AlertTriangle,
+  CircleAlert,
+  RefreshCw,
   CalendarDays,
   CheckCheck,
   ClipboardCheck,
@@ -41,6 +44,7 @@ import {
 } from "@/lib/notifications";
 import { getManagerSession, setManagerSession } from "@/lib/storage";
 import { backendLogout, getBackendSystemTimeZone } from "@/lib/backend";
+import { getManagerPendingRequestCount } from "@/lib/manager-request-count";
 import {
   getDiagnostics,
   clearDiagnostics,
@@ -144,12 +148,67 @@ async function loadServerNotifications(): Promise<AppNotification[]> {
   return getNotifications();
 }
 
-async function markServerNotificationRead(id: string) {
-  markNotificationAsRead(id);
+function isManagerNotificationForUser(
+  notification: AppNotification,
+  currentUserId: string,
+): boolean {
+  return (
+    notification.userId === currentUserId ||
+    notification.userId === "manager" ||
+    notification.userId === "admin" ||
+    notification.userId === "all"
+  );
 }
 
-async function markServerNotificationsRead() {
-  markAllAsRead();
+function formatNotificationTime(value: string): string {
+  const timestamp = Date.parse(value);
+  if (!Number.isFinite(timestamp)) return "وقت غير متاح";
+
+  const elapsedSeconds = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
+  const relative = new Intl.RelativeTimeFormat("ar", { numeric: "auto" });
+
+  if (elapsedSeconds < 60) return relative.format(-elapsedSeconds, "second");
+  if (elapsedSeconds < 3600) return relative.format(-Math.floor(elapsedSeconds / 60), "minute");
+  if (elapsedSeconds < 86400) return relative.format(-Math.floor(elapsedSeconds / 3600), "hour");
+  if (elapsedSeconds < 604800) return relative.format(-Math.floor(elapsedSeconds / 86400), "day");
+
+  return new Date(timestamp).toLocaleDateString("ar-SA", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+function NotificationTypeMark({
+  type,
+  unread,
+}: {
+  type: AppNotification["type"];
+  unread: boolean;
+}) {
+  const Icon =
+    type === "success"
+      ? CheckCheck
+      : type === "warning"
+        ? AlertTriangle
+        : type === "error"
+          ? CircleAlert
+          : Bell;
+  const tone =
+    type === "success"
+      ? "bg-emerald-500/10 text-emerald-600"
+      : type === "warning"
+        ? "bg-amber-500/10 text-amber-600"
+        : type === "error"
+          ? "bg-destructive/10 text-destructive"
+          : "bg-primary/10 text-primary";
+
+  return (
+    <span className={cn("mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl", tone)}>
+      <Icon className="h-4 w-4" aria-hidden="true" />
+      <span className="sr-only">{unread ? "إشعار غير مقروء" : "إشعار مقروء"}</span>
+    </span>
+  );
 }
 
 function readTheme(): "light" | "dark" | "system" {
@@ -190,6 +249,11 @@ export default function ManagerLayout({
   );
   const topbarRef = useRef<HTMLDivElement>(null);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [notificationsLoading, setNotificationsLoading] = useState(true);
+  const [notificationsRefreshing, setNotificationsRefreshing] = useState(false);
+  const [notificationFilter, setNotificationFilter] = useState<"all" | "unread">("all");
+  const [notificationError, setNotificationError] = useState("");
+  const [pendingRequestsCount, setPendingRequestsCount] = useState<number | null>(null);
   const [showNotifications, setShowNotifications] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
@@ -290,9 +354,7 @@ export default function ManagerLayout({
         const server = await loadServerNotifications();
         if (active) {
           setNotifications(
-            server.filter(
-              (notification) => notification.userId === currentUserId,
-            ),
+            server.filter((notification) => isManagerNotificationForUser(notification, currentUserId)),
           );
         }
       } catch {
@@ -301,13 +363,7 @@ export default function ManagerLayout({
           if (active) {
             setNotifications(
               Array.isArray(all)
-                ? all.filter(
-                    (notification) =>
-                      notification.userId === currentUserId ||
-                      notification.userId === "manager" ||
-                      notification.userId === "admin" ||
-                      notification.userId === "all",
-                  )
+                ? all.filter((notification) => isManagerNotificationForUser(notification, currentUserId))
                 : [],
             );
           }
@@ -316,6 +372,7 @@ export default function ManagerLayout({
         }
       } finally {
         inFlight = false;
+        if (active) setNotificationsLoading(false);
         if (queued) {
           queued = false;
           void load();
@@ -347,13 +404,7 @@ export default function ManagerLayout({
       const all = getNotifications(currentUserId);
       setNotifications(
         Array.isArray(all)
-          ? all.filter(
-              (notification) =>
-                notification.userId === currentUserId ||
-                notification.userId === "manager" ||
-                notification.userId === "admin" ||
-                notification.userId === "all",
-            )
+          ? all.filter((notification) => isManagerNotificationForUser(notification, currentUserId))
           : [],
       );
     };
@@ -402,6 +453,67 @@ export default function ManagerLayout({
   }, [currentUserId]);
 
   useEffect(() => {
+    let active = true;
+    let inFlight = false;
+    let queued = false;
+    let timer: number | undefined;
+
+    const schedule = () => {
+      window.clearTimeout(timer);
+      if (active && document.visibilityState === "visible") {
+        timer = window.setTimeout(() => void refresh(), 120000);
+      }
+    };
+
+    const refresh = async () => {
+      if (inFlight) {
+        queued = true;
+        return;
+      }
+
+      inFlight = true;
+      try {
+        const count = await getManagerPendingRequestCount();
+        if (active) setPendingRequestsCount(count);
+      } catch (error) {
+        // Keep the last verified count instead of displaying a false zero.
+        console.warn("تعذر تحديث عدّاد الطلبات:", error);
+      } finally {
+        inFlight = false;
+        schedule();
+        if (queued && active) {
+          queued = false;
+          void refresh();
+        }
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void refresh();
+      else window.clearTimeout(timer);
+    };
+
+    void refresh();
+    window.addEventListener("hadir:manager-requests-changed", refresh);
+    window.addEventListener("hadir:cloud-data-changed", refresh);
+    window.addEventListener("hadir:d1-view-changed", refresh);
+    window.addEventListener("online", refresh);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      window.removeEventListener("hadir:manager-requests-changed", refresh);
+      window.removeEventListener("hadir:cloud-data-changed", refresh);
+      window.removeEventListener("hadir:d1-view-changed", refresh);
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [currentUserId, location.pathname]);
+
+  useEffect(() => {
     applyTheme(theme);
     try {
       localStorage.setItem(THEME_KEY, theme);
@@ -420,9 +532,24 @@ export default function ManagerLayout({
     return () => media.removeEventListener?.("change", onChange);
   }, [theme]);
 
-  const unreadCount = notifications.filter(
-    (notification) => !notification.read,
-  ).length;
+  const unreadCount = useMemo(
+    () => notifications.filter((notification) => !notification.read).length,
+    [notifications],
+  );
+  const orderedNotifications = useMemo(
+    () =>
+      [...notifications].sort(
+        (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
+      ),
+    [notifications],
+  );
+  const visibleNotifications = useMemo(
+    () =>
+      notificationFilter === "unread"
+        ? orderedNotifications.filter((notification) => !notification.read)
+        : orderedNotifications,
+    [notificationFilter, orderedNotifications],
+  );
 
   const closeTransient = () => {
     setMenuOpen(false);
@@ -496,22 +623,22 @@ export default function ManagerLayout({
   };
 
   const reloadNotifications = useCallback(async () => {
+    setNotificationsRefreshing(true);
+    setNotificationError("");
     try {
       const server = await loadServerNotifications();
       setNotifications(
-        server.filter((notification) => notification.userId === currentUserId),
+        server.filter((notification) => isManagerNotificationForUser(notification, currentUserId)),
       );
     } catch {
       const all = getNotifications(currentUserId);
       setNotifications(
-        all.filter(
-          (notification) =>
-            notification.userId === currentUserId ||
-            notification.userId === "manager" ||
-            notification.userId === "admin" ||
-            notification.userId === "all",
-        ),
+        all.filter((notification) => isManagerNotificationForUser(notification, currentUserId)),
       );
+      setNotificationError("تعذر تحديث الإشعارات من الخادم. تُعرض آخر نسخة محفوظة.");
+    } finally {
+      setNotificationsRefreshing(false);
+      setNotificationsLoading(false);
     }
   }, [currentUserId]);
 
@@ -521,37 +648,63 @@ export default function ManagerLayout({
   };
 
   const handleReadNotification = async (id: string) => {
+    setNotificationError("");
     setNotifications((current) =>
       current.map((notification) =>
         notification.id === id ? { ...notification, read: true } : notification,
       ),
     );
-    markNotificationAsRead(id);
 
     try {
-      await markServerNotificationRead(id);
-      window.dispatchEvent(
-        new CustomEvent(NOTIFICATIONS_CHANGED_EVENT, {
-          detail: {
-            notificationIds: [id],
-          } satisfies NotificationsChangedDetail,
-        }),
-      );
+      await markNotificationAsRead(id);
     } catch {
+      setNotificationError("تعذر حفظ حالة القراءة. أعد المحاولة عند عودة الاتصال.");
       await reloadNotifications();
     }
   };
 
   const handleReadAllNotifications = async () => {
+    setNotificationError("");
     setNotifications((current) =>
       current.map((notification) => ({ ...notification, read: true })),
     );
-    markAllAsRead(currentUserId);
 
     try {
-      await markServerNotificationsRead();
-      window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT));
+      await markAllAsRead(currentUserId);
     } catch {
+      setNotificationError("تعذر تعليم جميع الإشعارات كمقروءة.");
+      await reloadNotifications();
+    }
+  };
+
+  const handleClearNotifications = async () => {
+    if (!notifications.length || !window.confirm("هل تريد حذف جميع إشعارات هذا الحساب؟")) {
+      return;
+    }
+
+    setNotificationError("");
+    try {
+      await clearNotifications(currentUserId);
+      setNotifications(
+        getNotifications(currentUserId).filter((notification) =>
+          isManagerNotificationForUser(notification, currentUserId),
+        ),
+      );
+    } catch {
+      setNotificationError("تعذر حذف الإشعارات. لم يتم تأكيد الحذف من الخادم.");
+      await reloadNotifications();
+    }
+  };
+
+  const handleRemoveNotification = async (id: string) => {
+    setNotificationError("");
+    try {
+      await removeNotification(id);
+      setNotifications((current) =>
+        current.filter((notification) => notification.id !== id),
+      );
+    } catch {
+      setNotificationError("تعذر حذف هذا الإشعار.");
       await reloadNotifications();
     }
   };
@@ -679,11 +832,16 @@ export default function ManagerLayout({
                   <span className="mt-1 whitespace-nowrap text-[11px] font-semibold leading-none">
                     {item.label}
                   </span>
-                  {item.to === "/manager/requests" && unreadCount > 0 && (
-                    <span className="absolute right-0 top-0 z-10 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
-                      {unreadCount > 99 ? "99+" : unreadCount}
-                    </span>
-                  )}
+                  {item.to === "/manager/requests" &&
+                    pendingRequestsCount !== null &&
+                    pendingRequestsCount > 0 && (
+                      <span
+                        className="absolute right-0 top-0 z-10 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground"
+                        aria-label={`${pendingRequestsCount} طلبات بانتظار المراجعة`}
+                      >
+                        {pendingRequestsCount > 99 ? "99+" : pendingRequestsCount}
+                      </span>
+                    )}
                 </NavLink>
               );
             })}
@@ -807,118 +965,205 @@ export default function ManagerLayout({
 
       {showNotifications && (
         <div
-          className="manager-notification-overlay fixed inset-0 z-[100] flex items-start justify-start bg-black/50 p-3 sm:p-5"
+          className="manager-notification-overlay fixed inset-0 z-[100] flex items-start justify-start bg-black/45 p-3 sm:p-5"
           onClick={() => setShowNotifications(false)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") setShowNotifications(false);
+          }}
         >
-          <div
-            className="manager-notification-panel mt-0 w-[24rem] max-w-[calc(100vw-1.5rem)] max-h-[82vh] overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl ring-1 ring-primary/20"
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="manager-notification-title"
+            className="manager-notification-panel mt-0 flex w-[25rem] max-w-[calc(100vw-1.5rem)] max-h-[82vh] flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl ring-1 ring-primary/20"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="border-b border-border/60 p-4">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <div className="font-bold">الإشعارات</div>
-                  <div className="mt-1 text-[11px] text-muted-foreground">
-                    يتم الاحتفاظ بالإشعارات لمدة شهر واحد.
+            <header className="shrink-0 border-b border-border/60 p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+                      <Bell className="h-5 w-5" aria-hidden="true" />
+                    </span>
+                    <div>
+                      <h2 id="manager-notification-title" className="font-extrabold">
+                        مركز الإشعارات
+                      </h2>
+                      <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        {unreadCount > 0
+                          ? `${unreadCount} إشعارات غير مقروءة`
+                          : "أنت على اطلاع بكل جديد"}
+                      </p>
+                    </div>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setShowNotifications(false)}
-                  className="rounded-lg px-2 py-1 hover:bg-secondary"
-                  aria-label="إغلاق"
+                  className="rounded-lg p-2 text-muted-foreground transition hover:bg-secondary hover:text-foreground"
+                  aria-label="إغلاق مركز الإشعارات"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
-              <div className="mt-3 flex gap-2">
+              <div className="mt-4 flex items-center gap-1 rounded-xl bg-secondary/70 p-1">
+                <button
+                  type="button"
+                  aria-pressed={notificationFilter === "all"}
+                  onClick={() => setNotificationFilter("all")}
+                  className={cn(
+                    "flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-bold transition",
+                    notificationFilter === "all"
+                      ? "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  الكل
+                  <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] tabular-nums">
+                    {notifications.length}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={notificationFilter === "unread"}
+                  onClick={() => setNotificationFilter("unread")}
+                  className={cn(
+                    "flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-bold transition",
+                    notificationFilter === "unread"
+                      ? "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  غير المقروءة
+                  <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] tabular-nums text-primary">
+                    {unreadCount}
+                  </span>
+                </button>
+              </div>
+
+              <div className="mt-3 flex items-center gap-2">
                 <button
                   type="button"
                   disabled={unreadCount === 0}
                   onClick={() => void handleReadAllNotifications()}
-                  className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-secondary px-3 py-2 text-xs font-semibold disabled:opacity-40"
+                  className="flex min-h-9 flex-1 items-center justify-center gap-2 rounded-lg bg-secondary px-3 py-2 text-xs font-semibold transition hover:bg-secondary/80 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <CheckCheck className="h-4 w-4" />
-                  تحديد الكل كمقروء
+                  تعليم الكل كمقروء
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void reloadNotifications()}
+                  disabled={notificationsRefreshing}
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border text-muted-foreground transition hover:bg-secondary disabled:opacity-50"
+                  aria-label="تحديث الإشعارات"
+                  title="تحديث"
+                >
+                  <RefreshCw className={cn("h-4 w-4", notificationsRefreshing && "animate-spin")} />
                 </button>
                 <button
                   type="button"
                   disabled={notifications.length === 0}
-                  onClick={() => {
-                    clearNotifications(currentUserId);
-                    setNotifications([]);
-                  }}
-                  className="flex items-center gap-1 rounded-lg border border-destructive/30 px-3 py-2 text-xs font-semibold text-destructive disabled:opacity-40"
+                  onClick={() => void handleClearNotifications()}
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-destructive/25 text-destructive transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-40"
+                  aria-label="حذف جميع الإشعارات"
+                  title="حذف الكل"
                 >
                   <Trash2 className="h-4 w-4" />
-                  حذف الكل
                 </button>
               </div>
-            </div>
+              {notificationError && (
+                <p role="alert" className="mt-3 rounded-lg border border-destructive/25 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+                  {notificationError}
+                </p>
+              )}
+            </header>
 
-            {notifications.length === 0 ? (
-              <div className="p-6 text-center text-sm text-muted-foreground">
-                لا توجد إشعارات.
-              </div>
-            ) : (
-              <div className="max-h-[58vh] space-y-1 overflow-y-auto p-2">
-                {notifications.map((notification) => (
-                  <div
-                    key={notification.id}
-                    className={cn(
-                      "flex gap-1 rounded-xl",
-                      !notification.read && "bg-primary/5",
-                    )}
-                  >
-                    <button
-                      onClick={async () => {
-                        await handleReadNotification(notification.id);
-                        setShowNotifications(false);
-                        const route = notificationRoute(notification);
-                        if (route) nav(route);
-                      }}
-                      className="min-w-0 flex-1 rounded-lg p-3 text-right text-sm hover:bg-secondary"
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
+              {notificationsLoading && notifications.length === 0 ? (
+                <div className="space-y-2 p-2" aria-live="polite">
+                  {[0, 1, 2].map((item) => (
+                    <div key={item} className="animate-pulse rounded-xl border border-border/60 p-4">
+                      <div className="h-3 w-2/5 rounded bg-muted" />
+                      <div className="mt-3 h-3 w-full rounded bg-muted" />
+                      <div className="mt-2 h-3 w-3/4 rounded bg-muted" />
+                    </div>
+                  ))}
+                  <p className="text-center text-xs text-muted-foreground">جارٍ تحميل الإشعارات…</p>
+                </div>
+              ) : visibleNotifications.length === 0 ? (
+                <div className="flex min-h-48 flex-col items-center justify-center px-5 py-8 text-center">
+                  <span className="grid h-12 w-12 place-items-center rounded-2xl bg-secondary text-muted-foreground">
+                    <Bell className="h-6 w-6" aria-hidden="true" />
+                  </span>
+                  <p className="mt-3 text-sm font-bold">
+                    {notificationFilter === "unread"
+                      ? "لا توجد إشعارات غير مقروءة"
+                      : "لا توجد إشعارات حتى الآن"}
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    ستظهر هنا التحديثات والتنبيهات الجديدة عند وصولها.
+                  </p>
+                </div>
+              ) : (
+                <ul className="space-y-1" aria-live="polite">
+                  {visibleNotifications.map((notification) => (
+                    <li
+                      key={notification.id}
+                      className={cn(
+                        "group flex items-start gap-1 rounded-xl border border-transparent p-1 transition",
+                        !notification.read && "border-primary/10 bg-primary/[0.055]",
+                        "hover:border-border/70 hover:bg-secondary/50",
+                      )}
                     >
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={cn(
-                            "h-2 w-2 shrink-0 rounded-full",
-                            notification.read ? "bg-muted" : "bg-primary",
-                          )}
-                        />
-                        <div className="truncate font-bold">
-                          {notificationTitle(notification)}
-                        </div>
-                      </div>
-                      <div className="mt-1 text-xs text-muted-foreground">
-                        {notification.body}
-                      </div>
-                      <div className="mt-1 text-[10px] text-muted-foreground">
-                        {new Date(notification.createdAt).toLocaleString(
-                          "ar-SA",
-                        )}
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      title="حذف الإشعار"
-                      aria-label="حذف الإشعار"
-                      onClick={() => {
-                        removeNotification(notification.id);
-                        setNotifications((current) =>
-                          current.filter((item) => item.id !== notification.id),
-                        );
-                      }}
-                      className="mt-2 self-start rounded-lg px-2 py-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await handleReadNotification(notification.id);
+                          setShowNotifications(false);
+                          const route = notificationRoute(notification);
+                          if (route) nav(route);
+                        }}
+                        className="flex min-w-0 flex-1 items-start gap-3 rounded-lg p-3 text-right"
+                      >
+                        <NotificationTypeMark type={notification.type} unread={!notification.read} />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-start justify-between gap-2">
+                            <span className="line-clamp-2 text-sm font-bold leading-5">
+                              {notificationTitle(notification)}
+                            </span>
+                            {!notification.read && (
+                              <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-primary" aria-label="غير مقروء" />
+                            )}
+                          </span>
+                          <span className="mt-1 block whitespace-pre-wrap break-words text-xs leading-5 text-muted-foreground">
+                            {notification.body}
+                          </span>
+                          <span className="mt-2 flex items-center gap-1 text-[10px] text-muted-foreground">
+                            <Clock3 className="h-3 w-3" aria-hidden="true" />
+                            {formatNotificationTime(notification.createdAt)}
+                          </span>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        title="حذف الإشعار"
+                        aria-label={`حذف إشعار: ${notificationTitle(notification)}`}
+                        onClick={() => void handleRemoveNotification(notification.id)}
+                        className="mt-2 rounded-lg p-2 text-muted-foreground opacity-70 transition hover:bg-destructive/10 hover:text-destructive focus:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <footer className="shrink-0 border-t border-border/60 px-4 py-2 text-center text-[10px] text-muted-foreground">
+              تُحفظ الإشعارات لمدة 30 يوماً
+            </footer>
+          </section>
         </div>
       )}
 

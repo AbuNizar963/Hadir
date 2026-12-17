@@ -141,7 +141,7 @@ async function markRelatedRequestNotificationsRead(request: any) {
     .map((notification) => notification.id)
     .filter(Boolean);
 
-  matchingIds.forEach((id) => markNotificationAsRead(id));
+  await Promise.allSettled(matchingIds.map((id) => markNotificationAsRead(id)));
 }
 
 export default function ManagerRequests() {
@@ -299,6 +299,7 @@ export default function ManagerRequests() {
       }
 
       await load(false);
+      window.dispatchEvent(new Event("hadir:manager-requests-changed"));
     } catch (e) {
       setError(e instanceof Error ? e.message : "تعذر تحديث الطلب");
     } finally {
@@ -380,6 +381,7 @@ export default function ManagerRequests() {
     try {
       await manageBackendHrLeaveApproval(String(request.id), input);
       await load(false);
+      window.dispatchEvent(new Event("hadir:manager-requests-changed"));
     } catch (e) {
       setError(e instanceof Error ? e.message : "تعذر تنفيذ إجراء الموافقة");
     } finally {
@@ -428,6 +430,7 @@ export default function ManagerRequests() {
         reason,
       });
       await load(false);
+      window.dispatchEvent(new Event("hadir:manager-requests-changed"));
     } catch (e) {
       setError(e instanceof Error ? e.message : "تعذر تحديث دورة حياة الإجازة");
     } finally {
