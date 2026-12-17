@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createTestDb } from "./d1";
 import { handleWorkforce } from "../../src/workforce";
 import { handleDeviceRebind } from "../../src/device-rebind-api";
+import { bindEmployeeDevice } from "../../src/deviceSecurity";
 
 const manager = { id: "manager-1", name: "مدير الاختبار", role: "manager" };
 
@@ -40,6 +41,10 @@ function prepareDeviceSchema(d1: ReturnType<typeof createTestDb>["d1"]) {
   d1.exec("ALTER TABLE employees ADD COLUMN pin_hash TEXT");
   d1.exec("ALTER TABLE employees ADD COLUMN device_id TEXT");
   d1.exec("ALTER TABLE employees ADD COLUMN device_label TEXT");
+  d1.exec("ALTER TABLE employees ADD COLUMN device_fingerprint TEXT");
+  d1.exec("ALTER TABLE employees ADD COLUMN device_binding_reset_at TEXT");
+  d1.exec("ALTER TABLE employees ADD COLUMN device_bound_at TEXT");
+  d1.exec("ALTER TABLE employees ADD COLUMN device_last_seen_at TEXT");
   d1.exec(`
     CREATE TABLE device_rebind_requests (
       id TEXT PRIMARY KEY,
@@ -65,6 +70,75 @@ function prepareDeviceSchema(d1: ReturnType<typeof createTestDb>["d1"]) {
     );
   `);
 }
+
+test("new employee is enrolled directly on the first trusted device", async () => {
+  const { d1 } = createTestDb();
+  prepareDeviceSchema(d1);
+  d1.exec(
+    "INSERT INTO employees(id,job_number,name,status) VALUES('first-login','9000','موظف جديد','active')",
+  );
+
+  const result = await bindEmployeeDevice(
+    { DB: d1 as any },
+    "first-login",
+    "new-device-9000",
+    "هاتف الموظف",
+    "stable-browser-fingerprint",
+  );
+
+  assert.deepEqual(result, { bound: true, firstBind: true });
+  const employee = d1.db.prepare(
+    "SELECT device_id AS deviceId, device_fingerprint AS fingerprint FROM employees WHERE id='first-login'",
+  ).get() as { deviceId: string | null; fingerprint: string | null };
+  assert.equal(employee.deviceId, "new-device-9000");
+  assert.ok(employee.fingerprint);
+});
+
+test("first-login device reservation is completed only by the same device", async () => {
+  const { d1 } = createTestDb();
+  prepareDeviceSchema(d1);
+  d1.exec(
+    "INSERT INTO employees(id,job_number,name,status,device_id,device_label) VALUES('reserved-login','9004','موظف جديد','active','reserved-device-9004','هاتف الموظف')",
+  );
+
+  const result = await bindEmployeeDevice(
+    { DB: d1 as any },
+    "reserved-login",
+    "reserved-device-9004",
+    "هاتف الموظف",
+    "stable-browser-fingerprint",
+  );
+
+  assert.deepEqual(result, { bound: true, firstBind: true });
+  const employee = d1.db.prepare(
+    "SELECT device_id AS deviceId, device_fingerprint AS fingerprint FROM employees WHERE id='reserved-login'",
+  ).get() as { deviceId: string | null; fingerprint: string | null };
+  assert.equal(employee.deviceId, "reserved-device-9004");
+  assert.ok(employee.fingerprint);
+});
+
+test("a different device cannot complete an incomplete device reservation", async () => {
+  const { d1 } = createTestDb();
+  prepareDeviceSchema(d1);
+  d1.exec(
+    "INSERT INTO employees(id,job_number,name,status,device_id,device_label) VALUES('reserved-login-2','9005','موظف جديد','active','trusted-device-9005','هاتف الموظف')",
+  );
+
+  const result = await bindEmployeeDevice(
+    { DB: d1 as any },
+    "reserved-login-2",
+    "untrusted-device-9005",
+    "هاتف آخر",
+    "different-browser-fingerprint",
+  );
+
+  assert.deepEqual(result, { bound: false, firstBind: false });
+  const employee = d1.db.prepare(
+    "SELECT device_id AS deviceId, device_fingerprint AS fingerprint FROM employees WHERE id='reserved-login-2'",
+  ).get() as { deviceId: string | null; fingerprint: string | null };
+  assert.equal(employee.deviceId, "trusted-device-9005");
+  assert.equal(employee.fingerprint, null);
+});
 
 test("new employee without a bound device cannot submit a device-unlink request", async () => {
   const { d1 } = createTestDb();
