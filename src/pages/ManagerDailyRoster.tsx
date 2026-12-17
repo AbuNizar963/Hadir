@@ -18,7 +18,7 @@ import {
   type DailyRosterAssignment,
   type BackendDailyRosterApproval,
 } from "@/lib/backend";
-import { isEmployeeScheduledOnDate } from "@/lib/schedule";
+import { getCalendarDayKey, isEmployeeScheduledOnDate } from "@/lib/schedule";
 import {
   downloadDailyRosterPdf,
   openDailyRosterPrintPreview,
@@ -132,8 +132,13 @@ type RosterTemplate = {
   sectionTypography: Record<TypographySection, TypographyStyle>;
 };
 
-const today = new Date();
-const monthKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
+function getCurrentMonthKey(): string {
+  const today = new Date();
+  const calendarDay = getCalendarDayKey(today, getSystemTimeZone());
+  if (calendarDay) return calendarDay.slice(0, 7);
+
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
+}
 const columnLabels: Record<ColumnKey, string> = {
   name: "اسم الموظف",
   jobRole: "الرتبة - الدور",
@@ -242,7 +247,7 @@ function getBranding(): Record<string, unknown> {
 }
 
 export default function ManagerDailyRoster() {
-  const [month, setMonth] = useState(monthKey);
+  const [month, setMonth] = useState(() => getCurrentMonthKey());
   const [selectedSpecialties, setSelectedSpecialties] = useState<string[]>([]);
   const [employees, setEmployees] = useState<Employee[]>(getEmployees());
   const [employeeLoadStatus, setEmployeeLoadStatus] = useState<"loading" | "loaded" | "error">("loading");
@@ -262,6 +267,16 @@ export default function ManagerDailyRoster() {
   const loadSequence = useRef(0);
   const employeeLoadSequence = useRef(0);
   const templateLoaded = useRef(false);
+
+  useEffect(() => {
+    const handleTimeZoneChange = () => {
+      setMonth(getCurrentMonthKey());
+    };
+    window.addEventListener("hadir:timezone-changed", handleTimeZoneChange);
+    return () => {
+      window.removeEventListener("hadir:timezone-changed", handleTimeZoneChange);
+    };
+  }, []);
 
   const specialties = useMemo(() => {
     const configured = getSettings().specialties;

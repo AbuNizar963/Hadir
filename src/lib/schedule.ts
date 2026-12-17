@@ -692,10 +692,14 @@ export function isEmployeeScheduledOnDate(
   }
 }
 
-function getCalendarDayKey(date: Date | string, timeZone: string): string | null {
+export function getCalendarDayKey(date: Date | string, timeZone: string): string | null {
   if (date instanceof Date) {
     if (!Number.isFinite(date.getTime())) return null;
-    return dayKey(date, timeZone);
+    try {
+      return dayKey(date, timeZone);
+    } catch {
+      return null;
+    }
   }
   if (typeof date !== "string" || !date.trim()) return null;
   const value = date.trim();
@@ -706,5 +710,10 @@ function getCalendarDayKey(date: Date | string, timeZone: string): string | null
       : null;
   }
   const parsed = new Date(value);
-  return Number.isFinite(parsed.getTime()) ? dayKey(parsed, timeZone) : null;
+  if (!Number.isFinite(parsed.getTime())) return null;
+  try {
+    return dayKey(parsed, timeZone);
+  } catch {
+    return null;
+  }
 }
