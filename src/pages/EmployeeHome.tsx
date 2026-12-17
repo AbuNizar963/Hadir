@@ -2,6 +2,7 @@ import { getBackendApiUrl } from "@/lib/apiUrl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import Brand from "@/components/Brand";
+import AttendanceActionIcon from "@/components/employee/AttendanceActionIcon";
 import { currentSession } from "@/lib/auth";
 import { getDailyStatus, type DailyStatusCode, type DailyStatusRow } from "@/lib/dailyStatus";
 import { getCountdownDisplayUnits } from "@/lib/countdownDisplay";
@@ -1278,6 +1279,9 @@ export default function EmployeeHome() {
             }}
             className={`employee-attendance-action employee-attendance-action--check-in ${canCheckIn ? "is-available" : "is-locked"}`}
           >
+            <span className="employee-attendance-action__icon" aria-hidden="true">
+              <AttendanceActionIcon direction="in" />
+            </span>
             <span className="employee-attendance-action__copy">
               <span className="employee-attendance-action__title">تسجيل الحضور</span>
               <span className="employee-attendance-action__hint">
@@ -1316,6 +1320,9 @@ export default function EmployeeHome() {
             }}
             className={`employee-attendance-action employee-attendance-action--check-out ${canCheckOut ? "is-available" : "is-locked"}`}
           >
+            <span className="employee-attendance-action__icon" aria-hidden="true">
+              <AttendanceActionIcon direction="out" />
+            </span>
             <span className="employee-attendance-action__copy">
               <span className="employee-attendance-action__title">تسجيل الانصراف</span>
               <span className="employee-attendance-action__hint">
@@ -1394,10 +1401,26 @@ export default function EmployeeHome() {
               </div>
             </div>
             <span
-              className="inline-flex h-14 w-14 sm:h-16 sm:w-16 shrink-0 rounded-2xl bg-accent/12 items-center justify-center text-accent text-4xl sm:text-5xl font-black leading-none"
+              className="employee-request-action__icon inline-flex h-14 w-14 sm:h-16 sm:w-16 shrink-0 items-center justify-center rounded-2xl bg-accent/12 text-accent"
               aria-hidden="true"
             >
-              ←
+              <svg
+                viewBox="0 0 48 48"
+                className="h-9 w-9 sm:h-10 sm:w-10"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                focusable="false"
+              >
+                <path d="M14 5.5h16a3 3 0 0 1 3 3v5.5" />
+                <path d="M14 5.5a3 3 0 0 0-3 3v31a3 3 0 0 0 3 3h12" />
+                <path d="M17 12h10M17 18h8" />
+                <path d="M29 27.5h11a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H29a3 3 0 0 1-3-3v-8a3 3 0 0 1 3-3Z" />
+                <path d="M30 24v6M39 24v6" />
+                <path d="m29.5 35 3 3 6-6" />
+              </svg>
             </span>
           </div>
         </button>
