@@ -55,6 +55,8 @@ jobs:
         run: bun run test:cloud-data-cache
       - name: Test employee countdown display units
         run: bun test scripts/countdown-display.test.ts
+      - name: Test manager pending request badge count
+        run: bun test scripts/manager-request-count.test.ts
       - name: Verify canonical attendance report integrity
         run: node scripts/verify-attendance-report-contract.mjs
       - name: Verify attendance status semantics and shared color palette
