@@ -41,6 +41,57 @@ function countryForPhone(value: string) {
 }
 
 function CountryFlag({ countryCode }: { countryCode: string }) {
+  if (countryCode === "SY") {
+    return (
+      <svg
+        role="img"
+        aria-label="علم سوريا"
+        viewBox="0 0 36 24"
+        className="h-5 w-7 shrink-0 overflow-visible drop-shadow-sm"
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <defs>
+          <clipPath id="syrian-flag-shape">
+            <path d="M1 3.2 C8 0.5 14 1.8 21 3.1 C27 4.2 31 3.2 35 1.1 L35 21 C28 23.4 21 22.2 14 21 C8 20 4 21.5 1 23 Z" />
+          </clipPath>
+        </defs>
+        <g clipPath="url(#syrian-flag-shape)">
+          <path
+            d="M0 0 H36 V8.1 C29 10.8 22 9.2 15 8 C9 7 4 8.5 0 10 Z"
+            fill="#007A3D"
+          />
+          <path
+            d="M0 10 C6 8.5 10 7 15 8 C22 9.2 29 10.8 36 8.1 V15.8 C29 18.8 22 17.1 15 16 C9 15 4 16.5 0 18 Z"
+            fill="#FFFFFF"
+          />
+          <path
+            d="M0 18 C4 16.5 9 15 15 16 C22 17.1 29 18.8 36 15.8 V24 H0 Z"
+            fill="#000000"
+          />
+          <path
+            d="M1 3.2 C8 0.5 14 1.8 21 3.1 C27 4.2 31 3.2 35 1.1"
+            fill="none"
+            stroke="#FFFFFF"
+            strokeOpacity="0.16"
+            strokeWidth="0.45"
+          />
+          <g fill="#CE1126">
+            <path d="M9 9.4 L9.9 11.3 L12 11.6 L10.5 13 L10.9 15.1 L9 14.1 L7.1 15.1 L7.5 13 L6 11.6 L8.1 11.3 Z" />
+            <path d="M18 9.8 L18.9 11.7 L21 12 L19.5 13.4 L19.9 15.5 L18 14.5 L16.1 15.5 L16.5 13.4 L15 12 L17.1 11.7 Z" />
+            <path d="M27 9.4 L27.9 11.3 L30 11.6 L28.5 13 L28.9 15.1 L27 14.1 L25.1 15.1 L25.5 13 L24 11.6 L26.1 11.3 Z" />
+          </g>
+        </g>
+        <path
+          d="M1 3.2 C8 0.5 14 1.8 21 3.1 C27 4.2 31 3.2 35 1.1 L35 21 C28 23.4 21 22.2 14 21 C8 20 4 21.5 1 23 Z"
+          fill="none"
+          stroke="#000000"
+          strokeOpacity="0.18"
+          strokeWidth="0.55"
+        />
+      </svg>
+    );
+  }
+
   return (
     <span
       aria-hidden="true"
