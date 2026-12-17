@@ -25,7 +25,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if git grep -n -E '(@hookform/resolvers|@maplibre/maplibre-gl-leaflet|maplibre-gl)' -- . ':!package.json' ':!bun.lock'; then
+          if git grep -n -E '(@hookform/resolvers|@maplibre/maplibre-gl-leaflet|maplibre-gl)' -- . ':!package.json' ':!bun.lock' ':!.github/workflows/p1-dependency-candidate-check.yml'; then
             echo "Unexpected source/config reference found; aborting dependency removal."
             exit 1
           else
