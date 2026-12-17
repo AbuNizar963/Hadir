@@ -11,7 +11,11 @@ export function validateEmployeePhone(value: unknown): EmployeePhoneValidation {
     return { ok: false, error: "رقم الهاتف غير صالح." };
   }
 
-  const phone = value.trim();
+  const enteredPhone = value.trim();
+  const phone = enteredPhone.replace(/[٠-٩۰-۹]/g, (digit) => {
+    const code = digit.charCodeAt(0);
+    return String(code - (code >= 0x06f0 ? 0x06f0 : 0x0660));
+  });
   if (!phone || phone.length > 24) {
     return { ok: false, error: "أدخل رقم هاتف صحيحًا لا يتجاوز 24 محرفًا." };
   }
