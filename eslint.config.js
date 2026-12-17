@@ -56,7 +56,7 @@ export default [
       // TypeScript owns identifier/type checking for browser and Worker code.
       "no-undef": "off",
       "no-redeclare": "off",
-      "no-empty": ["warn", { allowEmptyCatch: false }],
+      "no-empty": ["error", { allowEmptyCatch: false }],
       "no-useless-escape": "off",
     },
   },
