@@ -139,7 +139,9 @@ self.addEventListener("push", (event) => {
         data.body || data.message || "لديك إشعار جديد في Hadir",
       );
       const url = resolveNotificationUrl(data.url || data.path || "/");
-      const icon = new URL("./favicon.svg", self.registration.scope).href;
+      // Chromium/Brave and Android notification surfaces are more reliable
+      // with a raster icon than with an SVG notification icon.
+      const icon = new URL("./pwa-icon-192.png", self.registration.scope).href;
 
       await self.registration.showNotification(title, {
         body,

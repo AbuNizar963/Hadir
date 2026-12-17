@@ -52,6 +52,7 @@ import {
 } from "@/lib/systemDiagnostics";
 import { setSystemTimeZone } from "@/lib/systemTimezone";
 import { applyTheme } from "@/lib/theme";
+import { enableWebPush } from "@/lib/push";
 
 const THEME_KEY = "hadir.theme";
 
@@ -839,6 +840,9 @@ export default function ManagerLayout({
               aria-haspopup="dialog"
               aria-expanded={showNotifications}
               onClick={() => {
+                if (managerSession?.accountId) {
+                  void enableWebPush(String(managerSession.accountId));
+                }
                 setShowNotifications(true);
                 void reloadNotifications();
                 setMenuOpen(false);

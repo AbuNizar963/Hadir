@@ -15,7 +15,6 @@ import RequireManagerRole from "@/components/RequireManagerRole";
 import PWAExperience from "@/components/system/PWAExperience";
 import { currentManager, currentSession } from "@/lib/auth";
 import { setManagerSession, setSession } from "@/lib/storage";
-import { enableWebPush } from "@/lib/push";
 import type { Employee, AdminAccount } from "@/types";
 import { ToastProvider, toast } from "@/components/system/ToastProvider";
 import { replayPendingAttendance } from "@/lib/backend";
@@ -141,25 +140,6 @@ function RouteLoadingFallback() {
       <p className="font-bold text-muted-foreground">جارٍ تحميل الصفحة…</p>
     </main>
   );
-}
-
-function PushSessionBridge() {
-  const location = useLocation();
-  const manager = currentManager();
-  useEffect(() => {
-    if (
-      !location.pathname.startsWith("/manager") ||
-      location.pathname === "/manager/login" ||
-      !manager?.accountId
-    )
-      return;
-    const key = `hadir.push.manager.${manager.accountId}`;
-    if (sessionStorage.getItem(key) === "enabled") return;
-    void enableWebPush(String(manager.accountId)).then((result) => {
-      if (result === "enabled") sessionStorage.setItem(key, "enabled");
-    });
-  }, [location.pathname, manager?.accountId]);
-  return null;
 }
 
 type LaunchState = "checking" | "landing" | "employee" | "manager" | "offline";
@@ -316,7 +296,6 @@ function LaunchGateway() {
 export default function App() {
   return (
     <BrowserRouter basename={basename}>
-      <PushSessionBridge />
       <PWAExperience />
       <ToastProvider />
       <Suspense fallback={<RouteLoadingFallback />}>
