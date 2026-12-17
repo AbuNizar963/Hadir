@@ -507,8 +507,8 @@ export async function handleWorkforce(
     const resolvedAt = now();
     const resolution = await env.DB.batch([
       env.DB.prepare(
-        "UPDATE device_rebind_requests SET status=?,resolved_at=?,resolved_by=? WHERE id=? AND status='pending'",
-      ).bind(status, resolvedAt, actor.id, requestId),
+        "UPDATE device_rebind_requests SET status=?,resolved_at=?,resolved_by=? WHERE id=? AND status='pending' AND EXISTS (SELECT 1 FROM employees WHERE id=?)",
+      ).bind(status, resolvedAt, actor.id, requestId, r.employee_id),
       env.DB.prepare(
         "UPDATE employees SET device_id=NULL, device_label=NULL, device_fingerprint=NULL, device_bound_at=NULL, device_last_seen_at=NULL, device_binding_reset_at=? WHERE id=? AND EXISTS (SELECT 1 FROM device_rebind_requests WHERE id=? AND status='approved' AND resolved_by=? AND resolved_at=?)",
       ).bind(resolvedAt, r.employee_id, requestId, actor.id, resolvedAt),
