@@ -417,6 +417,7 @@ export default function SmartEmployeeImport({
     setBusy(true);
     setError("");
     setMessage("");
+    setImportedCredentials([]);
     try {
       const data = await file.arrayBuffer();
       const wb = XLSX.read(data, { type: "array", cellDates: false });
