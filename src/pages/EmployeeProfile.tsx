@@ -1,4 +1,5 @@
 import { getBackendApiUrl } from "@/lib/apiUrl";
+import { PHONE_COUNTRIES, getPhoneCountryFlag, type PhoneCountry } from "@/data/phoneCountries";
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { currentSession } from "@/lib/auth";
@@ -7,66 +8,6 @@ import { compressProfileImageDataUrl } from "@/lib/imageCompression";
 
 const API_URL = getBackendApiUrl();
 const deviceId = () => localStorage.getItem("hadir.device.id") || "";
-type PhoneCountry = { code: string; name: string; dialCode: string; flag: string };
-const PHONE_COUNTRIES: PhoneCountry[] = [
-  { code: "SY", name: "سوريا", dialCode: "963", flag: "🇸🇾" },
-  { code: "IQ", name: "العراق", dialCode: "964", flag: "🇮🇶" },
-  { code: "TR", name: "تركيا", dialCode: "90", flag: "🇹🇷" },
-  { code: "LB", name: "لبنان", dialCode: "961", flag: "🇱🇧" },
-  { code: "JO", name: "الأردن", dialCode: "962", flag: "🇯🇴" },
-  { code: "PS", name: "فلسطين", dialCode: "970", flag: "🇵🇸" },
-  { code: "SA", name: "السعودية", dialCode: "966", flag: "🇸🇦" },
-  { code: "AE", name: "الإمارات", dialCode: "971", flag: "🇦🇪" },
-  { code: "KW", name: "الكويت", dialCode: "965", flag: "🇰🇼" },
-  { code: "QA", name: "قطر", dialCode: "974", flag: "🇶🇦" },
-  { code: "BH", name: "البحرين", dialCode: "973", flag: "🇧🇭" },
-  { code: "OM", name: "عُمان", dialCode: "968", flag: "🇴🇲" },
-  { code: "YE", name: "اليمن", dialCode: "967", flag: "🇾🇪" },
-  { code: "EG", name: "مصر", dialCode: "20", flag: "🇪🇬" },
-  { code: "LY", name: "ليبيا", dialCode: "218", flag: "🇱🇾" },
-  { code: "TN", name: "تونس", dialCode: "216", flag: "🇹🇳" },
-  { code: "DZ", name: "الجزائر", dialCode: "213", flag: "🇩🇿" },
-  { code: "MA", name: "المغرب", dialCode: "212", flag: "🇲🇦" },
-  { code: "SD", name: "السودان", dialCode: "249", flag: "🇸🇩" },
-  { code: "MR", name: "موريتانيا", dialCode: "222", flag: "🇲🇷" },
-  { code: "US", name: "الولايات المتحدة", dialCode: "1", flag: "🇺🇸" },
-  { code: "CA", name: "كندا", dialCode: "1", flag: "🇨🇦" },
-  { code: "GB", name: "المملكة المتحدة", dialCode: "44", flag: "🇬🇧" },
-  { code: "DE", name: "ألمانيا", dialCode: "49", flag: "🇩🇪" },
-  { code: "FR", name: "فرنسا", dialCode: "33", flag: "🇫🇷" },
-  { code: "NL", name: "هولندا", dialCode: "31", flag: "🇳🇱" },
-  { code: "BE", name: "بلجيكا", dialCode: "32", flag: "🇧🇪" },
-  { code: "SE", name: "السويد", dialCode: "46", flag: "🇸🇪" },
-  { code: "NO", name: "النرويج", dialCode: "47", flag: "🇳🇴" },
-  { code: "DK", name: "الدنمارك", dialCode: "45", flag: "🇩🇰" },
-  { code: "FI", name: "فنلندا", dialCode: "358", flag: "🇫🇮" },
-  { code: "CH", name: "سويسرا", dialCode: "41", flag: "🇨🇭" },
-  { code: "AT", name: "النمسا", dialCode: "43", flag: "🇦🇹" },
-  { code: "IT", name: "إيطاليا", dialCode: "39", flag: "🇮🇹" },
-  { code: "ES", name: "إسبانيا", dialCode: "34", flag: "🇪🇸" },
-  { code: "GR", name: "اليونان", dialCode: "30", flag: "🇬🇷" },
-  { code: "CY", name: "قبرص", dialCode: "357", flag: "🇨🇾" },
-  { code: "RU", name: "روسيا", dialCode: "7", flag: "🇷🇺" },
-  { code: "UA", name: "أوكرانيا", dialCode: "380", flag: "🇺🇦" },
-  { code: "GE", name: "جورجيا", dialCode: "995", flag: "🇬🇪" },
-  { code: "AZ", name: "أذربيجان", dialCode: "994", flag: "🇦🇿" },
-  { code: "IR", name: "إيران", dialCode: "98", flag: "🇮🇷" },
-  { code: "PK", name: "باكستان", dialCode: "92", flag: "🇵🇰" },
-  { code: "IN", name: "الهند", dialCode: "91", flag: "🇮🇳" },
-  { code: "BD", name: "بنغلاديش", dialCode: "880", flag: "🇧🇩" },
-  { code: "ID", name: "إندونيسيا", dialCode: "62", flag: "🇮🇩" },
-  { code: "MY", name: "ماليزيا", dialCode: "60", flag: "🇲🇾" },
-  { code: "CN", name: "الصين", dialCode: "86", flag: "🇨🇳" },
-  { code: "JP", name: "اليابان", dialCode: "81", flag: "🇯🇵" },
-  { code: "KR", name: "كوريا الجنوبية", dialCode: "82", flag: "🇰🇷" },
-  { code: "AU", name: "أستراليا", dialCode: "61", flag: "🇦🇺" },
-  { code: "NZ", name: "نيوزيلندا", dialCode: "64", flag: "🇳🇿" },
-  { code: "ZA", name: "جنوب أفريقيا", dialCode: "27", flag: "🇿🇦" },
-  { code: "NG", name: "نيجيريا", dialCode: "234", flag: "🇳🇬" },
-  { code: "KE", name: "كينيا", dialCode: "254", flag: "🇰🇪" },
-  { code: "BR", name: "البرازيل", dialCode: "55", flag: "🇧🇷" },
-  { code: "MX", name: "المكسيك", dialCode: "52", flag: "🇲🇽" },
-];
 function phoneDigits(value: string) {
   return value.replace(/[٠-٩۰-۹]/g, (digit) => {
     const code = digit.charCodeAt(0);
@@ -74,11 +15,43 @@ function phoneDigits(value: string) {
   }).replace(/\D/g, "");
 }
 function countryForPhone(value: string) {
-  const digits = phoneDigits(value.trim().replace(/^(?:\+|00)/, ""));
+  const digits = phoneDigits(value.trim().replace(/^(?:\\+|00)/, ""));
   return [...PHONE_COUNTRIES]
     .filter((country) => digits.startsWith(country.dialCode))
     .sort((a, b) => b.dialCode.length - a.dialCode.length)[0];
 }
+
+function CountryFlag({ countryCode }: { countryCode: string }) {
+  if (countryCode === "SY") {
+    return (
+      <svg
+        role="img"
+        aria-label="علم سوريا"
+        viewBox="0 0 30 20"
+        className="h-5 w-7 shrink-0 overflow-hidden rounded-sm shadow-sm"
+      >
+        <rect width="30" height="6.67" fill="#007A3D" />
+        <rect y="6.67" width="30" height="6.66" fill="#FFFFFF" />
+        <rect y="13.33" width="30" height="6.67" fill="#000000" />
+        {[5, 15, 25].map((center) => {
+          const points = Array.from({ length: 10 }, (_, index) => {
+            const angle = -Math.PI / 2 + (index * Math.PI) / 5;
+            const radius = index % 2 === 0 ? 2.35 : 1.05;
+            return `${center + Math.cos(angle) * radius},${10 + Math.sin(angle) * radius}`;
+          }).join(" ");
+          return <polygon key={center} points={points} fill="#CE1126" />;
+        })}
+      </svg>
+    );
+  }
+
+  return (
+    <span aria-hidden="true" className="shrink-0 text-xl leading-none">
+      {getPhoneCountryFlag(countryCode)}
+    </span>
+  );
+}
+
 
 const EMPLOYEE_PASSWORD_MIN_LENGTH = 4;
 const EMPLOYEE_PASSWORD_PATTERN = /^[A-Za-z0-9]+$/;
@@ -186,10 +159,13 @@ export default function EmployeeProfile() {
   const navigate = useNavigate();
   const session = currentSession();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const countryPickerRef = useRef<HTMLDivElement | null>(null);
   const [name, setName] = useState(session?.name || "");
   const [jobNumber, setJobNumber] = useState(session?.jobNumber || "");
   const [phone, setPhone] = useState("");
   const [phoneCountry, setPhoneCountry] = useState("SY");
+  const [countryPickerOpen, setCountryPickerOpen] = useState(false);
+  const [countrySearch, setCountrySearch] = useState("");
   const [phoneSaving, setPhoneSaving] = useState(false);
   const [phoneMessage, setPhoneMessage] = useState("");
   const [phoneError, setPhoneError] = useState("");
@@ -274,6 +250,39 @@ export default function EmployeeProfile() {
     // loadProfile intentionally uses the current authenticated session.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() => {
+    if (!countryPickerOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !countryPickerRef.current?.contains(event.target)
+      ) {
+        setCountryPickerOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setCountryPickerOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [countryPickerOpen]);
+
+  const selectedPhoneCountry =
+    PHONE_COUNTRIES.find((country) => country.code === phoneCountry) ??
+    PHONE_COUNTRIES[0];
+  const normalizedCountrySearch = countrySearch.trim().toLocaleLowerCase("ar");
+  const filteredPhoneCountries = PHONE_COUNTRIES.filter((country) =>
+    [
+      country.name,
+      country.englishName,
+      country.code,
+      `+${country.dialCode}`,
+    ].some((value) => value.toLocaleLowerCase("ar").includes(normalizedCountrySearch)),
+  );
   const openPhotoPicker = () => {
     setError("");
     setMessage("");
@@ -326,7 +335,7 @@ export default function EmployeeProfile() {
     setPhoneError("");
     setPhoneMessage("");
 
-    const selectedCountry = PHONE_COUNTRIES.find((country) => country.code === phoneCountry);
+    const selectedCountry = selectedPhoneCountry;
     const localDigits = phoneDigits(phone).replace(/^0+/, "");
     const normalizedPhone = selectedCountry ? "+" + selectedCountry.dialCode + localDigits : "";
     const totalDigits = phoneDigits(normalizedPhone);
@@ -542,26 +551,88 @@ export default function EmployeeProfile() {
             <label htmlFor="employee-profile-phone" className="block text-sm font-bold">
               رقم الهاتف
             </label>
-            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] gap-2">
-              <label className="sr-only" htmlFor="employee-profile-phone-country">الدولة</label>
-              <select
-                id="employee-profile-phone-country"
-                className="input min-w-0 w-full"
-                value={phoneCountry}
-                onChange={(event) => {
-                  setPhoneCountry(event.target.value);
-                  setPhoneError("");
-                  setPhoneMessage("");
-                }}
-                disabled={loading || phoneSaving || profileStatus !== "active"}
-                aria-label="اختر دولة رقم الهاتف"
-              >
-                {PHONE_COUNTRIES.map((country) => (
-                  <option key={country.code} value={country.code}>
-                    {country.flag} {country.name} (+{country.dialCode})
-                  </option>
-                ))}
-              </select>
+            <div
+              className="grid grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] gap-2"
+              dir="ltr"
+            >
+              <div className="relative min-w-0" ref={countryPickerRef}>
+                <button
+                  id="employee-profile-phone-country"
+                  type="button"
+                  className="input flex h-12 w-full min-w-0 items-center justify-center gap-2 px-2"
+                  onClick={() => {
+                    setCountryPickerOpen((open) => !open);
+                    setCountrySearch("");
+                  }}
+                  disabled={loading || phoneSaving || profileStatus !== "active"}
+                  aria-label={`الدولة: ${selectedPhoneCountry.name}، رمز الاتصال +${selectedPhoneCountry.dialCode}`}
+                  aria-haspopup="listbox"
+                  aria-expanded={countryPickerOpen}
+                  aria-controls="employee-phone-country-options"
+                >
+                  <CountryFlag countryCode={selectedPhoneCountry.code} />
+                  <span className="whitespace-nowrap text-sm font-bold tabular-nums" dir="ltr">
+                    +{selectedPhoneCountry.dialCode}
+                  </span>
+                  <span aria-hidden="true" className="text-xs text-muted-foreground">⌄</span>
+                </button>
+                {countryPickerOpen && (
+                  <div
+                    className="absolute left-0 top-full z-[70] mt-2 w-[min(19rem,calc(100vw-3rem))] overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-2xl"
+                    dir="rtl"
+                  >
+                    <div className="border-b border-border p-2">
+                      <input
+                        type="search"
+                        className="input w-full"
+                        placeholder="ابحث عن دولة أو رمز الاتصال"
+                        aria-label="البحث عن دولة"
+                        value={countrySearch}
+                        onChange={(event) => setCountrySearch(event.target.value)}
+                        dir="rtl"
+                      />
+                    </div>
+                    <div
+                      id="employee-phone-country-options"
+                      role="listbox"
+                      aria-label="الدول ورموز الاتصال"
+                      className="max-h-64 overflow-y-auto p-1"
+                    >
+                      {filteredPhoneCountries.length > 0 ? (
+                        filteredPhoneCountries.map((country) => (
+                          <button
+                            key={country.code}
+                            type="button"
+                            role="option"
+                            aria-selected={country.code === phoneCountry}
+                            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-secondary focus-visible:bg-secondary"
+                            onClick={() => {
+                              setPhoneCountry(country.code);
+                              setCountryPickerOpen(false);
+                              setCountrySearch("");
+                              setPhoneError("");
+                              setPhoneMessage("");
+                            }}
+                            dir="ltr"
+                          >
+                            <CountryFlag countryCode={country.code} />
+                            <span className="min-w-0 flex-1 truncate text-right" dir="rtl">
+                              {country.name}
+                            </span>
+                            <span className="shrink-0 font-semibold tabular-nums" dir="ltr">
+                              +{country.dialCode}
+                            </span>
+                          </button>
+                        ))
+                      ) : (
+                        <p className="px-3 py-4 text-center text-sm text-muted-foreground">
+                          لا توجد دولة مطابقة للبحث.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
               <label className="sr-only" htmlFor="employee-profile-phone">رقم الهاتف</label>
               <input
                 id="employee-profile-phone"
@@ -582,7 +653,7 @@ export default function EmployeeProfile() {
               />
             </div>
             <p className="text-xs text-muted-foreground" dir="rtl">
-              سيتم حفظ الرقم بالصيغة الدولية: +{PHONE_COUNTRIES.find((country) => country.code === phoneCountry)?.dialCode || "963"} ثم رقمك المحلي.
+              سيتم حفظ الرقم بالصيغة الدولية: +{selectedPhoneCountry.dialCode} ثم رقمك المحلي.
             </p>
             <button
               type="submit"
