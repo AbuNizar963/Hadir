@@ -65,11 +65,11 @@ def verify_worker_deployment_migration_gate() -> None:
     configured = re.findall(r'"([^"]+\.sql)"', match.group(1))
     required = ["0004_consistency.sql", "0004_secure_device_binding.sql", "0004_z_device_security.sql", "0019_repair_attendance_reporting_facts_status.sql"] + [
         name for name in EXPECTED_TAIL if name != "0051_remove_redundant_indexes.sql"
-    ] + ["0055_attendance_reporting_source_repair.sql"]
+    ] + ["0055_attendance_reporting_source_repair.sql", "0056_employee_job_role.sql"]
     require(
         configured == required,
         "deploy-api.yml migration preflight must require every runtime migration "
-        "from 0036 through 0050 plus 0052-0054, while leaving optional index cleanup "
+        "from 0036 through 0050 plus 0052-0056, while leaving optional index cleanup "
         "0051 outside the Worker runtime gate; "
         f"configured={configured}, required={required}",
     )
