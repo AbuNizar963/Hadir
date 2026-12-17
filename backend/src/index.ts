@@ -1097,6 +1097,16 @@ export default {
         if (!current) return json({ error: "الموظف غير موجود" }, 404, origin);
         if (!(await administratorCanAccessEmployee(env.DB, actor, id)))
           return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
+        if (b.deviceId !== undefined || b.deviceLabel !== undefined)
+          return json(
+            {
+              error:
+                "لا يمكن تغيير جهاز الموظف من نموذج تعديل البيانات. استخدم إجراء إعادة ضبط الجهاز أو طلب إعادة الربط المعتمد.",
+              code: "DEVICE_CHANGE_REQUIRES_APPROVAL",
+            },
+            400,
+            origin,
+          );
         const scheduleFieldsChanged = [
           "scheduleType",
           "rotationStartDate",
@@ -1227,14 +1237,6 @@ export default {
         if (b.pin || b.password) {
           sets.push("pin_hash=?");
           values.push(await hashPassword(String(b.pin || b.password)));
-        }
-        if (b.deviceId !== undefined) {
-          sets.push("device_id=?");
-          values.push(b.deviceId || null);
-        }
-        if (b.deviceLabel !== undefined) {
-          sets.push("device_label=?");
-          values.push(b.deviceLabel || null);
         }
         if (b.specialties !== undefined) {
           sets.push("specialties_json=?");

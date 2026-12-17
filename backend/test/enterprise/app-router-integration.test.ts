@@ -425,3 +425,69 @@ test("worker audit route limits managers and supervisors to their stored organiz
   const ownerRows = await ownerResponse.json() as Array<{ id: string }>;
   assert.equal(ownerRows.length, 4);
 });
+
+test("generic employee update cannot bypass the approved device rebind flow", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_type TEXT NOT NULL,
+      role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+    ALTER TABLE employees ADD COLUMN device_id TEXT;
+    ALTER TABLE employees ADD COLUMN device_label TEXT;
+    ALTER TABLE employees ADD COLUMN device_fingerprint TEXT;
+    ALTER TABLE employees ADD COLUMN device_binding_reset_at TEXT;
+    ALTER TABLE employees ADD COLUMN device_bound_at TEXT;
+    ALTER TABLE employees ADD COLUMN device_last_seen_at TEXT;
+    INSERT INTO employees(id,job_number,name,status,device_id,device_label,device_fingerprint)
+      VALUES('device-protected-employee','3002','موظف الجهاز','active','trusted-device-3002','الهاتف الموثوق','trusted-fingerprint');
+    INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at)
+      VALUES('device-protected-owner','device-owner','hash','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z');
+  `);
+
+  const token = "device-protected-owner-token";
+  await DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind(
+    "device-protected-session",
+    "device-protected-owner",
+    "admin",
+    "owner",
+    await tokenHash(token),
+    new Date().toISOString(),
+    new Date().toISOString(),
+  ).run();
+
+  const response = await app.fetch(
+    new Request("https://hadir.local/api/employees/device-protected-employee", {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        deviceId: "unapproved-replacement-device",
+        deviceLabel: "هاتف غير معتمد",
+      }),
+    }),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(response.status, 400);
+  const data = await response.json() as { code?: string };
+  assert.equal(data.code, "DEVICE_CHANGE_REQUIRES_APPROVAL");
+
+  const employee = await DB.prepare(
+    "SELECT device_id AS deviceId, device_label AS deviceLabel, device_fingerprint AS fingerprint FROM employees WHERE id='device-protected-employee'",
+  ).first<any>();
+  assert.equal(employee.deviceId, "trusted-device-3002");
+  assert.equal(employee.deviceLabel, "الهاتف الموثوق");
+  assert.equal(employee.fingerprint, "trusted-fingerprint");
+});

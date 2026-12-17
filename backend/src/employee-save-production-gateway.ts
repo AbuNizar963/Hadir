@@ -260,6 +260,20 @@ async function saveEmployee(
   if (!parsedBody || typeof parsedBody !== "object" || Array.isArray(parsedBody))
     return json({ error: "بيانات الموظف غير صالحة" }, 400, o);
   const body = parsedBody as Record<string, any>;
+  if (
+    Object.prototype.hasOwnProperty.call(body, "deviceId") ||
+    Object.prototype.hasOwnProperty.call(body, "deviceLabel")
+  ) {
+    return json(
+      {
+        error:
+          "لا يمكن تغيير جهاز الموظف من نموذج تعديل البيانات. استخدم إجراء إعادة ضبط الجهاز أو طلب إعادة الربط المعتمد.",
+        code: "DEVICE_CHANGE_REQUIRES_APPROVAL",
+      },
+      400,
+      o,
+    );
+  }
   const arrayValidation = validateEmployeeArrayFields(body);
   if (!arrayValidation.ok) return json({ error: arrayValidation.error }, 400, o);
   const booleanValidation = validateEmployeeBooleanFields(body);
