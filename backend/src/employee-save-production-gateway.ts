@@ -285,9 +285,10 @@ async function saveEmployee(
     );
   }
   const arrayValidation = validateEmployeeArrayFields(body);
-  if (!arrayValidation.ok) return json({ error: arrayValidation.error }, 400, o);
+  if (arrayValidation.ok === false)
+    return json({ error: arrayValidation.error }, 400, o);
   const booleanValidation = validateEmployeeBooleanFields(body);
-  if (!booleanValidation.ok)
+  if (booleanValidation.ok === false)
     return json({ error: booleanValidation.error }, 400, o);
   if (arrayValidation.specialties !== undefined)
     body.specialties = arrayValidation.specialties;
@@ -519,7 +520,7 @@ async function saveEmployee(
   // Older production schemas constrain employees.status to active/suspended.
   // The immutable lifecycle event is authoritative for termination; mirror the
   // same schema-aware fallback used by the DELETE archive route.
-  let storedStatus = requestedStatus;
+  let storedStatus: string = requestedStatus;
   if (requestedStatus === "terminated") {
     const employeeSchema = await env.DB.prepare(
       "SELECT sql FROM sqlite_master WHERE type='table' AND name='employees' LIMIT 1",
