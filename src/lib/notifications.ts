@@ -142,7 +142,7 @@ async function fetchDeletedIds(): Promise<Set<string>> {
   }
 }
 
-export async function syncNotificationsFromD1(): Promise<void> {
+export async function syncNotificationsFromD1(): Promise<boolean> {
   try {
     const [response, deletedIds] = await Promise.all([
       fetch(`${API_URL}/api/notifications`, {
@@ -154,7 +154,7 @@ export async function syncNotificationsFromD1(): Promise<void> {
     ]);
 
     if (!response.ok) {
-      return;
+      return false;
     }
 
     const rows = (await response.json()) as any[];
@@ -191,8 +191,10 @@ export async function syncNotificationsFromD1(): Promise<void> {
     }
 
     writeAll(mapped);
+    return true;
   } catch {
     // Notification sync is best-effort; the cached notification list remains usable.
+    return false;
   }
 }
 

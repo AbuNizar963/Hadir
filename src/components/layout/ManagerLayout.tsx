@@ -144,7 +144,8 @@ const NAV: ManagerNavItem[] = [
 ];
 
 async function loadServerNotifications(): Promise<AppNotification[]> {
-  await syncNotificationsFromD1();
+  const synced = await syncNotificationsFromD1();
+  if (!synced) throw new Error("تعذر مزامنة الإشعارات من الخادم.");
   return getNotifications();
 }
 
@@ -363,7 +364,7 @@ export default function ManagerLayout({
           if (active) {
             setNotifications(
               Array.isArray(all)
-                ? all.filter((notification) => isManagerNotificationForUser(notification, currentUserId))
+                ? getNotifications().filter((notification) => isManagerNotificationForUser(notification, currentUserId))
                 : [],
             );
           }
@@ -401,7 +402,7 @@ export default function ManagerLayout({
         );
       }
 
-      const all = getNotifications(currentUserId);
+      const all = getNotifications();
       setNotifications(
         Array.isArray(all)
           ? all.filter((notification) => isManagerNotificationForUser(notification, currentUserId))
@@ -631,7 +632,7 @@ export default function ManagerLayout({
         server.filter((notification) => isManagerNotificationForUser(notification, currentUserId)),
       );
     } catch {
-      const all = getNotifications(currentUserId);
+      const all = getNotifications();
       setNotifications(
         all.filter((notification) => isManagerNotificationForUser(notification, currentUserId)),
       );
@@ -774,6 +775,7 @@ export default function ManagerLayout({
               type="button"
               onClick={() => {
                 setShowNotifications(true);
+                void reloadNotifications();
                 setMenuOpen(false);
                 setThemeMenuOpen(false);
                 setShowDiagnostics(false);
