@@ -697,9 +697,6 @@ export default function EmployeeProfile() {
                 dir="ltr"
               />
             </div>
-            <p className="text-xs text-muted-foreground" dir="rtl">
-              سيتم حفظ الرقم بالصيغة الدولية: +{selectedPhoneCountry.dialCode} ثم رقمك المحلي.
-            </p>
             <button
               type="submit"
               className="btn-primary w-full"
