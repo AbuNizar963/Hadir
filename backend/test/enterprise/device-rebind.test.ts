@@ -257,17 +257,19 @@ test("approval creates an explicit reset when the old device id is already absen
 
   assert.equal(response.status, 200);
   const employee = d1.db.prepare(
-    "SELECT device_id AS deviceId, device_fingerprint AS fingerprint, device_binding_reset_at AS resetAt, device_binding_allowed_id AS allowedDeviceId FROM employees WHERE id='missing-old-device'",
+    "SELECT device_id AS deviceId, device_fingerprint AS fingerprint, device_binding_reset_at AS resetAt FROM employees WHERE id='missing-old-device'",
   ).get() as {
     deviceId: string | null;
     fingerprint: string | null;
     resetAt: string | null;
-    allowedDeviceId: string | null;
   };
   assert.equal(employee.deviceId, null);
   assert.equal(employee.fingerprint, null);
   assert.ok(employee.resetAt);
-  assert.equal(employee.allowedDeviceId, "approved-target-device");
+  const authorization = d1.db.prepare(
+    "SELECT device_id AS deviceId FROM device_rebind_authorizations WHERE employee_id='missing-old-device'",
+  ).get() as { deviceId: string | null };
+  assert.equal(authorization.deviceId, "approved-target-device");
 
   const binding = await bindEmployeeDevice(
     { DB: d1 as any },
@@ -285,12 +287,19 @@ test("manual administrator reset can enroll a new device without a rebind reques
   d1.exec(
     "INSERT INTO employees(id,job_number,name,status,device_id,device_label,device_fingerprint) VALUES('manual-reset-employee','9014','موظف فك إداري','active','old-manual-device','هاتف قديم','old-manual-fingerprint')",
   );
+  d1.exec(
+    "INSERT INTO device_rebind_authorizations(employee_id,device_id,approved_at) VALUES('manual-reset-employee','stale-authorized-device','2026-12-17T00:00:00.000Z')",
+  );
 
   const reset = await clearEmployeeDevice(
     { DB: d1 as any },
     "manual-reset-employee",
   );
   assert.ok(reset.ok);
+  const staleAuthorization = d1.db.prepare(
+    "SELECT COUNT(*) AS count FROM device_rebind_authorizations WHERE employee_id='manual-reset-employee'",
+  ).get() as { count: number };
+  assert.equal(Number(staleAuthorization.count), 0);
 
   const binding = await bindEmployeeDevice(
     { DB: d1 as any },
@@ -471,13 +480,12 @@ test("device approval is single-winner and only the winner resets the binding", 
   );
 
   const employee = d1.db.prepare(
-    "SELECT device_id AS deviceId, device_label AS deviceLabel, device_fingerprint AS fingerprint, device_binding_reset_at AS resetAt, device_binding_allowed_id AS allowedDeviceId FROM employees WHERE id='employee-1'",
+    "SELECT device_id AS deviceId, device_label AS deviceLabel, device_fingerprint AS fingerprint, device_binding_reset_at AS resetAt FROM employees WHERE id='employee-1'",
   ).get() as {
     deviceId: string | null;
     deviceLabel: string | null;
     fingerprint: string | null;
     resetAt: string | null;
-    allowedDeviceId: string | null;
   };
   const requestRow = d1.db.prepare(
     "SELECT status,resolved_by AS resolvedBy FROM device_rebind_requests WHERE id='request-1'",
@@ -486,7 +494,10 @@ test("device approval is single-winner and only the winner resets the binding", 
   assert.equal(employee.deviceLabel, null);
   assert.equal(employee.fingerprint, null);
   assert.ok(employee.resetAt);
-  assert.equal(employee.allowedDeviceId, "new-device");
+  const authorization = d1.db.prepare(
+    "SELECT device_id AS deviceId FROM device_rebind_authorizations WHERE employee_id='employee-1'",
+  ).get() as { deviceId: string | null };
+  assert.equal(authorization.deviceId, "new-device");
   assert.equal(requestRow.status, "approved");
   assert.equal(requestRow.resolvedBy, manager.id);
   assert.equal(
@@ -530,6 +541,10 @@ test("device approval is single-winner and only the winner resets the binding", 
   assert.equal(reboundEmployee.deviceId, "new-device");
   assert.ok(reboundEmployee.fingerprint);
   assert.equal(reboundEmployee.resetAt, null);
+  const consumedAuthorization = d1.db.prepare(
+    "SELECT COUNT(*) AS count FROM device_rebind_authorizations WHERE employee_id='employee-1'",
+  ).get() as { count: number };
+  assert.equal(Number(consumedAuthorization.count), 0);
 });
 
 test("rejected device request leaves the existing device binding unchanged", async () => {
