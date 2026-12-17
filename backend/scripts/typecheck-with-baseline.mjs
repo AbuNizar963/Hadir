@@ -74,6 +74,7 @@ const unparsedOutput = [];
 
 for (const line of output.split(/\r?\n/)) {
   if (!line.trim()) continue;
+  if (/^\s/.test(line)) continue;
 
   const match = line.match(/^(.+?)\((\d+),(\d+)\): error (TS\d+): (.*)$/);
   if (match) {
