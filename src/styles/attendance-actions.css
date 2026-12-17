@@ -7,7 +7,8 @@
   min-height: 5.25rem;
   align-items: center;
   justify-content: center;
-  gap: 0;
+  flex-direction: column;
+  gap: 0.3rem;
   overflow: hidden;
   padding: 0.8rem 1rem;
   border: 1px solid hsl(var(--border) / 0.78);
@@ -27,6 +28,20 @@
   align-items: center;
   gap: 0.2rem;
   text-align: center;
+}
+
+.employee-attendance-action__icon {
+  display: inline-flex;
+  width: 1.55rem;
+  height: 1.55rem;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+}
+
+.employee-attendance-action__icon svg {
+  width: 100%;
+  height: 100%;
 }
 
 .employee-attendance-action__title {
@@ -92,7 +107,7 @@
 @media (max-width: 420px) {
   .employee-attendance-action {
     min-height: 5.1rem;
-    gap: 0;
+    gap: 0.25rem;
     padding: 0.65rem 0.6rem;
   }
 
