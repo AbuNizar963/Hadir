@@ -69,6 +69,32 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  const apiBase = new URL("./api/", self.registration.scope).pathname;
+  const isApiRequest =
+    url.pathname === apiBase.slice(0, -1) || url.pathname.startsWith(apiBase);
+
+  if (isApiRequest) {
+    event.respondWith(
+      fetch(request).catch(
+        () =>
+          new Response(
+            JSON.stringify({
+              error: "SERVICE_UNAVAILABLE",
+              message: "الخدمة غير متاحة حالياً. تحقق من اتصالك وحاول مجدداً.",
+            }),
+            {
+              status: 503,
+              headers: {
+                "Content-Type": "application/json; charset=utf-8",
+                "Cache-Control": "no-store",
+              },
+            },
+          ),
+      ),
+    );
+    return;
+  }
+
   event.respondWith(
     fetch(request).catch(() =>
       caches
