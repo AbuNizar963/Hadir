@@ -125,6 +125,8 @@ export default function CompanySpecialtiesPanel() {
   const dragHoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dragNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const touchDragCleanupRef = useRef<(() => void) | null>(null);
+  const touchPositionRef = useRef<{ x: number; y: number } | null>(null);
+  const autoScrollFrameRef = useRef<number | null>(null);
 
   function clearPendingSpecialtyDrag() {
     if (dragHoldTimerRef.current !== null) {
@@ -195,6 +197,9 @@ export default function CompanySpecialtiesPanel() {
       pendingDragRef.current = null;
       touchDragCleanupRef.current?.();
       touchDragCleanupRef.current = null;
+      if (autoScrollFrameRef.current !== null) cancelAnimationFrame(autoScrollFrameRef.current);
+      autoScrollFrameRef.current = null;
+      touchPositionRef.current = null;
       if (dragNoticeTimerRef.current !== null) {
         clearTimeout(dragNoticeTimerRef.current);
         dragNoticeTimerRef.current = null;
@@ -373,23 +378,51 @@ export default function CompanySpecialtiesPanel() {
     const bounds = scrollContainer?.getBoundingClientRect();
     const visibleTop = Math.max(0, bounds?.top ?? 0);
     const visibleBottom = Math.min(window.innerHeight, bounds?.bottom ?? window.innerHeight);
+    let delta = 0;
     if (clientY < visibleTop + edgeSize) {
       const distance = visibleTop + edgeSize - clientY;
-      const speed = Math.min(maxSpeed, Math.max(2, Math.ceil(distance / 5)));
-      if (scrollContainer) scrollContainer.scrollBy({ top: -speed, behavior: "auto" });
-      else window.scrollBy({ top: -speed, behavior: "auto" });
+      delta = -Math.min(maxSpeed, Math.max(2, Math.ceil(distance / 5)));
     } else if (clientY > visibleBottom - edgeSize) {
       const distance = clientY - (visibleBottom - edgeSize);
-      const speed = Math.min(maxSpeed, Math.max(2, Math.ceil(distance / 5)));
-      if (scrollContainer) scrollContainer.scrollBy({ top: speed, behavior: "auto" });
-      else window.scrollBy({ top: speed, behavior: "auto" });
+      delta = Math.min(maxSpeed, Math.max(2, Math.ceil(distance / 5)));
     }
+    if (delta === 0) return false;
+
+    const before = scrollContainer ? scrollContainer.scrollTop : window.scrollY;
+    if (scrollContainer) scrollContainer.scrollBy({ top: delta, behavior: "auto" });
+    else window.scrollBy({ top: delta, behavior: "auto" });
+    const after = scrollContainer ? scrollContainer.scrollTop : window.scrollY;
+    return Math.abs(after - before) > 0;
+  }
+
+  function continueTouchAutoScroll(touchId: number) {
+    if (autoScrollFrameRef.current !== null) return;
+    const tick = () => {
+      const position = touchPositionRef.current;
+      if (dragPointerIdRef.current !== touchId || !position) {
+        autoScrollFrameRef.current = null;
+        return;
+      }
+      if (!autoScrollDuringDrag(position.y)) {
+        autoScrollFrameRef.current = null;
+        return;
+      }
+      reorderSpecialtyAtPoint(position.x, position.y);
+      autoScrollFrameRef.current = requestAnimationFrame(tick);
+    };
+    autoScrollFrameRef.current = requestAnimationFrame(tick);
   }
 
   function animateSpecialtyReorder(fromIndex: number, toIndex: number) {
     const list = document.querySelector<HTMLElement>("[data-specialty-list]");
     if (!list) return;
-    const cards = Array.from(list.querySelectorAll<HTMLElement>("[data-specialty-index]"));
+    const lowerIndex = Math.min(fromIndex, toIndex);
+    const upperIndex = Math.max(fromIndex, toIndex);
+    const cards = Array.from(list.querySelectorAll<HTMLElement>("[data-specialty-index]"))
+      .filter((card) => {
+        const index = Number(card.dataset.specialtyIndex);
+        return index >= lowerIndex && index <= upperIndex;
+      });
     const first = new Map<HTMLElement, DOMRect>();
     cards.forEach((card) => first.set(card, card.getBoundingClientRect()));
 
@@ -463,9 +496,11 @@ export default function CompanySpecialtiesPanel() {
         const activeTouch = Array.from(touchEvent.touches).find((item) => item.identifier === touchId);
         if (!activeTouch || dragPointerIdRef.current !== touchId) return;
         if (touchEvent.cancelable) touchEvent.preventDefault();
-        autoScrollDuringDrag(activeTouch.clientY);
+        touchPositionRef.current = { x: activeTouch.clientX, y: activeTouch.clientY };
+        const scrolled = autoScrollDuringDrag(activeTouch.clientY);
         reorderSpecialtyAtPoint(activeTouch.clientX, activeTouch.clientY);
-      };
+        if (scrolled) continueTouchAutoScroll(touchId);
+      }
       const onTouchEnd = (touchEvent: TouchEvent) => {
         const ended = Array.from(touchEvent.changedTouches).some((item) => item.identifier === touchId);
         if (!ended) return;
@@ -479,6 +514,9 @@ export default function CompanySpecialtiesPanel() {
         cancelSpecialtyDrag();
       };
       const cleanupTouchListeners = () => {
+        if (autoScrollFrameRef.current !== null) cancelAnimationFrame(autoScrollFrameRef.current);
+        autoScrollFrameRef.current = null;
+        touchPositionRef.current = null;
         document.removeEventListener("touchmove", onTouchMove);
         document.removeEventListener("touchend", onTouchEnd);
         document.removeEventListener("touchcancel", onTouchCancel);
@@ -489,6 +527,8 @@ export default function CompanySpecialtiesPanel() {
       document.addEventListener("touchmove", onTouchMove, { passive: false });
       document.addEventListener("touchend", onTouchEnd);
       document.addEventListener("touchcancel", onTouchCancel);
+      touchPositionRef.current = { x: pending.startX, y: pending.startY };
+      continueTouchAutoScroll(touchId);
     }, 500);
   }
 
@@ -497,6 +537,7 @@ export default function CompanySpecialtiesPanel() {
     if (!pending) return;
     const touch = Array.from(event.touches).find((item) => item.identifier === pending.pointerId);
     if (!touch) return;
+    touchPositionRef.current = { x: touch.clientX, y: touch.clientY };
     if (Math.hypot(touch.clientX - pending.startX, touch.clientY - pending.startY) > 10) {
       clearPendingSpecialtyDrag();
     }
