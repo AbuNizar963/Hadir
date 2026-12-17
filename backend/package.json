@@ -11,7 +11,7 @@
     "migrate": "wrangler d1 migrations apply hadir --remote",
     "test": "node --test test/*.test.js && node --import tsx --test test/enterprise/*.test.ts",
     "test:enterprise": "node --import tsx --test test/enterprise/*.test.ts",
-    "typecheck": "wrangler types && npx --yes --package typescript@5.5.3 tsc --noEmit -p tsconfig.json"
+    "typecheck": "wrangler types && node scripts/typecheck-with-baseline.mjs"
   },
   "dependencies": {
     "@mmmike/web-push": "^1.5.0",
