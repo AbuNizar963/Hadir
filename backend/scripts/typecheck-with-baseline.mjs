@@ -3,11 +3,11 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const baselinePath = resolve("typecheck-baseline.json");
+const compilerPath = resolve("node_modules/typescript/bin/tsc");
 const baseline = JSON.parse(readFileSync(baselinePath, "utf8"));
-const command = process.platform === "win32" ? "npx.cmd" : "npx";
 const result = spawnSync(
-  command,
-  ["--yes", "--package", "typescript@5.5.3", "tsc", "--noEmit", "-p", "tsconfig.json", "--pretty", "false"],
+  process.execPath,
+  [compilerPath, "--noEmit", "-p", "tsconfig.json", "--pretty", "false"],
   { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
 );
 if (result.error) {
