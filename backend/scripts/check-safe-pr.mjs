@@ -53,6 +53,15 @@ const isStageSnapshotSystemTablesCleanup =
   && stageMigrations.length === 1
   && stageMigrations[0] === stageSystemSnapshotPath;
 
+const employeeJobRoleBackfillName = "0057_employee_job_role_backfill.sql";
+const employeeJobRoleBackfillProductionPath = "backend/migrations/" + employeeJobRoleBackfillName;
+const employeeJobRoleBackfillStagePath = "backend/migrations-stage/" + employeeJobRoleBackfillName;
+const isEmployeeJobRoleBackfill =
+  productionMigrations.length === 1
+  && productionMigrations[0] === employeeJobRoleBackfillProductionPath
+  && stageMigrations.length === 1
+  && stageMigrations[0] === employeeJobRoleBackfillStagePath;
+
 if (isJobRoleBootstrapRepair) {
   try {
     const historicalSql = execFileSync("git", ["show", base + ":" + jobRoleBootstrapRepairPath], { encoding: "utf8" });
@@ -197,6 +206,33 @@ DROP TRIGGER IF EXISTS trg_attendance_reporting_source_after_events_update;
     }
   } catch {
     findings.push("stage system-table cleanup could not be verified against the base and head trees");
+  }
+
+} else if (isEmployeeJobRoleBackfill) {
+  try {
+    // This exact allowlist permits only the requested employee-facing data backfill.
+    // It does not open the general migration guard to arbitrary UPDATE/DELETE/INSERT SQL.
+    const expectedSql = [
+      "-- Set the employee-facing rank/role for every employee.",
+      "-- Match the four explicitly supplied names after trimming surrounding whitespace.",
+      "-- This migration changes only employees.job_role; security roles and other fields remain untouched.",
+      "UPDATE employees",
+      "SET job_role = CASE TRIM(COALESCE(name, ''))",
+      "  WHEN 'المعتز بالله كنو' THEN 'نقيب'",
+      "  WHEN 'غسان صالح كنو' THEN 'مقدم'",
+      "  WHEN 'محمد جمال شيخ حسين' THEN 'ملازم أول'",
+      "  WHEN 'عماد عبد الجبار خورشيد' THEN 'مساعد أول'",
+      "  ELSE 'شرطي'",
+      "END;",
+      "",
+    ].join("\n");
+    const productionSql = execFileSync("git", ["show", "HEAD:" + employeeJobRoleBackfillProductionPath], { encoding: "utf8" });
+    const stageSql = execFileSync("git", ["show", "HEAD:" + employeeJobRoleBackfillStagePath], { encoding: "utf8" });
+    if (productionSql !== expectedSql || stageSql !== expectedSql) {
+      findings.push("0057 employee rank/role backfill must match the exact reviewed job_role-only SQL in production and stage");
+    }
+  } catch {
+    findings.push("0057 employee rank/role backfill could not be verified against the head tree");
   }
 } else if (productionMigrations.length || stageMigrations.length) {
   if (productionMigrations.length !== 1 || stageMigrations.length !== 1) {

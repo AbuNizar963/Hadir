@@ -263,6 +263,7 @@ jobs:
               "0054_notification_preferences_and_roster_approval.sql",
               "0055_attendance_reporting_source_repair.sql",
               "0056_employee_job_role.sql",
+              "0057_employee_job_role_backfill.sql",
           ]
           files = {path.name for path in Path("migrations").glob("*.sql")}
           missing_files = sorted(set(expected) - files)
@@ -315,6 +316,7 @@ jobs:
               "0054_notification_preferences_and_roster_approval.sql",
               "0055_attendance_reporting_source_repair.sql",
               "0056_employee_job_role.sql",
+              "0057_employee_job_role_backfill.sql",
           ]
           missing = [name for name in expected if name not in applied]
           if missing:
