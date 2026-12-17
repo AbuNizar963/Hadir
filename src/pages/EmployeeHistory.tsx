@@ -90,7 +90,7 @@ export default function EmployeeHistory() {
                   rows.map((r) => (
                     <div
                       key={r.day}
-                      className="rounded-xl border border-border p-3 grid grid-cols-3 gap-2 text-xs"
+                      className="grid grid-cols-1 gap-2 rounded-xl border border-border p-3 text-xs sm:grid-cols-3"
                     >
                       <span>{formatDate(r.date, systemTimeZone)}</span>
                       <span>
@@ -121,7 +121,7 @@ export default function EmployeeHistory() {
                   requests.map((r) => (
                     <div
                       key={r.id}
-                      className="rounded-xl border border-border p-3 flex items-center justify-between gap-3 text-xs"
+                      className="flex flex-col gap-2 rounded-xl border border-border p-3 text-xs sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div>
                         <div className="font-bold">
@@ -131,9 +131,14 @@ export default function EmployeeHistory() {
                               ? "إجازة"
                               : "انصراف"}
                         </div>
-                        <div className="text-muted-foreground mt-1">
+                        <div className="mt-1 text-muted-foreground">
                           {r.reason || "بدون سبب"}
                         </div>
+                        {(r.createdAt || r.created_at || r.submittedAt) && (
+                          <div className="mt-1 text-[11px] text-muted-foreground">
+                            تاريخ الطلب: {formatDate(r.createdAt || r.created_at || r.submittedAt, systemTimeZone)}
+                          </div>
+                        )}
                       </div>
                       <span className="badge">
                         {r.status === "approved"
