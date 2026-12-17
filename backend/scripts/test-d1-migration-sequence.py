@@ -65,7 +65,13 @@ def verify_worker_deployment_migration_gate() -> None:
     configured = re.findall(r'"([^"]+\.sql)"', match.group(1))
     required = ["0004_consistency.sql", "0004_secure_device_binding.sql", "0004_z_device_security.sql", "0019_repair_attendance_reporting_facts_status.sql"] + [
         name for name in EXPECTED_TAIL if name != "0051_remove_redundant_indexes.sql"
-    ] + ["0055_attendance_reporting_source_repair.sql", "0056_employee_job_role.sql"]
+    ] + [
+        "0055_attendance_reporting_source_repair.sql",
+        "0056_employee_job_role.sql",
+        "0057_employee_job_role_backfill.sql",
+        "0058_device_rebind_hardening.sql",
+        "0059_approved_device_target.sql",
+    ]
     require(
         configured == required,
         "deploy-api.yml migration preflight must require every runtime migration "
