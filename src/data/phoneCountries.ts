@@ -1250,10 +1250,23 @@ const COUNTRY_PHONE_DATA: ReadonlyArray<Pick<PhoneCountry, "code" | "englishName
   }
 ];
 
-const arabicRegionNames =
-  typeof Intl.DisplayNames === "function"
-    ? new Intl.DisplayNames(["ar"], { type: "region" })
-    : null;
+type RegionDisplayNames = {
+  of(code: string): string | undefined;
+};
+type RegionDisplayNamesConstructor = new (
+  locales: string[],
+  options: { type: "region" },
+) => RegionDisplayNames;
+
+const DisplayNamesConstructor = (
+  Intl as typeof Intl & {
+    DisplayNames?: RegionDisplayNamesConstructor;
+  }
+).DisplayNames;
+
+const arabicRegionNames = DisplayNamesConstructor
+  ? new DisplayNamesConstructor(["ar"], { type: "region" })
+  : null;
 
 export const PHONE_COUNTRIES: PhoneCountry[] = COUNTRY_PHONE_DATA
   .map((country) => {
