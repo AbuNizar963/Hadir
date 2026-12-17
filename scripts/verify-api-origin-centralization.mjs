@@ -30,6 +30,9 @@ assert.ok(pagesProxy.includes("response.status === 101"), "Pages proxy must pres
 for (const workflow of [".github/workflows/deploy-api.yml", ".github/workflows/deploy-frontend.yml", ".github/workflows/production-monitoring.yml"]) {
   assert.ok(readFileSync(join(root, workflow), "utf8").includes("shared/deployment-origins.mjs"), workflow + " must load canonical origins");
 }
+const viteConfig = readFileSync(join(root, "vite.config.ts"), "utf8");
+assert.ok(viteConfig.includes("createHadirDevApiProxyOptions"));
+assert.ok(viteConfig.includes('"/api": createHadirDevApiProxyOptions()'), "Vite must route local API and WebSocket requests through the trusted proxy");
 const workerConfig = readFileSync(join(root, "backend/wrangler.jsonc"), "utf8");
 const configuredAppOrigin = workerConfig.match(/"APP_ORIGIN"\s*:\s*"([^"]+)"/)?.[1];
 assert.equal(configuredAppOrigin, HADIR_PRODUCTION_APP_ORIGIN, "Worker APP_ORIGIN must match shared Pages origin");

@@ -141,8 +141,13 @@ try {
     localStorage.setItem("hadir.api.token.admin", "e2e-token");
   }, centerResponse);
 
-  await page.goto(`${baseUrl}/manager`, { waitUntil: "networkidle" });
-  await page.getByText("حالة الموظفين الحالية").waitFor();
+  // The manager dashboard may keep background requests or realtime activity
+  // open. Wait for document readiness, then assert the actual UI is rendered.
+  await page.goto(`${baseUrl}/manager`, { waitUntil: "domcontentloaded" });
+  await page.getByText("حالة الموظفين الحالية").waitFor({
+    state: "visible",
+    timeout: 15000,
+  });
 
   const cards = page.locator("button").filter({ hasText: "عرض القائمة" });
   const cardTexts = await cards.allTextContents();
