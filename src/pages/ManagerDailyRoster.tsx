@@ -307,7 +307,8 @@ export default function ManagerDailyRoster() {
     return assignments
       .filter((assignment) => {
         const employee = employeeById.get(String(assignment.employeeId));
-        return selectedSpecialtySet.has(String(assignment.specialty))
+        return monthDateKeys.includes(assignment.rosterDate)
+          && selectedSpecialtySet.has(String(assignment.specialty))
           && !!employee
           && Array.isArray(employee.specialties)
           && employee.specialties.map(String).includes(String(assignment.specialty))
