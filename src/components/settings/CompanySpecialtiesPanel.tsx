@@ -124,6 +124,7 @@ export default function CompanySpecialtiesPanel() {
   } | null>(null);
   const dragHoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dragNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const touchDragCleanupRef = useRef<(() => void) | null>(null);
 
   function clearPendingSpecialtyDrag() {
     if (dragHoldTimerRef.current !== null) {
@@ -192,6 +193,8 @@ export default function CompanySpecialtiesPanel() {
         dragHoldTimerRef.current = null;
       }
       pendingDragRef.current = null;
+      touchDragCleanupRef.current?.();
+      touchDragCleanupRef.current = null;
       if (dragNoticeTimerRef.current !== null) {
         clearTimeout(dragNoticeTimerRef.current);
         dragNoticeTimerRef.current = null;
@@ -307,6 +310,7 @@ export default function CompanySpecialtiesPanel() {
   }
 
   function beginSpecialtyDrag(event: PointerEvent<HTMLDivElement>, index: number) {
+    if (event.pointerType === "touch") return;
     const target = event.target;
     if (
       target instanceof Element &&
@@ -343,47 +347,41 @@ export default function CompanySpecialtiesPanel() {
       dragItemsRef.current = [...items];
       dragOriginalItemsRef.current = [...items];
       setDraggingIndex(index);
-      showDragNotice("حرّك الاختصاص إلى الموضع المطلوب، ثم أفلت للتثبيت.", 0);
+      showDragNotice("وضع ترتيب الاختصاصات مفعّل — حرّك البطاقة إلى مكانها ثم أفلت للحفظ.", 0);
     }, 500);
   }
 
-  function moveSpecialtyDrag(event: PointerEvent<HTMLDivElement>) {
-    const pending = pendingDragRef.current;
-    if (pending?.pointerId === event.pointerId) {
-      const distance = Math.hypot(
-        event.clientX - pending.startX,
-        event.clientY - pending.startY,
-      );
-      // Movement before the hold completes is treated as scrolling or an
-      // accidental touch, never as an instruction to reorder.
-      if (distance > 8) clearPendingSpecialtyDrag();
-      return;
+  function autoScrollDuringDrag(clientY: number) {
+    const edgeSize = 104;
+    const maxSpeed = 26;
+    if (clientY < edgeSize) {
+      const speed = Math.min(maxSpeed, Math.max(4, Math.ceil((edgeSize - clientY) / 4)));
+      window.scrollBy(0, -speed);
+    } else if (clientY > window.innerHeight - edgeSize) {
+      const distance = clientY - (window.innerHeight - edgeSize);
+      const speed = Math.min(maxSpeed, Math.max(4, Math.ceil(distance / 4)));
+      window.scrollBy(0, speed);
     }
-    if (dragPointerIdRef.current !== event.pointerId) return;
+  }
+
+  function reorderSpecialtyAtPoint(clientX: number, clientY: number) {
     const currentIndex = dragIndexRef.current;
     if (currentIndex === null) return;
-
-    const target = document.elementFromPoint(event.clientX, event.clientY)
+    const target = document.elementFromPoint(clientX, clientY)
       ?.closest<HTMLElement>("[data-specialty-index]");
     if (!target) return;
-
     const targetIndex = Number(target.dataset.specialtyIndex);
     if (
       !Number.isInteger(targetIndex) ||
       targetIndex < 0 ||
       targetIndex >= dragItemsRef.current.length
     ) return;
-
     const bounds = target.getBoundingClientRect();
-    const insertAfter = event.clientY >= bounds.top + bounds.height / 2;
+    const insertAfter = clientY >= bounds.top + bounds.height / 2;
     let insertionIndex = targetIndex + (insertAfter ? 1 : 0);
     if (insertionIndex > currentIndex) insertionIndex -= 1;
-    insertionIndex = Math.max(
-      0,
-      Math.min(insertionIndex, dragItemsRef.current.length - 1),
-    );
+    insertionIndex = Math.max(0, Math.min(insertionIndex, dragItemsRef.current.length - 1));
     if (insertionIndex === currentIndex) return;
-
     const next = [...dragItemsRef.current];
     const [moved] = next.splice(currentIndex, 1);
     next.splice(insertionIndex, 0, moved);
@@ -393,7 +391,93 @@ export default function CompanySpecialtiesPanel() {
     setDraggingIndex(insertionIndex);
   }
 
+  function beginSpecialtyTouch(event: React.TouchEvent<HTMLDivElement>, index: number) {
+    const target = event.target;
+    if (
+      target instanceof Element &&
+      target.closest("button, input, textarea, select, a, [contenteditable='true']")
+    ) return;
+    if (event.touches.length !== 1 || saving || !hydrated || dragPointerIdRef.current !== null || pendingDragRef.current !== null) return;
+    const touch = event.touches[0];
+    const touchId = touch.identifier;
+    pendingDragRef.current = { pointerId: touchId, index, startX: touch.clientX, startY: touch.clientY };
+    dragHoldTimerRef.current = setTimeout(() => {
+      const pending = pendingDragRef.current;
+      if (!pending || pending.pointerId !== touchId) return;
+      pendingDragRef.current = null;
+      dragHoldTimerRef.current = null;
+      dragPointerIdRef.current = touchId;
+      dragIndexRef.current = index;
+      dragItemsRef.current = [...items];
+      dragOriginalItemsRef.current = [...items];
+      setDraggingIndex(index);
+      showDragNotice("وضع ترتيب الاختصاصات مفعّل — حرّك البطاقة إلى مكانها ثم أفلت للحفظ.", 0);
+
+      const onTouchMove = (touchEvent: TouchEvent) => {
+        const activeTouch = Array.from(touchEvent.touches).find((item) => item.identifier === touchId);
+        if (!activeTouch || dragPointerIdRef.current !== touchId) return;
+        if (touchEvent.cancelable) touchEvent.preventDefault();
+        autoScrollDuringDrag(activeTouch.clientY);
+        reorderSpecialtyAtPoint(activeTouch.clientX, activeTouch.clientY);
+      };
+      const onTouchEnd = (touchEvent: TouchEvent) => {
+        const ended = Array.from(touchEvent.changedTouches).some((item) => item.identifier === touchId);
+        if (!ended) return;
+        cleanupTouchListeners();
+        void finishSpecialtyDrag();
+      };
+      const onTouchCancel = (touchEvent: TouchEvent) => {
+        const cancelled = Array.from(touchEvent.changedTouches).some((item) => item.identifier === touchId);
+        if (!cancelled) return;
+        cleanupTouchListeners();
+        cancelSpecialtyDrag();
+      };
+      const cleanupTouchListeners = () => {
+        document.removeEventListener("touchmove", onTouchMove);
+        document.removeEventListener("touchend", onTouchEnd);
+        document.removeEventListener("touchcancel", onTouchCancel);
+        if (touchDragCleanupRef.current === cleanupTouchListeners) touchDragCleanupRef.current = null;
+      };
+      touchDragCleanupRef.current?.();
+      touchDragCleanupRef.current = cleanupTouchListeners;
+      document.addEventListener("touchmove", onTouchMove, { passive: false });
+      document.addEventListener("touchend", onTouchEnd);
+      document.addEventListener("touchcancel", onTouchCancel);
+    }, 500);
+  }
+
+  function trackPendingSpecialtyTouch(event: React.TouchEvent<HTMLDivElement>) {
+    const pending = pendingDragRef.current;
+    if (!pending) return;
+    const touch = Array.from(event.touches).find((item) => item.identifier === pending.pointerId);
+    if (!touch) return;
+    if (Math.hypot(touch.clientX - pending.startX, touch.clientY - pending.startY) > 10) {
+      clearPendingSpecialtyDrag();
+    }
+  }
+
+  function endPendingSpecialtyTouch(event: React.TouchEvent<HTMLDivElement>) {
+    const pending = pendingDragRef.current;
+    if (!pending) return;
+    const ended = Array.from(event.changedTouches).some((item) => item.identifier === pending.pointerId);
+    if (ended) clearPendingSpecialtyDrag();
+  }
+
+  function moveSpecialtyDrag(event: PointerEvent<HTMLDivElement>) {
+    if (event.pointerType === "touch") return;
+    const pending = pendingDragRef.current;
+    if (pending?.pointerId === event.pointerId) {
+      const distance = Math.hypot(event.clientX - pending.startX, event.clientY - pending.startY);
+      if (distance > 8) clearPendingSpecialtyDrag();
+      return;
+    }
+    if (dragPointerIdRef.current !== event.pointerId) return;
+    autoScrollDuringDrag(event.clientY);
+    reorderSpecialtyAtPoint(event.clientX, event.clientY);
+  }
+
   async function finishSpecialtyDrag(event?: PointerEvent<HTMLDivElement>) {
+    if (event?.pointerType === "touch") return;
     const pending = pendingDragRef.current;
     if (event && pending?.pointerId === event.pointerId) {
       clearPendingSpecialtyDrag();
@@ -424,6 +508,8 @@ export default function CompanySpecialtiesPanel() {
   }
 
   function cancelSpecialtyDrag(event?: PointerEvent<HTMLDivElement>) {
+    if (event?.pointerType === "touch") return;
+    touchDragCleanupRef.current?.();
     const pending = pendingDragRef.current;
     if (event && pending?.pointerId === event.pointerId) {
       clearPendingSpecialtyDrag();
@@ -654,6 +740,10 @@ export default function CompanySpecialtiesPanel() {
                   إضافة
                 </button>
               </div>
+              <div className="mt-3 flex items-start gap-2 rounded-xl border border-primary/20 bg-primary/[0.06] px-3 py-3 text-xs leading-6 text-foreground" role="note">
+                <span className="mt-0.5 shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-black text-primary">ترتيب</span>
+                <span>للاستخدام العادي: مرّر الصفحة بحرية. لإعادة الترتيب: اضغط بثبات على بطاقة الاختصاص لمدة نصف ثانية حتى تظهر رسالة التفعيل، ثم حرّكها وأفلتها في الموضع المطلوب.</span>
+              </div>
               <div className="mt-3 grid w-full min-w-0 gap-2.5" aria-label="ترتيب تخصصات العمل">
                 {items.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
@@ -669,12 +759,16 @@ export default function CompanySpecialtiesPanel() {
                       aria-label={`الاختصاص ${item}. اضغط مطولًا نصف ثانية لإعادة الترتيب. استخدم مفتاحي السهم للأعلى والأسفل عند التركيز.`}
                       aria-roledescription="عنصر قابل لإعادة الترتيب"
                       aria-keyshortcuts="ArrowUp ArrowDown"
-                      className={`flex w-full min-w-0 touch-none select-none items-center gap-2 rounded-xl border border-transparent bg-background/50 px-2.5 py-2 cursor-grab transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out sm:gap-3 sm:px-3 ${draggingIndex === index ? "z-10 scale-[1.01] cursor-grabbing border-primary bg-primary/10 shadow-xl ring-2 ring-primary/20" : "hover:border-border/70 hover:bg-background"}`}
+                      className={`flex w-full min-w-0 select-none items-center gap-2 rounded-xl border border-transparent bg-background/50 px-2.5 py-2 transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out sm:gap-3 sm:px-3 sm:cursor-grab ${draggingIndex === index ? "z-10 scale-[1.02] border-primary bg-primary/15 shadow-2xl ring-2 ring-primary/30 sm:cursor-grabbing" : "hover:border-border/70 hover:bg-background"}`}
                       onPointerDown={(event) => beginSpecialtyDrag(event, index)}
                       onPointerMove={moveSpecialtyDrag}
                       onPointerUp={(event) => void finishSpecialtyDrag(event)}
                       onPointerCancel={(event) => cancelSpecialtyDrag(event)}
                       onLostPointerCapture={(event) => cancelSpecialtyDrag(event)}
+                      onTouchStart={(event) => beginSpecialtyTouch(event, index)}
+                      onTouchMove={trackPendingSpecialtyTouch}
+                      onTouchEnd={endPendingSpecialtyTouch}
+                      onTouchCancel={endPendingSpecialtyTouch}
                       onKeyDown={(event) => {
                         if (event.target !== event.currentTarget) return;
                         if (event.key === "Escape") cancelSpecialtyDrag();
@@ -774,7 +868,7 @@ export default function CompanySpecialtiesPanel() {
           aria-live="polite"
           aria-atomic="true"
         >
-          <div className="max-w-[min(92vw,34rem)] rounded-full border border-primary/25 bg-popover px-5 py-3 text-center text-sm font-bold text-popover-foreground shadow-2xl shadow-black/20 backdrop-blur-md">
+          <div className="max-w-[min(94vw,38rem)] rounded-2xl border border-primary-foreground/20 bg-primary px-5 py-3 text-center text-sm font-extrabold leading-6 text-primary-foreground shadow-2xl shadow-black/30 backdrop-blur-md">
             {dragNotice}
           </div>
         </div>
