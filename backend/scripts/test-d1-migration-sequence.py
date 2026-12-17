@@ -75,10 +75,26 @@ def verify_worker_deployment_migration_gate() -> None:
     require(
         configured == required,
         "deploy-api.yml migration preflight must require every runtime migration "
-        "from 0036 through 0050 plus 0052-0056, while leaving optional index cleanup "
+        "from 0036 through 0050 plus 0052-0059, while leaving optional index cleanup "
         "0051 outside the Worker runtime gate; "
         f"configured={configured}, required={required}",
     )
+    production_migration_workflow = (
+        Path(__file__).resolve().parents[2]
+        / ".github"
+        / "workflows"
+        / "migrate-production-d1.yml"
+    ).read_text(encoding="utf-8")
+    for migration in (
+        "0058_device_rebind_hardening.sql",
+        "0059_approved_device_target.sql",
+    ):
+        require(
+            production_migration_workflow.count(f'"{migration}"') == 2,
+            "production migration workflow must include each device-security "
+            "migration in both preflight and postflight allowlists; "
+            f"migration={migration}",
+        )
     require(
         "Require the main branch for production API deployment" in workflow
         and 'if [ "$GITHUB_REF" != "refs/heads/main" ]; then' in workflow,
