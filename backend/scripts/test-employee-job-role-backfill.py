@@ -11,11 +11,11 @@ STAGE_MIGRATIONS = ROOT / "backend" / "migrations-stage"
 
 EMPLOYEES = [
     ("rank-police", "RANK-001", "موظف تجريبي", "synthetic-hash"),
-    ("rank-captain", "RANK-002", "المعتز بالله كنو", "synthetic-hash"),
+    ("rank-captain", "RANK-002", "المعتز بالله فوزي كنو", "synthetic-hash"),
     ("rank-major", "RANK-003", "غسان صالح كنو", "synthetic-hash"),
-    ("rank-first-lieutenant", "RANK-004", "محمد جمال شيخ حسين", "synthetic-hash"),
+    ("rank-first-lieutenant", "RANK-004", "محمد جمال الشيخ حسين", "synthetic-hash"),
     ("rank-first-assistant", "RANK-005", "عماد عبد الجبار خورشيد", "synthetic-hash"),
-    ("rank-trimmed-name", "RANK-006", "  المعتز بالله كنو  ", "synthetic-hash"),
+    ("rank-trimmed-name", "RANK-006", "  المعتز بالله فوزي كنو  ", "synthetic-hash"),
 ]
 
 EXPECTED = {
@@ -91,9 +91,9 @@ def main() -> None:
     verify_directory(STAGE_MIGRATIONS, "stage migration directory")
     print(
         "Employee job-role backfill verified on isolated SQLite: all employees receive "
-        "rank شرطي for current employees without an exception, the four exact ranks are preserved, surrounding name "
-        "whitespace is normalized, no other employee fields change, and production/stage "
-        "migration SQL is identical."
+        "rank شرطي for current employees without an exception, the four production-recorded names "
+        "receive their requested ranks, surrounding name whitespace is normalized, no other "
+        "employee fields change, and production/stage migration SQL is identical."
     )
 
 
