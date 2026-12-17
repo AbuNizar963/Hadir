@@ -359,6 +359,7 @@ async function handleRequest(
               new Response(
                 JSON.stringify({
                   ok: false,
+                  code: "DEVICE_ALREADY_BOUND",
                   error:
                     "هذا الحساب مرتبط بهاتف آخر. راجع الإدارة لفك ربط الجهاز.",
                 }),
