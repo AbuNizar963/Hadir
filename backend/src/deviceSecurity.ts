@@ -166,7 +166,7 @@ export async function bindEmployeeDevice(
       .run();
 
     const completed = await env.DB.prepare(
-      "SELECT device_id AS deviceId, device_fingerprint AS deviceFingerprint, device_binding_reset_at AS resetAt FROM employees WHERE id=? LIMIT 1",
+      "SELECT device_id AS deviceId, device_fingerprint AS deviceFingerprint, device_binding_reset_at AS resetAt, device_binding_allowed_id AS allowedDeviceId FROM employees WHERE id=? LIMIT 1",
     )
       .bind(employeeId)
       .first<any>();
