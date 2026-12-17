@@ -527,8 +527,6 @@ export default function CompanySpecialtiesPanel() {
       document.addEventListener("touchmove", onTouchMove, { passive: false });
       document.addEventListener("touchend", onTouchEnd);
       document.addEventListener("touchcancel", onTouchCancel);
-      touchPositionRef.current = { x: pending.startX, y: pending.startY };
-      continueTouchAutoScroll(touchId);
     }, 500);
   }
 
