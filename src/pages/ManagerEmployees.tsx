@@ -556,6 +556,7 @@ export default function ManagerEmployees() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [listLoadError, setListLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const [visibleEmployeeCount, setVisibleEmployeeCount] = useState(18);
@@ -676,9 +677,10 @@ export default function ManagerEmployees() {
           );
         } catch {}
       }
+      setListLoadError(null);
       setError(null);
     } catch (err) {
-      setError(
+      setListLoadError(
         err instanceof Error ? err.message : "تعذر تحميل الموظفين من النظام.",
       );
     } finally {
@@ -1924,9 +1926,9 @@ export default function ManagerEmployees() {
             <div className="py-16 text-center text-sm text-muted-foreground">
               جاري مزامنة الموظفين من قاعدة بيانات النظام…
             </div>
-          ) : error && !showForm ? (
-            <div className="mt-5 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
-              {error}
+          ) : listLoadError ? (
+            <div role="alert" className="mt-5 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
+              {listLoadError}
               <button
                 type="button"
                 className="mr-3 underline"
