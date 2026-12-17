@@ -60,7 +60,7 @@ test("new employees receive hire and start events when lifecycle schema is ready
 
 test("employee creation SQL columns, placeholders and bound values stay aligned", () => {
   const match = source.match(
-    /INSERT INTO employees\(([^)]*)\) VALUES\(([^)]*)\)"[\s\S]*?\.bind\(([\s\S]*?)\),\s*\];/,
+    /INSERT INTO employees\s*\(([\s\S]*?)\)\s*VALUES\s*\(([\s\S]*?)\)["\x60][\s\S]*?\.bind\(([\s\S]*?)\),\s*\];/,
   );
   assert.ok(match, "employee INSERT statement and bind call must exist");
 

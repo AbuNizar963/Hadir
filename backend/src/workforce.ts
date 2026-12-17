@@ -495,13 +495,55 @@ export async function handleWorkforce(
       .bind(requestId)
       .first<any>();
     if (!r) return J({ error: "الطلب غير موجود أو تمت معالجته" }, 404);
+    const approvedDeviceId = String(r.device_id || "").trim();
+    if (
+      status === "approved" &&
+      (approvedDeviceId.length < 8 || approvedDeviceId.length > 200)
+    )
+      return J(
+        { error: "لا يمكن اعتماد الطلب لأن هوية الهاتف الجديد غير صالحة." },
+        409,
+      );
     const resolvedAt = now();
     const resolution = await env.DB.batch([
       env.DB.prepare(
         "UPDATE device_rebind_requests SET status=?,resolved_at=?,resolved_by=? WHERE id=? AND status='pending'",
       ).bind(status, resolvedAt, actor.id, requestId),
       env.DB.prepare(
-        "UPDATE employees SET device_id=NULL WHERE id=? AND EXISTS (SELECT 1 FROM device_rebind_requests WHERE id=? AND status='approved' AND resolved_by=? AND resolved_at=?)",
+        "UPDATE employees SET device_id=NULL, device_label=NULL, device_fingerprint=NULL, device_bound_at=NULL, device_last_seen_at=NULL, device_binding_reset_at=? WHERE id=? AND EXISTS (SELECT 1 FROM device_rebind_requests WHERE id=? AND status='approved' AND resolved_by=? AND resolved_at=?)",
+      ).bind(resolvedAt, r.employee_id, requestId, actor.id, resolvedAt),
+      env.DB.prepare(
+        `INSERT INTO device_rebind_authorizations(
+           employee_id,device_id,approved_at
+         )
+         SELECT ?,?,?
+         WHERE EXISTS (
+           SELECT 1 FROM device_rebind_requests
+           WHERE id=? AND status='approved' AND resolved_by=? AND resolved_at=?
+         )
+         AND EXISTS (
+           SELECT 1 FROM employees WHERE id=?
+         )
+         ON CONFLICT(employee_id) DO UPDATE SET
+           device_id=excluded.device_id,
+           approved_at=excluded.approved_at`,
+      ).bind(
+        r.employee_id,
+        approvedDeviceId,
+        resolvedAt,
+        requestId,
+        actor.id,
+        resolvedAt,
+        r.employee_id,
+      ),
+      env.DB.prepare(
+        "DELETE FROM employee_passkeys WHERE employee_id=? AND EXISTS (SELECT 1 FROM device_rebind_requests WHERE id=? AND status='approved' AND resolved_by=? AND resolved_at=?)",
+      ).bind(r.employee_id, requestId, actor.id, resolvedAt),
+      env.DB.prepare(
+        "DELETE FROM webauthn_challenges WHERE employee_id=? AND EXISTS (SELECT 1 FROM device_rebind_requests WHERE id=? AND status='approved' AND resolved_by=? AND resolved_at=?)",
+      ).bind(r.employee_id, requestId, actor.id, resolvedAt),
+      env.DB.prepare(
+        "DELETE FROM auth_sessions WHERE user_id=? AND user_type='employee' AND EXISTS (SELECT 1 FROM device_rebind_requests WHERE id=? AND status='approved' AND resolved_by=? AND resolved_at=?)",
       ).bind(r.employee_id, requestId, actor.id, resolvedAt),
     ]);
     const requestChanges = Number(resolution[0]?.meta?.changes ?? 0);
