@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createTestDb } from "./d1";
 import { handleWorkforce } from "../../src/workforce";
+import { handleDeviceRebind } from "../../src/device-rebind-api";
 
 const manager = { id: "manager-1", name: "مدير الاختبار", role: "manager" };
 
@@ -53,6 +54,15 @@ function prepareDeviceSchema(d1: ReturnType<typeof createTestDb>["d1"]) {
       resolved_at TEXT,
       resolved_by TEXT
     );
+    CREATE UNIQUE INDEX idx_test_device_rebind_pending
+      ON device_rebind_requests(employee_id) WHERE status='pending';
+    CREATE TABLE device_rebind_rate_limits (
+      subject_hash TEXT PRIMARY KEY,
+      window_started_at INTEGER NOT NULL,
+      failed_attempts INTEGER NOT NULL DEFAULT 0,
+      locked_until INTEGER,
+      updated_at TEXT NOT NULL
+    );
   `);
 }
 
@@ -64,7 +74,7 @@ test("new employee without a bound device cannot submit a device-unlink request"
      VALUES('new-employee','9001','موظف جديد','${await employeePinHash("1234")}','active',NULL,NULL)`,
   );
 
-  const response = await handleWorkforce(
+  const response = await handleDeviceRebind(
     request("/api/workforce/live", "POST", {
       action: "device-rebind-request",
       jobNumber: "9001",
@@ -73,8 +83,7 @@ test("new employee without a bound device cannot submit a device-unlink request"
       deviceLabel: "هاتف جديد",
     }),
     { DB: d1 as any },
-    null,
-    "/api/workforce/live",
+    "https://hadir.local",
   );
 
   assert.equal(response.status, 409);
