@@ -7,6 +7,7 @@ import {
   UserX,
   Users,
   ClipboardCheck,
+  Search,
 } from "lucide-react";
 import ManagerLayout from "@/components/layout/ManagerLayout";
 import type { DailyStatusRow } from "@/lib/dailyStatus";
@@ -14,6 +15,13 @@ import { getAttendanceCenter } from "@/lib/professionalAttendanceReport";
 import { todayKey } from "@/lib/utils";
 import { getSystemTimeZone } from "@/lib/systemTimezone";
 import { getAttendanceStatusStyle } from "@/lib/attendanceStatus";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 type Filter =
   | "all"
@@ -381,27 +389,39 @@ export default function ManagerDashboard() {
           </div>
         </div>
 
-        <div className="mb-4 flex flex-wrap gap-2">
-          {filters.map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => setFilter(value)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
-                filter === value
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-secondary text-muted-foreground"
-              }`}
+        <div className="mb-4 grid gap-2 sm:grid-cols-[minmax(220px,280px)_minmax(0,1fr)]">
+          <Select
+            value={filter}
+            onValueChange={(value) => setFilter(value as Filter)}
+          >
+            <SelectTrigger
+              id="attendance-status-filter"
+              aria-label="تصفية الموظفين حسب الحالة"
+              className="h-10 w-full rounded-lg border bg-secondary/50 text-sm"
             >
-              {label}
-            </button>
-          ))}
-          <input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="بحث باسم الموظف"
-            className="min-w-[180px] flex-1 rounded-lg border bg-secondary/50 px-3 py-1.5 text-sm"
-          />
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent dir="rtl">
+              {filters.map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="بحث باسم الموظف"
+              aria-label="بحث باسم الموظف"
+              className="h-10 w-full rounded-lg border bg-secondary/50 py-1.5 pl-3 pr-9 text-sm"
+            />
+          </div>
         </div>
 
         {loading ? (
