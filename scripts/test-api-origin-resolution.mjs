@@ -28,10 +28,21 @@ assert.equal(
 );
 assert.equal(
   resolveHadirApiOrigin("127.0.0.1", "http://127.0.0.1:5173"),
-  "http://127.0.0.1:8080",
+  "http://127.0.0.1:5173",
   "loopback development must use the same-origin Vite proxy",
 );
 
+
+assert.equal(
+  resolveHadirApiOrigin("localhost", ""),
+  "http://localhost:8080",
+  "local fallback must match the Vite development server port",
+);
+assert.equal(
+  resolveHadirApiOrigin("127.0.0.1", ""),
+  "http://127.0.0.1:8080",
+  "loopback fallback must match the Vite development server port",
+);
 
 const proxy = createHadirDevApiProxyOptions();
 assert.equal(proxy.target, HADIR_PRODUCTION_API_ORIGIN);
