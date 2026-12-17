@@ -1,6 +1,7 @@
 import { getBackendApiUrl } from "@/lib/apiUrl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { RefreshCw, X } from "lucide-react";
 import Brand from "@/components/Brand";
 import AttendanceActionIcon from "@/components/employee/AttendanceActionIcon";
 import { currentSession } from "@/lib/auth";
@@ -1052,9 +1053,10 @@ export default function EmployeeHome() {
           {error || "لم يتم العثور على ملف الموظف."}
         </div>
         <button
-          className="btn-primary mt-5 w-full"
+          className="btn-primary mt-5 inline-flex w-full items-center justify-center gap-2"
           onClick={() => window.location.reload()}
         >
+          <RefreshCw className="h-4 w-4" aria-hidden="true" />
           إعادة المحاولة
         </button>
       </Centered>
@@ -1445,7 +1447,7 @@ export default function EmployeeHome() {
                 onClick={() => setShowProfile(false)}
                 aria-label="إغلاق"
               >
-                <span aria-hidden="true">×</span>
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
             <div className="mt-5 flex items-center gap-4">
