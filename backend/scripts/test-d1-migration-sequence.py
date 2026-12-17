@@ -266,7 +266,7 @@ def main() -> None:
 
     migrations_by_prefix: dict[str, set[str]] = {}
     for name in names:
-        match = re.match(r"^(\\d{4})_", name)
+        match = re.match(r"^(\d{4})_", name)
         if match:
             migrations_by_prefix.setdefault(match.group(1), set()).add(name)
 
