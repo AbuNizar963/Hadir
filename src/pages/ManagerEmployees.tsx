@@ -586,6 +586,7 @@ export default function ManagerEmployees() {
   const [requestSaving, setRequestSaving] = useState(false);
   const load = useCallback(async (showSpinner = true) => {
     if (showSpinner) setLoading(true);
+    const supplementalLoadWarnings: string[] = [];
     try {
       if (backendEnabled) {
         try {
@@ -657,7 +658,9 @@ export default function ManagerEmployees() {
                 0,
             }));
           }
-        } catch {}
+        } catch {
+          supplementalLoadWarnings.push("تعذر تحديث ضوابط وسياسات الموظفين.");
+        }
       }
       setEmployees((prev) =>
         JSON.stringify(prev) === JSON.stringify(next) ? prev : next,
@@ -670,7 +673,9 @@ export default function ManagerEmployees() {
               ? prev
               : nextLocations,
           );
-        } catch {}
+        } catch {
+          supplementalLoadWarnings.push("تعذر تحديث قائمة مواقع العمل.");
+        }
         try {
           const nextEscapes = await getBackendEscapeEvents(undefined, 2000);
           setEscapeEvents((prev) =>
@@ -678,9 +683,15 @@ export default function ManagerEmployees() {
               ? prev
               : nextEscapes,
           );
-        } catch {}
+        } catch {
+          supplementalLoadWarnings.push("تعذر تحديث سجل الاستثناءات.");
+        }
       }
-      setError(null);
+      setError(
+        supplementalLoadWarnings.length
+          ? "تم تحميل الموظفين، لكن " + supplementalLoadWarnings.join(" و")
+          : null,
+      );
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "تعذر تحميل الموظفين من النظام.",
@@ -695,7 +706,9 @@ export default function ManagerEmployees() {
       const raw = localStorage.getItem("hadir.manager_session");
       const s = raw ? JSON.parse(raw) : null;
       if (s?.role) setRole(String(s.role));
-    } catch {}
+    } catch {
+      // A malformed or unavailable local session hint must not replace backend authorization.
+    }
     let disposed = false;
     let refreshTimer: number | undefined;
     const scheduleRefresh = () => {
