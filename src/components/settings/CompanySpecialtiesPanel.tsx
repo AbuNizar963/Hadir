@@ -1,5 +1,5 @@
 import { getBackendApiUrl } from "@/lib/apiUrl";
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type TouchEvent as ReactTouchEvent } from "react";
 import {
   BriefcaseBusiness,
   Building2,
@@ -391,7 +391,7 @@ export default function CompanySpecialtiesPanel() {
     setDraggingIndex(insertionIndex);
   }
 
-  function beginSpecialtyTouch(event: React.TouchEvent<HTMLDivElement>, index: number) {
+  function beginSpecialtyTouch(event: ReactTouchEvent<HTMLDivElement>, index: number) {
     const target = event.target;
     if (
       target instanceof Element &&
@@ -446,7 +446,7 @@ export default function CompanySpecialtiesPanel() {
     }, 500);
   }
 
-  function trackPendingSpecialtyTouch(event: React.TouchEvent<HTMLDivElement>) {
+  function trackPendingSpecialtyTouch(event: ReactTouchEvent<HTMLDivElement>) {
     const pending = pendingDragRef.current;
     if (!pending) return;
     const touch = Array.from(event.touches).find((item) => item.identifier === pending.pointerId);
@@ -456,7 +456,7 @@ export default function CompanySpecialtiesPanel() {
     }
   }
 
-  function endPendingSpecialtyTouch(event: React.TouchEvent<HTMLDivElement>) {
+  function endPendingSpecialtyTouch(event: ReactTouchEvent<HTMLDivElement>) {
     const pending = pendingDragRef.current;
     if (!pending) return;
     const ended = Array.from(event.changedTouches).some((item) => item.identifier === pending.pointerId);
