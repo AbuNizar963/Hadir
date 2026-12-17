@@ -19,6 +19,21 @@ assert.ok(
   !employeeLoginSource.includes("text-semibold"),
   "Employee login must use a valid Tailwind font-weight utility.",
 );
+const statusCopyFiles = [
+  "src/components/ProtectedEmployee.tsx",
+  "src/components/ProtectedManager.tsx",
+  "src/pages/EmployeeLogin.tsx",
+  "src/pages/ManagerLogin.tsx",
+  "src/pages/EmployeeProfile.tsx",
+  "src/features/auth/employee/EmployeeLogin.tsx",
+];
+for (const relativePath of statusCopyFiles) {
+  const source = await readFile(join(root, relativePath), "utf8");
+  assert.ok(
+    !/جاري\s+(?:التحقق|التحميل)/u.test(source),
+    \`Use the formal Arabic status wording in \${relativePath}.\`,
+  );
+}
 const routeSource = await readFile(join(root, "src/App.tsx"), "utf8");
 const declaredRoutes = [...routeSource.matchAll(/<Route\s+path=["']([^"']+)["']/g)].map((match) => match[1]);
 assert.ok(declaredRoutes.includes("*"), "React Router must declare a not-found route.");
