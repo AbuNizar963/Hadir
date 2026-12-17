@@ -343,7 +343,29 @@ async function ensureSchema(env: Env) {
         "CREATE TABLE IF NOT EXISTS admin_accounts(id TEXT PRIMARY KEY,username TEXT NOT NULL UNIQUE,password_hash TEXT NOT NULL,name TEXT NOT NULL,role TEXT NOT NULL CHECK(role IN ('owner','manager','supervisor')),active INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL)",
       ),
       env.DB.prepare(
-        "CREATE TABLE IF NOT EXISTS employees(id TEXT PRIMARY KEY,job_number TEXT NOT NULL UNIQUE,name TEXT NOT NULL,pin_hash TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'active',device_id TEXT,device_label TEXT,created_at TEXT NOT NULL,schedule_type TEXT NOT NULL DEFAULT 'ADMIN',rotation_start_date TEXT,work_start_time TEXT,work_end_time TEXT,grace_period_minutes INTEGER NOT NULL DEFAULT 10,role TEXT NOT NULL DEFAULT 'staff',job_role TEXT,location_id TEXT,rotation_days_on INTEGER,rotation_days_off INTEGER,specialties_json TEXT NOT NULL DEFAULT '[]',work_days_json TEXT NOT NULL DEFAULT '[]',avatar TEXT)",
+        `CREATE TABLE IF NOT EXISTS employees (
+          id TEXT PRIMARY KEY,
+          job_number TEXT NOT NULL UNIQUE,
+          name TEXT NOT NULL,
+          pin_hash TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'active',
+          device_id TEXT,
+          device_label TEXT,
+          created_at TEXT NOT NULL,
+          schedule_type TEXT NOT NULL DEFAULT 'ADMIN',
+          rotation_start_date TEXT,
+          work_start_time TEXT,
+          work_end_time TEXT,
+          grace_period_minutes INTEGER NOT NULL DEFAULT 10,
+          role TEXT NOT NULL DEFAULT 'staff',
+          job_role TEXT,
+          location_id TEXT,
+          rotation_days_on INTEGER,
+          rotation_days_off INTEGER,
+          specialties_json TEXT NOT NULL DEFAULT '[]',
+          work_days_json TEXT NOT NULL DEFAULT '[]',
+          avatar TEXT
+        )`,
       ),
       env.DB.prepare(
         "CREATE TABLE IF NOT EXISTS locations(id TEXT PRIMARY KEY,name TEXT NOT NULL,lat REAL NOT NULL,lng REAL NOT NULL,radius_meters REAL NOT NULL)",
@@ -1518,7 +1540,40 @@ export default {
           const createdAt = now();
           const statements: D1PreparedStatement[] = [
             env.DB.prepare(
-              "INSERT INTO employees(id,job_number,name,phone,pin_hash,status,device_id,device_label,created_at,schedule_type,rotation_start_date,work_start_time,work_end_time,grace_period_minutes,role,job_role,location_id,organization_id,branch_id,department_id,rotation_days_on,rotation_days_off,rotation_daily_attendance_enabled,rotation_daily_attendance_time,rotation_daily_attendance_grace_minutes,early_checkout_grace_minutes,specialties_json,work_days_json,avatar) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              `INSERT INTO employees (
+                id,
+                job_number,
+                name,
+                phone,
+                pin_hash,
+                status,
+                device_id,
+                device_label,
+                created_at,
+                schedule_type,
+                rotation_start_date,
+                work_start_time,
+                work_end_time,
+                grace_period_minutes,
+                role,
+                job_role,
+                location_id,
+                organization_id,
+                branch_id,
+                department_id,
+                rotation_days_on,
+                rotation_days_off,
+                rotation_daily_attendance_enabled,
+                rotation_daily_attendance_time,
+                rotation_daily_attendance_grace_minutes,
+                early_checkout_grace_minutes,
+                specialties_json,
+                work_days_json,
+                avatar
+              ) VALUES (
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+              )`,
             ).bind(
               employeeId,
               jobNumber,
