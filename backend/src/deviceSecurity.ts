@@ -142,6 +142,7 @@ export async function bindEmployeeDevice(
       check?.deviceId === cleanDeviceId &&
       check?.deviceFingerprint === fingerprintHash &&
       !check?.resetAt &&
+      !check?.allowedDeviceId &&
       !check?.allowedDeviceId
     )
       return { bound: true, firstBind: true };
