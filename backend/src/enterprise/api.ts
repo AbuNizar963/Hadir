@@ -553,7 +553,7 @@ export async function handleEnterpriseApi(
         schedulesByEmployee[String(row.employeeId)] || [],
         rosterTimeZone,
       );
-      if (!eligibility.ok)
+      if (eligibility.ok === false)
         return json({ error: dailyRosterEligibilityMessage(eligibility.reason) }, 409, origin);
       assignments.push(row);
       matchedRequestedKeys.add(key);
@@ -865,7 +865,7 @@ export async function handleEnterpriseApi(
           schedulesByEmployee[item.employeeId] || [],
           rosterTimeZone,
         );
-        if (!eligibility.ok) {
+        if (eligibility.ok === false) {
           const status = eligibility.reason === "employee-missing" ? 404 : 400;
           return json({ error: dailyRosterEligibilityMessage(eligibility.reason) }, status, origin);
         }
@@ -973,7 +973,7 @@ export async function handleEnterpriseApi(
         scheduleAssignments,
         rosterTimeZone,
       );
-      if (!editEligibility.ok) {
+      if (editEligibility.ok === false) {
         const status = editEligibility.reason === "employee-missing" ? 404 : 400;
         return json({ error: dailyRosterEligibilityMessage(editEligibility.reason) }, status, origin);
       }
@@ -1029,7 +1029,7 @@ export async function handleEnterpriseApi(
       scheduleAssignments,
       rosterTimeZone,
     );
-    if (!singleEligibility.ok) {
+    if (singleEligibility.ok === false) {
       const status = singleEligibility.reason === "employee-missing" ? 404 : 400;
       return json({ error: dailyRosterEligibilityMessage(singleEligibility.reason) }, status, origin);
     }

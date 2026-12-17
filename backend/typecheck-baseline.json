@@ -1,6 +1,6 @@
 {
   "generatedFrom": "53 existing diagnostics from GitHub Actions run 50157722340 (commit 38baea626340bafc7911d3090caa55d3524682d3), plus 17 diagnostics reproduced on PR head db115ecd33eea3bcbfb0ade1b69103be5fdd0722; all nine affected source files were verified byte-identical to main commit 9029afce97e4674b694deafec2a29929c32142ff. Corrected on 2026-12-18: removed 17 truncated duplicate entries that shared diagnostic coordinates with complete messages; 53 unique complete diagnostics remain.",
-  "diagnosticCount": 50,
+  "diagnosticCount": 43,
   "entries": [
     {
       "path": "src/ai.ts",
@@ -176,62 +176,6 @@
       "column": 32,
       "code": "TS2345",
       "message": "Argument of type 'Env' is not assignable to parameter of type 'Env'.",
-      "count": 1
-    },
-    {
-      "path": "src/enterprise/api.ts",
-      "line": 557,
-      "column": 72,
-      "code": "TS2339",
-      "message": "Property 'reason' does not exist on type '{ ok: true; } | { ok: false; reason: \"employee-inactive\" | \"specialty-mismatch\" | \"schedule-ineligible\"; } | { ok: false; reason: \"employee-missing\"; }'.",
-      "count": 1
-    },
-    {
-      "path": "src/enterprise/api.ts",
-      "line": 869,
-      "column": 38,
-      "code": "TS2339",
-      "message": "Property 'reason' does not exist on type '{ ok: true; } | { ok: false; reason: \"employee-inactive\" | \"specialty-mismatch\" | \"schedule-ineligible\"; } | { ok: false; reason: \"employee-missing\"; }'.",
-      "count": 1
-    },
-    {
-      "path": "src/enterprise/api.ts",
-      "line": 870,
-      "column": 74,
-      "code": "TS2339",
-      "message": "Property 'reason' does not exist on type '{ ok: true; } | { ok: false; reason: \"employee-inactive\" | \"specialty-mismatch\" | \"schedule-ineligible\"; } | { ok: false; reason: \"employee-missing\"; }'.",
-      "count": 1
-    },
-    {
-      "path": "src/enterprise/api.ts",
-      "line": 977,
-      "column": 40,
-      "code": "TS2339",
-      "message": "Property 'reason' does not exist on type '{ ok: true; } | { ok: false; reason: \"employee-inactive\" | \"specialty-mismatch\" | \"schedule-ineligible\"; } | { ok: false; reason: \"employee-missing\"; }'.",
-      "count": 1
-    },
-    {
-      "path": "src/enterprise/api.ts",
-      "line": 978,
-      "column": 76,
-      "code": "TS2339",
-      "message": "Property 'reason' does not exist on type '{ ok: true; } | { ok: false; reason: \"employee-inactive\" | \"specialty-mismatch\" | \"schedule-ineligible\"; } | { ok: false; reason: \"employee-missing\"; }'.",
-      "count": 1
-    },
-    {
-      "path": "src/enterprise/api.ts",
-      "line": 1033,
-      "column": 40,
-      "code": "TS2339",
-      "message": "Property 'reason' does not exist on type '{ ok: true; } | { ok: false; reason: \"employee-inactive\" | \"specialty-mismatch\" | \"schedule-ineligible\"; } | { ok: false; reason: \"employee-missing\"; }'.",
-      "count": 1
-    },
-    {
-      "path": "src/enterprise/api.ts",
-      "line": 1034,
-      "column": 76,
-      "code": "TS2339",
-      "message": "Property 'reason' does not exist on type '{ ok: true; } | { ok: false; reason: \"employee-inactive\" | \"specialty-mismatch\" | \"schedule-ineligible\"; } | { ok: false; reason: \"employee-missing\"; }'.",
       "count": 1
     },
     {
