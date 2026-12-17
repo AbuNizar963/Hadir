@@ -74,7 +74,7 @@ function phoneDigits(value: string) {
   }).replace(/\D/g, "");
 }
 function countryForPhone(value: string) {
-  const digits = phoneDigits(value.trim().replace(/^\+/, ""));
+  const digits = phoneDigits(value.trim().replace(/^(?:\+|00)/, ""));
   return [...PHONE_COUNTRIES]
     .filter((country) => digits.startsWith(country.dialCode))
     .sort((a, b) => b.dialCode.length - a.dialCode.length)[0];
@@ -214,7 +214,7 @@ export default function EmployeeProfile() {
       setName(profile.name);
       setJobNumber(profile.jobNumber || session?.jobNumber || "");
       const savedPhone = String(profile.phone || "");
-      const detectedCountry = savedPhone.startsWith("+") ? countryForPhone(savedPhone) : undefined;
+      const detectedCountry = countryForPhone(savedPhone);
       setPhoneCountry(detectedCountry?.code || "SY");
       const savedDigits = phoneDigits(savedPhone);
       setPhone(detectedCountry ? savedDigits.slice(detectedCountry.dialCode.length) : savedDigits);
