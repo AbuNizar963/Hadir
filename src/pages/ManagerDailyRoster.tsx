@@ -297,7 +297,7 @@ export default function ManagerDailyRoster() {
   const specialtyOrder = useMemo(() => {
     const configured = getSettings().specialties;
     const configuredOrder = Array.isArray(configured)
-      ? configured.map((item) => String(item).trim()).filter(Boolean)
+      ? configured.map((item) => String(item).trim()).filter((item) => Boolean(item) && !isUnspecifiedSpecialty(item))
       : [];
     return Array.from(new Set([...configuredOrder, ...specialties]));
   }, [specialties]);
