@@ -744,10 +744,15 @@ export default {
             origin,
           );
         const resetPending = Boolean(employee.device_binding_reset_at);
+        const resetAuthorization = await env.DB.prepare(
+          "SELECT device_id AS deviceId FROM device_rebind_authorizations WHERE employee_id=? LIMIT 1",
+        )
+          .bind(employee.id)
+          .first<{ deviceId: string }>();
         if (
           !isDeviceAllowedForLogin(
             employee.device_binding_reset_at,
-            employee.device_binding_allowed_id,
+            resetAuthorization?.deviceId,
             incomingDeviceId,
           )
         ) {
