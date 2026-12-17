@@ -91,6 +91,8 @@ async function deleteCompanyLogo() {
 export default function CompanySpecialtiesPanel() {
   const [items, setItems] = useState<string[]>([]);
   const [value, setValue] = useState("");
+  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  const [editingValue, setEditingValue] = useState("");
   const [brandName, setBrandName] = useState("");
   const [brandLogo, setBrandLogo] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -145,8 +147,8 @@ export default function CompanySpecialtiesPanel() {
     };
   }, []);
 
-  async function persist(patch: Partial<Settings>) {
-    if (saving || !hydrated) return;
+  async function persist(patch: Partial<Settings>): Promise<boolean> {
+    if (saving || !hydrated) return false;
     setSaving(true);
     setMessage(null);
     try {
@@ -162,10 +164,12 @@ export default function CompanySpecialtiesPanel() {
       setBrandName(remote.brandName || "");
       setBrandLogo(currentCompanyLogoUrl(remote.brandLogo));
       setMessage("تم الحفظ مركزيًا بنجاح");
+      return true;
     } catch (e) {
       setMessage(
         e instanceof Error ? e.message : "تعذر مزامنة الإعداد مع الخادم",
       );
+      return false;
     } finally {
       setSaving(false);
     }
@@ -323,8 +327,34 @@ export default function CompanySpecialtiesPanel() {
   const add = () => {
     const v = value.trim();
     if (v && !items.includes(v)) {
-      void persist({ specialties: [...items, v] });
-      setValue("");
+      void persist({ specialties: [...items, v] }).then((saved) => {
+        if (saved) setValue("");
+      });
+    }
+  };
+
+  const beginSpecialtyEdit = (index: number) => {
+    if (saving || !hydrated) return;
+    setEditingIndex(index);
+    setEditingValue(items[index] || "");
+  };
+
+  const saveSpecialtyEdit = async (index: number) => {
+    const nextName = editingValue.trim();
+    if (!nextName) {
+      setMessage("اكتب اسم الاختصاص قبل الحفظ.");
+      return;
+    }
+    if (items.some((item, itemIndex) => itemIndex !== index && item.toLocaleLowerCase() === nextName.toLocaleLowerCase())) {
+      setMessage("هذا الاختصاص موجود بالفعل.");
+      return;
+    }
+    const next = [...items];
+    next[index] = nextName;
+    const saved = await persist({ specialties: next });
+    if (saved) {
+      setEditingIndex(null);
+      setEditingValue("");
     }
   };
 
@@ -487,7 +517,7 @@ export default function CompanySpecialtiesPanel() {
                   إضافة
                 </button>
               </div>
-              <div className="mt-3 grid w-full min-w-0 gap-3" aria-label="ترتيب تخصصات العمل">
+              <div className="mt-3 grid w-full min-w-0 gap-2.5" aria-label="ترتيب تخصصات العمل">
                 {items.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
                     لا توجد تخصصات مضافة بعد.
@@ -497,14 +527,14 @@ export default function CompanySpecialtiesPanel() {
                     <div
                       key={item}
                       data-specialty-index={index}
-                      className={`flex w-full min-w-0 items-center gap-3 rounded-2xl border border-border/60 bg-background/50 px-3 py-3 transition-[background-color,border-color,box-shadow] duration-200 ease-out ${draggingIndex === index ? "border-primary bg-primary/10 shadow-lg ring-2 ring-primary/20" : "hover:border-primary/40 hover:bg-background"}`}
+                      className={`flex w-full min-w-0 items-center gap-2 rounded-xl border border-border/60 bg-background/50 px-2.5 py-2 transition-[background-color,border-color,box-shadow] duration-200 ease-out sm:gap-3 sm:px-3 ${draggingIndex === index ? "border-primary bg-primary/10 shadow-lg ring-2 ring-primary/20" : "hover:border-primary/40 hover:bg-background"}`}
                     >
                       <div
                         role="button"
                         tabIndex={saving || !hydrated ? -1 : 0}
                         aria-label={`مقبض سحب ${item} لإعادة الترتيب. استخدم السحب أو مفتاحي السهم للأعلى والأسفل.`}
                         aria-pressed={draggingIndex === index}
-                        className="grid h-14 w-14 shrink-0 touch-none select-none cursor-grab place-items-center rounded-2xl border border-border/80 bg-muted/70 text-muted-foreground shadow-sm transition-colors hover:border-primary/50 hover:bg-primary/10 hover:text-primary active:cursor-grabbing active:border-primary active:bg-primary/15"
+                        className="grid h-10 w-9 shrink-0 touch-none select-none cursor-grab place-items-center rounded-lg border border-border/80 bg-muted/70 text-muted-foreground transition-colors hover:border-primary/50 hover:bg-primary/10 hover:text-primary active:cursor-grabbing active:border-primary active:bg-primary/15"
                         onPointerDown={(event) => beginSpecialtyDrag(event, index)}
                         onPointerMove={moveSpecialtyDrag}
                         onPointerUp={(event) => void finishSpecialtyDrag(event)}
@@ -516,12 +546,24 @@ export default function CompanySpecialtiesPanel() {
                         }}
                         title="اضغط باستمرار واسحب لتغيير الترتيب"
                       >
-                        <GripVertical className="h-8 w-8" strokeWidth={2.5} />
+                        <GripVertical className="h-5 w-5" strokeWidth={2.5} />
                       </div>
-                      <span className="min-w-0 flex-1 whitespace-normal break-words text-base font-bold leading-7">
-                        <span className="me-2 text-sm font-semibold text-muted-foreground">{index + 1}.</span>
-                        {item}
-                      </span>
+                      {editingIndex === index ? (
+                        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                          <input autoFocus type="text" value={editingValue} maxLength={100} disabled={saving} onChange={(event) => setEditingValue(event.target.value)} onKeyDown={(event) => {
+                            if (event.key === "Enter") { event.preventDefault(); void saveSpecialtyEdit(index); }
+                            else if (event.key === "Escape") { setEditingIndex(null); setEditingValue(""); }
+                          }} aria-label={`تعديل اسم الاختصاص ${item}`} className="h-10 min-w-0 flex-1 rounded-lg border border-primary/50 bg-background px-2 text-sm font-semibold outline-none focus:ring-2 focus:ring-primary/20" />
+                          <button type="button" disabled={saving || !editingValue.trim()} onClick={() => void saveSpecialtyEdit(index)} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground disabled:opacity-40" aria-label="حفظ اسم الاختصاص" title="حفظ"><Check className="h-4 w-4" /></button>
+                          <button type="button" disabled={saving} onClick={() => { setEditingIndex(null); setEditingValue(""); }} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border bg-background text-muted-foreground" aria-label="إلغاء تعديل الاختصاص" title="إلغاء"><span aria-hidden="true" className="text-lg leading-none">×</span></button>
+                        </div>
+                      ) : (
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <span className="shrink-0 text-xs font-semibold tabular-nums text-muted-foreground">{index + 1}.</span>
+                          <span className="min-w-0 flex-1 truncate whitespace-nowrap text-sm font-bold leading-6" title={item} dir="auto">{item}</span>
+                          <button type="button" disabled={saving || !hydrated} onClick={() => beginSpecialtyEdit(index)} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border bg-background text-primary transition-colors hover:bg-primary/10 disabled:opacity-40" aria-label={`تعديل تخصص ${item}`} title="تعديل الاسم"><Pencil className="h-4 w-4" /></button>
+                        </div>
+                      )}
                       <button
                         type="button"
                         disabled={saving || !hydrated}
@@ -530,10 +572,10 @@ export default function CompanySpecialtiesPanel() {
                             specialties: items.filter((_, i) => i !== index),
                           })
                         }
-                        className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border bg-background text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-30"
+                        className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border bg-background text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-30"
                         aria-label={`حذف تخصص ${item}`}
                       >
-                        <Trash2 className="h-5 w-5" />
+                        <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
                   ))
