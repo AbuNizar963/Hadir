@@ -19,7 +19,7 @@ const diagnostics = output.split(/\r?\n/).flatMap((line) => {
   const match = line.match(/^(.+?)\(\d+,\d+\): error (TS\d+): (.*)$/);
   return match ? [{ path: match[1], code: match[2], message: match[3] }] : [];
 });
-const keyOf = (item) => [item.path, item.code, item.message].join("|");
+const keyOf = (item) => [item.path, item.line, item.column, item.code, item.message].join("|");
 const allowed = new Map(
   baseline.entries.map((item) => [keyOf(item), Number(item.count || 1)]),
 );
