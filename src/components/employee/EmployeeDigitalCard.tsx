@@ -38,7 +38,12 @@ export default function EmployeeDigitalCard({
   const institution = String(organizationName || "").trim() || "الجهة غير مسجلة";
   const rankLabel = String(jobRole || "").trim() || "غير محدد";
   const specialtyLabel = Array.isArray(specialties)
-    ? specialties.map((value) => String(value || "").trim()).filter(Boolean).join("، ") || "غير محدد"
+    ? specialties
+        .map((value) => String(value || "").trim())
+        .filter(
+          (value) => Boolean(value) && value.toLocaleLowerCase() !== "general",
+        )
+        .join("، ") || "غير محدد"
     : "غير محدد";
   const scheduleKind = String(scheduleType || "").trim().toUpperCase();
   const workTypeLabel = scheduleKind === "ROTATION"
