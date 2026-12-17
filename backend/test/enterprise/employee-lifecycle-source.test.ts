@@ -86,8 +86,13 @@ test("employee deletion endpoint archives and revokes sessions without deleting 
   assert.match(route, /archiveStatus/);
   assert.match(route, /UPDATE employees SET status=\?/);
   assert.match(route, /UPDATE auth_sessions SET revoked_at=/);
+  assert.match(route, /device_fingerprint=NULL/);
+  assert.match(route, /device_binding_reset_at=\?/);
+  assert.match(route, /DELETE FROM device_rebind_authorizations/);
+  assert.match(route, /DELETE FROM employee_passkeys/);
+  assert.match(route, /DELETE FROM webauthn_challenges/);
   assert.match(route, /employee-archived/);
-  assert.doesNotMatch(route, /DELETE FROM/i);
+  assert.doesNotMatch(route, /DELETE FROM (?:employees|attendance|leave|payroll|reviews?)/i);
   assert.match(route, /administratorCanAccessEmployee/);
   assert.match(route, /employee_lifecycle_events/);
   assert.match(route, /"TERMINATE"/);
