@@ -582,6 +582,7 @@ export default function CompanySpecialtiesPanel() {
   const displayedLogo = brandLogo;
 
   return (
+    <>
     <details
       className="hud-card group overflow-hidden border-primary/20 bg-gradient-to-br from-card via-card to-primary/5 shadow-lg shadow-primary/5"
       open
@@ -861,23 +862,24 @@ export default function CompanySpecialtiesPanel() {
           </div>
         </div>
       </div>
-      {dragNotice && (
-        <div
-          className="fixed inset-x-0 top-[max(0.75rem,env(safe-area-inset-top))] z-[100] flex justify-center px-4"
-          role="status"
-          aria-live="polite"
-          aria-atomic="true"
-        >
-          <div className="max-w-[min(94vw,38rem)] rounded-2xl border border-primary-foreground/20 bg-primary px-5 py-3 text-center text-sm font-extrabold leading-6 text-primary-foreground shadow-2xl shadow-black/30 backdrop-blur-md">
-            {dragNotice}
-          </div>
-        </div>
-      )}
       {message && (
         <div className="border-t border-border/60 bg-background/40 px-5 py-3 text-[11px] font-semibold text-muted-foreground sm:px-7">
           {message}
         </div>
       )}
     </details>
+    {dragNotice && (
+      <div
+        className="pointer-events-none fixed inset-x-0 top-[max(0.75rem,env(safe-area-inset-top))] z-[1000] flex justify-center px-4"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        <div className="max-w-[min(94vw,38rem)] rounded-2xl border border-primary-foreground/20 bg-primary px-5 py-3 text-center text-sm font-extrabold leading-6 text-primary-foreground shadow-2xl shadow-black/30 backdrop-blur-md">
+          {dragNotice}
+        </div>
+      </div>
+    )}
+    </>
   );
 }
