@@ -30,7 +30,7 @@ async function employeePinHash(pin: string) {
   const encode = (value: Uint8Array) => {
     let binary = "";
     for (const byte of value) binary += String.fromCharCode(byte);
-    return btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
   };
   return `pbkdf2$100000$${encode(salt)}$${encode(new Uint8Array(bits))}`;
 }
