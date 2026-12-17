@@ -558,6 +558,7 @@ export default function EmployeeCenter() {
           employeeId={employee.id}
           name={employee.name}
           jobNumber={employee.jobNumber}
+          jobRole={employee.jobRole}
           specialties={employee.specialties}
           scheduleType={employee.scheduleType}
           locationName={employee.locationName}
