@@ -37,7 +37,7 @@ jobs:
           node backend/scripts/check-safe-pr.mjs "origin/$BASE_REF"
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
-      - name: Typecheck Worker source and generated bindings
+      - name: Incremental Worker typecheck (new diagnostics fail; reviewed baseline tracked)
         run: npm run typecheck
       - name: Test bounded request body handling
         run: npm test
