@@ -4,10 +4,10 @@ import { join, relative } from "node:path";
 
 const root = process.cwd();
 const documentHtml = await readFile(join(root, "index.html"), "utf8");
-const viewportContent = documentHtml.match(/<meta\\s+name=["\']viewport["\']\\s+content=["\']([^"\']+)["\']/i)?.[1];
+const viewportContent = documentHtml.match(/<meta\s+name=["\']viewport["\']\s+content=["\']([^"\']+)["\']/i)?.[1];
 assert.ok(viewportContent, "The document must declare a responsive viewport.");
 assert.ok(
-  !/\\bmaximum-scale\\s*=|\\buser-scalable\\s*=\\s*(?:no|0)\\b/i.test(viewportContent),
+  !/\bmaximum-scale\s*=|\buser-scalable\s*=\s*(?:no|0)\b/i.test(viewportContent),
   "The mobile viewport must not disable or restrict user zoom.",
 );
 
