@@ -95,6 +95,36 @@ test("new employee without a bound device cannot submit a device-unlink request"
   assert.equal(Number(pending.count), 0);
 });
 
+test("public device rebind PIN verification is rate-limited", async () => {
+  const { d1 } = createTestDb();
+  prepareDeviceSchema(d1);
+  d1.exec(
+    `INSERT INTO employees(id,job_number,name,pin_hash,status,device_id,device_label)
+     VALUES('bound-employee','9004','موظف','${await employeePinHash("1234")}','active','trusted-device','هاتف موثوق')`,
+  );
+
+  const attempt = () =>
+    handleDeviceRebind(
+      request("/api/workforce/live", "POST", {
+        action: "device-rebind-request",
+        jobNumber: "9004",
+        password: "9999",
+        deviceId: "new-device-9004",
+        deviceLabel: "هاتف جديد",
+      }),
+      { DB: d1 as any },
+      "https://hadir.local",
+    );
+
+  for (let index = 0; index < 5; index += 1) {
+    const response = await attempt();
+    assert.equal(response.status, 401);
+  }
+  const locked = await attempt();
+  assert.equal(locked.status, 429);
+  assert.ok(Number(locked.headers.get("retry-after")) > 0);
+});
+
 test("device approval is single-winner and only the winner resets the binding", async () => {
   const { d1 } = createTestDb();
   prepareDeviceSchema(d1);
