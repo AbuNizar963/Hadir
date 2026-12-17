@@ -687,7 +687,7 @@ export default {
           );
         }
         const employee = await env.DB.prepare(
-          "SELECT * FROM employees WHERE job_number=? LIMIT 1",
+          "SELECT employees.*, (SELECT device_id FROM employee_device_rebind_authorizations WHERE employee_id=employees.id LIMIT 1) AS device_binding_allowed_id FROM employees WHERE job_number=? LIMIT 1",
         )
           .bind(username)
           .first<any>();
@@ -763,13 +763,13 @@ export default {
         }
         if (!boundDeviceId) {
           const saved = await env.DB.prepare(
-            "UPDATE employees SET device_id=?,device_label=? WHERE id=? AND (device_id IS NULL OR TRIM(device_id)='') AND device_binding_reset_at IS NULL AND device_binding_allowed_id IS NULL RETURNING id,device_id,device_label",
+            "UPDATE employees SET device_id=?,device_label=? WHERE id=? AND (device_id IS NULL OR TRIM(device_id)='') AND device_binding_reset_at IS NULL AND NOT EXISTS (SELECT 1 FROM employee_device_rebind_authorizations WHERE employee_id=employees.id) RETURNING id,device_id,device_label",
           )
             .bind(incomingDeviceId, incomingDeviceLabel, employee.id)
             .first<any>();
           if (!saved?.device_id) {
             const current = await env.DB.prepare(
-              "SELECT id,device_id,device_label,device_binding_reset_at AS resetAt,device_binding_allowed_id AS allowedDeviceId FROM employees WHERE id=? LIMIT 1",
+              "SELECT id,device_id,device_label,device_binding_reset_at AS resetAt,(SELECT device_id FROM employee_device_rebind_authorizations WHERE employee_id=employees.id LIMIT 1) AS allowedDeviceId FROM employees WHERE id=? LIMIT 1",
             )
               .bind(employee.id)
               .first<any>();
