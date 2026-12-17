@@ -200,7 +200,7 @@ export async function bindEmployeeDevice(
 }
 export async function deviceStatus(env: DeviceSecurityEnv, employeeId: string) {
   const row = await env.DB.prepare(
-    "SELECT device_id AS deviceId, device_label AS deviceLabel, device_bound_at AS deviceBoundAt, device_last_seen_at AS deviceLastSeenAt, device_binding_reset_at AS resetAt FROM employees WHERE id=? LIMIT 1",
+    "SELECT device_id AS deviceId, device_label AS deviceLabel, device_bound_at AS deviceBoundAt, device_last_seen_at AS deviceLastSeenAt, device_binding_reset_at AS resetAt, device_binding_allowed_id AS allowedDeviceId FROM employees WHERE id=? LIMIT 1",
   )
     .bind(employeeId)
     .first<any>();
@@ -210,7 +210,12 @@ export async function deviceStatus(env: DeviceSecurityEnv, employeeId: string) {
     .bind(employeeId)
     .first<{ count: number }>();
   return {
-    bound: Boolean(row?.deviceId && row?.deviceLabel && !row?.resetAt),
+    bound: Boolean(
+      row?.deviceId &&
+        row?.deviceLabel &&
+        !row?.resetAt &&
+        !row?.allowedDeviceId,
+    ),
     deviceLabel: row?.deviceLabel || null,
     deviceBoundAt: row?.deviceBoundAt || null,
     deviceLastSeenAt: row?.deviceLastSeenAt || null,
