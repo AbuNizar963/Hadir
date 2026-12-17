@@ -320,6 +320,26 @@ test("device approval is single-winner and only the winner resets the binding", 
     Number((d1.db.prepare("SELECT COUNT(*) AS count FROM auth_sessions").get() as { count: number }).count),
     0,
   );
+
+  const replacementBinding = await bindEmployeeDevice(
+    { DB: d1 as any },
+    "employee-1",
+    "replacement-approved-device",
+    "الهاتف المعتمد الجديد",
+    "replacement-device-fingerprint",
+  );
+  assert.deepEqual(replacementBinding, { bound: true, firstBind: true });
+
+  const reboundEmployee = d1.db.prepare(
+    "SELECT device_id AS deviceId, device_fingerprint AS fingerprint, device_binding_reset_at AS resetAt FROM employees WHERE id='employee-1'",
+  ).get() as {
+    deviceId: string | null;
+    fingerprint: string | null;
+    resetAt: string | null;
+  };
+  assert.equal(reboundEmployee.deviceId, "replacement-approved-device");
+  assert.ok(reboundEmployee.fingerprint);
+  assert.equal(reboundEmployee.resetAt, null);
 });
 
 test("rejected device request leaves the existing device binding unchanged", async () => {
