@@ -95,10 +95,10 @@ test("manual reset permits attendance recovery from a stale previous device id",
   const resetAt = "2026-12-17T18:10:00.000Z";
   d1.exec(
     `INSERT INTO employees(
-       id,job_number,name,status,device_id,device_binding_reset_at,device_binding_allowed_id
+       id,job_number,name,status,device_id,device_binding_reset_at
      ) VALUES(
        'manual-attendance-employee','9018','موظف فك إداري','active',
-       'stale-previous-device','${resetAt}',NULL
+       'stale-previous-device','${resetAt}'
      )`,
   );
 
