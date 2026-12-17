@@ -1,5 +1,5 @@
 import { getBackendApiUrl } from "@/lib/apiUrl";
-import { PHONE_COUNTRIES, getPhoneCountryFlag, type PhoneCountry } from "@/data/phoneCountries";
+import { PHONE_COUNTRIES, getPhoneCountryFlag } from "@/data/phoneCountries";
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { currentSession } from "@/lib/auth";
@@ -15,7 +15,7 @@ function phoneDigits(value: string) {
   }).replace(/\D/g, "");
 }
 function countryForPhone(value: string) {
-  const digits = phoneDigits(value.trim().replace(/^(?:\\+|00)/, ""));
+  const digits = phoneDigits(value.trim().replace(/^\+/, "").replace(/^00/, ""));
   return [...PHONE_COUNTRIES]
     .filter((country) => digits.startsWith(country.dialCode))
     .sort((a, b) => b.dialCode.length - a.dialCode.length)[0];
