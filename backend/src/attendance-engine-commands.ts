@@ -12,6 +12,7 @@ import {
 } from "./system-timezone";
 import { mirrorLegacyAttendanceEvent } from "./enterprise/mirror";
 import { resolveEmployeeAttendanceLocation } from "./attendance-location";
+import { isDeviceAllowedForLogin } from "./deviceSecurity";
 
 type Env = { DB: D1Database; APP_TIMEZONE?: string };
 const TZ = DEFAULT_SYSTEM_TIME_ZONE;
@@ -105,10 +106,142 @@ export function trustedAttendanceShift(
     }) || null
   );
 }
+type AttendanceDeviceBindingResult =
+  | { allowed: true; firstBind: boolean }
+  | {
+      allowed: false;
+      code:
+        | "DEVICE_ALREADY_BOUND"
+        | "DEVICE_APPROVED_DEVICE_MISMATCH"
+        | "DEVICE_IDENTITY_UNAVAILABLE";
+    };
+
+export async function ensureAttendanceDeviceBinding(
+  db: D1Database,
+  employee: {
+    id: string;
+    deviceId?: string | null;
+    deviceBindingResetAt?: string | null;
+    deviceBindingAllowedId?: string | null;
+  },
+  incomingDeviceId: string,
+): Promise<AttendanceDeviceBindingResult> {
+  const deviceId = incomingDeviceId.trim();
+  if (!deviceId)
+    return { allowed: false, code: "DEVICE_IDENTITY_UNAVAILABLE" };
+
+  if (
+    !isDeviceAllowedForLogin(
+      employee.deviceBindingResetAt,
+      employee.deviceBindingAllowedId,
+      deviceId,
+    )
+  )
+    return {
+      allowed: false,
+      code: "DEVICE_APPROVED_DEVICE_MISMATCH",
+    };
+
+  const currentDeviceId = String(employee.deviceId || "").trim();
+  const resetPending = Boolean(employee.deviceBindingResetAt);
+  if (currentDeviceId && (!resetPending || currentDeviceId === deviceId))
+    return currentDeviceId === deviceId
+      ? { allowed: true, firstBind: false }
+      : { allowed: false, code: "DEVICE_ALREADY_BOUND" };
+
+  const write = await db
+    .prepare(
+      `UPDATE employees
+       SET device_id=?
+       WHERE id=?
+         AND (
+           device_id IS NULL
+           OR TRIM(device_id)=''
+           OR device_binding_reset_at IS NOT NULL
+         )
+         AND device_binding_reset_at IS ?
+         AND (
+           NOT EXISTS (
+             SELECT 1 FROM device_rebind_authorizations
+             WHERE employee_id=employees.id
+           )
+           OR EXISTS (
+             SELECT 1 FROM device_rebind_authorizations
+             WHERE employee_id=employees.id AND device_id=?
+           )
+         )`,
+    )
+    .bind(
+      deviceId,
+      employee.id,
+      employee.deviceBindingResetAt || null,
+      deviceId,
+    )
+    .run();
+
+  if (Number(write.meta?.changes || 0) === 1)
+    return { allowed: true, firstBind: true };
+
+  const current = await db
+    .prepare(
+      "SELECT device_id AS deviceId, device_binding_reset_at AS resetAt, (SELECT device_id FROM device_rebind_authorizations WHERE employee_id=employees.id LIMIT 1) AS allowedDeviceId FROM employees WHERE id=? AND status='active' LIMIT 1",
+    )
+    .bind(employee.id)
+    .first<any>();
+
+  if (
+    !isDeviceAllowedForLogin(
+      current?.resetAt,
+      current?.allowedDeviceId,
+      deviceId,
+    )
+  )
+    return {
+      allowed: false,
+      code: "DEVICE_APPROVED_DEVICE_MISMATCH",
+    };
+
+  const persistedDeviceId = String(current?.deviceId || "").trim();
+  if (persistedDeviceId === deviceId)
+    return { allowed: true, firstBind: false };
+  return {
+    allowed: false,
+    code: persistedDeviceId
+      ? "DEVICE_ALREADY_BOUND"
+      : "DEVICE_IDENTITY_UNAVAILABLE",
+  };
+}
+
 async function employeeLocation(db: D1Database, employeeId: string) {
   const employee = await db
     .prepare(
-      "SELECT id,job_number AS jobNumber,name,status,device_id AS deviceId,location_id AS locationId,schedule_type AS scheduleType,rotation_start_date AS rotationStartDate,rotation_days_on AS rotationDaysOn,rotation_days_off AS rotationDaysOff,work_start_time AS workStartTime,work_end_time AS workEndTime,work_days_json AS workDaysJson,rotation_daily_attendance_enabled AS rotationDailyAttendanceEnabled,rotation_daily_attendance_time AS rotationDailyAttendanceTime,rotation_daily_attendance_grace_minutes AS rotationDailyAttendanceGraceMinutes FROM employees WHERE id=? AND status='active' LIMIT 1",
+      `SELECT
+         id,
+         job_number AS jobNumber,
+         name,
+         status,
+         device_id AS deviceId,
+         device_binding_reset_at AS deviceBindingResetAt,
+         (
+           SELECT device_id
+           FROM device_rebind_authorizations
+           WHERE employee_id=employees.id
+           LIMIT 1
+         ) AS deviceBindingAllowedId,
+         location_id AS locationId,
+         schedule_type AS scheduleType,
+         rotation_start_date AS rotationStartDate,
+         rotation_days_on AS rotationDaysOn,
+         rotation_days_off AS rotationDaysOff,
+         work_start_time AS workStartTime,
+         work_end_time AS workEndTime,
+         work_days_json AS workDaysJson,
+         rotation_daily_attendance_enabled AS rotationDailyAttendanceEnabled,
+         rotation_daily_attendance_time AS rotationDailyAttendanceTime,
+         rotation_daily_attendance_grace_minutes AS rotationDailyAttendanceGraceMinutes
+       FROM employees
+       WHERE id=? AND status='active'
+       LIMIT 1`,
     )
     .bind(employeeId)
     .first<any>();
@@ -455,38 +588,29 @@ export async function handleEmployeeAttendance(
   if (!internal) {
     if (!deviceId)
       return json({ error: "معرف الجهاز مطلوب لتسجيل الحضور" }, 400, origin);
-    const boundDeviceId = String(fresh.employee.deviceId || "").trim();
-    if (boundDeviceId && deviceId !== boundDeviceId)
+    const binding = await ensureAttendanceDeviceBinding(
+      env.DB,
+      {
+        id: String(fresh.employee.id),
+        deviceId: fresh.employee.deviceId,
+        deviceBindingResetAt: fresh.employee.deviceBindingResetAt,
+        deviceBindingAllowedId: fresh.employee.deviceBindingAllowedId,
+      },
+      deviceId,
+    );
+    if (!binding.allowed) {
+      const approvedMismatch =
+        binding.code === "DEVICE_APPROVED_DEVICE_MISMATCH";
       return json(
         {
-          error:
-            "هذا الجهاز غير موثق لهذا الحساب. استخدم الجهاز المسجل للحضور.",
+          code: binding.code,
+          error: approvedMismatch
+            ? "هذا الهاتف ليس الهاتف المحدد في موافقة الإدارة. استخدم الهاتف المعتمد أو راجع الإدارة."
+            : "هذا الجهاز غير موثق لهذا الحساب. استخدم الجهاز المسجل للحضور.",
         },
         403,
         origin,
       );
-    if (!boundDeviceId) {
-      const bindResult = await env.DB.prepare(
-        "UPDATE employees SET device_id=? WHERE id=? AND (device_id IS NULL OR device_id='')",
-      )
-        .bind(deviceId, fresh.employee.id)
-        .run();
-      if (!Number(bindResult.meta?.changes || 0)) {
-        const currentBinding = await env.DB.prepare(
-          "SELECT device_id AS deviceId FROM employees WHERE id=? AND status='active' LIMIT 1",
-        )
-          .bind(fresh.employee.id)
-          .first<any>();
-        if (String(currentBinding?.deviceId || "").trim() !== deviceId)
-          return json(
-            {
-              error:
-                "هذا الجهاز غير موثق لهذا الحساب. استخدم الجهاز المسجل للحضور.",
-            },
-            403,
-            origin,
-          );
-      }
     }
   }
   if (!internal) {
@@ -682,6 +806,36 @@ export async function handleEmployeeAttendance(
   const id = crypto.randomUUID();
   const timestamp = eventDate.toISOString();
   const qrCode = internal ? "CENTRAL_ENGINE" : String(b.qrCode || "");
+  const deviceBindingGuard = internal
+    ? "1=1"
+    : `EXISTS (
+        SELECT 1
+        FROM employees bound_employee
+        WHERE bound_employee.id=?
+          AND bound_employee.status='active'
+          AND bound_employee.device_id=?
+          AND (
+            (
+              NOT EXISTS (
+                SELECT 1
+                FROM device_rebind_authorizations approved
+                WHERE approved.employee_id=bound_employee.id
+              )
+            )
+            OR (
+              bound_employee.device_binding_reset_at IS NOT NULL
+              AND EXISTS (
+                SELECT 1
+                FROM device_rebind_authorizations approved
+                WHERE approved.employee_id=bound_employee.id
+                  AND approved.device_id=?
+              )
+            )
+          )
+      )`;
+  const deviceBindingGuardParams = internal
+    ? []
+    : [fresh.employee.id, deviceId, deviceId];
   let insertResult;
   if (type === "check-in") {
     const guardStart = dailyMode
@@ -693,7 +847,13 @@ export async function handleEmployeeAttendance(
       : earlyWindowStart.getTime();
     const guardEnd = dailyMode ? attendanceDayEnd : shift.end.getTime() + 60000;
     insertResult = await env.DB.prepare(
-      "INSERT INTO attendance(id,employee_id,job_number,employee_name,type,timestamp,lat,lng,distance_meters,device_id,ip,qr_code,location_id,challenge_id) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM attendance WHERE employee_id=? AND type='check-in' AND timestamp>=? AND timestamp<=?)",
+      `INSERT INTO attendance(id,employee_id,job_number,employee_name,type,timestamp,lat,lng,distance_meters,device_id,ip,qr_code,location_id,challenge_id)
+       SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?
+       WHERE NOT EXISTS (
+         SELECT 1 FROM attendance
+         WHERE employee_id=? AND type='check-in' AND timestamp>=? AND timestamp<=?
+       )
+       AND ${deviceBindingGuard}`,
     )
       .bind(
         id,
@@ -713,11 +873,18 @@ export async function handleEmployeeAttendance(
         fresh.employee.id,
         new Date(guardStart).toISOString(),
         new Date(guardEnd).toISOString(),
+        ...deviceBindingGuardParams,
       )
       .run();
   } else {
     insertResult = await env.DB.prepare(
-      "INSERT INTO attendance(id,employee_id,job_number,employee_name,type,timestamp,lat,lng,distance_meters,device_id,ip,qr_code,location_id,challenge_id) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM attendance WHERE employee_id=? AND type='check-out' AND timestamp>=? AND timestamp<=?)",
+      `INSERT INTO attendance(id,employee_id,job_number,employee_name,type,timestamp,lat,lng,distance_meters,device_id,ip,qr_code,location_id,challenge_id)
+       SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?
+       WHERE NOT EXISTS (
+         SELECT 1 FROM attendance
+         WHERE employee_id=? AND type='check-out' AND timestamp>=? AND timestamp<=?
+       )
+       AND ${deviceBindingGuard}`,
     )
       .bind(
         id,
@@ -737,10 +904,38 @@ export async function handleEmployeeAttendance(
         fresh.employee.id,
         shift.start.toISOString(),
         new Date(now.getTime() + 30000).toISOString(),
+        ...deviceBindingGuardParams,
       )
       .run();
   }
-  if (!Number(insertResult.meta?.changes || 0))
+  if (!Number(insertResult.meta?.changes || 0)) {
+    if (!internal) {
+      const currentBinding = await env.DB.prepare(
+        "SELECT device_id AS deviceId, device_binding_reset_at AS resetAt, (SELECT device_id FROM device_rebind_authorizations WHERE employee_id=employees.id LIMIT 1) AS allowedDeviceId FROM employees WHERE id=? AND status='active' LIMIT 1",
+      )
+        .bind(fresh.employee.id)
+        .first<any>();
+      const deviceAllowed = isDeviceAllowedForLogin(
+        currentBinding?.resetAt,
+        currentBinding?.allowedDeviceId,
+        deviceId,
+      );
+      if (
+        String(currentBinding?.deviceId || "").trim() !== deviceId ||
+        !deviceAllowed
+      )
+        return json(
+          {
+            code: deviceAllowed
+              ? "DEVICE_BINDING_CHANGED"
+              : "DEVICE_APPROVED_DEVICE_MISMATCH",
+            error:
+              "تغير اعتماد جهاز الموظف أثناء تسجيل الحضور. أعد تسجيل الدخول من الجهاز المعتمد.",
+          },
+          403,
+          origin,
+        );
+    }
     return json(
       {
         error:
@@ -753,6 +948,7 @@ export async function handleEmployeeAttendance(
       409,
       origin,
     );
+  }
   await mirrorLegacyAttendanceEvent(env.DB, {
     id,
     employeeId: fresh.employee.id,
