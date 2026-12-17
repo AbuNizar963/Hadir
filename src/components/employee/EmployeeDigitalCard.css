@@ -176,24 +176,15 @@
   border: 1px solid #dbe5eb;
   border-radius: 0.5rem;
   background: rgba(255, 255, 255, 0.72);
-  padding: 0.3rem 0.45rem;
+  padding: 0.32rem 0.45rem 0.48rem;
   text-align: right;
-}
-
-.employee-digital-card__detail--rank {
-  border-color: #b7d9d4;
-  background: rgba(15, 118, 110, 0.07);
-}
-
-.employee-digital-card__detail--rank strong {
-  color: #0f766e;
 }
 
 .employee-digital-card__detail span {
   color: #647886;
   font-size: 0.5rem;
   font-weight: 800;
-  line-height: 1.1;
+  line-height: 1.35;
 }
 
 .employee-digital-card__detail strong {
@@ -201,7 +192,7 @@
   color: #10212e;
   font-size: 0.68rem;
   font-weight: 900;
-  line-height: 1.2;
+  line-height: 1.55;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -375,15 +366,17 @@
   .employee-digital-card__detail {
     gap: 0.3mm !important;
     border-radius: 1.2mm !important;
-    padding: 0.65mm 1mm !important;
+    padding: 0.65mm 1mm 1.05mm !important;
   }
 
   .employee-digital-card__detail span {
     font-size: 1.45mm !important;
+    line-height: 1.35 !important;
   }
 
   .employee-digital-card__detail strong {
     font-size: 1.9mm !important;
+    line-height: 1.5 !important;
   }
 
   .employee-digital-card__number {
