@@ -66,21 +66,20 @@ export async function bindEmployeeDevice(
       allowedDeviceId: string | null;
     }>();
   if (!employee) throw new Error("الموظف غير موجود في D1.");
+  if (
+    !isDeviceAllowedForLogin(
+      employee.resetAt,
+      employee.allowedDeviceId,
+      cleanDeviceId,
+    )
+  )
+    return { bound: false, firstBind: false };
   const now = new Date().toISOString(),
     fingerprintHash = await sha256Hex(cleanFingerprint);
   // An administrative reset is authoritative. Even if an old binding survived
   // due to a stale deployment or partial database state, the next valid login is
   // explicitly authorized to replace it and the reset marker is consumed.
   if (employee.resetAt) {
-    if (
-      !isDeviceAllowedForLogin(
-        employee.resetAt,
-        employee.allowedDeviceId,
-        cleanDeviceId,
-      )
-    )
-      return { bound: false, firstBind: false };
-
     await env.DB.batch([
       env.DB.prepare(
         `UPDATE employees
@@ -191,7 +190,8 @@ export async function bindEmployeeDevice(
     if (
       check?.deviceId === cleanDeviceId &&
       check?.deviceFingerprint === fingerprintHash &&
-      !check?.resetAt
+      !check?.resetAt &&
+      !check?.allowedDeviceId
     )
       return { bound: true, firstBind: true };
     if (Number((write as any)?.meta?.changes ?? 0) > 0)
@@ -281,7 +281,16 @@ export async function bindEmployeeDevice(
 }
 export async function deviceStatus(env: DeviceSecurityEnv, employeeId: string) {
   const row = await env.DB.prepare(
-    "SELECT device_id AS deviceId, device_label AS deviceLabel, device_bound_at AS deviceBoundAt, device_last_seen_at AS deviceLastSeenAt, device_binding_reset_at AS resetAt FROM employees WHERE id=? LIMIT 1",
+    `SELECT
+       e.device_id AS deviceId,
+       e.device_label AS deviceLabel,
+       e.device_bound_at AS deviceBoundAt,
+       e.device_last_seen_at AS deviceLastSeenAt,
+       e.device_binding_reset_at AS resetAt,
+       a.device_id AS allowedDeviceId
+     FROM employees e
+     LEFT JOIN device_rebind_authorizations a ON a.employee_id=e.id
+     WHERE e.id=? LIMIT 1`,
   )
     .bind(employeeId)
     .first<any>();
@@ -291,7 +300,12 @@ export async function deviceStatus(env: DeviceSecurityEnv, employeeId: string) {
     .bind(employeeId)
     .first<{ count: number }>();
   return {
-    bound: Boolean(row?.deviceId && row?.deviceLabel && !row?.resetAt),
+    bound: Boolean(
+      row?.deviceId &&
+        row?.deviceLabel &&
+        !row?.resetAt &&
+        !row?.allowedDeviceId,
+    ),
     deviceLabel: row?.deviceLabel || null,
     deviceBoundAt: row?.deviceBoundAt || null,
     deviceLastSeenAt: row?.deviceLastSeenAt || null,
