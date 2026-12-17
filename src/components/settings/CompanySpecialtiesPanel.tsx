@@ -18,12 +18,12 @@ import { setD1View } from "@/lib/d1View";
 import { compressProfileImageDataUrl } from "@/lib/imageCompression";
 
 const normalizeSpecialtyName = (value: string) =>
-  value.normalize("NFC").trim().replace(/\\s+/g, " ").toLocaleLowerCase();
+  value.normalize("NFC").trim().replace(/\s+/g, " ").toLocaleLowerCase();
 
 const clean = (values: string[]) => {
   const seen = new Set<string>();
   return values.reduce<string[]>((result, value) => {
-    const trimmed = value.normalize("NFC").trim().replace(/\\s+/g, " ");
+    const trimmed = value.normalize("NFC").trim().replace(/\s+/g, " ");
     const key = normalizeSpecialtyName(trimmed);
     if (trimmed && !seen.has(key)) {
       seen.add(key);
@@ -338,7 +338,7 @@ export default function CompanySpecialtiesPanel() {
   }
 
   const add = () => {
-    const v = value.normalize("NFC").trim().replace(/\\s+/g, " ");
+    const v = value.normalize("NFC").trim().replace(/\s+/g, " ");
     if (!v || saving || !hydrated) return;
     const key = normalizeSpecialtyName(v);
     if (items.some((item) => normalizeSpecialtyName(item) === key)) {
