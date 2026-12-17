@@ -59,21 +59,20 @@ export async function bindEmployeeDevice(
       allowedDeviceId: string | null;
     }>();
   if (!employee) throw new Error("الموظف غير موجود في D1.");
+  if (
+    !isDeviceAllowedForLogin(
+      employee.resetAt,
+      employee.allowedDeviceId,
+      cleanDeviceId,
+    )
+  )
+    return { bound: false, firstBind: false };
   const now = new Date().toISOString(),
     fingerprintHash = await sha256Hex(cleanFingerprint);
   // An administrative reset is authoritative. Even if an old binding survived
   // due to a stale deployment or partial database state, the next valid login is
   // explicitly authorized to replace it and the reset marker is consumed.
   if (employee.resetAt) {
-    if (
-      !isDeviceAllowedForLogin(
-        employee.resetAt,
-        employee.allowedDeviceId,
-        cleanDeviceId,
-      )
-    )
-      return { bound: false, firstBind: false };
-
     await env.DB.batch([
       env.DB.prepare(
         `UPDATE employees
