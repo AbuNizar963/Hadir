@@ -233,36 +233,36 @@ export async function handleDeviceRebind(
     });
 
   const requestId = id();
-  try {
-    await env.DB.prepare(
-      "INSERT INTO device_rebind_requests(id,employee_id,job_number,employee_name,device_label,device_id,reason,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+  const inserted = await env.DB.prepare(
+    `INSERT INTO device_rebind_requests(
+       id,employee_id,job_number,employee_name,device_label,device_id,reason,status,created_at
+     )
+     SELECT ?,?,?,?,?,?,?,?,?
+     WHERE NOT EXISTS (
+       SELECT 1
+       FROM device_rebind_requests
+       WHERE employee_id=? AND status='pending'
+     )`,
+  )
+    .bind(
+      requestId,
+      employee.id,
+      employee.jobNumber,
+      employee.name,
+      String(body.deviceLabel || "الهاتف الجديد").slice(0, 120),
+      incomingDeviceId,
+      String(body.reason || "يريد الموظف إعادة ربط حسابه بهاتف جديد").slice(0, 500),
+      "pending",
+      now(),
+      employee.id,
     )
-      .bind(
-        requestId,
-        employee.id,
-        employee.jobNumber,
-        employee.name,
-        String(body.deviceLabel || "الهاتف الجديد").slice(0, 120),
-        incomingDeviceId,
-        String(body.reason || "يريد الموظف إعادة ربط حسابه بهاتف جديد").slice(0, 500),
-        "pending",
-        now(),
-      )
-      .run();
-  } catch (error) {
-    const duplicate = await env.DB.prepare(
-      "SELECT id FROM device_rebind_requests WHERE employee_id=? AND status='pending' LIMIT 1",
-    )
-      .bind(employee.id)
-      .first();
-    if (duplicate)
-      return json({
-        ok: true,
-        pending: true,
-        message: "يوجد طلب إعادة ربط قيد المراجعة بالفعل",
-      });
-    throw error;
-  }
+    .run();
+  if (Number(inserted.meta?.changes ?? 0) !== 1)
+    return json({
+      ok: true,
+      pending: true,
+      message: "يوجد طلب إعادة ربط قيد المراجعة بالفعل",
+    });
   const managers = await env.DB.prepare(
     "SELECT id FROM admin_accounts WHERE role IN ('owner','manager') AND active=1 ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END",
   ).all<{ id: string }>();
