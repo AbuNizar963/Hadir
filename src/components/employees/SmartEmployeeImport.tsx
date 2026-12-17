@@ -54,7 +54,25 @@ type PreviewRow = {
   duplicate: boolean;
 };
 
-const DEFAULT_EMPLOYEE_PIN = "1234";
+type ImportedEmployeeCredential = {
+  name: string;
+  jobNumber: string;
+  pin: string;
+};
+
+function generateEmployeePin(): string {
+  const bytes = new Uint8Array(16);
+  let pin = "";
+  while (pin.length < 10) {
+    crypto.getRandomValues(bytes);
+    for (const byte of bytes) {
+      if (byte >= 250) continue;
+      pin += String(byte % 10);
+      if (pin.length === 10) break;
+    }
+  }
+  return pin;
+}
 const text = (v: unknown) => String(v ?? "").trim();
 const normalize = (v: unknown) =>
   text(v)
@@ -391,6 +409,7 @@ export default function SmartEmployeeImport({
   const [preview, setPreview] = useState<PreviewRow[]>([]);
   const [rows, setRows] = useState<Row[]>([]);
   const [message, setMessage] = useState("");
+  const [importedCredentials, setImportedCredentials] = useState<ImportedEmployeeCredential[]>([]);
   const [exporting, setExporting] = useState(false);
 
   const handleFile = async (file?: File) => {
@@ -446,6 +465,10 @@ export default function SmartEmployeeImport({
     if (!mapping) return;
     setBusy(true);
     setError("");
+    setMessage("");
+    setImportedCredentials([]);
+    const importedCredentialsForDisplay: ImportedEmployeeCredential[] = [];
+    const generatedPins = new Set<string>();
     try {
       const existing = backendEnabled
         ? await getBackendEmployees()
@@ -552,10 +575,13 @@ export default function SmartEmployeeImport({
         const autoCheckOut = mapping.autoCheckOut
           ? parseBool(row[mapping.autoCheckOut])
           : false;
+        let pin = generateEmployeePin();
+        while (generatedPins.has(pin)) pin = generateEmployeePin();
+        generatedPins.add(pin);
         const common = {
           name,
           jobNumber,
-          pin: DEFAULT_EMPLOYEE_PIN,
+          pin,
           status,
           deviceId: null,
           deviceLabel: null,
@@ -582,20 +608,19 @@ export default function SmartEmployeeImport({
         else {
           const emp: Employee = {
             id: generateId(),
-            pinHash: hash(DEFAULT_EMPLOYEE_PIN),
+            pinHash: hash(pin),
             createdAt: new Date().toISOString(),
             ...common,
           };
           await saveEmployees([emp, ...getEmployees()], {
-            [emp.id]: DEFAULT_EMPLOYEE_PIN,
+            [emp.id]: pin,
           });
         }
+        importedCredentialsForDisplay.push({ name, jobNumber, pin });
         jobs.add(key);
         added++;
       }
-      setMessage(
-        `تم الاستيراد: ${added} موظف، ${skipped} مكرر، ${invalid} صف غير صالح. رمز PIN الافتراضي للموظفين المستوردين: ${DEFAULT_EMPLOYEE_PIN}`,
-      );
+      setMessage(`تم الاستيراد: ${added} موظف، ${skipped} مكرر، ${invalid} صف غير صالح.`);
       setMapping(null);
       setRows([]);
       setPreview([]);
@@ -603,6 +628,7 @@ export default function SmartEmployeeImport({
     } catch (e) {
       setError(e instanceof Error ? e.message : "تعذر استيراد الموظفين.");
     } finally {
+      setImportedCredentials(importedCredentialsForDisplay);
       setBusy(false);
     }
   };
@@ -671,9 +697,7 @@ export default function SmartEmployeeImport({
             <b>الرقم الوظيفي</b> = {mapping.jobNumber}
           </div>
           <div className="text-xs text-muted-foreground">
-            لا يتم تصدير الرقم الذاتي أو كلمة المرور أو معرف الجهاز. عند
-            الاستيراد يُنشأ رمز PIN افتراضي من 4 أرقام:{" "}
-            <b>{DEFAULT_EMPLOYEE_PIN}</b>.
+            يُنشأ لكل موظف رمز PIN عشوائي مستقل من 10 أرقام، وتُعرض الرموز بعد نجاح الاستيراد مرة واحدة فقط.
           </div>
           <div className="grid grid-cols-3 gap-2 text-xs">
             <div className="rounded border p-2">
@@ -713,6 +737,39 @@ export default function SmartEmployeeImport({
         </>
       )}
       {message && <div className="text-sm text-emerald-600">{message}</div>}
+      {importedCredentials.length > 0 && (
+        <section className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3" aria-live="polite">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold">بيانات دخول الموظفين الجدد</h3>
+              <p className="text-xs text-muted-foreground">احفظ هذه الرموز الآن؛ لن تُعرض مجدداً بعد إخفائها أو مغادرة الشاشة.</p>
+            </div>
+            <Button type="button" variant="outline" onClick={() => setImportedCredentials([])}>
+              إخفاء الرموز
+            </Button>
+          </div>
+          <div className="max-h-64 overflow-auto rounded border">
+            <table className="w-full text-xs">
+              <thead>
+                <tr>
+                  <th className="p-2 text-right">الموظف</th>
+                  <th className="p-2 text-right">الرقم الوظيفي</th>
+                  <th className="p-2 text-right">رمز PIN</th>
+                </tr>
+              </thead>
+              <tbody>
+                {importedCredentials.map((credential) => (
+                  <tr key={credential.jobNumber} className="border-t">
+                    <td className="p-2">{credential.name}</td>
+                    <td className="p-2">{credential.jobNumber}</td>
+                    <td className="p-2 font-mono font-bold" dir="ltr">{credential.pin}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
       {error && <div className="text-sm text-destructive">{error}</div>}
     </div>
   );
