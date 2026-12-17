@@ -3,7 +3,6 @@ import type {
   AuditEntry,
   Employee,
   EmployeeRequest,
-  RequestType,
   Settings,
 } from "@/types";
 import { generateId } from "@/lib/utils";
