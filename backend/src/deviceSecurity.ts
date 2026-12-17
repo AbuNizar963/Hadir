@@ -49,7 +49,14 @@ export async function bindEmployeeDevice(
   if (!cleanDeviceId || !cleanFingerprint)
     return { bound: false, firstBind: false };
   const employee = await env.DB.prepare(
-    "SELECT device_id AS deviceId, device_fingerprint AS deviceFingerprint, device_binding_reset_at AS resetAt, device_binding_allowed_id AS allowedDeviceId FROM employees WHERE id=? LIMIT 1",
+    `SELECT
+       e.device_id AS deviceId,
+       e.device_fingerprint AS deviceFingerprint,
+       e.device_binding_reset_at AS resetAt,
+       a.device_id AS allowedDeviceId
+     FROM employees e
+     LEFT JOIN device_rebind_authorizations a ON a.employee_id=e.id
+     WHERE e.id=? LIMIT 1`,
   )
     .bind(employeeId)
     .first<{
@@ -74,10 +81,24 @@ export async function bindEmployeeDevice(
     )
       return { bound: false, firstBind: false };
 
-    await env.DB.prepare(
-      "UPDATE employees SET device_id=?, device_label=?, device_fingerprint=?, device_bound_at=?, device_last_seen_at=?, device_binding_reset_at=NULL, device_binding_allowed_id=NULL WHERE id=? AND device_binding_reset_at=? AND (device_binding_allowed_id IS NULL OR device_binding_allowed_id=?)",
-    )
-      .bind(
+    await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE employees
+         SET device_id=?, device_label=?, device_fingerprint=?,
+             device_bound_at=?, device_last_seen_at=?,
+             device_binding_reset_at=NULL
+         WHERE id=? AND device_binding_reset_at=?
+           AND (
+             NOT EXISTS (
+               SELECT 1 FROM device_rebind_authorizations
+               WHERE employee_id=?
+             )
+             OR EXISTS (
+               SELECT 1 FROM device_rebind_authorizations
+               WHERE employee_id=? AND device_id=?
+             )
+           )`,
+      ).bind(
         cleanDeviceId,
         deviceLabel.slice(0, 120),
         fingerprintHash,
@@ -85,11 +106,35 @@ export async function bindEmployeeDevice(
         now,
         employeeId,
         employee.resetAt,
+        employeeId,
+        employeeId,
         cleanDeviceId,
-      )
-      .run();
+      ),
+      env.DB.prepare(
+        `DELETE FROM device_rebind_authorizations
+         WHERE employee_id=? AND device_id=?
+           AND EXISTS (
+             SELECT 1 FROM employees
+             WHERE id=? AND device_id=? AND device_fingerprint=?
+               AND device_binding_reset_at IS NULL
+           )`,
+      ).bind(
+        employeeId,
+        cleanDeviceId,
+        employeeId,
+        cleanDeviceId,
+        fingerprintHash,
+      ),
+    ]);
     const check = await env.DB.prepare(
-      "SELECT device_id AS deviceId, device_fingerprint AS deviceFingerprint, device_binding_reset_at AS resetAt, device_binding_allowed_id AS allowedDeviceId FROM employees WHERE id=? LIMIT 1",
+      `SELECT
+       e.device_id AS deviceId,
+       e.device_fingerprint AS deviceFingerprint,
+       e.device_binding_reset_at AS resetAt,
+       a.device_id AS allowedDeviceId
+     FROM employees e
+     LEFT JOIN device_rebind_authorizations a ON a.employee_id=e.id
+     WHERE e.id=? LIMIT 1`,
     )
       .bind(employeeId)
       .first<any>();
@@ -97,7 +142,6 @@ export async function bindEmployeeDevice(
       check?.deviceId === cleanDeviceId &&
       check?.deviceFingerprint === fingerprintHash &&
       !check?.resetAt &&
-      !check?.allowedDeviceId &&
       !check?.allowedDeviceId
     )
       return { bound: true, firstBind: true };
@@ -110,7 +154,17 @@ export async function bindEmployeeDevice(
   );
   if (!hasBinding) {
     const write = await env.DB.prepare(
-      "UPDATE employees SET device_id=?, device_label=?, device_fingerprint=?, device_bound_at=?, device_last_seen_at=? WHERE id=? AND (device_id IS NULL OR TRIM(device_id)='') AND (device_fingerprint IS NULL OR TRIM(device_fingerprint)='') AND device_binding_reset_at IS NULL AND device_binding_allowed_id IS NULL",
+      `UPDATE employees
+       SET device_id=?, device_label=?, device_fingerprint=?,
+           device_bound_at=?, device_last_seen_at=?
+       WHERE id=?
+         AND (device_id IS NULL OR TRIM(device_id)='')
+         AND (device_fingerprint IS NULL OR TRIM(device_fingerprint)='')
+         AND device_binding_reset_at IS NULL
+         AND NOT EXISTS (
+           SELECT 1 FROM device_rebind_authorizations
+           WHERE employee_id=?
+         )`,
     )
       .bind(
         cleanDeviceId,
@@ -119,10 +173,18 @@ export async function bindEmployeeDevice(
         now,
         now,
         employeeId,
+        employeeId,
       )
       .run();
     const check = await env.DB.prepare(
-      "SELECT device_id AS deviceId, device_fingerprint AS deviceFingerprint, device_binding_reset_at AS resetAt, device_binding_allowed_id AS allowedDeviceId FROM employees WHERE id=? LIMIT 1",
+      `SELECT
+       e.device_id AS deviceId,
+       e.device_fingerprint AS deviceFingerprint,
+       e.device_binding_reset_at AS resetAt,
+       a.device_id AS allowedDeviceId
+     FROM employees e
+     LEFT JOIN device_rebind_authorizations a ON a.employee_id=e.id
+     WHERE e.id=? LIMIT 1`,
     )
       .bind(employeeId)
       .first<any>();
@@ -153,7 +215,17 @@ export async function bindEmployeeDevice(
     !employee.allowedDeviceId
   ) {
     await env.DB.prepare(
-      "UPDATE employees SET device_label=?, device_fingerprint=?, device_bound_at=COALESCE(device_bound_at,?), device_last_seen_at=? WHERE id=? AND device_id=? AND (device_fingerprint IS NULL OR TRIM(device_fingerprint)='') AND device_binding_reset_at IS NULL AND device_binding_allowed_id IS NULL",
+      `UPDATE employees
+       SET device_label=?, device_fingerprint=?,
+           device_bound_at=COALESCE(device_bound_at,?),
+           device_last_seen_at=?
+       WHERE id=? AND device_id=?
+         AND (device_fingerprint IS NULL OR TRIM(device_fingerprint)='')
+         AND device_binding_reset_at IS NULL
+         AND NOT EXISTS (
+           SELECT 1 FROM device_rebind_authorizations
+           WHERE employee_id=?
+         )`,
     )
       .bind(
         deviceLabel.slice(0, 120),
@@ -162,11 +234,19 @@ export async function bindEmployeeDevice(
         now,
         employeeId,
         cleanDeviceId,
+        employeeId,
       )
       .run();
 
     const completed = await env.DB.prepare(
-      "SELECT device_id AS deviceId, device_fingerprint AS deviceFingerprint, device_binding_reset_at AS resetAt, device_binding_allowed_id AS allowedDeviceId FROM employees WHERE id=? LIMIT 1",
+      `SELECT
+       e.device_id AS deviceId,
+       e.device_fingerprint AS deviceFingerprint,
+       e.device_binding_reset_at AS resetAt,
+       a.device_id AS allowedDeviceId
+     FROM employees e
+     LEFT JOIN device_rebind_authorizations a ON a.employee_id=e.id
+     WHERE e.id=? LIMIT 1`,
     )
       .bind(employeeId)
       .first<any>();
@@ -175,7 +255,6 @@ export async function bindEmployeeDevice(
       completed?.deviceId === cleanDeviceId &&
       completed?.deviceFingerprint === fingerprintHash &&
       !completed?.resetAt &&
-      !completed?.allowedDeviceId &&
       !completed?.allowedDeviceId
     ) {
       return { bound: true, firstBind: true };
@@ -337,9 +416,14 @@ export async function clearEmployeeDevice(
 ) {
   const resetAt = new Date().toISOString();
   await env.DB.prepare(
-    "UPDATE employees SET device_id=NULL, device_label=NULL, device_fingerprint=NULL, device_bound_at=NULL, device_last_seen_at=NULL, device_binding_reset_at=?, device_binding_allowed_id=NULL WHERE id=?",
+    "UPDATE employees SET device_id=NULL, device_label=NULL, device_fingerprint=NULL, device_bound_at=NULL, device_last_seen_at=NULL, device_binding_reset_at=? WHERE id=?",
   )
     .bind(resetAt, employeeId)
+    .run();
+  await env.DB.prepare(
+    "DELETE FROM device_rebind_authorizations WHERE employee_id=?",
+  )
+    .bind(employeeId)
     .run();
   await env.DB.prepare("DELETE FROM employee_passkeys WHERE employee_id=?")
     .bind(employeeId)
@@ -353,7 +437,14 @@ export async function clearEmployeeDevice(
     .bind(employeeId)
     .run();
   const check = await env.DB.prepare(
-    "SELECT device_id AS deviceId, device_fingerprint AS deviceFingerprint, device_binding_reset_at AS resetAt, device_binding_allowed_id AS allowedDeviceId FROM employees WHERE id=? LIMIT 1",
+    `SELECT
+       e.device_id AS deviceId,
+       e.device_fingerprint AS deviceFingerprint,
+       e.device_binding_reset_at AS resetAt,
+       a.device_id AS allowedDeviceId
+     FROM employees e
+     LEFT JOIN device_rebind_authorizations a ON a.employee_id=e.id
+     WHERE e.id=? LIMIT 1`,
   )
     .bind(employeeId)
     .first<{
