@@ -9,7 +9,10 @@ import {
 } from "./system-timezone";
 import { dayKey } from "./enterprise/time";
 import { isSessionExpired } from "./session-expiry";
-import { isDeviceAllowedForLogin } from "./deviceSecurity";
+import {
+  clearEmployeeDevice,
+  isDeviceAllowedForLogin,
+} from "./deviceSecurity";
 import {
   employeeStatusFromLifecycle,
   listEmployeeLifecycleEventsForEmployees,
@@ -1777,11 +1780,20 @@ export default {
             : "suspended";
           const statements: D1PreparedStatement[] = [
             env.DB.prepare(
-              "UPDATE employees SET status=?,device_id=NULL,device_label=NULL WHERE id=?",
-            ).bind(archiveStatus, employeeId),
+              "UPDATE employees SET status=?,device_id=NULL,device_label=NULL,device_fingerprint=NULL,device_bound_at=NULL,device_last_seen_at=NULL,device_binding_reset_at=? WHERE id=?",
+            ).bind(archiveStatus, timestamp, employeeId),
             env.DB.prepare(
               "UPDATE auth_sessions SET revoked_at=? WHERE user_id=? AND user_type='employee' AND revoked_at IS NULL",
             ).bind(timestamp, employeeId),
+            env.DB.prepare(
+              "DELETE FROM device_rebind_authorizations WHERE employee_id=?",
+            ).bind(employeeId),
+            env.DB.prepare(
+              "DELETE FROM employee_passkeys WHERE employee_id=?",
+            ).bind(employeeId),
+            env.DB.prepare(
+              "DELETE FROM webauthn_challenges WHERE employee_id=?",
+            ).bind(employeeId),
           ];
           if (lifecycleTable && employee.status !== "inactive" && employee.status !== "terminated") {
             const triggers = await env.DB.prepare(
@@ -1889,11 +1901,13 @@ export default {
         const id = decodeURIComponent(path.split("/").slice(-2, -1)[0] || "");
         if (!id || !(await administratorCanAccessEmployee(env.DB, actor, id)))
           return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
-        await env.DB.prepare(
-          "UPDATE employees SET device_id=NULL,device_label=NULL WHERE id=?",
-        )
-          .bind(id)
-          .run();
+        const reset = await clearEmployeeDevice(env, id);
+        if (!reset.ok)
+          return json(
+            { error: "تعذر إعادة ضبط الجهاز. حاول مرة أخرى." },
+            409,
+            origin,
+          );
         await audit(env, req, actor.name, "device-reset", "success", id);
         return json({ ok: true }, 200, origin);
       }
