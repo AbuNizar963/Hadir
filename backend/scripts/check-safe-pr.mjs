@@ -225,7 +225,7 @@ DROP TRIGGER IF EXISTS trg_attendance_reporting_source_after_events_update;
       "  ELSE 'شرطي'",
       "END;",
       "",
-    ].join("\\n");
+    ].join("\n");
     const productionSql = execFileSync("git", ["show", "HEAD:" + employeeJobRoleBackfillProductionPath], { encoding: "utf8" });
     const stageSql = execFileSync("git", ["show", "HEAD:" + employeeJobRoleBackfillStagePath], { encoding: "utf8" });
     if (productionSql !== expectedSql || stageSql !== expectedSql) {
