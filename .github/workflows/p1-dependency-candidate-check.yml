@@ -1,8 +1,8 @@
 name: P1 Dependency Cleanup Candidate Check
 on:
-  pull_request:
+  push:
     branches:
-      - audit/confirmed-qr-randomness-fix
+      - audit/phase-p1-safe-cleanup
 permissions:
   contents: read
 concurrency:
