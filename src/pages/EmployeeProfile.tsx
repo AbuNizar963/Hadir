@@ -2,6 +2,7 @@ import { getBackendApiUrl } from "@/lib/apiUrl";
 import { PHONE_COUNTRIES, getPhoneCountryFlag } from "@/data/phoneCountries";
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { createPortal } from "react-dom";
 import { currentSession } from "@/lib/auth";
 import { getBackendEmployeeProfile } from "@/lib/backend";
 import { compressProfileImageDataUrl } from "@/lib/imageCompression";
@@ -40,63 +41,15 @@ function countryForPhone(value: string) {
 }
 
 function CountryFlag({ countryCode }: { countryCode: string }) {
-  if (countryCode === "SY") {
-    const starCenters = [
-      { x: 8.5, y: 12.1 },
-      { x: 18, y: 11.8 },
-      { x: 27.5, y: 11.5 },
-    ];
-
-    return (
-      <svg
-        role="img"
-        aria-label="علم سوريا"
-        viewBox="0 0 36 24"
-        className="h-5 w-7 shrink-0 overflow-visible drop-shadow-sm"
-      >
-        <path
-          d="M1.5 3 C8 0.8 14 4.5 21 2.6 C26 1.2 31 2 34.5 2.2 L34.5 21 C27 22.7 20 18.8 13 21 C8 22.5 4 21 1.5 21.5 Z"
-          fill="#000000"
-        />
-        <path
-          d="M1.5 3 C8 0.8 14 4.5 21 2.6 C26 1.2 31 2 34.5 2.2 L34.5 8.7 C27 10.3 20 6.4 13 8.7 C8 10.2 4 8.7 1.5 9.2 Z"
-          fill="#007A3D"
-        />
-        <path
-          d="M1.5 9.2 C8 10.2 13 8.7 21 8.7 C26 8.7 31 10 34.5 8.7 L34.5 15.3 C27 16.7 20 12.8 13 15.2 C8 16.7 4 15.2 1.5 15.8 Z"
-          fill="#FFFFFF"
-        />
-        <path
-          d="M2 3.2 C9 1.4 14 4.5 21 2.8 C26 1.6 31 2.2 34 2.4 L34 5.2 C26 5.5 20 3.2 13 5.2 C8 6.4 4 5.1 2 5.5 Z"
-          fill="#FFFFFF"
-          opacity="0.12"
-        />
-        {starCenters.map(({ x, y }) => {
-          const points = Array.from({ length: 10 }, (_, index) => {
-            const angle = -Math.PI / 2 + (index * Math.PI) / 5;
-            const radius = index % 2 === 0 ? 2.25 : 1;
-            return `${x + Math.cos(angle) * radius},${y + Math.sin(angle) * radius}`;
-          }).join(" ");
-          return <polygon key={x} points={points} fill="#CE1126" />;
-        })}
-        <path
-          d="M1.5 3 C8 0.8 14 4.5 21 2.6 C26 1.2 31 2 34.5 2.2 L34.5 21 C27 22.7 20 18.8 13 21 C8 22.5 4 21 1.5 21.5 Z"
-          fill="none"
-          stroke="#000000"
-          strokeOpacity="0.18"
-          strokeWidth="0.7"
-        />
-      </svg>
-    );
-  }
-
   return (
-    <span aria-hidden="true" className="shrink-0 text-xl leading-none">
+    <span
+      aria-hidden="true"
+      className="inline-flex h-5 w-7 shrink-0 items-center justify-center text-xl leading-none"
+    >
       {getPhoneCountryFlag(countryCode)}
     </span>
   );
 }
-
 
 const EMPLOYEE_PASSWORD_MIN_LENGTH = 4;
 const EMPLOYEE_PASSWORD_PATTERN = /^[A-Za-z0-9]+$/;
@@ -205,6 +158,7 @@ export default function EmployeeProfile() {
   const session = currentSession();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const countryPickerRef = useRef<HTMLDivElement | null>(null);
+  const countryPickerPanelRef = useRef<HTMLDivElement | null>(null);
   const [name, setName] = useState(session?.name || "");
   const [jobNumber, setJobNumber] = useState(session?.jobNumber || "");
   const [phone, setPhone] = useState("");
@@ -300,7 +254,8 @@ export default function EmployeeProfile() {
     const closeOnOutsideClick = (event: PointerEvent) => {
       if (
         event.target instanceof Node &&
-        !countryPickerRef.current?.contains(event.target)
+        !countryPickerRef.current?.contains(event.target) &&
+        !countryPickerPanelRef.current?.contains(event.target)
       ) {
         setCountryPickerOpen(false);
       }
@@ -411,7 +366,7 @@ export default function EmployeeProfile() {
     setMessage("");
     if (!isValidEmployeePassword(newPassword))
       return setError(
-        "كلمة السر يجب أن تتكون من 4 محارف أو أكثر، باستخدام الأحرف الإنجليزية والأرقام.",
+        "كلمة السر يجب أن تتكون من 4 حروف أو أكثر، باستخدام الأحرف الإنجليزية والأرقام.",
       );
     if (newPassword !== confirm) return setError("تأكيد كلمة السر غير مطابق.");
     setSaving(true);
@@ -444,7 +399,8 @@ export default function EmployeeProfile() {
   };
 
   return (
-    <main dir="rtl" className="min-h-screen bg-background p-4 sm:p-6">
+    <>
+      <main dir="rtl" className="min-h-screen bg-background p-4 sm:p-6">
       <div className="mx-auto max-w-xl space-y-4">
         <div className="flex items-center justify-between gap-2">
           <button
@@ -621,62 +577,6 @@ export default function EmployeeProfile() {
                   </span>
                   <span aria-hidden="true" className="text-xs text-muted-foreground">⌄</span>
                 </button>
-                {countryPickerOpen && (
-                  <div
-                    className="absolute left-0 top-full z-[100] mt-2 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-2xl"
-                    dir="rtl"
-                  >
-                    <div className="border-b border-border p-2">
-                      <input
-                        type="search"
-                        className="input w-full"
-                        placeholder="ابحث عن دولة أو رمز الاتصال"
-                        aria-label="البحث عن دولة"
-                        value={countrySearch}
-                        onChange={(event) => setCountrySearch(event.target.value)}
-                        dir="rtl"
-                      />
-                    </div>
-                    <div
-                      id="employee-phone-country-options"
-                      role="listbox"
-                      aria-label="الدول ورموز الاتصال"
-                      className="max-h-[min(60vh,28rem)] overscroll-contain overflow-y-auto p-1"
-                    >
-                      {filteredPhoneCountries.length > 0 ? (
-                        filteredPhoneCountries.map((country) => (
-                          <button
-                            key={country.code}
-                            type="button"
-                            role="option"
-                            aria-selected={country.code === phoneCountry}
-                            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-secondary focus-visible:bg-secondary"
-                            onClick={() => {
-                              setPhoneCountry(country.code);
-                              setCountryPickerOpen(false);
-                              setCountrySearch("");
-                              setPhoneError("");
-                              setPhoneMessage("");
-                            }}
-                            dir="ltr"
-                          >
-                            <CountryFlag countryCode={country.code} />
-                            <span className="min-w-0 flex-1 truncate text-right" dir="rtl">
-                              {country.name}
-                            </span>
-                            <span className="shrink-0 font-semibold tabular-nums" dir="ltr">
-                              +{country.dialCode}
-                            </span>
-                          </button>
-                        ))
-                      ) : (
-                        <p className="px-3 py-4 text-center text-sm text-muted-foreground">
-                          لا توجد دولة مطابقة للبحث.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                )}
               </div>
               <label className="sr-only" htmlFor="employee-profile-phone">رقم الهاتف</label>
               <input
@@ -734,7 +634,7 @@ export default function EmployeeProfile() {
                 inputMode="text"
                 autoComplete="new-password"
                 minLength={EMPLOYEE_PASSWORD_MIN_LENGTH}
-                placeholder="كلمة السر الجديدة — 4 محارف أو أكثر"
+                placeholder="كلمة السر الجديدة — 4 حروف أو أكثر"
                 value={newPassword}
                 onChange={(e) =>
                   setNewPassword(e.target.value.replace(/[^A-Za-z0-9]/g, ""))
@@ -757,7 +657,7 @@ export default function EmployeeProfile() {
               inputMode="text"
               autoComplete="new-password"
               minLength={EMPLOYEE_PASSWORD_MIN_LENGTH}
-              placeholder="تأكيد كلمة السر — 4 محارف أو أكثر"
+              placeholder="تأكيد كلمة السر — 4 حروف أو أكثر"
               value={confirm}
               onChange={(e) =>
                 setConfirm(e.target.value.replace(/[^A-Za-z0-9]/g, ""))
@@ -787,5 +687,87 @@ export default function EmployeeProfile() {
         </section>
       </div>
     </main>
+      {countryPickerOpen &&
+        createPortal(
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-4">
+            <section
+              ref={countryPickerPanelRef}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="employee-phone-country-dialog-title"
+              className="flex max-h-[min(80dvh,36rem)] w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-2xl"
+              dir="rtl"
+            >
+              <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+                <h2 id="employee-phone-country-dialog-title" className="font-bold">
+                  اختر الدولة ورمز الاتصال
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCountryPickerOpen(false);
+                    setCountrySearch("");
+                  }}
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-secondary"
+                  aria-label="إغلاق قائمة الدول"
+                >
+                  <span aria-hidden="true">×</span>
+                </button>
+              </div>
+              <div className="border-b border-border p-3">
+                <input
+                  type="search"
+                  className="input w-full"
+                  placeholder="ابحث عن دولة أو رمز الاتصال"
+                  aria-label="البحث عن دولة"
+                  value={countrySearch}
+                  onChange={(event) => setCountrySearch(event.target.value)}
+                  dir="rtl"
+                  autoFocus
+                />
+              </div>
+              <div
+                id="employee-phone-country-options"
+                role="listbox"
+                aria-label="الدول ورموز الاتصال"
+                className="min-h-0 flex-1 overscroll-contain overflow-y-auto p-2"
+              >
+                {filteredPhoneCountries.length > 0 ? (
+                  filteredPhoneCountries.map((country) => (
+                    <button
+                      key={country.code}
+                      type="button"
+                      role="option"
+                      aria-selected={country.code === phoneCountry}
+                      className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-sm hover:bg-secondary focus-visible:bg-secondary"
+                      onClick={() => {
+                        setPhoneCountry(country.code);
+                        setCountryPickerOpen(false);
+                        setCountrySearch("");
+                        setPhoneError("");
+                        setPhoneMessage("");
+                      }}
+                      dir="ltr"
+                    >
+                      <CountryFlag countryCode={country.code} />
+                      <span className="min-w-0 flex-1 truncate text-right" dir="rtl">
+                        {country.name}
+                      </span>
+                      <span className="shrink-0 font-semibold tabular-nums" dir="ltr">
+                        +{country.dialCode}
+                      </span>
+                    </button>
+                  ))
+                ) : (
+                  <p className="px-3 py-6 text-center text-sm text-muted-foreground">
+                    لا توجد دولة مطابقة للبحث.
+                  </p>
+                )}
+              </div>
+            </section>
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }
