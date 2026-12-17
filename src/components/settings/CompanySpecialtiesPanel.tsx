@@ -10,6 +10,7 @@ import {
   Plus,
   Trash2,
   ChevronDown,
+  CircleHelp,
 } from "lucide-react";
 import type { Settings } from "@/types";
 import { getSettings } from "@/lib/storage";
@@ -828,8 +829,10 @@ export default function CompanySpecialtiesPanel() {
                 </button>
               </div>
               <div className="mt-3 flex items-start gap-2 rounded-xl border border-primary/20 bg-primary/[0.06] px-3 py-3 text-xs leading-6 text-foreground" role="note">
-                <span className="mt-0.5 shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-black text-primary">ترتيب</span>
-                <span>للاستخدام العادي: مرّر الصفحة بحرية. لإعادة الترتيب: اضغط بثبات على بطاقة الاختصاص لمدة نصف ثانية حتى تظهر رسالة التفعيل، ثم حرّكها وأفلتها في الموضع المطلوب.</span>
+                <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-primary/15 text-primary" aria-label="إرشادات الاستخدام" title="إرشادات الاستخدام">
+                  <CircleHelp className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <span>اضغط مطولًا، اسحب، ثم أفلت لتثبيت الترتيب.</span>
               </div>
               <div className="mt-3 grid w-full min-w-0 gap-2.5" data-specialty-list aria-label="ترتيب تخصصات العمل">
                 {items.length === 0 ? (
