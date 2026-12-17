@@ -4,8 +4,13 @@ import { createTestDb } from "./d1";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { handleWorkforce } from "../../src/workforce";
+import coreApi from "../../src/index";
 import { handleDeviceRebind } from "../../src/device-rebind-api";
-import { bindEmployeeDevice } from "../../src/deviceSecurity";
+import {
+  bindEmployeeDevice,
+  clearEmployeeDevice,
+  isDeviceAllowedForLogin,
+} from "../../src/deviceSecurity";
 import deviceRebindGateway from "../../src/device-rebind-gateway";
 
 const manager = { id: "manager-1", name: "مدير الاختبار", role: "manager" };
@@ -59,6 +64,9 @@ function prepareDeviceSchema(d1: ReturnType<typeof createTestDb>["d1"]) {
   d1.exec(
     readFileSync(resolve(process.cwd(), "migrations/0006_fix_device_rebind_reset.sql"), "utf8"),
   );
+  d1.exec(
+    readFileSync(resolve(process.cwd(), "migrations/0059_approved_device_target.sql"), "utf8"),
+  );
   d1.exec(`
     CREATE TABLE device_rebind_requests (
       id TEXT PRIMARY KEY,
@@ -84,6 +92,24 @@ function prepareDeviceSchema(d1: ReturnType<typeof createTestDb>["d1"]) {
     );
   `);
 }
+
+test("approved reset login accepts only the approved device identity", () => {
+  const resetAt = "2026-12-17T18:00:00.000Z";
+  assert.equal(
+    isDeviceAllowedForLogin(resetAt, "approved-device-001", "approved-device-001"),
+    true,
+  );
+  assert.equal(
+    isDeviceAllowedForLogin(resetAt, "approved-device-001", "different-device-001"),
+    false,
+  );
+  assert.equal(isDeviceAllowedForLogin(resetAt, null, "manual-reset-device"), true);
+  assert.equal(isDeviceAllowedForLogin(null, null, "first-device"), true);
+  assert.equal(
+    isDeviceAllowedForLogin(null, "stale-approved-device", "different-device"),
+    false,
+  );
+});
 
 test("production device-rebind gateway accepts a valid request through its configured route", async () => {
   const { d1 } = createTestDb();
@@ -208,6 +234,170 @@ test("supervisors cannot approve or reject employee device rebind requests", asy
   ).get() as { status: string };
   assert.equal(employee.deviceId, "trusted-protected-device");
   assert.equal(pending.status, "pending");
+});
+
+test("approval creates an explicit reset when the old device id is already absent", async () => {
+  const { d1 } = createTestDb();
+  prepareDeviceSchema(d1);
+  d1.exec(
+    "INSERT INTO employees(id,job_number,name,status,device_id,device_label,device_fingerprint) VALUES('missing-old-device','9015','موظف بلا معرف قديم','active',NULL,'هاتف قديم','old-fingerprint')",
+  );
+  d1.exec(
+    "INSERT INTO device_rebind_requests(id,employee_id,job_number,employee_name,device_label,device_id,reason,status,created_at) VALUES('missing-old-request','missing-old-device','9015','موظف بلا معرف قديم','الهاتف الموافق عليه','approved-target-device','تغيير الهاتف','pending','2026-12-17T00:00:00.000Z')",
+  );
+
+  const response = await handleWorkforce(
+    request("/api/device-rebind-requests", "PATCH", {
+      id: "missing-old-request",
+      status: "approved",
+    }),
+    { DB: d1 as any },
+    manager,
+    "/api/device-rebind-requests",
+  );
+
+  assert.equal(response.status, 200);
+  const employee = d1.db.prepare(
+    "SELECT device_id AS deviceId, device_fingerprint AS fingerprint, device_binding_reset_at AS resetAt, device_binding_allowed_id AS allowedDeviceId FROM employees WHERE id='missing-old-device'",
+  ).get() as {
+    deviceId: string | null;
+    fingerprint: string | null;
+    resetAt: string | null;
+    allowedDeviceId: string | null;
+  };
+  assert.equal(employee.deviceId, null);
+  assert.equal(employee.fingerprint, null);
+  assert.ok(employee.resetAt);
+  assert.equal(employee.allowedDeviceId, "approved-target-device");
+
+  const binding = await bindEmployeeDevice(
+    { DB: d1 as any },
+    "missing-old-device",
+    "approved-target-device",
+    "الهاتف الموافق عليه",
+    "approved-target-fingerprint",
+  );
+  assert.deepEqual(binding, { bound: true, firstBind: true });
+});
+
+test("approved replacement login rejects other devices before reserving the binding", async () => {
+  const { d1 } = createTestDb();
+  prepareDeviceSchema(d1);
+  d1.exec("DROP TABLE auth_sessions");
+  d1.exec(`
+    CREATE TABLE auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_type TEXT NOT NULL,
+      role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+    CREATE TABLE login_rate_limits (
+      subject_hash TEXT PRIMARY KEY,
+      failed_attempts INTEGER NOT NULL,
+      first_failed_at TEXT NOT NULL,
+      locked_until TEXT,
+      updated_at TEXT NOT NULL
+    );
+  `);
+  const approvedDeviceId = "approved-login-device-9016";
+  const resetAt = "2026-12-17T18:00:00.000Z";
+  d1.exec(
+    `INSERT INTO employees(
+       id,job_number,name,pin_hash,status,device_binding_reset_at,device_binding_allowed_id
+     ) VALUES(
+       'approved-login-employee','9016','موظف الجهاز المعتمد',
+       '${await employeePinHash("1234")}','active','${resetAt}','${approvedDeviceId}'
+     )`,
+  );
+
+  const login = (deviceId: string) =>
+    coreApi.fetch(
+      request("/api/auth/login", "POST", {
+        username: "9016",
+        password: "1234",
+        deviceId,
+        deviceLabel: "هاتف الموظف",
+      }),
+      { DB: d1 as any, APP_ORIGIN: "https://hadir.local" } as any,
+    );
+
+  const rejected = await login("unapproved-login-device-9016");
+  assert.equal(rejected.status, 403);
+  const rejectedData = (await rejected.json()) as { code?: string };
+  assert.equal(rejectedData.code, "DEVICE_APPROVED_DEVICE_MISMATCH");
+
+  const unchanged = d1.db.prepare(
+    "SELECT device_id AS deviceId, device_binding_allowed_id AS allowedDeviceId, device_binding_reset_at AS resetAt FROM employees WHERE id='approved-login-employee'",
+  ).get() as {
+    deviceId: string | null;
+    allowedDeviceId: string | null;
+    resetAt: string | null;
+  };
+  assert.equal(unchanged.deviceId, null);
+  assert.equal(unchanged.allowedDeviceId, approvedDeviceId);
+  assert.equal(unchanged.resetAt, resetAt);
+  assert.equal(
+    Number((d1.db.prepare("SELECT COUNT(*) AS count FROM auth_sessions").get() as { count: number }).count),
+    0,
+  );
+
+  const accepted = await login(approvedDeviceId);
+  assert.equal(accepted.status, 200);
+  const acceptedData = (await accepted.json()) as {
+    kind?: string;
+    user?: { id?: string };
+  };
+  assert.equal(acceptedData.kind, "employee");
+  assert.equal(acceptedData.user?.id, "approved-login-employee");
+
+  const binding = await bindEmployeeDevice(
+    { DB: d1 as any },
+    "approved-login-employee",
+    approvedDeviceId,
+    "هاتف الموظف",
+    "approved-login-fingerprint",
+  );
+  assert.deepEqual(binding, { bound: true, firstBind: true });
+
+  const enrolled = d1.db.prepare(
+    "SELECT device_id AS deviceId, device_binding_allowed_id AS allowedDeviceId, device_binding_reset_at AS resetAt, device_fingerprint AS fingerprint FROM employees WHERE id='approved-login-employee'",
+  ).get() as {
+    deviceId: string | null;
+    allowedDeviceId: string | null;
+    resetAt: string | null;
+    fingerprint: string | null;
+  };
+  assert.equal(enrolled.deviceId, approvedDeviceId);
+  assert.equal(enrolled.allowedDeviceId, null);
+  assert.equal(enrolled.resetAt, null);
+  assert.ok(enrolled.fingerprint);
+});
+
+test("manual administrator reset can enroll a new device without a rebind request", async () => {
+  const { d1 } = createTestDb();
+  prepareDeviceSchema(d1);
+  d1.exec(
+    "INSERT INTO employees(id,job_number,name,status,device_id,device_label,device_fingerprint) VALUES('manual-reset-employee','9014','موظف فك إداري','active','old-manual-device','هاتف قديم','old-manual-fingerprint')",
+  );
+
+  const reset = await clearEmployeeDevice(
+    { DB: d1 as any },
+    "manual-reset-employee",
+  );
+  assert.ok(reset.ok);
+
+  const binding = await bindEmployeeDevice(
+    { DB: d1 as any },
+    "manual-reset-employee",
+    "manual-approved-device",
+    "هاتف جديد بعد فك إداري",
+    "manual-reset-fingerprint",
+  );
+  assert.deepEqual(binding, { bound: true, firstBind: true });
 });
 
 test("new employee is enrolled directly on the first trusted device", async () => {
@@ -379,12 +569,13 @@ test("device approval is single-winner and only the winner resets the binding", 
   );
 
   const employee = d1.db.prepare(
-    "SELECT device_id AS deviceId, device_label AS deviceLabel, device_fingerprint AS fingerprint, device_binding_reset_at AS resetAt FROM employees WHERE id='employee-1'",
+    "SELECT device_id AS deviceId, device_label AS deviceLabel, device_fingerprint AS fingerprint, device_binding_reset_at AS resetAt, device_binding_allowed_id AS allowedDeviceId FROM employees WHERE id='employee-1'",
   ).get() as {
     deviceId: string | null;
     deviceLabel: string | null;
     fingerprint: string | null;
     resetAt: string | null;
+    allowedDeviceId: string | null;
   };
   const requestRow = d1.db.prepare(
     "SELECT status,resolved_by AS resolvedBy FROM device_rebind_requests WHERE id='request-1'",
@@ -393,6 +584,7 @@ test("device approval is single-winner and only the winner resets the binding", 
   assert.equal(employee.deviceLabel, null);
   assert.equal(employee.fingerprint, null);
   assert.ok(employee.resetAt);
+  assert.equal(employee.allowedDeviceId, "new-device");
   assert.equal(requestRow.status, "approved");
   assert.equal(requestRow.resolvedBy, manager.id);
   assert.equal(
@@ -408,10 +600,19 @@ test("device approval is single-winner and only the winner resets the binding", 
     0,
   );
 
-  const replacementBinding = await bindEmployeeDevice(
+  const unauthorizedBinding = await bindEmployeeDevice(
     { DB: d1 as any },
     "employee-1",
     "replacement-approved-device",
+    "هاتف غير معتمد",
+    "unapproved-device-fingerprint",
+  );
+  assert.deepEqual(unauthorizedBinding, { bound: false, firstBind: false });
+
+  const replacementBinding = await bindEmployeeDevice(
+    { DB: d1 as any },
+    "employee-1",
+    "new-device",
     "الهاتف المعتمد الجديد",
     "replacement-device-fingerprint",
   );
@@ -424,7 +625,7 @@ test("device approval is single-winner and only the winner resets the binding", 
     fingerprint: string | null;
     resetAt: string | null;
   };
-  assert.equal(reboundEmployee.deviceId, "replacement-approved-device");
+  assert.equal(reboundEmployee.deviceId, "new-device");
   assert.ok(reboundEmployee.fingerprint);
   assert.equal(reboundEmployee.resetAt, null);
 });
