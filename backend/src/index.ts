@@ -9,6 +9,7 @@ import {
 } from "./system-timezone";
 import { dayKey } from "./enterprise/time";
 import { isSessionExpired } from "./session-expiry";
+import { isDeviceAllowedForLogin } from "./deviceSecurity";
 import {
   employeeStatusFromLifecycle,
   listEmployeeLifecycleEventsForEmployees,
@@ -720,8 +721,35 @@ export default {
             400,
             origin,
           );
-        let boundDeviceId = String(employee.device_id || "").trim();
-        let boundDeviceLabel = String(employee.device_label || "").trim();
+        const deviceBindingResetAt = String(
+          employee.device_binding_reset_at || "",
+        ).trim();
+        const approvedDeviceId = String(
+          employee.device_binding_allowed_id || "",
+        ).trim();
+        if (
+          !isDeviceAllowedForLogin(
+            deviceBindingResetAt,
+            approvedDeviceId,
+            incomingDeviceId,
+          )
+        )
+          return json(
+            {
+              code: "DEVICE_APPROVED_DEVICE_MISMATCH",
+              error:
+                "وافقت الإدارة على ربط الحساب بهاتف محدد. استخدم الهاتف الذي قُدّم طلبه أو راجع الإدارة.",
+            },
+            403,
+            origin,
+          );
+        const resetPending = Boolean(deviceBindingResetAt);
+        let boundDeviceId = resetPending
+          ? incomingDeviceId
+          : String(employee.device_id || "").trim();
+        let boundDeviceLabel = resetPending
+          ? incomingDeviceLabel
+          : String(employee.device_label || "").trim();
         if (boundDeviceId && incomingDeviceId !== boundDeviceId) {
           return json(
             {
@@ -735,29 +763,60 @@ export default {
         }
         if (!boundDeviceId) {
           const saved = await env.DB.prepare(
-            "UPDATE employees SET device_id=?,device_label=? WHERE id=? AND (device_id IS NULL OR TRIM(device_id)='') RETURNING id,device_id,device_label",
+            "UPDATE employees SET device_id=?,device_label=? WHERE id=? AND (device_id IS NULL OR TRIM(device_id)='') AND device_binding_reset_at IS NULL AND device_binding_allowed_id IS NULL RETURNING id,device_id,device_label",
           )
             .bind(incomingDeviceId, incomingDeviceLabel, employee.id)
             .first<any>();
           if (!saved?.device_id) {
             const current = await env.DB.prepare(
-              "SELECT id,device_id,device_label FROM employees WHERE id=? LIMIT 1",
+              "SELECT id,device_id,device_label,device_binding_reset_at AS resetAt,device_binding_allowed_id AS allowedDeviceId FROM employees WHERE id=? LIMIT 1",
             )
               .bind(employee.id)
               .first<any>();
-            if (!current?.device_id)
+            if (
+              !isDeviceAllowedForLogin(
+                current?.resetAt,
+                current?.allowedDeviceId,
+                incomingDeviceId,
+              )
+            )
               return json(
                 {
+                  code: "DEVICE_APPROVED_DEVICE_MISMATCH",
                   error:
-                    "تعذر حفظ جهاز هذا الموظف في D1. لم يتم تسجيل الدخول حتى لا يتم ربط حسابه بشكل غير صحيح.",
+                    "وافقت الإدارة على ربط الحساب بهاتف محدد. استخدم الهاتف الذي قُدّم طلبه أو راجع الإدارة.",
                 },
-                500,
+                403,
                 origin,
               );
-            boundDeviceId = String(current.device_id);
-            boundDeviceLabel = String(
-              current.device_label || incomingDeviceLabel,
-            );
+            if (current?.resetAt) {
+              boundDeviceId = incomingDeviceId;
+              boundDeviceLabel = incomingDeviceLabel;
+            } else {
+              if (!current?.device_id)
+                return json(
+                  {
+                    error:
+                      "تعذر حفظ جهاز هذا الموظف في D1. لم يتم تسجيل الدخول حتى لا يتم ربط حسابه بشكل غير صحيح.",
+                  },
+                  500,
+                  origin,
+                );
+              boundDeviceId = String(current.device_id);
+              if (boundDeviceId !== incomingDeviceId)
+                return json(
+                  {
+                    code: "DEVICE_ALREADY_BOUND",
+                    error:
+                      "هذا الحساب مرتبط بجهاز معتمد آخر. لا يمكن تغيير الجهاز من شاشة الدخول؛ يجب إرسال طلب للإدارة وانتظار الموافقة.",
+                  },
+                  403,
+                  origin,
+                );
+              boundDeviceLabel = String(
+                current.device_label || incomingDeviceLabel,
+              );
+            }
           } else {
             boundDeviceId = String(saved.device_id);
             boundDeviceLabel = String(
