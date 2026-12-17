@@ -3,6 +3,7 @@ import { handleEnterpriseApi } from "./enterprise/api";
 import { handleHrLeaveApi } from "./hr-leaves";
 import { applyMainLocationSettings } from "./main-location-settings";
 import { enqueueNotification } from "./notification-outbox";
+import { SESSION_COOKIE_MAX_AGE_SECONDS } from "./session-expiry";
 import {
   DEFAULT_SYSTEM_TIME_ZONE,
   getConfiguredSystemTimeZone,
@@ -30,7 +31,7 @@ type Env = {
 const original = (await import("./recovery")).default;
 const uid = () => crypto.randomUUID();
 const SESSION_COOKIE = "hadir_session";
-const SESSION_MAX_AGE = 60 * 60 * 24 * 365 * 5;
+const SESSION_MAX_AGE = SESSION_COOKIE_MAX_AGE_SECONDS;
 const json = (data: unknown, status = 200, origin = "*") =>
   new Response(JSON.stringify(data), {
     status,

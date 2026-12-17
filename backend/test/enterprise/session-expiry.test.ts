@@ -4,7 +4,12 @@ import {
   isSessionExpired,
   SESSION_IDLE_TIMEOUT_MS,
   SESSION_MAX_AGE_MS,
+  SESSION_COOKIE_MAX_AGE_SECONDS,
 } from "../../src/session-expiry";
+
+test("session cookie lifetime matches the server maximum session age", () => {
+  assert.equal(SESSION_COOKIE_MAX_AGE_SECONDS, SESSION_MAX_AGE_MS / 1000);
+});
 
 test("session expiry uses the shared maximum age and idle timeout boundaries", () => {
   const now = Date.UTC(2026, 11, 15, 12, 0, 0);
