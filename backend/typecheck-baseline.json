@@ -1,6 +1,6 @@
 {
-  "generatedFrom": "53 existing diagnostics from GitHub Actions run 50157722340 (commit 38baea626340bafc7911d3090caa55d3524682d3), plus 17 diagnostics reproduced on PR head db115ecd33eea3bcbfb0ade1b69103be5fdd0722; all nine affected source files were verified byte-identical to main commit 9029afce97e4674b694deafec2a29929c32142ff.",
-  "diagnosticCount": 70,
+  "generatedFrom": "53 existing diagnostics from GitHub Actions run 50157722340 (commit 38baea626340bafc7911d3090caa55d3524682d3), plus 17 diagnostics reproduced on PR head db115ecd33eea3bcbfb0ade1b69103be5fdd0722; all nine affected source files were verified byte-identical to main commit 9029afce97e4674b694deafec2a29929c32142ff. Corrected on 2026-12-18: removed 17 truncated duplicate entries that shared diagnostic coordinates with complete messages; 53 unique complete diagnostics remain.",
+  "diagnosticCount": 53,
   "entries": [
     {
       "path": "src/ai.ts",
@@ -103,23 +103,7 @@
       "line": 530,
       "column": 24,
       "code": "TS2339",
-      "message": "Property 'event' does not exist on type 'ValidationFailure ",
-      "count": 1
-    },
-    {
-      "path": "src/attendance-engine-central.ts",
-      "line": 530,
-      "column": 24,
-      "code": "TS2339",
       "message": "Property 'event' does not exist on type 'ValidationFailure | { inserted: boolean; event: RawTimeEvent; }'.",
-      "count": 1
-    },
-    {
-      "path": "src/attendance-engine-central.ts",
-      "line": 548,
-      "column": 29,
-      "code": "TS2339",
-      "message": "Property 'inserted' does not exist on type 'ValidationFailure ",
       "count": 1
     },
     {
@@ -207,23 +191,7 @@
       "line": 281,
       "column": 44,
       "code": "TS2339",
-      "message": "Property 'error' does not exist on type '{ ok: true; } ",
-      "count": 1
-    },
-    {
-      "path": "src/employee-save-production-gateway.ts",
-      "line": 281,
-      "column": 44,
-      "code": "TS2339",
       "message": "Property 'error' does not exist on type '{ ok: true; } | { ok: false; error: string; }'.",
-      "count": 1
-    },
-    {
-      "path": "src/employee-save-production-gateway.ts",
-      "line": 517,
-      "column": 5,
-      "code": "TS2322",
-      "message": "Type '\"suspended\" ",
       "count": 1
     },
     {
@@ -239,23 +207,7 @@
       "line": 557,
       "column": 72,
       "code": "TS2339",
-      "message": "Property 'reason' does not exist on type '{ ok: true; } ",
-      "count": 1
-    },
-    {
-      "path": "src/enterprise/api.ts",
-      "line": 557,
-      "column": 72,
-      "code": "TS2339",
       "message": "Property 'reason' does not exist on type '{ ok: true; } | { ok: false; reason: \"employee-inactive\" | \"specialty-mismatch\" | \"schedule-ineligible\"; } | { ok: false; reason: \"employee-missing\"; }'.",
-      "count": 1
-    },
-    {
-      "path": "src/enterprise/api.ts",
-      "line": 869,
-      "column": 38,
-      "code": "TS2339",
-      "message": "Property 'reason' does not exist on type '{ ok: true; } ",
       "count": 1
     },
     {
@@ -271,23 +223,7 @@
       "line": 870,
       "column": 74,
       "code": "TS2339",
-      "message": "Property 'reason' does not exist on type '{ ok: true; } ",
-      "count": 1
-    },
-    {
-      "path": "src/enterprise/api.ts",
-      "line": 870,
-      "column": 74,
-      "code": "TS2339",
       "message": "Property 'reason' does not exist on type '{ ok: true; } | { ok: false; reason: \"employee-inactive\" | \"specialty-mismatch\" | \"schedule-ineligible\"; } | { ok: false; reason: \"employee-missing\"; }'.",
-      "count": 1
-    },
-    {
-      "path": "src/enterprise/api.ts",
-      "line": 977,
-      "column": 40,
-      "code": "TS2339",
-      "message": "Property 'reason' does not exist on type '{ ok: true; } ",
       "count": 1
     },
     {
@@ -303,23 +239,7 @@
       "line": 978,
       "column": 76,
       "code": "TS2339",
-      "message": "Property 'reason' does not exist on type '{ ok: true; } ",
-      "count": 1
-    },
-    {
-      "path": "src/enterprise/api.ts",
-      "line": 978,
-      "column": 76,
-      "code": "TS2339",
       "message": "Property 'reason' does not exist on type '{ ok: true; } | { ok: false; reason: \"employee-inactive\" | \"specialty-mismatch\" | \"schedule-ineligible\"; } | { ok: false; reason: \"employee-missing\"; }'.",
-      "count": 1
-    },
-    {
-      "path": "src/enterprise/api.ts",
-      "line": 1033,
-      "column": 40,
-      "code": "TS2339",
-      "message": "Property 'reason' does not exist on type '{ ok: true; } ",
       "count": 1
     },
     {
@@ -335,23 +255,7 @@
       "line": 1034,
       "column": 76,
       "code": "TS2339",
-      "message": "Property 'reason' does not exist on type '{ ok: true; } ",
-      "count": 1
-    },
-    {
-      "path": "src/enterprise/api.ts",
-      "line": 1034,
-      "column": 76,
-      "code": "TS2339",
       "message": "Property 'reason' does not exist on type '{ ok: true; } | { ok: false; reason: \"employee-inactive\" | \"specialty-mismatch\" | \"schedule-ineligible\"; } | { ok: false; reason: \"employee-missing\"; }'.",
-      "count": 1
-    },
-    {
-      "path": "src/enterprise/repository.ts",
-      "line": 142,
-      "column": 22,
-      "code": "TS2322",
-      "message": "Type 'ValidationResult<RawTimeEvent>' is not assignable to type 'ValidationFailure ",
       "count": 1
     },
     {
@@ -391,23 +295,7 @@
       "line": 236,
       "column": 7,
       "code": "TS2322",
-      "message": "Type '{ ok: false; configured: true; status: number; }' is not assignable to type '{ ok: boolean; configured: boolean; status?: undefined; error?: undefined; } ",
-      "count": 1
-    },
-    {
-      "path": "src/notification-outbox.ts",
-      "line": 236,
-      "column": 7,
-      "code": "TS2322",
       "message": "Type '{ ok: false; configured: true; status: number; }' is not assignable to type '{ ok: boolean; configured: boolean; status?: undefined; error?: undefined; } | { ok: boolean; configured: boolean; status: number; error: string; }'.",
-      "count": 1
-    },
-    {
-      "path": "src/notification-settings-api.ts",
-      "line": 119,
-      "column": 36,
-      "code": "TS2345",
-      "message": "Argument of type 'NotificationRole' is not assignable to parameter of type '\"owner\" ",
       "count": 1
     },
     {
@@ -423,23 +311,7 @@
       "line": 835,
       "column": 28,
       "code": "TS2345",
-      "message": "Argument of type '{ attendanceDay: string; status: string; scheduleType: string; checkInAt: any; checkOutAt: any; checkOutOrigin: \"ACTUAL\" ",
-      "count": 1
-    },
-    {
-      "path": "src/professional-attendance-report-engine.ts",
-      "line": 835,
-      "column": 28,
-      "code": "TS2345",
       "message": "Argument of type '{ attendanceDay: string; status: string; scheduleType: string; checkInAt: any; checkOutAt: any; checkOutOrigin: \"ACTUAL\" | \"SCHEDULED_OR_DERIVED\"; scheduledEnd: any; exceptionCode: any; lateMinutes: number; timezone: string; }' is not assignable to parameter of type 'Pick<FactRow, \"scheduleType\" | \"status\" | \"attendanceDay\" | \"timezone\" | \"checkInAt\" | \"checkOutAt\" | \"scheduledEnd\" | \"lateMinutes\" | \"earlyLeaveMinutes\" | \"overtimeMinutes\" | \"exceptionCode\" | \"checkOutOrigin\">'.",
-      "count": 1
-    },
-    {
-      "path": "src/push.ts",
-      "line": 61,
-      "column": 9,
-      "code": "TS2353",
-      "message": "Object literal may only specify known properties, and 'icon' does not exist in type 'PushPayload ",
       "count": 1
     },
     {
@@ -528,14 +400,6 @@
       "column": 32,
       "code": "TS2345",
       "message": "Argument of type 'Env' is not assignable to parameter of type 'Env'.",
-      "count": 1
-    },
-    {
-      "path": "src/workforce.ts",
-      "line": 442,
-      "column": 7,
-      "code": "TS2345",
-      "message": "Argument of type 'string' is not assignable to parameter of type '\"check-in\" ",
       "count": 1
     },
     {
