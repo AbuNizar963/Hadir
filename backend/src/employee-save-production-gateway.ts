@@ -409,26 +409,57 @@ async function saveEmployee(
     body.branchId !== undefined ||
     body.departmentId !== undefined
   ) {
-    const assignment = await resolveOrganizationAssignment(env.DB, a, {
-      organizationId: body.organizationId === "" ? current.organization_id : body.organizationId ?? current.organization_id,
-      branchId:
-        body.branchId === undefined
-          ? current.branch_id
-          : body.branchId === "" || body.branchId == null
-            ? null
-            : body.branchId,
-      departmentId:
-        body.departmentId === undefined
-          ? current.department_id
-          : body.departmentId === "" || body.departmentId == null
-            ? null
-            : body.departmentId,
-    });
-    if (!assignment)
-      return json({ error: "لا يمكن نقل الموظف خارج النطاق المؤسسي المصرح به" }, 403, o);
-    body.organizationId = assignment.organizationId;
-    body.branchId = assignment.branchId;
-    body.departmentId = assignment.departmentId;
+    const requestedOrganizationId =
+      body.organizationId === ""
+        ? current.organization_id
+        : body.organizationId ?? current.organization_id;
+    const requestedBranchId =
+      body.branchId === undefined
+        ? current.branch_id
+        : body.branchId === "" || body.branchId == null
+          ? null
+          : body.branchId;
+    const requestedDepartmentId =
+      body.departmentId === undefined
+        ? current.department_id
+        : body.departmentId === "" || body.departmentId == null
+          ? null
+          : body.departmentId;
+    const hasOrganization = Boolean(
+      String(requestedOrganizationId ?? "").trim(),
+    );
+
+    // Employees that have never been assigned to an organization are valid
+    // records. The manager form sends all three scope fields as null for them;
+    // do not interpret that unchanged, empty scope as an attempted transfer.
+    if (!hasOrganization) {
+      if (requestedBranchId || requestedDepartmentId) {
+        return json(
+          { error: "لا يمكن تعيين فرع أو قسم دون مؤسسة صالحة" },
+          403,
+          o,
+        );
+      }
+      body.organizationId = null;
+      body.branchId = null;
+      body.departmentId = null;
+    } else {
+      const assignment = await resolveOrganizationAssignment(env.DB, a, {
+        organizationId: requestedOrganizationId,
+        branchId: requestedBranchId,
+        departmentId: requestedDepartmentId,
+      });
+      if (!assignment) {
+        return json(
+          { error: "لا يمكن نقل الموظف خارج النطاق المؤسسي المصرح به" },
+          403,
+          o,
+        );
+      }
+      body.organizationId = assignment.organizationId;
+      body.branchId = assignment.branchId;
+      body.departmentId = assignment.departmentId;
+    }
   }
 
   const timezone = await getConfiguredSystemTimeZone(
