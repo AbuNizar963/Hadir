@@ -1,4 +1,4 @@
-// Phone country metadata based on the MIT-licensed ISO 3166 dataset.
+// Phone country metadata adapted from DevJadhwani1/Lexorion-Horizon (MIT-licensed ISO 3166 dataset).
 // Calling codes use the country-level E.164 prefix; shared plans retain their shared prefix.
 export type PhoneCountry = {
   code: string;
