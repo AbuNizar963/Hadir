@@ -114,10 +114,12 @@ export default function EmployeeLogin() {
       finishLogin(await backendEmployeeLogin(jobNumber.trim(), pin));
     } catch (err) {
       const message = err instanceof Error ? err.message : "تعذر تسجيل الدخول";
+      const errorCode =
+        err instanceof Error
+          ? (err as Error & { code?: string }).code
+          : undefined;
       setError(message);
-      setRebindVisible(
-        message.includes("مرتبط بجهاز آخر") || message.includes("هاتف آخر"),
-      );
+      setRebindVisible(errorCode === "DEVICE_ALREADY_BOUND");
       setLoading(false);
     }
   };
