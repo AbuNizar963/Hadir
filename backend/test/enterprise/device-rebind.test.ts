@@ -391,12 +391,19 @@ test("manual administrator reset can enroll a new device without a rebind reques
   d1.exec(
     "INSERT INTO employees(id,job_number,name,status,device_id,device_label,device_fingerprint) VALUES('manual-reset-employee','9014','موظف فك إداري','active','old-manual-device','هاتف قديم','old-manual-fingerprint')",
   );
+  d1.exec(
+    "INSERT INTO employee_device_rebind_authorizations(employee_id,request_id,device_id,approved_at,approved_by) VALUES('manual-reset-employee','stale-approved-request','previously-approved-device','2026-12-17T00:00:00.000Z','manager-1')",
+  );
 
   const reset = await clearEmployeeDevice(
     { DB: d1 as any },
     "manual-reset-employee",
   );
   assert.ok(reset.ok);
+  assert.equal(
+    Number((d1.db.prepare("SELECT COUNT(*) AS count FROM employee_device_rebind_authorizations WHERE employee_id='manual-reset-employee'").get() as { count: number }).count),
+    0,
+  );
 
   const binding = await bindEmployeeDevice(
     { DB: d1 as any },
