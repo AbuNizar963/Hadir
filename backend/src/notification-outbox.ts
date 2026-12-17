@@ -233,7 +233,7 @@ export async function runNotificationOutbox(
         payload,
       );
     } catch {
-      delivery = { ok: false, configured: true, status: 0 };
+      delivery = { ok: false, configured: true, status: 0, error: "PUSH_DELIVERY_FAILED" };
     }
 
     if (delivery.ok) {
