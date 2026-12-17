@@ -85,6 +85,8 @@ export default function ManagerDashboard() {
   const [rows, setRows] = useState<DailyStatusRow[]>([]);
   const [restRows, setRestRows] = useState<DailyStatusRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
@@ -104,6 +106,7 @@ export default function ManagerDashboard() {
 
       inFlight = true;
       queued = false;
+      setRefreshing(true);
 
       try {
         const center = await getAttendanceCenter(today, today);
@@ -123,6 +126,7 @@ export default function ManagerDashboard() {
         setLoading(false);
       } finally {
         inFlight = false;
+        if (active) setRefreshing(false);
         if (active && queued) {
           window.setTimeout(() => void load(), 0);
         }
@@ -152,7 +156,7 @@ export default function ManagerDashboard() {
       window.removeEventListener("focus", refresh);
       window.removeEventListener("online", refresh);
     };
-  }, [today]);
+  }, [today, retryCount]);
 
   // The central attendance engine owns the live state. Do not reinterpret
   // NOT_STARTED/ABSENT in the browser using a separate clock or timezone.
@@ -293,11 +297,15 @@ export default function ManagerDashboard() {
       })}
     >
       {error ? (
-        <section className="hud-card mb-6 border border-destructive/30 bg-destructive/5 p-4">
-          <div className="font-bold text-destructive">
-            تعذر مزامنة حالة الدوام من D1
+        <section role="alert" className="hud-card mb-6 border border-destructive/30 bg-destructive/5 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="font-bold text-destructive">تعذر مزامنة حالة الدوام من D1</div>
+              <div className="mt-1 text-xs text-muted-foreground">{error}</div>
+              {rows.length > 0 && <div className="mt-1 text-xs text-muted-foreground">المعروض هو آخر بيانات ناجحة، وقد لا يعكس التحديث الحالي.</div>}
+            </div>
+            <button type="button" onClick={() => setRetryCount((value) => value + 1)} className="shrink-0 rounded-lg border border-destructive/30 px-3 py-2 text-xs font-bold text-destructive hover:bg-destructive/10">إعادة المحاولة</button>
           </div>
-          <div className="mt-1 text-xs text-muted-foreground">{error}</div>
         </section>
       ) : null}
 
@@ -386,6 +394,7 @@ export default function ManagerDashboard() {
             <div className="mt-1 text-xs text-muted-foreground">
               المصدر: محرك الحضور المركزي · daily-status · {getSystemTimeZone()}
             </div>
+            {refreshing && <div role="status" className="mt-1 text-[11px] text-primary">جارٍ تحديث بيانات اليوم…</div>}
           </div>
         </div>
 
@@ -428,6 +437,8 @@ export default function ManagerDashboard() {
           <div className="py-8 text-center text-sm text-muted-foreground">
             جاري مزامنة الحالة الحالية من D1…
           </div>
+        ) : error && rows.length === 0 ? (
+          <div className="py-8 text-center text-sm text-muted-foreground">تعذر تحميل البيانات؛ استخدم زر إعادة المحاولة أعلاه.</div>
         ) : filteredRows.length === 0 ? (
           <div className="py-8 text-center text-sm text-muted-foreground">
             لا توجد نتائج مطابقة.
