@@ -495,17 +495,18 @@ export async function handleWorkforce(
       .bind(requestId)
       .first<any>();
     if (!r) return J({ error: "الطلب غير موجود أو تمت معالجته" }, 404);
-    if (status === "approved")
-      await env.DB.prepare(
-        "UPDATE employees SET device_id=NULL,device_label=NULL WHERE id=?",
-      )
-        .bind(r.employee_id)
-        .run();
-    await env.DB.prepare(
-      "UPDATE device_rebind_requests SET status=?,resolved_at=?,resolved_by=? WHERE id=?",
-    )
-      .bind(status, now(), actor.id, requestId)
-      .run();
+    const resolvedAt = now();
+    const resolution = await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE device_rebind_requests SET status=?,resolved_at=?,resolved_by=? WHERE id=? AND status='pending'",
+      ).bind(status, resolvedAt, actor.id, requestId),
+      env.DB.prepare(
+        "UPDATE employees SET device_id=NULL WHERE id=? AND EXISTS (SELECT 1 FROM device_rebind_requests WHERE id=? AND status='approved' AND resolved_by=? AND resolved_at=?)",
+      ).bind(r.employee_id, requestId, actor.id, resolvedAt),
+    ]);
+    const requestChanges = Number(resolution[0]?.meta?.changes ?? 0);
+    if (requestChanges !== 1)
+      return J({ error: "تمت معالجة الطلب من مسؤول آخر؛ حدّث القائمة." }, 409);
     await notify(
       env,
       r.employee_id,

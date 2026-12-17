@@ -121,6 +121,46 @@ export async function bindEmployeeDevice(
         .catch(() => undefined);
     return { bound: false, firstBind: false };
   }
+  // The canonical login handler reserves device_id before this security
+  // wrapper stores the stronger browser fingerprint. Complete that same-device
+  // reservation instead of treating a new employee's first login as a rebind.
+  // The conditional UPDATE prevents replacing an existing fingerprint or
+  // completing a reservation after an administrative reset.
+  if (
+    employee.deviceId === cleanDeviceId &&
+    !employee.deviceFingerprint &&
+    !employee.resetAt
+  ) {
+    await env.DB.prepare(
+      "UPDATE employees SET device_label=?, device_fingerprint=?, device_bound_at=COALESCE(device_bound_at,?), device_last_seen_at=? WHERE id=? AND device_id=? AND (device_fingerprint IS NULL OR TRIM(device_fingerprint)='') AND device_binding_reset_at IS NULL",
+    )
+      .bind(
+        deviceLabel.slice(0, 120),
+        fingerprintHash,
+        now,
+        now,
+        employeeId,
+        cleanDeviceId,
+      )
+      .run();
+
+    const completed = await env.DB.prepare(
+      "SELECT device_id AS deviceId, device_fingerprint AS deviceFingerprint, device_binding_reset_at AS resetAt FROM employees WHERE id=? LIMIT 1",
+    )
+      .bind(employeeId)
+      .first<any>();
+
+    if (
+      completed?.deviceId === cleanDeviceId &&
+      completed?.deviceFingerprint === fingerprintHash &&
+      !completed?.resetAt
+    ) {
+      return { bound: true, firstBind: true };
+    }
+
+    return { bound: false, firstBind: false };
+  }
+
   const idMatches = Boolean(
       employee.deviceId && employee.deviceId === cleanDeviceId,
     ),

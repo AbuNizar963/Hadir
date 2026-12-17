@@ -1,0 +1,458 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createTestDb } from "./d1";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { handleWorkforce } from "../../src/workforce";
+import { handleDeviceRebind } from "../../src/device-rebind-api";
+import { bindEmployeeDevice } from "../../src/deviceSecurity";
+import deviceRebindGateway from "../../src/device-rebind-gateway";
+
+const manager = { id: "manager-1", name: "مدير الاختبار", role: "manager" };
+
+function request(path: string, method: string, body: Record<string, unknown>) {
+  return new Request(`https://hadir.local${path}`, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+async function employeePinHash(pin: string) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(pin),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" },
+    key,
+    256,
+  );
+  const encode = (value: Uint8Array) => {
+    let binary = "";
+    for (const byte of value) binary += String.fromCharCode(byte);
+    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  };
+  return `pbkdf2$100000$${encode(salt)}$${encode(new Uint8Array(bits))}`;
+}
+
+function prepareDeviceSchema(d1: ReturnType<typeof createTestDb>["d1"]) {
+  d1.exec("ALTER TABLE employees ADD COLUMN pin_hash TEXT");
+  d1.exec("ALTER TABLE employees ADD COLUMN device_id TEXT");
+  d1.exec("ALTER TABLE employees ADD COLUMN device_label TEXT");
+  d1.exec("ALTER TABLE employees ADD COLUMN device_fingerprint TEXT");
+  d1.exec("ALTER TABLE employees ADD COLUMN device_bound_at TEXT");
+  d1.exec("ALTER TABLE employees ADD COLUMN device_last_seen_at TEXT");
+  d1.exec(
+    "CREATE TABLE auth_sessions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, user_type TEXT NOT NULL)",
+  );
+  d1.exec(
+    readFileSync(resolve(process.cwd(), "migrations/0004_z_device_security.sql"), "utf8"),
+  );
+  d1.exec(
+    readFileSync(resolve(process.cwd(), "migrations/0006_device_reset_marker.sql"), "utf8"),
+  );
+  d1.exec(
+    readFileSync(resolve(process.cwd(), "migrations/0006_fix_device_rebind_reset.sql"), "utf8"),
+  );
+  d1.exec(`
+    CREATE TABLE device_rebind_requests (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT NOT NULL,
+      job_number TEXT NOT NULL,
+      employee_name TEXT NOT NULL,
+      device_label TEXT,
+      device_id TEXT,
+      reason TEXT,
+      status TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      resolved_at TEXT,
+      resolved_by TEXT
+    );
+    CREATE INDEX idx_test_device_rebind_pending
+      ON device_rebind_requests(employee_id, status, created_at DESC);
+    CREATE TABLE device_rebind_rate_limits (
+      subject_hash TEXT PRIMARY KEY,
+      window_started_at INTEGER NOT NULL,
+      failed_attempts INTEGER NOT NULL DEFAULT 0,
+      locked_until INTEGER,
+      updated_at TEXT NOT NULL
+    );
+  `);
+}
+
+test("production device-rebind gateway accepts a valid request through its configured route", async () => {
+  const { d1 } = createTestDb();
+  prepareDeviceSchema(d1);
+  d1.exec(
+    `INSERT INTO employees(id,job_number,name,pin_hash,status,device_id,device_label)
+     VALUES('gateway-employee','9010','موظف البوابة','${await employeePinHash("1234")}','active','trusted-gateway-device','الهاتف الموثوق')`,
+  );
+
+  const response = await deviceRebindGateway.fetch(
+    new Request("https://hadir.local/api/workforce/live", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "https://hadir.local",
+        "CF-Connecting-IP": "192.0.2.10",
+      },
+      body: JSON.stringify({
+        action: "device-rebind-request",
+        jobNumber: "9010",
+        password: "1234",
+        deviceId: "replacement-gateway-device",
+        deviceLabel: "الهاتف الجديد",
+      }),
+    }),
+    { DB: d1 as any, APP_ORIGIN: "https://hadir.local" } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(response.status, 201);
+  const data = await response.json() as { ok?: boolean; pending?: boolean };
+  assert.equal(data.ok, true);
+  assert.equal(data.pending, true);
+  const pending = d1.db.prepare(
+    "SELECT COUNT(*) AS count FROM device_rebind_requests WHERE employee_id='gateway-employee' AND status='pending'",
+  ).get() as { count: number };
+  assert.equal(Number(pending.count), 1);
+});
+
+test("concurrent valid rebind requests create only one pending request", async () => {
+  const { d1 } = createTestDb();
+  prepareDeviceSchema(d1);
+  d1.exec(
+    `INSERT INTO employees(id,job_number,name,pin_hash,status,device_id,device_label)
+     VALUES('concurrent-employee','9011','موظف متزامن','${await employeePinHash("1234")}','active','trusted-concurrent-device','الهاتف الموثوق')`,
+  );
+
+  const attempt = () =>
+    handleDeviceRebind(
+      request("/api/workforce/live", "POST", {
+        action: "device-rebind-request",
+        jobNumber: "9011",
+        password: "1234",
+        deviceId: "replacement-concurrent-device",
+        deviceLabel: "الهاتف الجديد",
+      }),
+      { DB: d1 as any },
+      "https://hadir.local",
+    );
+
+  const responses = await Promise.all([attempt(), attempt(), attempt()]);
+  assert.deepEqual(
+    responses.map((response) => response.status).sort((a, b) => a - b),
+    [200, 200, 201],
+  );
+  const pending = d1.db.prepare(
+    "SELECT COUNT(*) AS count FROM device_rebind_requests WHERE employee_id='concurrent-employee' AND status='pending'",
+  ).get() as { count: number };
+  assert.equal(Number(pending.count), 1);
+});
+
+test("untrusted origins cannot reach the production device rebind gateway", async () => {
+  const { d1 } = createTestDb();
+  const response = await deviceRebindGateway.fetch(
+    new Request("https://hadir.local/api/workforce/live", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "https://untrusted.example",
+      },
+      body: JSON.stringify({
+        action: "device-rebind-request",
+        jobNumber: "9012",
+        password: "1234",
+        deviceId: "replacement-untrusted-device",
+      }),
+    }),
+    { DB: d1 as any, APP_ORIGIN: "https://hadir.local" } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(response.status, 403);
+});
+
+test("supervisors cannot approve or reject employee device rebind requests", async () => {
+  const { d1 } = createTestDb();
+  prepareDeviceSchema(d1);
+  d1.exec(
+    "INSERT INTO employees(id,job_number,name,status,device_id,device_label) VALUES('protected-employee','9013','موظف محمي','active','trusted-protected-device','الهاتف الموثوق')",
+  );
+  d1.exec(
+    `INSERT INTO device_rebind_requests(id,employee_id,job_number,employee_name,device_label,device_id,reason,status,created_at)
+     VALUES('protected-request','protected-employee','9013','موظف محمي','هاتف جديد','replacement-protected-device','تغيير الهاتف','pending','2026-12-17T00:00:00.000Z')`,
+  );
+
+  const response = await handleWorkforce(
+    request("/api/device-rebind-requests", "PATCH", {
+      id: "protected-request",
+      status: "approved",
+    }),
+    { DB: d1 as any },
+    { id: "supervisor-1", name: "مشرف الاختبار", role: "supervisor" },
+    "/api/device-rebind-requests",
+  );
+
+  assert.equal(response.status, 403);
+  const employee = d1.db.prepare(
+    "SELECT device_id AS deviceId FROM employees WHERE id='protected-employee'",
+  ).get() as { deviceId: string | null };
+  const pending = d1.db.prepare(
+    "SELECT status FROM device_rebind_requests WHERE id='protected-request'",
+  ).get() as { status: string };
+  assert.equal(employee.deviceId, "trusted-protected-device");
+  assert.equal(pending.status, "pending");
+});
+
+test("new employee is enrolled directly on the first trusted device", async () => {
+  const { d1 } = createTestDb();
+  prepareDeviceSchema(d1);
+  d1.exec(
+    "INSERT INTO employees(id,job_number,name,status) VALUES('first-login','9000','موظف جديد','active')",
+  );
+
+  const result = await bindEmployeeDevice(
+    { DB: d1 as any },
+    "first-login",
+    "new-device-9000",
+    "هاتف الموظف",
+    "stable-browser-fingerprint",
+  );
+
+  assert.deepEqual(result, { bound: true, firstBind: true });
+  const employee = d1.db.prepare(
+    "SELECT device_id AS deviceId, device_fingerprint AS fingerprint FROM employees WHERE id='first-login'",
+  ).get() as { deviceId: string | null; fingerprint: string | null };
+  assert.equal(employee.deviceId, "new-device-9000");
+  assert.ok(employee.fingerprint);
+});
+
+test("first-login device reservation is completed only by the same device", async () => {
+  const { d1 } = createTestDb();
+  prepareDeviceSchema(d1);
+  d1.exec(
+    "INSERT INTO employees(id,job_number,name,status,device_id,device_label) VALUES('reserved-login','9004','موظف جديد','active','reserved-device-9004','هاتف الموظف')",
+  );
+
+  const result = await bindEmployeeDevice(
+    { DB: d1 as any },
+    "reserved-login",
+    "reserved-device-9004",
+    "هاتف الموظف",
+    "stable-browser-fingerprint",
+  );
+
+  assert.deepEqual(result, { bound: true, firstBind: true });
+  const employee = d1.db.prepare(
+    "SELECT device_id AS deviceId, device_fingerprint AS fingerprint FROM employees WHERE id='reserved-login'",
+  ).get() as { deviceId: string | null; fingerprint: string | null };
+  assert.equal(employee.deviceId, "reserved-device-9004");
+  assert.ok(employee.fingerprint);
+});
+
+test("a different device cannot complete an incomplete device reservation", async () => {
+  const { d1 } = createTestDb();
+  prepareDeviceSchema(d1);
+  d1.exec(
+    "INSERT INTO employees(id,job_number,name,status,device_id,device_label) VALUES('reserved-login-2','9005','موظف جديد','active','trusted-device-9005','هاتف الموظف')",
+  );
+
+  const result = await bindEmployeeDevice(
+    { DB: d1 as any },
+    "reserved-login-2",
+    "untrusted-device-9005",
+    "هاتف آخر",
+    "different-browser-fingerprint",
+  );
+
+  assert.deepEqual(result, { bound: false, firstBind: false });
+  const employee = d1.db.prepare(
+    "SELECT device_id AS deviceId, device_fingerprint AS fingerprint FROM employees WHERE id='reserved-login-2'",
+  ).get() as { deviceId: string | null; fingerprint: string | null };
+  assert.equal(employee.deviceId, "trusted-device-9005");
+  assert.equal(employee.fingerprint, null);
+});
+
+test("new employee without a bound device cannot submit a device-unlink request", async () => {
+  const { d1 } = createTestDb();
+  prepareDeviceSchema(d1);
+  d1.exec(
+    `INSERT INTO employees(id,job_number,name,pin_hash,status,device_id,device_label)
+     VALUES('new-employee','9001','موظف جديد','${await employeePinHash("1234")}','active',NULL,NULL)`,
+  );
+
+  const response = await handleDeviceRebind(
+    request("/api/workforce/live", "POST", {
+      action: "device-rebind-request",
+      jobNumber: "9001",
+      password: "1234",
+      deviceId: "new-device-9001",
+      deviceLabel: "هاتف جديد",
+    }),
+    { DB: d1 as any },
+    "https://hadir.local",
+  );
+
+  assert.equal(response.status, 409);
+  const data = await response.json() as { error?: string };
+  assert.equal(data.error, "هذا الحساب لا يحتوي على جهاز مرتبط");
+  const pending = d1.db.prepare(
+    "SELECT COUNT(*) AS count FROM device_rebind_requests",
+  ).get() as { count: number };
+  assert.equal(Number(pending.count), 0);
+});
+
+test("public device rebind PIN verification is rate-limited", async () => {
+  const { d1 } = createTestDb();
+  prepareDeviceSchema(d1);
+  d1.exec(
+    `INSERT INTO employees(id,job_number,name,pin_hash,status,device_id,device_label)
+     VALUES('bound-employee','9004','موظف','${await employeePinHash("1234")}','active','trusted-device','هاتف موثوق')`,
+  );
+
+  const attempt = () =>
+    handleDeviceRebind(
+      request("/api/workforce/live", "POST", {
+        action: "device-rebind-request",
+        jobNumber: "9004",
+        password: "9999",
+        deviceId: "new-device-9004",
+        deviceLabel: "هاتف جديد",
+      }),
+      { DB: d1 as any },
+      "https://hadir.local",
+    );
+
+  const concurrentAttempts = await Promise.all(
+    Array.from({ length: 6 }, () => attempt()),
+  );
+  assert.deepEqual(
+    concurrentAttempts.map((response) => response.status).sort((a, b) => a - b),
+    [401, 401, 401, 401, 401, 429],
+  );
+  const locked = concurrentAttempts.find((response) => response.status === 429);
+  assert.ok(locked);
+  assert.ok(Number(locked.headers.get("retry-after")) > 0);
+});
+
+test("device approval is single-winner and only the winner resets the binding", async () => {
+  const { d1 } = createTestDb();
+  prepareDeviceSchema(d1);
+  d1.exec(
+    "INSERT INTO employees(id,job_number,name,pin_hash,status,device_id,device_label,device_fingerprint,device_bound_at,device_last_seen_at) VALUES('employee-1','9002','موظف','hash','active','old-device','هاتف قديم','old-fingerprint','2026-12-01T00:00:00.000Z','2026-12-17T00:00:00.000Z')",
+  );
+  d1.exec(
+    "INSERT INTO employee_passkeys(id,employee_id,credential_id,public_key,counter,created_at) VALUES('passkey-1','employee-1','credential-1',X'0102',0,'2026-12-01T00:00:00.000Z')",
+  );
+  d1.exec(
+    "INSERT INTO webauthn_challenges(id,employee_id,kind,challenge,expires_at,created_at) VALUES('challenge-1','employee-1','registration','challenge','2026-12-18T00:00:00.000Z','2026-12-17T00:00:00.000Z')",
+  );
+  d1.exec(
+    "INSERT INTO auth_sessions(id,user_id,user_type) VALUES('session-1','employee-1','employee')",
+  );
+  d1.exec(
+    `INSERT INTO device_rebind_requests(id,employee_id,job_number,employee_name,device_label,device_id,reason,status,created_at)
+     VALUES('request-1','employee-1','9002','موظف','هاتف جديد','new-device','تغيير الهاتف','pending','2026-12-17T00:00:00.000Z')`,
+  );
+
+  const approve = () =>
+    handleWorkforce(
+      request("/api/device-rebind-requests", "PATCH", {
+        id: "request-1",
+        status: "approved",
+      }),
+      { DB: d1 as any },
+      manager,
+      "/api/device-rebind-requests",
+    );
+
+  const responses = await Promise.all([approve(), approve()]);
+  assert.deepEqual(
+    responses.map((response) => response.status).sort((a, b) => a - b),
+    [200, 409],
+  );
+
+  const employee = d1.db.prepare(
+    "SELECT device_id AS deviceId, device_label AS deviceLabel, device_fingerprint AS fingerprint, device_binding_reset_at AS resetAt FROM employees WHERE id='employee-1'",
+  ).get() as {
+    deviceId: string | null;
+    deviceLabel: string | null;
+    fingerprint: string | null;
+    resetAt: string | null;
+  };
+  const requestRow = d1.db.prepare(
+    "SELECT status,resolved_by AS resolvedBy FROM device_rebind_requests WHERE id='request-1'",
+  ).get() as { status: string; resolvedBy: string | null };
+  assert.equal(employee.deviceId, null);
+  assert.equal(employee.deviceLabel, null);
+  assert.equal(employee.fingerprint, null);
+  assert.ok(employee.resetAt);
+  assert.equal(requestRow.status, "approved");
+  assert.equal(requestRow.resolvedBy, manager.id);
+  assert.equal(
+    Number((d1.db.prepare("SELECT COUNT(*) AS count FROM employee_passkeys").get() as { count: number }).count),
+    0,
+  );
+  assert.equal(
+    Number((d1.db.prepare("SELECT COUNT(*) AS count FROM webauthn_challenges").get() as { count: number }).count),
+    0,
+  );
+  assert.equal(
+    Number((d1.db.prepare("SELECT COUNT(*) AS count FROM auth_sessions").get() as { count: number }).count),
+    0,
+  );
+
+  const replacementBinding = await bindEmployeeDevice(
+    { DB: d1 as any },
+    "employee-1",
+    "replacement-approved-device",
+    "الهاتف المعتمد الجديد",
+    "replacement-device-fingerprint",
+  );
+  assert.deepEqual(replacementBinding, { bound: true, firstBind: true });
+
+  const reboundEmployee = d1.db.prepare(
+    "SELECT device_id AS deviceId, device_fingerprint AS fingerprint, device_binding_reset_at AS resetAt FROM employees WHERE id='employee-1'",
+  ).get() as {
+    deviceId: string | null;
+    fingerprint: string | null;
+    resetAt: string | null;
+  };
+  assert.equal(reboundEmployee.deviceId, "replacement-approved-device");
+  assert.ok(reboundEmployee.fingerprint);
+  assert.equal(reboundEmployee.resetAt, null);
+});
+
+test("rejected device request leaves the existing device binding unchanged", async () => {
+  const { d1 } = createTestDb();
+  prepareDeviceSchema(d1);
+  d1.exec(
+    "INSERT INTO employees(id,job_number,name,pin_hash,status,device_id,device_label) VALUES('employee-2','9003','موظف','hash','active','trusted-device','هاتف موثوق')",
+  );
+  d1.exec(
+    `INSERT INTO device_rebind_requests(id,employee_id,job_number,employee_name,device_label,device_id,reason,status,created_at)
+     VALUES('request-2','employee-2','9003','موظف','هاتف جديد','new-device','تغيير الهاتف','pending','2026-12-17T00:00:00.000Z')`,
+  );
+
+  const response = await handleWorkforce(
+    request("/api/device-rebind-requests", "PATCH", {
+      id: "request-2",
+      status: "rejected",
+    }),
+    { DB: d1 as any },
+    manager,
+    "/api/device-rebind-requests",
+  );
+
+  assert.equal(response.status, 200);
+  const employee = d1.db.prepare(
+    "SELECT device_id AS deviceId FROM employees WHERE id='employee-2'",
+  ).get() as { deviceId: string | null };
+  assert.equal(employee.deviceId, "trusted-device");
+});
