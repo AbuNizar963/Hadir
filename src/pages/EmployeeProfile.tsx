@@ -41,24 +41,51 @@ function countryForPhone(value: string) {
 
 function CountryFlag({ countryCode }: { countryCode: string }) {
   if (countryCode === "SY") {
+    const starCenters = [
+      { x: 8.5, y: 12.1 },
+      { x: 18, y: 11.8 },
+      { x: 27.5, y: 11.5 },
+    ];
+
     return (
       <svg
         role="img"
         aria-label="علم سوريا"
-        viewBox="0 0 30 20"
-        className="h-5 w-7 shrink-0 overflow-hidden rounded-sm shadow-sm"
+        viewBox="0 0 36 24"
+        className="h-5 w-7 shrink-0 overflow-visible drop-shadow-sm"
       >
-        <rect width="30" height="6.67" fill="#007A3D" />
-        <rect y="6.67" width="30" height="6.66" fill="#FFFFFF" />
-        <rect y="13.33" width="30" height="6.67" fill="#000000" />
-        {[5, 15, 25].map((center) => {
+        <path
+          d="M1.5 3 C8 0.8 14 4.5 21 2.6 C26 1.2 31 2 34.5 2.2 L34.5 21 C27 22.7 20 18.8 13 21 C8 22.5 4 21 1.5 21.5 Z"
+          fill="#000000"
+        />
+        <path
+          d="M1.5 3 C8 0.8 14 4.5 21 2.6 C26 1.2 31 2 34.5 2.2 L34.5 8.7 C27 10.3 20 6.4 13 8.7 C8 10.2 4 8.7 1.5 9.2 Z"
+          fill="#007A3D"
+        />
+        <path
+          d="M1.5 9.2 C8 10.2 13 8.7 21 8.7 C26 8.7 31 10 34.5 8.7 L34.5 15.3 C27 16.7 20 12.8 13 15.2 C8 16.7 4 15.2 1.5 15.8 Z"
+          fill="#FFFFFF"
+        />
+        <path
+          d="M2 3.2 C9 1.4 14 4.5 21 2.8 C26 1.6 31 2.2 34 2.4 L34 5.2 C26 5.5 20 3.2 13 5.2 C8 6.4 4 5.1 2 5.5 Z"
+          fill="#FFFFFF"
+          opacity="0.12"
+        />
+        {starCenters.map(({ x, y }) => {
           const points = Array.from({ length: 10 }, (_, index) => {
             const angle = -Math.PI / 2 + (index * Math.PI) / 5;
-            const radius = index % 2 === 0 ? 2.35 : 1.05;
-            return `${center + Math.cos(angle) * radius},${10 + Math.sin(angle) * radius}`;
+            const radius = index % 2 === 0 ? 2.25 : 1;
+            return `${x + Math.cos(angle) * radius},${y + Math.sin(angle) * radius}`;
           }).join(" ");
-          return <polygon key={center} points={points} fill="#CE1126" />;
+          return <polygon key={x} points={points} fill="#CE1126" />;
         })}
+        <path
+          d="M1.5 3 C8 0.8 14 4.5 21 2.6 C26 1.2 31 2 34.5 2.2 L34.5 21 C27 22.7 20 18.8 13 21 C8 22.5 4 21 1.5 21.5 Z"
+          fill="none"
+          stroke="#000000"
+          strokeOpacity="0.18"
+          strokeWidth="0.7"
+        />
       </svg>
     );
   }
@@ -573,7 +600,7 @@ export default function EmployeeProfile() {
               className="grid grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] gap-2"
               dir="ltr"
             >
-              <div className="relative min-w-0" ref={countryPickerRef}>
+              <div className={`relative min-w-0 ${countryPickerOpen ? "z-50" : ""}`} ref={countryPickerRef}>
                 <button
                   id="employee-profile-phone-country"
                   type="button"
@@ -596,7 +623,7 @@ export default function EmployeeProfile() {
                 </button>
                 {countryPickerOpen && (
                   <div
-                    className="absolute left-0 top-full z-[70] mt-2 w-[min(19rem,calc(100vw-3rem))] overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-2xl"
+                    className="absolute left-0 top-full z-[100] mt-2 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-2xl"
                     dir="rtl"
                   >
                     <div className="border-b border-border p-2">
@@ -614,7 +641,7 @@ export default function EmployeeProfile() {
                       id="employee-phone-country-options"
                       role="listbox"
                       aria-label="الدول ورموز الاتصال"
-                      className="max-h-64 overflow-y-auto p-1"
+                      className="max-h-[min(60vh,28rem)] overscroll-contain overflow-y-auto p-1"
                     >
                       {filteredPhoneCountries.length > 0 ? (
                         filteredPhoneCountries.map((country) => (
@@ -659,7 +686,7 @@ export default function EmployeeProfile() {
                 inputMode="tel"
                 autoComplete="tel-national"
                 maxLength={18}
-                placeholder="رقم الهاتف المحلي"
+                placeholder={phoneCountry === "SY" ? "9XXXXXXXX" : "مثال للرقم المحلي"}
                 value={phone}
                 onChange={(event) => {
                   setPhone(event.target.value);
@@ -670,9 +697,6 @@ export default function EmployeeProfile() {
                 dir="ltr"
               />
             </div>
-            <p className="text-xs text-muted-foreground" dir="rtl">
-              سيتم حفظ الرقم بالصيغة الدولية: +{selectedPhoneCountry.dialCode} ثم رقمك المحلي.
-            </p>
             <button
               type="submit"
               className="btn-primary w-full"
