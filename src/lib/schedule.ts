@@ -692,7 +692,7 @@ export function isEmployeeScheduledOnDate(
   }
 }
 
-function getCalendarDayKey(date: Date | string, timeZone: string): string | null {
+export function getCalendarDayKey(date: Date | string, timeZone: string): string | null {
   if (date instanceof Date) {
     if (!Number.isFinite(date.getTime())) return null;
     return dayKey(date, timeZone);
