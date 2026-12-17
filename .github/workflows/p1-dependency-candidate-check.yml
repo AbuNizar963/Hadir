@@ -1,0 +1,126 @@
+name: P1 Dependency Cleanup Candidate Check
+on:
+  pull_request:
+    branches:
+      - audit/confirmed-qr-randomness-fix
+permissions:
+  contents: read
+concurrency:
+  group: p1-dependency-candidate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Setup Bun 1.2.15
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.2.15
+      - name: Verify source references and generate candidate lockfile
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git grep -n -E '(@hookform/resolvers|@maplibre/maplibre-gl-leaflet|maplibre-gl)' -- . ':!package.json' ':!bun.lock'; then
+            echo "Unexpected source/config reference found; aborting dependency removal."
+            exit 1
+          else
+            echo "No repository references found outside package.json and bun.lock."
+          fi
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const path = 'package.json';
+          const pkg = JSON.parse(fs.readFileSync(path, 'utf8'));
+          for (const name of [
+            '@hookform/resolvers',
+            '@maplibre/maplibre-gl-leaflet',
+            'maplibre-gl'
+          ]) {
+            if (!Object.hasOwn(pkg.dependencies ?? {}, name)) {
+              throw new Error(`Expected dependency not found: ${name}`);
+            }
+            delete pkg.dependencies[name];
+          }
+          fs.writeFileSync(path, JSON.stringify(pkg, null, 2) + '\n');
+          NODE
+          bun install --lockfile-only --ignore-scripts
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const path = 'bun.lock';
+          let lock = fs.readFileSync(path, 'utf8');
+          const generated = '    "xlsx": ["xlsx@https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz", { "bin": { "xlsx": "./bin/xlsx.njs" } }],';
+          const integrity = '    "xlsx": ["xlsx@https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz", { "bin": { "xlsx": "./bin/xlsx.njs" } }, "sha512-oLDq3jw7AcLqKWH2AhCpVTZl8mf6X2YReP+Neh0SJUzV/BdZYjth94tG5toiMB1PPrYtxOCfaoUCkvtuH+3AJA=="],';
+          if (!lock.includes(generated)) throw new Error('Expected generated xlsx lock entry was not found; refusing to alter lock integrity.');
+          lock = lock.replace(generated, integrity);
+          fs.writeFileSync(path, lock);
+          NODE
+          if grep -nE '(@hookform/resolvers|@maplibre/maplibre-gl-leaflet|maplibre-gl)' bun.lock; then
+            echo "Removed dependencies remain in bun.lock."
+            exit 1
+          fi
+          git diff --check
+          echo "===== CANDIDATE DIFF SUMMARY ====="
+          git diff --stat -- package.json bun.lock
+          echo "===== CANDIDATE LOCKFILE REMOVALS ====="
+          git diff -- bun.lock | grep -E '^[+-]' | grep -vE '^(---|\+\+\+)' || true
+      - name: Install from frozen candidate lockfile
+        run: |
+          set -euo pipefail
+          before="$(sha256sum bun.lock)"
+          bun install --frozen-lockfile
+          after="$(sha256sum bun.lock)"
+          test "$before" = "$after"
+      - name: Verify SPA routes and Pages fallback
+        run: bun run verify:routes
+      - name: Verify feature parity
+        run: bun run verify:parity
+      - name: Test attendance pending store
+        run: bun run test:attendance-pending-store
+      - name: Test manager login read-only
+        run: bun run test:manager-login-read-only
+      - name: Test cloud hydration read model
+        run: bun run test:cloud-data-hydration-read-model
+      - name: Test cloud data cache
+        run: bun run test:cloud-data-cache
+      - name: Test countdown display units
+        run: bun test scripts/countdown-display.test.ts
+      - name: Test manager pending request badge count
+        run: bun test scripts/manager-request-count.test.ts
+      - name: Verify attendance report contract
+        run: node scripts/verify-attendance-report-contract.mjs
+      - name: Verify attendance status semantics
+        run: bun run scripts/verify-attendance-status.ts
+      - name: Verify API origin centralization
+        run: node scripts/verify-api-origin-centralization.mjs
+      - name: Test proxy origin guard
+        run: node scripts/test-proxy-origin-guard.mjs
+      - name: Test API origin resolution
+        run: node scripts/test-api-origin-resolution.mjs
+      - name: Verify attendance data quality
+        run: bun run scripts/verify-attendance-data-quality.ts
+      - name: Verify employee configuration health
+        run: bun run scripts/verify-employee-configuration-health.ts
+      - name: Verify main workplace settings
+        run: bun run scripts/verify-main-location-settings.ts
+      - name: Verify overnight schedule boundaries
+        run: bun run scripts/verify-admin-overnight-schedule.ts
+      - name: Test roster rotation
+        run: bun test src/lib/schedule.test.js
+      - name: Test roster document formatting
+        run: bun test src/lib/dailyRosterDocument.test.js
+      - name: Test roster sync safety
+        run: bun test scripts/daily-roster-sync-safety.test.ts
+      - name: Test service worker offline API
+        run: node scripts/test-service-worker-offline-api.mjs
+      - name: Typecheck
+        run: bun run typecheck
+      - name: Lint
+        run: bun run lint
+      - name: Production build
+        env:
+          VITE_BASE_PATH: /
+        run: bun run build
