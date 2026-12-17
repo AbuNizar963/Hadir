@@ -16,9 +16,27 @@ function phoneDigits(value: string) {
 }
 function countryForPhone(value: string) {
   const digits = phoneDigits(value.trim().replace(/^\+/, "").replace(/^00/, ""));
+  const preferredCountryByDialCode: Record<string, string> = {
+    "1": "US",
+    "7": "RU",
+    "39": "IT",
+    "44": "GB",
+    "47": "NO",
+    "61": "AU",
+    "358": "FI",
+    "590": "GP",
+    "599": "CW",
+  };
   return [...PHONE_COUNTRIES]
     .filter((country) => digits.startsWith(country.dialCode))
-    .sort((a, b) => b.dialCode.length - a.dialCode.length)[0];
+    .sort((a, b) => {
+      const lengthDifference = b.dialCode.length - a.dialCode.length;
+      if (lengthDifference !== 0) return lengthDifference;
+      const preferredCode = preferredCountryByDialCode[a.dialCode];
+      if (a.code === preferredCode) return -1;
+      if (b.code === preferredCode) return 1;
+      return 0;
+    })[0];
 }
 
 function CountryFlag({ countryCode }: { countryCode: string }) {
