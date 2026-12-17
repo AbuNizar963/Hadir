@@ -272,7 +272,7 @@ export default function EmployeeLogin() {
                 disabled={loading}
                 aria-busy={loading}
               >
-                {loading ? "جاري التحقق..." : "دخول الموظف"}
+                {loading ? "جارٍ التحقق..." : "دخول الموظف"}
               </button>
             </form>
 
