@@ -686,7 +686,7 @@ export default function EmployeeProfile() {
                 inputMode="tel"
                 autoComplete="tel-national"
                 maxLength={18}
-                placeholder="رقم الهاتف المحلي"
+                placeholder={phoneCountry === "SY" ? "9XXXXXXXX" : "مثال للرقم المحلي"}
                 value={phone}
                 onChange={(event) => {
                   setPhone(event.target.value);
