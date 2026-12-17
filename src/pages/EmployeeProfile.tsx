@@ -77,10 +77,10 @@ function CountryFlag({ countryCode }: { countryCode: string }) {
             strokeOpacity="0.2"
             strokeWidth="0.35"
           />
-          <g fill="#CE1126" transform="translate(0 0.1)">
-            <path d="M9 9.35 L9.86 11.2 L11.88 11.42 L10.4 12.8 L10.8 14.8 L9 13.82 L7.2 14.8 L7.6 12.8 L6.12 11.42 L8.14 11.2 Z" />
-            <path d="M18 9.35 L18.86 11.2 L20.88 11.42 L19.4 12.8 L19.8 14.8 L18 13.82 L16.2 14.8 L16.6 12.8 L15.12 11.42 L17.14 11.2 Z" />
-            <path d="M27 9.35 L27.86 11.2 L29.88 11.42 L28.4 12.8 L28.8 14.8 L27 13.82 L25.2 14.8 L25.6 12.8 L24.12 11.42 L26.14 11.2 Z" />
+          <g fill="#CE1126">
+            <path d="M9 8.7 9.775 10.933 12.138 10.933 10.256 12.407 10.94 14.667 9 13.3 7.06 14.667 7.744 12.407 5.862 10.933 8.225 10.933Z" />
+            <path d="M18 8.7 18.775 10.933 21.138 10.933 19.256 12.407 19.94 14.667 18 13.3 16.06 14.667 16.744 12.407 14.862 10.933 17.225 10.933Z" />
+            <path d="M27 8.7 27.775 10.933 30.138 10.933 28.256 12.407 28.94 14.667 27 13.3 25.06 14.667 25.744 12.407 23.862 10.933 26.225 10.933Z" />
           </g>
         </g>
         <path
@@ -698,9 +698,11 @@ export default function EmployeeProfile() {
                 autoComplete="tel-national"
                 maxLength={selectedPhoneDigitLimits.max}
                 placeholder={
-                  selectedPhoneDigitLimits.min === selectedPhoneDigitLimits.max
-                    ? `${selectedPhoneDigitLimits.min} أرقام محلية`
-                    : `${selectedPhoneDigitLimits.min}-${selectedPhoneDigitLimits.max} أرقام محلية`
+                  phoneCountry === "SY"
+                    ? "9XXXXXXXX"
+                    : selectedPhoneDigitLimits.min === selectedPhoneDigitLimits.max
+                      ? `مثال: ${"X".repeat(selectedPhoneDigitLimits.max)}`
+                      : "مثال للرقم المحلي"
                 }
                 value={phone}
                 onChange={(event) => {
