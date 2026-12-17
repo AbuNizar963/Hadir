@@ -34,7 +34,8 @@ def require(condition: bool, message: str) -> None:
 
 
 def verify_directory(directory: Path, label: str) -> None:
-    initial = directory / "0001_initial.sql"
+    baseline_name = "0000_production_tables_snapshot.sql" if directory.name == "migrations-stage" else "0001_initial.sql"
+    initial = directory / baseline_name
     role_column = directory / "0056_employee_job_role.sql"
     backfill = directory / "0057_employee_job_role_backfill.sql"
     for path in (initial, role_column, backfill):
