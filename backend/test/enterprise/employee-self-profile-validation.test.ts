@@ -13,7 +13,11 @@ test("accepts international and locally formatted phone numbers", () => {
   });
 });
 
-test("trims surrounding whitespace without changing the entered format", () => {
+test("trims whitespace and normalizes Arabic-Indic digits", () => {
+  assert.deepEqual(validateEmployeePhone("  +٩٦٤ ٧٧٠ ١٢٣ ٤٥٦٧  "), {
+    ok: true,
+    phone: "+964 770 123 4567",
+  });
   assert.deepEqual(validateEmployeePhone("  +964 770 123 4567  "), {
     ok: true,
     phone: "+964 770 123 4567",
