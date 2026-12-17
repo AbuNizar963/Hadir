@@ -8,7 +8,6 @@ import {
   Pencil,
   Plus,
   Trash2,
-  GripVertical,
   ChevronDown,
 } from "lucide-react";
 import type { Settings } from "@/types";
@@ -112,6 +111,7 @@ export default function CompanySpecialtiesPanel() {
   const [hydrated, setHydrated] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
+  const [dragNotice, setDragNotice] = useState<string | null>(null);
   const dragIndexRef = useRef<number | null>(null);
   const dragItemsRef = useRef<string[]>([]);
   const dragOriginalItemsRef = useRef<string[]>([]);
@@ -123,6 +123,7 @@ export default function CompanySpecialtiesPanel() {
     startY: number;
   } | null>(null);
   const dragHoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dragNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   function clearPendingSpecialtyDrag() {
     if (dragHoldTimerRef.current !== null) {
@@ -130,6 +131,20 @@ export default function CompanySpecialtiesPanel() {
       dragHoldTimerRef.current = null;
     }
     pendingDragRef.current = null;
+  }
+
+  function showDragNotice(text: string, duration = 2600) {
+    if (dragNoticeTimerRef.current !== null) {
+      clearTimeout(dragNoticeTimerRef.current);
+      dragNoticeTimerRef.current = null;
+    }
+    setDragNotice(text);
+    if (duration > 0) {
+      dragNoticeTimerRef.current = setTimeout(() => {
+        setDragNotice(null);
+        dragNoticeTimerRef.current = null;
+      }, duration);
+    }
   }
 
   const applyRemoteSettings = (remote: Settings) => {
@@ -177,6 +192,10 @@ export default function CompanySpecialtiesPanel() {
         dragHoldTimerRef.current = null;
       }
       pendingDragRef.current = null;
+      if (dragNoticeTimerRef.current !== null) {
+        clearTimeout(dragNoticeTimerRef.current);
+        dragNoticeTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -288,6 +307,11 @@ export default function CompanySpecialtiesPanel() {
   }
 
   function beginSpecialtyDrag(event: PointerEvent<HTMLDivElement>, index: number) {
+    const target = event.target;
+    if (
+      target instanceof Element &&
+      target.closest("button, input, textarea, select, a, [contenteditable='true']")
+    ) return;
     if (
       saving ||
       !hydrated ||
@@ -295,20 +319,20 @@ export default function CompanySpecialtiesPanel() {
       dragPointerIdRef.current !== null ||
       pendingDragRef.current !== null
     ) return;
+
     event.preventDefault();
     clearPendingSpecialtyDrag();
-
     const pointerId = event.pointerId;
-    const handle = event.currentTarget;
+    const card = event.currentTarget;
     pendingDragRef.current = {
       pointerId,
       index,
       startX: event.clientX,
       startY: event.clientY,
     };
-    handle.setPointerCapture(pointerId);
+    card.setPointerCapture(pointerId);
 
-    // Require a deliberate 500ms hold before the item becomes draggable.
+    // Activate only after a stationary, deliberate half-second press.
     dragHoldTimerRef.current = setTimeout(() => {
       const pending = pendingDragRef.current;
       if (!pending || pending.pointerId !== pointerId) return;
@@ -319,8 +343,10 @@ export default function CompanySpecialtiesPanel() {
       dragItemsRef.current = [...items];
       dragOriginalItemsRef.current = [...items];
       setDraggingIndex(index);
+      showDragNotice("حرّك الاختصاص إلى الموضع المطلوب، ثم أفلت للتثبيت.", 0);
     }, 500);
   }
+
   function moveSpecialtyDrag(event: PointerEvent<HTMLDivElement>) {
     const pending = pendingDragRef.current;
     if (pending?.pointerId === event.pointerId) {
@@ -328,8 +354,8 @@ export default function CompanySpecialtiesPanel() {
         event.clientX - pending.startX,
         event.clientY - pending.startY,
       );
-      // A finger that moves before the hold completes is treated as an
-      // accidental gesture, not as a request to reorder the list.
+      // Movement before the hold completes is treated as scrolling or an
+      // accidental touch, never as an instruction to reorder.
       if (distance > 8) clearPendingSpecialtyDrag();
       return;
     }
@@ -342,13 +368,20 @@ export default function CompanySpecialtiesPanel() {
     if (!target) return;
 
     const targetIndex = Number(target.dataset.specialtyIndex);
-    if (!Number.isInteger(targetIndex) || targetIndex < 0 || targetIndex >= dragItemsRef.current.length) return;
+    if (
+      !Number.isInteger(targetIndex) ||
+      targetIndex < 0 ||
+      targetIndex >= dragItemsRef.current.length
+    ) return;
 
     const bounds = target.getBoundingClientRect();
     const insertAfter = event.clientY >= bounds.top + bounds.height / 2;
     let insertionIndex = targetIndex + (insertAfter ? 1 : 0);
     if (insertionIndex > currentIndex) insertionIndex -= 1;
-    insertionIndex = Math.max(0, Math.min(insertionIndex, dragItemsRef.current.length - 1));
+    insertionIndex = Math.max(
+      0,
+      Math.min(insertionIndex, dragItemsRef.current.length - 1),
+    );
     if (insertionIndex === currentIndex) return;
 
     const next = [...dragItemsRef.current];
@@ -368,12 +401,26 @@ export default function CompanySpecialtiesPanel() {
     }
     if (event && dragPointerIdRef.current !== event.pointerId) return;
     if (dragIndexRef.current === null) return;
+
     const next = [...dragItemsRef.current];
-    const changed = next.some((item, index) => item !== dragOriginalItemsRef.current[index]);
+    const changed = next.some(
+      (item, index) => item !== dragOriginalItemsRef.current[index],
+    );
     dragIndexRef.current = null;
     dragPointerIdRef.current = null;
     setDraggingIndex(null);
-    if (changed) await persist({ specialties: next });
+    if (!changed) {
+      showDragNotice("لم يتغير ترتيب الاختصاصات.");
+      return;
+    }
+
+    showDragNotice("جارٍ تثبيت ترتيب الاختصاصات…", 0);
+    const saved = await persist({ specialties: next });
+    showDragNotice(
+      saved
+        ? "تم تثبيت ترتيب الاختصاصات بنجاح."
+        : "تعذر تثبيت الترتيب؛ لم يتم اعتماد التغيير.",
+    );
   }
 
   function cancelSpecialtyDrag(event?: PointerEvent<HTMLDivElement>) {
@@ -388,6 +435,7 @@ export default function CompanySpecialtiesPanel() {
     dragIndexRef.current = null;
     dragPointerIdRef.current = null;
     setDraggingIndex(null);
+    showDragNotice("أُلغي تحريك الاختصاص، ولم يتغير الترتيب.");
   }
 
   function handleSpecialtyDragKeyDown(event: KeyboardEvent<HTMLDivElement>, index: number) {
@@ -572,7 +620,7 @@ export default function CompanySpecialtiesPanel() {
             <div className="min-w-0 flex-1">
               <h3 className="text-sm font-black">تخصصات العمل</h3>
               <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                تُستخدم عند إضافة الموظفين وفي التقارير. رتّب الاختصاصات بالضغط المطوّل على مقبض السحب لمدة نصف ثانية ثم اسحب إلى الموضع المطلوب.
+                تُستخدم عند إضافة الموظفين وفي التقارير. اضغط مطولًا على بطاقة الاختصاص نصف ثانية، ثم حرّك البطاقة وأفلتها لتثبيت ترتيبها.
               </p>
             </div>
           </div>
@@ -616,27 +664,24 @@ export default function CompanySpecialtiesPanel() {
                     <div
                       key={item}
                       data-specialty-index={index}
-                      className={`flex w-full min-w-0 items-center gap-2 rounded-xl border border-transparent bg-background/50 px-2.5 py-2 transition-[background-color,border-color,box-shadow] duration-200 ease-out sm:gap-3 sm:px-3 ${draggingIndex === index ? "border-primary bg-primary/10 shadow-lg ring-2 ring-primary/20" : "hover:border-border/70 hover:bg-background"}`}
+                      role="group"
+                      tabIndex={saving || !hydrated ? -1 : 0}
+                      aria-label={`الاختصاص ${item}. اضغط مطولًا نصف ثانية لإعادة الترتيب. استخدم مفتاحي السهم للأعلى والأسفل عند التركيز.`}
+                      aria-roledescription="عنصر قابل لإعادة الترتيب"
+                      aria-keyshortcuts="ArrowUp ArrowDown"
+                      className={`flex w-full min-w-0 touch-none select-none items-center gap-2 rounded-xl border border-transparent bg-background/50 px-2.5 py-2 cursor-grab transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out sm:gap-3 sm:px-3 ${draggingIndex === index ? "z-10 scale-[1.01] cursor-grabbing border-primary bg-primary/10 shadow-xl ring-2 ring-primary/20" : "hover:border-border/70 hover:bg-background"}`}
+                      onPointerDown={(event) => beginSpecialtyDrag(event, index)}
+                      onPointerMove={moveSpecialtyDrag}
+                      onPointerUp={(event) => void finishSpecialtyDrag(event)}
+                      onPointerCancel={(event) => cancelSpecialtyDrag(event)}
+                      onLostPointerCapture={(event) => cancelSpecialtyDrag(event)}
+                      onKeyDown={(event) => {
+                        if (event.target !== event.currentTarget) return;
+                        if (event.key === "Escape") cancelSpecialtyDrag();
+                        else handleSpecialtyDragKeyDown(event, index);
+                      }}
+                      title="اضغط مطولًا نصف ثانية على البطاقة ثم حرّكها لإعادة الترتيب"
                     >
-                      <div
-                        role="button"
-                        tabIndex={saving || !hydrated ? -1 : 0}
-                        aria-label={`مقبض سحب ${item} لإعادة الترتيب. استخدم السحب أو مفتاحي السهم للأعلى والأسفل.`}
-                        aria-pressed={draggingIndex === index}
-                        className="grid h-10 w-9 shrink-0 touch-none select-none cursor-grab place-items-center rounded-lg border border-border/80 bg-muted/70 text-muted-foreground transition-colors hover:border-primary/50 hover:bg-primary/10 hover:text-primary active:cursor-grabbing active:border-primary active:bg-primary/15"
-                        onPointerDown={(event) => beginSpecialtyDrag(event, index)}
-                        onPointerMove={moveSpecialtyDrag}
-                        onPointerUp={(event) => void finishSpecialtyDrag(event)}
-                        onPointerCancel={(event) => cancelSpecialtyDrag(event)}
-                        onLostPointerCapture={(event) => cancelSpecialtyDrag(event)}
-                        onKeyDown={(event) => {
-                          if (event.key === "Escape") cancelSpecialtyDrag();
-                          else handleSpecialtyDragKeyDown(event, index);
-                        }}
-                        title="اضغط مطولًا لمدة نصف ثانية ثم اسحب لتغيير الترتيب"
-                      >
-                        <GripVertical className="h-5 w-5" strokeWidth={2.5} />
-                      </div>
                       {editingIndex === index ? (
                         <div className="flex min-w-0 flex-1 items-center gap-1.5">
                           <input
@@ -722,6 +767,18 @@ export default function CompanySpecialtiesPanel() {
           </div>
         </div>
       </div>
+      {dragNotice && (
+        <div
+          className="fixed inset-x-0 top-[max(0.75rem,env(safe-area-inset-top))] z-[100] flex justify-center px-4"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          <div className="max-w-[min(92vw,34rem)] rounded-full border border-primary/25 bg-popover px-5 py-3 text-center text-sm font-bold text-popover-foreground shadow-2xl shadow-black/20 backdrop-blur-md">
+            {dragNotice}
+          </div>
+        </div>
+      )}
       {message && (
         <div className="border-t border-border/60 bg-background/40 px-5 py-3 text-[11px] font-semibold text-muted-foreground sm:px-7">
           {message}
