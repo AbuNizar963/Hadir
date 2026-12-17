@@ -28,7 +28,7 @@ for (const item of baseline.entries) {
     !Number.isInteger(item.column) ||
     item.column < 1 ||
     typeof item.code !== "string" ||
-    !/^TS\\d+$/.test(item.code) ||
+    !/^TS\d+$/.test(item.code) ||
     typeof item.message !== "string" ||
     !item.message.trim() ||
     item.message !== item.message.trim() ||
@@ -50,7 +50,7 @@ for (const item of baseline.entries) {
 
 if (baselineCount !== baseline.diagnosticCount) {
   throw new Error(
-    `Typecheck baseline count mismatch: declared ${baseline.diagnosticCount}, entries total ${baselineCount}.`,
+    \`Typecheck baseline count mismatch: declared ${baseline.diagnosticCount}, entries total ${baselineCount}.\`,
   );
 }
 
@@ -60,7 +60,7 @@ const result = spawnSync(
   { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
 );
 if (result.error) {
-  process.stderr.write(result.error.message + "\\n");
+  process.stderr.write(result.error.message + "\n");
   process.exit(1);
 }
 
@@ -68,10 +68,10 @@ const output = String(result.stdout || "") + String(result.stderr || "");
 const diagnostics = [];
 const unparsedOutput = [];
 
-for (const line of output.split(/\\r?\\n/)) {
+for (const line of output.split(/\r?\n/)) {
   if (!line.trim()) continue;
 
-  const match = line.match(/^(.+?)\\((\\d+),(\\d+)\\): error (TS\\d+): (.*)$/);
+  const match = line.match(/^(.+?)\((\d+),(\d+)\): error (TS\d+): (.*)$/);
   if (match) {
     diagnostics.push({
       path: match[1],
@@ -83,7 +83,7 @@ for (const line of output.split(/\\r?\\n/)) {
     continue;
   }
 
-  if (/^Found \\d+ errors? in \\d+ files?\\.?$/.test(line.trim())) {
+  if (/^Found \d+ errors? in \d+ files?\.?$/.test(line.trim())) {
     continue;
   }
 
@@ -92,20 +92,20 @@ for (const line of output.split(/\\r?\\n/)) {
 
 if (unparsedOutput.length) {
   process.stderr.write(
-    "Unrecognized TypeScript compiler output; failing closed:\\n" +
-      unparsedOutput.join("\\n") +
-      "\\n",
+    "Unrecognized TypeScript compiler output; failing closed:\n" +
+      unparsedOutput.join("\n") +
+      "\n",
   );
   process.exit(1);
 }
 
 if (result.status !== 0 && diagnostics.length === 0) {
-  process.stderr.write(output || "TypeScript compiler failed without diagnostics.\\n");
+  process.stderr.write(output || "TypeScript compiler failed without diagnostics.\n");
   process.exit(result.status || 1);
 }
 
 if (result.status === 0 && diagnostics.length > 0) {
-  process.stderr.write("TypeScript returned diagnostics with a successful exit status.\\n");
+  process.stderr.write("TypeScript returned diagnostics with a successful exit status.\n");
   process.exit(1);
 }
 
@@ -119,11 +119,11 @@ for (const diagnostic of diagnostics) {
 
 if (unexpected.length) {
   process.stderr.write(
-    "New Worker TypeScript diagnostics (not in the reviewed baseline):\\n" +
+    "New Worker TypeScript diagnostics (not in the reviewed baseline):\n" +
       unexpected
-        .map((item) => `- ${item.path}:${item.line}:${item.column}: ${item.code}: ${item.message}`)
-        .join("\\n") +
-      "\\n",
+        .map((item) => \`- ${item.path}:${item.line}:${item.column}: ${item.code}: ${item.message}\`)
+        .join("\n") +
+      "\n",
   );
   process.exit(1);
 }
@@ -131,5 +131,5 @@ if (unexpected.length) {
 const known = diagnostics.length;
 const noLongerPresent = [...allowed.values()].reduce((sum, count) => sum + count, 0);
 console.log(
-  `Incremental Worker typecheck passed: ${known} known baseline diagnostics; ${noLongerPresent} baseline diagnostics no longer present; no new diagnostics.`,
+  \`Incremental Worker typecheck passed: ${known} known baseline diagnostics; ${noLongerPresent} baseline diagnostics no longer present; no new diagnostics.\`,
 );
