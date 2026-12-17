@@ -310,11 +310,14 @@ export async function markAsRead(id: string): Promise<void> {
   writeAll(list);
 }
 
-export async function markAllAsRead(userId?: string): Promise<void> {
+export async function markAllAsRead(userId?: string | readonly string[]): Promise<void> {
   await requestMutation("/api/notifications/read", "POST");
 
   const list = readAll().map((notification) =>
-    !userId || notification.userId === userId
+    !userId ||
+    (typeof userId === "string"
+      ? notification.userId === userId
+      : userId.includes(notification.userId))
       ? { ...notification, read: true }
       : notification,
   );
@@ -328,12 +331,16 @@ export async function removeNotification(id: string): Promise<void> {
   writeAll(readAll().filter((notification) => notification.id !== id));
 }
 
-export async function clearNotifications(userId?: string): Promise<void> {
+export async function clearNotifications(userId?: string | readonly string[]): Promise<void> {
   await requestMutation("/api/notifications", "DELETE");
 
   writeAll(
     userId
-      ? readAll().filter((notification) => notification.userId !== userId)
+      ? readAll().filter((notification) =>
+          typeof userId === "string"
+            ? notification.userId !== userId
+            : !userId.includes(notification.userId),
+        )
       : [],
   );
 }

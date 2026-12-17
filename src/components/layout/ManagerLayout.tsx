@@ -360,13 +360,12 @@ export default function ManagerLayout({
         }
       } catch {
         try {
-          const all = getNotifications(currentUserId);
+          const all = getNotifications();
           if (active) {
             setNotifications(
-              Array.isArray(all)
-                ? getNotifications().filter((notification) => isManagerNotificationForUser(notification, currentUserId))
-                : [],
+              all.filter((notification) => isManagerNotificationForUser(notification, currentUserId)),
             );
+            setNotificationError("تعذر الاتصال بخادم الإشعارات. تُعرض آخر نسخة محفوظة.");
           }
         } catch {
           if (active) setNotifications([]);
@@ -454,6 +453,11 @@ export default function ManagerLayout({
   }, [currentUserId]);
 
   useEffect(() => {
+    if (currentRole !== "owner" && currentRole !== "manager") {
+      setPendingRequestsCount(null);
+      return;
+    }
+
     let active = true;
     let inFlight = false;
     let queued = false;
@@ -512,7 +516,7 @@ export default function ManagerLayout({
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [currentUserId, location.pathname]);
+  }, [currentRole, currentUserId, location.pathname]);
 
   useEffect(() => {
     applyTheme(theme);
@@ -671,7 +675,7 @@ export default function ManagerLayout({
     );
 
     try {
-      await markAllAsRead(currentUserId);
+      await markAllAsRead([currentUserId, "manager", "admin", "all", ""]);
     } catch {
       setNotificationError("تعذر تعليم جميع الإشعارات كمقروءة.");
       await reloadNotifications();
@@ -685,9 +689,9 @@ export default function ManagerLayout({
 
     setNotificationError("");
     try {
-      await clearNotifications(currentUserId);
+      await clearNotifications([currentUserId, "manager", "admin", "all", ""]);
       setNotifications(
-        getNotifications(currentUserId).filter((notification) =>
+        getNotifications().filter((notification) =>
           isManagerNotificationForUser(notification, currentUserId),
         ),
       );
