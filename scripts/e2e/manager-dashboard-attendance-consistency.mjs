@@ -166,6 +166,24 @@ try {
     if (!shownNames.includes(name)) throw new Error(`الموظف غير ظاهر في التقرير المركزي: ${name}`);
   }
 
+  const statusFilter = page.getByRole("combobox", {
+    name: "تصفية الموظفين حسب الحالة",
+  });
+  if ((await statusFilter.innerText()).trim() !== "الكل") {
+    throw new Error("قائمة الحالة لا تعرض الخيار الافتراضي.");
+  }
+  await statusFilter.click();
+  await page.getByRole("option", { name: "الحضور المتأخر" }).click();
+  if ((await statusFilter.innerText()).trim() !== "الحضور المتأخر") {
+    throw new Error("قائمة الحالة لا تعرض الخيار المحدد.");
+  }
+  const filteredNames = await page
+    .locator("span[title]")
+    .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("title")));
+  if (filteredNames.length !== 1 || filteredNames[0] !== "متأخر الموظف") {
+    throw new Error(`تصفية الحالة المحددة غير صحيحة: ${filteredNames.join(", ")}`);
+  }
+
   const centerFetchCalls = await page.evaluate(() => window.__attendanceCenterCalls || 0);
   if (centerCalls + centerFetchCalls < 1) throw new Error("لم تستدعِ اللوحة واجهة attendance-center");
 
