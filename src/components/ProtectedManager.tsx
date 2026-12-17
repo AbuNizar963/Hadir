@@ -203,7 +203,7 @@ export default function ProtectedManager({
           <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-primary/10 text-2xl">
             🔐
           </div>
-          <h1 className="text-lg font-black">جاري التحقق من صلاحية الدخول…</h1>
+          <h1 className="text-lg font-black">جارٍ التحقق من صلاحية الدخول…</h1>
           <p className="mt-2 text-sm text-muted-foreground">
             يرجى الانتظار لحظات.
           </p>
