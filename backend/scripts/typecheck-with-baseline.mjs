@@ -50,7 +50,11 @@ for (const item of baseline.entries) {
 
 if (baselineCount !== baseline.diagnosticCount) {
   throw new Error(
-    \`Typecheck baseline count mismatch: declared ${baseline.diagnosticCount}, entries total ${baselineCount}.\`,
+    "Typecheck baseline count mismatch: declared " +
+      baseline.diagnosticCount +
+      ", entries total " +
+      baselineCount +
+      ".",
   );
 }
 
@@ -121,7 +125,19 @@ if (unexpected.length) {
   process.stderr.write(
     "New Worker TypeScript diagnostics (not in the reviewed baseline):\n" +
       unexpected
-        .map((item) => \`- ${item.path}:${item.line}:${item.column}: ${item.code}: ${item.message}\`)
+        .map(
+          (item) =>
+            "- " +
+            item.path +
+            ":" +
+            item.line +
+            ":" +
+            item.column +
+            ": " +
+            item.code +
+            ": " +
+            item.message,
+        )
         .join("\n") +
       "\n",
   );
@@ -131,5 +147,9 @@ if (unexpected.length) {
 const known = diagnostics.length;
 const noLongerPresent = [...allowed.values()].reduce((sum, count) => sum + count, 0);
 console.log(
-  \`Incremental Worker typecheck passed: ${known} known baseline diagnostics; ${noLongerPresent} baseline diagnostics no longer present; no new diagnostics.\`,
+  "Incremental Worker typecheck passed: " +
+    known +
+    " known baseline diagnostics; " +
+    noLongerPresent +
+    " baseline diagnostics no longer present; no new diagnostics.",
 );
