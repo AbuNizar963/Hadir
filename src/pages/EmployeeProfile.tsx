@@ -626,7 +626,7 @@ export default function EmployeeProfile() {
                 }`}
               >
                 ● {profileStatus === "loading"
-                  ? "جاري التحميل…"
+                  ? "جارٍ التحميل…"
                   : profileStatus === "active"
                     ? "نشط"
                     : profileStatus === "inactive"
@@ -641,7 +641,7 @@ export default function EmployeeProfile() {
                 آخر مزامنة
               </div>
               <div className="font-bold mt-1">
-                {lastSync || (loading ? "جاري التحميل…" : "فشلت المزامنة")}
+                {lastSync || (loading ? "جارٍ التحميل…" : "فشلت المزامنة")}
               </div>
             </div>
           </div>
