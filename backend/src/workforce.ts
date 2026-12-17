@@ -510,8 +510,32 @@ export async function handleWorkforce(
         "UPDATE device_rebind_requests SET status=?,resolved_at=?,resolved_by=? WHERE id=? AND status='pending'",
       ).bind(status, resolvedAt, actor.id, requestId),
       env.DB.prepare(
-        "UPDATE employees SET device_id=NULL, device_label=NULL, device_fingerprint=NULL, device_bound_at=NULL, device_last_seen_at=NULL, device_binding_reset_at=?, device_binding_allowed_id=? WHERE id=? AND EXISTS (SELECT 1 FROM device_rebind_requests WHERE id=? AND status='approved' AND resolved_by=? AND resolved_at=?)",
-      ).bind(resolvedAt, approvedDeviceId || null, r.employee_id, requestId, actor.id, resolvedAt),
+        "UPDATE employees SET device_id=NULL, device_label=NULL, device_fingerprint=NULL, device_bound_at=NULL, device_last_seen_at=NULL, device_binding_reset_at=? WHERE id=? AND EXISTS (SELECT 1 FROM device_rebind_requests WHERE id=? AND status='approved' AND resolved_by=? AND resolved_at=?)",
+      ).bind(resolvedAt, r.employee_id, requestId, actor.id, resolvedAt),
+      env.DB.prepare(
+        `INSERT INTO device_rebind_authorizations(
+           employee_id,device_id,approved_at
+         )
+         SELECT ?,?,?
+         WHERE EXISTS (
+           SELECT 1 FROM device_rebind_requests
+           WHERE id=? AND status='approved' AND resolved_by=? AND resolved_at=?
+         )
+         AND EXISTS (
+           SELECT 1 FROM employees WHERE id=?
+         )
+         ON CONFLICT(employee_id) DO UPDATE SET
+           device_id=excluded.device_id,
+           approved_at=excluded.approved_at`,
+      ).bind(
+        r.employee_id,
+        approvedDeviceId,
+        resolvedAt,
+        requestId,
+        actor.id,
+        resolvedAt,
+        r.employee_id,
+      ),
       env.DB.prepare(
         "DELETE FROM employee_passkeys WHERE employee_id=? AND EXISTS (SELECT 1 FROM device_rebind_requests WHERE id=? AND status='approved' AND resolved_by=? AND resolved_at=?)",
       ).bind(r.employee_id, requestId, actor.id, resolvedAt),
