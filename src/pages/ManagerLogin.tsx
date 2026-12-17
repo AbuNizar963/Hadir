@@ -206,7 +206,7 @@ export default function ManagerLogin() {
                 className="btn-primary w-full py-3"
                 disabled={loading}
               >
-                {loading ? "جاري التحقق..." : "دخول الإدارة"}
+                {loading ? "جارٍ التحقق..." : "دخول الإدارة"}
               </button>
             </form>
           )}
