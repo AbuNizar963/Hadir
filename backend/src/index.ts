@@ -725,6 +725,7 @@ export default {
         if (boundDeviceId && incomingDeviceId !== boundDeviceId) {
           return json(
             {
+              code: "DEVICE_ALREADY_BOUND",
               error:
                 "هذا الحساب مرتبط بجهاز معتمد آخر. لا يمكن تغيير الجهاز من شاشة الدخول؛ يجب إرسال طلب للإدارة وانتظار الموافقة.",
             },
