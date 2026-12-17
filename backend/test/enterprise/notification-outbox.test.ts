@@ -168,6 +168,31 @@ test("expired push subscriptions enter dead-letter and can be replayed after res
   assert.equal(replay?.subscription_id, "sub-replacement");
 });
 
+test("thrown push sender errors are retried as delivery failures", async () => {
+  const { DB } = createTestDb();
+  await addSubscription(DB, "sub-throw");
+  await enqueueNotification(DB as any, "employee-1", { title: "Retry", body: "Retry after exception." });
+
+  const result = await runNotificationOutbox(
+    { DB: DB as any },
+    {
+      now: new Date(Date.now() + 1_000),
+      send: async () => {
+        throw new Error("provider transport failed");
+      },
+    },
+  );
+
+  assert.equal(result.claimed, 1);
+  assert.equal(result.retried, 1);
+  const row = await DB.prepare(
+    "SELECT status,attempts,last_error FROM notification_outbox LIMIT 1",
+  ).first<any>();
+  assert.equal(row?.status, "pending");
+  assert.equal(Number(row?.attempts), 1);
+  assert.equal(row?.last_error, "PUSH_DELIVERY_FAILED");
+});
+
 test("concurrent cron invocations cannot claim the same active lease", async () => {
   const { DB } = createTestDb();
   await addSubscription(DB, "sub-race");
