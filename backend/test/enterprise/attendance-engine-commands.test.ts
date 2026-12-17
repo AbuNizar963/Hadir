@@ -97,6 +97,21 @@ test("manual reset permits attendance recovery from a stale previous device id",
      )`,
   );
 
+  const staleDevice = await ensureAttendanceDeviceBinding(
+    d1 as any,
+    {
+      id: "manual-attendance-employee",
+      deviceId: "stale-previous-device",
+      deviceBindingResetAt: resetAt,
+      deviceBindingAllowedId: null,
+    },
+    "stale-previous-device",
+  );
+  assert.deepEqual(staleDevice, {
+    allowed: false,
+    code: "DEVICE_ALREADY_BOUND",
+  });
+
   const result = await ensureAttendanceDeviceBinding(
     d1 as any,
     {
@@ -110,9 +125,25 @@ test("manual reset permits attendance recovery from a stale previous device id",
   assert.deepEqual(result, { allowed: true, firstBind: true });
 
   const employee = d1.db.prepare(
-    "SELECT device_id AS deviceId FROM employees WHERE id='manual-attendance-employee'",
-  ).get() as { deviceId: string | null };
+    "SELECT device_id AS deviceId, device_binding_reset_at AS resetAt FROM employees WHERE id='manual-attendance-employee'",
+  ).get() as { deviceId: string | null; resetAt: string | null };
   assert.equal(employee.deviceId, "manual-reset-attendance-device");
+  assert.equal(employee.resetAt, null);
+
+  const subsequentAttendance = await ensureAttendanceDeviceBinding(
+    d1 as any,
+    {
+      id: "manual-attendance-employee",
+      deviceId: employee.deviceId,
+      deviceBindingResetAt: employee.resetAt,
+      deviceBindingAllowedId: null,
+    },
+    "manual-reset-attendance-device",
+  );
+  assert.deepEqual(subsequentAttendance, {
+    allowed: true,
+    firstBind: false,
+  });
 });
 
 test("administrative overnight shift remains active after local midnight", () => {
