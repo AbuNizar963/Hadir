@@ -201,7 +201,7 @@ try {
   if (centerCalls + centerFetchCalls < 1) throw new Error("لم تستدعِ اللوحة واجهة attendance-center");
 
   await page.evaluate(() => localStorage.setItem("e2e.failAttendanceCenter", "true"));
-  await page.reload({ waitUntil: "networkidle" });
+  await page.reload({ waitUntil: "domcontentloaded" });
   await page.getByText("تعذر تحميل بيانات الحضور").waitFor();
   if (await page.getByText("لا توجد نتائج مطابقة.").count()) {
     throw new Error("عرضت اللوحة حالة النتائج الفارغة بعد فشل التحميل.");
