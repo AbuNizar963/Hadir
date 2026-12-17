@@ -43,7 +43,12 @@
         document.documentElement.classList.toggle("dark", dark);
         document.documentElement.style.colorScheme = dark ? "dark" : "light";
         document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#0b0f14" : "#f9fafb");
-      } catch {}
+      } catch (error) {
+        console.warn(
+          "تعذر تطبيق تفضيل المظهر المحفوظ؛ سيستمر التطبيق بالمظهر الافتراضي.",
+          error instanceof Error ? error.name : "UnknownError",
+        );
+      }
     </script>
   </head>
   <body>

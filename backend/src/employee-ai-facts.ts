@@ -287,7 +287,12 @@ export function employeeFactAnswer(
     try {
       const s = JSON.parse(String(e.specialtiesJson || "[]"));
       if (Array.isArray(s) && s.length) return `تخصصاتك: ${s.join("، ")}.`;
-    } catch {}
+    } catch (error) {
+      console.warn(
+        "Invalid employee specialties JSON while building AI facts.",
+        error instanceof Error ? error.name : "UnknownError",
+      );
+    }
     return "لا توجد تخصصات مسجلة في بياناتك.";
   }
   if (

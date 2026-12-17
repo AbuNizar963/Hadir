@@ -133,7 +133,12 @@ async function actorForAdministrativeAction(
       const data = (await probe.json().catch(() => ({}))) as any;
       if (data?.user) return data.user;
     }
-  } catch {}
+  } catch (error) {
+    console.warn(
+      "External identity probe failed; using the validated session fallback.",
+      error instanceof Error ? error.name : "UnknownError",
+    );
+  }
   return actorFromSession(request, env);
 }
 function realtimeId(env: Env) {

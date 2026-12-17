@@ -431,6 +431,7 @@ export async function handleRequests(
     if (createdByManager) {
       await refreshEmployeeDailyStatus(env, employee.id, timezone);
       await refreshEmployeeReportFacts(env, employee.id, startDate, endDate);
+      let notificationWarning: string | null = null;
       try {
         await notify(
           env,
@@ -443,9 +444,24 @@ export async function handleRequests(
           "/employee/notifications",
           `request-created:${requestId}`,
         );
-      } catch {}
+      } catch (error) {
+        notificationWarning = "notification-failed";
+        console.warn("Request was saved, but its employee notification could not be created.", {
+          requestId,
+          errorName: error instanceof Error ? error.name : "UnknownError",
+        });
+      }
       return json(
-        { ok: true, id: requestId, status: initialStatus, startDate, endDate },
+        {
+          ok: true,
+          id: requestId,
+          status: initialStatus,
+          startDate,
+          endDate,
+          ...(notificationWarning
+            ? { notificationWarning: "تعذر إنشاء إشعار الموظف بعد حفظ الطلب." }
+            : {}),
+        },
         201,
         origin,
       );

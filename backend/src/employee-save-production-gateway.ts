@@ -147,10 +147,20 @@ function employeeOut(row: any, policyMinutes = 0, statusOverride?: string) {
   let workDays: number[] = [];
   try {
     specialties = JSON.parse(String(row.specialties_json || "[]"));
-  } catch {}
+  } catch (error) {
+    console.warn(
+      "Invalid employee specialties JSON in employee record.",
+      error instanceof Error ? error.name : "UnknownError",
+    );
+  }
   try {
     workDays = JSON.parse(String(row.work_days_json || "[]"));
-  } catch {}
+  } catch (error) {
+    console.warn(
+      "Invalid employee work-days JSON in employee record.",
+      error instanceof Error ? error.name : "UnknownError",
+    );
+  }
   return {
     id: String(row.id),
     jobNumber: String(row.job_number || ""),

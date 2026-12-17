@@ -717,11 +717,17 @@ export default function ManagerSettings() {
     setLocLat(lat);
     setLocLng(lng);
   };
-  const generateQr = () =>
-    setS((prev) => ({
-      ...prev,
-      qrCode: `HADIR-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
-    }));
+  const generateQr = () => {
+    const suffixSpace = 36 ** 5;
+    const rejectionLimit = Math.floor(0x1_0000_0000 / suffixSpace) * suffixSpace;
+    const random = new Uint32Array(1);
+    do {
+      crypto.getRandomValues(random);
+    } while (random[0] >= rejectionLimit);
+    const suffix = (random[0] % suffixSpace).toString(36).padStart(5, "0").toUpperCase();
+    const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+    setS((prev) => ({ ...prev, qrCode: `HADIR-${date}-${suffix}` }));
+  };
   const printQr = () => {
     const sheet = printRef.current;
     if (!sheet) {

@@ -719,12 +719,12 @@ function ManagerLeaveAttachments({ requestId }: { requestId: string }) {
       setError("اسمح بفتح نافذة المعاينة لهذا الموقع.");
       return;
     }
+    previewWindow.opener = null;
     setBusy(true);
     setError("");
     try {
       const blob = await downloadBackendHrLeaveAttachment(requestId, item.id, "admin");
       const url = URL.createObjectURL(blob);
-      previewWindow.opener = null;
       previewWindow.location.href = url;
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (cause) {

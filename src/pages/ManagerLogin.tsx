@@ -52,7 +52,9 @@ export default function ManagerLogin() {
           // Login hydration is read-only: never write every employee back to D1.
           setD1View({ employees });
           await hydrateLocalData();
-        } catch {}
+        } catch {
+          console.warn("Manager login succeeded, but initial cloud hydration was deferred.");
+        }
         navigate("/manager", { replace: true });
         return;
       }

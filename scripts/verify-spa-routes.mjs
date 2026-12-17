@@ -53,7 +53,10 @@ for (const modulePath of lazyModules) {
       await access(candidate);
       found = true;
       break;
-    } catch {}
+    } catch {
+      // This candidate path is optional; continue probing the remaining candidates.
+      continue;
+    }
   }
   assert.ok(found, "Lazy route module does not exist: @/" + modulePath);
 }
