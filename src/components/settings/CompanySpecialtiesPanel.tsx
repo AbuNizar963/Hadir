@@ -413,6 +413,7 @@ export default function CompanySpecialtiesPanel() {
   }
 
   function animateSpecialtyReorder(fromIndex: number, toIndex: number) {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const list = document.querySelector<HTMLElement>("[data-specialty-list]");
     if (!list) return;
     const lowerIndex = Math.min(fromIndex, toIndex);
@@ -586,10 +587,11 @@ export default function CompanySpecialtiesPanel() {
 
     showDragNotice("جارٍ تثبيت ترتيب الاختصاصات…", 0);
     const saved = await persist({ specialties: next });
+    if (!saved) setItems([...dragOriginalItemsRef.current]);
     showDragNotice(
       saved
         ? "تم تثبيت ترتيب الاختصاصات بنجاح."
-        : "تعذر تثبيت الترتيب؛ لم يتم اعتماد التغيير.",
+        : "تعذر حفظ الترتيب؛ أُعيدت القائمة إلى ترتيبها السابق.",
     );
   }
 
