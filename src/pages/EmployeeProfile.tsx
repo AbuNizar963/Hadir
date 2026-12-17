@@ -270,6 +270,14 @@ export default function EmployeeProfile() {
       document.removeEventListener("keydown", closeOnEscape);
     };
   }, [countryPickerOpen]);
+  useEffect(() => {
+    if (!countryPickerOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [countryPickerOpen]);
 
   const selectedPhoneCountry =
     PHONE_COUNTRIES.find((country) => country.code === phoneCountry) ??
@@ -567,7 +575,7 @@ export default function EmployeeProfile() {
                   }}
                   disabled={loading || phoneSaving || profileStatus !== "active"}
                   aria-label={`الدولة: ${selectedPhoneCountry.name}، رمز الاتصال +${selectedPhoneCountry.dialCode}`}
-                  aria-haspopup="listbox"
+                  aria-haspopup="dialog"
                   aria-expanded={countryPickerOpen}
                   aria-controls="employee-phone-country-options"
                 >
@@ -689,7 +697,7 @@ export default function EmployeeProfile() {
     </main>
       {countryPickerOpen &&
         createPortal(
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-4">
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center overscroll-none bg-black/50 p-4">
             <section
               ref={countryPickerPanelRef}
               role="dialog"
