@@ -89,12 +89,6 @@ function isValidEmployeePassword(password: string) {
   );
 }
 
-function normalizePhoneNumber(value: string) {
-  return value.trim().replace(/[٠-٩۰-۹]/g, (digit) => {
-    const code = digit.charCodeAt(0);
-    return String(code - (code >= 0x06f0 ? 0x06f0 : 0x0660));
-  });
-}
 function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
