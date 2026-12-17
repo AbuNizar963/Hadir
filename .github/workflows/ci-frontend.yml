@@ -77,6 +77,10 @@ jobs:
         run: bun test src/lib/schedule.test.js
       - name: Test daily roster document formatting and specialty ordering
         run: bun test src/lib/dailyRosterDocument.test.js
+      - name: Test daily roster employee sync safety
+        run: bun test scripts/daily-roster-sync-safety.test.ts
+      - name: Test service worker offline API responses
+        run: node scripts/test-service-worker-offline-api.mjs
       - name: Typecheck
         run: bun run typecheck
       - name: Lint
