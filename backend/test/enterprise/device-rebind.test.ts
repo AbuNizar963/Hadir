@@ -123,6 +123,93 @@ test("production device-rebind gateway accepts a valid request through its confi
   assert.equal(Number(pending.count), 1);
 });
 
+test("concurrent valid rebind requests create only one pending request", async () => {
+  const { d1 } = createTestDb();
+  prepareDeviceSchema(d1);
+  d1.exec(
+    `INSERT INTO employees(id,job_number,name,pin_hash,status,device_id,device_label)
+     VALUES('concurrent-employee','9011','موظف متزامن','${await employeePinHash("1234")}','active','trusted-concurrent-device','الهاتف الموثوق')`,
+  );
+
+  const attempt = () =>
+    handleDeviceRebind(
+      request("/api/workforce/live", "POST", {
+        action: "device-rebind-request",
+        jobNumber: "9011",
+        password: "1234",
+        deviceId: "replacement-concurrent-device",
+        deviceLabel: "الهاتف الجديد",
+      }),
+      { DB: d1 as any },
+      "https://hadir.local",
+    );
+
+  const responses = await Promise.all([attempt(), attempt(), attempt()]);
+  assert.deepEqual(
+    responses.map((response) => response.status).sort((a, b) => a - b),
+    [200, 200, 201],
+  );
+  const pending = d1.db.prepare(
+    "SELECT COUNT(*) AS count FROM device_rebind_requests WHERE employee_id='concurrent-employee' AND status='pending'",
+  ).get() as { count: number };
+  assert.equal(Number(pending.count), 1);
+});
+
+test("untrusted origins cannot reach the production device rebind gateway", async () => {
+  const { d1 } = createTestDb();
+  const response = await deviceRebindGateway.fetch(
+    new Request("https://hadir.local/api/workforce/live", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "https://untrusted.example",
+      },
+      body: JSON.stringify({
+        action: "device-rebind-request",
+        jobNumber: "9012",
+        password: "1234",
+        deviceId: "replacement-untrusted-device",
+      }),
+    }),
+    { DB: d1 as any, APP_ORIGIN: "https://hadir.local" } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(response.status, 403);
+});
+
+test("supervisors cannot approve or reject employee device rebind requests", async () => {
+  const { d1 } = createTestDb();
+  prepareDeviceSchema(d1);
+  d1.exec(
+    "INSERT INTO employees(id,job_number,name,status,device_id,device_label) VALUES('protected-employee','9013','موظف محمي','active','trusted-protected-device','الهاتف الموثوق')",
+  );
+  d1.exec(
+    `INSERT INTO device_rebind_requests(id,employee_id,job_number,employee_name,device_label,device_id,reason,status,created_at)
+     VALUES('protected-request','protected-employee','9013','موظف محمي','هاتف جديد','replacement-protected-device','تغيير الهاتف','pending','2026-12-17T00:00:00.000Z')`,
+  );
+
+  const response = await handleWorkforce(
+    request("/api/device-rebind-requests", "PATCH", {
+      id: "protected-request",
+      status: "approved",
+    }),
+    { DB: d1 as any },
+    { id: "supervisor-1", name: "مشرف الاختبار", role: "supervisor" },
+    "/api/device-rebind-requests",
+  );
+
+  assert.equal(response.status, 403);
+  const employee = d1.db.prepare(
+    "SELECT device_id AS deviceId FROM employees WHERE id='protected-employee'",
+  ).get() as { deviceId: string | null };
+  const pending = d1.db.prepare(
+    "SELECT status FROM device_rebind_requests WHERE id='protected-request'",
+  ).get() as { status: string };
+  assert.equal(employee.deviceId, "trusted-protected-device");
+  assert.equal(pending.status, "pending");
+});
+
 test("new employee is enrolled directly on the first trusted device", async () => {
   const { d1 } = createTestDb();
   prepareDeviceSchema(d1);
