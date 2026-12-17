@@ -8,6 +8,7 @@ type Props = {
   employeeId?: string | null;
   name?: string;
   jobNumber?: string;
+  jobRole?: string | null;
   specialties?: string[] | null;
   scheduleType?: string | null;
   locationName?: string | null;
@@ -21,6 +22,7 @@ export default function EmployeeDigitalCard({
   employeeId: employeeIdProp,
   name = "الموظف",
   jobNumber = "—",
+  jobRole,
   specialties,
   scheduleType,
   locationName,
@@ -34,6 +36,7 @@ export default function EmployeeDigitalCard({
   const avatarSrc = employeeAvatarUrl(avatar, employeeId);
   const companyLogoUrl = getBackendCompanyLogoUrl();
   const institution = String(organizationName || "").trim() || "الجهة غير مسجلة";
+  const rankLabel = String(jobRole || "").trim() || "غير محدد";
   const specialtyLabel = Array.isArray(specialties)
     ? specialties.map((value) => String(value || "").trim()).filter(Boolean).join("، ") || "غير محدد"
     : "غير محدد";
@@ -110,6 +113,10 @@ export default function EmployeeDigitalCard({
             </div>
 
             <div className="employee-digital-card__details" aria-label="تفاصيل العمل">
+              <div className="employee-digital-card__detail employee-digital-card__detail--rank">
+                <span>الرتبة</span>
+                <strong title={rankLabel}>{rankLabel}</strong>
+              </div>
               <div className="employee-digital-card__detail employee-digital-card__detail--specialty">
                 <span>الاختصاص</span>
                 <strong title={specialtyLabel}>{specialtyLabel}</strong>

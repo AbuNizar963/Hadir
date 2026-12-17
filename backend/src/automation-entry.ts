@@ -9,6 +9,7 @@ import { handleProfileImageRequest } from "./r2";
 import { clearEmployeeDevice } from "./deviceSecurity";
 import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
 import { isSessionExpired } from "./session-expiry";
+import { validateEmployeePhone } from "./employee-self-profile-validation";
 
 type Env = {
   DB: D1Database;
@@ -547,31 +548,77 @@ export default {
         const b = (await request
           .clone()
           .json()
-          .catch(() => ({}))) as any;
-        const password = String(b.password || "");
-        if (password.length < 4)
-          return json(
-            { error: "كلمة السر يجب أن تتكون من 4 أحرف/أرقام على الأقل." },
-            400,
-            o,
-          );
-        const keys = Object.keys(b).filter(
-          (key) => key !== "password" && key !== "employeeId",
-        );
-        if (keys.length > 0)
-          return json(
-            { error: "تغيير ملف الموظف من هذا المسار مسموح لكلمة السر فقط." },
-            400,
-            o,
-          );
-        const passwordHash = await hashPassword(password);
-        const result = await env.DB.prepare(
-          "UPDATE employees SET pin_hash=? WHERE id=? AND status='active'",
+          .catch(() => ({}))) as Record<string, unknown>;
+        const suppliedEmployeeId = b.employeeId;
+        if (
+          suppliedEmployeeId !== undefined &&
+          String(suppliedEmployeeId) !== profile.id
         )
-          .bind(passwordHash, profile.id)
-          .run();
-        if (Number(result.meta.changes || 0) !== 1)
+          return json({ error: "لا يمكنك تعديل بيانات موظف آخر." }, 403, o);
+
+        const keys = Object.keys(b).filter((key) => key !== "employeeId");
+        if (keys.some((key) => key !== "password" && key !== "phone"))
+          return json(
+            { error: "يمكنك تحديث رقم هاتفك أو كلمة السر فقط." },
+            400,
+            o,
+          );
+
+        const hasPassword = b.password !== undefined;
+        const hasPhone = b.phone !== undefined;
+        if (!hasPassword && !hasPhone)
+          return json({ error: "لم يتم تحديد بيانات لتحديثها." }, 400, o);
+
+        let passwordHash: string | null = null;
+        if (hasPassword) {
+          const password = typeof b.password === "string" ? b.password : "";
+          if (password.length < 4 || !/^[A-Za-z0-9]+$/.test(password))
+            return json(
+              { error: "كلمة السر يجب أن تتكون من 4 أحرف/أرقام على الأقل." },
+              400,
+              o,
+            );
+          passwordHash = await hashPassword(password);
+        }
+
+        let phone: string | null = null;
+        if (hasPhone) {
+          const validation = validateEmployeePhone(b.phone);
+          if (!validation.ok)
+            return json({ error: validation.error }, 400, o);
+          phone = validation.phone;
+        }
+
+        const statements: D1PreparedStatement[] = [];
+        if (passwordHash) {
+          statements.push(
+            env.DB.prepare(
+              "UPDATE employees SET pin_hash=? WHERE id=? AND status='active'",
+            ).bind(passwordHash, profile.id),
+          );
+        }
+        if (phone !== null) {
+          statements.push(
+            env.DB.prepare(
+              "UPDATE employees SET phone=? WHERE id=? AND status='active'",
+            ).bind(phone, profile.id),
+          );
+        }
+
+        const results = await env.DB.batch(statements);
+        if (
+          results.some((result) => Number(result.meta.changes || 0) !== 1)
+        )
           return json({ error: "الموظف غير موجود أو موقوف" }, 404, o);
+
+        const employee = await env.DB.prepare(
+          "SELECT phone FROM employees WHERE id=? AND status='active' LIMIT 1",
+        )
+          .bind(profile.id)
+          .first<{ phone: string | null }>();
+        if (!employee)
+          return json({ error: "الموظف غير موجود أو موقوف" }, 404, o);
+
         return json(
           {
             ok: true,
@@ -579,8 +626,11 @@ export default {
               id: profile.id,
               jobNumber: profile.username || "",
               name: profile.name,
+              phone: employee.phone || "",
             },
-            message: "تم تغيير كلمة السر وحفظها مشفّرة في D1.",
+            message: hasPhone
+              ? "تم حفظ رقم هاتفك بنجاح."
+              : "تم تغيير كلمة السر وحفظها مشفّرة في D1.",
           },
           200,
           o,

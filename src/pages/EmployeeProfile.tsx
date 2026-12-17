@@ -15,6 +15,13 @@ function isValidEmployeePassword(password: string) {
     EMPLOYEE_PASSWORD_PATTERN.test(password)
   );
 }
+
+function normalizePhoneNumber(value: string) {
+  return value.trim().replace(/[٠-٩۰-۹]/g, (digit) => {
+    const code = digit.charCodeAt(0);
+    return String(code - (code >= 0x06f0 ? 0x06f0 : 0x0660));
+  });
+}
 function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -114,6 +121,10 @@ export default function EmployeeProfile() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [name, setName] = useState(session?.name || "");
   const [jobNumber, setJobNumber] = useState(session?.jobNumber || "");
+  const [phone, setPhone] = useState("");
+  const [phoneSaving, setPhoneSaving] = useState(false);
+  const [phoneMessage, setPhoneMessage] = useState("");
+  const [phoneError, setPhoneError] = useState("");
   const [avatar, setAvatar] = useState<string | null>(null);
   const [newPassword, setNewPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -134,6 +145,7 @@ export default function EmployeeProfile() {
       const profile = await getBackendEmployeeProfile();
       setName(profile.name);
       setJobNumber(profile.jobNumber || session?.jobNumber || "");
+      setPhone(String(profile.phone || ""));
       setProfileStatus(
         profile.status === "active" ||
           profile.status === "inactive" ||
@@ -174,6 +186,7 @@ export default function EmployeeProfile() {
     } catch {
       setName(session?.name || "");
       setJobNumber(session?.jobNumber || "");
+      setPhone("");
       setAvatar(null);
       setProfileStatus("unavailable");
       setLastSync("");
@@ -236,6 +249,39 @@ export default function EmployeeProfile() {
       setPhotoSaving(false);
     }
   };
+  const savePhone = async (event: FormEvent) => {
+    event.preventDefault();
+    setPhoneError("");
+    setPhoneMessage("");
+
+    const normalizedPhone = normalizePhoneNumber(phone);
+    const digits = normalizedPhone.replace(/\D/g, "");
+    if (
+      normalizedPhone.length > 24 ||
+      !/^\+?[0-9](?:[0-9\s().-]*[0-9])$/.test(normalizedPhone) ||
+      digits.length < 7 ||
+      digits.length > 15
+    ) {
+      setPhoneError("أدخل رقم هاتف صحيحًا يحتوي على 7 إلى 15 رقمًا.");
+      return;
+    }
+
+    setPhoneSaving(true);
+    try {
+      await saveProfile({ phone: normalizedPhone });
+      setPhone(normalizedPhone);
+      window.dispatchEvent(new Event("hadir:cloud-data-changed"));
+      window.dispatchEvent(new Event("hadir:d1-view-changed"));
+      setPhoneMessage("تم حفظ رقم هاتفك بنجاح.");
+    } catch (err) {
+      setPhoneError(
+        err instanceof Error ? err.message : "تعذر تحديث رقم الهاتف.",
+      );
+    } finally {
+      setPhoneSaving(false);
+    }
+  };
+
   const password = async (event: FormEvent) => {
     event.preventDefault();
     setError("");
@@ -409,6 +455,59 @@ export default function EmployeeProfile() {
               </div>
             </div>
           </div>
+        </section>
+        <section className="hud-card p-5">
+          <div className="flex items-center gap-3">
+            <span className="grid h-9 w-9 place-items-center rounded-lg bg-primary/10 text-primary" aria-hidden="true">
+              ☎
+            </span>
+            <div>
+              <div className="text-xs text-muted-foreground">معلومات التواصل</div>
+              <h2 className="font-black mt-0.5">رقم الهاتف</h2>
+            </div>
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">
+            أضف رقم هاتفك أو حدّث الرقم الحالي ليكون متاحًا ضمن بياناتك الوظيفية.
+          </p>
+          <form onSubmit={savePhone} className="mt-4 space-y-3">
+            <label htmlFor="employee-profile-phone" className="block text-sm font-bold">
+              رقم الهاتف
+            </label>
+            <input
+              id="employee-profile-phone"
+              className="input w-full"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              maxLength={24}
+              placeholder="+964 7XX XXX XXXX"
+              value={phone}
+              onChange={(event) => {
+                setPhone(event.target.value);
+                setPhoneError("");
+                setPhoneMessage("");
+              }}
+              disabled={loading || phoneSaving || profileStatus !== "active"}
+              dir="ltr"
+            />
+            <button
+              type="submit"
+              className="btn-primary w-full"
+              disabled={loading || phoneSaving || profileStatus !== "active"}
+            >
+              {phoneSaving ? "جاري حفظ رقم الهاتف…" : "حفظ رقم الهاتف"}
+            </button>
+          </form>
+          {phoneMessage && (
+            <div role="status" className="mt-3 rounded-xl border border-primary/30 bg-primary/10 p-3 text-sm text-primary">
+              {phoneMessage}
+            </div>
+          )}
+          {phoneError && (
+            <div role="alert" className="mt-3 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+              {phoneError}
+            </div>
+          )}
         </section>
         <section className="hud-card p-6">
           <div className="flex items-center gap-3 font-black">
