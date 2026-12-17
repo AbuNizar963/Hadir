@@ -313,7 +313,7 @@ function parseSpecialties(value: unknown) {
     .split(/[,،|;/]+/)
     .map((v) => v.trim())
     .filter(Boolean);
-  return result.length ? [...new Set(result)] : ["general"];
+  return result.length ? [...new Set(result)] : [];
 }
 
 function exportEmployees(rows: Employee[]) {
@@ -544,7 +544,7 @@ export default function SmartEmployeeImport({
         const locationId = resolvedLocation.id || defaultLocation;
         const specialties = mapping.specialties
           ? parseSpecialties(row[mapping.specialties])
-          : ["general"];
+          : [];
         const isVip = mapping.isVip ? parseBool(row[mapping.isVip]) : false;
         const autoCheckIn = mapping.autoCheckIn
           ? parseBool(row[mapping.autoCheckIn])

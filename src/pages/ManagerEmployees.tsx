@@ -89,7 +89,7 @@ const emptyForm: FormState = {
   organizationId: "",
   branchId: "",
   departmentId: "",
-  specialties: "general",
+  specialties: "",
 };
 const days = [
   "الأحد",
@@ -113,6 +113,10 @@ function initials(name: string) {
       .join("") || "م"
   );
 }
+function isUnspecifiedSpecialty(value: unknown): boolean {
+  return String(value || "").trim().toLocaleLowerCase() === "general";
+}
+
 function formFrom(e: Employee): FormState {
   return {
     name: e.name,
@@ -143,7 +147,7 @@ function formFrom(e: Employee): FormState {
     organizationId: e.organizationId || "",
     branchId: e.branchId || "",
     departmentId: e.departmentId || "",
-    specialties: (e.specialties || []).join(", "),
+    specialties: (e.specialties || []).filter((value) => !isUnspecifiedSpecialty(value)).join(", "),
   };
 }
 function CompanySpecialtySelect({
@@ -154,9 +158,9 @@ function CompanySpecialtySelect({
   onChange: (value: string) => void;
 }) {
   const [options, setOptions] = useState<string[]>(
-    () => getSettings().specialties || [],
+    () => (getSettings().specialties || []).filter((item) => !isUnspecifiedSpecialty(item)),
   );
-  const current = value.trim();
+  const current = isUnspecifiedSpecialty(value) ? "" : value.trim();
   useEffect(() => {
     let alive = true;
     getBackendSettings()
@@ -165,7 +169,7 @@ function CompanySpecialtySelect({
           ? remote.specialties
               .map(String)
               .map((x) => x.trim())
-              .filter(Boolean)
+              .filter((x) => Boolean(x) && !isUnspecifiedSpecialty(x))
           : [];
         if (alive && remoteItems.length)
           setOptions(Array.from(new Set(remoteItems)));
@@ -183,7 +187,7 @@ function CompanySpecialtySelect({
       onChange={(e) => onChange(e.target.value)}
       className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
     >
-      <option value="">اختر نوع العمل</option>
+      <option value="">غير محدد</option>
       {merged.map((item) => (
         <option key={item} value={item}>
           {item}

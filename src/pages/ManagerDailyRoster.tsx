@@ -278,14 +278,17 @@ export default function ManagerDailyRoster() {
     };
   }, []);
 
+  const isUnspecifiedSpecialty = (value: unknown) =>
+    String(value || "").trim().toLocaleLowerCase() === "general";
+
   const specialties = useMemo(() => {
     const configured = getSettings().specialties;
     const configuredOrder = Array.isArray(configured)
-      ? configured.map((item) => String(item).trim()).filter(Boolean)
+      ? configured.map((item) => String(item).trim()).filter((item) => Boolean(item) && !isUnspecifiedSpecialty(item))
       : [];
     const order = new Map(configuredOrder.map((item, index) => [item, index]));
     return Array.from(new Set(employees.flatMap((employee) =>
-      Array.isArray(employee.specialties) ? employee.specialties.map(String) : [],
+      Array.isArray(employee.specialties) ? employee.specialties.map(String).filter((item) => !isUnspecifiedSpecialty(item)) : [],
     ))).sort((left, right) =>
       (order.get(left) ?? Number.MAX_SAFE_INTEGER) - (order.get(right) ?? Number.MAX_SAFE_INTEGER)
       || left.localeCompare(right, "ar"),
@@ -294,7 +297,7 @@ export default function ManagerDailyRoster() {
   const specialtyOrder = useMemo(() => {
     const configured = getSettings().specialties;
     const configuredOrder = Array.isArray(configured)
-      ? configured.map((item) => String(item).trim()).filter(Boolean)
+      ? configured.map((item) => String(item).trim()).filter((item) => Boolean(item) && !isUnspecifiedSpecialty(item))
       : [];
     return Array.from(new Set([...configuredOrder, ...specialties]));
   }, [specialties]);
@@ -307,7 +310,7 @@ export default function ManagerDailyRoster() {
   const employeesForSpecialties = useMemo(
     () => selectedSpecialties.length
       ? employees.filter((employee) => Array.isArray(employee.specialties)
-          && employee.specialties.map(String).some((item) => selectedSpecialtySet.has(item)))
+          && employee.specialties.map(String).filter((item) => !isUnspecifiedSpecialty(item)).some((item) => selectedSpecialtySet.has(item)))
       : [],
     [employees, selectedSpecialties, selectedSpecialtySet],
   );
