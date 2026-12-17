@@ -124,7 +124,9 @@ export default function EmployeeLogin() {
       try {
         const device = await getEmployeeDeviceStatus();
         if (!device.passkeyCount) await registerEmployeePasskey();
-      } catch {}
+      } catch {
+        console.info("Employee login succeeded; optional passkey setup was skipped.");
+      }
       nav("/employee", { replace: true });
     } catch (error) {
       setErr(
