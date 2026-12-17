@@ -113,6 +113,38 @@ function isValidEmployeePassword(password: string) {
   );
 }
 
+type PhoneDigitLimits = { min: number; max: number };
+
+// National significant-number lengths for the countries most commonly used
+// by Hadir employees. Other countries use the E.164-safe fallback range.
+const PHONE_DIGIT_LIMITS: Record<string, PhoneDigitLimits> = {
+  SY: { min: 9, max: 9 },
+  SA: { min: 9, max: 9 },
+  AE: { min: 9, max: 9 },
+  JO: { min: 9, max: 9 },
+  LB: { min: 7, max: 8 },
+  IQ: { min: 10, max: 10 },
+  EG: { min: 10, max: 10 },
+  TR: { min: 10, max: 10 },
+  US: { min: 10, max: 10 },
+  CA: { min: 10, max: 10 },
+  GB: { min: 9, max: 10 },
+  DE: { min: 10, max: 11 },
+  FR: { min: 9, max: 9 },
+  IT: { min: 9, max: 10 },
+  ES: { min: 9, max: 9 },
+  IN: { min: 10, max: 10 },
+  PK: { min: 10, max: 10 },
+  BD: { min: 10, max: 10 },
+  AU: { min: 9, max: 9 },
+};
+
+function phoneDigitLimits(country: { code: string; dialCode: string }): PhoneDigitLimits {
+  const configured = PHONE_DIGIT_LIMITS[country.code];
+  if (configured) return configured;
+  return { min: 7, max: Math.max(7, 15 - country.dialCode.length) };
+}
+
 function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -335,6 +367,7 @@ export default function EmployeeProfile() {
   const selectedPhoneCountry =
     PHONE_COUNTRIES.find((country) => country.code === phoneCountry) ??
     PHONE_COUNTRIES[0];
+  const selectedPhoneDigitLimits = phoneDigitLimits(selectedPhoneCountry);
   const normalizedCountrySearch = countrySearch.trim().toLocaleLowerCase("ar");
   const filteredPhoneCountries = PHONE_COUNTRIES.filter((country) =>
     [
@@ -393,6 +426,9 @@ export default function EmployeeProfile() {
   };
   const savePhone = async (event: FormEvent) => {
     event.preventDefault();
+    // Do not leave a previous password validation error visible in the phone section.
+    setError("");
+    setMessage("");
     setPhoneError("");
     setPhoneMessage("");
 
@@ -400,8 +436,22 @@ export default function EmployeeProfile() {
     const localDigits = phoneDigits(phone).replace(/^0+/, "");
     const normalizedPhone = selectedCountry ? "+" + selectedCountry.dialCode + localDigits : "";
     const totalDigits = phoneDigits(normalizedPhone);
-    if (!selectedCountry || localDigits.length < 6 || totalDigits.length < 7 || totalDigits.length > 15) {
-      setPhoneError("أدخل رقمًا محليًا صحيحًا بعد اختيار الدولة.");
+    const limits = selectedCountry && phoneDigitLimits(selectedCountry);
+    if (
+      !selectedCountry ||
+      !limits ||
+      localDigits.length < limits.min ||
+      localDigits.length > limits.max ||
+      totalDigits.length < 7 ||
+      totalDigits.length > 15
+    ) {
+      setPhoneError(
+        `رقم ${selectedCountry?.name || "الهاتف"} يجب أن يتكون من ${
+          limits?.min === limits?.max
+            ? `${limits.min} أرقام`
+            : `${limits?.min} إلى ${limits?.max} أرقام`
+        } بعد رمز الدولة.`,
+      );
       return;
     }
 
@@ -646,11 +696,20 @@ export default function EmployeeProfile() {
                 type="tel"
                 inputMode="tel"
                 autoComplete="tel-national"
-                maxLength={18}
-                placeholder={phoneCountry === "SY" ? "9XXXXXXXX" : "مثال للرقم المحلي"}
+                maxLength={selectedPhoneDigitLimits.max}
+                placeholder={
+                  selectedPhoneDigitLimits.min === selectedPhoneDigitLimits.max
+                    ? `${selectedPhoneDigitLimits.min} أرقام محلية`
+                    : `${selectedPhoneDigitLimits.min}-${selectedPhoneDigitLimits.max} أرقام محلية`
+                }
                 value={phone}
                 onChange={(event) => {
-                  setPhone(event.target.value);
+                  setPhone(
+                    phoneDigits(event.target.value).slice(
+                      0,
+                      selectedPhoneDigitLimits.max,
+                    ),
+                  );
                   setPhoneError("");
                   setPhoneMessage("");
                 }}
@@ -803,6 +862,12 @@ export default function EmployeeProfile() {
                       className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-sm hover:bg-secondary focus-visible:bg-secondary"
                       onClick={() => {
                         setPhoneCountry(country.code);
+                        setPhone((currentPhone) =>
+                          phoneDigits(currentPhone).slice(
+                            0,
+                            phoneDigitLimits(country).max,
+                          ),
+                        );
                         setCountryPickerOpen(false);
                         setCountrySearch("");
                         setPhoneError("");
