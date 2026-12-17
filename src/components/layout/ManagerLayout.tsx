@@ -777,7 +777,7 @@ export default function ManagerLayout({
         aria-label={title}
       >
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="manager-page-header-copy" aria-hidden="true">
+          <div className="manager-page-header-copy">
             <div className="text-xs font-semibold tracking-widest text-muted-foreground mono">
               HADIR · {currentRole.toUpperCase()}
             </div>
