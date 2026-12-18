@@ -107,8 +107,11 @@ export async function handleProfileImageRequest(
   const url = new URL(req.url);
   const match = url.pathname.match(/^\/api\/employees\/([^/]+)\/avatar$/);
   if (!match) return null;
-  if (!env.PROFILE_IMAGES)
+
+  const bucket = env.PROFILE_IMAGES;
+  if (!bucket) {
     return json({ error: "R2_PROFILE_IMAGES_NOT_CONFIGURED" }, 503, origin);
+  }
   if (!actor) return json({ error: "غير مصرح" }, 401, origin);
 
   const employeeId = decodeURIComponent(match[1]);
