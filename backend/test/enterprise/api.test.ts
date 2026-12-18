@@ -540,7 +540,10 @@ test("manager HR leave listing filters scope in one SQL query", async () => {
     "INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')",
   );
   d1.DB.exec(
-    "INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,created_by,created_at,updated_at) VALUES('leave-in','emp-1','lt-annual','2026-04-01T08:00:00Z','2026-04-01T16:00:00Z',480,'ضمن النطاق','pending','leave-in-scope-key','emp-1','2026-03-01','2026-03-01'),('leave-out','emp-2','lt-annual','2026-04-02T08:00:00Z','2026-04-02T16:00:00Z',480,'خارج النطاق','pending','leave-out-scope-key','emp-2','2026-03-01','2026-03-01')",
+    "INSERT INTO employees(id,job_number,name,status,organization_id) VALUES('emp-unassigned','102','موظف دون مؤسسة','active',NULL)",
+  );
+  d1.DB.exec(
+    "INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,created_by,created_at,updated_at) VALUES('leave-in','emp-1','lt-annual','2026-04-01T08:00:00Z','2026-04-01T16:00:00Z',480,'ضمن النطاق','pending','leave-in-scope-key','emp-1','2026-03-01','2026-03-01'),('leave-out','emp-2','lt-annual','2026-04-02T08:00:00Z','2026-04-02T16:00:00Z',480,'خارج النطاق','pending','leave-out-scope-key','emp-2','2026-03-01','2026-03-01'),('leave-unassigned','emp-unassigned','lt-annual','2026-04-03T08:00:00Z','2026-04-03T16:00:00Z',480,'موظف بلا مؤسسة','pending','leave-unassigned-key','emp-unassigned','2026-03-01','2026-03-01')",
   );
 
   let scopedLeaveQueries = 0;
