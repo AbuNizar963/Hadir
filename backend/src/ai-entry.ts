@@ -1,5 +1,6 @@
 import entry, { HadirRealtime } from "./entry";
 import { handleAI } from "./ai";
+import { readAIQuestion } from "./ai-request";
 import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
 import { isSessionExpired } from "./session-expiry";
 import { resolveOrganizationAssignment } from "./organizational-scope";
@@ -398,6 +399,16 @@ export default {
       const actor = await getActor(request, env);
       if (!actor) return json({ ok: false, error: "غير مصرح" }, 401, origin);
 
+      const parsedQuestion = await readAIQuestion(request);
+      if (!parsedQuestion.ok) {
+        return json(
+          { ok: false, error: parsedQuestion.error },
+          parsedQuestion.status,
+          origin,
+        );
+      }
+
+      const question = parsedQuestion.question;
       const role = actor.role === "staff" ? "employee" : "manager";
       const data = await buildAIContext(actor, env);
       if (!data) {
@@ -406,12 +417,6 @@ export default {
           403,
           origin,
         );
-      }
-
-      const body = (await request.json().catch(() => ({}))) as any;
-      const question = String(body?.question || "").trim();
-      if (!question) {
-        return json({ ok: false, error: "السؤال فارغ" }, 400, origin);
       }
 
       if (role === "employee") {
