@@ -190,12 +190,13 @@ export default {
           "request_review_audit_immutable_update",
           "request_review_audit_immutable_delete",
           "employee_location_history_insert",
-          "employee_location_history_update",
+          "employee_location_history_before_update",
+          "employee_location_history_after_update",
           "employee_location_history_delete",
         ] as const;
         const triggerRows = await env.DB
           .prepare(
-            "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (?,?,?,?,?,?,?,?,?)",
+            "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (?,?,?,?,?,?,?,?,?,?)",
           )
           .bind(...requiredTriggers)
           .all<{ name: string }>();
@@ -219,7 +220,6 @@ export default {
               "request-review-audit-v1",
               "permission-time-intervals-v1",
               "employee-attendance-policy-v1",
-              "employee-location-history-v1",
             ],
             missingSchema,
           },
