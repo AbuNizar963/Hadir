@@ -210,6 +210,10 @@ export async function workforceControls(
     ) {
       return json({ error: "معاملات Pagination غير صالحة" }, 400, origin);
     }
+    const offset = (page - 1) * pageSize;
+    if (!Number.isSafeInteger(offset)) {
+      return json({ error: "معاملات Pagination خارج النطاق" }, 400, origin);
+    }
 
     // Owners can inspect the whole directory. Other administrators must use
     // their persisted, active organization/branch/department assignment.
@@ -254,7 +258,7 @@ export async function workforceControls(
             .bind(...scopeBindings)
             .first<{ count: number }>(),
           env.DB.prepare(`${select} ORDER BY name,id LIMIT ? OFFSET ?`)
-            .bind(...scopeBindings, pageSize, (page - 1) * pageSize)
+            .bind(...scopeBindings, pageSize, offset)
             .all<any>(),
         ])
       : [
