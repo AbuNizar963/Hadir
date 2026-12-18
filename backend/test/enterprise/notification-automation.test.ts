@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createTestDb } from "./d1";
-import { dailyRosterEmployeeIds } from "../../src/daily-roster-approval";
+import {
+  dailyRosterEmployeeIds,
+  dailyRosterSnapshot,
+} from "../../src/daily-roster-approval";
 import {
   getEmployeeShiftBatch,
   notificationAutomationErrorDetails,
@@ -127,8 +130,7 @@ test("notification automation errors handle non-Error values safely", () => {
   );
 });
 
-
-test("late roster recipient lookup supports more than 100 specialties within D1's parameter limit", async () => {
+test("late roster recipient and snapshot queries use indexed month bounds and support more than 100 specialties", async () => {
   const { DB, d1 } = createTestDb();
   const specialties = Array.from(
     { length: 101 },
@@ -145,29 +147,35 @@ test("late roster recipient lookup supports more than 100 specialties within D1'
     ) VALUES ${values.join(",")}
   `);
 
-  let boundParameterCount = 0;
+  const queries: Array<{ sql: string; params: unknown[] }> = [];
   const db = DB as any;
   const originalPrepare = db.prepare.bind(db);
   db.prepare = (sql: string) => {
     const statement = originalPrepare(sql);
-    if (
-      !/FROM daily_roster_assignments/i.test(sql) ||
-      !/json_each\(\?\)/i.test(sql)
-    ) return statement;
+    if (!/FROM daily_roster_assignments/i.test(sql)) return statement;
     return {
       bind: (...params: unknown[]) => {
-        boundParameterCount = params.length;
+        queries.push({ sql, params });
         return statement.bind(...params);
       },
     };
   };
 
-  const employeeIds = await dailyRosterEmployeeIds(
-    db,
-    "2026-12",
-    specialties,
-  );
+  const employeeIds = await dailyRosterEmployeeIds(db, "2026-12", specialties);
+  const snapshot = await dailyRosterSnapshot(db, "2026-12", specialties);
 
   assert.deepEqual(employeeIds, ["employee-1"]);
-  assert.equal(boundParameterCount, 2);
+  assert.equal(snapshot.count, 101);
+  assert.match(snapshot.hash, /^[a-f0-9]{64}$/);
+  assert.equal(queries.length, 2);
+
+  for (const query of queries) {
+    assert.match(query.sql, /roster_date>=\? AND roster_date<\?/);
+    assert.doesNotMatch(query.sql, /substr\(roster_date/i);
+    assert.match(query.sql, /json_each\(\?\)/);
+    assert.equal(query.params[0], "2026-12-01");
+    assert.equal(query.params[1], "2027-01-01");
+    assert.equal(query.params.length, 3);
+    assert.equal(JSON.parse(String(query.params[2])).length, 101);
+  }
 });
