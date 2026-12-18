@@ -479,7 +479,7 @@ export default function DailyAttendanceReports() {
         ? locationsById.get(locationId)
         : undefined;
       const locationName =
-        String(employee?.locationName || configuredLocation?.name || "").trim() ||
+        String(configuredLocation?.name || employee?.locationName || "").trim() ||
         "غير محدد";
       const groupId = locationId || `name:${locationName}`;
       const configuredColor = (
