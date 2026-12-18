@@ -644,3 +644,36 @@ test("enterprise D1 employee batches limit concurrent reads without dropping res
   assert.ok(evaluations.maximumActive <= 4);
   assert.deepEqual(evaluationRows, []);
 });
+
+test("enterprise D1 batch failures reject the whole read and stop scheduling pending batches", async () => {
+  const employeeIds = Array.from(
+    { length: 600 },
+    (_, index) => `employee-${index + 1}`,
+  );
+  let queryCount = 0;
+  const database = {
+    prepare: () => ({
+      bind: () => ({
+        all: async () => {
+          queryCount += 1;
+          if (queryCount === 1) {
+            await new Promise((resolve) => setTimeout(resolve, 1));
+            throw new Error("simulated D1 failure");
+          }
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          return { results: [] };
+        },
+      }),
+    }),
+  };
+
+  await assert.rejects(
+    () => listTimeEvents(database as any, {
+      employeeIds,
+      from: "2026-01-01T00:00:00.000Z",
+      to: "2026-02-01T00:00:00.000Z",
+    }),
+    /simulated D1 failure/,
+  );
+  assert.equal(queryCount, 4);
+});
