@@ -44,6 +44,7 @@ type FactRow = {
   historicalDataQuality: string;
   timezone: string;
   computedAt: string;
+  scheduleSnapshotJson?: string;
 };
 
 const MAX_DAYS = 366;
@@ -458,7 +459,8 @@ async function loadFacts(
     f.calculation_version AS calculationVersion,
     f.historical_data_quality AS historicalDataQuality,
     f.timezone,
-    f.computed_at AS computedAt
+    f.computed_at AS computedAt,
+    f.schedule_snapshot_json AS scheduleSnapshotJson
   FROM attendance_reporting_facts f
   WHERE f.attendance_day >= ?
     AND f.attendance_day <= ?`;
@@ -554,12 +556,27 @@ function deriveNotes(
 }
 
 function toPublicRow(row: FactRow) {
+  let assignmentSnapshot: Record<string, unknown> = {};
+  try {
+    const snapshot = JSON.parse(String(row.scheduleSnapshotJson || "{}"));
+    if (snapshot && typeof snapshot === "object" && !Array.isArray(snapshot) &&
+        snapshot.assignment && typeof snapshot.assignment === "object" &&
+        !Array.isArray(snapshot.assignment)) {
+      assignmentSnapshot = snapshot.assignment as Record<string, unknown>;
+    }
+  } catch {
+    // Legacy facts may not have an assignment snapshot.
+  }
   return {
     attendanceDay: row.attendanceDay,
     employeeId: row.employeeId,
     employeeName: row.employeeName,
     jobNumber: row.jobNumber,
     locationId: row.locationId,
+    specialties: Array.isArray(assignmentSnapshot.specialties)
+      ? assignmentSnapshot.specialties.map(String)
+      : [],
+    assignmentHistoryQuality: String(assignmentSnapshot.historyQuality || "unverified"),
     status: row.status,
     attendanceSource: row.attendanceSource,
     scheduleType: row.scheduleType,
