@@ -1006,32 +1006,27 @@ export default {
       }).formatToParts(new Date(now));
       const datePart = (type: string) => dateParts.find((part) => part.type === type)?.value || "00";
       const effectiveDate = `${datePart("year")}-${datePart("month")}-${datePart("day")}`;
+      const reason = "حذف موقع العمل ونقل الموظف تلقائياً إلى المقر الرئيسي";
+      const transferData = JSON.stringify({
+        transferChanges: { location_id: { from: id, to: "main" } },
+        source: "location-delete",
+      });
+      const auditDetail = JSON.stringify({
+        effectiveDate,
+        reason,
+        transferChanges: { location_id: { from: id, to: "main" } },
+      });
       const statements: D1PreparedStatement[] = [
+        env.DB.prepare(
+          "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) SELECT lower(hex(randomblob(16))),id,'TRANSFER',?,?,?,?,? FROM employees WHERE location_id=?",
+        ).bind(effectiveDate, transferData, reason, actor.id, now, id),
+        env.DB.prepare(
+          "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) SELECT lower(hex(randomblob(16))),?,?,?,id,?,? FROM employees WHERE location_id=?",
+        ).bind(actor.id, actor.name, "employee:lifecycle:transfer", auditDetail, now, id),
         env.DB.prepare("UPDATE employees SET location_id='main' WHERE location_id=?").bind(id),
         env.DB.prepare("DELETE FROM locations WHERE id=? AND id<>'main'").bind(id),
         env.DB.prepare("INSERT INTO settings(key,value) VALUES('locationColors',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(colors)),
       ];
-      for (const employee of employees.results || []) {
-        const changes = { location_id: { from: id, to: "main" } };
-        const reason = "حذف موقع العمل ونقل الموظف تلقائياً إلى المقر الرئيسي";
-        statements.push(
-          env.DB.prepare(
-            "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
-          ).bind(
-            uid(), employee.id, "TRANSFER", effectiveDate,
-            JSON.stringify({ transferChanges: changes, source: "location-delete" }),
-            reason, actor.id, now,
-          ),
-        );
-        statements.push(
-          env.DB.prepare(
-            "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) VALUES(?,?,?,?,?,?,?)",
-          ).bind(
-            uid(), actor.id, actor.name, "employee:lifecycle:transfer",
-            employee.id, JSON.stringify({ effectiveDate, reason, transferChanges: changes }), now,
-          ),
-        );
-      }
       try {
         await env.DB.batch(statements);
       } catch {
