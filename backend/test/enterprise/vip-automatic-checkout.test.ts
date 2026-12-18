@@ -209,11 +209,26 @@ test("historical VIP report facts expose derived scheduled attendance times", as
   d1.DB.exec(
     "ALTER TABLE attendance_reporting_facts ADD COLUMN schedule_snapshot_json TEXT NOT NULL DEFAULT '{}'; ALTER TABLE attendance_reporting_facts ADD COLUMN data_quality_reason TEXT",
   );
+  d1.DB.exec(`
+    ALTER TABLE employees ADD COLUMN specialties_json TEXT NOT NULL DEFAULT '[]';
+    CREATE TABLE locations (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      lat REAL NOT NULL,
+      lng REAL NOT NULL,
+      radius_meters REAL NOT NULL
+    );
+    INSERT INTO locations(id,name,lat,lng,radius_meters)
+      VALUES('main','المقر الرئيسي',0,0,100);
+  `);
   addEmployee(d1, {
     id: "vip-historical",
     scheduleType: "ADMIN",
     workEndTime: "17:00",
   });
+  await d1.DB.prepare(
+    "UPDATE employees SET location_id='main',specialties_json=? WHERE id=?",
+  ).bind(JSON.stringify(["طوارئ"]), "vip-historical").run();
 
   const written = await materializeDay(
     { DB: d1.DB as any } as any,
@@ -235,11 +250,56 @@ test("historical VIP report facts expose derived scheduled attendance times", as
   assert.equal(fact?.checkInAt, "2026-04-04T06:00:00.000Z");
   assert.equal(fact?.checkOutAt, "2026-04-04T14:00:00.000Z");
   assert.equal(fact?.eventIds, "[]");
+
+  const baselineEvent = await d1.DB.prepare(
+    "SELECT effective_date AS effectiveDate,data_json AS dataJson FROM employee_lifecycle_events WHERE employee_id=? AND event_type='TRANSFER' ORDER BY created_at DESC LIMIT 1",
+  ).bind("vip-historical").first<{ effectiveDate: string; dataJson: string }>();
+  assert.equal(baselineEvent?.effectiveDate, "2026-04-05");
+  const baselineData = JSON.parse(baselineEvent?.dataJson || "{}");
+  assert.equal(baselineData.source, "assignment-history-baseline");
+  assert.equal(baselineData.assignmentBaseline.locationId, "main");
+  assert.equal(baselineData.assignmentBaseline.locationName, "المقر الرئيسي");
+  assert.deepEqual(baselineData.assignmentBaseline.specialties, ["طوارئ"]);
+
+  const baselineAudit = await d1.DB.prepare(
+    "SELECT COUNT(*) AS count FROM enterprise_audit_log WHERE action='employee:lifecycle:assignment-baseline' AND subject=?",
+  ).bind("vip-historical").first<{ count: number }>();
+  assert.equal(baselineAudit?.count, 1);
+
   const rawEvents = await d1.DB
     .prepare("SELECT COUNT(*) AS count FROM attendance WHERE employee_id=?")
     .bind("vip-historical")
     .first<{ count: number }>();
   assert.equal(rawEvents?.count, 0);
+
+  await d1.DB.prepare(
+    "UPDATE attendance_reporting_facts SET historical_data_quality='exact',schedule_snapshot_json=? WHERE attendance_day=? AND employee_id=?",
+  ).bind(
+    JSON.stringify({
+      scheduleType: "ADMIN",
+      legacyScheduleField: "preserve-exact-schedule",
+    }),
+    "2026-04-04",
+    "vip-historical",
+  ).run();
+
+  const refreshed = await materializeDay(
+    { DB: d1.DB as any } as any,
+    "2026-04-04",
+    { id: "owner-test", name: "مالك الاختبار", role: "owner" },
+    "vip-historical",
+    "Asia/Damascus",
+    new Date("2026-04-05T06:00:00.000Z"),
+  );
+  assert.equal(refreshed, 1);
+
+  const refreshedFact = await d1.DB.prepare(
+    "SELECT schedule_snapshot_json AS snapshot FROM attendance_reporting_facts WHERE attendance_day=? AND employee_id=?",
+  ).bind("2026-04-04", "vip-historical").first<{ snapshot: string }>();
+  const snapshot = JSON.parse(refreshedFact?.snapshot || "{}");
+  assert.equal(snapshot.legacyScheduleField, "preserve-exact-schedule");
+  assert.equal(snapshot.assignment.locationHistoryQuality, "unverified");
+  assert.equal(snapshot.assignment.specialtyHistoryQuality, "unverified");
 });
 
 

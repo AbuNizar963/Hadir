@@ -1,7 +1,9 @@
 import { test } from "node:test";
+import { reconstructEmployeeAssignment } from "../../src/professional-attendance-fact-builder";
 import assert from "node:assert/strict";
 import {
   classifyCheckOutOrigin,
+  resolveLiveCheckInLocation,
   findMissingFactEmployeeDays,
   findMissingFactRanges,
   shouldUseLiveSnapshotForStaleFactCheck,
@@ -104,6 +106,54 @@ test("checkout origin distinguishes a real checkout event from a derived time", 
   assert.equal(classifyCheckOutOrigin(null, [{ type: "check-out" }]), null);
 });
 
+test("live rotation reports use the actual prior-day check-in location", () => {
+  const result = resolveLiveCheckInLocation(
+    [
+      {
+        type: "check-in",
+        timestamp: "2026-12-17T20:00:00.000Z",
+        locationId: "site-night-shift",
+      },
+      {
+        type: "check-out",
+        timestamp: "2026-12-18T06:00:00.000Z",
+        locationId: "site-night-shift",
+      },
+    ],
+    "2026-12-17T20:00:00.000Z",
+    "PRESENT",
+    Date.parse("2026-12-19T00:00:00.000Z"),
+  );
+
+  assert.equal(result.locationId, "site-night-shift");
+  assert.equal(
+    result.checkInEvent?.timestamp,
+    "2026-12-17T20:00:00.000Z",
+  );
+});
+
+test("live reports fall back to the latest check-in before day end when no target is supplied", () => {
+  const result = resolveLiveCheckInLocation(
+    [
+      {
+        type: "check-in",
+        timestamp: "2026-12-17T08:00:00.000Z",
+        locationId: "site-old",
+      },
+      {
+        type: "check-in",
+        timestamp: "2026-12-18T09:00:00.000Z",
+        locationId: "site-current",
+      },
+    ],
+    null,
+    "PRESENT",
+    Date.parse("2026-12-19T00:00:00.000Z"),
+  );
+
+  assert.equal(result.locationId, "site-current");
+});
+
 test("live current-day reports bypass stale fact rebuild checks only for that day", () => {
   assert.equal(
     shouldUseLiveSnapshotForStaleFactCheck(
@@ -133,3 +183,235 @@ test("live current-day reports bypass stale fact rebuild checks only for that da
     false,
   );
 });
+
+test("historical assignments reverse multiple location and specialty transfers from a hire baseline", () => {
+  const current = {
+    locationId: "site-c",
+    locationName: "الموقع ج",
+    specialties: ["جراحة"],
+  };
+  const events = [
+    {
+      eventType: "TRANSFER",
+      effectiveDate: "2026-03-01",
+      createdAt: "2026-03-01T08:00:00.000Z",
+      dataJson: JSON.stringify({
+        transferChanges: {
+          location_id: { from: "site-b", to: "site-c" },
+          specialties_json: {
+            from: JSON.stringify(["طوارئ"]),
+            to: JSON.stringify(["جراحة"]),
+          },
+        },
+        locationNames: { from: "الموقع ب", to: "الموقع ج" },
+      }),
+    },
+    {
+      eventType: "TRANSFER",
+      effectiveDate: "2026-02-01",
+      createdAt: "2026-02-01T08:00:00.000Z",
+      dataJson: JSON.stringify({
+        transferChanges: {
+          location_id: { from: "site-a", to: "site-b" },
+          specialties_json: {
+            from: JSON.stringify(["تمريض"]),
+            to: JSON.stringify(["طوارئ"]),
+          },
+        },
+        locationNames: { from: "الموقع أ", to: "الموقع ب" },
+      }),
+    },
+    {
+      eventType: "HIRE",
+      effectiveDate: "2026-01-01",
+      createdAt: "2026-01-01T08:00:00.000Z",
+      dataJson: JSON.stringify({
+        assignment: {
+          locationId: "site-a",
+          locationName: "الموقع أ",
+          specialties: ["تمريض"],
+        },
+      }),
+    },
+  ];
+
+  const january = reconstructEmployeeAssignment(
+    current,
+    events,
+    "2026-01-15",
+    "2026-03-15",
+  );
+  assert.equal(january.locationId, "site-a");
+  assert.equal(january.locationName, "الموقع أ");
+  assert.deepEqual(january.specialties, ["تمريض"]);
+  assert.equal(january.locationHistoryQuality, "lifecycle-reconstructed");
+  assert.equal(january.specialtyHistoryQuality, "lifecycle-reconstructed");
+
+  const february = reconstructEmployeeAssignment(
+    current,
+    events,
+    "2026-02-15",
+    "2026-03-15",
+  );
+  assert.equal(february.locationId, "site-b");
+  assert.equal(february.locationName, "الموقع ب");
+  assert.deepEqual(february.specialties, ["طوارئ"]);
+
+  const march = reconstructEmployeeAssignment(
+    current,
+    events,
+    "2026-03-15",
+    "2026-03-15",
+  );
+  assert.equal(march.locationId, "site-c");
+  assert.equal(march.locationName, "الموقع ج");
+  assert.deepEqual(march.specialties, ["جراحة"]);
+  assert.equal(march.historyQuality, "current-day");
+});
+
+test("rollout assignment baselines establish history only from their effective date", () => {
+  const current = {
+    locationId: "site-current",
+    locationName: "الموقع الحالي",
+    specialties: ["طوارئ"],
+  };
+  const events = [
+    {
+      eventType: "TRANSFER",
+      effectiveDate: "2026-03-15",
+      createdAt: "2026-03-15T08:00:00.000Z",
+      dataJson: JSON.stringify({
+        source: "assignment-history-baseline",
+        assignmentBaseline: {
+          locationId: "site-current",
+          locationName: "الموقع الحالي",
+          specialties: ["طوارئ"],
+        },
+      }),
+    },
+  ];
+
+  const beforeBaseline = reconstructEmployeeAssignment(
+    current,
+    events,
+    "2026-03-14",
+    "2026-03-18",
+  );
+  assert.equal(beforeBaseline.locationHistoryQuality, "unverified");
+  assert.equal(beforeBaseline.specialtyHistoryQuality, "unverified");
+  assert.equal(beforeBaseline.locationId, null);
+  assert.deepEqual(beforeBaseline.specialties, []);
+
+  const afterBaseline = reconstructEmployeeAssignment(
+    current,
+    events,
+    "2026-03-16",
+    "2026-03-18",
+  );
+  assert.equal(
+    afterBaseline.locationHistoryQuality,
+    "lifecycle-reconstructed",
+  );
+  assert.equal(
+    afterBaseline.specialtyHistoryQuality,
+    "lifecycle-reconstructed",
+  );
+  assert.equal(afterBaseline.locationId, "site-current");
+  assert.equal(afterBaseline.locationName, "الموقع الحالي");
+  assert.deepEqual(afterBaseline.specialties, ["طوارئ"]);
+});
+
+test("assignment history stays unverified before its baseline and when location names cannot be reconstructed", () => {
+  const current = {
+    locationId: "site-new",
+    locationName: "الموقع الجديد",
+    specialties: ["طوارئ"],
+  };
+  const events = [
+    {
+      eventType: "TRANSFER",
+      effectiveDate: "2026-02-01",
+      createdAt: "2026-02-01T08:00:00.000Z",
+      dataJson: JSON.stringify({
+        transferChanges: {
+          location_id: { from: "site-old", to: "site-new" },
+          specialties_json: {
+            from: JSON.stringify(["تمريض"]),
+            to: JSON.stringify(["طوارئ"]),
+          },
+        },
+      }),
+    },
+    {
+      eventType: "HIRE",
+      effectiveDate: "2026-01-01",
+      createdAt: "2026-01-01T08:00:00.000Z",
+      dataJson: JSON.stringify({
+        assignment: {
+          locationId: "site-old",
+          locationName: "الموقع القديم",
+          specialties: ["تمريض"],
+        },
+      }),
+    },
+  ];
+
+  const beforeBaseline = reconstructEmployeeAssignment(
+    current,
+    events,
+    "2025-12-31",
+    "2026-03-15",
+  );
+  assert.equal(beforeBaseline.locationHistoryQuality, "unverified");
+  assert.equal(beforeBaseline.specialtyHistoryQuality, "unverified");
+  assert.equal(beforeBaseline.locationId, null);
+  assert.deepEqual(beforeBaseline.specialties, []);
+
+  const missingNameEvidence = reconstructEmployeeAssignment(
+    current,
+    events,
+    "2026-01-15",
+    "2026-03-15",
+  );
+  assert.equal(missingNameEvidence.locationHistoryQuality, "unverified");
+  assert.equal(missingNameEvidence.locationId, null);
+  assert.equal(missingNameEvidence.specialtyHistoryQuality, "lifecycle-reconstructed");
+  assert.deepEqual(missingNameEvidence.specialties, ["تمريض"]);
+
+  const malformedSpecialtyEvidence = reconstructEmployeeAssignment(
+    current,
+    [
+      {
+        eventType: "TRANSFER",
+        effectiveDate: "2026-02-01",
+        createdAt: "2026-02-01T08:00:00.000Z",
+        dataJson: JSON.stringify({
+          transferChanges: {
+            location_id: { from: "site-old", to: "site-new" },
+            specialties_json: {
+              from: "not-valid-json",
+              to: JSON.stringify(["طوارئ"]),
+            },
+          },
+          locationNames: {
+            from: "الموقع القديم",
+            to: "الموقع الجديد",
+          },
+        }),
+      },
+      events[1],
+    ],
+    "2026-01-15",
+    "2026-03-15",
+  );
+  assert.equal(
+    malformedSpecialtyEvidence.locationHistoryQuality,
+    "lifecycle-reconstructed",
+  );
+  assert.equal(
+    malformedSpecialtyEvidence.specialtyHistoryQuality,
+    "unverified",
+  );
+  assert.deepEqual(malformedSpecialtyEvidence.specialties, []);
+});
+

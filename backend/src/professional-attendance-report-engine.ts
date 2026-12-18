@@ -17,6 +17,11 @@ type FactRow = {
   jobNumber: string | null;
   employeeName: string;
   locationId: string | null;
+  locationName?: string | null;
+  specialties?: string[];
+  assignmentHistoryQuality?: string;
+  locationHistoryQuality?: string;
+  specialtyHistoryQuality?: string;
   status: string;
   scheduleType: string;
   scheduledStart: string | null;
@@ -44,6 +49,7 @@ type FactRow = {
   historicalDataQuality: string;
   timezone: string;
   computedAt: string;
+  scheduleSnapshotJson?: string;
 };
 
 const MAX_DAYS = 366;
@@ -458,7 +464,8 @@ async function loadFacts(
     f.calculation_version AS calculationVersion,
     f.historical_data_quality AS historicalDataQuality,
     f.timezone,
-    f.computed_at AS computedAt
+    f.computed_at AS computedAt,
+    f.schedule_snapshot_json AS scheduleSnapshotJson
   FROM attendance_reporting_facts f
   WHERE f.attendance_day >= ?
     AND f.attendance_day <= ?`;
@@ -554,12 +561,56 @@ function deriveNotes(
 }
 
 function toPublicRow(row: FactRow) {
+  let assignmentSnapshot: Record<string, unknown> = {};
+  try {
+    const snapshot = JSON.parse(String(row.scheduleSnapshotJson || "{}"));
+    if (snapshot && typeof snapshot === "object" && !Array.isArray(snapshot) &&
+        snapshot.assignment && typeof snapshot.assignment === "object" &&
+        !Array.isArray(snapshot.assignment)) {
+      assignmentSnapshot = snapshot.assignment as Record<string, unknown>;
+    }
+  } catch {
+    // Legacy facts may not have an assignment snapshot.
+  }
+  const hasSnapshotField = (field: string) =>
+    Object.prototype.hasOwnProperty.call(assignmentSnapshot, field);
+  const assignmentHistoryQuality = String(
+    assignmentSnapshot.historyQuality ||
+      row.assignmentHistoryQuality ||
+      "unverified",
+  );
+  const locationHistoryQuality = String(
+    assignmentSnapshot.locationHistoryQuality ||
+      row.locationHistoryQuality ||
+      assignmentHistoryQuality,
+  );
+  const specialtyHistoryQuality = String(
+    assignmentSnapshot.specialtyHistoryQuality ||
+      row.specialtyHistoryQuality ||
+      assignmentHistoryQuality,
+  );
+
   return {
     attendanceDay: row.attendanceDay,
     employeeId: row.employeeId,
     employeeName: row.employeeName,
     jobNumber: row.jobNumber,
-    locationId: row.locationId,
+    locationId: hasSnapshotField("locationId")
+      ? assignmentSnapshot.locationId == null
+        ? null
+        : String(assignmentSnapshot.locationId)
+      : null,
+    locationName: hasSnapshotField("locationName")
+      ? assignmentSnapshot.locationName == null
+        ? null
+        : String(assignmentSnapshot.locationName)
+      : null,
+    specialties: Array.isArray(assignmentSnapshot.specialties)
+      ? assignmentSnapshot.specialties.map(String)
+      : [],
+    assignmentHistoryQuality,
+    locationHistoryQuality,
+    specialtyHistoryQuality,
     status: row.status,
     attendanceSource: row.attendanceSource,
     scheduleType: row.scheduleType,
@@ -637,25 +688,100 @@ async function loadLiveTodayFacts(
 
     const dayStart = localDateTime(day, "00:00", timezone);
     const dayEnd = localDateTime(addDays(day, 1), "00:00", timezone);
+    // A rotation shift may have started on a previous local day. Keep a bounded
+    // event window so the live report can resolve the actual check-in location.
+    const eventWindowStart = new Date(
+      dayStart.getTime() - 7 * 24 * 60 * 60 * 1000,
+    ).toISOString();
     const attendanceQuery = employeeId
       ? env.DB.prepare(
-          "SELECT id,employee_id AS employeeId,type,timestamp,device_id AS deviceId,qr_code AS qrCode FROM attendance WHERE employee_id=? AND timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
-        ).bind(employeeId, dayStart.toISOString(), dayEnd.toISOString())
+          "SELECT id,employee_id AS employeeId,type,timestamp,device_id AS deviceId,qr_code AS qrCode,location_id AS locationId FROM attendance WHERE employee_id=? AND timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
+        ).bind(employeeId, eventWindowStart, dayEnd.toISOString())
       : env.DB.prepare(
-          "SELECT id,employee_id AS employeeId,type,timestamp,device_id AS deviceId,qr_code AS qrCode FROM attendance WHERE timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
-        ).bind(dayStart.toISOString(), dayEnd.toISOString());
+          "SELECT id,employee_id AS employeeId,type,timestamp,device_id AS deviceId,qr_code AS qrCode,location_id AS locationId FROM attendance WHERE timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
+        ).bind(eventWindowStart, dayEnd.toISOString());
 
     const attendanceRows = await attendanceQuery.all<any>();
     const eventsByEmployee = new Map<string, any[]>();
+    const locationEventsByEmployee = new Map<string, any[]>();
 
     for (const event of attendanceRows.results || []) {
-      if (systemDay(new Date(String(event.timestamp)), timezone) !== day)
-        continue;
       const id = String(event.employeeId || "");
       if (!id) continue;
+
+      const locationEvents = locationEventsByEmployee.get(id) || [];
+      locationEvents.push(event);
+      locationEventsByEmployee.set(id, locationEvents);
+
+      if (systemDay(new Date(String(event.timestamp)), timezone) !== day)
+        continue;
       const list = eventsByEmployee.get(id) || [];
       list.push(event);
       eventsByEmployee.set(id, list);
+    }
+
+    const liveAssignments = new Map<
+      string,
+      { locationId: string | null; locationName: string | null; specialties: string[] }
+    >();
+    const employeeColumns = await env.DB
+      .prepare("PRAGMA table_info(employees)")
+      .all<{ name: string }>();
+    const hasSpecialtiesColumn = (employeeColumns.results || []).some(
+      (column) => column.name === "specialties_json",
+    );
+    const locationsTable = await env.DB
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='locations' LIMIT 1",
+      )
+      .first<{ name: string }>();
+    const liveEmployeeIds = liveEmployees
+      .map((row: any) => String(row.employeeId || ""))
+      .filter(Boolean);
+
+    for (let offset = 0; offset < liveEmployeeIds.length; offset += 80) {
+      const chunk = liveEmployeeIds.slice(offset, offset + 80);
+      const placeholders = chunk.map(() => "?").join(",");
+      const assignmentRows = await env.DB.prepare(
+        `SELECT
+           employee.id,
+           employee.location_id AS locationId,
+           ${locationsTable ? "location.name" : "NULL"} AS locationName,
+           ${hasSpecialtiesColumn ? "employee.specialties_json" : "'[]'"} AS specialtiesJson
+         FROM employees employee
+         ${locationsTable ? "LEFT JOIN locations location ON location.id=employee.location_id" : ""}
+         WHERE employee.id IN (${placeholders})`,
+      ).bind(...chunk).all<any>();
+
+      for (const assignment of assignmentRows.results || []) {
+        let specialties: string[] = [];
+        try {
+          const parsed = JSON.parse(String(assignment.specialtiesJson || "[]"));
+          if (Array.isArray(parsed)) {
+            specialties = parsed.map((value) => String(value));
+          }
+        } catch {
+          specialties = [];
+        }
+
+        liveAssignments.set(String(assignment.id), {
+          locationId:
+            assignment.locationId == null ? null : String(assignment.locationId),
+          locationName:
+            assignment.locationName == null ? null : String(assignment.locationName),
+          specialties,
+        });
+      }
+    }
+
+    const locationNameById = new Map<string, string>();
+    if (locationsTable) {
+      const locationRows = await env.DB.prepare(
+        "SELECT id,name FROM locations",
+      ).all<{ id: string; name: string }>();
+      for (const location of locationRows.results || []) {
+        locationNameById.set(String(location.id), String(location.name || ""));
+      }
     }
 
     const classifySource = (events: any[]) => {
@@ -693,8 +819,24 @@ async function loadLiveTodayFacts(
     };
 
     return liveEmployees.map((row: any): FactRow => {
-      const events = eventsByEmployee.get(String(row.employeeId)) || [];
+      const employeeKey = String(row.employeeId);
+      const events = eventsByEmployee.get(employeeKey) || [];
+      const locationEvents = locationEventsByEmployee.get(employeeKey) || [];
+      const assignment = liveAssignments.get(employeeKey);
       const checkInAt = row.checkInAt || null;
+      const checkInTarget = row.rotationPeriodCheckInAt || checkInAt;
+      const { checkInEvent, locationId: eventLocationId } =
+        resolveLiveCheckInLocation(
+          locationEvents,
+          checkInTarget ? String(checkInTarget) : null,
+          String(row.status || ""),
+          dayEnd.getTime(),
+        );
+      const locationId = eventLocationId || assignment?.locationId || null;
+      const locationName =
+        (locationId ? locationNameById.get(locationId) : null) ||
+        (locationId === assignment?.locationId ? assignment?.locationName : null) ||
+        null;
       const checkOutAt = row.checkOutAt || null;
       const expectedStart = row.scheduledStart || null;
       const expectedEnd = row.scheduledEnd || null;
@@ -814,7 +956,12 @@ async function loadLiveTodayFacts(
         employeeId: String(row.employeeId),
         jobNumber: String(row.jobNumber || ""),
         employeeName: String(row.employeeName || ""),
-        locationId: null,
+        locationId,
+        locationName,
+        specialties: assignment?.specialties ?? [],
+        assignmentHistoryQuality: "current-day",
+        locationHistoryQuality: "current-day",
+        specialtyHistoryQuality: "current-day",
         status: String(row.status || "INVALID"),
         scheduleType: String(row.scheduleType || "ADMIN"),
         scheduledStart: expectedStart,
@@ -842,6 +989,8 @@ async function loadLiveTodayFacts(
           scheduledEnd: expectedEnd,
           exceptionCode,
           lateMinutes,
+          earlyLeaveMinutes,
+          overtimeMinutes,
           timezone,
         }),
         attendanceEventIdsJson: JSON.stringify(
@@ -849,7 +998,9 @@ async function loadLiveTodayFacts(
         ),
         requestIdsJson: "[]",
         auditIdsJson: "[]",
-        attendanceSource: classifySource(events),
+        attendanceSource: classifySource(
+          events.length ? events : checkInEvent ? [checkInEvent] : [],
+        ),
         calculationSource: "attendance-engine-live",
         calculationVersion: PROFESSIONAL_FACT_CALCULATION_VERSION,
         historicalDataQuality: "exact",
@@ -861,6 +1012,51 @@ async function loadLiveTodayFacts(
     console.error("professional attendance live read failed", { day, error });
     return null;
   }
+}
+
+export function resolveLiveCheckInLocation(
+  events: Array<Record<string, unknown>>,
+  checkInTarget: string | null,
+  status: string,
+  dayEndTime: number,
+): { checkInEvent: Record<string, unknown> | null; locationId: string | null } {
+  const candidates = events.filter(
+    (event) => String(event.type || "") === "check-in",
+  );
+  const targetTime = Date.parse(String(checkInTarget || ""));
+  const checkInEvent = (
+    checkInTarget
+      ? candidates.find(
+          (event) => String(event.timestamp || "") === checkInTarget,
+        ) ||
+        candidates
+          .filter(
+            (event) => Date.parse(String(event.timestamp || "")) <= targetTime,
+          )
+          .sort(
+            (left, right) =>
+              Date.parse(String(right.timestamp || "")) -
+              Date.parse(String(left.timestamp || "")),
+          )[0]
+      : null
+  ) || (
+    ["PRESENT", "LATE", "OPEN"].includes(status.toUpperCase())
+      ? candidates
+          .filter(
+            (event) => Date.parse(String(event.timestamp || "")) < dayEndTime,
+          )
+          .sort(
+            (left, right) =>
+              Date.parse(String(right.timestamp || "")) -
+              Date.parse(String(left.timestamp || "")),
+          )[0]
+      : null
+  ) || null;
+
+  return {
+    checkInEvent,
+    locationId: String(checkInEvent?.locationId || "").trim() || null,
+  };
 }
 
 export function shouldUseLiveSnapshotForStaleFactCheck(

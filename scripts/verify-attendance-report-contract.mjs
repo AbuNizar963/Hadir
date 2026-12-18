@@ -122,7 +122,7 @@ const checks = [
       webReport.includes('"#16a34a"') &&
       webReport.includes('"#ca8a04"') &&
       webReport.includes('"#111827"') &&
-      webReport.includes("getPrintSitePinColor(group.color, index)") &&
+      webReport.includes("getPrintSitePinColor(group.color, group.id)") &&
       webReport.includes('stroke: currentColor') &&
       webReport.includes('configuredLocation as { color?: string } | undefined'),
   ],
@@ -139,8 +139,12 @@ const checks = [
       reportClient.includes("absent: number"),
   ],
   [
-    "The web workbook carries attendance source into daily and absence sheets",
-    webReport.includes("specialty: row.attendanceSource") &&
+    "The web workbook exports historical location and specialty separately from attendance source",
+    webReport.includes("location: assignment.location") &&
+      webReport.includes("specialty: assignment.specialty") &&
+      webReport.includes("attendanceSource: row.attendanceSource") &&
+      workbookExport.includes('"موقع العمل"') &&
+      workbookExport.includes('"الاختصاص"') &&
       workbookExport.includes("attendanceSource"),
   ],
   [
@@ -183,7 +187,7 @@ const checks = [
       reportEngine.includes("'CENTRAL_ENGINE'") &&
       reportEngine.includes('deviceId.startsWith("CENTRAL_AUTO:")') &&
       reportApi.includes('deviceId.startsWith("CENTRAL_AUTO:")') &&
-      factBuilder.includes("central-engine-timezone-v11-vip-checkout-boundary"),
+      factBuilder.includes("central-engine-timezone-v12-employee-assignment-history"),
   ],
 ];
 

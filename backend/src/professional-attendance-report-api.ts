@@ -148,6 +148,12 @@ async function buildProfessionalAttendanceDrilldown(
     fetchByIds(env.DB, "audit", auditIds),
   ]);
 
+  const assignment =
+    scheduleSnapshot.assignment &&
+    typeof scheduleSnapshot.assignment === "object" &&
+    !Array.isArray(scheduleSnapshot.assignment)
+      ? scheduleSnapshot.assignment as Record<string, unknown>
+      : null;
   const sourceSet = new Set<string>();
   for (const row of attendance) {
     const deviceId = String(row.device_id || "");
@@ -197,7 +203,34 @@ async function buildProfessionalAttendanceDrilldown(
       employeeId: fact.employee_id,
       employeeName: fact.employee_name,
       jobNumber: fact.job_number,
-      locationId: fact.location_id,
+      locationId:
+        assignment &&
+        ["current-day", "lifecycle-reconstructed"].includes(
+          String(assignment.locationHistoryQuality),
+        )
+          ? assignment.locationId ?? null
+          : null,
+      locationName:
+        assignment &&
+        ["current-day", "lifecycle-reconstructed"].includes(
+          String(assignment.locationHistoryQuality),
+        )
+          ? assignment.locationName ?? null
+          : null,
+      specialties:
+        assignment &&
+        ["current-day", "lifecycle-reconstructed"].includes(
+          String(assignment.specialtyHistoryQuality),
+        ) &&
+        Array.isArray(assignment.specialties)
+          ? assignment.specialties.map((value) => String(value))
+          : [],
+      assignmentHistoryQuality:
+        assignment?.historyQuality ?? "unverified",
+      locationHistoryQuality:
+        assignment?.locationHistoryQuality ?? "unverified",
+      specialtyHistoryQuality:
+        assignment?.specialtyHistoryQuality ?? "unverified",
       status: fact.status,
       attendanceSource,
       scheduleType: fact.schedule_type,
@@ -284,6 +317,13 @@ export async function handleProfessionalAttendanceReport(
         );
       }
 
+      await ensureProfessionalAttendanceFacts(
+        env,
+        from,
+        to,
+        actor,
+        employeeId,
+      );
       const detail = await buildProfessionalAttendanceDrilldown(
         env,
         from,

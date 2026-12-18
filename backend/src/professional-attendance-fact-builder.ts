@@ -13,7 +13,7 @@ import {
 type Env = { DB: D1Database; APP_TIMEZONE?: string };
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const PROFESSIONAL_FACT_CALCULATION_VERSION =
-  "central-engine-timezone-v11-vip-checkout-boundary";
+  "central-engine-timezone-v12-employee-assignment-history";
 const dayNumber = (day: string) =>
   Date.UTC(
     Number(day.slice(0, 4)),
@@ -28,13 +28,16 @@ const json = (value: unknown) => JSON.stringify(value ?? []);
 function localMidnightUtc(day: string, timeZone = DEFAULT_SYSTEM_TIME_ZONE) {
   return localDateTime(day, "00:00", timeZone);
 }
-function localDayNow(timeZone = DEFAULT_SYSTEM_TIME_ZONE) {
+function localDayNow(
+  timeZone = DEFAULT_SYSTEM_TIME_ZONE,
+  at: Date = new Date(),
+) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).formatToParts(new Date());
+  }).formatToParts(at);
   const get = (type: string) => parts.find((p) => p.type === type)?.value || "";
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
@@ -47,6 +50,262 @@ function employeeCreatedDay(value: unknown, timeZone = DEFAULT_SYSTEM_TIME_ZONE)
     month: "2-digit",
     day: "2-digit",
   }).format(new Date(timestamp));
+}
+type AssignmentHistoryQuality =
+  | "current-day"
+  | "lifecycle-reconstructed"
+  | "unverified";
+
+type EmployeeAssignmentState = {
+  locationId: string | null;
+  locationName: string | null;
+  specialties: string[];
+};
+
+type EmployeeAssignmentEvent = {
+  eventType: string;
+  effectiveDate: string;
+  dataJson: string;
+  createdAt?: string;
+};
+
+type EmployeeAssignmentSnapshot = EmployeeAssignmentState & {
+  historyQuality: AssignmentHistoryQuality;
+  locationHistoryQuality: AssignmentHistoryQuality;
+  specialtyHistoryQuality: AssignmentHistoryQuality;
+};
+
+function isRecord(value: unknown): value is Record<string, any> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function earlierDate(current: string | null, candidate: string): string {
+  return !current || candidate < current ? candidate : current;
+}
+
+/**
+ * Rebuild the employee assignment at the end of a reporting day.
+ *
+ * HIRE events establish the initial assignment baseline. Later TRANSFER
+ * events are reversed from newest to oldest. A dimension remains explicitly
+ * unverified until its history has a baseline on or before the requested day.
+ */
+export function reconstructEmployeeAssignment(
+  current: EmployeeAssignmentState,
+  events: EmployeeAssignmentEvent[],
+  day: string,
+  currentDay: string,
+): EmployeeAssignmentSnapshot {
+  let locationId = current.locationId;
+  let locationName = current.locationName;
+  let specialties = [...current.specialties];
+  let firstLocationHistoryDay: string | null = null;
+  let firstSpecialtyHistoryDay: string | null = null;
+  let completeLocationHistory = true;
+  let completeSpecialtyHistory = true;
+  let completeLocationNames = true;
+
+  const orderedEvents = [...events].sort(
+    (left, right) =>
+      String(right.effectiveDate).localeCompare(String(left.effectiveDate)) ||
+      String(right.createdAt || "").localeCompare(String(left.createdAt || "")),
+  );
+
+  for (const event of orderedEvents) {
+    const effectiveDate = String(event.effectiveDate || "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate)) continue;
+    const eventType = String(event.eventType || "").toUpperCase();
+    if (eventType !== "HIRE" && eventType !== "TRANSFER") continue;
+
+    let data: unknown;
+    try {
+      data = JSON.parse(String(event.dataJson || "{}"));
+    } catch {
+      if (eventType === "TRANSFER" && effectiveDate > day) {
+        completeLocationHistory = false;
+        completeSpecialtyHistory = false;
+      }
+      continue;
+    }
+    if (!isRecord(data)) {
+      if (eventType === "TRANSFER" && effectiveDate > day) {
+        completeLocationHistory = false;
+        completeSpecialtyHistory = false;
+      }
+      continue;
+    }
+
+    if (eventType === "HIRE") {
+      const baseline = isRecord(data.assignment) ? data.assignment : null;
+      if (baseline) {
+        if (Object.prototype.hasOwnProperty.call(baseline, "locationId")) {
+          firstLocationHistoryDay = earlierDate(
+            firstLocationHistoryDay,
+            effectiveDate,
+          );
+          if (
+            baseline.locationId != null &&
+            (!Object.prototype.hasOwnProperty.call(baseline, "locationName") ||
+              baseline.locationName == null)
+          ) {
+            completeLocationNames = false;
+          }
+        }
+        if (Array.isArray(baseline.specialties)) {
+          firstSpecialtyHistoryDay = earlierDate(
+            firstSpecialtyHistoryDay,
+            effectiveDate,
+          );
+        }
+      }
+      continue;
+    }
+
+    const assignmentBaseline = isRecord(data.assignmentBaseline)
+      ? data.assignmentBaseline
+      : null;
+    if (assignmentBaseline) {
+      if (Object.prototype.hasOwnProperty.call(assignmentBaseline, "locationId")) {
+        firstLocationHistoryDay = earlierDate(
+          firstLocationHistoryDay,
+          effectiveDate,
+        );
+        if (
+          assignmentBaseline.locationId != null &&
+          (!Object.prototype.hasOwnProperty.call(assignmentBaseline, "locationName") ||
+            assignmentBaseline.locationName == null)
+        ) {
+          completeLocationNames = false;
+        }
+      }
+      if (Array.isArray(assignmentBaseline.specialties)) {
+        firstSpecialtyHistoryDay = earlierDate(
+          firstSpecialtyHistoryDay,
+          effectiveDate,
+        );
+      }
+    }
+
+    const changes = isRecord(data.transferChanges)
+      ? data.transferChanges
+      : null;
+    if (!changes) {
+      if (assignmentBaseline) continue;
+      if (effectiveDate > day) {
+        completeLocationHistory = false;
+        completeSpecialtyHistory = false;
+      }
+      continue;
+    }
+
+    if (Object.prototype.hasOwnProperty.call(changes, "location_id")) {
+      firstLocationHistoryDay = earlierDate(
+        firstLocationHistoryDay,
+        effectiveDate,
+      );
+      const locationChange = isRecord(changes.location_id)
+        ? changes.location_id
+        : null;
+
+      if (effectiveDate > day) {
+        if (
+          !locationChange ||
+          !Object.prototype.hasOwnProperty.call(locationChange, "from") ||
+          !Object.prototype.hasOwnProperty.call(locationChange, "to")
+        ) {
+          completeLocationHistory = false;
+        } else {
+          locationId =
+            locationChange.from == null ? null : String(locationChange.from);
+          const names = isRecord(data.locationNames) ? data.locationNames : null;
+          if (names && Object.prototype.hasOwnProperty.call(names, "from")) {
+            locationName =
+              names.from == null ? null : String(names.from);
+            if (locationChange.from != null && names.from == null) {
+              completeLocationNames = false;
+            }
+          } else if (locationChange.from == null) {
+            locationName = null;
+          } else {
+            locationName = null;
+            completeLocationNames = false;
+          }
+        }
+      }
+    }
+
+    if (Object.prototype.hasOwnProperty.call(changes, "specialties_json")) {
+      firstSpecialtyHistoryDay = earlierDate(
+        firstSpecialtyHistoryDay,
+        effectiveDate,
+      );
+      const specialtyChange = isRecord(changes.specialties_json)
+        ? changes.specialties_json
+        : null;
+
+      if (effectiveDate > day) {
+        if (
+          !specialtyChange ||
+          !Object.prototype.hasOwnProperty.call(specialtyChange, "from") ||
+          !Object.prototype.hasOwnProperty.call(specialtyChange, "to")
+        ) {
+          completeSpecialtyHistory = false;
+        } else {
+          try {
+            const parsed =
+              typeof specialtyChange.from === "string"
+                ? JSON.parse(specialtyChange.from)
+                : specialtyChange.from;
+            if (Array.isArray(parsed)) {
+              specialties = parsed.map((value) => String(value));
+            } else {
+              completeSpecialtyHistory = false;
+            }
+          } catch {
+            completeSpecialtyHistory = false;
+          }
+        }
+      }
+    }
+  }
+
+  const locationHistoryQuality: AssignmentHistoryQuality =
+    day === currentDay
+      ? "current-day"
+      : firstLocationHistoryDay &&
+          day >= firstLocationHistoryDay &&
+          completeLocationHistory &&
+          completeLocationNames
+        ? "lifecycle-reconstructed"
+        : "unverified";
+  const specialtyHistoryQuality: AssignmentHistoryQuality =
+    day === currentDay
+      ? "current-day"
+      : firstSpecialtyHistoryDay &&
+          day >= firstSpecialtyHistoryDay &&
+          completeSpecialtyHistory
+        ? "lifecycle-reconstructed"
+        : "unverified";
+  const historyQuality: AssignmentHistoryQuality =
+    locationHistoryQuality === "current-day" &&
+    specialtyHistoryQuality === "current-day"
+      ? "current-day"
+      : locationHistoryQuality === "lifecycle-reconstructed" &&
+          specialtyHistoryQuality === "lifecycle-reconstructed"
+        ? "lifecycle-reconstructed"
+        : "unverified";
+
+  return {
+    locationId:
+      locationHistoryQuality === "unverified" ? null : locationId,
+    locationName:
+      locationHistoryQuality === "unverified" ? null : locationName,
+    specialties:
+      specialtyHistoryQuality === "unverified" ? [] : specialties,
+    historyQuality,
+    locationHistoryQuality,
+    specialtyHistoryQuality,
+  };
 }
 export async function materializeDay(
   env: Env,
@@ -112,6 +371,340 @@ export async function materializeDay(
         employeeCreatedDay(row.createdAt, timezone),
       );
     }
+  }
+  const currentAssignments = new Map<string, { locationId: string | null; locationName: string | null; specialties: string[] }>();
+  const specialtyBaselineAvailable = new Set<string>();
+  const employeeColumns = await env.DB.prepare("PRAGMA table_info(employees)").all<{ name: string }>();
+  const hasSpecialtiesColumn = (employeeColumns.results || []).some((column) => column.name === "specialties_json");
+  const locationsTable = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='locations' LIMIT 1",
+  ).first<{ name: string }>();
+  for (let offset = 0; offset < ids.length; offset += chunkSize) {
+    const chunk = ids.slice(offset, offset + chunkSize);
+    const placeholders = chunk.map(() => "?").join(",");
+    const rows = await env.DB.prepare(
+      `SELECT employee.id,employee.location_id AS locationId,${locationsTable ? "location.name" : "NULL"} AS locationName,${hasSpecialtiesColumn ? "employee.specialties_json" : "'[]'"} AS specialtiesJson
+         FROM employees employee
+         ${locationsTable ? "LEFT JOIN locations location ON location.id=employee.location_id" : ""}
+        WHERE employee.id IN (${placeholders})`,
+    ).bind(...chunk).all<any>();
+    for (const row of rows.results || []) {
+      let specialties: string[] = [];
+      try {
+        const parsed = JSON.parse(String(row.specialtiesJson || "[]"));
+        if (Array.isArray(parsed)) {
+          specialties = parsed.map((value) => String(value));
+          if (hasSpecialtiesColumn) specialtyBaselineAvailable.add(String(row.id));
+        }
+      } catch {
+        // Keep malformed legacy specialty data explicitly empty in the snapshot.
+      }
+      currentAssignments.set(String(row.id), {
+        locationId: row.locationId == null ? null : String(row.locationId),
+        locationName: row.locationName == null ? null : String(row.locationName),
+        specialties,
+      });
+    }
+  }
+
+  const lifecycleByEmployee = new Map<string, EmployeeAssignmentEvent[]>();
+  const lifecycleTable = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='employee_lifecycle_events' LIMIT 1",
+  ).first<{ name: string }>();
+
+  if (lifecycleTable) {
+    for (let offset = 0; offset < ids.length; offset += chunkSize) {
+      const chunk = ids.slice(offset, offset + chunkSize);
+      const placeholders = chunk.map(() => "?").join(",");
+      const rows = await env.DB.prepare(
+        `SELECT
+           employee_id AS employeeId,
+           event_type AS eventType,
+           effective_date AS effectiveDate,
+           data_json AS dataJson,
+           created_at AS createdAt
+         FROM employee_lifecycle_events
+         WHERE employee_id IN (${placeholders})
+           AND event_type IN ('HIRE','TRANSFER')
+         ORDER BY effective_date DESC,created_at DESC,id DESC`,
+      ).bind(...chunk).all<EmployeeAssignmentEvent & { employeeId: string }>();
+
+      for (const row of rows.results || []) {
+        const key = String(row.employeeId);
+        const list = lifecycleByEmployee.get(key) || [];
+        list.push(row);
+        lifecycleByEmployee.set(key, list);
+      }
+    }
+  }
+
+  const currentDay = localDayNow(timezone, evaluationTime);
+
+  // Existing employees may predate lifecycle assignment snapshots. Capture
+  // their current assignment once so future reports have a trustworthy starting
+  // point without pretending that this baseline proves earlier history.
+  if (lifecycleTable) {
+    const [immutableTriggers, auditTable] = await Promise.all([
+      env.DB.prepare(
+        "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN ('employee_lifecycle_immutable_update','employee_lifecycle_immutable_delete')",
+      ).all<{ name: string }>(),
+      env.DB.prepare(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='enterprise_audit_log' LIMIT 1",
+      ).first<{ name: string }>(),
+    ]);
+    const triggerNames = new Set(
+      (immutableTriggers.results || []).map((row) => row.name),
+    );
+
+    if (
+      auditTable &&
+      triggerNames.has("employee_lifecycle_immutable_update") &&
+      triggerNames.has("employee_lifecycle_immutable_delete")
+    ) {
+      const baselineDay = currentDay;
+      const baselineTimestamp = evaluationTime.toISOString();
+      const baselineActorId = "system:assignment-history-baseline";
+      const baselineReason =
+        "بدء توثيق موقع الموظف واختصاصه من تاريخ تفعيل السجل التاريخي";
+      const pendingBaselines: Array<{
+        employeeId: string;
+        eventId: string;
+        auditId: string;
+        dataJson: string;
+        hasLocation: boolean;
+        hasSpecialties: boolean;
+      }> = [];
+
+      const hasDimensionHistory = (
+        events: EmployeeAssignmentEvent[],
+        dimension: "location" | "specialties",
+      ) =>
+        events.some((event) => {
+          let data: unknown;
+          try {
+            data = JSON.parse(String(event.dataJson || "{}"));
+          } catch {
+            return false;
+          }
+          if (!isRecord(data)) return false;
+          const eventType = String(event.eventType || "").toUpperCase();
+
+          if (eventType === "HIRE" && isRecord(data.assignment)) {
+            return dimension === "location"
+              ? Object.prototype.hasOwnProperty.call(
+                  data.assignment,
+                  "locationId",
+                )
+              : Array.isArray(data.assignment.specialties);
+          }
+
+          if (eventType !== "TRANSFER") return false;
+          if (isRecord(data.assignmentBaseline)) {
+            return dimension === "location"
+              ? Object.prototype.hasOwnProperty.call(
+                  data.assignmentBaseline,
+                  "locationId",
+                )
+              : Array.isArray(data.assignmentBaseline.specialties);
+          }
+
+          if (!isRecord(data.transferChanges)) return false;
+          return dimension === "location"
+            ? Object.prototype.hasOwnProperty.call(
+                data.transferChanges,
+                "location_id",
+              )
+            : Object.prototype.hasOwnProperty.call(
+                data.transferChanges,
+                "specialties_json",
+              );
+        });
+
+      for (const id of ids) {
+        const current = currentAssignments.get(id);
+        if (!current) continue;
+        const employeeEvents = lifecycleByEmployee.get(id) || [];
+        const hasLocationHistory = hasDimensionHistory(
+          employeeEvents,
+          "location",
+        );
+        const hasSpecialtyHistory = hasDimensionHistory(
+          employeeEvents,
+          "specialties",
+        );
+        const assignmentBaseline: Record<string, unknown> = {};
+
+        if (!hasLocationHistory) {
+          assignmentBaseline.locationId = current.locationId;
+          assignmentBaseline.locationName = current.locationName;
+        }
+        if (
+          !hasSpecialtyHistory &&
+          specialtyBaselineAvailable.has(id)
+        ) {
+          assignmentBaseline.specialties = current.specialties;
+        }
+
+        const hasLocation = Object.prototype.hasOwnProperty.call(
+          assignmentBaseline,
+          "locationId",
+        );
+        const hasSpecialties = Array.isArray(assignmentBaseline.specialties);
+        if (!hasLocation && !hasSpecialties) continue;
+
+        const eventId = crypto.randomUUID();
+        pendingBaselines.push({
+          employeeId: id,
+          eventId,
+          auditId: crypto.randomUUID(),
+          dataJson: JSON.stringify({
+            source: "assignment-history-baseline",
+            assignmentBaseline,
+          }),
+          hasLocation,
+          hasSpecialties,
+        });
+      }
+
+      for (let offset = 0; offset < pendingBaselines.length; offset += 40) {
+        const chunk = pendingBaselines.slice(offset, offset + 40);
+        const statements: D1PreparedStatement[] = [];
+
+        for (const baseline of chunk) {
+          const detail = JSON.stringify({
+            effectiveDate: baselineDay,
+            reason: baselineReason,
+            source: "assignment-history-baseline",
+            dimensions: {
+              location: baseline.hasLocation,
+              specialties: baseline.hasSpecialties,
+            },
+          });
+          statements.push(
+            env.DB.prepare(
+              `INSERT INTO employee_lifecycle_events
+                (id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at)
+               SELECT ?,?,'TRANSFER',?,?,?,?,?
+               WHERE NOT EXISTS (
+                 SELECT 1
+                   FROM employee_lifecycle_events
+                  WHERE employee_id=?
+                    AND event_type='TRANSFER'
+                    AND data_json LIKE '%"source":"assignment-history-baseline"%'
+                    AND (?=0 OR data_json LIKE '%"locationId"%')
+                    AND (?=0 OR data_json LIKE '%"specialties"%')
+               )`,
+            ).bind(
+              baseline.eventId,
+              baseline.employeeId,
+              baselineDay,
+              baseline.dataJson,
+              baselineReason,
+              baselineActorId,
+              baselineTimestamp,
+              baseline.employeeId,
+              baseline.hasLocation ? 1 : 0,
+              baseline.hasSpecialties ? 1 : 0,
+            ),
+            env.DB.prepare(
+              `INSERT INTO enterprise_audit_log
+                (id,actor_id,actor_name,action,subject,detail,timestamp)
+               SELECT ?,?,?,?,?,?,?
+               WHERE EXISTS (
+                 SELECT 1 FROM employee_lifecycle_events WHERE id=?
+               )`,
+            ).bind(
+              baseline.auditId,
+              baselineActorId,
+              "النظام",
+              "employee:lifecycle:assignment-baseline",
+              baseline.employeeId,
+              detail,
+              baselineTimestamp,
+              baseline.eventId,
+            ),
+          );
+        }
+
+        try {
+          await env.DB.batch(statements);
+        } catch (error) {
+          console.error("[assignment-history] baseline seed failed", {
+            employeeCount: chunk.length,
+            error:
+              error instanceof Error
+                ? error.message.slice(0, 300)
+                : "Unknown database failure",
+          });
+        }
+      }
+
+      // Reload persisted baselines rather than trusting local candidates: another
+      // report request may have won the conditional insert concurrently.
+      for (let offset = 0; offset < ids.length; offset += chunkSize) {
+        const chunk = ids.slice(offset, offset + chunkSize);
+        const placeholders = chunk.map(() => "?").join(",");
+        let baselineRows: {
+          results?: Array<EmployeeAssignmentEvent & { employeeId: string }>;
+        };
+        try {
+          baselineRows = await env.DB.prepare(
+            `SELECT
+               employee_id AS employeeId,
+               event_type AS eventType,
+               effective_date AS effectiveDate,
+               data_json AS dataJson,
+               created_at AS createdAt
+             FROM employee_lifecycle_events
+             WHERE employee_id IN (${placeholders})
+               AND event_type='TRANSFER'
+               AND data_json LIKE '%"source":"assignment-history-baseline"%'
+             ORDER BY effective_date DESC,created_at DESC,id DESC`,
+          ).bind(...chunk).all<EmployeeAssignmentEvent & { employeeId: string }>();
+        } catch (error) {
+          console.error("[assignment-history] baseline reload failed", {
+            employeeCount: chunk.length,
+            error:
+              error instanceof Error
+                ? error.message.slice(0, 300)
+                : "Unknown database failure",
+          });
+          continue;
+        }
+
+        for (const row of baselineRows.results || []) {
+          const key = String(row.employeeId);
+          const existing = lifecycleByEmployee.get(key) || [];
+          if (
+            !existing.some(
+              (event) =>
+                event.eventType === "TRANSFER" &&
+                String(event.dataJson).includes(
+                  '"source":"assignment-history-baseline"',
+                ),
+            )
+          ) {
+            existing.push(row);
+            lifecycleByEmployee.set(key, existing);
+          }
+        }
+      }
+    }
+  }
+
+  const assignmentByEmployee = new Map<string, EmployeeAssignmentSnapshot>();
+
+  for (const id of ids) {
+    const current = currentAssignments.get(id) || {
+      locationId: null,
+      locationName: null,
+      specialties: [],
+    };
+    const events = lifecycleByEmployee.get(id) || [];
+    assignmentByEmployee.set(
+      id,
+      reconstructEmployeeAssignment(current, events, day, currentDay),
+    );
   }
   const eligible = filtered.filter((e: any) => {
     const createdDay = createdByEmployee.get(String(e.employeeId));
@@ -186,7 +779,7 @@ export async function materializeDay(
     auditsByEmployee.set(id, list);
   }
   const statements: D1PreparedStatement[] = [];
-  const today = localDayNow(timezone);
+  const today = localDayNow(timezone, evaluationTime);
   const quality = day === today ? "exact" : "reconstructed";
   const qualityReason =
     day === today
@@ -319,6 +912,7 @@ export async function materializeDay(
       hourlyLeaveMinutes,
       approvedExcusedMinutes,
       timezone,
+      assignment: assignmentByEmployee.get(String(e.employeeId)) || null,
       capturedAt: new Date().toISOString(),
     };
     statements.push(
@@ -387,7 +981,19 @@ export async function materializeDay(
           schedule_snapshot_json = CASE
             WHEN attendance_reporting_facts.historical_data_quality = 'exact'
               AND excluded.historical_data_quality = 'reconstructed'
-            THEN attendance_reporting_facts.schedule_snapshot_json
+            THEN CASE
+              WHEN json_valid(attendance_reporting_facts.schedule_snapshot_json)
+                AND json_type(attendance_reporting_facts.schedule_snapshot_json) = 'object'
+                AND json_type(excluded.schedule_snapshot_json, '$.assignment') = 'object'
+              THEN json_patch(
+                attendance_reporting_facts.schedule_snapshot_json,
+                json_object(
+                  'assignment',
+                  json(json_extract(excluded.schedule_snapshot_json, '$.assignment'))
+                )
+              )
+              ELSE excluded.schedule_snapshot_json
+            END
             ELSE excluded.schedule_snapshot_json
           END,
           data_quality_reason = excluded.data_quality_reason`,
@@ -396,7 +1002,7 @@ export async function materializeDay(
         id,
         String(e.jobNumber || ""),
         String(e.employeeName || ""),
-        e.locationId || null,
+        assignmentByEmployee.get(String(e.employeeId))?.locationId ?? null,
         String(e.status || "INVALID") === "OPEN"
           ? "PRESENT"
           : String(e.status || "INVALID"),

@@ -17,6 +17,11 @@ export type ProfessionalAttendanceRow = {
   employeeName: string;
   jobNumber: string | null;
   locationId: string | null;
+  locationName?: string | null;
+  specialties?: string[];
+  assignmentHistoryQuality?: "current-day" | "lifecycle-reconstructed" | "unverified" | string;
+  locationHistoryQuality?: "current-day" | "lifecycle-reconstructed" | "unverified" | string;
+  specialtyHistoryQuality?: "current-day" | "lifecycle-reconstructed" | "unverified" | string;
   status: ProfessionalAttendanceStatus;
   attendanceSource:
     | "AUTOMATIC_VIP"

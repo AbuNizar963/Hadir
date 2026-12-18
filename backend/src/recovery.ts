@@ -154,8 +154,7 @@ async function actorFromOriginal(req: Request, env: Env) {
   url.search = "";
   const probe = await original.fetch(
     new Request(url, { method: "GET", headers: req.headers }),
-    env,
-    {} as ExecutionContext,
+    env as unknown as Parameters<typeof original.fetch>[1],
   );
   if (!probe.ok) return null;
   return ((await probe.json().catch(() => ({}))) as any).user || null;
@@ -717,7 +716,7 @@ async function validatePasswordRules(
 }
 
 export default {
-  async fetch(req: Request, env: Env, ctx: ExecutionContext) {
+  async fetch(req: Request, env: Env, _ctx: ExecutionContext) {
     const url = new URL(req.url);
     const origin = env.APP_ORIGIN || "*";
     const path = url.pathname.replace(/\/$/, "") || "/";
@@ -745,7 +744,7 @@ export default {
         .json()
         .catch(() => ({}))) as Record<string, unknown>;
       if (body.jobNumber === undefined)
-        return original.fetch(req, env, {} as ExecutionContext);
+        return original.fetch(req, env as unknown as Parameters<typeof original.fetch>[1]);
       const nextJobNumber = String(body.jobNumber || "").trim();
       if (!nextJobNumber)
         return json(
@@ -791,7 +790,29 @@ export default {
         );
       }
       const updated = await env.DB.prepare(
-        "SELECT id,job_number AS jobNumber,name,status,role,device_id AS deviceId,device_label AS deviceLabel,created_at AS createdAt,schedule_type AS scheduleType,rotation_start_date AS rotationStartDate,work_start_time AS workStartTime,work_end_time AS workEndTime,grace_period_minutes AS gracePeriodMinutes,location_id AS locationId,rotation_days_on AS rotationDaysOn,rotation_days_off AS rotationDaysOff,specialties_json AS specialtiesJson,work_days_json AS workDaysJson,avatar FROM employees WHERE id=? LIMIT 1",
+        `SELECT
+           id,
+           job_number AS jobNumber,
+           name,
+           status,
+           role,
+           device_id AS deviceId,
+           device_label AS deviceLabel,
+           created_at AS createdAt,
+           schedule_type AS scheduleType,
+           rotation_start_date AS rotationStartDate,
+           work_start_time AS workStartTime,
+           work_end_time AS workEndTime,
+           grace_period_minutes AS gracePeriodMinutes,
+           location_id AS locationId,
+           rotation_days_on AS rotationDaysOn,
+           rotation_days_off AS rotationDaysOff,
+           specialties_json AS specialtiesJson,
+           work_days_json AS workDaysJson,
+           avatar
+         FROM employees
+         WHERE id=?
+         LIMIT 1`,
       )
         .bind(employeeId)
         .first<any>();
@@ -824,7 +845,10 @@ export default {
     }
 
     if (path === "/api/employee-location" && req.method === "GET") {
-      const response = await original.fetch(req, env, ctx);
+      const response = await original.fetch(
+        req,
+        env as unknown as Parameters<typeof original.fetch>[1],
+      );
       if (response.status !== 404) return response;
       try {
         await ensureRecoveryTables(env.DB);
@@ -836,6 +860,6 @@ export default {
       return response;
     }
 
-    return original.fetch(req, env, ctx);
+    return original.fetch(req, env as unknown as Parameters<typeof original.fetch>[1]);
   },
 };

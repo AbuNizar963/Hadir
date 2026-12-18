@@ -10,6 +10,12 @@ import {
 import { dayKey } from "./enterprise/time";
 import { isSessionExpired } from "./session-expiry";
 import {
+  buildEmployeeTransferHistoryStatements,
+  getLifecycleWriteMetadata,
+  normalizeEmployeeSpecialties,
+  type LifecycleTransferChanges,
+} from "./employee-assignment-history";
+import {
   clearEmployeeDevice,
   isDeviceAllowedForLogin,
 } from "./deviceSecurity";
@@ -1326,6 +1332,13 @@ export default {
             jobNumberChanged = true;
           }
         }
+        if (b.locationId !== undefined) {
+          b.locationId =
+            b.locationId == null || String(b.locationId).trim() === ""
+              ? null
+              : String(b.locationId).trim();
+        }
+
         for (const [k, col] of Object.entries({
           name: "name",
           status: "status",
@@ -1353,6 +1366,34 @@ export default {
           values.push(await hashPassword(String(b.pin || b.password)));
         }
         if (b.specialties !== undefined) {
+          if (
+            !Array.isArray(b.specialties) ||
+            !b.specialties.every((item: unknown) => typeof item === "string")
+          ) {
+            return json({ error: "قائمة اختصاصات الموظف غير صالحة" }, 400, origin);
+          }
+          let previousSpecialties: unknown;
+          try {
+            previousSpecialties = JSON.parse(
+              String(current.specialties_json || "[]"),
+            );
+          } catch {
+            return json(
+              { error: "تعذر حفظ السجل التاريخي بسبب بيانات اختصاص غير صالحة" },
+              409,
+              origin,
+            );
+          }
+          if (!Array.isArray(previousSpecialties)) {
+            return json(
+              { error: "تعذر حفظ السجل التاريخي بسبب بيانات اختصاص غير صالحة" },
+              409,
+              origin,
+            );
+          }
+          b.specialties = normalizeEmployeeSpecialties(
+            b.specialties as unknown[],
+          );
           sets.push("specialties_json=?");
           values.push(JSON.stringify(b.specialties));
         }
@@ -1366,17 +1407,115 @@ export default {
             200,
             origin,
           );
+
+        const transferChanges: LifecycleTransferChanges = {};
+        let locationNames:
+          | { from: string | null; to: string | null }
+          | undefined;
+
+        if (b.locationId !== undefined) {
+          const previousLocationId =
+            current.location_id == null || current.location_id === ""
+              ? null
+              : String(current.location_id);
+          const nextLocationId =
+            b.locationId == null || b.locationId === ""
+              ? null
+              : String(b.locationId);
+
+          if (previousLocationId !== nextLocationId) {
+            transferChanges.location_id = {
+              from: previousLocationId,
+              to: nextLocationId,
+            };
+
+            const locationRows = await env.DB.prepare(
+              "SELECT id,name FROM locations WHERE id IN (?,?)",
+            )
+              .bind(previousLocationId || "", nextLocationId || "")
+              .all<{ id: string; name: string }>();
+            const locationNamesById = new Map(
+              (locationRows.results || []).map((row) => [
+                String(row.id),
+                String(row.name),
+              ]),
+            );
+            if (nextLocationId && !locationNamesById.has(nextLocationId)) {
+              return json({ error: "موقع العمل المحدد غير موجود" }, 400, origin);
+            }
+            locationNames = {
+              from: previousLocationId
+                ? locationNamesById.get(previousLocationId) || null
+                : null,
+              to: nextLocationId
+                ? locationNamesById.get(nextLocationId) || null
+                : null,
+            };
+          }
+        }
+
+        if (b.specialties !== undefined) {
+          const previousSpecialties = JSON.parse(
+            String(current.specialties_json || "[]"),
+          ) as unknown[];
+          const nextSpecialties = b.specialties as unknown[];
+          if (
+            JSON.stringify(previousSpecialties) !==
+            JSON.stringify(nextSpecialties)
+          ) {
+            transferChanges.specialties_json = {
+              from: JSON.stringify(previousSpecialties),
+              to: JSON.stringify(nextSpecialties),
+            };
+          }
+        }
+
+        const assignmentChanged =
+          Object.keys(transferChanges).length > 0;
+        let historyStatements: D1PreparedStatement[];
+        if (assignmentChanged) {
+          try {
+            const lifecycleMetadata = await getLifecycleWriteMetadata(
+              env.DB,
+              env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
+            );
+            historyStatements = buildEmployeeTransferHistoryStatements(
+              env.DB,
+              actor,
+              id,
+              transferChanges,
+              "تحديث موقع الموظف أو اختصاصه",
+              lifecycleMetadata,
+              "employee-admin-update",
+              locationNames ? { locationNames } : {},
+            );
+          } catch {
+            return json(
+              {
+                error: "تعذر حفظ سجل موقع الموظف واختصاصه التاريخي؛ لم يتم تحديث البيانات.",
+              },
+              503,
+              origin,
+            );
+          }
+        } else {
+          historyStatements = [];
+        }
+
         values.push(id);
-        try {
-          await env.DB.prepare(
+        const statements: D1PreparedStatement[] = [
+          env.DB.prepare(
             `UPDATE employees SET ${sets.join(",")} WHERE id=?`,
-          )
-            .bind(...values)
-            .run();
+          ).bind(...values),
+          ...historyStatements,
+        ];
+
+        try {
+          await env.DB.batch(statements);
         } catch {
           return json(
             {
-              error: "تعذر تحديث بيانات الموظف",
+              error: "تعذر تحديث بيانات الموظف أو حفظ سجل التغيير التاريخي",
             },
             409,
             origin,
@@ -1539,6 +1678,16 @@ export default {
           jobNumber = String(b.jobNumber || "").trim(),
           name = String(b.name || "").trim(),
           pin = String(b.pin || b.password || "");
+        if (
+          b.specialties !== undefined &&
+          (!Array.isArray(b.specialties) ||
+            !b.specialties.every((item: unknown) => typeof item === "string"))
+        ) {
+          return json({ error: "قائمة اختصاصات الموظف غير صالحة" }, 400, origin);
+        }
+        const initialSpecialties = normalizeEmployeeSpecialties(
+          Array.isArray(b.specialties) ? b.specialties : [],
+        );
         if (!jobNumber || !name || pin.length < 4)
           return json(
             { error: "رقم الموظف والاسم ورمز PIN مطلوبة" },
@@ -1668,7 +1817,7 @@ export default {
               b.rotationDailyAttendanceTime || null,
               Number(b.rotationDailyAttendanceGraceMinutes ?? 0),
               Number(b.earlyCheckoutGraceMinutes ?? 0),
-              JSON.stringify(b.specialties || []),
+              JSON.stringify(initialSpecialties),
               JSON.stringify(b.workDays || []),
               b.avatar || null,
             ),
@@ -1676,70 +1825,106 @@ export default {
           const lifecycleTable = await env.DB.prepare(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='employee_lifecycle_events' LIMIT 1",
           ).first<{ name: string }>();
-          if (lifecycleTable) {
-            const triggers = await env.DB.prepare(
-              "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN ('employee_lifecycle_immutable_update','employee_lifecycle_immutable_delete')",
-            ).all<{ name: string }>();
-            const triggerNames = new Set((triggers.results || []).map((row) => row.name));
-            if (!triggerNames.has("employee_lifecycle_immutable_update") || !triggerNames.has("employee_lifecycle_immutable_delete")) {
-              return json({ error: "يلزم إكمال ترقية سجل دورة حياة الموظف قبل إنشاء موظف جديد" }, 503, origin);
-            }
-            const timezone = await getConfiguredSystemTimeZone(
-              env.DB,
-              env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
-            );
-            const parts = new Intl.DateTimeFormat("en-CA", {
-              timeZone: timezone,
-              year: "numeric",
-              month: "2-digit",
-              day: "2-digit",
-            }).formatToParts(new Date(createdAt));
-            const part = (type: string) => parts.find((item) => item.type === type)?.value || "00";
-            const effectiveDate = `${part("year")}-${part("month")}-${part("day")}`;
-            const hireReason = "تسجيل تعيين الموظف عند إنشاء ملفه";
-            const startReason = "تسجيل مباشرة الموظف عند إنشاء ملفه";
-            statements.push(
-              env.DB.prepare(
-                "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
-              ).bind(
-                crypto.randomUUID(),
-                employeeId,
-                "HIRE",
-                effectiveDate,
-                JSON.stringify({ source: "employee-create", organizationId: assignment.organizationId, branchId: assignment.branchId, departmentId: assignment.departmentId }),
-                hireReason,
-                actor.id,
-                createdAt,
-              ),
-            );
-            statements.push(
-              env.DB.prepare(
-                "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
-              ).bind(
-                crypto.randomUUID(),
-                employeeId,
-                "START",
-                effectiveDate,
-                JSON.stringify({ source: "employee-create" }),
-                startReason,
-                actor.id,
-                new Date(Date.parse(createdAt) + 1).toISOString(),
-              ),
-            );
-            statements.push(
-              env.DB.prepare(
-                "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) VALUES(?,?,?,?,?,?,?)",
-              ).bind(
-                crypto.randomUUID(),
-                actor.id,
-                actor.name,
-                "employee:lifecycle:hire-start",
-                employeeId,
-                JSON.stringify({ effectiveDate, hireReason, startReason }),
-                createdAt,
-              ),
+          if (!lifecycleTable) {
+            return json(
+              { error: "يلزم إكمال ترقية سجل دورة حياة الموظف قبل إنشاء موظف جديد" },
+              503,
+              origin,
             );
           }
+
+          const triggers = await env.DB.prepare(
+            "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN ('employee_lifecycle_immutable_update','employee_lifecycle_immutable_delete')",
+          ).all<{ name: string }>();
+          const triggerNames = new Set((triggers.results || []).map((row) => row.name));
+          if (
+            !triggerNames.has("employee_lifecycle_immutable_update") ||
+            !triggerNames.has("employee_lifecycle_immutable_delete")
+          ) {
+            return json(
+              { error: "يلزم إكمال ترقية سجل دورة حياة الموظف قبل إنشاء موظف جديد" },
+              503,
+              origin,
+            );
+          }
+
+          const initialLocationId =
+            b.locationId == null || b.locationId === ""
+              ? null
+              : String(b.locationId);
+          const initialLocation = initialLocationId
+            ? await env.DB.prepare(
+                "SELECT name FROM locations WHERE id=? LIMIT 1",
+              ).bind(initialLocationId).first<{ name: string }>()
+            : null;
+          if (initialLocationId && !initialLocation) {
+            return json({ error: "موقع العمل المحدد غير موجود" }, 400, origin);
+          }
+
+          const timezone = await getConfiguredSystemTimeZone(
+            env.DB,
+            env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
+          );
+          const parts = new Intl.DateTimeFormat("en-CA", {
+            timeZone: timezone,
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+          }).formatToParts(new Date(createdAt));
+          const part = (type: string) =>
+            parts.find((item) => item.type === type)?.value || "00";
+          const effectiveDate = `${part("year")}-${part("month")}-${part("day")}`;
+          const hireReason = "تسجيل تعيين الموظف عند إنشاء ملفه";
+          const startReason = "تسجيل مباشرة الموظف عند إنشاء ملفه";
+          const initialAssignment = {
+            locationId: initialLocationId,
+            locationName: initialLocation?.name || null,
+            specialties: initialSpecialties,
+          };
+
+          statements.push(
+            env.DB.prepare(
+              "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
+            ).bind(
+              crypto.randomUUID(),
+              employeeId,
+              "HIRE",
+              effectiveDate,
+              JSON.stringify({
+                source: "employee-create",
+                organizationId: assignment.organizationId,
+                branchId: assignment.branchId,
+                departmentId: assignment.departmentId,
+                assignment: initialAssignment,
+              }),
+              hireReason,
+              actor.id,
+              createdAt,
+            ),
+            env.DB.prepare(
+              "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
+            ).bind(
+              crypto.randomUUID(),
+              employeeId,
+              "START",
+              effectiveDate,
+              JSON.stringify({ source: "employee-create" }),
+              startReason,
+              actor.id,
+              new Date(Date.parse(createdAt) + 1).toISOString(),
+            ),
+            env.DB.prepare(
+              "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) VALUES(?,?,?,?,?,?,?)",
+            ).bind(
+              crypto.randomUUID(),
+              actor.id,
+              actor.name,
+              "employee:lifecycle:hire-start",
+              employeeId,
+              JSON.stringify({ effectiveDate, hireReason, startReason }),
+              createdAt,
+            ),
+          );
           await env.DB.batch(statements);
           const employee = await env.DB.prepare(
             "SELECT * FROM employees WHERE id=?",

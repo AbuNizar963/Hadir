@@ -209,6 +209,22 @@ function SettingsSection({
     </details>
   );
 }
+const LOCATION_COLOR_PRESETS = [
+  { name: "أزرق", value: "#2563eb" },
+  { name: "أحمر", value: "#dc2626" },
+  { name: "أخضر", value: "#16a34a" },
+  { name: "أصفر", value: "#eab308" },
+  { name: "أسود", value: "#171717" },
+  { name: "بنفسجي", value: "#7c3aed" },
+  { name: "وردي", value: "#db2777" },
+  { name: "برتقالي", value: "#ea580c" },
+  { name: "سماوي", value: "#0891b2" },
+  { name: "فيروزي", value: "#0d9488" },
+  { name: "بني", value: "#92400e" },
+  { name: "رمادي", value: "#64748b" },
+  { name: "أزرق داكن", value: "#1e40af" },
+  { name: "أخضر زيتوني", value: "#4d7c0f" },
+] as const;
 const PROJECT_LOGO = `${import.meta.env.BASE_URL}pwa-icon-192.png`;
 const displayHolidayCountry = (country: { code: string; name: string }) => {
   try {
@@ -1330,10 +1346,44 @@ export default function ManagerSettings() {
                               <input className="input mt-1" value={locName} onChange={(e) => setLocName(e.target.value)} placeholder="مثال: مفرزة الجامعة" maxLength={120} />
                             </Field>
                             <Field label="لون دبوس الموقع في التقارير">
-                              <div className="mt-1 flex flex-wrap items-center gap-3 rounded-xl border border-border/70 bg-background px-3 py-2">
-                                <input type="color" value={locColor || "#2563eb"} onChange={(e) => setLocColor(e.target.value)} aria-label="اختر لون دبوس الموقع" className="h-9 w-12 cursor-pointer rounded-md border-0 bg-transparent p-0" />
-                                <span className="text-xs text-muted-foreground">{locColor ? "لون مخصص" : "اللون الافتراضي حسب ترتيب المواقع"}</span>
-                                {locColor && <button type="button" className="text-xs font-bold text-primary" onClick={() => setLocColor("")}>استعادة الافتراضي</button>}
+                              <div className="mt-1 space-y-3 rounded-xl border border-border/70 bg-background px-3 py-3">
+                                <div className="flex flex-wrap items-center gap-3">
+                                  <input
+                                    type="color"
+                                    value={locColor || "#2563eb"}
+                                    onChange={(event) =>
+                                      setLocColor(event.target.value)
+                                    }
+                                    aria-label="اختر لون دبوس الموقع"
+                                    className="h-9 w-12 cursor-pointer rounded-md border-0 bg-transparent p-0"
+                                  />
+                                  <span className="text-xs text-muted-foreground">
+                                    {locColor ? "لون مخصص" : "اللون الافتراضي للموقع"}
+                                  </span>
+                                  {locColor && (
+                                    <button
+                                      type="button"
+                                      className="text-xs font-bold text-primary"
+                                      onClick={() => setLocColor("")}
+                                    >
+                                      استعادة الافتراضي
+                                    </button>
+                                  )}
+                                </div>
+                                <div className="flex flex-wrap gap-2" role="group" aria-label="ألوان دبوس الموقع الجاهزة">
+                                  {LOCATION_COLOR_PRESETS.map((preset) => (
+                                    <button
+                                      key={preset.value}
+                                      type="button"
+                                      title={preset.name}
+                                      aria-label={`لون ${preset.name}`}
+                                      aria-pressed={locColor.toLowerCase() === preset.value}
+                                      onClick={() => setLocColor(preset.value)}
+                                      className={`h-7 w-7 rounded-full border-2 transition-transform hover:scale-110 ${locColor.toLowerCase() === preset.value ? "border-foreground ring-2 ring-primary ring-offset-2" : "border-border"}`}
+                                      style={{ backgroundColor: preset.value }}
+                                    />
+                                  ))}
+                                </div>
                               </div>
                             </Field>
                           </div>
@@ -1540,7 +1590,39 @@ export default function ManagerSettings() {
                               {isMain ? (
                                 <div className="space-y-3">
                                   <Field label="اسم الموقع الرئيسي">
-                                    <input className="input mt-1" maxLength={120} value={s.locations?.find((location) => String(location.id) === "main")?.name || "المقر الرئيسي"} onChange={(e) => setS((prev) => ({ ...prev, locations: [...(prev.locations || []).filter((location) => String(location.id) !== "main"), { id: "main", name: e.target.value, lat: Number(prev.workSiteLat), lng: Number(prev.workSiteLng), radiusMeters: Number(prev.radiusMeters), color: prev.locations?.find((location) => String(location.id) === "main")?.color }] }))} />
+                                    <input
+                                      className="input mt-1"
+                                      maxLength={120}
+                                      value={
+                                        s.locations?.find(
+                                          (location) => String(location.id) === "main",
+                                        )?.name || "المقر الرئيسي"
+                                      }
+                                      onChange={(event) =>
+                                        setS((previous) => ({
+                                          ...previous,
+                                          locations: [
+                                            ...(previous.locations || []).filter(
+                                              (location) =>
+                                                String(location.id) !== "main",
+                                            ),
+                                            {
+                                              id: "main",
+                                              name: event.target.value,
+                                              lat: Number(previous.workSiteLat),
+                                              lng: Number(previous.workSiteLng),
+                                              radiusMeters: Number(
+                                                previous.radiusMeters,
+                                              ),
+                                              color: previous.locations?.find(
+                                                (location) =>
+                                                  String(location.id) === "main",
+                                              )?.color,
+                                            },
+                                          ],
+                                        }))
+                                      }
+                                    />
                                   </Field>
                                   <div className="grid gap-3 md:grid-cols-3">
                                   <Field label="خط العرض">

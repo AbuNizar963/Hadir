@@ -83,7 +83,10 @@ const PRINT_SITE_PIN_COLORS = [
   "#111827",
 ] as const;
 
-function getPrintSitePinColor(configuredColor: unknown, siteIndex: number): string {
+function getPrintSitePinColor(
+  configuredColor: unknown,
+  stableLocationKey: string,
+): string {
   if (
     typeof configuredColor === "string" &&
     /^#[\da-f]{6}$/i.test(configuredColor)
@@ -91,7 +94,12 @@ function getPrintSitePinColor(configuredColor: unknown, siteIndex: number): stri
     return configuredColor;
   }
 
-  return PRINT_SITE_PIN_COLORS[siteIndex % PRINT_SITE_PIN_COLORS.length];
+  let hash = 0;
+  for (let index = 0; index < stableLocationKey.length; index += 1) {
+    hash = (hash * 31 + stableLocationKey.charCodeAt(index)) >>> 0;
+  }
+
+  return PRINT_SITE_PIN_COLORS[hash % PRINT_SITE_PIN_COLORS.length];
 }
 
 const labels: Record<string, string> = {
@@ -473,14 +481,27 @@ export default function DailyAttendanceReports() {
     >();
 
     for (const row of rows) {
-      const employee = employeesById.get(String(row.employeeId));
-      const locationId = String(employee?.locationId || row.locationId || "");
+      const locationHistoryQuality =
+        row.locationHistoryQuality ||
+        row.assignmentHistoryQuality ||
+        "unverified";
+      const locationIsVerified = locationHistoryQuality !== "unverified";
+      const locationId = locationIsVerified
+        ? String(row.locationId || "")
+        : "";
       const configuredLocation = locationId
         ? locationsById.get(locationId)
         : undefined;
       const locationName =
-        String(configuredLocation?.name || employee?.locationName || "").trim() ||
-        "غير محدد";
+        locationHistoryQuality === "unverified"
+          ? "غير موثق تاريخياً"
+          : locationHistoryQuality === "current-day"
+            ? String(
+                row.locationName ||
+                  configuredLocation?.name ||
+                  "",
+              ).trim() || "غير محدد"
+            : String(row.locationName || "").trim() || "غير محدد";
       const groupId = locationId || `name:${locationName}`;
       const configuredColor = (
         configuredLocation as { color?: string } | undefined
@@ -497,9 +518,17 @@ export default function DailyAttendanceReports() {
 
     const specialtyIndex = (row: ProfessionalAttendanceRow) => {
       const employee = employeesById.get(String(row.employeeId));
-      const specialties = Array.isArray(employee?.specialties)
-        ? employee.specialties.map((item) => String(item))
-        : [];
+      const specialtyHistoryQuality =
+        row.specialtyHistoryQuality ||
+        row.assignmentHistoryQuality ||
+        "unverified";
+      const specialties = Array.isArray(row.specialties) &&
+        specialtyHistoryQuality !== "unverified"
+        ? row.specialties.map((item) => String(item))
+        : specialtyHistoryQuality === "current-day" &&
+            Array.isArray(employee?.specialties)
+          ? employee.specialties.map((item) => String(item))
+          : [];
       const index = specialties.reduce((best, specialty) => {
         const current = specialtyOrder.indexOf(specialty);
         return current >= 0 && (best < 0 || current < best) ? current : best;
@@ -630,6 +659,48 @@ export default function DailyAttendanceReports() {
   const exportExcel = () => {
     if (!report) return;
 
+    const assignmentForExport = (row: ProfessionalAttendanceRow) => {
+      const locationQuality =
+        row.locationHistoryQuality ||
+        row.assignmentHistoryQuality ||
+        "unverified";
+      const locationId =
+        locationQuality === "unverified" ? "" : String(row.locationId || "");
+      const configuredLocation = locationId
+        ? (reportSettings.locations || []).find(
+            (location) => String(location.id) === locationId,
+          )
+        : undefined;
+      const location =
+        locationQuality === "unverified"
+          ? "غير موثق تاريخياً"
+          : locationQuality === "current-day"
+            ? String(row.locationName || configuredLocation?.name || "").trim() ||
+              "غير محدد"
+            : String(row.locationName || "").trim() || "غير محدد";
+
+      const specialtyQuality =
+        row.specialtyHistoryQuality ||
+        row.assignmentHistoryQuality ||
+        "unverified";
+      if (specialtyQuality === "unverified") {
+        return { location, specialty: "غير موثق تاريخياً" };
+      }
+      const currentEmployee = employees.find(
+        (employee) => String(employee.id) === String(row.employeeId),
+      );
+      const specialties =
+        specialtyQuality === "current-day" && !Array.isArray(row.specialties)
+          ? currentEmployee?.specialties || []
+          : row.specialties || [];
+      const specialty = specialties
+        .map((item) => String(item).trim())
+        .filter((item) => item && item.toLocaleLowerCase() !== "general")
+        .join("، ") || "غير محدد";
+
+      return { location, specialty };
+    };
+
     downloadProfessionalAttendanceReport({
       mode:
         report.days === 1 ? "daily" : report.days <= 31 ? "monthly" : "annual",
@@ -646,38 +717,48 @@ export default function DailyAttendanceReports() {
         off: item.rest,
         worked: item.workedMinutes,
       })),
-      dailyRows: rows.map((row) => ({
-        employee: row.employeeName,
-        jobNumber: row.jobNumber,
-        specialty: row.attendanceSource,
-        date: row.attendanceDay,
-        day: row.attendanceDay,
-        status: labels[reportStatus(row)] || reportStatus(row),
-        dataQuality: getAttendanceDataQualityLabel(row.historicalDataQuality),
-        checkIn: row.checkInAt || "—",
-        checkOut: row.checkOutAt || "—",
-        worked: fmt(row.workedMinutes || 0),
-        late: row.lateMinutes,
-        early: row.earlyLeaveMinutes,
-        detail: row.notes || getExceptionLabel(row.exceptionCode, row.status),
-      })),
+      dailyRows: rows.map((row) => {
+        const assignment = assignmentForExport(row);
+        return {
+          employee: row.employeeName,
+          jobNumber: row.jobNumber,
+          location: assignment.location,
+          specialty: assignment.specialty,
+          attendanceSource: row.attendanceSource,
+          date: row.attendanceDay,
+          day: row.attendanceDay,
+          status: labels[reportStatus(row)] || reportStatus(row),
+          dataQuality: getAttendanceDataQualityLabel(row.historicalDataQuality),
+          checkIn: row.checkInAt || "—",
+          checkOut: row.checkOutAt || "—",
+          worked: fmt(row.workedMinutes || 0),
+          late: row.lateMinutes,
+          early: row.earlyLeaveMinutes,
+          detail: row.notes || getExceptionLabel(row.exceptionCode, row.status),
+        };
+      }),
       chartData: statusData.map(({ name, value }) => ({ label: name, value })),
       absenceRows: rows
         .filter((row) => row.status === "ABSENT")
-        .map((row) => ({
-          employee: row.employeeName,
-          jobNumber: row.jobNumber,
-          specialty: row.attendanceSource,
-          date: row.attendanceDay,
-          day: row.attendanceDay,
-          status: "غائب",
-          checkIn: "—",
-          checkOut: "—",
-          worked: "—",
-          late: 0,
-          early: 0,
-          detail: getExceptionLabel(row.exceptionCode, row.status),
-        })),
+        .map((row) => {
+          const assignment = assignmentForExport(row);
+          return {
+            employee: row.employeeName,
+            jobNumber: row.jobNumber,
+            location: assignment.location,
+            specialty: assignment.specialty,
+            attendanceSource: row.attendanceSource,
+            date: row.attendanceDay,
+            day: row.attendanceDay,
+            status: "غائب",
+            checkIn: "—",
+            checkOut: "—",
+            worked: "—",
+            late: 0,
+            early: 0,
+            detail: getExceptionLabel(row.exceptionCode, row.status),
+          };
+        }),
     });
   };
 
@@ -856,7 +937,7 @@ export default function DailyAttendanceReports() {
                 <div className="global-attendance-print-site-title">
                   <MapPin
                     aria-hidden="true"
-                    style={{ color: getPrintSitePinColor(group.color, index) }}
+                    style={{ color: getPrintSitePinColor(group.color, group.id) }}
                   />
                   <span>موقع العمل: {group.name}</span>
                 </div>
@@ -876,9 +957,22 @@ export default function DailyAttendanceReports() {
                       const employee = employees.find(
                         (item) => String(item.id) === String(r.employeeId),
                       );
-                      const specialty = employee?.specialties
-                        ?.map((item) => String(item).trim())
-                        .find((item) => item && item.toLocaleLowerCase() !== "general") || "غير محدد";
+                      const specialtyHistoryQuality =
+                        r.specialtyHistoryQuality ||
+                        r.assignmentHistoryQuality ||
+                        "unverified";
+                      const specialtySource =
+                        specialtyHistoryQuality === "unverified"
+                          ? []
+                          : specialtyHistoryQuality === "current-day"
+                            ? employee?.specialties || []
+                            : r.specialties || [];
+                      const specialty = specialtySource
+                        .map((item) => String(item).trim())
+                        .find((item) => item && item.toLocaleLowerCase() !== "general") ||
+                        (specialtyHistoryQuality === "unverified"
+                          ? "غير موثق تاريخياً"
+                          : "غير محدد");
                       return (
                         <tr key={`${r.attendanceDay}-${r.employeeId}`}>
                           <td className="global-attendance-print-center">{index + 1}</td>

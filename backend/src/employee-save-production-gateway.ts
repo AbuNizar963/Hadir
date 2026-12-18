@@ -15,6 +15,7 @@ import {
   validateEmployeeArrayFields,
   validateEmployeeBooleanFields,
 } from "./employee-input-validation";
+import { normalizeEmployeeSpecialties } from "./employee-assignment-history";
 
 type Env = {
   DB: D1Database;
@@ -538,6 +539,13 @@ async function saveEmployee(
     else if (requestedStatus === "suspended") lifecycleEventTypes.push("SUSPEND");
     else lifecycleEventTypes.push("TERMINATE");
   }
+  if (body.locationId !== undefined) {
+    body.locationId =
+      body.locationId == null || String(body.locationId).trim() === ""
+        ? null
+        : String(body.locationId).trim();
+  }
+
   const transferChanges: Record<string, { from: unknown; to: unknown }> = {};
   for (const [bodyKey, column] of [
     ["organizationId", "organization_id"],
@@ -550,6 +558,60 @@ async function saveEmployee(
     if (String(nextValue ?? "") !== String(current[column] ?? "")) {
       transferChanges[column] = { from: current[column] ?? null, to: nextValue };
     }
+  }
+  if (body.specialties !== undefined) {
+    let previousSpecialties: unknown;
+    try {
+      previousSpecialties = JSON.parse(String(current.specialties_json || "[]"));
+    } catch {
+      return json(
+        { error: "تعذر حفظ سجل الاختصاص التاريخي لأن بيانات اختصاص الموظف الحالية غير صالحة" },
+        409,
+        o,
+      );
+    }
+    if (!Array.isArray(previousSpecialties)) {
+      return json(
+        { error: "تعذر حفظ سجل الاختصاص التاريخي لأن بيانات اختصاص الموظف الحالية غير صالحة" },
+        409,
+        o,
+      );
+    }
+    const nextSpecialties = normalizeEmployeeSpecialties(
+      body.specialties as unknown[],
+    );
+    body.specialties = nextSpecialties;
+    if (JSON.stringify(previousSpecialties) !== JSON.stringify(nextSpecialties)) {
+      transferChanges.specialties_json = {
+        from: JSON.stringify(previousSpecialties),
+        to: JSON.stringify(nextSpecialties),
+      };
+    }
+  }
+  let locationNames: { from: string | null; to: string | null } | undefined;
+  const locationChange = transferChanges.location_id;
+  if (locationChange) {
+    const locationIds = [locationChange.from, locationChange.to]
+      .map((value) => String(value ?? "").trim())
+      .filter(Boolean);
+    const locationNameById = new Map<string, string>();
+    if (locationIds.length) {
+      const placeholders = locationIds.map(() => "?").join(",");
+      const locationRows = await env.DB.prepare(
+        `SELECT id,name FROM locations WHERE id IN (${placeholders})`,
+      ).bind(...locationIds).all<{ id: string; name: string }>();
+      for (const row of locationRows.results || [])
+        locationNameById.set(String(row.id), String(row.name));
+    }
+    const nextLocationId =
+      locationChange.to == null ? null : String(locationChange.to).trim();
+    if (nextLocationId && !locationNameById.has(nextLocationId)) {
+      return json({ error: "موقع العمل المحدد غير موجود" }, 400, o);
+    }
+    locationNames = {
+      from: locationChange.from == null ? null : locationNameById.get(String(locationChange.from)) || null,
+      to: locationChange.to == null ? null : locationNameById.get(String(locationChange.to)) || null,
+    };
   }
   if (Object.keys(transferChanges).length) lifecycleEventTypes.push("TRANSFER");
   const textMap: Record<string, string> = {
@@ -804,53 +866,72 @@ async function saveEmployee(
       const lifecycleTable = await env.DB.prepare(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='employee_lifecycle_events' LIMIT 1",
       ).first<{ name: string }>();
-      if (lifecycleTable) {
-        const triggers = await env.DB.prepare(
-          "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN ('employee_lifecycle_immutable_update','employee_lifecycle_immutable_delete')",
-        ).all<{ name: string }>();
-        const triggerNames = new Set((triggers.results || []).map((row) => row.name));
-        if (!triggerNames.has("employee_lifecycle_immutable_update") || !triggerNames.has("employee_lifecycle_immutable_delete")) {
-          return json({ error: "يلزم إكمال ترقية سجل دورة حياة الموظف قبل تغيير حالته" }, 503, o);
-        }
-        for (const eventType of lifecycleEventTypes) {
-          const defaultReason = eventType === "TRANSFER"
-            ? "تحديث الارتباط المؤسسي للموظف"
-            : "تغيير حالة الموظف من لوحة إدارة الموظفين";
-          const lifecycleReason = String(body.lifecycleReason || body.reason || "").trim() || defaultReason;
-          const eventData = {
-            previousStatus: currentStatus,
-            nextStatus: requestedStatus,
-            transferChanges,
-            source: "employee-save",
-          };
-          statements.push(
-            env.DB.prepare(
-              "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
-            ).bind(
-              crypto.randomUUID(),
-              id,
-              eventType,
-              systemDay,
-              JSON.stringify(eventData),
-              lifecycleReason,
-              a.id,
-              timestamp,
-            ),
-          );
-          statements.push(
-            env.DB.prepare(
-              "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) VALUES(?,?,?,?,?,?,?)",
-            ).bind(
-              crypto.randomUUID(),
-              a.id,
-              a.name,
-              `employee:lifecycle:${eventType.toLowerCase()}`,
-              id,
-              JSON.stringify({ effectiveDate: systemDay, reason: lifecycleReason, transferChanges }),
-              timestamp,
-            ),
-          );
-        }
+      if (!lifecycleTable) {
+        return json(
+          {
+            error: "يلزم إكمال ترقية سجل دورة حياة الموظف قبل تغيير بياناته؛ لم يتم حفظ أي تعديل.",
+          },
+          503,
+          o,
+        );
+      }
+
+      const triggers = await env.DB.prepare(
+        "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN ('employee_lifecycle_immutable_update','employee_lifecycle_immutable_delete')",
+      ).all<{ name: string }>();
+      const triggerNames = new Set((triggers.results || []).map((row) => row.name));
+      if (
+        !triggerNames.has("employee_lifecycle_immutable_update") ||
+        !triggerNames.has("employee_lifecycle_immutable_delete")
+      ) {
+        return json(
+          {
+            error: "يلزم إكمال ترقية سجل دورة حياة الموظف قبل تغيير بياناته؛ لم يتم حفظ أي تعديل.",
+          },
+          503,
+          o,
+        );
+      }
+
+      for (const eventType of lifecycleEventTypes) {
+        const defaultReason = eventType === "TRANSFER"
+          ? "تحديث الارتباط المؤسسي للموظف"
+          : "تغيير حالة الموظف من لوحة إدارة الموظفين";
+        const lifecycleReason = String(body.lifecycleReason || body.reason || "").trim() || defaultReason;
+        const eventData = {
+          previousStatus: currentStatus,
+          nextStatus: requestedStatus,
+          transferChanges,
+          locationNames,
+          source: "employee-save",
+        };
+        statements.push(
+          env.DB.prepare(
+            "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
+          ).bind(
+            crypto.randomUUID(),
+            id,
+            eventType,
+            systemDay,
+            JSON.stringify(eventData),
+            lifecycleReason,
+            a.id,
+            timestamp,
+          ),
+        );
+        statements.push(
+          env.DB.prepare(
+            "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) VALUES(?,?,?,?,?,?,?)",
+          ).bind(
+            crypto.randomUUID(),
+            a.id,
+            a.name,
+            `employee:lifecycle:${eventType.toLowerCase()}`,
+            id,
+            JSON.stringify({ effectiveDate: systemDay, reason: lifecycleReason, transferChanges }),
+            timestamp,
+          ),
+        );
       }
     }
     if (policyMinutes !== undefined) {
