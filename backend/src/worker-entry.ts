@@ -202,7 +202,7 @@ export default {
       if (!archiveDeleteAllowed(a))
         return json({ error: "تجهيز الأرشيف متاح للمالك فقط" }, 403, o);
       try {
-        const body = await request.json().catch(() => ({}) as any);
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
         const cursor = Math.max(0, Math.floor(Number(body?.cursor || 0)));
         const employeeCursor = Math.max(
           0,
