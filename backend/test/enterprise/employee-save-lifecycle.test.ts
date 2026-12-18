@@ -805,7 +805,7 @@ test("employee location and specialty changes are captured together in immutable
         authorization: `Bearer ${token}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify({ locationId: "main", specialties: ["طوارئ"] }),
+      body: JSON.stringify({ locationId: "main", specialties: [" طوارئ ", "طوارئ"] }),
     }),
     { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
     {} as ExecutionContext,
@@ -832,4 +832,62 @@ test("employee location and specialty changes are captured together in immutable
     from: "الموقع السابق",
     to: "المقر الرئيسي",
   });
+});
+
+
+test("employee assignment changes fail closed when immutable lifecycle history is unavailable", async () => {
+  const d1 = createTestDb();
+  d1.d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY,user_id TEXT NOT NULL,user_type TEXT NOT NULL,role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL,last_seen_at TEXT NOT NULL,revoked_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS employee_checkout_policies (
+      employee_id TEXT PRIMARY KEY,early_checkout_minutes INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL
+    );
+    CREATE TABLE locations (
+      id TEXT PRIMARY KEY,name TEXT NOT NULL,lat REAL NOT NULL,lng REAL NOT NULL,radius_meters REAL NOT NULL
+    );
+    ALTER TABLE employees ADD COLUMN specialties_json TEXT NOT NULL DEFAULT '[]';
+    INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at)
+      VALUES('owner-no-history','owner-no-history','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z');
+    INSERT INTO locations(id,name,lat,lng,radius_meters)
+      VALUES('main','المقر الرئيسي',0,0,100);
+    INSERT INTO employees(id,job_number,name,status,location_id,specialties_json)
+      VALUES('emp-no-history','778','موظف بلا سجل','active',NULL,'[]');
+    DROP TABLE employee_lifecycle_events;
+  `);
+
+  const token = "employee-assignment-no-history-test-token";
+  const now = new Date().toISOString();
+  await d1.DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind(
+    "session-no-history",
+    "owner-no-history",
+    "admin",
+    "owner",
+    await tokenHash(token),
+    now,
+    now,
+  ).run();
+
+  const response = await employeeSaveGateway.fetch(
+    new Request("https://hadir.test/api/employees/emp-no-history", {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ locationId: "main" }),
+    }),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(response.status, 503, await response.text());
+  const employee = await d1.DB.prepare(
+    "SELECT location_id AS locationId FROM employees WHERE id='emp-no-history'",
+  ).first<any>();
+  assert.equal(employee?.locationId, null);
 });
