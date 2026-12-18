@@ -1,4 +1,3 @@
-
 type ResetIdempotencyRecord = {
   key: string;
   requestId: string;
@@ -20,7 +19,8 @@ const RESET_RECORD_PREFIX = "reset:idempotency:";
 const RESET_ACTIVE_KEY = "reset:active";
 const RESET_RECORD_TTL_MS = 24 * 60 * 60 * 1000;
 const RESET_LOCK_TTL_MS = 2 * 60 * 60 * 1000;
-const RESET_KEY_PATTERN = /^reset-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const RESET_KEY_PATTERN =
+  /^reset-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const REQUEST_ID_PATTERN = /^req_[a-zA-Z0-9_-]{8,64}$/;
 
 export interface RealtimeEnv {
@@ -38,8 +38,10 @@ export function registerRealtimeSession(
   socket: WebSocket,
 ): void {
   const previous = sessions.get(userId);
+
   if (previous && previous !== socket) {
     sessions.delete(userId);
+
     try {
       previous.close(1000, "Replaced by a newer session");
     } catch {
@@ -48,9 +50,13 @@ export function registerRealtimeSession(
   }
 
   sessions.set(userId, socket);
+
   const removeIfCurrent = () => {
-    if (sessions.get(userId) === socket) sessions.delete(userId);
+    if (sessions.get(userId) === socket) {
+      sessions.delete(userId);
+    }
   };
+
   socket.addEventListener("close", removeIfCurrent);
   socket.addEventListener("error", removeIfCurrent);
 }
@@ -61,14 +67,18 @@ export function broadcastRealtimeSessions(
   message: string,
 ): number {
   let delivered = 0;
+
   for (const [userId, socket] of sessions) {
     try {
       socket.send(message);
       delivered += 1;
     } catch {
-      if (sessions.get(userId) === socket) sessions.delete(userId);
+      if (sessions.get(userId) === socket) {
+        sessions.delete(userId);
+      }
     }
   }
+
   return delivered;
 }
 
@@ -81,81 +91,175 @@ export class HadirRealtime {
     const url = new URL(request.url);
 
     if (url.pathname === "/reset-lock/acquire" && request.method === "POST") {
-      const body = await request.json().catch(() => null) as { key?: unknown; requestId?: unknown; mode?: unknown } | null;
+      const body = (await request.json().catch(() => null)) as {
+        key?: unknown;
+        requestId?: unknown;
+        mode?: unknown;
+      } | null;
+
       const key = typeof body?.key === "string" ? body.key : "";
-      const requestId = typeof body?.requestId === "string" ? body.requestId : "";
+      const requestId =
+        typeof body?.requestId === "string" ? body.requestId : "";
       const mode = body?.mode;
-      if (!RESET_KEY_PATTERN.test(key) || !REQUEST_ID_PATTERN.test(requestId) || !["operational", "full"].includes(String(mode)))
-        return Response.json({ ok: false, state: "invalid" }, { status: 400 });
+
+      if (
+        !RESET_KEY_PATTERN.test(key) ||
+        !REQUEST_ID_PATTERN.test(requestId) ||
+        !["operational", "full"].includes(String(mode))
+      ) {
+        return Response.json(
+          { ok: false, state: "invalid" },
+          { status: 400 },
+        );
+      }
 
       const now = Date.now();
       const result = await this.state.storage.transaction(async (txn) => {
-        const storedRecords = await txn.list<ResetIdempotencyRecord>({ prefix: RESET_RECORD_PREFIX, limit: 100 });
+        const storedRecords = await txn.list<ResetIdempotencyRecord>({
+          prefix: RESET_RECORD_PREFIX,
+          limit: 100,
+        });
+
         for (const [storedKey, storedRecord] of storedRecords) {
-          if (storedRecord.expiresAt <= now) await txn.delete(storedKey);
+          if (storedRecord.expiresAt <= now) {
+            await txn.delete(storedKey);
+          }
         }
+
         const recordKey = RESET_RECORD_PREFIX + key;
         const existing = await txn.get<ResetIdempotencyRecord>(recordKey);
+
         if (existing && existing.expiresAt > now) {
-          if (existing.mode !== mode) return { state: "key_conflict" };
-          if (existing.status === "completed" || existing.status === "failed")
-            return { state: "replay", response: existing.response, status: existing.status, httpStatus: existing.httpStatus };
+          if (existing.mode !== mode) {
+            return { state: "key_conflict" };
+          }
+
+          if (
+            existing.status === "completed" ||
+            existing.status === "failed"
+          ) {
+            return {
+              state: "replay",
+              response: existing.response,
+              status: existing.status,
+              httpStatus: existing.httpStatus,
+            };
+          }
+
           return { state: "in_progress" };
         }
 
         const active = await txn.get<ActiveResetLock>(RESET_ACTIVE_KEY);
-        if (active && active.expiresAt > now)
+
+        if (active && active.expiresAt > now) {
           return { state: "busy" };
+        }
 
         const record: ResetIdempotencyRecord = {
-          key, requestId, mode: mode as "operational" | "full", status: "running", createdAt: now,
+          key,
+          requestId,
+          mode: mode as "operational" | "full",
+          status: "running",
+          createdAt: now,
           expiresAt: now + RESET_RECORD_TTL_MS,
         };
-        await txn.put(RESET_ACTIVE_KEY, { key, requestId, expiresAt: now + RESET_LOCK_TTL_MS } satisfies ActiveResetLock);
+
+        await txn.put(RESET_ACTIVE_KEY, {
+          key,
+          requestId,
+          expiresAt: now + RESET_LOCK_TTL_MS,
+        } satisfies ActiveResetLock);
         await txn.put(recordKey, record);
+
         return { state: "acquired" };
       });
-      return Response.json({ ok: true, ...result }, { status: result.state === "acquired" || result.state === "replay" ? 200 : 409 });
+
+      const status =
+        result.state === "acquired" || result.state === "replay" ? 200 : 409;
+
+      return Response.json({ ok: true, ...result }, { status });
     }
 
     if (url.pathname === "/reset-lock/finish" && request.method === "POST") {
-      const body = await request.json().catch(() => null) as {
-        key?: unknown; requestId?: unknown; status?: unknown; response?: unknown; httpStatus?: unknown;
+      const body = (await request.json().catch(() => null)) as {
+        key?: unknown;
+        requestId?: unknown;
+        status?: unknown;
+        response?: unknown;
+        httpStatus?: unknown;
       } | null;
+
       const key = typeof body?.key === "string" ? body.key : "";
-      const requestId = typeof body?.requestId === "string" ? body.requestId : "";
+      const requestId =
+        typeof body?.requestId === "string" ? body.requestId : "";
       const status = body?.status;
-      if (!RESET_KEY_PATTERN.test(key) || !REQUEST_ID_PATTERN.test(requestId) || !["completed", "failed"].includes(String(status)))
+
+      if (
+        !RESET_KEY_PATTERN.test(key) ||
+        !REQUEST_ID_PATTERN.test(requestId) ||
+        !["completed", "failed"].includes(String(status))
+      ) {
         return Response.json({ ok: false }, { status: 400 });
+      }
 
       const now = Date.now();
       const finished = await this.state.storage.transaction(async (txn) => {
         const recordKey = RESET_RECORD_PREFIX + key;
         const existing = await txn.get<ResetIdempotencyRecord>(recordKey);
-        if (!existing || existing.requestId !== requestId || existing.status !== "running")
+
+        if (
+          !existing ||
+          existing.requestId !== requestId ||
+          existing.status !== "running"
+        ) {
           return false;
-        await txn.put(recordKey, {
-          ...existing,
-          status: status as "completed" | "failed",
-          response: body?.response,
-          httpStatus: Number.isInteger(body?.httpStatus) && [200, 207, 500].includes(Number(body?.httpStatus)) ? Number(body?.httpStatus) : status === "failed" ? 500 : 200,
-          expiresAt: now + RESET_RECORD_TTL_MS,
-        } satisfies ResetIdempotencyRecord);
+        }
+
+        const httpStatus =
+          Number.isInteger(body?.httpStatus) &&
+          [200, 207, 500].includes(Number(body.httpStatus))
+            ? Number(body.httpStatus)
+            : status === "failed"
+              ? 500
+              : 200;
+
+        await txn.put(
+          recordKey,
+          {
+            ...existing,
+            status: status as "completed" | "failed",
+            response: body?.response,
+            httpStatus,
+            expiresAt: now + RESET_RECORD_TTL_MS,
+          } satisfies ResetIdempotencyRecord,
+        );
+
         const active = await txn.get<ActiveResetLock>(RESET_ACTIVE_KEY);
-        if (active?.key === key && active.requestId === requestId)
+
+        if (active?.key === key && active.requestId === requestId) {
           await txn.delete(RESET_ACTIVE_KEY);
+        }
+
         return true;
       });
-      return Response.json({ ok: finished }, { status: finished ? 200 : 409 });
+
+      return Response.json(
+        { ok: finished },
+        { status: finished ? 200 : 409 },
+      );
     }
 
     if (url.pathname === "/connect" && request.method === "GET") {
       const userId = url.searchParams.get("userId");
-      if (!userId) return new Response("Missing userId", { status: 400 });
+
+      if (!userId) {
+        return new Response("Missing userId", { status: 400 });
+      }
 
       const pair = new WebSocketPair();
       const client = pair[0];
       const server = pair[1];
+
       server.accept();
       registerRealtimeSession(this.sessions, userId, server);
 
@@ -166,15 +270,20 @@ export class HadirRealtime {
           timestamp: new Date().toISOString(),
         }),
       );
+
       return new Response(null, { status: 101, webSocket: client });
     }
 
     if (url.pathname === "/broadcast" && request.method === "POST") {
       const payload = await request.json().catch(() => null);
-      if (!payload) return new Response("Invalid payload", { status: 400 });
+
+      if (!payload) {
+        return new Response("Invalid payload", { status: 400 });
+      }
 
       const message = JSON.stringify(payload);
       const delivered = broadcastRealtimeSessions(this.sessions, message);
+
       return Response.json({ ok: true, delivered });
     }
 
