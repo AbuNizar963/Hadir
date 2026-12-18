@@ -7,6 +7,7 @@ import {
   findMissingFactEmployeeDays,
   findMissingFactRanges,
   shouldUseLiveSnapshotForStaleFactCheck,
+  resolvePublicAssignmentFields,
 } from "../../src/professional-attendance-report-engine";
 
 test("missing reporting facts are grouped into contiguous date ranges", () => {
@@ -415,3 +416,60 @@ test("assignment history stays unverified before its baseline and when location 
   assert.deepEqual(malformedSpecialtyEvidence.specialties, []);
 });
 
+
+
+test("public report rows preserve verified live assignment fields without a stored snapshot", () => {
+  const result = resolvePublicAssignmentFields({
+    scheduleSnapshotJson: "{}",
+    locationId: "site-current",
+    locationName: "الموقع الحالي",
+    specialties: ["طوارئ"],
+    assignmentHistoryQuality: "current-day",
+    locationHistoryQuality: "current-day",
+    specialtyHistoryQuality: "current-day",
+  });
+
+  assert.equal(result.locationId, "site-current");
+  assert.equal(result.locationName, "الموقع الحالي");
+  assert.deepEqual(result.specialties, ["طوارئ"]);
+  assert.equal(result.locationHistoryQuality, "current-day");
+});
+
+test("public report rows never leak current assignment into an unverified historical day", () => {
+  const result = resolvePublicAssignmentFields({
+    scheduleSnapshotJson: "{}",
+    locationId: "site-current",
+    locationName: "الموقع الحالي",
+    specialties: ["طوارئ"],
+    assignmentHistoryQuality: "unverified",
+    locationHistoryQuality: "unverified",
+    specialtyHistoryQuality: "unverified",
+  });
+
+  assert.equal(result.locationId, null);
+  assert.equal(result.locationName, null);
+  assert.deepEqual(result.specialties, []);
+  assert.equal(result.locationHistoryQuality, "unverified");
+});
+
+test("verified historical assignment snapshots remain authoritative over fact-row fallbacks", () => {
+  const result = resolvePublicAssignmentFields({
+    scheduleSnapshotJson: JSON.stringify({
+      assignment: {
+        locationId: "site-historical",
+        locationName: "الموقع التاريخي",
+        specialties: ["تمريض"],
+        locationHistoryQuality: "lifecycle-reconstructed",
+        specialtyHistoryQuality: "lifecycle-reconstructed",
+      },
+    }),
+    locationId: "site-current",
+    locationName: "الموقع الحالي",
+    specialties: ["طوارئ"],
+    assignmentHistoryQuality: "lifecycle-reconstructed",
+  });
+
+  assert.equal(result.locationId, "site-historical");
+  assert.equal(result.locationName, "الموقع التاريخي");
+  assert.deepEqual(result.specialties, ["تمريض"]);
+});
