@@ -505,7 +505,7 @@ export async function handleRequests(
         origin,
       );
     }
-    const recipients = await getRequestNotificationRecipients(
+    const recipients = await getRequestNotificationRecipientRoles(
       env.DB,
       employee.id,
     );
