@@ -164,6 +164,7 @@ export async function materializeDay(
     (locationRows.results || []).map((row: any) => [String(row.id), String(row.color || "")]),
   );
   const dayStartIso = localMidnightUtc(day, timezone).toISOString();
+  const dayEndIso = localMidnightUtc(addDays(day, 1), timezone).toISOString();
 
   const requestResult = employeeId
     ? await env.DB.prepare(
@@ -291,7 +292,14 @@ export async function materializeDay(
     const historyAtDayStart = employeeHistory.find((item) =>
       Date.parse(String(item.effectiveFrom || "")) <= Date.parse(dayStartIso) &&
       (!item.effectiveTo || Date.parse(String(item.effectiveTo)) > Date.parse(dayStartIso)),
-    ) || employeeHistory[employeeHistory.length - 1];
+    ) || employeeHistory
+      .filter((item) => {
+        const effectiveFrom = Date.parse(String(item.effectiveFrom || ""));
+        return effectiveFrom >= Date.parse(dayStartIso) && effectiveFrom < Date.parse(dayEndIso);
+      })
+      .sort((left, right) =>
+        Date.parse(String(left.effectiveFrom || "")) - Date.parse(String(right.effectiveFrom || "")),
+      )[0] || null;
     const locationSnapshot = historyAtCheckIn
       || (!checkInEvent?.locationId ? historyAtDayStart : null)
       || null;

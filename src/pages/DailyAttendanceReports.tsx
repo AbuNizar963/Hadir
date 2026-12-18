@@ -856,7 +856,7 @@ export default function DailyAttendanceReports() {
               </div>
             </header>
 
-            {printGroups.map((group, index) => (
+            {printGroups.map((group) => (
               <section key={group.id} className="global-attendance-print-site" dir="rtl">
                 <div className="global-attendance-print-site-title">
                   <MapPin
