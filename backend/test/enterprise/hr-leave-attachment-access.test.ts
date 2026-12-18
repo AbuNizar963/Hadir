@@ -130,6 +130,8 @@ test("attachment upload rejects MIME-spoofed content before writing to R2", asyn
 
 test("successful leave attachment downloads are recorded before the file is served", async () => {
   const { DB } = seedAttachmentDb();
+  await DB.prepare("UPDATE hr_leave_attachments SET file_name=? WHERE id=?")
+    .bind("مرفق طبي.pdf", "attachment-1").run();
   const response = await handleHrLeaveApi(
     request("/api/hr/leave-requests/leave-1/attachments/attachment-1"),
     {
@@ -142,6 +144,7 @@ test("successful leave attachment downloads are recorded before the file is serv
     "*",
   );
   assert.equal(response?.status, 200);
+  assert.match(response!.headers.get("content-disposition") || "", /filename\*=UTF-8\x27\x27%D9%85%D8%B1%D9%81%D9%82/);
   assert.equal(await response!.text(), "private PDF bytes");
   const audit = await DB.prepare(
     "SELECT action,subject,detail FROM enterprise_audit_log WHERE action='HR_LEAVE_ATTACHMENT_DOWNLOADED'",
