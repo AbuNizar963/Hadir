@@ -2,7 +2,7 @@ import { administratorCanAccessEmployee } from "./organizational-scope";
 import { applyMainLocationSettings } from "./main-location-settings";
 type Env = {
   DB: D1Database;
-  PROFILE_IMAGES: R2Bucket;
+  PROFILE_IMAGES?: R2Bucket;
   JWT_SECRET?: string;
   APP_ORIGIN?: string;
   OWNER_RECOVERY_CODE?: string;
