@@ -983,6 +983,7 @@ export async function materializeDay(
               AND excluded.historical_data_quality = 'reconstructed'
             THEN CASE
               WHEN json_valid(attendance_reporting_facts.schedule_snapshot_json)
+                AND json_type(attendance_reporting_facts.schedule_snapshot_json) = 'object'
                 AND json_type(excluded.schedule_snapshot_json, '$.assignment') = 'object'
               THEN json_patch(
                 attendance_reporting_facts.schedule_snapshot_json,
