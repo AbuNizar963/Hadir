@@ -209,6 +209,8 @@ async function mapWithConcurrency<T, R>(
 ): Promise<R[]> {
   const results = new Array<R>(items.length);
   let nextIndex = 0;
+  let failed = false;
+  let firstError: unknown;
   const workerCount = Math.min(
     items.length,
     Math.max(1, Math.floor(concurrency)),
@@ -216,14 +218,24 @@ async function mapWithConcurrency<T, R>(
 
   await Promise.all(
     Array.from({ length: workerCount }, async () => {
-      while (true) {
+      while (!failed) {
         const index = nextIndex++;
         if (index >= items.length) return;
-        results[index] = await mapper(items[index], index);
+
+        try {
+          results[index] = await mapper(items[index], index);
+        } catch (error) {
+          if (!failed) {
+            failed = true;
+            firstError = error;
+          }
+          return;
+        }
       }
     }),
   );
 
+  if (failed) throw firstError;
   return results;
 }
 
