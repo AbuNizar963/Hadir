@@ -574,7 +574,7 @@ test("employee location history preserves assignment periods across transfers", 
   await DB.prepare("UPDATE employees SET location_id='history-branch' WHERE id='history-employee'").run();
   await DB.prepare("UPDATE employees SET location_id='main' WHERE id='history-employee'").run();
   const history = await DB.prepare(
-    "SELECT location_id,effective_from,effective_to,source FROM employee_location_history WHERE employee_id=? ORDER BY effective_from ASC,recorded_at ASC",
+    "SELECT location_id,effective_from,effective_to,source FROM employee_location_history WHERE employee_id=? ORDER BY rowid ASC",
   ).bind("history-employee").all<any>();
   assert.equal(history.results.length, 3);
   assert.equal(history.results[0].location_id, "main");
@@ -646,6 +646,7 @@ test("renaming a specialty removes duplicate normalized names from employee reco
       role TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
       created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, revoked_at TEXT
     );
+    ALTER TABLE employees ADD COLUMN specialties_json TEXT NOT NULL DEFAULT '[]';
     INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at)
       VALUES('rename-specialty-owner','rename-specialty-owner','hash','مالك الاختصاص','owner',1,'2026-01-01');
     INSERT INTO employees(id,job_number,name,status,specialties_json)
