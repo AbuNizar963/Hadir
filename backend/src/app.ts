@@ -1165,29 +1165,131 @@ export default {
         !Number.isFinite(lng) || lng < -180 || lng > 180 ||
         !Number.isFinite(radiusMeters) || radiusMeters <= 0)
         return json({ error: "بيانات الموقع غير صحيحة" }, 400, origin);
-      const colorSetting = await env.DB.prepare("SELECT value FROM settings WHERE key='locationColors' LIMIT 1").first<{ value: string }>();
-      let colors: Record<string, string> = {};
+      const colorSetting = await env.DB.prepare(
+        "SELECT value FROM settings WHERE key='locationColors' LIMIT 1",
+      ).first<{ value: string }>();
       try {
         const parsed = JSON.parse(String(colorSetting?.value || "{}"));
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
           throw new Error("Invalid location color map");
-        colors = parsed as Record<string, string>;
+        }
       } catch {
-        return json({ error: "تعذر قراءة ألوان المواقع؛ لم يتم حفظ أي تغيير" }, 409, origin);
+        return json(
+          { error: "تعذر قراءة ألوان المواقع؛ لم يتم حفظ أي تغيير" },
+          409,
+          origin,
+        );
       }
-      if (color) colors[id] = color;
-      else delete colors[id];
+
+      const existingLocation = await env.DB.prepare(
+        "SELECT id,name FROM locations WHERE id=? LIMIT 1",
+      ).bind(id).first<{ id: string; name: string }>();
+      const isRename = Boolean(existingLocation && existingLocation.name !== name);
+      const assignedEmployees = isRename
+        ? await env.DB.prepare(
+            "SELECT id FROM employees WHERE location_id=?",
+          ).bind(id).all<{ id: string }>()
+        : { results: [] as Array<{ id: string }> };
+
+      let lifecycleMetadata: LifecycleWriteMetadata | null = null;
+      if (isRename && (assignedEmployees.results || []).length > 0) {
+        try {
+          lifecycleMetadata = await getLifecycleWriteMetadata(
+            env.DB,
+            env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
+          );
+        } catch {
+          return json(
+            { error: "تعذر حفظ اسم الموقع في السجل التاريخي؛ لم يتم تغيير الموقع." },
+            503,
+            origin,
+          );
+        }
+      }
+
+      const statements: D1PreparedStatement[] = [];
+      if (isRename && lifecycleMetadata) {
+        const reason = "إعادة تسمية موقع العمل";
+        const eventData = JSON.stringify({
+          transferChanges: { location_id: { from: id, to: id } },
+          locationNames: {
+            from: existingLocation?.name || null,
+            to: name,
+          },
+          source: "location-rename",
+        });
+        const auditDetail = JSON.stringify({
+          effectiveDate: lifecycleMetadata.effectiveDate,
+          reason,
+          transferChanges: { location_id: { from: id, to: id } },
+          locationNames: {
+            from: existingLocation?.name || null,
+            to: name,
+          },
+          source: "location-rename",
+        });
+
+        statements.push(
+          env.DB.prepare(
+            "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) SELECT lower(hex(randomblob(16))),id,'TRANSFER',?,?,?,?,? FROM employees WHERE location_id=?",
+          ).bind(
+            lifecycleMetadata.effectiveDate,
+            eventData,
+            reason,
+            actor.id,
+            lifecycleMetadata.createdAt,
+            id,
+          ),
+          env.DB.prepare(
+            "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) SELECT lower(hex(randomblob(16))),?,?,?,id,?,? FROM employees WHERE location_id=?",
+          ).bind(
+            actor.id,
+            actor.name,
+            "employee:lifecycle:transfer",
+            auditDetail,
+            lifecycleMetadata.createdAt,
+            id,
+          ),
+        );
+      }
+
+      statements.push(
+        env.DB.prepare(
+          "INSERT INTO locations(id,name,lat,lng,radius_meters) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,lat=excluded.lat,lng=excluded.lng,radius_meters=excluded.radius_meters",
+        ).bind(id, name, lat, lng, radiusMeters),
+        env.DB.prepare(
+          "INSERT INTO settings(key,value) VALUES('locationColors','{}') ON CONFLICT(key) DO NOTHING",
+        ),
+        env.DB.prepare(
+          "UPDATE settings SET value=json_patch(value,json_object(?,?)) WHERE key='locationColors'",
+        ).bind(id, color || null),
+      );
+
       try {
-        await env.DB.batch([
-          env.DB.prepare("INSERT INTO locations(id,name,lat,lng,radius_meters) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,lat=excluded.lat,lng=excluded.lng,radius_meters=excluded.radius_meters")
-            .bind(id, name, lat, lng, radiusMeters),
-          env.DB.prepare("INSERT INTO settings(key,value) VALUES('locationColors',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
-            .bind(JSON.stringify(colors)),
-        ]);
+        await env.DB.batch(statements);
       } catch {
-        return json({ error: "تعذر حفظ الموقع ولونه؛ لم تكتمل العملية" }, 409, origin);
+        return json(
+          { error: "تعذر حفظ الموقع ولونه وسجله التاريخي؛ لم تكتمل العملية" },
+          409,
+          origin,
+        );
       }
-      return json({ ok: true, location: { id, name, lat, lng, radiusMeters, ...(color ? { color } : {}) } }, 200, origin);
+
+      return json(
+        {
+          ok: true,
+          location: {
+            id,
+            name,
+            lat,
+            lng,
+            radiusMeters,
+            ...(color ? { color } : {}),
+          },
+        },
+        200,
+        origin,
+      );
     }
     if (path.startsWith("/api/locations/") && req.method === "DELETE") {
       if (!actor || !["owner", "manager"].includes(actor.role))
