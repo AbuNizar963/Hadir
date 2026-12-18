@@ -4,7 +4,7 @@ import { resolveStagingLoadTarget } from "../load-tests/staging-guard.mjs";
 
 const confirmation = "YES_I_CONFIRM_STAGING_ONLY";
 const stagingUrl = "https://hadir-api-rollout-stage.abunizar963.workers.dev";
-const stagingOrigin = "https://hadir-preview.pages.dev";
+const stagingOrigin = "https://preview-hadir.example.test";
 
 function target(overrides = {}) {
   return resolveStagingLoadTarget({
