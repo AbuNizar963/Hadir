@@ -26,9 +26,28 @@ test("does not mistake src text inside another attribute value for an attribute"
   assert.deepEqual(extractInlineScripts(html), ["run();"]);
 });
 
+test("skips script-like text inside quoted attributes on other HTML tags", () => {
+  const html = [
+    '<div data-template="<script>fake()</script>">',
+    "<script>real()</script>",
+    "</div>",
+  ].join("");
+
+  assert.deepEqual(extractInlineScripts(html), ["real()"]);
+});
+
 test("skips HTML comments containing script examples", () => {
   const html = [
     "<!-- <script>commented()</script> -->",
+    "<script>active()</script>",
+  ].join("");
+
+  assert.deepEqual(extractInlineScripts(html), ["active()"]);
+});
+
+test("recognizes the HTML comment close token with the parse-error variant", () => {
+  const html = [
+    "<!-- <script>commented()</script> --!>",
     "<script>active()</script>",
   ].join("");
 
@@ -51,6 +70,13 @@ test("ignores script-like tag names and empty script bodies", () => {
   assert.deepEqual(extractInlineScripts(html), ["  "]);
 });
 
+test("handles the HTML parser's ignored self-closing flag on script tags", () => {
+  assert.deepEqual(
+    extractInlineScripts("<script/>still-inline()</script>"),
+    ["still-inline()"],
+  );
+});
+
 test("returns safely for incomplete comments and script elements", () => {
   assert.deepEqual(extractInlineScripts("<!-- unfinished <script>ignored()</script>"), []);
   assert.deepEqual(extractInlineScripts("<script data-value='unfinished>run()"), []);
@@ -64,7 +90,7 @@ test("preserves tag offsets when non-ASCII text precedes the script", () => {
 });
 
 test("does not close a script at a similarly named closing tag", () => {
-  const html = "<script>const value = \"</scriptx>\";</script>";
+  const html = '<script>const value = "</scriptx>";</script>';
 
   assert.deepEqual(extractInlineScripts(html), ['const value = "</scriptx>";']);
 });
@@ -82,7 +108,6 @@ test("scans a large document containing many script elements", () => {
   assert.equal(scripts[0], "window.value0 = 0;");
   assert.equal(scripts[count - 1], `window.value${count - 1} = ${count - 1};`);
 });
-
 
 test("continues scanning after a large HTML comment without treating examples as scripts", () => {
   const comment = `<!-- ${"<script>commented()</script>".repeat(2000)} -->`;
