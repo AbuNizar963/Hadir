@@ -1263,11 +1263,6 @@ export default {
       ).first<{ name: string }>();
       if (!headquarters)
         return json({ error: "تعذر تحديد المقر الرئيسي؛ لم يتم حذف الموقع" }, 409, origin);
-      const transferData = JSON.stringify({
-        transferChanges: { location_id: { from: id, to: "main" } },
-        locationNames: { from: location.name, to: headquarters.name },
-        source: "location-delete",
-      });
       const auditDetail = JSON.stringify({
         effectiveDate,
         reason,
@@ -1275,8 +1270,29 @@ export default {
       });
       const statements: D1PreparedStatement[] = [
         env.DB.prepare(
-          "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) SELECT lower(hex(randomblob(16))),id,'TRANSFER',?,?,?,?,? FROM employees WHERE location_id=?",
-        ).bind(effectiveDate, transferData, reason, actor.id, now, id),
+          `INSERT INTO employee_lifecycle_events(
+             id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at
+           )
+           SELECT
+             lower(hex(randomblob(16))),
+             employees.id,
+             'TRANSFER',
+             ?,
+             json_object(
+               'transferChanges', json_object(
+                 'location_id', json_object('from', locations.id, 'to', 'main')
+               ),
+               'locationNames', json_object(
+                 'from', locations.name,
+                 'to', (SELECT name FROM locations WHERE id='main' LIMIT 1)
+               ),
+               'source', 'location-delete'
+             ),
+             ?, ?, ?
+           FROM employees
+           INNER JOIN locations ON locations.id=employees.location_id
+           WHERE employees.location_id=?`,
+        ).bind(effectiveDate, reason, actor.id, now, id),
         env.DB.prepare(
           "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) SELECT lower(hex(randomblob(16))),?,?,?,id,?,? FROM employees WHERE location_id=?",
         ).bind(actor.id, actor.name, "employee:lifecycle:transfer", auditDetail, now, id),
