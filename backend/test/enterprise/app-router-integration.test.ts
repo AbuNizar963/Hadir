@@ -614,7 +614,7 @@ test("deleting a non-main location reassigns employees to headquarters and prese
   const historicalFact = await DB.prepare(
     "SELECT location_name AS locationName,location_color AS locationColor FROM attendance_reporting_facts WHERE attendance_day='2026-12-18' AND employee_id='location-employee'",
   ).first<any>();
-  assert.deepEqual(historicalFact, { locationName: "الموقع المحدث", locationColor: "#7c3aed" });
+  assert.deepEqual({ ...historicalFact }, { locationName: "الموقع المحدث", locationColor: "#7c3aed" });
   const legacyColors = await DB.prepare(
     "SELECT value FROM settings WHERE key='locationColors'",
   ).first<any>();
@@ -652,7 +652,7 @@ test("deleting a non-main location reassigns employees to headquarters and prese
   const retainedFact = await DB.prepare(
     "SELECT location_name AS locationName,location_color AS locationColor FROM attendance_reporting_facts WHERE attendance_day='2026-12-18' AND employee_id='location-employee'",
   ).first<any>();
-  assert.deepEqual(retainedFact, { locationName: "الموقع المحدث", locationColor: "#7c3aed" });
+  assert.deepEqual({ ...retainedFact }, { locationName: "الموقع المحدث", locationColor: "#7c3aed" });
 
   const retry = await request();
   assert.equal(retry.status, 200);
@@ -709,7 +709,12 @@ test("renaming a specialty is safe to retry and removes duplicate employee links
 
 test("worker compatibility gate requires historical employee location schema", async () => {
   const { DB, d1 } = createTestDb();
-  d1.exec("DROP TABLE employee_location_history");
+  d1.exec(`
+    DROP TABLE employee_location_history;
+    DROP TRIGGER IF EXISTS trg_employee_location_history_insert;
+    DROP TRIGGER IF EXISTS trg_employee_location_history_update;
+    DROP TRIGGER IF EXISTS trg_location_refresh_historical_labels;
+  `);
   const response = await app.fetch(
     new Request("https://hadir.local/api/deployment/compatibility"),
     { DB: DB as any } as any,

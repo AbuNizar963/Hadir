@@ -242,7 +242,7 @@ test("the attendance ledger enforces one record per server-issued challenge", ()
 test("challenge creation accepts the registered device and returns a server countdown", async () => {
   const { DB, d1 } = createTestDb();
   d1.exec(
-    "CREATE TABLE locations(id TEXT PRIMARY KEY,name TEXT NOT NULL,lat REAL NOT NULL,lng REAL NOT NULL,radius_meters REAL NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS locations(id TEXT PRIMARY KEY,name TEXT NOT NULL,lat REAL NOT NULL,lng REAL NOT NULL,radius_meters REAL NOT NULL)",
   );
   d1.db.prepare(
     "INSERT INTO employees(id,job_number,name,status,location_id) VALUES(?,?,?,?,?)",
@@ -323,7 +323,7 @@ test("employee location resolution never chooses an arbitrary first workplace", 
 test("challenge creation refuses an invalid workplace assignment", async () => {
   const { DB, d1 } = createTestDb();
   d1.exec(
-    "CREATE TABLE locations(id TEXT PRIMARY KEY,name TEXT NOT NULL,lat REAL NOT NULL,lng REAL NOT NULL,radius_meters REAL NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS locations(id TEXT PRIMARY KEY,name TEXT NOT NULL,lat REAL NOT NULL,lng REAL NOT NULL,radius_meters REAL NOT NULL)",
   );
   d1.db.prepare(
     "INSERT INTO employees(id,job_number,name,status,location_id) VALUES(?,?,?,?,?)",
