@@ -954,7 +954,14 @@ export async function listEmployeeLifecycleEventsForEmployees(
   employeeIds: string[],
 ): Promise<Record<string, EmployeeLifecycleEvent[]>> {
   const grouped: Record<string, EmployeeLifecycleEvent[]> = {};
-  const uniqueIds = [...new Set(employeeIds.map((id) => String(id || "").trim()).filter(Boolean))];
+  const uniqueIds = [
+    ...new Set(
+      employeeIds
+        .map((id) => String(id || "").trim())
+        .filter(Boolean),
+    ),
+  ];
+
   for (
     let offset = 0;
     offset < uniqueIds.length;
@@ -965,30 +972,54 @@ export async function listEmployeeLifecycleEventsForEmployees(
       offset + MAX_D1_BOUND_PARAMETERS,
     );
     if (!batch.length) continue;
+
     const placeholders = batch.map(() => "?").join(",");
-    const rows = await db.prepare(
-      `SELECT id,employee_id AS employeeId,event_type AS eventType,effective_date AS effectiveDate,data_json AS dataJson,reason,created_by AS createdBy,created_at AS createdAt FROM employee_lifecycle_events WHERE employee_id IN (${placeholders}) ORDER BY employee_id ASC,effective_date ASC,created_at ASC,id ASC`,
-    ).bind(...batch).all<{
-      id: string;
-      employeeId: string;
-      eventType: EmployeeLifecycleEventType;
-      effectiveDate: string;
-      dataJson: string;
-      reason: string;
-      createdBy: string;
-      createdAt: string;
-    }>();
+    const rows = await db
+      .prepare(
+        `SELECT
+          id,
+          employee_id AS employeeId,
+          event_type AS eventType,
+          effective_date AS effectiveDate,
+          data_json AS dataJson,
+          reason,
+          created_by AS createdBy,
+          created_at AS createdAt
+        FROM employee_lifecycle_events
+        WHERE employee_id IN (${placeholders})
+        ORDER BY employee_id ASC, effective_date ASC, created_at ASC, id ASC`,
+      )
+      .bind(...batch)
+      .all<{
+        id: string;
+        employeeId: string;
+        eventType: EmployeeLifecycleEventType;
+        effectiveDate: string;
+        dataJson: string;
+        reason: string;
+        createdBy: string;
+        createdAt: string;
+      }>();
+
     for (const row of rows.results || []) {
       let data: Record<string, unknown> = {};
       try {
         const parsed = JSON.parse(row.dataJson || "{}");
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) data = parsed;
+        if (
+          parsed &&
+          typeof parsed === "object" &&
+          !Array.isArray(parsed)
+        ) {
+          data = parsed;
+        }
       } catch {
         // Preserve the event and its audit metadata if a legacy payload is corrupt.
       }
+
       (grouped[row.employeeId] ||= []).push({ ...row, data });
     }
   }
+
   return grouped;
 }
 
