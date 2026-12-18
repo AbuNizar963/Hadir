@@ -986,8 +986,8 @@ export default {
       if (!id || id === "main")
         return json({ error: "لا يمكن حذف المقر الرئيسي أو معرّف موقع غير صالح" }, 400, origin);
       const location = await env.DB.prepare(
-        "SELECT id FROM locations WHERE id=? LIMIT 1",
-      ).bind(id).first<{ id: string }>();
+        "SELECT id,name FROM locations WHERE id=? LIMIT 1",
+      ).bind(id).first<{ id: string; name: string }>();
       if (!location) return json({ error: "موقع العمل غير موجود" }, 404, origin);
 
       const lifecycle = await env.DB.prepare(
@@ -1028,8 +1028,14 @@ export default {
       const datePart = (type: string) => dateParts.find((part) => part.type === type)?.value || "00";
       const effectiveDate = `${datePart("year")}-${datePart("month")}-${datePart("day")}`;
       const reason = "حذف موقع العمل ونقل الموظف تلقائياً إلى المقر الرئيسي";
+      const headquarters = await env.DB.prepare(
+        "SELECT name FROM locations WHERE id='main' LIMIT 1",
+      ).first<{ name: string }>();
+      if (!headquarters)
+        return json({ error: "تعذر تحديد المقر الرئيسي؛ لم يتم حذف الموقع" }, 409, origin);
       const transferData = JSON.stringify({
         transferChanges: { location_id: { from: id, to: "main" } },
+        locationNames: { from: location.name, to: headquarters.name },
         source: "location-delete",
       });
       const auditDetail = JSON.stringify({
