@@ -296,7 +296,11 @@ export default {
     }
 
     if (path === "/api/auth/login" && req.method === "POST") {
-      const response = await original.fetch(req, env, ctx);
+      const response = await original.fetch(
+      req,
+      env as unknown as Parameters<typeof original.fetch>[1],
+      ctx,
+    );
       const clone = response.clone();
       const data = (await clone.json().catch(() => ({}))) as any;
       return withSessionCookie(
@@ -780,7 +784,7 @@ export default {
     }
     if (path === "/api/notifications/read" && req.method === "POST") {
       if (!actor) return json({ error: "غير مصرح" }, 401, origin);
-      const b = await req.json().catch(() => ({}));
+      const b = (await req.json().catch(() => ({}))) as { id?: string };
       if (b.id)
         await env.DB.prepare(
           "UPDATE notifications SET read_at=? WHERE id=? AND recipient_id=?",
