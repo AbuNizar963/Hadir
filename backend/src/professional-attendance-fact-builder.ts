@@ -644,19 +644,33 @@ export async function materializeDay(
       for (let offset = 0; offset < ids.length; offset += chunkSize) {
         const chunk = ids.slice(offset, offset + chunkSize);
         const placeholders = chunk.map(() => "?").join(",");
-        const baselineRows = await env.DB.prepare(
-          `SELECT
-             employee_id AS employeeId,
-             event_type AS eventType,
-             effective_date AS effectiveDate,
-             data_json AS dataJson,
-             created_at AS createdAt
-           FROM employee_lifecycle_events
-           WHERE employee_id IN (${placeholders})
-             AND event_type='TRANSFER'
-             AND data_json LIKE '%"source":"assignment-history-baseline"%'
-           ORDER BY effective_date DESC,created_at DESC,id DESC`,
-        ).bind(...chunk).all<EmployeeAssignmentEvent & { employeeId: string }>();
+        let baselineRows: {
+          results?: Array<EmployeeAssignmentEvent & { employeeId: string }>;
+        };
+        try {
+          baselineRows = await env.DB.prepare(
+            `SELECT
+               employee_id AS employeeId,
+               event_type AS eventType,
+               effective_date AS effectiveDate,
+               data_json AS dataJson,
+               created_at AS createdAt
+             FROM employee_lifecycle_events
+             WHERE employee_id IN (${placeholders})
+               AND event_type='TRANSFER'
+               AND data_json LIKE '%"source":"assignment-history-baseline"%'
+             ORDER BY effective_date DESC,created_at DESC,id DESC`,
+          ).bind(...chunk).all<EmployeeAssignmentEvent & { employeeId: string }>();
+        } catch (error) {
+          console.error("[assignment-history] baseline reload failed", {
+            employeeCount: chunk.length,
+            error:
+              error instanceof Error
+                ? error.message.slice(0, 300)
+                : "Unknown database failure",
+          });
+          continue;
+        }
 
         for (const row of baselineRows.results || []) {
           const key = String(row.employeeId);
