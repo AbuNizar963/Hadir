@@ -351,27 +351,33 @@ export async function materializeDay(
   }
 
   const lifecycleByEmployee = new Map<string, EmployeeAssignmentEvent[]>();
-  for (let offset = 0; offset < ids.length; offset += chunkSize) {
-    const chunk = ids.slice(offset, offset + chunkSize);
-    const placeholders = chunk.map(() => "?").join(",");
-    const rows = await env.DB.prepare(
-      `SELECT
-         employee_id AS employeeId,
-         event_type AS eventType,
-         effective_date AS effectiveDate,
-         data_json AS dataJson,
-         created_at AS createdAt
-       FROM employee_lifecycle_events
-       WHERE employee_id IN (${placeholders})
-         AND event_type IN ('HIRE','TRANSFER')
-       ORDER BY effective_date DESC,created_at DESC,id DESC`,
-    ).bind(...chunk).all<EmployeeAssignmentEvent & { employeeId: string }>();
+  const lifecycleTable = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='employee_lifecycle_events' LIMIT 1",
+  ).first<{ name: string }>();
 
-    for (const row of rows.results || []) {
-      const key = String(row.employeeId);
-      const list = lifecycleByEmployee.get(key) || [];
-      list.push(row);
-      lifecycleByEmployee.set(key, list);
+  if (lifecycleTable) {
+    for (let offset = 0; offset < ids.length; offset += chunkSize) {
+      const chunk = ids.slice(offset, offset + chunkSize);
+      const placeholders = chunk.map(() => "?").join(",");
+      const rows = await env.DB.prepare(
+        `SELECT
+           employee_id AS employeeId,
+           event_type AS eventType,
+           effective_date AS effectiveDate,
+           data_json AS dataJson,
+           created_at AS createdAt
+         FROM employee_lifecycle_events
+         WHERE employee_id IN (${placeholders})
+           AND event_type IN ('HIRE','TRANSFER')
+         ORDER BY effective_date DESC,created_at DESC,id DESC`,
+      ).bind(...chunk).all<EmployeeAssignmentEvent & { employeeId: string }>();
+
+      for (const row of rows.results || []) {
+        const key = String(row.employeeId);
+        const list = lifecycleByEmployee.get(key) || [];
+        list.push(row);
+        lifecycleByEmployee.set(key, list);
+      }
     }
   }
 
