@@ -106,28 +106,31 @@ export async function getNotificationRecipients(
   const placeholders = allowed.map(() => "?").join(",");
   const rows = await db
     .prepare(
-      `SELECT id,role FROM admin_accounts
-        WHERE active=1 AND role IN (${placeholders})
-        ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END,id`,
+      `SELECT a.id,a.role
+         FROM admin_accounts a
+         INNER JOIN employees e ON e.id=?
+        WHERE a.active=1
+          AND a.role IN (${placeholders})
+          AND (
+            a.role='owner'
+            OR (
+              NULLIF(a.organization_id,'') IS NOT NULL
+              AND NULLIF(e.organization_id,'') IS NOT NULL
+              AND a.organization_id=e.organization_id
+              AND (NULLIF(a.branch_id,'') IS NULL OR a.branch_id=e.branch_id)
+              AND (NULLIF(a.department_id,'') IS NULL OR a.department_id=e.department_id)
+            )
+          )
+        ORDER BY CASE a.role WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END,a.id`,
     )
-    .bind(...allowed)
+    .bind(employeeId, ...allowed)
     .all<{ id: string; role: NotificationRole }>();
-  const eligible = await Promise.all(
-    (rows.results || []).map(async (row) => {
-      const id = String(row.id || "").trim();
-      const role = row.role;
-      if (!id || !allowed.includes(role)) return null;
-      const permitted = await administratorCanAccessEmployee(
-        db as any,
-        { id, role },
-        employeeId,
-      );
-      return permitted ? { id, role } : null;
-    }),
-  );
-  return eligible.filter(
-    (item): item is { id: string; role: NotificationRole } => item !== null,
-  );
+  return (rows.results || [])
+    .map((row) => ({
+      id: String(row.id || "").trim(),
+      role: row.role,
+    }))
+    .filter((recipient) => recipient.id && allowed.includes(recipient.role));
 }
 
 /**
