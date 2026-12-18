@@ -471,18 +471,63 @@ export async function evaluateEmployees(
     reason?: string;
   } = {},
 ): Promise<EmployeeEvaluation[]> {
-  const results: EmployeeEvaluation[] = [];
-  for (const employeeId of employeeIds) {
-    const result = await evaluateEmployee(
-      env,
-      employeeId,
-      fromDay,
-      toDay,
-      options,
-    );
-    if (result) results.push(result);
+  // Keep persisted recalculations sequential: a failure must not leave a
+  // larger set of concurrently-written employee evaluations behind.
+  if (options.persist) {
+    const results: EmployeeEvaluation[] = [];
+    for (const employeeId of employeeIds) {
+      const result = await evaluateEmployee(
+        env,
+        employeeId,
+        fromDay,
+        toDay,
+        options,
+      );
+      if (result) results.push(result);
+    }
+    return results;
   }
-  return results;
+
+  // Read-only evaluations can overlap, but cap D1 pressure and retain the
+  // caller's employee order in the returned array.
+  const concurrency = 4;
+  const results: Array<EmployeeEvaluation | null> = new Array(employeeIds.length).fill(null);
+  let cursor = 0;
+  let failed = false;
+  let failure: unknown;
+
+  const worker = async (): Promise<void> => {
+    while (!failed) {
+      const index = cursor++;
+      if (index >= employeeIds.length) return;
+      try {
+        results[index] = await evaluateEmployee(
+          env,
+          employeeIds[index],
+          fromDay,
+          toDay,
+          options,
+        );
+      } catch (error) {
+        if (!failed) {
+          failed = true;
+          failure = error;
+        }
+        return;
+      }
+    }
+  };
+
+  await Promise.all(
+    Array.from(
+      { length: Math.min(concurrency, employeeIds.length) },
+      () => worker(),
+    ),
+  );
+  if (failed) throw failure;
+  return results.filter(
+    (result): result is EmployeeEvaluation => result !== null,
+  );
 }
 
 export async function buildDayStatus(
