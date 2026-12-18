@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readAIQuestion } from "../../src/ai-request";
+
+function request(body: string): Request {
+  return new Request("https://hadir.local/api/ai", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body,
+  });
+}
+
+test("AI request rejects bodies larger than the bounded request budget", async () => {
+  const result = await readAIQuestion(
+    request(JSON.stringify({ question: "x".repeat(20 * 1024) })),
+  );
+
+  assert.deepEqual(result, {
+    ok: false,
+    status: 413,
+    error: "حجم طلب المساعد يتجاوز الحد المسموح.",
+  });
+});
+
+test("AI request rejects malformed JSON before context loading", async () => {
+  const result = await readAIQuestion(request("{"));
+
+  assert.deepEqual(result, {
+    ok: false,
+    status: 400,
+    error: "بيانات السؤال غير صالحة.",
+  });
+});
+
+test("AI request rejects missing and non-string questions", async () => {
+  for (const body of [{}, { question: 42 }, { question: "   " }]) {
+    const result = await readAIQuestion(JSON.stringify(body));
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.status, 400);
+  }
+});
+
+test("AI request trims and caps the question to the model prompt limit", async () => {
+  const result = await readAIQuestion(
+    request(JSON.stringify({ question: "  " + "س".repeat(1200) + "  " })),
+  );
+
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.question.length, 1000);
+    assert.equal(result.question, "س".repeat(1000));
+  }
+});
