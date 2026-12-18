@@ -282,7 +282,7 @@ export class TestD1 {
     );
     this.exec(
       readFileSync(
-        resolve(process.cwd(), "migrations/0055_employee_location_history.sql"),
+        resolve(process.cwd(), "migrations/0060_employee_location_history.sql"),
         "utf8",
       ),
     );
