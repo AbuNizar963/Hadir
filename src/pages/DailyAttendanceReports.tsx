@@ -659,6 +659,48 @@ export default function DailyAttendanceReports() {
   const exportExcel = () => {
     if (!report) return;
 
+    const assignmentForExport = (row: ProfessionalAttendanceRow) => {
+      const locationQuality =
+        row.locationHistoryQuality ||
+        row.assignmentHistoryQuality ||
+        "unverified";
+      const locationId =
+        locationQuality === "unverified" ? "" : String(row.locationId || "");
+      const configuredLocation = locationId
+        ? (reportSettings.locations || []).find(
+            (location) => String(location.id) === locationId,
+          )
+        : undefined;
+      const location =
+        locationQuality === "unverified"
+          ? "غير موثق تاريخياً"
+          : locationQuality === "current-day"
+            ? String(row.locationName || configuredLocation?.name || "").trim() ||
+              "غير محدد"
+            : String(row.locationName || "").trim() || "غير محدد";
+
+      const specialtyQuality =
+        row.specialtyHistoryQuality ||
+        row.assignmentHistoryQuality ||
+        "unverified";
+      if (specialtyQuality === "unverified") {
+        return { location, specialty: "غير موثق تاريخياً" };
+      }
+      const currentEmployee = employees.find(
+        (employee) => String(employee.id) === String(row.employeeId),
+      );
+      const specialties =
+        specialtyQuality === "current-day" && !Array.isArray(row.specialties)
+          ? currentEmployee?.specialties || []
+          : row.specialties || [];
+      const specialty = specialties
+        .map((item) => String(item).trim())
+        .filter((item) => item && item.toLocaleLowerCase() !== "general")
+        .join("، ") || "غير محدد";
+
+      return { location, specialty };
+    };
+
     downloadProfessionalAttendanceReport({
       mode:
         report.days === 1 ? "daily" : report.days <= 31 ? "monthly" : "annual",
@@ -675,38 +717,48 @@ export default function DailyAttendanceReports() {
         off: item.rest,
         worked: item.workedMinutes,
       })),
-      dailyRows: rows.map((row) => ({
-        employee: row.employeeName,
-        jobNumber: row.jobNumber,
-        specialty: row.attendanceSource,
-        date: row.attendanceDay,
-        day: row.attendanceDay,
-        status: labels[reportStatus(row)] || reportStatus(row),
-        dataQuality: getAttendanceDataQualityLabel(row.historicalDataQuality),
-        checkIn: row.checkInAt || "—",
-        checkOut: row.checkOutAt || "—",
-        worked: fmt(row.workedMinutes || 0),
-        late: row.lateMinutes,
-        early: row.earlyLeaveMinutes,
-        detail: row.notes || getExceptionLabel(row.exceptionCode, row.status),
-      })),
+      dailyRows: rows.map((row) => {
+        const assignment = assignmentForExport(row);
+        return {
+          employee: row.employeeName,
+          jobNumber: row.jobNumber,
+          location: assignment.location,
+          specialty: assignment.specialty,
+          attendanceSource: row.attendanceSource,
+          date: row.attendanceDay,
+          day: row.attendanceDay,
+          status: labels[reportStatus(row)] || reportStatus(row),
+          dataQuality: getAttendanceDataQualityLabel(row.historicalDataQuality),
+          checkIn: row.checkInAt || "—",
+          checkOut: row.checkOutAt || "—",
+          worked: fmt(row.workedMinutes || 0),
+          late: row.lateMinutes,
+          early: row.earlyLeaveMinutes,
+          detail: row.notes || getExceptionLabel(row.exceptionCode, row.status),
+        };
+      }),
       chartData: statusData.map(({ name, value }) => ({ label: name, value })),
       absenceRows: rows
         .filter((row) => row.status === "ABSENT")
-        .map((row) => ({
-          employee: row.employeeName,
-          jobNumber: row.jobNumber,
-          specialty: row.attendanceSource,
-          date: row.attendanceDay,
-          day: row.attendanceDay,
-          status: "غائب",
-          checkIn: "—",
-          checkOut: "—",
-          worked: "—",
-          late: 0,
-          early: 0,
-          detail: getExceptionLabel(row.exceptionCode, row.status),
-        })),
+        .map((row) => {
+          const assignment = assignmentForExport(row);
+          return {
+            employee: row.employeeName,
+            jobNumber: row.jobNumber,
+            location: assignment.location,
+            specialty: assignment.specialty,
+            attendanceSource: row.attendanceSource,
+            date: row.attendanceDay,
+            day: row.attendanceDay,
+            status: "غائب",
+            checkIn: "—",
+            checkOut: "—",
+            worked: "—",
+            late: 0,
+            early: 0,
+            detail: getExceptionLabel(row.exceptionCode, row.status),
+          };
+        }),
     });
   };
 
