@@ -24,7 +24,10 @@ import {
   getConfiguredSystemTimeZone,
 } from "./system-timezone";
 import { runNotificationOutbox } from "./notification-outbox";
-import { runAttendanceNotifications } from "./notification-automation";
+import {
+  runSecondaryAttendanceNotifications,
+  runShiftNotifications,
+} from "./notification-automation";
 import {
   enqueueMissingAttendanceFactRebuilds,
   processAttendanceDerivativeRebuildQueue,
@@ -391,19 +394,35 @@ export default {
     env: Env,
     ctx: ExecutionContext,
   ) {
+    // Shift evaluation has its own one-minute invocation and a bounded employee
+    // cursor. Do not combine it with maintenance work in the same D1 budget.
+    if (controller.cron === "* * * * *") {
+      ctx.waitUntil(
+        runShiftNotifications(env)
+          .then((shiftNotifications) => {
+            if (shiftNotifications > 0)
+              console.log("[attendance-notifications:shifts]", JSON.stringify({ shiftNotifications }));
+          })
+          .catch((error) =>
+            console.error("[attendance-notifications:shifts] failed", error),
+          ),
+      );
+      return;
+    }
+
     if (typeof (base as any).scheduled === "function")
       await (base as any).scheduled(controller, env, ctx);
 
-    // Attendance reminders and overdue roster approvals are evaluated on the
-    // same bounded five-minute schedule as durable push delivery.
+    // Anomalies and overdue roster approvals run separately from the more
+    // expensive per-employee shift evaluation.
     ctx.waitUntil(
-      runAttendanceNotifications(env)
+      runSecondaryAttendanceNotifications(env)
         .then((result) => {
-          if (result.shiftNotifications + result.anomalyNotifications + result.rosterNotifications > 0)
-            console.log("[attendance-notifications]", JSON.stringify(result));
+          if (result.anomalyNotifications + result.rosterNotifications > 0)
+            console.log("[attendance-notifications:secondary]", JSON.stringify(result));
         })
         .catch((error) =>
-          console.error("[attendance-notifications] failed", error),
+          console.error("[attendance-notifications:secondary] failed", error),
         ),
     );
 
