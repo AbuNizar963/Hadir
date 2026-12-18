@@ -961,23 +961,83 @@ export default {
     if (path.startsWith("/api/locations/") && req.method === "DELETE") {
       if (!actor || !["owner", "manager"].includes(actor.role))
         return json({ error: "المالك أو المدير فقط" }, 403, origin);
-      const id = decodeURIComponent(path.slice("/api/locations/".length));
-      await env.DB.prepare(
-        "UPDATE employees SET location_id=NULL WHERE location_id=?",
-      )
-        .bind(id)
-        .run();
-      await env.DB.prepare("DELETE FROM locations WHERE id=?").bind(id).run();
-      const colorSetting = await env.DB.prepare("SELECT value FROM settings WHERE key='locationColors' LIMIT 1").first<{ value: string }>();
+      const id = decodeURIComponent(path.slice("/api/locations/".length)).trim();
+      if (!id || id === "main")
+        return json({ error: "لا يمكن حذف المقر الرئيسي أو معرّف موقع غير صالح" }, 400, origin);
+      const location = await env.DB.prepare(
+        "SELECT id FROM locations WHERE id=? LIMIT 1",
+      ).bind(id).first<{ id: string }>();
+      if (!location) return json({ error: "موقع العمل غير موجود" }, 404, origin);
+
+      const lifecycle = await env.DB.prepare(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='employee_lifecycle_events' LIMIT 1",
+      ).first<{ name: string }>();
+      const immutableTriggers = await env.DB.prepare(
+        "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN ('employee_lifecycle_immutable_update','employee_lifecycle_immutable_delete')",
+      ).all<{ name: string }>();
+      const triggerNames = new Set((immutableTriggers.results || []).map((row) => row.name));
+      if (!lifecycle || !triggerNames.has("employee_lifecycle_immutable_update") || !triggerNames.has("employee_lifecycle_immutable_delete"))
+        return json({ error: "يلزم إكمال ترقية السجل التاريخي قبل حذف موقع العمل" }, 503, origin);
+
+      const colorSetting = await env.DB.prepare(
+        "SELECT value FROM settings WHERE key='locationColors' LIMIT 1",
+      ).first<{ value: string }>();
+      let colors: Record<string, string> = {};
       try {
-        const colors = JSON.parse(String(colorSetting?.value || "{}")) as Record<string, unknown>;
-        if (colors && typeof colors === "object" && !Array.isArray(colors)) {
-          delete colors[id];
-          await env.DB.prepare("INSERT INTO settings(key,value) VALUES('locationColors',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
-            .bind(JSON.stringify(colors)).run();
-        }
-      } catch { /* Ignore optional color cleanup failures. */ }
-      return json({ ok: true }, 200, origin);
+        const parsed = JSON.parse(String(colorSetting?.value || "{}"));
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+          throw new Error("Invalid location color map");
+        colors = parsed as Record<string, string>;
+      } catch {
+        return json({ error: "تعذر قراءة ألوان المواقع؛ لم يتم حذف الموقع أو نقل الموظفين" }, 409, origin);
+      }
+      delete colors[id];
+
+      const employees = await env.DB.prepare(
+        "SELECT id FROM employees WHERE location_id=?",
+      ).bind(id).all<{ id: string }>();
+      const now = new Date().toISOString();
+      const timezone = await getConfiguredSystemTimeZone(
+        env.DB,
+        env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
+      );
+      const dateParts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit",
+      }).formatToParts(new Date(now));
+      const datePart = (type: string) => dateParts.find((part) => part.type === type)?.value || "00";
+      const effectiveDate = `${datePart("year")}-${datePart("month")}-${datePart("day")}`;
+      const statements: D1PreparedStatement[] = [
+        env.DB.prepare("UPDATE employees SET location_id='main' WHERE location_id=?").bind(id),
+        env.DB.prepare("DELETE FROM locations WHERE id=? AND id<>'main'").bind(id),
+        env.DB.prepare("INSERT INTO settings(key,value) VALUES('locationColors',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(colors)),
+      ];
+      for (const employee of employees.results || []) {
+        const changes = { location_id: { from: id, to: "main" } };
+        const reason = "حذف موقع العمل ونقل الموظف تلقائياً إلى المقر الرئيسي";
+        statements.push(
+          env.DB.prepare(
+            "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
+          ).bind(
+            uid(), employee.id, "TRANSFER", effectiveDate,
+            JSON.stringify({ transferChanges: changes, source: "location-delete" }),
+            reason, actor.id, now,
+          ),
+        );
+        statements.push(
+          env.DB.prepare(
+            "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) VALUES(?,?,?,?,?,?,?)",
+          ).bind(
+            uid(), actor.id, actor.name, "employee:lifecycle:transfer",
+            employee.id, JSON.stringify({ effectiveDate, reason, transferChanges: changes }), now,
+          ),
+        );
+      }
+      try {
+        await env.DB.batch(statements);
+      } catch {
+        return json({ error: "تعذر حذف الموقع أو نقل موظفيه؛ لم تكتمل العملية" }, 409, origin);
+      }
+      return json({ ok: true, reassignedEmployees: (employees.results || []).length }, 200, origin);
     }
     if (path === "/api/notifications" && req.method === "GET") {
       if (!actor) return json({ error: "غير مصرح" }, 401, origin);
