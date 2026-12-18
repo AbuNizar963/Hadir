@@ -550,16 +550,32 @@ async function processLateRosterApprovals(env: Env, now: Date): Promise<number> 
   return sent;
 }
 
+export async function runShiftNotifications(
+  env: Env,
+  now = new Date(),
+): Promise<number> {
+  return processEmployeeShifts(env, now);
+}
+
+export async function runSecondaryAttendanceNotifications(
+  env: Env,
+  now = new Date(),
+): Promise<{ anomalyNotifications: number; rosterNotifications: number }> {
+  const [anomalyNotifications, rosterNotifications] = await Promise.all([
+    processAnomalies(env, now),
+    processLateRosterApprovals(env, now),
+  ]);
+  return { anomalyNotifications, rosterNotifications };
+}
+
 export async function runAttendanceNotifications(env: Env, now = new Date()): Promise<{
   shiftNotifications: number;
   anomalyNotifications: number;
   rosterNotifications: number;
 }> {
-  const [shiftNotifications, anomalyNotifications, rosterNotifications] =
-    await Promise.all([
-      processEmployeeShifts(env, now),
-      processAnomalies(env, now),
-      processLateRosterApprovals(env, now),
-    ]);
-  return { shiftNotifications, anomalyNotifications, rosterNotifications };
+  const [shiftNotifications, secondary] = await Promise.all([
+    runShiftNotifications(env, now),
+    runSecondaryAttendanceNotifications(env, now),
+  ]);
+  return { shiftNotifications, ...secondary };
 }
