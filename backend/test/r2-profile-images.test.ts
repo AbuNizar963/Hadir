@@ -3,11 +3,11 @@ import { test } from "node:test";
 import {
   handleProfileImageRequest,
   isProfileImageKeyForEmployee,
-  isValidWebpImagePayload,
+  hasValidWebpContainer,
 } from "../src/r2";
 import { createTestDb } from "./enterprise/d1";
 
-function validWebpFixture(): ArrayBuffer {
+function webpContainerFixture(): ArrayBuffer {
   const bytes = new Uint8Array(30);
   const view = new DataView(bytes.buffer);
   bytes.set(new TextEncoder().encode("RIFF"), 0);
@@ -32,19 +32,23 @@ function profileRequest(
 const owner = { id: "owner-1", name: "مالك", role: "owner" as const };
 
 test("WebP validation checks RIFF, WEBP, image chunk and declared file length", () => {
-  assert.equal(isValidWebpImagePayload(validWebpFixture()), true);
+  assert.equal(hasValidWebpContainer(webpContainerFixture()), true);
 
-  const invalidSignature = new Uint8Array(validWebpFixture());
+  const invalidSignature = new Uint8Array(webpContainerFixture());
   invalidSignature[8] = 0;
-  assert.equal(isValidWebpImagePayload(invalidSignature.buffer), false);
+  assert.equal(hasValidWebpContainer(invalidSignature.buffer), false);
 
-  const invalidLength = new Uint8Array(validWebpFixture());
+  const invalidLength = new Uint8Array(webpContainerFixture());
   new DataView(invalidLength.buffer).setUint32(4, 999, true);
-  assert.equal(isValidWebpImagePayload(invalidLength.buffer), false);
+  assert.equal(hasValidWebpContainer(invalidLength.buffer), false);
 
-  const invalidChunk = new Uint8Array(validWebpFixture());
+  const invalidChunk = new Uint8Array(webpContainerFixture());
   invalidChunk.set(new TextEncoder().encode("HTML"), 12);
-  assert.equal(isValidWebpImagePayload(invalidChunk.buffer), false);
+  assert.equal(hasValidWebpContainer(invalidChunk.buffer), false);
+
+  const truncatedChunk = new Uint8Array(webpContainerFixture());
+  new DataView(truncatedChunk.buffer).setUint32(16, 100, true);
+  assert.equal(hasValidWebpContainer(truncatedChunk.buffer), false);
 });
 
 test("profile image object keys are restricted to the requested employee", () => {
@@ -121,7 +125,7 @@ test("profile image upload stores a validated image under a versioned employee-o
   const form = new FormData();
   form.set(
     "file",
-    new File([validWebpFixture()], "avatar.webp", { type: "image/webp" }),
+    new File([webpContainerFixture()], "avatar.webp", { type: "image/webp" }),
   );
 
   const response = await handleProfileImageRequest(
@@ -137,7 +141,7 @@ test("profile image upload stores a validated image under a versioned employee-o
     writes[0].key,
     /^employees\/emp-1\/avatar-[0-9a-f-]{36}\.webp$/i,
   );
-  assert.equal(isValidWebpImagePayload(writes[0].body), true);
+  assert.equal(hasValidWebpContainer(writes[0].body), true);
 
   const employee = await DB.prepare(
     "SELECT avatar FROM employees WHERE id='emp-1'",
