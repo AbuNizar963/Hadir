@@ -511,12 +511,17 @@ test("deleting a specialty clears it from every linked employee and preserves ot
   d1.exec(
     "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at) VALUES('specialty-owner','specialty-owner','hash','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z')",
   );
-  d1.exec(
-    "INSERT INTO employees(id,job_number,name,specialties_json) VALUES('specialty-employee-1','9101','موظف أول','[\\"تمريض\\",\\"إدارة\\"]'),('specialty-employee-2','9102','موظف ثان','[\\"تمريض\\"]'),('specialty-employee-3','9103','موظف ثالث','[\\"إدارة\\"]')",
-  );
-  d1.exec(
-    "INSERT INTO settings(key,value) VALUES('specialties','[\\"تمريض\\",\\"إدارة\\",\\"محاسبة\\"]')",
-  );
+  d1.exec(`
+    INSERT INTO employees(id,job_number,name,specialties_json)
+    VALUES
+      ('specialty-employee-1','9101','موظف أول','["تمريض","إدارة"]'),
+      ('specialty-employee-2','9102','موظف ثان','["تمريض"]'),
+      ('specialty-employee-3','9103','موظف ثالث','["إدارة"]')
+  `);
+  d1.exec(`
+    INSERT INTO settings(key,value)
+    VALUES('specialties','["تمريض","إدارة","محاسبة"]')
+  `);
   const token = "delete-specialty-integration-token";
   const now = new Date().toISOString();
   await DB.prepare(
