@@ -24,7 +24,7 @@ export function buildAIEmployeeScopeFilter(
   }
 
   return {
-    sql: ` WHERE ${predicates.join(" AND ")}` ,
+    sql: ` WHERE ${predicates.join(" AND ")}`,
     bindings,
   };
 }
