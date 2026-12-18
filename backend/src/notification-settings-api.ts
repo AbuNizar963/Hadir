@@ -100,7 +100,14 @@ export async function getNotificationRecipients(
   employeeId: string,
   roles: NotificationRole[],
 ): Promise<Array<{ id: string; role: NotificationRole }>> {
-  const allowed = Array.from(new Set(roles.filter((role) => role !== "employee")));
+  const allowed = Array.from(
+    new Set(
+      roles.filter(
+        (role): role is Exclude<NotificationRole, "employee"> =>
+          role !== "employee",
+      ),
+    ),
+  );
   if (!allowed.length) return [];
   const placeholders = allowed.map(() => "?").join(",");
   let rows: { results?: Array<{ id: string; role: NotificationRole }> };
