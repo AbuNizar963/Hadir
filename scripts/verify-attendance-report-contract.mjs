@@ -122,7 +122,7 @@ const checks = [
       webReport.includes('"#16a34a"') &&
       webReport.includes('"#ca8a04"') &&
       webReport.includes('"#111827"') &&
-      webReport.includes("getPrintSitePinColor(group.color, printGroups.indexOf(group))") &&
+      webReport.includes("getPrintSitePinColor(group.color, index)") &&
       webReport.includes('stroke: currentColor') &&
       webReport.includes('configuredLocation as { color?: string } | undefined'),
   ],
