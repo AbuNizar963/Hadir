@@ -711,6 +711,60 @@ async function loadLiveTodayFacts(
       eventsByEmployee.set(id, list);
     }
 
+    const liveAssignments = new Map<
+      string,
+      { locationId: string | null; locationName: string | null; specialties: string[] }
+    >();
+    const employeeColumns = await env.DB
+      .prepare("PRAGMA table_info(employees)")
+      .all<{ name: string }>();
+    const hasSpecialtiesColumn = (employeeColumns.results || []).some(
+      (column) => column.name === "specialties_json",
+    );
+    const locationsTable = await env.DB
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='locations' LIMIT 1",
+      )
+      .first<{ name: string }>();
+    const liveEmployeeIds = liveEmployees
+      .map((row: any) => String(row.employeeId || ""))
+      .filter(Boolean);
+
+    for (let offset = 0; offset < liveEmployeeIds.length; offset += 80) {
+      const chunk = liveEmployeeIds.slice(offset, offset + 80);
+      const placeholders = chunk.map(() => "?").join(",");
+      const assignmentRows = await env.DB.prepare(
+        `SELECT
+           employee.id,
+           employee.location_id AS locationId,
+           ${locationsTable ? "location.name" : "NULL"} AS locationName,
+           ${hasSpecialtiesColumn ? "employee.specialties_json" : "'[]'"} AS specialtiesJson
+         FROM employees employee
+         ${locationsTable ? "LEFT JOIN locations location ON location.id=employee.location_id" : ""}
+         WHERE employee.id IN (${placeholders})`,
+      ).bind(...chunk).all<any>();
+
+      for (const assignment of assignmentRows.results || []) {
+        let specialties: string[] = [];
+        try {
+          const parsed = JSON.parse(String(assignment.specialtiesJson || "[]"));
+          if (Array.isArray(parsed)) {
+            specialties = parsed.map((value) => String(value));
+          }
+        } catch {
+          specialties = [];
+        }
+
+        liveAssignments.set(String(assignment.id), {
+          locationId:
+            assignment.locationId == null ? null : String(assignment.locationId),
+          locationName:
+            assignment.locationName == null ? null : String(assignment.locationName),
+          specialties,
+        });
+      }
+    }
+
     const classifySource = (events: any[]) => {
       const sources = new Set<string>();
 
@@ -747,6 +801,7 @@ async function loadLiveTodayFacts(
 
     return liveEmployees.map((row: any): FactRow => {
       const events = eventsByEmployee.get(String(row.employeeId)) || [];
+      const assignment = liveAssignments.get(String(row.employeeId));
       const checkInAt = row.checkInAt || null;
       const checkOutAt = row.checkOutAt || null;
       const expectedStart = row.scheduledStart || null;
@@ -867,7 +922,12 @@ async function loadLiveTodayFacts(
         employeeId: String(row.employeeId),
         jobNumber: String(row.jobNumber || ""),
         employeeName: String(row.employeeName || ""),
-        locationId: null,
+        locationId: assignment?.locationId ?? null,
+        locationName: assignment?.locationName ?? null,
+        specialties: assignment?.specialties ?? [],
+        assignmentHistoryQuality: "current-day",
+        locationHistoryQuality: "current-day",
+        specialtyHistoryQuality: "current-day",
         status: String(row.status || "INVALID"),
         scheduleType: String(row.scheduleType || "ADMIN"),
         scheduledStart: expectedStart,
