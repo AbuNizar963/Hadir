@@ -1,0 +1,171 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  handleProfileImageRequest,
+  isProfileImageKeyForEmployee,
+  isValidWebpImagePayload,
+} from "../src/r2";
+import { createTestDb } from "./enterprise/d1";
+
+function validWebpFixture(): ArrayBuffer {
+  const bytes = new Uint8Array(30);
+  const view = new DataView(bytes.buffer);
+  bytes.set(new TextEncoder().encode("RIFF"), 0);
+  view.setUint32(4, bytes.byteLength - 8, true);
+  bytes.set(new TextEncoder().encode("WEBP"), 8);
+  bytes.set(new TextEncoder().encode("VP8 "), 12);
+  view.setUint32(16, 10, true);
+  return bytes.buffer;
+}
+
+function profileRequest(
+  method: "GET" | "POST" | "DELETE",
+  employeeId = "emp-1",
+  body?: FormData,
+): Request {
+  return new Request(
+    `https://hadir.local/api/employees/${encodeURIComponent(employeeId)}/avatar`,
+    { method, ...(body ? { body } : {}) },
+  );
+}
+
+const owner = { id: "owner-1", name: "مالك", role: "owner" as const };
+
+test("WebP validation checks RIFF, WEBP, image chunk and declared file length", () => {
+  assert.equal(isValidWebpImagePayload(validWebpFixture()), true);
+
+  const invalidSignature = new Uint8Array(validWebpFixture());
+  invalidSignature[8] = 0;
+  assert.equal(isValidWebpImagePayload(invalidSignature.buffer), false);
+
+  const invalidLength = new Uint8Array(validWebpFixture());
+  new DataView(invalidLength.buffer).setUint32(4, 999, true);
+  assert.equal(isValidWebpImagePayload(invalidLength.buffer), false);
+
+  const invalidChunk = new Uint8Array(validWebpFixture());
+  invalidChunk.set(new TextEncoder().encode("HTML"), 12);
+  assert.equal(isValidWebpImagePayload(invalidChunk.buffer), false);
+});
+
+test("profile image object keys are restricted to the requested employee", () => {
+  assert.equal(
+    isProfileImageKeyForEmployee("emp-1", "employees/emp-1/avatar.webp"),
+    true,
+  );
+  assert.equal(
+    isProfileImageKeyForEmployee(
+      "emp-1",
+      "employees/emp-1/avatar-123e4567-e89b-42d3-a456-426614174000.webp",
+    ),
+    true,
+  );
+  assert.equal(
+    isProfileImageKeyForEmployee("emp-1", "employees/emp-2/avatar.webp"),
+    false,
+  );
+  assert.equal(
+    isProfileImageKeyForEmployee("emp-1", "employees/emp-1/private.pdf"),
+    false,
+  );
+});
+
+test("profile image upload rejects MIME-spoofed WebP before writing to R2", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec(
+    "INSERT INTO employees(id,job_number,name,status) VALUES('emp-1','100','أحمد','active')",
+  );
+
+  let writes = 0;
+  const bucket = {
+    put: async () => {
+      writes += 1;
+    },
+  };
+  const form = new FormData();
+  form.set(
+    "file",
+    new File(
+      [new TextEncoder().encode("<html>not a WebP image</html>")],
+      "avatar.webp",
+      { type: "image/webp" },
+    ),
+  );
+
+  const response = await handleProfileImageRequest(
+    profileRequest("POST", "emp-1", form),
+    { DB: DB as any, PROFILE_IMAGES: bucket as any },
+    owner,
+    "*",
+  );
+
+  assert.equal(response?.status, 415);
+  assert.equal(writes, 0);
+  const employee = await DB.prepare(
+    "SELECT avatar FROM employees WHERE id='emp-1'",
+  ).first<{ avatar: string | null }>();
+  assert.equal(employee?.avatar, null);
+});
+
+test("profile image upload stores a validated image under a versioned employee-owned key", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec(
+    "INSERT INTO employees(id,job_number,name,status) VALUES('emp-1','100','أحمد','active')",
+  );
+
+  const writes: Array<{ key: string; body: ArrayBuffer }> = [];
+  const bucket = {
+    put: async (key: string, body: ArrayBuffer) => {
+      writes.push({ key, body });
+    },
+  };
+  const form = new FormData();
+  form.set(
+    "file",
+    new File([validWebpFixture()], "avatar.webp", { type: "image/webp" }),
+  );
+
+  const response = await handleProfileImageRequest(
+    profileRequest("POST", "emp-1", form),
+    { DB: DB as any, PROFILE_IMAGES: bucket as any },
+    owner,
+    "*",
+  );
+
+  assert.equal(response?.status, 200);
+  assert.equal(writes.length, 1);
+  assert.match(
+    writes[0].key,
+    /^employees\/emp-1\/avatar-[0-9a-f-]{36}\.webp$/i,
+  );
+  assert.equal(isValidWebpImagePayload(writes[0].body), true);
+
+  const employee = await DB.prepare(
+    "SELECT avatar FROM employees WHERE id='emp-1'",
+  ).first<{ avatar: string | null }>();
+  assert.equal(employee?.avatar, writes[0].key);
+});
+
+test("profile image GET does not read an R2 key belonging to another employee", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec(
+    "INSERT INTO employees(id,job_number,name,status,avatar) VALUES('emp-1','100','أحمد','active','employees/emp-2/avatar.webp')",
+  );
+
+  let reads = 0;
+  const bucket = {
+    get: async () => {
+      reads += 1;
+      return null;
+    },
+  };
+
+  const response = await handleProfileImageRequest(
+    profileRequest("GET"),
+    { DB: DB as any, PROFILE_IMAGES: bucket as any },
+    owner,
+    "*",
+  );
+
+  assert.equal(response?.status, 404);
+  assert.equal(reads, 0);
+});
