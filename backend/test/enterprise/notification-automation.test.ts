@@ -62,15 +62,15 @@ test("notification automation errors preserve safe diagnostic fields", () => {
     }),
   });
 
-  assert.deepEqual(notificationAutomationErrorDetails(error), {
+  const details = notificationAutomationErrorDetails(error);
+  assert.equal(details.name, "Error");
+  assert.equal(details.message, "D1_ERROR: temporary failure");
+  assert.equal(details.code, "D1_ERROR");
+  assert.match(details.stack || "", /notification-automation.test.ts/);
+  assert.deepEqual(details.cause, {
     name: "Error",
-    message: "D1_ERROR: temporary failure",
-    code: "D1_ERROR",
-    cause: {
-      name: "Error",
-      message: "upstream unavailable",
-      code: "UPSTREAM_UNAVAILABLE",
-    },
+    message: "upstream unavailable",
+    code: "UPSTREAM_UNAVAILABLE",
   });
 });
 
