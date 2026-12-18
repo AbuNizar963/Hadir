@@ -762,3 +762,70 @@ test("production employee save rejects device binding changes outside the approv
   assert.equal(employee?.deviceLabel, "الهاتف الموثوق");
   assert.equal(employee?.fingerprint, "trusted-fingerprint-905");
 });
+
+
+test("employee location and specialty changes are captured together in immutable lifecycle history", async () => {
+  const d1 = createTestDb();
+  d1.d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY,user_id TEXT NOT NULL,user_type TEXT NOT NULL,role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL,last_seen_at TEXT NOT NULL,revoked_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS employee_checkout_policies (
+      employee_id TEXT PRIMARY KEY,early_checkout_minutes INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL
+    );
+    INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at)
+      VALUES('owner-assignment-history','owner-assignment-history','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z');
+    INSERT INTO locations(id,name,lat,lng,radius_meters)
+      VALUES('main','المقر الرئيسي',0,0,100),('site-old','الموقع السابق',1,1,100);
+    INSERT INTO employees(id,job_number,name,status,location_id,specialties_json)
+      VALUES('emp-assignment-history','777','موظف التاريخ','active','site-old','["تمريض"]');
+  `);
+  const token = "employee-assignment-history-test-token";
+  await d1.DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind(
+    "session-assignment-history",
+    "owner-assignment-history",
+    "admin",
+    "owner",
+    await tokenHash(token),
+    new Date().toISOString(),
+    new Date().toISOString(),
+  ).run();
+
+  const response = await employeeSaveGateway.fetch(
+    new Request("https://hadir.test/api/employees/emp-assignment-history", {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ locationId: "main", specialties: ["طوارئ"] }),
+    }),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(response.status, 200, await response.text());
+  const employee = await d1.DB.prepare(
+    "SELECT location_id AS locationId,specialties_json AS specialtiesJson FROM employees WHERE id='emp-assignment-history'",
+  ).first<any>();
+  assert.equal(employee?.locationId, "main");
+  assert.deepEqual(JSON.parse(employee?.specialtiesJson || "[]"), ["طوارئ"]);
+
+  const event = await d1.DB.prepare(
+    "SELECT event_type AS eventType,data_json AS data FROM employee_lifecycle_events WHERE employee_id='emp-assignment-history' AND event_type='TRANSFER' ORDER BY created_at DESC LIMIT 1",
+  ).first<any>();
+  assert.equal(event?.eventType, "TRANSFER");
+  const data = JSON.parse(event?.data || "{}");
+  assert.deepEqual(data.transferChanges.location_id, { from: "site-old", to: "main" });
+  assert.deepEqual(data.transferChanges.specialties_json, {
+    from: JSON.stringify(["تمريض"]),
+    to: JSON.stringify(["طوارئ"]),
+  });
+  assert.deepEqual(data.locationNames, {
+    from: "الموقع السابق",
+    to: "المقر الرئيسي",
+  });
+});
