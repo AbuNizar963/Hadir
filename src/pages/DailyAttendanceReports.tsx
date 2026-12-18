@@ -474,7 +474,11 @@ export default function DailyAttendanceReports() {
       const employee = employeesById.get(String(row.employeeId));
       // Historical facts are authoritative; never classify past attendance
       // using the employee's current assignment after a later transfer.
-      const locationId = String(row.locationId || "");
+      const locationId = String(
+        row.locationId ||
+          (row.calculationSource === "attendance-engine-live" ? employee?.locationId : "") ||
+          "",
+      );
       const configuredLocation = locationId
         ? locationsById.get(locationId)
         : undefined;
