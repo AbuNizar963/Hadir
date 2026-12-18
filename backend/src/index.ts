@@ -1401,6 +1401,13 @@ export default {
             origin,
           );
 
+        if (b.locationId !== undefined) {
+          b.locationId =
+            b.locationId == null || String(b.locationId).trim() === ""
+              ? null
+              : String(b.locationId).trim();
+        }
+
         const transferChanges: LifecycleTransferChanges = {};
         let locationNames:
           | { from: string | null; to: string | null }
