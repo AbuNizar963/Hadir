@@ -474,7 +474,7 @@ export default function DailyAttendanceReports() {
 
     for (const row of rows) {
       const employee = employeesById.get(String(row.employeeId));
-      const locationId = String(employee?.locationId || row.locationId || "");
+      const locationId = String(row.locationId || employee?.locationId || "");
       const configuredLocation = locationId
         ? locationsById.get(locationId)
         : undefined;
