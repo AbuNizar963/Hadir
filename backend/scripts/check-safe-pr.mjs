@@ -230,7 +230,7 @@ DROP TRIGGER IF EXISTS trg_attendance_reporting_source_after_events_update;
       ["ls-tree", "-r", "--name-only", base, "backend/migrations"],
       { encoding: "utf8" },
     ).split("\n");
-    if (productionBlob !== "3e68d523309fd1d6537a9cc54100f26530300d62"
+    if (productionBlob !== "6fb20e485d3557d494b6c648b0777a7716231c02"
       || stageBlob !== productionBlob
       || !baseMigrations.includes("backend/migrations/0059_approved_device_target.sql")
       || baseMigrations.includes(locationHistoryProductionPath)) {
