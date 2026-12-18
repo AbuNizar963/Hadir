@@ -896,3 +896,56 @@ test("daily roster checkbox deselection deletes only the selected employee assig
   assert.equal(denied?.status, 403);
   assert.equal(d1.db.prepare("SELECT COUNT(*) AS count FROM daily_roster_assignments").get()?.count, 1);
 });
+
+
+test("daily roster monthly save batches large employee lookups within D1's parameter limit", async () => {
+  const { DB, d1 } = createTestDb();
+  seedEmployee(d1);
+  const employeeIds = Array.from(
+    { length: 101 },
+    (_, index) => `employee-${index + 1}`,
+  );
+  const additionalValues = employeeIds.slice(1).map((id, index) => {
+    const number = index + 2;
+    return `('${id}','${1000 + number}','موظف ${number}','active','org-1','branch-1','dept-1','["تمريض"]','ADMIN','08:00','16:00','[0,1,2,3,4,5,6]')`;
+  });
+  d1.exec(`
+    INSERT INTO employees(
+      id,job_number,name,status,organization_id,branch_id,department_id,
+      specialties_json,schedule_type,work_start_time,work_end_time,work_days_json
+    ) VALUES ${additionalValues.join(",")}
+  `);
+
+  const employeeLookupBatchSizes: number[] = [];
+  const db = DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = (sql: string) => {
+    const statement = originalPrepare(sql);
+    if (!/FROM employees WHERE id IN/i.test(sql)) return statement;
+    return {
+      bind: (...params: unknown[]) => {
+        employeeLookupBatchSizes.push(params.length);
+        return statement.bind(...params);
+      },
+    };
+  };
+
+  const response = await handleEnterpriseApi(
+    jsonRequest("https://hadir.test/api/enterprise/rosters/daily", "PUT", {
+      month: "2026-12",
+      specialty: "تمريض",
+      assignments: employeeIds.map((employeeId) => ({
+        rosterDate: "2026-12-02",
+        specialty: "تمريض",
+        employeeId,
+      })),
+    }),
+    { DB: db },
+    owner,
+    origin,
+  );
+
+  assert.equal(response?.status, 200);
+  assert.equal(((await response!.json()) as any).count, 101);
+  assert.deepEqual(employeeLookupBatchSizes, [100, 1]);
+});
