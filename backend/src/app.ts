@@ -163,6 +163,9 @@ export default {
           ["attendance", "challenge_id"],
           ["hr_leave_requests", "completed_at"],
           ["hr_leave_attachments", "expires_at"],
+          ["locations", "color"],
+          ["attendance_reporting_facts", "location_name"],
+          ["attendance_reporting_facts", "location_color"],
         ] as const;
         const missingSchema: string[] = [
           "attendance_challenges",
@@ -174,6 +177,7 @@ export default {
           "settings_audit_log",
           "request_review_audit",
           "request_time_intervals",
+          "employee_location_history",
         ].filter((table) => !tables.has(table));
         for (const [table, column] of columnChecks) {
           if (!tables.has(table)) {
@@ -194,10 +198,15 @@ export default {
           "settings_audit_log_immutable_delete",
           "request_review_audit_immutable_update",
           "request_review_audit_immutable_delete",
+          "trg_employee_location_history_insert",
+          "trg_employee_location_history_update",
+          "trg_location_refresh_historical_labels",
+          "trg_locations_reassign_on_delete",
+          "trg_locations_protect_main_delete",
         ] as const;
         const triggerRows = await env.DB
           .prepare(
-            "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (?,?,?,?,?,?)",
+            "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (?,?,?,?,?,?,?,?,?,?,?)",
           )
           .bind(...requiredTriggers)
           .all<{ name: string }>();
@@ -211,7 +220,7 @@ export default {
         return json(
           {
             ok,
-            apiVersion: "hadir-api-0043",
+            apiVersion: "hadir-api-0044",
             capabilities: [
               "hr-leave-lifecycle-v2",
               "enterprise-api-v1",
@@ -221,6 +230,8 @@ export default {
               "request-review-audit-v1",
               "permission-time-intervals-v1",
               "employee-attendance-policy-v1",
+              "historical-employee-location-v1",
+              "location-color-palette-v1",
             ],
             missingSchema,
           },
@@ -231,7 +242,7 @@ export default {
         return json(
           {
             ok: false,
-            apiVersion: "hadir-api-0043",
+            apiVersion: "hadir-api-0044",
             error: "خدمة النظام غير متاحة مؤقتًا.",
           },
           503,

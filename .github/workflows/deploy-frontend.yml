@@ -127,9 +127,11 @@ jobs:
               "request-review-audit-v1",
               "permission-time-intervals-v1",
               "employee-attendance-policy-v1",
+              "historical-employee-location-v1",
+              "location-color-palette-v1",
           }
           missing=required-set(data.get("capabilities") or [])
-          if data.get("ok") is not True or data.get("apiVersion")!="hadir-api-0043" or missing:
+          if data.get("ok") is not True or data.get("apiVersion")!="hadir-api-0044" or missing:
               raise SystemExit(
                   "Frontend deployment blocked: the production API Worker is not compatible. "
                   f"version={data.get('apiVersion')!r}, missing={sorted(missing)}"

@@ -423,9 +423,11 @@ jobs:
               "request-review-audit-v1",
               "permission-time-intervals-v1",
               "employee-attendance-policy-v1",
+              "historical-employee-location-v1",
+              "location-color-palette-v1",
           }
           assert data.get("ok") is True,data
-          assert data.get("apiVersion")=="hadir-api-0043",data
+          assert data.get("apiVersion")=="hadir-api-0044",data
           missing=required-set(data.get("capabilities") or [])
           assert not missing, f"API compatibility capabilities missing: {sorted(missing)}"
           print("Production API compatibility contract verified.")

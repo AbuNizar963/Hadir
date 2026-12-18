@@ -116,15 +116,26 @@ const checks = [
       !webReport.includes("دقائق التأخر:"),
   ],
   [
-    "Printed work-site pins use the requested five-color sequence and allow configured location colors",
+    "Printed work-site pins use the expanded stable palette and configured historical colors",
     webReport.includes('"#2563eb"') &&
       webReport.includes('"#dc2626"') &&
       webReport.includes('"#16a34a"') &&
       webReport.includes('"#ca8a04"') &&
       webReport.includes('"#111827"') &&
-      webReport.includes("getPrintSitePinColor(group.color, index)") &&
-      webReport.includes('stroke: currentColor') &&
-      webReport.includes('configuredLocation as { color?: string } | undefined'),
+      webReport.includes('"#7c3aed"') &&
+      webReport.includes('"#92400e"') &&
+      webReport.includes("getPrintSitePinColor(group.color, group.id)") &&
+      webReport.includes("row.locationColor") &&
+      webReport.includes('stroke: currentColor'),
+  ],
+  [
+    "Historical reports and exports retain the work location recorded for each employee-day",
+    factBuilder.includes("location_id AS locationId") &&
+      factBuilder.includes("employee_location_history") &&
+      reportEngine.includes("f.location_name AS locationName") &&
+      webReport.includes("row.locationName") &&
+      webReport.includes('"موقع العمل"') &&
+      workbookExport.includes('"موقع العمل"'),
   ],
   [
     "The canonical report exposes employee-day totals used by both clients",

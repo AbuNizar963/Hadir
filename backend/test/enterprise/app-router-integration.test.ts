@@ -293,7 +293,7 @@ test("worker app exposes a public compatibility gate for ordered frontend deploy
   };
   assert.equal(body.ok, true);
   assert.deepEqual(body.missingSchema, []);
-  assert.equal(body.apiVersion, "hadir-api-0043");
+  assert.equal(body.apiVersion, "hadir-api-0044");
   assert.ok(body.capabilities?.includes("hr-leave-lifecycle-v2"));
   assert.ok(body.capabilities?.includes("enterprise-api-v1"));
   assert.ok(body.capabilities?.includes("attendance-challenge-idempotency-v1"));
@@ -302,6 +302,8 @@ test("worker app exposes a public compatibility gate for ordered frontend deploy
   assert.ok(body.capabilities?.includes("request-review-audit-v1"));
   assert.ok(body.capabilities?.includes("permission-time-intervals-v1"));
   assert.ok(body.capabilities?.includes("employee-attendance-policy-v1"));
+  assert.ok(body.capabilities?.includes("historical-employee-location-v1"));
+  assert.ok(body.capabilities?.includes("location-color-palette-v1"));
 });
 
 test("worker compatibility gate blocks release when employee lifecycle immutability triggers are missing", async () => {
@@ -660,4 +662,20 @@ test("renaming a specialty is safe to retry and removes duplicate employee links
     "SELECT specialties_json AS specialties FROM employees WHERE id='rename-employee'",
   ).first<any>();
   assert.deepEqual(JSON.parse(employee.specialties), ["تمريض طوارئ"]);
+});
+
+
+test("worker compatibility gate requires historical employee location schema", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec("DROP TABLE employee_location_history");
+  const response = await app.fetch(
+    new Request("https://hadir.local/api/deployment/compatibility"),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(response.status, 503);
+  const body = await response.json() as { ok?: boolean; missingSchema?: string[] };
+  assert.equal(body.ok, false);
+  assert.ok(body.missingSchema?.includes("employee_location_history"));
+  assert.ok(body.missingSchema?.includes("trg_employee_location_history_insert"));
 });
