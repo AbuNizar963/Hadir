@@ -759,8 +759,9 @@ export async function handleHrLeaveApi(
       rows = employeeId
         ? await statement.bind(actor.id, employeeId).all()
         : await statement.bind(actor.id).all();
-    } catch {
-      return json([], 200, origin);
+    } catch (error) {
+      console.error("[hr-leave] scoped request listing failed", error);
+      return json({ error: "تعذر تحميل طلبات الإجازات" }, 500, origin);
     }
     return json(rows.results || [], 200, origin);
   }
