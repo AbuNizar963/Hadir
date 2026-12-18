@@ -13,6 +13,7 @@ import {
   ingestTimeEvent,
   getEmployee,
   listEmployees,
+  listEvaluations,
   listCorrections,
   listTimeEvents,
   resolveTimeZoneAt,
@@ -514,4 +515,43 @@ test("schedule insertion failures return a generic error without exposing databa
       false,
     );
   }
+});
+
+
+test("employee-id query batches reserve fixed date parameters under D1's 100-parameter limit", async () => {
+  const bindCounts: number[] = [];
+  const database = {
+    prepare: () => ({
+      bind: (...params: unknown[]) => {
+        bindCounts.push(params.length);
+        return { all: async () => ({ results: [] }) };
+      },
+    }),
+  };
+  const employeeIds = Array.from(
+    { length: 205 },
+    (_, index) => `employee-${index + 1}`,
+  );
+  const range = { from: "2026-01-01", to: "2026-12-31" };
+
+  await listTimeEvents(database as any, { ...range, employeeIds });
+  assert.deepEqual(bindCounts, [100, 100, 17]);
+
+  bindCounts.length = 0;
+  await listCorrections(database as any, { ...range, employeeIds });
+  assert.deepEqual(bindCounts, [100, 100, 17]);
+
+  bindCounts.length = 0;
+  await listEvaluations(database as any, {
+    fromDay: range.from,
+    toDay: range.to,
+    employeeIds,
+  });
+  assert.deepEqual(bindCounts, [98, 98, 15]);
+
+  bindCounts.length = 0;
+  await listEmployees(database as any, employeeIds);
+  assert.deepEqual(bindCounts, [96, 96, 13]);
+
+  assert.ok(bindCounts.every((count) => count <= 100));
 });
