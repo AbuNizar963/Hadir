@@ -181,7 +181,7 @@ export async function ingestTimeEvent(
 
 function employeeIdGroups(
   employeeIds?: string[],
-  chunkSize = 500,
+  chunkSize = 96,
 ): (string[] | undefined)[] {
   if (employeeIds === undefined) return [undefined];
   if (employeeIds.length === 0) return [];
@@ -422,8 +422,8 @@ export async function listScheduleAssignmentsForEmployees(
     ...new Set(employeeIds.map((id) => String(id || "").trim()).filter(Boolean)),
   ];
 
-  for (let offset = 0; offset < uniqueIds.length; offset += 400) {
-    const batch = uniqueIds.slice(offset, offset + 400);
+  for (let offset = 0; offset < uniqueIds.length; offset += 96) {
+    const batch = uniqueIds.slice(offset, offset + 96);
     if (!batch.length) continue;
 
     const placeholders = batch.map(() => "?").join(",");

@@ -7,7 +7,11 @@
  */
 import { CONTRACT_VERSION, DEFAULT_POLICY, ENGINE_VERSION } from "./types";
 import { dayKey, isDateKey, isValidTimeZone } from "./time";
-import { dailyRosterApprovalDeadline, dailyRosterSnapshot } from "../daily-roster-approval";
+import {
+  dailyRosterApprovalDeadline,
+  dailyRosterSnapshot,
+  listDailyRosterEmployeeIds,
+} from "../daily-roster-approval";
 import {
   appendEmployeeLifecycleEvent,
   employeeStatusFromLifecycle,
@@ -106,6 +110,36 @@ async function scopedEmployeeIds(
 ): Promise<Set<string> | null> {
   const ids = await listEmployeeIdsInScope(env.DB, actor);
   return ids === null ? null : new Set(ids || []);
+}
+
+/**
+ * Read employee details in bounded groups to stay below D1's 100 bind limit.
+ */
+export async function listDailyRosterEmployees(
+  db: D1Database,
+  employeeIds: string[],
+): Promise<any[]> {
+  const uniqueEmployeeIds = [
+    ...new Set(employeeIds.map((id) => String(id || "").trim()).filter(Boolean)),
+  ];
+  const employeeRows: any[] = [];
+  const batchSize = 96;
+
+  for (let offset = 0; offset < uniqueEmployeeIds.length; offset += batchSize) {
+    const batchIds = uniqueEmployeeIds.slice(offset, offset + batchSize);
+    const placeholders = batchIds.map(() => "?").join(",");
+    const batch = await db.prepare(
+      `SELECT id,name,job_number AS jobNumber,phone,status,
+              specialties_json AS specialtiesJson,schedule_type AS scheduleType,
+              rotation_start_date AS rotationStartDate,work_start_time AS workStartTime,
+              work_end_time AS workEndTime,rotation_days_on AS rotationDaysOn,
+              rotation_days_off AS rotationDaysOff,work_days_json AS workDaysJson
+         FROM employees WHERE id IN (${placeholders})`,
+    ).bind(...batchIds).all<any>();
+    employeeRows.push(...(batch.results || []));
+  }
+
+  return employeeRows;
 }
 
 function dailyRosterEligibility(
@@ -275,13 +309,7 @@ export async function handleEnterpriseApi(
     }
     if (!specialties.length || specialties.some((value: string) => !value || value.length > 200))
       return json({ error: "حدد اختصاصاً واحداً على الأقل لاعتماد الجدول." }, 400, origin);
-    const specialtyPlaceholders = specialties.map(() => "?").join(",");
-    const rosterEmployees = await env.DB.prepare(
-      `SELECT DISTINCT employee_id AS employeeId FROM daily_roster_assignments
-        WHERE substr(roster_date,1,7)=? AND specialty IN (${specialtyPlaceholders})
-        ORDER BY employee_id`,
-    ).bind(month, ...specialties).all<{ employeeId: string }>();
-    const employeeIds = (rosterEmployees.results || []).map((row) => String(row.employeeId || ""));
+    const employeeIds = await listDailyRosterEmployeeIds(env.DB, month, specialties);
     if (!employeeIds.length)
       return json({ error: "لا يمكن إرسال جدول فارغ للاعتماد." }, 409, origin);
     const allowedEmployeeIds = await scopedEmployeeIds(env, currentActor);
@@ -833,20 +861,7 @@ export async function handleEnterpriseApi(
       }
 
       const uniqueEmployeeIds = [...new Set(preparedRows.map((item) => item.employeeId))];
-      const employeeRows: any[] = [];
-      for (let offset = 0; offset < uniqueEmployeeIds.length; offset += 400) {
-        const batchIds = uniqueEmployeeIds.slice(offset, offset + 400);
-        const placeholders = batchIds.map(() => "?").join(",");
-        const batch = await env.DB.prepare(
-          `SELECT id,name,job_number AS jobNumber,phone,status,
-                  specialties_json AS specialtiesJson,schedule_type AS scheduleType,
-                  rotation_start_date AS rotationStartDate,work_start_time AS workStartTime,
-                  work_end_time AS workEndTime,rotation_days_on AS rotationDaysOn,
-                  rotation_days_off AS rotationDaysOff,work_days_json AS workDaysJson
-             FROM employees WHERE id IN (${placeholders})`,
-        ).bind(...batchIds).all<any>();
-        employeeRows.push(...(batch.results || []));
-      }
+      const employeeRows = await listDailyRosterEmployees(env.DB, uniqueEmployeeIds);
       const employeeById = new Map(employeeRows.map((employee) => [String(employee.id), employee]));
       const [lifecycleByEmployee, schedulesByEmployee, rosterTimeZone] =
         await Promise.all([
