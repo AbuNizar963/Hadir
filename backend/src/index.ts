@@ -1695,7 +1695,7 @@ export default {
           }
         }
 
-        const select = `SELECT * FROM employees${scopeWhere}`;
+        const select = `SELECT id,job_number,name,phone,status,device_id,device_label,created_at,schedule_type,rotation_start_date,avatar,work_start_time,work_end_time,rotation_daily_attendance_enabled,rotation_daily_attendance_time,rotation_daily_attendance_grace_minutes,grace_period_minutes,role,job_role,location_id,organization_id,branch_id,department_id,rotation_days_on,rotation_days_off,work_days_json,specialties_json,is_vip,auto_check_in,auto_check_out FROM employees${scopeWhere}`;
         if (hasPagination) {
           const [count, rows] = await Promise.all([
             env.DB.prepare(
