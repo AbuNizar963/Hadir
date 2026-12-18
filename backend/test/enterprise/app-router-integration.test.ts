@@ -704,7 +704,8 @@ test("location rename and deletion preserve history, reassign employees, and mer
     INSERT INTO locations(id,name,lat,lng,radius_meters)
     VALUES
       ('main','المقر الرئيسي',36.2,37.1,100),
-      ('site-history','الموقع القديم',36.3,37.2,100);
+      ('site-history','الموقع القديم',36.3,37.2,100),
+      ('site-other','موقع آخر',36.4,37.3,100);
     INSERT INTO employees(id,job_number,name,status,location_id)
     VALUES
       ('location-history-employee','8201','موظف الموقع','active','site-history'),
@@ -727,27 +728,45 @@ test("location rename and deletion preserve history, reassign employees, and mer
     now,
   ).run();
 
-  const renameResponse = await app.fetch(
-    new Request("https://hadir.local/api/locations", {
-      method: "PUT",
-      headers: {
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        id: "site-history",
-        name: "الموقع الجديد",
-        lat: 36.3,
-        lng: 37.2,
-        radiusMeters: 100,
-        color: "#dc2626",
+  const updateLocation = (body: Record<string, unknown>) =>
+    app.fetch(
+      new Request("https://hadir.local/api/locations", {
+        method: "PUT",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
       }),
+      { DB: DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
+      {} as ExecutionContext,
+    );
+
+  const [renameResponse, concurrentColorResponse] = await Promise.all([
+    updateLocation({
+      id: "site-history",
+      name: "الموقع الجديد",
+      lat: 36.3,
+      lng: 37.2,
+      radiusMeters: 100,
+      color: "#dc2626",
     }),
-    { DB: DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
-    {} as ExecutionContext,
-  );
+    updateLocation({
+      id: "site-other",
+      name: "موقع آخر",
+      lat: 36.4,
+      lng: 37.3,
+      radiusMeters: 100,
+      color: "#16a34a",
+    }),
+  ]);
 
   assert.equal(renameResponse.status, 200, await renameResponse.text());
+  assert.equal(
+    concurrentColorResponse.status,
+    200,
+    await concurrentColorResponse.text(),
+  );
   const renameEvent = await DB.prepare(
     "SELECT data_json AS data FROM employee_lifecycle_events WHERE employee_id='location-history-employee' AND event_type='TRANSFER' ORDER BY created_at,id LIMIT 1",
   ).first<any>();
@@ -766,6 +785,7 @@ test("location rename and deletion preserve history, reassign employees, and mer
   ).first<any>();
   assert.deepEqual(JSON.parse(colorsAfterRename?.value || "{}"), {
     "site-history": "#dc2626",
+    "site-other": "#16a34a",
     "other-site": "#abcdef",
   });
 
@@ -805,6 +825,7 @@ test("location rename and deletion preserve history, reassign employees, and mer
     "SELECT value FROM settings WHERE key='locationColors'",
   ).first<any>();
   assert.deepEqual(JSON.parse(colorsAfterDelete?.value || "{}"), {
+    "site-other": "#16a34a",
     "other-site": "#abcdef",
   });
 
