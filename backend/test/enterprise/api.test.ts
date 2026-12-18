@@ -4,7 +4,10 @@ import { createTestDb } from "./d1";
 import { handleEnterpriseApi } from "../../src/enterprise/api";
 import { getNotificationRecipients } from "../../src/notification-settings-api";
 import { handleHrLeaveApi } from "../../src/hr-leaves";
-import { resolveEffectiveAttendancePolicies, resolveEffectiveAttendancePolicy } from "../../src/enterprise/policies";
+import {
+  resolveEffectiveAttendancePolicies,
+  resolveEffectiveAttendancePolicy,
+} from "../../src/enterprise/policies";
 import { handleDailyStatus } from "../../src/attendance-engine";
 import { runAutomaticAttendance } from "../../src/attendance-engine-automatic-commands";
 import {
@@ -481,7 +484,6 @@ test("pending leave request can be edited with canonical duration and idempotenc
   assert.equal((await repeated!.json()).idempotent, true);
 });
 
-
 test("leave approval workflow advances through multiple levels idempotently", async () => {
   const d1 = createTestDb();
   seed(d1);
@@ -511,7 +513,6 @@ test("approved leave can be split without changing total scheduled minutes and i
   assert.equal((await repeated!.json()).idempotent, true);
 });
 
-
 test("staff leave types and requests are restricted to the employee scope", async () => {
   const d1 = createTestDb();
   seed(d1);
@@ -523,7 +524,6 @@ test("staff leave types and requests are restricted to the employee scope", asyn
   const denied = await handleHrLeaveApi(request("/api/hr/leave-requests", { method: "POST", body: JSON.stringify({ leaveTypeId: "lt-hr", startAt: "2026-04-01T06:00:00Z", endAt: "2026-04-01T14:00:00Z", reason: "خارج النطاق", idempotencyKey: "out-of-scope-leave-1" }) }), { DB: d1.DB as any }, staff, "*");
   assert.equal(denied?.status, 400);
 });
-
 
 test("scoped manager cannot read or create leave requests outside assigned scope", async () => {
   const d1 = createTestDb();
@@ -537,7 +537,6 @@ test("scoped manager cannot read or create leave requests outside assigned scope
   const denied = await handleHrLeaveApi(request("/api/hr/leave-requests", { method: "POST", body: JSON.stringify({ employeeId: "emp-2", leaveTypeId: "lt-hr", startAt: "2026-04-01T06:00:00Z", endAt: "2026-04-01T14:00:00Z", reason: "خارج نطاق المدير", idempotencyKey: "manager-outscope-1" }) }), { DB: d1.DB as any }, manager, "*");
   assert.equal(denied?.status, 403);
 });
-
 
 test("leave accrual and annual rollover are idempotent and capped", async () => {
   const d1 = createTestDb();
@@ -557,7 +556,6 @@ test("leave accrual and annual rollover are idempotent and capped", async () => 
   assert.equal((await repeatedRollover!.json()).idempotent, true);
   assert.equal((await d1.DB.prepare("SELECT closing_minutes FROM hr_leave_balances WHERE employee_id='emp-1' AND leave_type_id='lt-annual' AND period_start='2027-01-01'").first<any>())?.closing_minutes, 600);
 });
-
 
 test("leave approval enforces the assigned approver identity and manager organization scope", async () => {
   const d1 = createTestDb();
@@ -591,7 +589,6 @@ test("leave approval enforces the assigned approver identity and manager organiz
   assert.ok(visible.every((row) => row.employee_id === "emp-1"));
 });
 
-
 test("leave balance adjustments enforce policy caps, non-negative rules and ledger semantics", async () => {
   const d1 = createTestDb();
   seed(d1);
@@ -619,7 +616,6 @@ test("leave balance adjustments enforce policy caps, non-negative rules and ledg
   assert.equal(leakedReplay?.status, 409);
 });
 
-
 test("staff cannot self-assign leave approval or forge an approver role", async () => {
   const d1 = createTestDb();
   seed(d1);
@@ -636,7 +632,6 @@ test("staff cannot self-assign leave approval or forge an approver role", async 
   const forgedRole = await attempt([{ role: "owner", approverId: "mgr-2" }], "forged-approval-role-1");
   assert.equal(forgedRole?.status, 400);
 });
-
 
 test("leave accrual enforces employee scope, period identity and maximum balance", async () => {
   const d1 = createTestDb();
@@ -657,7 +652,6 @@ test("leave accrual enforces employee scope, period identity and maximum balance
   assert.equal(wrongScope?.status, 404);
 });
 
-
 test("leave request creation prevents cross-employee idempotency replay and overlapping requests", async () => {
   const d1 = createTestDb();
   seed(d1);
@@ -675,7 +669,6 @@ test("leave request creation prevents cross-employee idempotency replay and over
   assert.equal((await d1.DB.prepare("SELECT COUNT(*) AS count FROM hr_leave_requests").first<any>())?.count, 1);
 });
 
-
 test("staff cannot directly mutate an approved leave balance through lifecycle actions", async () => {
   const d1 = createTestDb();
   seed(d1);
@@ -687,7 +680,6 @@ test("staff cannot directly mutate an approved leave balance through lifecycle a
   assert.equal((await d1.DB.prepare("SELECT status FROM hr_leave_requests WHERE id='protected-leave'").first<any>())?.status, "approved");
   assert.equal((await d1.DB.prepare("SELECT closing_minutes FROM hr_leave_balances WHERE employee_id='emp-1' AND leave_type_id='lt-annual'").first<any>())?.closing_minutes, 0);
 });
-
 
 test("pending leave edits cannot switch to a leave type outside employee scope", async () => {
   const d1 = createTestDb();
@@ -702,7 +694,6 @@ test("pending leave edits cannot switch to a leave type outside employee scope",
   assert.equal(response?.status, 400);
   assert.equal((await d1.DB.prepare("SELECT leave_type_id FROM hr_leave_requests WHERE id='scope-edit'").first<any>())?.leave_type_id, "lt-org");
 });
-
 
 test("leave lifecycle idempotency keys cannot be replayed against another request", async () => {
   const d1 = createTestDb();
@@ -755,7 +746,6 @@ test("staff cannot read another employee's leave attachments", async () => {
   );
   assert.equal(response?.status, 403);
 });
-
 
 test("leave approval delegation enforces its active window and restores the original approver after expiry", async () => {
   const d1 = createTestDb();
@@ -869,7 +859,6 @@ test("leave approval delegation can be revoked repeatedly by its original approv
   assert.equal((await d1.DB.prepare("SELECT COUNT(*) AS count FROM hr_leave_approval_delegations WHERE request_id='delegation-revoke' AND status='revoked'").first<any>())?.count, 2);
   assert.equal((await d1.DB.prepare("SELECT COUNT(*) AS count FROM enterprise_audit_log WHERE action='HR_LEAVE_APPROVAL_DELEGATION_REVOKED'").first<any>())?.count, 2);
 });
-
 
 test("leave attachments require their dedicated R2 binding and never fall back to profile images", async () => {
   const d1 = createTestDb();
@@ -1184,7 +1173,6 @@ test("employee directory reports the lifecycle status effective today", async ()
   assert.equal(returnedData.employees.find((item: any) => item.id === "emp-1")?.status, "active");
 });
 
-
 test("automatic VIP attendance respects retained partially cancelled hourly HR leave", async () => {
   const d1 = createTestDb();
   seed(d1);
@@ -1359,7 +1347,6 @@ test("approved and normally completed full-day HR leave suppress daily absence",
   assert.equal(data.employees.find((row) => row.employeeId === "emp-1")?.status, "LEAVE");
   assert.equal(data.employees.find((row) => row.employeeId === "emp-2")?.status, "LEAVE");
 });
-
 
 test("full-day HR leave ending exactly at local midnight does not excuse the next day", async () => {
   const d1 = createTestDb();
@@ -1848,7 +1835,6 @@ test("concurrent request reviewers cannot both transition the same pending reque
   assert.ok(["manager-1", "manager-2"].includes(auditRows.results[0].reviewer_id));
   assert.equal(auditRows.results[0].reviewed_at, reviewedAt);
 });
-
 
 test("request notifications are limited to managers in the employee scope and global owners", async () => {
   const d1 = createTestDb();
@@ -2455,7 +2441,16 @@ test("notification recipients use one scoped join and preserve owner and manager
   d1.DB.exec("UPDATE employees SET branch_id='branch-a',department_id='sales' WHERE id='emp-1'");
   d1.DB.exec("UPDATE admin_accounts SET branch_id='branch-a',department_id='sales' WHERE id='mgr-1'");
   d1.DB.exec(
-    "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,branch_id,department_id,created_at) VALUES('own-1','owner','hash','مالك','owner',1,NULL,NULL,NULL,'2026-01-01'),('mgr-2','other-mgr','hash','مدير آخر','manager',1,'org-1','branch-b','sales','2026-01-01')",
+    `
+      INSERT INTO admin_accounts (
+        id, username, password_hash, name, role, active,
+        organization_id, branch_id, department_id, created_at
+      )
+      VALUES
+        ('own-1', 'owner', 'hash', 'مالك', 'owner', 1, NULL, NULL, NULL, '2026-01-01'),
+        ('mgr-2', 'other-mgr', 'hash', 'مدير آخر', 'manager', 1,
+         'org-1', 'branch-b', 'sales', '2026-01-01')
+    `,
   );
 
   let recipientScopeQueries = 0;
@@ -2493,15 +2488,27 @@ test("notification recipients use one scoped join and preserve owner and manager
   assert.equal(recipientScopeQueries, 2);
 });
 
-
 test("manager request listing filters employee scope in one SQL query", async () => {
   const d1 = createTestDb();
   seed(d1);
-  d1.DB.exec("UPDATE employees SET branch_id='branch-a' WHERE id='emp-1'");
-  d1.DB.exec("UPDATE employees SET branch_id='branch-b' WHERE id='emp-2'");
-  d1.DB.exec("UPDATE admin_accounts SET branch_id='branch-a' WHERE id='mgr-1'");
   d1.DB.exec(
-    "INSERT INTO requests(id,employee_id,employee_name,job_number,type,reason,status,created_at) VALUES('request-in','emp-1','أحمد','100','permission','ضمن النطاق','pending','2026-04-01'),('request-out','emp-2','سارة','101','permission','خارج النطاق','pending','2026-04-02')",
+    "UPDATE employees SET branch_id='branch-a' WHERE id='emp-1'",
+  );
+  d1.DB.exec(
+    "UPDATE employees SET branch_id='branch-b' WHERE id='emp-2'",
+  );
+  d1.DB.exec(
+    "UPDATE admin_accounts SET branch_id='branch-a' WHERE id='mgr-1'",
+  );
+  d1.DB.exec(
+    `
+      INSERT INTO requests (
+        id, employee_id, employee_name, job_number, type, reason, status, created_at
+      )
+      VALUES
+        ('request-in', 'emp-1', 'أحمد', '100', 'permission', 'ضمن النطاق', 'pending', '2026-04-01'),
+        ('request-out', 'emp-2', 'سارة', '101', 'permission', 'خارج النطاق', 'pending', '2026-04-02')
+    `,
   );
 
   let scopedRequestQueries = 0;
@@ -2550,7 +2557,6 @@ test("manager request listing reports a database failure instead of returning an
   assert.equal(body.error, "تعذر تحميل الطلبات");
   assert.equal(JSON.stringify(body).includes("forced scoped request query failure"), false);
 });
-
 
 test("manager HR leave listing filters scope in one SQL query", async () => {
   const d1 = createTestDb();
