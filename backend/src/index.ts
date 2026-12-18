@@ -1851,10 +1851,9 @@ export default {
           const initialAssignment = {
             locationId: initialLocationId,
             locationName: initialLocation?.name || null,
-            specialties: Array.isArray(b.specialties)
-              ? b.specialties.map((item: unknown) => String(item))
-              : [],
+            specialties: b.specialties.map((item: unknown) => String(item)),
           };
+
           statements.push(
             env.DB.prepare(
               "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
@@ -1874,35 +1873,30 @@ export default {
               actor.id,
               createdAt,
             ),
+            env.DB.prepare(
+              "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
+            ).bind(
+              crypto.randomUUID(),
+              employeeId,
+              "START",
+              effectiveDate,
+              JSON.stringify({ source: "employee-create" }),
+              startReason,
+              actor.id,
+              new Date(Date.parse(createdAt) + 1).toISOString(),
+            ),
+            env.DB.prepare(
+              "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) VALUES(?,?,?,?,?,?,?)",
+            ).bind(
+              crypto.randomUUID(),
+              actor.id,
+              actor.name,
+              "employee:lifecycle:hire-start",
+              employeeId,
+              JSON.stringify({ effectiveDate, hireReason, startReason }),
+              createdAt,
+            ),
           );
-            statements.push(
-              env.DB.prepare(
-                "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
-              ).bind(
-                crypto.randomUUID(),
-                employeeId,
-                "START",
-                effectiveDate,
-                JSON.stringify({ source: "employee-create" }),
-                startReason,
-                actor.id,
-                new Date(Date.parse(createdAt) + 1).toISOString(),
-              ),
-            );
-            statements.push(
-              env.DB.prepare(
-                "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) VALUES(?,?,?,?,?,?,?)",
-              ).bind(
-                crypto.randomUUID(),
-                actor.id,
-                actor.name,
-                "employee:lifecycle:hire-start",
-                employeeId,
-                JSON.stringify({ effectiveDate, hireReason, startReason }),
-                createdAt,
-              ),
-            );
-          }
           await env.DB.batch(statements);
           const employee = await env.DB.prepare(
             "SELECT * FROM employees WHERE id=?",
