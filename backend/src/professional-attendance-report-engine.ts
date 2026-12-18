@@ -845,6 +845,8 @@ async function loadLiveTodayFacts(
           scheduledEnd: expectedEnd,
           exceptionCode,
           lateMinutes,
+          earlyLeaveMinutes,
+          overtimeMinutes,
           timezone,
         }),
         attendanceEventIdsJson: JSON.stringify(
