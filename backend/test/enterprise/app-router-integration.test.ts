@@ -625,11 +625,13 @@ test("deleting a non-main location reassigns employees to headquarters and prese
   ).first<any>();
   assert.equal(employee.locationId, "main");
   const history = await DB.prepare(
-    "SELECT location_id AS locationId,location_name AS locationName,effective_to AS effectiveTo FROM employee_location_history WHERE employee_id='location-employee' ORDER BY effective_from",
+    "SELECT location_id AS locationId,location_name AS locationName,location_color AS locationColor,effective_to AS effectiveTo FROM employee_location_history WHERE employee_id='location-employee' ORDER BY rowid",
   ).all<any>();
-  assert.deepEqual(history.results.map((row: any) => [row.locationId, row.locationName, Boolean(row.effectiveTo)]), [
-    ["branch-a", "الموقع المحدث", true],
-    ["main", "المقر الرئيسي", false],
+  assert.deepEqual(history.results.map((row: any) => [
+    row.locationId, row.locationName, row.locationColor, Boolean(row.effectiveTo),
+  ]), [
+    ["branch-a", "الموقع المحدث", "#7c3aed", true],
+    ["main", "المقر الرئيسي", "#2563eb", false],
   ]);
   assert.equal(await DB.prepare("SELECT id FROM locations WHERE id='branch-a'").first<any>(), null);
   const cleanedColors = await DB.prepare(
