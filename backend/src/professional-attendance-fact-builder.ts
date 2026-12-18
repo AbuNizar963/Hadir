@@ -292,7 +292,9 @@ export async function materializeDay(
       Date.parse(String(item.effectiveFrom || "")) <= Date.parse(dayStartIso) &&
       (!item.effectiveTo || Date.parse(String(item.effectiveTo)) > Date.parse(dayStartIso)),
     ) || employeeHistory[employeeHistory.length - 1];
-    const locationSnapshot = historyAtCheckIn || historyAtDayStart || null;
+    const locationSnapshot = historyAtCheckIn
+      || (!checkInEvent?.locationId ? historyAtDayStart : null)
+      || null;
     const locationId = String(checkInEvent?.locationId || locationSnapshot?.locationId || "").trim() || null;
     const locationName = locationSnapshot?.locationName
       || (locationId ? locationNameById.get(locationId) : null) || null;

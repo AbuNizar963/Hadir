@@ -1001,8 +1001,13 @@ export default {
         env.DB.prepare("SELECT id FROM locations WHERE id='main' LIMIT 1").first<any>(),
         env.DB.prepare("SELECT COUNT(*) AS total FROM employees WHERE location_id=?").bind(id).first<{ total: number }>(),
       ]);
-      if (!location) return json({ ok: true, alreadyDeleted: true, reassignedEmployees: 0 }, 200, origin);
       if (!mainLocation) return json({ error: "المقر الرئيسي غير موجود؛ لم يتم حذف الموقع أو تغيير الموظفين." }, 409, origin);
+      if (!location) {
+        const reassignedEmployees = Number(employeeCount?.total || 0);
+        if (reassignedEmployees > 0)
+          await env.DB.prepare("UPDATE employees SET location_id='main' WHERE location_id=?").bind(id).run();
+        return json({ ok: true, alreadyDeleted: true, reassignedEmployees }, 200, origin);
+      }
       const changedAt = new Date().toISOString();
       await env.DB.batch([
         env.DB.prepare("DELETE FROM locations WHERE id=?").bind(id),

@@ -17,8 +17,8 @@ export type ProfessionalAttendanceRow = {
   employeeName: string;
   jobNumber: string | null;
   locationId: string | null;
-  locationName: string | null;
-  locationColor: string | null;
+  locationName?: string | null;
+  locationColor?: string | null;
   status: ProfessionalAttendanceStatus;
   attendanceSource:
     | "AUTOMATIC_VIP"
@@ -175,8 +175,8 @@ export type ProfessionalAttendanceDrilldown = {
     employeeName: string;
     jobNumber: string | null;
     locationId: string | null;
-    locationName: string | null;
-    locationColor: string | null;
+    locationName?: string | null;
+    locationColor?: string | null;
     status: ProfessionalAttendanceStatus;
     attendanceSource: ProfessionalAttendanceRow["attendanceSource"];
     scheduleType: string;
