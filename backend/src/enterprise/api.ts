@@ -142,6 +142,40 @@ function dailyRosterEligibility(
   );
 }
 
+/**
+ * Load daily-roster employee details without exceeding D1's bound-parameter
+ * ceiling. Keep this query batched independently from lifecycle and schedule
+ * history reads, which have their own bounded repository helpers.
+ */
+export async function listDailyRosterEmployees(
+  db: D1Database,
+  employeeIds: string[],
+): Promise<any[]> {
+  const uniqueEmployeeIds = [
+    ...new Set(
+      employeeIds.map((id) => String(id || "").trim()).filter(Boolean),
+    ),
+  ];
+  const employeeRows: any[] = [];
+  const batchSize = 96;
+
+  for (let offset = 0; offset < uniqueEmployeeIds.length; offset += batchSize) {
+    const batchIds = uniqueEmployeeIds.slice(offset, offset + batchSize);
+    const placeholders = batchIds.map(() => "?").join(",");
+    const batch = await db.prepare(
+      `SELECT id,name,job_number AS jobNumber,phone,status,
+              specialties_json AS specialtiesJson,schedule_type AS scheduleType,
+              rotation_start_date AS rotationStartDate,work_start_time AS workStartTime,
+              work_end_time AS workEndTime,rotation_days_on AS rotationDaysOn,
+              rotation_days_off AS rotationDaysOff,work_days_json AS workDaysJson
+         FROM employees WHERE id IN (${placeholders})`,
+    ).bind(...batchIds).all<any>();
+    employeeRows.push(...(batch.results || []));
+  }
+
+  return employeeRows;
+}
+
 function dailyRosterEligibilityMessage(reason: string): string {
   if (reason === "employee-missing") return "الموظف غير موجود";
   if (reason === "employee-inactive") return "الموظف غير نشط في تاريخ المناوبة";
@@ -833,20 +867,7 @@ export async function handleEnterpriseApi(
       }
 
       const uniqueEmployeeIds = [...new Set(preparedRows.map((item) => item.employeeId))];
-      const employeeRows: any[] = [];
-      for (let offset = 0; offset < uniqueEmployeeIds.length; offset += 400) {
-        const batchIds = uniqueEmployeeIds.slice(offset, offset + 400);
-        const placeholders = batchIds.map(() => "?").join(",");
-        const batch = await env.DB.prepare(
-          `SELECT id,name,job_number AS jobNumber,phone,status,
-                  specialties_json AS specialtiesJson,schedule_type AS scheduleType,
-                  rotation_start_date AS rotationStartDate,work_start_time AS workStartTime,
-                  work_end_time AS workEndTime,rotation_days_on AS rotationDaysOn,
-                  rotation_days_off AS rotationDaysOff,work_days_json AS workDaysJson
-             FROM employees WHERE id IN (${placeholders})`,
-        ).bind(...batchIds).all<any>();
-        employeeRows.push(...(batch.results || []));
-      }
+      const employeeRows = await listDailyRosterEmployees(env.DB, uniqueEmployeeIds);
       const employeeById = new Map(employeeRows.map((employee) => [String(employee.id), employee]));
       const [lifecycleByEmployee, schedulesByEmployee, rosterTimeZone] =
         await Promise.all([
