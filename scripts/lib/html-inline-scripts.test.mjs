@@ -82,3 +82,25 @@ test("scans a large document containing many script elements", () => {
   assert.equal(scripts[0], "window.value0 = 0;");
   assert.equal(scripts[count - 1], `window.value${count - 1} = ${count - 1};`);
 });
+
+
+test("continues scanning after a large HTML comment without treating examples as scripts", () => {
+  const comment = `<!-- ${"<script>commented()</script>".repeat(2000)} -->`;
+  const html = `${comment}<script>activeAfterComment()</script>`;
+
+  assert.deepEqual(extractInlineScripts(html), ["activeAfterComment()"]);
+});
+
+test("handles many scripts separated by comments in source order", () => {
+  const count = 2000;
+  const html = Array.from(
+    { length: count },
+    (_, index) => `<!-- marker ${index} --><script>run(${index});</script>`,
+  ).join("");
+
+  const scripts = extractInlineScripts(html);
+
+  assert.equal(scripts.length, count);
+  assert.equal(scripts[0], "run(0);");
+  assert.equal(scripts[count - 1], `run(${count - 1});`);
+});
