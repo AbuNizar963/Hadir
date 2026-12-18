@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { toast, userFacingError } from "@/components/system/ToastProvider";
 import ManagerLayout from "@/components/layout/ManagerLayout";
 import CompanySpecialtiesPanel from "@/components/settings/CompanySpecialtiesPanel";
-import AdminAccountsPanel from "@/components/AdminAccountsPanel";
+import AdminAccountsPanel from "@/components/settings/AdminAccountsPanel";
 import OwnerBulkSettingsPanel from "@/components/OwnerBulkSettingsPanel";
 import LocationPicker from "@/components/settings/LocationPicker";
 import NotificationSettingsPanel from "@/components/settings/NotificationSettingsPanel";
