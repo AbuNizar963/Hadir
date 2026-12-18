@@ -117,6 +117,14 @@ function findNextScriptStart(html, start) {
     let tagNameStart = index + 1;
     if (html[tagNameStart] === "/") tagNameStart += 1;
 
+    if (html[tagNameStart] === "!" || html[tagNameStart] === "?") {
+      const declarationEnd = findTagEnd(html, tagNameStart + 1);
+      if (declarationEnd === -1) return -1;
+
+      index = declarationEnd + 1;
+      continue;
+    }
+
     if (!isAsciiLetter(html[tagNameStart])) {
       index += 1;
       continue;
