@@ -582,7 +582,8 @@ export default {
     const origin = env.APP_ORIGIN || "*";
     if (req.method === "OPTIONS")
       return new Response(null, { status: 204, headers: cors(origin) });
-    const path = new URL(req.url).pathname.replace(/\/$/, "") || "/";
+    const url = new URL(req.url);
+    const path = url.pathname.replace(/\/$/, "") || "/";
     try {
       if (!env.DB)
         return json(
