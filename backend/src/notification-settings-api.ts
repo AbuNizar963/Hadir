@@ -104,27 +104,32 @@ export async function getNotificationRecipients(
   const allowed = Array.from(new Set(roles.filter((role) => role !== "employee")));
   if (!allowed.length) return [];
   const placeholders = allowed.map(() => "?").join(",");
-  const rows = await db
-    .prepare(
-      `SELECT a.id,a.role
-         FROM admin_accounts a
-         INNER JOIN employees e ON e.id=?
-        WHERE a.active=1
-          AND a.role IN (${placeholders})
-          AND (
-            a.role='owner'
-            OR (
-              NULLIF(a.organization_id,'') IS NOT NULL
-              AND NULLIF(e.organization_id,'') IS NOT NULL
-              AND a.organization_id=e.organization_id
-              AND (NULLIF(a.branch_id,'') IS NULL OR a.branch_id=e.branch_id)
-              AND (NULLIF(a.department_id,'') IS NULL OR a.department_id=e.department_id)
+  let rows: { results?: Array<{ id: string; role: NotificationRole }> };
+  try {
+    rows = await db
+      .prepare(
+        `SELECT a.id,a.role
+           FROM admin_accounts a
+           LEFT JOIN employees e ON e.id=?
+          WHERE a.active=1
+            AND a.role IN (${placeholders})
+            AND (
+              a.role='owner'
+              OR (
+                NULLIF(a.organization_id,'') IS NOT NULL
+                AND NULLIF(e.organization_id,'') IS NOT NULL
+                AND a.organization_id=e.organization_id
+                AND (NULLIF(a.branch_id,'') IS NULL OR a.branch_id=e.branch_id)
+                AND (NULLIF(a.department_id,'') IS NULL OR a.department_id=e.department_id)
+              )
             )
-          )
-        ORDER BY CASE a.role WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END,a.id`,
-    )
-    .bind(employeeId, ...allowed)
-    .all<{ id: string; role: NotificationRole }>();
+          ORDER BY CASE a.role WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END,a.id`,
+      )
+      .bind(employeeId, ...allowed)
+      .all<{ id: string; role: NotificationRole }>();
+  } catch {
+    return [];
+  }
   return (rows.results || [])
     .map((row) => ({
       id: String(row.id || "").trim(),
