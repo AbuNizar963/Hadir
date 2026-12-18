@@ -636,3 +636,41 @@ test("deleting a non-main location reassigns employees to headquarters and remov
   );
   assert.equal(mainDelete.status, 400);
 });
+
+
+test("renaming a specialty removes duplicate normalized names from employee records", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL, user_type TEXT NOT NULL,
+      role TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, revoked_at TEXT
+    );
+    INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at)
+      VALUES('rename-specialty-owner','rename-specialty-owner','hash','مالك الاختصاص','owner',1,'2026-01-01');
+    INSERT INTO employees(id,job_number,name,status,specialties_json)
+      VALUES('rename-specialty-employee','9903','موظف الاختصاص','active','["تمريض","تمريض طوارئ","إدارة"]');
+    INSERT INTO settings(key,value) VALUES('specialties','["تمريض","إدارة"]');
+  `);
+  const token = "rename-specialty-integration-token";
+  const now = new Date().toISOString();
+  await DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind("rename-specialty-session", "rename-specialty-owner", "admin", "owner", await tokenHash(token), now, now).run();
+
+  const response = await app.fetch(
+    new Request("https://hadir.local/api/settings/specialties/rename", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ oldName: "تمريض", newName: "تمريض طوارئ" }),
+    }),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, updatedEmployees: 1 });
+  const employee = await DB.prepare(
+    "SELECT specialties_json FROM employees WHERE id='rename-specialty-employee'",
+  ).first<{ specialties_json: string }>();
+  assert.deepEqual(JSON.parse(employee?.specialties_json || "[]"), ["تمريض طوارئ", "إدارة"]);
+});
