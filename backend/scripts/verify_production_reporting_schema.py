@@ -115,27 +115,45 @@ def query_d1(sql):
     ]
 
     for attempt in range(3):
-        completed = subprocess.run(
-            command,
-            text=True,
-            capture_output=True,
-            check=False,
-            timeout=60,
-        )
+        try:
+            completed = subprocess.run(
+                command,
+                text=True,
+                capture_output=True,
+                check=False,
+                timeout=60,
+            )
+        except subprocess.TimeoutExpired as error:
+            if attempt == 2:
+                raise RuntimeError(
+                    "Read-only production D1 reporting query timed out after three bounded attempts."
+                ) from error
+            delay_seconds = 2 ** attempt
+            print(
+                "Cloudflare D1 query timed out; retrying in "
+                + str(delay_seconds)
+                + " second(s) (attempt "
+                + str(attempt + 2)
+                + " of 3).",
+                file=sys.stderr,
+            )
+            time.sleep(delay_seconds)
+            continue
+
         if completed.returncode == 0:
             try:
                 return parse_d1_rows(completed.stdout)
             except (json.JSONDecodeError, TypeError) as error:
                 raise RuntimeError("Wrangler returned invalid JSON for the read-only D1 preflight.") from error
 
-        details = (completed.stderr or "") + "\n" + (completed.stdout or "")
+        details = (completed.stderr or "") + "\\n" + (completed.stdout or "")
         transient = any(marker in details.upper() for marker in TRANSIENT_ERROR_MARKERS)
         if not transient or attempt == 2:
             diagnostic = details.strip()[-6000:]
             raise RuntimeError(
                 "Read-only production D1 reporting query failed with exit code "
                 + str(completed.returncode)
-                + (":\n" + diagnostic if diagnostic else "; Wrangler returned no diagnostic output.")
+                + (":\\n" + diagnostic if diagnostic else "; Wrangler returned no diagnostic output.")
             )
 
         delay_seconds = 2 ** attempt
