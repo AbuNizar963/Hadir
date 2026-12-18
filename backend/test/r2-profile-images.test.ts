@@ -179,7 +179,6 @@ test("profile image GET does not read an R2 key belonging to another employee", 
   assert.equal(reads, 0);
 });
 
-
 test("supervisors cannot read another employee's profile image", async () => {
   const { DB, d1 } = createTestDb();
   d1.exec(
@@ -206,7 +205,7 @@ test("supervisors cannot read another employee's profile image", async () => {
 });
 
 test("profile image deletion clears the database reference before R2 cleanup", async () => {
-  const { DB, d1 } = createTestDb();
+  const { DB } = createTestDb();
   const storedKey = "employees/emp-1/avatar.webp";
   await DB.prepare(
     "INSERT INTO employees(id,job_number,name,status,avatar) VALUES('emp-1','100','أحمد','active',?)",
@@ -236,7 +235,6 @@ test("profile image deletion clears the database reference before R2 cleanup", a
   ).first<{ avatar: string | null }>();
   assert.equal(employee?.avatar, null);
 });
-
 
 test("managers cannot read profile images outside their assigned organization", async () => {
   const { DB, d1 } = createTestDb();
