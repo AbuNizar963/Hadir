@@ -62,6 +62,7 @@ function scheduleFallbackPoll() {
   if (
     stopped ||
     connected ||
+    socket !== null ||
     typeof window === "undefined" ||
     pollTimer !== null ||
     !getToken()
@@ -73,6 +74,7 @@ function scheduleFallbackPoll() {
     if (
       stopped ||
       connected ||
+      socket !== null ||
       !getToken() ||
       document.visibilityState !== "visible"
     ) {
