@@ -17,7 +17,8 @@ test("HTTP load workload uses only GET requests during the VU phase", () => {
   const end = httpScript.indexOf("export function teardown(data)", start);
   assert.ok(start >= 0 && end > start);
   const vuWorkload = httpScript.slice(start, end);
-  assert.match(vuWorkload, /http\.get\s*\(/);
+  assert.match(vuWorkload, /readEndpoint\(/);
+  assert.match(httpScript, /const response = http\.get\(/);
   assert.doesNotMatch(vuWorkload, /http\.(?:post|put|patch|del)\s*\(/);
   assert.match(vuWorkload, /api\/employees\?page=1&pageSize=20/);
   assert.match(vuWorkload, /api\/manager\/daily-status/);
