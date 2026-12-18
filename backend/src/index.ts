@@ -1241,7 +1241,7 @@ export default {
             workDays: b.workDays,
             workDaysJson: current.work_days_json,
           });
-          if (!validation.ok)
+          if (validation.ok === false)
             return json({ error: validation.error }, 400, origin);
         }
         const scopeWasRequested =
@@ -1586,7 +1586,7 @@ export default {
           rotationDaysOff: b.rotationDaysOff ?? 4,
           workDays: b.workDays ?? [],
         });
-        if (!scheduleValidation.ok)
+        if (scheduleValidation.ok === false)
           return json({ error: scheduleValidation.error }, 400, origin);
         const assignment = await resolveOrganizationAssignment(env.DB, actor, {
           organizationId:
