@@ -1,9 +1,7 @@
 import { addDays, localDateTimeToInstant } from "./enterprise/time";
 import { DEFAULT_SYSTEM_TIME_ZONE, getConfiguredSystemTimeZone } from "./system-timezone";
 
-type RosterDatabase = {
-  prepare(sql: string): any;
-};
+type RosterDatabase = Pick<D1Database, "prepare">;
 
 export function dailyRosterMonthBounds(month: string): {
   startDate: string;
