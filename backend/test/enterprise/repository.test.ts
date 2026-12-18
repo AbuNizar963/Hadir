@@ -14,6 +14,7 @@ import {
   getEmployee,
   listEmployees,
   listEvaluations,
+  listScheduleAssignmentsForEmployees,
   listCorrections,
   listTimeEvents,
   resolveTimeZoneAt,
@@ -554,4 +555,29 @@ test("employee-id query batches reserve fixed date parameters under D1's 100-par
   assert.deepEqual(bindCounts, [96, 96, 13]);
 
   assert.ok(bindCounts.every((count) => count <= 100));
+});
+
+
+test("schedule assignment directory queries stay within D1's 100-parameter limit", async () => {
+  const batchSizes: number[] = [];
+  const database = {
+    prepare: () => ({
+      bind: (...employeeIds: string[]) => {
+        batchSizes.push(employeeIds.length);
+        return { all: async () => ({ results: [] }) };
+      },
+    }),
+  };
+  const employeeIds = Array.from(
+    { length: 205 },
+    (_, index) => `employee-${index + 1}`,
+  );
+
+  const grouped = await listScheduleAssignmentsForEmployees(
+    database as any,
+    employeeIds,
+  );
+
+  assert.deepEqual(batchSizes, [100, 100, 5]);
+  assert.deepEqual(grouped, {});
 });
