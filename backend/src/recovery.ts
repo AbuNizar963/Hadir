@@ -2,7 +2,7 @@ import { administratorCanAccessEmployee } from "./organizational-scope";
 import { applyMainLocationSettings } from "./main-location-settings";
 type Env = {
   DB: D1Database;
-  PROFILE_IMAGES: R2Bucket;
+  PROFILE_IMAGES?: R2Bucket;
   JWT_SECRET?: string;
   APP_ORIGIN?: string;
   OWNER_RECOVERY_CODE?: string;
@@ -824,7 +824,11 @@ export default {
     }
 
     if (path === "/api/employee-location" && req.method === "GET") {
-      const response = await original.fetch(req, env, ctx);
+      const response = await original.fetch(
+        req,
+        env as Parameters<typeof original.fetch>[1],
+        ctx,
+      );
       if (response.status !== 404) return response;
       try {
         await ensureRecoveryTables(env.DB);
