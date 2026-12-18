@@ -15,6 +15,7 @@ function parseHttpsOrigin(value) {
 
   if (
     parsed.protocol !== "https:" ||
+    parsed.port ||
     parsed.username ||
     parsed.password ||
     parsed.search ||
