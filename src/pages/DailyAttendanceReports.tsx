@@ -42,8 +42,16 @@ import {
   RefreshCw,
   TriangleAlert,
   Users,
+  UserCheck,
+  UserX,
+  CalendarCheck,
+  ClipboardCheck,
+  Footprints,
+  ClockAlert,
+  MapPin,
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
+
 import {
   ResponsiveContainer,
   ComposedChart,
@@ -67,6 +75,25 @@ import {
   getAttendanceStatusForegroundMap,
   getAttendanceStatusStyle,
 } from "@/lib/attendanceStatus";
+const PRINT_SITE_PIN_COLORS = [
+  "#2563eb",
+  "#dc2626",
+  "#16a34a",
+  "#ca8a04",
+  "#111827",
+] as const;
+
+function getPrintSitePinColor(configuredColor: unknown, siteIndex: number): string {
+  if (
+    typeof configuredColor === "string" &&
+    /^#[\da-f]{6}$/i.test(configuredColor)
+  ) {
+    return configuredColor;
+  }
+
+  return PRINT_SITE_PIN_COLORS[siteIndex % PRINT_SITE_PIN_COLORS.length];
+}
+
 const labels: Record<string, string> = {
   PRESENT: "حاضر",
   CHECKOUT_ON_TIME: "انصراف",
@@ -281,6 +308,28 @@ function Kpi({
   );
 }
 
+function PrintSummaryItem({
+  label,
+  value,
+  icon: Icon,
+  tone,
+}: {
+  label: string;
+  value: number;
+  icon: typeof Users;
+  tone: "total" | "present" | "absent" | "leave" | "permission" | "escaped" | "late";
+}) {
+  return (
+    <span className={`global-attendance-print-summary-item global-attendance-print-summary-${tone}`}>
+      <Icon aria-hidden="true" className="global-attendance-print-summary-icon" />
+      <span className="global-attendance-print-summary-label">{label}</span>
+      <strong className="global-attendance-print-summary-value">
+        {Number(value || 0).toLocaleString("ar")}
+      </strong>
+    </span>
+  );
+}
+
 export default function DailyAttendanceReports() {
   const today = damascusToday();
   const [from, setFrom] = useState(today);
@@ -420,7 +469,7 @@ export default function DailyAttendanceReports() {
       : [];
     const groups = new Map<
       string,
-      { id: string; name: string; rows: ProfessionalAttendanceRow[] }
+      { id: string; name: string; color?: string; rows: ProfessionalAttendanceRow[] }
     >();
 
     for (const row of rows) {
@@ -433,9 +482,13 @@ export default function DailyAttendanceReports() {
         String(employee?.locationName || configuredLocation?.name || "").trim() ||
         "غير محدد";
       const groupId = locationId || `name:${locationName}`;
+      const configuredColor = (
+        configuredLocation as { color?: string } | undefined
+      )?.color;
       const group = groups.get(groupId) || {
         id: groupId,
         name: locationName,
+        color: configuredColor,
         rows: [],
       };
       group.rows.push(row);
@@ -726,7 +779,8 @@ export default function DailyAttendanceReports() {
         .global-attendance-print-table th:first-child, .global-attendance-print-table td:first-child { border-right: 0.25mm solid #111 !important; }
         .global-attendance-print-table th { font-weight: 900; background: #f1f5f9 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         .global-attendance-print-site { margin: 0 0 3mm; break-inside: auto; page-break-inside: auto; }
-        .global-attendance-print-site-title { margin: 3mm 0 1.5mm; padding: 1.5mm 2mm; border: 0.35mm solid #111; background: #f1f5f9 !important; text-align: right; font-size: 9pt; font-weight: 900; break-after: avoid; page-break-after: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .global-attendance-print-site-title { display: flex; align-items: center; justify-content: center; gap: 2mm; margin: 3mm 0 1.5mm; padding: 1.5mm 2mm; border: 0.35mm solid #111; background: #f1f5f9 !important; text-align: center; font-size: 9pt; font-weight: 900; break-after: avoid; page-break-after: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .global-attendance-print-site-title svg { width: 4mm; height: 4mm; flex: 0 0 4mm; stroke: currentColor; stroke-width: 2.2; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         .global-attendance-print-table th:nth-child(5), .global-attendance-print-table td:nth-child(5),
         .global-attendance-print-table th:nth-child(6), .global-attendance-print-table td:nth-child(6) { width: auto !important; min-width: 13mm; padding-right: 2mm !important; padding-left: 2mm !important; white-space: nowrap !important; }
         .global-attendance-print-time { white-space: nowrap !important; text-align: center !important; }
@@ -737,9 +791,19 @@ export default function DailyAttendanceReports() {
         .global-attendance-print-table, .global-attendance-print-table * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         .global-attendance-print-status { display: inline-block; border: 0.35mm solid #94a3b8; border-radius: 999px; padding: 1.2mm 3mm; font-weight: 800; white-space: nowrap; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         ${attendanceStatusPrintCss}
-        .global-attendance-print-summary { display: flex; align-items: center; justify-content: center; gap: 10mm; margin-top: 4mm; padding-top: 3mm; border-top: 0.5mm solid #111; font-size: 11pt; font-weight: 900; break-inside: avoid; page-break-inside: avoid; }
-        .global-attendance-print-summary { flex-wrap: wrap; justify-content: flex-start; gap: 2mm 5mm; font-size: 8pt; line-height: 1.4; }
-        .global-attendance-print-summary-item { white-space: nowrap; }
+        .global-attendance-print-summary { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; direction: rtl; gap: 1mm; width: 100%; margin-top: 4mm; padding: 2.5mm 0.5mm 0; border-top: 0.5mm solid #111; font-size: 7pt; line-height: 1.2; break-inside: avoid; page-break-inside: avoid; }
+        .global-attendance-print-summary-item { display: inline-flex; flex: 1 1 0; min-width: 0; align-items: center; justify-content: center; gap: 0.8mm; white-space: nowrap; font-weight: 800; }
+        .global-attendance-print-summary-item svg { display: block; flex: 0 0 3.5mm; width: 3.5mm !important; height: 3.5mm !important; stroke-width: 2.1; }
+        .global-attendance-print-summary-label { color: #334155 !important; font-weight: 700; }
+        .global-attendance-print-summary-value { color: inherit !important; font-size: 7.4pt; font-weight: 900; }
+        .global-attendance-print-summary-total { color: #334155 !important; }
+        .global-attendance-print-summary-present { color: #15803d !important; }
+        .global-attendance-print-summary-absent { color: #dc2626 !important; }
+        .global-attendance-print-summary-leave { color: #2563eb !important; }
+        .global-attendance-print-summary-permission { color: #0284c7 !important; }
+        .global-attendance-print-summary-escaped { color: #7f1d1d !important; }
+        .global-attendance-print-summary-late { color: #d97706 !important; }
+        .global-attendance-print-summary-item, .global-attendance-print-summary-item svg { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
       }
     `}</style>
         {report && (
@@ -787,10 +851,14 @@ export default function DailyAttendanceReports() {
               </div>
             </header>
 
-            {printGroups.map((group) => (
+            {printGroups.map((group, index) => (
               <section key={group.id} className="global-attendance-print-site" dir="rtl">
-                <div className="global-attendance-print-site-title">
-                  موقع العمل: {group.name}
+                <div
+                  className="global-attendance-print-site-title"
+                  style={{ color: getPrintSitePinColor(group.color, index) }}
+                >
+                  <MapPin aria-hidden="true" />
+                  <span>موقع العمل: {group.name}</span>
                 </div>
                 <table className="global-attendance-print-table">
                   <thead>
@@ -850,34 +918,14 @@ export default function DailyAttendanceReports() {
                 </table>
               </section>
             ))}
-            <div className="global-attendance-print-summary">
-              <span className="global-attendance-print-summary-item">
-                إجمالي الموظفين: {new Set(rows.map((row) => row.employeeId)).size}
-              </span>
-              <span className="global-attendance-print-summary-item">إجمالي السجلات: {rows.length}</span>
-              {Object.entries(labels).map(([status, label]) => (
-                <span key={status} className="global-attendance-print-summary-item">
-                  {label}: {statusCounts[status] || 0}
-                </span>
-              ))}
-              <span className="global-attendance-print-summary-item">
-                الموظفون المتأخرون: {rows.filter((row) => row.lateMinutes > 0).length}
-              </span>
-              <span className="global-attendance-print-summary-item">
-                دقائق التأخر: {rows.reduce((total, row) => total + row.lateMinutes, 0)}
-              </span>
-              <span className="global-attendance-print-summary-item">
-                دقائق الانصراف المبكر: {rows.reduce((total, row) => total + row.earlyLeaveMinutes, 0)}
-              </span>
-              <span className="global-attendance-print-summary-item">
-                دقائق العمل الإضافي: {rows.reduce((total, row) => total + row.overtimeMinutes, 0)}
-              </span>
-              <span className="global-attendance-print-summary-item">
-                دقائق الإذن: {rows.reduce((total, row) => total + row.permissionMinutes, 0)}
-              </span>
-              <span className="global-attendance-print-summary-item">
-                دقائق الإجازات الساعية: {rows.reduce((total, row) => total + row.hourlyLeaveMinutes, 0)}
-              </span>
+            <div className="global-attendance-print-summary" aria-label="ملخص إحصائيات الحضور">
+              <PrintSummaryItem label="إجمالي الموظفين" value={report.summary.employees} icon={Users} tone="total" />
+              <PrintSummaryItem label="الحضور" value={report.summary.present + report.summary.late} icon={UserCheck} tone="present" />
+              <PrintSummaryItem label="الغياب" value={report.summary.absent} icon={UserX} tone="absent" />
+              <PrintSummaryItem label="الإجازة" value={report.summary.leave} icon={CalendarCheck} tone="leave" />
+              <PrintSummaryItem label="الإذن" value={report.summary.permission} icon={ClipboardCheck} tone="permission" />
+              <PrintSummaryItem label="الهروب" value={report.summary.escaped} icon={Footprints} tone="escaped" />
+              <PrintSummaryItem label="المتأخرون" value={report.summary.late} icon={ClockAlert} tone="late" />
             </div>
           </div>
         )}

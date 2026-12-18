@@ -103,6 +103,30 @@ const checks = [
     ].every((name) => workbookExport.includes(name)),
   ],
   [
+    "The daily print footer contains exactly seven semantic SVG summary indicators",
+    webReport.includes('aria-label="ملخص إحصائيات الحضور"') &&
+      webReport.includes('value={report.summary.present + report.summary.late}') &&
+      webReport.includes('icon={UserCheck}') &&
+      webReport.includes('icon={UserX}') &&
+      webReport.includes('icon={CalendarCheck}') &&
+      webReport.includes('icon={ClipboardCheck}') &&
+      webReport.includes('icon={Footprints}') &&
+      webReport.includes('icon={ClockAlert}') &&
+      !webReport.includes("إجمالي السجلات:") &&
+      !webReport.includes("دقائق التأخر:"),
+  ],
+  [
+    "Printed work-site pins use the requested five-color sequence and allow configured location colors",
+    webReport.includes('"#2563eb"') &&
+      webReport.includes('"#dc2626"') &&
+      webReport.includes('"#16a34a"') &&
+      webReport.includes('"#ca8a04"') &&
+      webReport.includes('"#111827"') &&
+      webReport.includes("getPrintSitePinColor(group.color, index)") &&
+      webReport.includes('stroke: currentColor') &&
+      webReport.includes('configuredLocation as { color?: string } | undefined'),
+  ],
+  [
     "The canonical report exposes employee-day totals used by both clients",
     reportClient.includes("employeeDays: number") &&
       reportClient.includes("attendanceRate: number"),
