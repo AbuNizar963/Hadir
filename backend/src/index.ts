@@ -1451,15 +1451,22 @@ export default {
 
         const assignmentChanged =
           Object.keys(transferChanges).length > 0;
-        let lifecycleMetadata:
-          | Awaited<ReturnType<typeof getLifecycleWriteMetadata>>
-          | null = null;
-
+        let historyStatements: D1PreparedStatement[];
         if (assignmentChanged) {
           try {
-            lifecycleMetadata = await getLifecycleWriteMetadata(
+            const lifecycleMetadata = await getLifecycleWriteMetadata(
               env.DB,
               env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
+            );
+            historyStatements = buildEmployeeTransferHistoryStatements(
+              env.DB,
+              actor,
+              id,
+              transferChanges,
+              "تحديث موقع الموظف أو اختصاصه",
+              lifecycleMetadata,
+              "employee-admin-update",
+              locationNames ? { locationNames } : {},
             );
           } catch {
             return json(
@@ -1470,6 +1477,8 @@ export default {
               origin,
             );
           }
+        } else {
+          historyStatements = [];
         }
 
         values.push(id);
@@ -1477,23 +1486,8 @@ export default {
           env.DB.prepare(
             `UPDATE employees SET ${sets.join(",")} WHERE id=?`,
           ).bind(...values),
+          ...historyStatements,
         ];
-
-        if (assignmentChanged && lifecycleMetadata) {
-          const reason = "تحديث موقع الموظف أو اختصاصه";
-          statements.push(
-            ...buildEmployeeTransferHistoryStatements(
-              env.DB,
-              actor,
-              id,
-              transferChanges,
-              reason,
-              lifecycleMetadata,
-              "employee-admin-update",
-              locationNames ? { locationNames } : {},
-            ),
-          );
-        }
 
         try {
           await env.DB.batch(statements);
