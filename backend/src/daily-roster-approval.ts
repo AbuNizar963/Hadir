@@ -14,8 +14,11 @@ export async function dailyRosterSnapshot(
     new Set(specialties.map((value) => String(value || "").trim()).filter(Boolean)),
   ).sort();
   const specialtyFilter = normalizedSpecialties.length
-    ? ` AND specialty IN (${normalizedSpecialties.map(() => "?").join(",")})`
+    ? " AND specialty IN (SELECT value FROM json_each(?))"
     : "";
+  const params = normalizedSpecialties.length
+    ? [month, JSON.stringify(normalizedSpecialties)]
+    : [month];
   const rows = await db
     .prepare(
       `SELECT roster_date AS rosterDate,specialty,employee_id AS employeeId,
@@ -24,7 +27,7 @@ export async function dailyRosterSnapshot(
         WHERE substr(roster_date,1,7)=?${specialtyFilter}
         ORDER BY roster_date,specialty,sort_order,employee_id`,
     )
-    .bind(month, ...normalizedSpecialties)
+    .bind(...params)
     .all<any>();
   const normalized = (rows.results || []).map((row: any) => ({
     rosterDate: String(row.rosterDate || ""),
