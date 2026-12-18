@@ -51,6 +51,13 @@ function sanitizeApiValue(
     const safeRecord: Record<string, unknown> = Object.create(null);
 
     for (const [key, nestedValue] of Object.entries(recordWithoutStackDetails)) {
+      // JSON.stringify invokes an own toJSON method before serializing an
+      // object. Never copy that hook into the sanitized output: it could return
+      // the original, unsanitized object and reintroduce private stack data.
+      if (key === "toJSON") {
+        continue;
+      }
+
       const normalizedKey = key.replace(/[_-]/g, "").toLowerCase();
       if (
         normalizedKey === "stack" ||
