@@ -13,13 +13,14 @@ import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
 
 type Env = {
   DB: D1Database;
+  REALTIME: DurableObjectNamespace;
   APP_ORIGIN?: string;
   APP_ORIGINS?: string;
   APP_TIMEZONE?: string;
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;
-  PROFILE_IMAGES?: R2Bucket;
+  PROFILE_IMAGES: R2Bucket;
   LEAVE_ATTACHMENTS?: R2Bucket;
   REPORT_ARCHIVES?: R2Bucket;
 };

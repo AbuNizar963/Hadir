@@ -18,12 +18,13 @@ import {
 
 type Env = {
   DB: D1Database;
+  REALTIME: DurableObjectNamespace;
   APP_ORIGIN?: string;
   APP_ORIGINS?: string;
   APP_TIMEZONE?: string;
   JWT_SECRET?: string;
   OWNER_RECOVERY_CODE?: string;
-  PROFILE_IMAGES?: R2Bucket;
+  PROFILE_IMAGES: R2Bucket;
   LEAVE_ATTACHMENTS?: R2Bucket;
   REPORT_ARCHIVES?: R2Bucket;
   BROWSER?: BrowserRun;
