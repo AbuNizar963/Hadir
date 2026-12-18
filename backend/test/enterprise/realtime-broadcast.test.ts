@@ -63,6 +63,53 @@ class FakeWebSocket extends EventTarget {
   }
 }
 
+test("realtime closes sockets when the persisted authorization lease expires", async () => {
+  let closeCode = 0;
+  let deletedAlarm = false;
+  const attachedSession = session({
+    authorizationExpiresAt: Date.now() + 20,
+  });
+  const socket = {
+    deserializeAttachment: () => attachedSession,
+    close: (code: number) => { closeCode = code; },
+  };
+  const state = {
+    getWebSockets: () => [socket],
+    storage: {
+      setAlarm: async () => undefined,
+      deleteAlarm: async () => { deletedAlarm = true; },
+    },
+  } as unknown as DurableObjectState;
+  const realtime = new HadirRealtime(state);
+
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  await realtime.alarm();
+
+  assert.equal(closeCode, 1012);
+  assert.equal(deletedAlarm, true);
+});
+
+test("realtime rejects restored sockets without an authorization lease", () => {
+  let closeCode = 0;
+  const socket = {
+    deserializeAttachment: () => ({
+      connectionId: "legacy-connection",
+      userId: "user-1",
+      organizationId: "org-a",
+      branchId: "branch-a",
+      departmentId: null,
+      role: "staff",
+    }),
+    close: (code: number) => { closeCode = code; },
+  };
+  const state = {
+    getWebSockets: () => [socket],
+  } as unknown as DurableObjectState;
+
+  new HadirRealtime(state);
+  assert.equal(closeCode, 1012);
+});
+
 test("realtime broadcast accepts bounded scoped JSON objects", async () => {
   const realtime = createRealtime();
   const response = await realtime.fetch(broadcastRequest(envelope()));
