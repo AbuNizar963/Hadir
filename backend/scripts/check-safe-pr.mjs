@@ -421,17 +421,6 @@ const secretPatterns = [
 for (const path of changed) {
   if (path === "backend/scripts/check-safe-pr.mjs") continue;
   const diff = execFileSync("git", ["diff", "--unified=0", range, "--", path], { encoding: "utf8" });
-  if (/["']wrangler["']\s*,\s*["']d1["'][\s\S]*?["']--remote["']/.test(diff)) {
-    let allowed = false;
-    if (path === productionReportingPreflightPath) {
-      try {
-        const script = execFileSync("git", ["show", "HEAD:" + path], { encoding: "utf8" });
-        allowed = isSafeProductionReportingPreflight(script);
-      } catch {
-        allowed = false;
-      }
-    }
-    if (!allowed) findings.push(path + ": remote D1 command array is not on the exact read-only reporting preflight allowlist");
   }
   if (path === productionReportingPreflightPath) {
     try {
@@ -446,6 +435,19 @@ for (const path of changed) {
   const addedLines = diff.split("\n")
     .filter((line) => line.startsWith("+") && !line.startsWith("+++"))
     .map((line) => line.slice(1));
+  const addedText = addedLines.join("\n");
+  if (/["']wrangler["']\s*,\s*["']d1["'][\s\S]*?["']--remote["']/.test(addedText)) {
+    let allowed = false;
+    if (path === productionReportingPreflightPath) {
+      try {
+        const script = execFileSync("git", ["show", "HEAD:" + path], { encoding: "utf8" });
+        allowed = isSafeProductionReportingPreflight(script);
+      } catch {
+        allowed = false;
+      }
+    }
+    if (!allowed) findings.push(path + ": remote D1 command array is not on the exact read-only reporting preflight allowlist");
+  }
 
   for (const [index, line] of addedLines.entries()) {
     if (forbiddenCommand.test(line) && !safeReadOnlyD1Command.test(line) && !safeStageDryRunCommand.test(line)) findings.push(path + ":added-line-" + (index + 1) + ": remote deploy/migration command");
