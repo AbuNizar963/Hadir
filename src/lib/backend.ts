@@ -90,22 +90,24 @@ function token(): string {
   const role = activeRole();
   return role ? tokenForRole(role) : "";
 }
-function clearRoleSession(role: RoleHint): void {
+function clearRoleSession(role: RoleHint, notifyRealtime = true): void {
   if (typeof window === "undefined") return;
   localStorage.removeItem(
     role === "admin" ? ADMIN_TOKEN_KEY : EMPLOYEE_TOKEN_KEY,
   );
   if (role === "admin") localStorage.removeItem(MANAGER_SESSION_KEY);
   else localStorage.removeItem(EMPLOYEE_SESSION_KEY);
+  if (notifyRealtime) window.dispatchEvent(new Event("hadir:auth-token-changed"));
 }
 function persistToken(role: RoleHint, value: string): void {
   if (typeof window === "undefined") return;
   const opposite: RoleHint = role === "admin" ? "employee" : "admin";
-  clearRoleSession(opposite);
+  clearRoleSession(opposite, false);
   localStorage.setItem(
     role === "admin" ? ADMIN_TOKEN_KEY : EMPLOYEE_TOKEN_KEY,
     value,
   );
+  window.dispatchEvent(new Event("hadir:auth-token-changed"));
 }
 export function validateAvatarDataUrl(value: unknown): string | null {
   if (value == null || value === "") return null;

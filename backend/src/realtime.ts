@@ -62,69 +62,136 @@ async function readBoundedRequestText(
   return new TextDecoder().decode(body);
 }
 
-export interface RealtimeEnv {
-  REALTIME: DurableObjectNamespace;
+const MAX_CONNECTIONS_PER_SHARD = 5_000;
+const MAX_CONNECTIONS_PER_USER = 5;
+const MAX_SOCKET_BUFFERED_BYTES = 256 * 1024;
+const REALTIME_EVENT_TYPES = new Set([
+  "cloud-data-changed",
+  "employee-device-unbound",
+]);
+
+export type RealtimeAudience = {
+  organizationId: string;
+  branchId: string | null;
+  departmentId: string | null;
+  role: string;
+  recipientUserId?: string;
+};
+
+export type RealtimeSession = {
+  connectionId: string;
+  userId: string;
+  organizationId: string;
+  branchId: string | null;
+  departmentId: string | null;
+  role: string;
+};
+
+function isAdministrator(role: string): boolean {
+  return ["owner", "manager", "supervisor"].includes(role);
 }
 
-/**
- * Keep one live socket per authenticated user. A replaced socket is closed
- * before it is forgotten so reconnects do not leave orphaned connections
- * inside the Durable Object.
- */
-export function registerRealtimeSession(
-  sessions: Map<string, WebSocket>,
-  userId: string,
-  socket: WebSocket,
-): void {
-  const previous = sessions.get(userId);
-
-  if (previous && previous !== socket) {
-    sessions.delete(userId);
-
-    try {
-      previous.close(1000, "Replaced by a newer session");
-    } catch {
-      // A closing socket must not prevent the new session from registering.
-    }
-  }
-
-  sessions.set(userId, socket);
-
-  const removeIfCurrent = () => {
-    if (sessions.get(userId) === socket) {
-      sessions.delete(userId);
-    }
-  };
-
-  socket.addEventListener("close", removeIfCurrent);
-  socket.addEventListener("error", removeIfCurrent);
+export function realtimeAudienceMatches(
+  session: RealtimeSession,
+  audience: RealtimeAudience,
+): boolean {
+  if (!audience.organizationId || session.organizationId !== audience.organizationId) return false;
+  if (audience.recipientUserId && session.userId !== audience.recipientUserId) return false;
+  if (
+    audience.branchId &&
+    session.branchId !== audience.branchId &&
+    !(session.branchId === null && isAdministrator(session.role))
+  ) return false;
+  if (
+    audience.departmentId &&
+    session.departmentId !== audience.departmentId &&
+    !(session.departmentId === null && isAdministrator(session.role))
+  ) return false;
+  return true;
 }
 
-/** Send a broadcast and return the number of sockets that accepted it. */
-export function broadcastRealtimeSessions(
-  sessions: Map<string, WebSocket>,
+/** Send to eligible sockets only; never queue for a slow consumer. */
+export function broadcastScopedRealtimeSessions(
+  sessions: Map<string, { session: RealtimeSession; socket: WebSocket }>,
+  audience: RealtimeAudience,
   message: string,
-): number {
+): { delivered: number; backpressured: number; failed: number } {
   let delivered = 0;
+  let backpressured = 0;
+  let failed = 0;
 
-  for (const [userId, socket] of sessions) {
+  for (const [connectionId, entry] of sessions) {
+    if (!realtimeAudienceMatches(entry.session, audience)) continue;
     try {
-      socket.send(message);
+      if (entry.socket.readyState !== 1) {
+        sessions.delete(connectionId);
+        failed += 1;
+        continue;
+      }
+      if (entry.socket.bufferedAmount > MAX_SOCKET_BUFFERED_BYTES) {
+        entry.socket.close(1013, "Realtime backpressure limit exceeded");
+        sessions.delete(connectionId);
+        backpressured += 1;
+        continue;
+      }
+      entry.socket.send(message);
       delivered += 1;
     } catch {
-      if (sessions.get(userId) === socket) {
-        sessions.delete(userId);
+      sessions.delete(connectionId);
+      failed += 1;
+    }
+  }
+  return { delivered, backpressured, failed };
+}
+
+export function registerRealtimeSession(
+  sessions: Map<string, { session: RealtimeSession; socket: WebSocket }>,
+  session: RealtimeSession,
+  socket: WebSocket,
+): void {
+  sessions.set(session.connectionId, { session, socket });
+  const remove = () => sessions.delete(session.connectionId);
+  socket.addEventListener("close", remove);
+  socket.addEventListener("error", remove);
+}
+
+export class HadirRealtime {
+  private readonly sessions = new Map<
+    string,
+    { session: RealtimeSession; socket: WebSocket }
+  >();
+
+  constructor(private readonly state: DurableObjectState) {
+    if (typeof this.state.getWebSockets === "function") {
+      for (const socket of this.state.getWebSockets()) {
+        try {
+          const session = socket.deserializeAttachment() as RealtimeSession;
+          if (
+            session?.connectionId && session.userId && session.organizationId &&
+            session.role
+          ) {
+            this.sessions.set(session.connectionId, { session, socket });
+          }
+        } catch {
+          socket.close(1008, "Invalid realtime session state");
+        }
       }
     }
   }
 
-  return delivered;
-}
+  webSocketClose(socket: WebSocket): void {
+    this.removeSocket(socket);
+  }
 
-export class HadirRealtime {
-  private readonly sessions = new Map<string, WebSocket>();
+  webSocketError(socket: WebSocket): void {
+    this.removeSocket(socket);
+  }
 
-  constructor(private readonly state: DurableObjectState) {}
+  private removeSocket(socket: WebSocket): void {
+    for (const [connectionId, entry] of this.sessions) {
+      if (entry.socket === socket) this.sessions.delete(connectionId);
+    }
+  }
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -290,22 +357,53 @@ export class HadirRealtime {
 
     if (url.pathname === "/connect" && request.method === "GET") {
       const userId = url.searchParams.get("userId");
+      const organizationId = url.searchParams.get("organizationId");
+      const role = url.searchParams.get("role") || "";
+      const branchId = url.searchParams.get("branchId") || null;
+      const departmentId = url.searchParams.get("departmentId") || null;
 
-      if (!userId) {
+      if (
+        !userId || userId.length > 200 || !organizationId ||
+        !["staff", "owner", "manager", "supervisor"].includes(role)
+      ) {
         return new Response("Missing userId", { status: 400 });
       }
+
+      if (this.sessions.size >= MAX_CONNECTIONS_PER_SHARD) {
+        return new Response("Realtime shard is at capacity", { status: 503 });
+      }
+      const userConnections = [...this.sessions.values()].filter(
+        ({ session }) => session.userId === userId,
+      ).length;
+      if (userConnections >= MAX_CONNECTIONS_PER_USER) {
+        return new Response("Too many connections for user", { status: 429 });
+      }
+
+      const session: RealtimeSession = {
+        connectionId: crypto.randomUUID(),
+        userId,
+        organizationId,
+        branchId,
+        departmentId,
+        role,
+      };
 
       const pair = new WebSocketPair();
       const client = pair[0];
       const server = pair[1];
 
-      server.accept();
-      registerRealtimeSession(this.sessions, userId, server);
+      server.serializeAttachment(session);
+      if (typeof this.state.acceptWebSocket === "function") {
+        this.state.acceptWebSocket(server);
+      } else {
+        server.accept();
+      }
+      registerRealtimeSession(this.sessions, session, server);
 
       server.send(
         JSON.stringify({
           type: "connected",
-          userId,
+          eventId: crypto.randomUUID(),
           timestamp: new Date().toISOString(),
         }),
       );
@@ -342,18 +440,35 @@ export class HadirRealtime {
         return new Response("Invalid payload", { status: 400 });
       }
 
-      if (
-        !payload ||
-        typeof payload !== "object" ||
-        Array.isArray(payload)
-      ) {
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
         return new Response("Invalid payload", { status: 400 });
       }
 
-      const message = JSON.stringify(payload);
-      const delivered = broadcastRealtimeSessions(this.sessions, message);
+      const envelope = payload as {
+        audience?: Partial<RealtimeAudience>;
+        event?: unknown;
+      };
+      const audience = envelope.audience;
+      const event = envelope.event;
+      if (
+        !audience || typeof audience.organizationId !== "string" ||
+        !audience.organizationId || audience.organizationId.length > 200 ||
+        (audience.branchId !== null && typeof audience.branchId !== "string") ||
+        (audience.departmentId !== null && typeof audience.departmentId !== "string") ||
+        !event || typeof event !== "object" || Array.isArray(event) ||
+        !REALTIME_EVENT_TYPES.has(String((event as { type?: unknown }).type || ""))
+      ) {
+        return new Response("Invalid realtime event envelope", { status: 400 });
+      }
 
-      return Response.json({ ok: true, delivered });
+      const message = JSON.stringify(event);
+      const result = broadcastScopedRealtimeSessions(
+        this.sessions,
+        audience as RealtimeAudience,
+        message,
+      );
+
+      return Response.json({ ok: true, ...result });
     }
 
     return new Response("Not found", { status: 404 });

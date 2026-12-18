@@ -37,49 +37,56 @@ export const options = {
 };
 
 export function setup() {
-  const response = http.post(
-    target.baseUrl + "/api/auth/login",
-    JSON.stringify({
-      username: __ENV.HADIR_STAGING_MANAGER_USERNAME,
-      password: __ENV.HADIR_STAGING_MANAGER_PASSWORD,
-    }),
-    {
-      headers: {
-        "content-type": "application/json",
-        origin: target.origin,
-        "x-device-id": "hadir-staging-realtime-setup",
-      },
-      timeout: "30s",
-      tags: { name: "staging-manager-login" },
-    },
-  );
+  const prefix = String(__ENV.HADIR_STAGING_REALTIME_MANAGER_PREFIX || "").trim();
+  const password = String(__ENV.HADIR_STAGING_REALTIME_MANAGER_PASSWORD || "");
+  if (!prefix || !password)
+    throw new Error("Provide a synthetic manager username prefix and password");
 
-  let payload = null;
-  try {
-    payload = response.json();
-  } catch {
-    payload = null;
+  const tokens = [];
+  const batchSize = 10;
+  for (let start = 0; start < maxVus; start += batchSize) {
+    const size = Math.min(batchSize, maxVus - start);
+    const requests = Array.from({ length: size }, (_, offset) => {
+      const accountNumber = String(start + offset + 1).padStart(4, "0");
+      return {
+        method: "POST",
+        url: target.baseUrl + "/api/auth/login",
+        body: JSON.stringify({ username: prefix + accountNumber, password }),
+        params: {
+          headers: {
+            "content-type": "application/json",
+            origin: target.origin,
+            "x-device-id": "hadir-stage-realtime-" + accountNumber,
+          },
+          timeout: "30s",
+          tags: { name: "staging-realtime-manager-login" },
+        },
+      };
+    });
+    const responses = http.batch(requests);
+    for (const response of responses) {
+      let payload = null;
+      try { payload = response.json(); } catch { payload = null; }
+      if (
+        response.status !== 200 || payload?.kind !== "admin" ||
+        payload?.user?.role !== "manager" || typeof payload?.token !== "string" ||
+        !payload.token
+      ) {
+        throw new Error("Staging login failed: seed one distinct synthetic manager per VU in the staging organization");
+      }
+      tokens.push(payload.token);
+    }
   }
-
-  if (
-    response.status !== 200 ||
-    payload?.kind !== "admin" ||
-    payload?.user?.role !== "manager" ||
-    typeof payload?.token !== "string" ||
-    !payload.token
-  ) {
-    throw new Error(
-      "Staging login failed: provide a valid synthetic manager account scoped to the staging organization",
-    );
-  }
-  return { token: payload.token };
+  return { tokens };
 }
 
 export default function (data) {
+  const token = data.tokens[__VU - 1];
+  if (!token) throw new Error("No unique synthetic manager token assigned to this VU");
   const url =
     target.baseUrl.replace(/^https:/, "wss:") +
     "/api/realtime?token=" +
-    encodeURIComponent(data.token);
+    encodeURIComponent(token);
 
   const response = ws.connect(
     url,
@@ -105,21 +112,26 @@ export default function (data) {
 }
 
 export function teardown(data) {
-  const response = http.post(
-    target.baseUrl + "/api/auth/logout",
-    JSON.stringify({}),
-    {
-      headers: {
-        "content-type": "application/json",
-        authorization: "Bearer " + data.token,
-        origin: target.origin,
+  for (let start = 0; start < data.tokens.length; start += 25) {
+    const tokens = data.tokens.slice(start, start + 25);
+    const requests = tokens.map((token) => ({
+      method: "POST",
+      url: target.baseUrl + "/api/auth/logout",
+      body: JSON.stringify({}),
+      params: {
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer " + token,
+          origin: target.origin,
+        },
+        timeout: "30s",
+        tags: { name: "staging-realtime-manager-logout" },
       },
-      timeout: "30s",
-      tags: { name: "staging-manager-logout" },
-    },
-  );
-  check(response, {
-    "staging realtime session is revoked": (result) =>
-      result.status === 200 || result.status === 204,
-  });
+    }));
+    const responses = http.batch(requests);
+    check(responses, {
+      "all staging realtime sessions are revoked": (results) =>
+        results.every((result) => result.status === 200 || result.status === 204),
+    });
+  }
 }

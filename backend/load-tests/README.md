@@ -5,9 +5,9 @@ These k6 scripts are intentionally fail-closed. They are not production smoke te
 ## Preconditions
 
 1. Deploy the candidate Worker to a dedicated staging environment using `backend/wrangler.stage.jsonc`. Its D1 binding must point to `hadir-rollout-stage-20261203`, not `hadir`.
-2. The expected Worker hostname from the stage config name and the account's Workers subdomain is `https://hadir-api-rollout-stage.abunizar963.workers.dev`. A read-only Cloudflare inventory currently lists only `hadir-api`; the staging Worker is **not deployed or verified yet**. Do not run either script until that dedicated Worker is deployed and its URL and D1 binding are confirmed.
+2. The expected Worker hostname from the stage config name and the account's Workers subdomain is `https://hadir-api-rollout-stage.abunizar963.workers.dev`. A read-only Cloudflare inspection could not find `hadir-api-rollout-stage`; the staging Worker is **not deployed or verified**. Do not run either script until that dedicated Worker is deployed and its URL and D1 binding are confirmed.
 3. Confirm the actual staging Pages/preview origin from Cloudflare and explicitly allow it in the staging Worker CORS configuration. No staging Pages origin has been verified yet.
-4. Seed synthetic employees and a synthetic **manager** account in the staging database. The manager must be scoped to the synthetic organization.
+4. Seed synthetic employees and, for the Realtime workload, one distinct synthetic **manager** account per VU (up to 1000). Each manager must be scoped to the synthetic organization. A shared account is invalid for socket-concurrency testing because Realtime enforces a per-user connection limit.
 5. Use no production usernames, passwords, tokens, employee records, or personal data.
 6. Confirm that the selected `HADIR_LOAD_TEST_DATE` is the current date in the staging organization's configured timezone. The HTTP script checks this against `GET /api/system/timezone` before starting the VU workload. This keeps the attendance-center request on its read-only current-day path; historical report requests may materialize reporting facts.
 
@@ -20,7 +20,8 @@ Set these values in a protected shell/CI secret context. Do not commit credentia
 - `HADIR_STAGING_URL`: exact HTTPS origin `https://hadir-api-rollout-stage.abunizar963.workers.dev`, but only after that Worker is deployed and verified.
 - `HADIR_STAGING_ORIGIN`: HTTPS origin of the staging Pages/preview app allowed by staging CORS.
 - `HADIR_STAGING_CONFIRM=YES_I_CONFIRM_STAGING_ONLY`: mandatory explicit confirmation.
-- `HADIR_STAGING_MANAGER_USERNAME` and `HADIR_STAGING_MANAGER_PASSWORD`: synthetic manager credentials only.
+- `HADIR_STAGING_MANAGER_USERNAME` and `HADIR_STAGING_MANAGER_PASSWORD`: synthetic manager credentials for the HTTP script only.
+- `HADIR_STAGING_REALTIME_MANAGER_PREFIX` and `HADIR_STAGING_REALTIME_MANAGER_PASSWORD`: synthetic Realtime manager account prefix/password. Accounts must be named `<prefix>0001` through `<prefix><VU count padded to 4 digits>`.
 - `HADIR_LOAD_TEST_DATE`: current staging-organization local date in `YYYY-MM-DD`.
 - `HADIR_MAX_VUS`: one of `25`, `100`, `250`, `500`, or `1000`; defaults to `25`.
 - Optional HTTP budgets: `HADIR_P95_BUDGET_MS` (default 2500) and `HADIR_P99_BUDGET_MS` (default 5000).
@@ -53,7 +54,7 @@ Run separately so HTTP and WebSocket results can be attributed independently:
 k6 run --summary-export=load-tests/realtime-summary.json load-tests/realtime-staging.k6.js
 ```
 
-Each VU opens an authenticated `/api/realtime` WebSocket, holds it for the configured interval, then closes it. The same synthetic manager session is revoked in teardown.
+Each VU opens an authenticated `/api/realtime` WebSocket using its own manager account, holds it for the configured interval, then closes it. Setup and teardown create/revoke those sessions in bounded batches of at most 10/25.
 
 ## Ramp sequence and stop conditions
 
@@ -69,8 +70,8 @@ Capture P50/P95/P99, request failure rate, status-code distribution, WebSocket c
 
 ## Important limitations
 
-- The scripts have **not** been run because a verified staging URL, CORS origin, and synthetic manager credentials have not been supplied/confirmed.
+- The scripts have **not** been run: Cloudflare did not find the staging Worker, the staging Pages/CORS origin is unverified, and no synthetic account pool has been verified. Do not infer capacity from source-level tests.
 - The HTTP scenario deliberately uses the current local day to avoid historical fact materialization; it is not a full write-path attendance simulation.
-- A shared manager session isolates API concurrency from authentication hashing/session-creation load. Login capacity needs a separately approved synthetic-account test.
-- This harness does not prove Durable Object sharding or eliminate the current global `hadir-global` realtime coordination bottleneck.
+- The HTTP scenario still uses a shared manager session to isolate API concurrency from authentication hashing/session-creation load. Login capacity needs a separately approved synthetic-account test.
+- The WebSocket script assigns a different manager to each VU to model independent active sockets. It does not itself prove 1000-user capacity; record per-shard connection counts and Worker/D1 metrics during an approved Staging run.
 - No production endpoint, database, R2 bucket, secret, deployment, or configuration is changed by these scripts.

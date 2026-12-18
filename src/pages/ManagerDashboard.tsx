@@ -149,12 +149,14 @@ export default function ManagerDashboard() {
     // fallback/visibility refreshes, so this page listens to the actual server
     // event without creating a second D1 request for the same message.
     window.addEventListener("hadir:cloud-data-changed", refresh);
+    window.addEventListener("hadir:d1-view-changed", refresh);
     window.addEventListener("focus", refresh);
     window.addEventListener("online", refresh);
 
     return () => {
       active = false;
       window.removeEventListener("hadir:cloud-data-changed", refresh);
+      window.removeEventListener("hadir:d1-view-changed", refresh);
       window.removeEventListener("focus", refresh);
       window.removeEventListener("online", refresh);
     };

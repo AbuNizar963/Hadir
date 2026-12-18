@@ -1,6 +1,11 @@
 import base, { HadirRealtime } from "./employee-save-production-gateway";
 import { handleEmployeeAttendance } from "./employee-attendance-gateway";
 import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
+import {
+  broadcastScopedRealtimeEvent,
+  resolveRealtimeScope,
+  type ScopedRealtimeEnv,
+} from "./realtime-routing";
 
 type Env = {
   DB: D1Database;
@@ -39,20 +44,30 @@ async function broadcastAttendance(
   env: Env,
   request: Request,
   response: Response,
+  actor: any,
 ) {
   if (request.method !== "POST" || !response.ok || !env.REALTIME) return;
   try {
-    const stub = env.REALTIME.get(env.REALTIME.idFromName("hadir-global"));
-    await stub.fetch("https://realtime/broadcast", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
+    const scope = await resolveRealtimeScope(env.DB, actor);
+    if (!scope) {
+      console.warn("Attendance realtime broadcast skipped: no authenticated organization scope.");
+      return;
+    }
+    const result = await broadcastScopedRealtimeEvent(
+      env as ScopedRealtimeEnv,
+      {
         type: "cloud-data-changed",
         timestamp: new Date().toISOString(),
         path: "/api/attendance",
         method: "POST",
-      }),
-    });
+      },
+      scope,
+    );
+    if (!result.ok) {
+      console.warn("Attendance realtime broadcast partially failed.", {
+        failedShards: result.failedShards,
+      });
+    }
   } catch (error) {
     console.warn("Attendance realtime broadcast failed; attendance response remains successful.", error);
   }
@@ -79,7 +94,7 @@ export default {
         origin(request, env),
       );
       if (response) {
-        await broadcastAttendance(env, request, response);
+        await broadcastAttendance(env, request, response, actor);
         return response;
       }
     }

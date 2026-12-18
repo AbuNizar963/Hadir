@@ -52,6 +52,8 @@ jobs:
         run: node --import tsx --test test/enterprise/employee-assignment-fuzz.test.ts
       - name: Validate Worker bundle
         run: npm run check
+      - name: Validate staging Worker bundle and Durable Object binding without deploying
+        run: npx wrangler deploy --dry-run --config wrangler.stage.jsonc --outdir /tmp/hadir-stage-worker
       - name: Test production-schema baseline and forward migration tail on isolated SQLite
         run: python3 scripts/test-d1-migration-sequence.py
       - name: Test device-security migration ordering and idempotent reapplication
