@@ -39,6 +39,7 @@ function session(overrides: Partial<RealtimeSession> = {}): RealtimeSession {
     branchId: "branch-a",
     departmentId: null,
     role: "staff",
+    authorizationExpiresAt: Date.now() + 60_000,
     ...overrides,
   };
 }
