@@ -149,26 +149,63 @@ async function notifyEmployeeAndManagers(
   }
 }
 
+const SHIFT_NOTIFICATION_BATCH_SIZE = 25;
+const SHIFT_NOTIFICATION_CURSOR_KEY = "notification_automation.shift_employee_cursor";
+
+export async function getEmployeeShiftBatch(
+  env: Env,
+  today: string,
+  tomorrow: string,
+): Promise<Array<{ id: string; name: string }>> {
+  const cursorRow = await env.DB
+    .prepare("SELECT value FROM settings WHERE key=? LIMIT 1")
+    .bind(SHIFT_NOTIFICATION_CURSOR_KEY)
+    .first<{ value: string }>();
+  const cursor = String(cursorRow?.value || "");
+
+  const selectBatch = (afterId: string) =>
+    env.DB
+      .prepare(
+        `SELECT DISTINCT e.id,e.name
+           FROM employees e
+           LEFT JOIN schedule_assignments s
+             ON s.employee_id=e.id
+            AND s.effective_from<=?
+            AND (s.effective_to IS NULL OR s.effective_to>=?)
+          WHERE e.status='active'
+            AND (s.id IS NOT NULL OR (e.work_start_time IS NOT NULL AND e.work_end_time IS NOT NULL))
+            AND (?='' OR e.id>?)
+          ORDER BY e.id
+          LIMIT ?`,
+      )
+      .bind(tomorrow, today, afterId, afterId, SHIFT_NOTIFICATION_BATCH_SIZE)
+      .all<{ id: string; name: string }>();
+
+  let rows = await selectBatch(cursor);
+  let employees = rows.results || [];
+  if (!employees.length && cursor) {
+    rows = await selectBatch("");
+    employees = rows.results || [];
+  }
+
+  if (employees.length) {
+    const lastEmployeeId = String(employees[employees.length - 1].id);
+    await env.DB
+      .prepare(
+        "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+      )
+      .bind(SHIFT_NOTIFICATION_CURSOR_KEY, lastEmployeeId)
+      .run();
+  }
+
+  return employees;
+}
+
 async function processEmployeeShifts(env: Env, now: Date): Promise<number> {
   const timeZone = await systemTimeZone(env);
   const today = dayKey(now, timeZone);
   const tomorrow = addDays(today, 1);
-  const employeeRows = await env.DB
-    .prepare(
-      `SELECT DISTINCT e.id,e.name
-         FROM employees e
-         LEFT JOIN schedule_assignments s
-           ON s.employee_id=e.id
-          AND s.effective_from<=?
-          AND (s.effective_to IS NULL OR s.effective_to>=?)
-        WHERE e.status='active'
-          AND (s.id IS NOT NULL OR (e.work_start_time IS NOT NULL AND e.work_end_time IS NOT NULL))
-        ORDER BY e.id
-        LIMIT 150`,
-    )
-    .bind(tomorrow, today)
-    .all<{ id: string; name: string }>();
-  const employees = employeeRows.results || [];
+  const employees = await getEmployeeShiftBatch(env, today, tomorrow);
   const rules = await Promise.all([
     getNotificationRule(env.DB, "shift_reminder"),
     getNotificationRule(env.DB, "missing_checkout"),
