@@ -36,7 +36,6 @@ EXPECTED_TAIL = [
     "0052_daily_roster_documents.sql",
     "0053_daily_roster_document_cancellations.sql",
     "0054_notification_preferences_and_roster_approval.sql",
-    "0055_employee_location_history.sql",
 ]
 
 # Historical duplicate prefixes are retained because deployed D1 databases may
@@ -170,7 +169,7 @@ def verify_worker_deployment_migration_gate() -> None:
     require(
         configured == required,
         "deploy-api.yml migration preflight must require every runtime migration "
-        "from 0036 through 0050 plus 0052-0059, while leaving optional index cleanup "
+        "from 0036 through 0050 plus 0052-0060, while leaving optional index cleanup "
         "0051 outside the Worker runtime gate; "
         f"configured={configured}, required={required}",
     )
