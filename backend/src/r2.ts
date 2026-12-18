@@ -60,9 +60,12 @@ export function isProfileImageKeyForEmployee(
   storedKey: string,
 ): boolean {
   const legacyKey = `employees/${employeeId}/avatar.webp`;
-  const encodedLegacyKey = `employees/${encodeURIComponent(employeeId)}/avatar.webp`;
-  const versionedPrefix = `employees/${encodeURIComponent(employeeId)}/avatar-`;
-  if (storedKey === legacyKey || storedKey === encodedLegacyKey) return true;
+  const encodedEmployeeId = encodeURIComponent(employeeId);
+  const encodedLegacyKey = `employees/${encodedEmployeeId}/avatar.webp`;
+  const versionedPrefix = `employees/${encodedEmployeeId}/avatar-`;
+  if (storedKey === legacyKey || storedKey === encodedLegacyKey) {
+    return true;
+  }
   if (!storedKey.startsWith(versionedPrefix) || !storedKey.endsWith(".webp")) {
     return false;
   }
@@ -76,26 +79,39 @@ export function isProfileImageKeyForEmployee(
   );
 }
 
-export function isValidWebpImagePayload(payload: ArrayBuffer): boolean {
+export function hasValidWebpContainer(payload: ArrayBuffer): boolean {
   const bytes = new Uint8Array(payload);
   if (bytes.byteLength < 20) return false;
 
-  const signature = (start: number, value: string) =>
-    value.split("").every((character, index) =>
+  const hasSignature = (start: number, expected: string) =>
+    expected.split("").every((character, index) =>
       bytes[start + index] === character.charCodeAt(0),
     );
 
-  if (!signature(0, "RIFF") || !signature(8, "WEBP")) return false;
+  if (!hasSignature(0, "RIFF") || !hasSignature(8, "WEBP")) {
+    return false;
+  }
 
   const view = new DataView(payload);
-  if (view.getUint32(4, true) !== bytes.byteLength - 8) return false;
+  if (view.getUint32(4, true) !== bytes.byteLength - 8) {
+    return false;
+  }
 
-  const firstChunk =
-    String.fromCharCode(...bytes.subarray(12, 16));
-  if (!["VP8 ", "VP8L", "VP8X"].includes(firstChunk)) return false;
+  const firstChunk = String.fromCharCode(...bytes.subarray(12, 16));
+  const minimumChunkSizes: Record<string, number> = {
+    "VP8 ": 10,
+    VP8L: 5,
+    VP8X: 10,
+  };
+  const minimumChunkSize = minimumChunkSizes[firstChunk];
+  if (!minimumChunkSize) return false;
 
   const firstChunkSize = view.getUint32(16, true);
-  return firstChunkSize > 0 && 20 + firstChunkSize <= bytes.byteLength;
+  const paddedChunkSize = firstChunkSize + (firstChunkSize % 2);
+  return (
+    firstChunkSize >= minimumChunkSize &&
+    20 + paddedChunkSize <= bytes.byteLength
+  );
 }
 
 export async function handleProfileImageRequest(
@@ -186,7 +202,7 @@ export async function handleProfileImageRequest(
     }
 
     const fileBytes = await file.arrayBuffer();
-    if (!isValidWebpImagePayload(fileBytes)) {
+    if (!hasValidWebpContainer(fileBytes)) {
       return json(
         { error: "محتوى الصورة لا يطابق صيغة WebP" },
         415,
