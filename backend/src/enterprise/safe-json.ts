@@ -39,9 +39,18 @@ function sanitizeApiValue(
       return value.map((item) => sanitizeApiValue(item, ancestors));
     }
 
+    const {
+      stack: _stack,
+      componentStack: _componentStack,
+      stackTrace: _stackTrace,
+      componentStackTrace: _componentStackTrace,
+      stack_trace: _stackSnakeCase,
+      component_stack_trace: _componentSnakeCase,
+      ...recordWithoutStackDetails
+    } = value as Record<string, unknown>;
     const safeRecord: Record<string, unknown> = Object.create(null);
 
-    for (const [key, nestedValue] of Object.entries(value)) {
+    for (const [key, nestedValue] of Object.entries(recordWithoutStackDetails)) {
       const normalizedKey = key.replace(/[_-]/g, "").toLowerCase();
       if (
         normalizedKey === "stack" ||
