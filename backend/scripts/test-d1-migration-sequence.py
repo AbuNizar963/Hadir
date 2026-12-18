@@ -1136,7 +1136,7 @@ def main() -> None:
     history_columns = set(table_columns(db, "employee_location_history"))
     require({"employee_id", "location_id", "effective_from", "effective_to", "source"} <= history_columns, "0060 employee location history schema is incomplete")
     history_triggers = {str(row[0]) for row in db.execute("SELECT name FROM sqlite_master WHERE type='trigger'")}
-    require({"employee_location_history_insert", "employee_location_history_before_update", "employee_location_history_after_update", "employee_location_history_delete"} <= history_triggers, "0060 employee location history triggers are missing")
+    require({"employee_location_history_insert", "employee_location_history_before_update", "employee_location_history_after_update", "employee_location_history_delete", "employee_location_history_location_rename"} <= history_triggers, "0060 employee location history triggers are missing")
 
     integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
     require(integrity == "ok", f"SQLite integrity_check failed: {integrity}")
