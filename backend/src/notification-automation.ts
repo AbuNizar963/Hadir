@@ -78,14 +78,16 @@ async function mapLimit<T>(
   values: T[],
   limit: number,
   worker: (value: T) => Promise<void>,
-): Promise<void> {
+): Promise<boolean> {
   let cursor = 0;
+  let completed = true;
   const runners = Array.from({ length: Math.min(limit, values.length) }, async () => {
     while (cursor < values.length) {
       const index = cursor++;
       try {
         await worker(values[index]);
       } catch (error) {
+        completed = false;
         console.error(
           "[notification-automation:item-failed]",
           JSON.stringify(notificationAutomationErrorDetails(error)),
@@ -94,6 +96,7 @@ async function mapLimit<T>(
     }
   });
   await Promise.all(runners);
+  return completed;
 }
 
 async function notifyEmployeeAndManagers(
@@ -218,7 +221,7 @@ async function processEmployeeShifts(env: Env, now: Date): Promise<number> {
   const [reminderRule, checkoutRule, absenceRule] = rules;
   let sent = 0;
 
-  await mapLimit(employees, 6, async (employee) => {
+  const batchCompleted = await mapLimit(employees, 6, async (employee) => {
     const evaluation = await evaluateEmployee(env, employee.id, today, tomorrow, {
       asOf: now,
     });
@@ -364,8 +367,8 @@ async function processEmployeeShifts(env: Env, now: Date): Promise<number> {
   });
 
   // Commit the cursor only after every employee in this batch has completed.
-  // A failed evaluation therefore retries the same batch on the next tick.
-  await saveEmployeeShiftCursor(env, employees);
+  // Per-employee failures are logged but keep the same batch for the next tick.
+  if (batchCompleted) await saveEmployeeShiftCursor(env, employees);
   return sent;
 }
 
