@@ -951,9 +951,6 @@ export function employeeStatusFromLifecycle(
   return fallback;
 }
 
-// Cloudflare D1 permits at most 100 bound parameters in one query.
-const MAX_D1_BOUND_PARAMETERS = 100;
-
 export async function listEmployeeLifecycleEventsForEmployees(
   db: D1Database,
   employeeIds: string[],
