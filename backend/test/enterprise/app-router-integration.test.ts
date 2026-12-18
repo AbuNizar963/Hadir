@@ -918,7 +918,7 @@ test("active employee PATCH route records location and specialty changes atomica
         "content-type": "application/json",
       },
       body: JSON.stringify({
-        locationId: "main",
+        locationId: "  main  ",
         specialties: ["طوارئ"],
       }),
     }),
