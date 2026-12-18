@@ -3,8 +3,12 @@ import assert from "node:assert/strict";
 import { createTestDb } from "./d1";
 import { dailyRosterMonthBounds, dailyRosterSnapshot } from "../../src/daily-roster-approval";
 
-function planDetails(db: ReturnType<typeof createTestDb>["d1"], sql: string, values: unknown[]) {
-  const result = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).bind(...values).all() as {
+async function planDetails(
+  db: ReturnType<typeof createTestDb>["d1"],
+  sql: string,
+  values: unknown[],
+): Promise<string[]> {
+  const result = await db.prepare(`EXPLAIN QUERY PLAN ${sql}`).bind(...values).all() as {
     results?: Array<{ detail?: string }>;
   };
   return (result.results || []).map((row) => String(row.detail || ""));
@@ -40,7 +44,7 @@ test("monthly roster snapshots preserve month and specialty filtering while usin
   assert.equal(allDecember.count, 2);
   assert.equal(nursingDecember.count, 1);
 
-  const details = planDetails(
+  const details = await planDetails(
     d1,
     `SELECT roster_date,specialty,employee_id,position,phone,notes,sort_order
        FROM daily_roster_assignments
@@ -72,7 +76,7 @@ test("monthly roster recipient queries use a bounded date search", () => {
   ];
 
   for (const query of queries) {
-    const details = planDetails(d1, query.sql, query.values);
+    const details = await planDetails(d1, query.sql, query.values);
     assert.ok(
       details.some((detail) => detail.includes("SEARCH daily_roster_assignments")),
       `Expected indexed date-range search; query plan: ${details.join(" | ")}`,
