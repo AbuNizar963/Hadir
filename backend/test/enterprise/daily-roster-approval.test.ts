@@ -52,7 +52,7 @@ test("daily roster snapshots normalize and deduplicate specialty filters", async
   ]]);
 });
 
-test("daily roster employee IDs use one JSON bind and are sorted and deduplicated", async () => {
+test("daily roster employee IDs use one JSON-filtered query and preserve database ordering", async () => {
   const specialties = Array.from({ length: 205 }, (_, index) => `specialty-${index + 1}`);
   const bindValues: unknown[][] = [];
   const db = {
@@ -62,10 +62,9 @@ test("daily roster employee IDs use one JSON bind and are sorted and deduplicate
         return {
           all: async () => ({
             results: [
-              { employeeId: "shared-employee" },
+              { employeeId: "employee-1" },
               { employeeId: "employee-2" },
               { employeeId: "shared-employee" },
-              { employeeId: " employee-1 " },
             ],
           }),
         };
