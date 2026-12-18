@@ -1,33 +1,58 @@
 import { addDays, localDateTimeToInstant } from "./enterprise/time";
 import { DEFAULT_SYSTEM_TIME_ZONE, getConfiguredSystemTimeZone } from "./system-timezone";
 
-type RosterDatabase = {
-  prepare(sql: string): any;
-};
+type RosterDatabase = Pick<D1Database, "prepare">;
+
+export function dailyRosterMonthBounds(month: string): {
+  startDate: string;
+  endDate: string;
+} {
+  const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(month);
+  if (!match) throw new RangeError("Invalid roster month");
+
+  const year = Number(match[1]);
+  const monthNumber = Number(match[2]);
+  const nextYear = monthNumber === 12 ? year + 1 : year;
+  const nextMonth = monthNumber === 12 ? 1 : monthNumber + 1;
+
+  return {
+    startDate: `${month}-01`,
+    endDate: `${String(nextYear).padStart(4, "0")}-${String(nextMonth).padStart(2, "0")}-01`,
+  };
+}
+
+function normalizedSpecialties(specialties: string[]): string[] {
+  return Array.from(
+    new Set(specialties.map((value) => String(value || "").trim()).filter(Boolean)),
+  ).sort();
+}
+
+function specialtyFilterFor(specialties: string[]): string {
+  return specialties.length
+    ? " AND specialty IN (SELECT value FROM json_each(?))"
+    : "";
+}
+
+function specialtyParameters(specialties: string[]): string[] {
+  return specialties.length ? [JSON.stringify(specialties)] : [];
+}
 
 export async function dailyRosterSnapshot(
   db: RosterDatabase,
   month: string,
   specialties: string[] = [],
 ): Promise<{ hash: string; count: number }> {
-  const normalizedSpecialties = Array.from(
-    new Set(specialties.map((value) => String(value || "").trim()).filter(Boolean)),
-  ).sort();
-  const specialtyFilter = normalizedSpecialties.length
-    ? " AND specialty IN (SELECT value FROM json_each(?))"
-    : "";
-  const params = normalizedSpecialties.length
-    ? [month, JSON.stringify(normalizedSpecialties)]
-    : [month];
+  const { startDate, endDate } = dailyRosterMonthBounds(month);
+  const selectedSpecialties = normalizedSpecialties(specialties);
   const rows = await db
     .prepare(
       `SELECT roster_date AS rosterDate,specialty,employee_id AS employeeId,
               position,phone,notes,sort_order AS sortOrder
          FROM daily_roster_assignments
-        WHERE substr(roster_date,1,7)=?${specialtyFilter}
+        WHERE roster_date>=? AND roster_date<?${specialtyFilterFor(selectedSpecialties)}
         ORDER BY roster_date,specialty,sort_order,employee_id`,
     )
-    .bind(...params)
+    .bind(startDate, endDate, ...specialtyParameters(selectedSpecialties))
     .all();
   const normalized = (rows.results || []).map((row: any) => ({
     rosterDate: String(row.rosterDate || ""),
@@ -51,26 +76,19 @@ export async function dailyRosterEmployeeIds(
   month: string,
   specialties: string[] = [],
 ): Promise<string[]> {
-  const normalizedSpecialties = Array.from(
-    new Set(specialties.map((value) => String(value || "").trim()).filter(Boolean)),
-  );
-  const specialtyFilter = normalizedSpecialties.length
-    ? " AND specialty IN (SELECT value FROM json_each(?))"
-    : "";
-  const params = normalizedSpecialties.length
-    ? [month, JSON.stringify(normalizedSpecialties)]
-    : [month];
+  const { startDate, endDate } = dailyRosterMonthBounds(month);
+  const selectedSpecialties = normalizedSpecialties(specialties);
   const rows = await db
     .prepare(
       `SELECT DISTINCT employee_id AS employeeId
          FROM daily_roster_assignments
-        WHERE substr(roster_date,1,7)=?${specialtyFilter}
+        WHERE roster_date>=? AND roster_date<?${specialtyFilterFor(selectedSpecialties)}
         ORDER BY employee_id`,
     )
-    .bind(...params)
+    .bind(startDate, endDate, ...specialtyParameters(selectedSpecialties))
     .all();
   return (rows.results || [])
-    .map((row: any) => String(row.employeeId || ""))
+    .map((row: any) => String(row.employeeId || "").trim())
     .filter(Boolean);
 }
 
