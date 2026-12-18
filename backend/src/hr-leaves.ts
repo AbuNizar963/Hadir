@@ -747,7 +747,8 @@ export async function handleHrLeaveApi(
               FROM admin_accounts a
              WHERE a.id=?
                AND a.active=1
-               AND a.organization_id IS NOT NULL
+               AND NULLIF(a.organization_id,'') IS NOT NULL
+               AND NULLIF(e.organization_id,'') IS NOT NULL
                AND a.organization_id=e.organization_id
                AND (NULLIF(a.branch_id,'') IS NULL OR a.branch_id=e.branch_id)
                AND (NULLIF(a.department_id,'') IS NULL OR a.department_id=e.department_id)
