@@ -119,7 +119,11 @@ export async function broadcastScopedRealtimeEvent(
   recipientUserId?: string,
 ): Promise<{ ok: boolean; failedShards: number; delivered: number }> {
   if (!env.REALTIME || !scope.organizationId || !event?.type) {
-    return { ok: false, failedShards: REALTIME_SHARD_COUNT, delivered: 0 };
+    return {
+      ok: false,
+      failedShards: recipientUserId ? 1 : REALTIME_SHARD_COUNT,
+      delivered: 0,
+    };
   }
 
   const eventId = typeof event.eventId === "string" && event.eventId
