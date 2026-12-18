@@ -110,3 +110,71 @@ export async function resolveEffectiveAttendancePolicy(
     return DEFAULT_POLICY;
   }
 }
+
+export type AttendancePolicyEmployeeScope = {
+  organizationId: string | null;
+  branchId: string | null;
+  departmentId: string | null;
+};
+
+type EffectivePolicyRow = PolicyRow & {
+  branchId: string | null;
+  departmentId: string | null;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  createdAt: string;
+};
+
+/**
+ * Resolve policies for several business dates from one bounded policy-history
+ * read. The employee scope is supplied by the caller so an already-loaded
+ * employee row is not queried again for every date.
+ */
+export async function resolveEffectiveAttendancePolicies(
+  db: D1Database,
+  employee: AttendancePolicyEmployeeScope,
+  effectiveDates: string[],
+): Promise<Map<string, AttendancePolicy>> {
+  const dates = [...new Set(effectiveDates)].sort();
+  const defaults = new Map(
+    dates.map((date) => [date, DEFAULT_POLICY] as const),
+  );
+  if (!dates.length || !employee.organizationId) return defaults;
+
+  try {
+    const rows = await db.prepare(
+      `SELECT version,policy_json,branch_id AS branchId,
+              department_id AS departmentId,
+              effective_from AS effectiveFrom,effective_to AS effectiveTo,
+              created_at AS createdAt
+       FROM enterprise_policies
+       WHERE organization_id=? AND active=1
+         AND effective_from<=? AND (effective_to IS NULL OR effective_to>=?)
+         AND (branch_id IS NULL OR branch_id=?)
+         AND (department_id IS NULL OR department_id=?)
+       ORDER BY CASE WHEN department_id IS NOT NULL THEN 3
+                     WHEN branch_id IS NOT NULL THEN 2 ELSE 1 END DESC,
+                effective_from DESC, created_at DESC, version DESC`,
+    ).bind(
+      employee.organizationId,
+      dates[dates.length - 1],
+      dates[0],
+      employee.branchId,
+      employee.departmentId,
+    ).all<EffectivePolicyRow>();
+
+    const policies = rows.results || [];
+    const resolved = new Map<string, AttendancePolicy>();
+    for (const date of dates) {
+      const row = policies.find((candidate) =>
+        candidate.effectiveFrom <= date &&
+        (!candidate.effectiveTo || candidate.effectiveTo >= date),
+      );
+      resolved.set(date, validatedPolicy(row || null));
+    }
+    return resolved;
+  } catch {
+    return defaults;
+  }
+}
+
