@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import type { Settings } from "@/types";
 import { getSettings } from "@/lib/storage";
-import { getBackendSettings, renameBackendSpecialty, saveBackendSettings } from "@/lib/backend";
+import { deleteBackendSpecialty, getBackendSettings, renameBackendSpecialty, saveBackendSettings } from "@/lib/backend";
 import { setD1View } from "@/lib/d1View";
 import { compressProfileImageDataUrl } from "@/lib/imageCompression";
 
@@ -234,6 +234,37 @@ export default function CompanySpecialtiesPanel() {
         e instanceof Error ? e.message : "تعذر مزامنة الإعداد مع الخادم",
       );
       return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function removeSpecialty(name: string) {
+    if (saving || !hydrated) return;
+    setSaving(true);
+    setMessage(null);
+    try {
+      const result = await deleteBackendSpecialty(name);
+      setItems((current) =>
+        current.filter(
+          (item) => normalizeSpecialtyName(item) !== normalizeSpecialtyName(name),
+        ),
+      );
+      if (typeof window !== "undefined")
+        window.dispatchEvent(new Event("hadir:settings-changed"));
+      try {
+        const remote = await getBackendSettings();
+        applyRemoteSettings(remote);
+        setItems(clean(remote.specialties || []));
+      } catch {
+        // The delete endpoint has already updated the employee assignments and
+        // the central specialty list atomically; keep the confirmed local state.
+      }
+      setMessage(
+        `تم حذف الاختصاص وإلغاء ارتباطه من ${result.updatedEmployees} موظف. أصبحت خانة الاختصاص لديهم «غير محدد» عند عدم وجود اختصاص آخر.`,
+      );
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : "تعذر حذف الاختصاص من الموظفين.");
     } finally {
       setSaving(false);
     }
@@ -967,11 +998,7 @@ export default function CompanySpecialtiesPanel() {
                       <button
                         type="button"
                         disabled={saving || !hydrated}
-                        onClick={() =>
-                          void persist({
-                            specialties: items.filter((_, i) => i !== index),
-                          })
-                        }
+                        onClick={() => void removeSpecialty(item)}
                         className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border bg-background text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-30"
                         aria-label={`حذف تخصص ${item}`}
                       >
