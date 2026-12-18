@@ -128,6 +128,13 @@ export function reconstructEmployeeAssignment(
           firstLocationHistoryDay,
           effectiveDate,
         );
+        if (
+          baseline.locationId != null &&
+          (!Object.prototype.hasOwnProperty.call(baseline, "locationName") ||
+            baseline.locationName == null)
+        ) {
+          completeLocationNames = false;
+        }
       }
       if (Array.isArray(baseline.specialties)) {
         firstSpecialtyHistoryDay = earlierDate(
@@ -162,6 +169,9 @@ export function reconstructEmployeeAssignment(
         if (names && Object.prototype.hasOwnProperty.call(names, "from")) {
           locationName =
             names.from == null ? null : String(names.from);
+          if (locationChange.from != null && names.from == null) {
+            completeLocationNames = false;
+          }
         } else if (locationChange.from == null) {
           locationName = null;
         } else {
@@ -348,7 +358,7 @@ export async function materializeDay(
     ).bind(...chunk).all<EmployeeAssignmentEvent & { employeeId: string }>();
 
     for (const row of rows.results || []) {
-      const key = String((row as any).employeeId);
+      const key = String(row.employeeId);
       const list = lifecycleByEmployee.get(key) || [];
       list.push(row);
       lifecycleByEmployee.set(key, list);
