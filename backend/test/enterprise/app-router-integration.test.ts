@@ -814,3 +814,111 @@ test("location rename and deletion preserve history, reassign employees, and mer
   assert.equal(deletedLocation, null);
 });
 
+test("active employee PATCH route records location and specialty changes atomically", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec(`
+    CREATE TABLE auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_type TEXT NOT NULL,
+      role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+    CREATE TABLE locations (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      lat REAL NOT NULL,
+      lng REAL NOT NULL,
+      radius_meters REAL NOT NULL
+    );
+    ALTER TABLE employees ADD COLUMN specialties_json TEXT NOT NULL DEFAULT '[]';
+    INSERT INTO admin_accounts(
+      id,username,password_hash,name,role,active,created_at
+    ) VALUES(
+      'active-update-owner',
+      'active-update-owner',
+      'hash',
+      'مالك التحديث',
+      'owner',
+      1,
+      '2026-01-01T00:00:00.000Z'
+    );
+    INSERT INTO locations(id,name,lat,lng,radius_meters)
+    VALUES
+      ('main','المقر الرئيسي',36.2,37.1,100),
+      ('site-before','الموقع السابق',36.3,37.2,100);
+    INSERT INTO employees(id,job_number,name,status,location_id,specialties_json)
+    VALUES(
+      'active-update-employee',
+      '8301',
+      'موظف التحديث',
+      'active',
+      'site-before',
+      '["تمريض"]'
+    );
+  `);
+
+  const token = "active-update-owner-token";
+  const now = new Date().toISOString();
+  await DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind(
+    "active-update-session",
+    "active-update-owner",
+    "admin",
+    "owner",
+    await tokenHash(token),
+    now,
+    now,
+  ).run();
+
+  const response = await app.fetch(
+    new Request("https://hadir.local/api/employees/active-update-employee", {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        locationId: "main",
+        specialties: ["طوارئ"],
+      }),
+    }),
+    { DB: DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(response.status, 200, await response.text());
+  const employee = await DB.prepare(
+    "SELECT location_id AS locationId,specialties_json AS specialtiesJson FROM employees WHERE id='active-update-employee'",
+  ).first<any>();
+  assert.equal(employee?.locationId, "main");
+  assert.deepEqual(JSON.parse(employee?.specialtiesJson || "[]"), ["طوارئ"]);
+
+  const event = await DB.prepare(
+    "SELECT event_type AS eventType,data_json AS data FROM employee_lifecycle_events WHERE employee_id='active-update-employee' AND event_type='TRANSFER' ORDER BY created_at DESC,id DESC LIMIT 1",
+  ).first<any>();
+  assert.equal(event?.eventType, "TRANSFER");
+  const data = JSON.parse(event?.data || "{}");
+  assert.deepEqual(data.transferChanges.location_id, {
+    from: "site-before",
+    to: "main",
+  });
+  assert.deepEqual(data.transferChanges.specialties_json, {
+    from: JSON.stringify(["تمريض"]),
+    to: JSON.stringify(["طوارئ"]),
+  });
+  assert.deepEqual(data.locationNames, {
+    from: "الموقع السابق",
+    to: "المقر الرئيسي",
+  });
+
+  const audit = await DB.prepare(
+    "SELECT COUNT(*) AS count FROM enterprise_audit_log WHERE subject='active-update-employee' AND action='employee:lifecycle:transfer'",
+  ).first<any>();
+  assert.equal(Number(audit?.count || 0), 1);
+});
+
