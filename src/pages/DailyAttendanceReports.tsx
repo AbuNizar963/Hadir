@@ -48,6 +48,7 @@ import {
   ClipboardCheck,
   Footprints,
   ClockAlert,
+  MapPin,
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import {
@@ -754,7 +755,8 @@ export default function DailyAttendanceReports() {
         .global-attendance-print-table th:first-child, .global-attendance-print-table td:first-child { border-right: 0.25mm solid #111 !important; }
         .global-attendance-print-table th { font-weight: 900; background: #f1f5f9 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         .global-attendance-print-site { margin: 0 0 3mm; break-inside: auto; page-break-inside: auto; }
-        .global-attendance-print-site-title { margin: 3mm 0 1.5mm; padding: 1.5mm 2mm; border: 0.35mm solid #111; background: #f1f5f9 !important; text-align: right; font-size: 9pt; font-weight: 900; break-after: avoid; page-break-after: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .global-attendance-print-site-title { display: flex; align-items: center; justify-content: center; gap: 2mm; margin: 3mm 0 1.5mm; padding: 1.5mm 2mm; border: 0.35mm solid #111; background: #f1f5f9 !important; text-align: center; font-size: 9pt; font-weight: 900; break-after: avoid; page-break-after: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .global-attendance-print-site-title svg { width: 4mm; height: 4mm; flex: 0 0 4mm; stroke: #2563eb; stroke-width: 2.2; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         .global-attendance-print-table th:nth-child(5), .global-attendance-print-table td:nth-child(5),
         .global-attendance-print-table th:nth-child(6), .global-attendance-print-table td:nth-child(6) { width: auto !important; min-width: 13mm; padding-right: 2mm !important; padding-left: 2mm !important; white-space: nowrap !important; }
         .global-attendance-print-time { white-space: nowrap !important; text-align: center !important; }
@@ -828,7 +830,8 @@ export default function DailyAttendanceReports() {
             {printGroups.map((group) => (
               <section key={group.id} className="global-attendance-print-site" dir="rtl">
                 <div className="global-attendance-print-site-title">
-                  موقع العمل: {group.name}
+                  <MapPin aria-hidden="true" />
+                  <span>موقع العمل: {group.name}</span>
                 </div>
                 <table className="global-attendance-print-table">
                   <thead>
