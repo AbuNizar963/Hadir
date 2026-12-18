@@ -1738,6 +1738,112 @@ type EmployeeDirectoryPage = {
 const EMPLOYEE_DIRECTORY_PAGE_SIZE = 96;
 const EMPLOYEE_DIRECTORY_PAGE_CONCURRENCY = 3;
 
+type WorkforceControl = {
+  id: string;
+  isVip?: boolean;
+  autoCheckIn?: boolean;
+  autoCheckOut?: boolean;
+};
+
+type WorkforceControlsPage = {
+  employees: WorkforceControl[];
+  pagination: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  };
+};
+
+async function fetchAllBackendWorkforceControls(): Promise<WorkforceControl[]> {
+  const pageSize = EMPLOYEE_DIRECTORY_PAGE_SIZE;
+  const first = await requestWithRetry<
+    WorkforceControlsPage | WorkforceControl[]
+  >(
+    `/api/manager/workforce-controls?page=1&pageSize=${pageSize}`,
+    {},
+    3,
+    "admin",
+  );
+
+  // Older Worker versions ignore pagination and retain the original array
+  // response. Keep this compatibility path while bounding requests to newer
+  // deployments that return page metadata.
+  if (Array.isArray(first)) return first;
+
+  const pagination = first.pagination;
+  if (
+    !Array.isArray(first.employees) ||
+    pagination?.page !== 1 ||
+    pagination.pageSize !== pageSize ||
+    !Number.isSafeInteger(pagination.total) ||
+    pagination.total < 0 ||
+    !Number.isSafeInteger(pagination.totalPages) ||
+    pagination.totalPages < 0
+  ) {
+    throw new Error("استجابة صفحات إعدادات الموظفين غير صالحة.");
+  }
+
+  const controls = [...first.employees];
+  const seenIds = new Set(controls.map((control) => String(control.id)));
+
+  for (
+    let firstPage = 2;
+    firstPage <= pagination.totalPages;
+    firstPage += EMPLOYEE_DIRECTORY_PAGE_CONCURRENCY
+  ) {
+    const pageNumbers = Array.from(
+      {
+        length: Math.min(
+          EMPLOYEE_DIRECTORY_PAGE_CONCURRENCY,
+          pagination.totalPages - firstPage + 1,
+        ),
+      },
+      (_, index) => firstPage + index,
+    );
+    const pages = await Promise.all(
+      pageNumbers.map((page) =>
+        requestWithRetry<WorkforceControlsPage>(
+          `/api/manager/workforce-controls?page=${page}&pageSize=${pageSize}`,
+          {},
+          3,
+          "admin",
+        ),
+      ),
+    );
+
+    for (let index = 0; index < pages.length; index += 1) {
+      const result = pages[index];
+      if (
+        !Array.isArray(result.employees) ||
+        result.pagination?.page !== pageNumbers[index] ||
+        result.pagination?.pageSize !== pageSize ||
+        result.pagination?.total !== pagination.total ||
+        result.pagination?.totalPages !== pagination.totalPages
+      ) {
+        throw new Error(
+          "تغيرت إعدادات الموظفين أثناء تحميل الصفحات. أعد المحاولة.",
+        );
+      }
+
+      for (const control of result.employees) {
+        const id = String(control.id);
+        if (seenIds.has(id)) {
+          throw new Error("تكررت إعدادات موظف أثناء التحميل. أعد المحاولة.");
+        }
+        seenIds.add(id);
+        controls.push(control);
+      }
+    }
+  }
+
+  if (controls.length !== pagination.total) {
+    throw new Error("لم يكتمل تحميل إعدادات جميع الموظفين. أعد المحاولة.");
+  }
+
+  return controls;
+}
+
 async function fetchAllBackendEmployees(): Promise<Employee[]> {
   const first = await requestWithRetry<
     EmployeeDirectoryPage | Employee[]
@@ -1752,14 +1858,9 @@ async function fetchAllBackendEmployees(): Promise<Employee[]> {
   // original array contract. Preserve their employee-control enrichment
   // until the API and frontend have both been deployed.
   if (Array.isArray(first)) {
-    const controls = await requestWithRetry<
-      Array<{
-        id: string;
-        isVip?: boolean;
-        autoCheckIn?: boolean;
-        autoCheckOut?: boolean;
-      }>
-    >("/api/manager/workforce-controls", {}, 3, "admin").catch(() => []);
+    const controls = await fetchAllBackendWorkforceControls().catch(
+      () => [],
+    );
     const byId = new Map(
       controls.map((control) => [String(control.id), control]),
     );
