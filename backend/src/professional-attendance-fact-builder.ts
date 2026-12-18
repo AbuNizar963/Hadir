@@ -48,6 +48,192 @@ function employeeCreatedDay(value: unknown, timeZone = DEFAULT_SYSTEM_TIME_ZONE)
     day: "2-digit",
   }).format(new Date(timestamp));
 }
+type AssignmentHistoryQuality =
+  | "current-day"
+  | "lifecycle-reconstructed"
+  | "unverified";
+
+type EmployeeAssignmentState = {
+  locationId: string | null;
+  locationName: string | null;
+  specialties: string[];
+};
+
+type EmployeeAssignmentEvent = {
+  eventType: string;
+  effectiveDate: string;
+  dataJson: string;
+  createdAt?: string;
+};
+
+type EmployeeAssignmentSnapshot = EmployeeAssignmentState & {
+  historyQuality: AssignmentHistoryQuality;
+  locationHistoryQuality: AssignmentHistoryQuality;
+  specialtyHistoryQuality: AssignmentHistoryQuality;
+};
+
+function isRecord(value: unknown): value is Record<string, any> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function earlierDate(current: string | null, candidate: string): string {
+  return !current || candidate < current ? candidate : current;
+}
+
+/**
+ * Rebuild the employee assignment at the end of a reporting day.
+ *
+ * HIRE events establish the initial assignment baseline. Later TRANSFER
+ * events are reversed from newest to oldest. A dimension remains explicitly
+ * unverified until its history has a baseline on or before the requested day.
+ */
+export function reconstructEmployeeAssignment(
+  current: EmployeeAssignmentState,
+  events: EmployeeAssignmentEvent[],
+  day: string,
+  currentDay: string,
+): EmployeeAssignmentSnapshot {
+  let locationId = current.locationId;
+  let locationName = current.locationName;
+  let specialties = [...current.specialties];
+  let firstLocationHistoryDay: string | null = null;
+  let firstSpecialtyHistoryDay: string | null = null;
+  let completeLocationNames = true;
+
+  const orderedEvents = [...events].sort(
+    (left, right) =>
+      String(right.effectiveDate).localeCompare(String(left.effectiveDate)) ||
+      String(right.createdAt || "").localeCompare(String(left.createdAt || "")),
+  );
+
+  for (const event of orderedEvents) {
+    const effectiveDate = String(event.effectiveDate || "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate)) continue;
+
+    let data: unknown;
+    try {
+      data = JSON.parse(String(event.dataJson || "{}"));
+    } catch {
+      continue;
+    }
+    if (!isRecord(data)) continue;
+
+    const isHireBaseline =
+      String(event.eventType || "").toUpperCase() === "HIRE" &&
+      isRecord(data.assignment);
+    if (isHireBaseline) {
+      const baseline = data.assignment as Record<string, unknown>;
+      if (Object.prototype.hasOwnProperty.call(baseline, "locationId")) {
+        firstLocationHistoryDay = earlierDate(
+          firstLocationHistoryDay,
+          effectiveDate,
+        );
+      }
+      if (Array.isArray(baseline.specialties)) {
+        firstSpecialtyHistoryDay = earlierDate(
+          firstSpecialtyHistoryDay,
+          effectiveDate,
+        );
+      }
+    }
+
+    if (String(event.eventType || "").toUpperCase() !== "TRANSFER") continue;
+    const changes = isRecord(data.transferChanges)
+      ? data.transferChanges
+      : null;
+    if (!changes) continue;
+
+    const locationChange = isRecord(changes.location_id)
+      ? changes.location_id
+      : null;
+    if (
+      locationChange &&
+      Object.prototype.hasOwnProperty.call(locationChange, "from")
+    ) {
+      firstLocationHistoryDay = earlierDate(
+        firstLocationHistoryDay,
+        effectiveDate,
+      );
+
+      if (effectiveDate > day) {
+        locationId =
+          locationChange.from == null ? null : String(locationChange.from);
+        const names = isRecord(data.locationNames) ? data.locationNames : null;
+        if (names && Object.prototype.hasOwnProperty.call(names, "from")) {
+          locationName =
+            names.from == null ? null : String(names.from);
+        } else if (locationChange.from == null) {
+          locationName = null;
+        } else {
+          locationName = null;
+          completeLocationNames = false;
+        }
+      }
+    }
+
+    const specialtyChange = isRecord(changes.specialties_json)
+      ? changes.specialties_json
+      : null;
+    if (
+      specialtyChange &&
+      Object.prototype.hasOwnProperty.call(specialtyChange, "from")
+    ) {
+      firstSpecialtyHistoryDay = earlierDate(
+        firstSpecialtyHistoryDay,
+        effectiveDate,
+      );
+
+      if (effectiveDate > day) {
+        try {
+          const parsed =
+            typeof specialtyChange.from === "string"
+              ? JSON.parse(specialtyChange.from || "[]")
+              : specialtyChange.from;
+          if (Array.isArray(parsed)) {
+            specialties = parsed.map((value) => String(value));
+          } else {
+            specialties = [];
+          }
+        } catch {
+          specialties = [];
+        }
+      }
+    }
+  }
+
+  const locationHistoryQuality: AssignmentHistoryQuality =
+    day === currentDay
+      ? "current-day"
+      : firstLocationHistoryDay && day >= firstLocationHistoryDay && completeLocationNames
+        ? "lifecycle-reconstructed"
+        : "unverified";
+  const specialtyHistoryQuality: AssignmentHistoryQuality =
+    day === currentDay
+      ? "current-day"
+      : firstSpecialtyHistoryDay && day >= firstSpecialtyHistoryDay
+        ? "lifecycle-reconstructed"
+        : "unverified";
+  const historyQuality: AssignmentHistoryQuality =
+    locationHistoryQuality === "current-day" &&
+    specialtyHistoryQuality === "current-day"
+      ? "current-day"
+      : locationHistoryQuality === "lifecycle-reconstructed" &&
+          specialtyHistoryQuality === "lifecycle-reconstructed"
+        ? "lifecycle-reconstructed"
+        : "unverified";
+
+  return {
+    locationId:
+      locationHistoryQuality === "unverified" ? null : locationId,
+    locationName:
+      locationHistoryQuality === "unverified" ? null : locationName,
+    specialties:
+      specialtyHistoryQuality === "unverified" ? [] : specialties,
+    historyQuality,
+    locationHistoryQuality,
+    specialtyHistoryQuality,
+  };
+}
 export async function materializeDay(
   env: Env,
   day: string,
