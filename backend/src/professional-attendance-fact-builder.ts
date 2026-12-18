@@ -654,7 +654,7 @@ export async function materializeDay(
         id,
         String(e.jobNumber || ""),
         String(e.employeeName || ""),
-        assignmentByEmployee.get(String(e.employeeId))?.locationId ?? e.locationId ?? null,
+        assignmentByEmployee.get(String(e.employeeId))?.locationId ?? null,
         String(e.status || "INVALID") === "OPEN"
           ? "PRESENT"
           : String(e.status || "INVALID"),
