@@ -111,3 +111,24 @@ test("safe JSON serialization does not execute custom toJSON hooks", () => {
     nested: { status: "ok" },
   });
 });
+
+
+test("safe JSON serialization skips stack getters without invoking them", () => {
+  let stackWasRead = false;
+  const payload = Object.defineProperty(
+    { message: "safe value" },
+    "stack",
+    {
+      enumerable: true,
+      get() {
+        stackWasRead = true;
+        throw new Error("stack getter must not execute");
+      },
+    },
+  );
+
+  assert.deepEqual(JSON.parse(safeJsonStringify(payload)), {
+    message: "safe value",
+  });
+  assert.equal(stackWasRead, false);
+});
