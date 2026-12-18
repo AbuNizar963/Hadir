@@ -1,9 +1,7 @@
 import { addDays, localDateTimeToInstant } from "./enterprise/time";
 import { DEFAULT_SYSTEM_TIME_ZONE, getConfiguredSystemTimeZone } from "./system-timezone";
 
-type RosterDatabase = {
-  prepare(sql: string): any;
-};
+type RosterDatabase = Pick<D1Database, "prepare">;
 
 export async function dailyRosterSnapshot(
   db: RosterDatabase,
@@ -34,7 +32,7 @@ export async function dailyRosterSnapshot(
           ORDER BY roster_date,specialty,sort_order,employee_id`,
       )
       .bind(month, ...specialtyBatch)
-      .all();
+      .all<any>();
     rosterRows.push(...(rows.results || []));
   }
 
