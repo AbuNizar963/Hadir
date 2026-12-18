@@ -169,3 +169,65 @@ test("attachment download filenames strip path separators and control characters
   assert.doesNotMatch(header, /filename="[^"]*\.\.\//);
   assert.doesNotThrow(() => new Headers({ "content-disposition": header }));
 });
+
+test("attachment deletion can be retried when D1 fails after the R2 object is removed", async () => {
+  const { DB } = seedAttachmentDb();
+  let failNextBatch = true;
+  const retryableDb = new Proxy(DB as any, {
+    get(target, property) {
+      if (property === "batch") {
+        return async (statements: unknown[]) => {
+          if (failNextBatch) {
+            failNextBatch = false;
+            throw new Error("simulated transient D1 outage");
+          }
+          return target.batch(statements);
+        };
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  let deleteCalls = 0;
+  const bucket = {
+    delete: async () => {
+      // R2 delete is idempotent; repeating it for an already-absent key is safe.
+      deleteCalls += 1;
+    },
+  };
+  const deleteRequest = () => new Request(
+    "https://hadir.local/api/hr/leave-requests/leave-1/attachments/attachment-1",
+    { method: "DELETE" },
+  );
+  const actor = { id: "owner-1", name: "مالك", role: "owner" };
+
+  const first = await handleHrLeaveApi(
+    deleteRequest(),
+    { DB: retryableDb, LEAVE_ATTACHMENTS: bucket as any },
+    actor,
+    "*",
+  );
+  assert.equal(first?.status, 503);
+  const pendingMetadata = await DB.prepare(
+    "SELECT deleted_at AS deletedAt FROM hr_leave_attachments WHERE id=?",
+  ).bind("attachment-1").first<any>();
+  assert.equal(pendingMetadata?.deletedAt, null);
+
+  const retry = await handleHrLeaveApi(
+    deleteRequest(),
+    { DB: retryableDb, LEAVE_ATTACHMENTS: bucket as any },
+    actor,
+    "*",
+  );
+  assert.equal(retry?.status, 200);
+  assert.equal(deleteCalls, 2);
+
+  const completedMetadata = await DB.prepare(
+    "SELECT deleted_at AS deletedAt FROM hr_leave_attachments WHERE id=?",
+  ).bind("attachment-1").first<any>();
+  assert.ok(completedMetadata?.deletedAt);
+  const audit = await DB.prepare(
+    "SELECT COUNT(*) AS count FROM enterprise_audit_log WHERE action='HR_LEAVE_ATTACHMENT_DELETED'",
+  ).first<any>();
+  assert.equal(Number(audit?.count), 1);
+});
