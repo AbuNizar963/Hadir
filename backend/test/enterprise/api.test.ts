@@ -574,6 +574,22 @@ test("manager HR leave listing filters scope in one SQL query", async () => {
     "*",
   );
   assert.equal(outOfScope?.status, 403);
+
+  d1.DB.exec(
+    "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,created_at) VALUES('mgr-empty-scope','mgr-empty-scope','hash','مدير بنطاق فارغ','manager',1,'','2026-01-01')",
+  );
+  d1.DB.exec(
+    "UPDATE employees SET organization_id='',branch_id=NULL,department_id=NULL WHERE id='emp-2'",
+  );
+  const emptyScopeResponse = await handleHrLeaveApi(
+    request("/api/hr/leave-requests"),
+    { DB: db as any },
+    { id: "mgr-empty-scope", name: "مدير بنطاق فارغ", role: "manager" },
+    "*",
+  );
+  assert.equal(emptyScopeResponse?.status, 200);
+  assert.deepEqual(await emptyScopeResponse!.json(), []);
+  assert.equal(scopedLeaveQueries, 2);
 });
 
 test("scoped manager cannot read or create leave requests outside assigned scope", async () => {
