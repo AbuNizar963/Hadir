@@ -790,7 +790,29 @@ export default {
         );
       }
       const updated = await env.DB.prepare(
-        "SELECT id,job_number AS jobNumber,name,status,role,device_id AS deviceId,device_label AS deviceLabel,created_at AS createdAt,schedule_type AS scheduleType,rotation_start_date AS rotationStartDate,work_start_time AS workStartTime,work_end_time AS workEndTime,grace_period_minutes AS gracePeriodMinutes,location_id AS locationId,rotation_days_on AS rotationDaysOn,rotation_days_off AS rotationDaysOff,specialties_json AS specialtiesJson,work_days_json AS workDaysJson,avatar FROM employees WHERE id=? LIMIT 1",
+        `SELECT
+           id,
+           job_number AS jobNumber,
+           name,
+           status,
+           role,
+           device_id AS deviceId,
+           device_label AS deviceLabel,
+           created_at AS createdAt,
+           schedule_type AS scheduleType,
+           rotation_start_date AS rotationStartDate,
+           work_start_time AS workStartTime,
+           work_end_time AS workEndTime,
+           grace_period_minutes AS gracePeriodMinutes,
+           location_id AS locationId,
+           rotation_days_on AS rotationDaysOn,
+           rotation_days_off AS rotationDaysOff,
+           specialties_json AS specialtiesJson,
+           work_days_json AS workDaysJson,
+           avatar
+         FROM employees
+         WHERE id=?
+         LIMIT 1`,
       )
         .bind(employeeId)
         .first<any>();
