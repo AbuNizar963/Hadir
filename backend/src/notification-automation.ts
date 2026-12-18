@@ -191,7 +191,7 @@ export async function getEmployeeShiftBatch(
   return employees;
 }
 
-async function saveEmployeeShiftCursor(
+export async function saveEmployeeShiftCursor(
   env: Env,
   employees: Array<{ id: string; name: string }>,
 ): Promise<void> {
