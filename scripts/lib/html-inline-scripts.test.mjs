@@ -36,6 +36,15 @@ test("skips script-like text inside quoted attributes on other HTML tags", () =>
   assert.deepEqual(extractInlineScripts(html), ["real()"]);
 });
 
+test("skips script-like text inside quoted document declarations", () => {
+  const html = [
+    '<!DOCTYPE html PUBLIC "<script>notExecutable()</script>">',
+    "<script>real()</script>",
+  ].join("");
+
+  assert.deepEqual(extractInlineScripts(html), ["real()"]);
+});
+
 test("skips HTML comments containing script examples", () => {
   const html = [
     "<!-- <script>commented()</script> -->",
