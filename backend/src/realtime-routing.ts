@@ -156,7 +156,12 @@ export async function broadcastScopedRealtimeEvent(
   const retryIndexes = firstPass
     .map((result, index) => result < 0 ? index : -1)
     .filter((index) => index >= 0);
-  const retries = await Promise.all(retryIndexes.map((index) => send(names[index])));
+  // One bounded retry with per-shard jitter avoids synchronized retry bursts.
+  const retries = await Promise.all(retryIndexes.map(async (index) => {
+    const retryDelayMs = 100 + Math.floor(Math.random() * 200);
+    await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+    return send(names[index]);
+  }));
   let delivered = firstPass.reduce((sum, result) => sum + Math.max(0, result), 0);
   let failedShards = 0;
   for (let index = 0; index < retryIndexes.length; index += 1) {
