@@ -20,7 +20,7 @@ type Env = {
   APP_ORIGIN?: string;
   APP_TIMEZONE?: string;
   OWNER_RECOVERY_CODE?: string;
-  PROFILE_IMAGES: R2Bucket;
+  PROFILE_IMAGES?: R2Bucket;
   LEAVE_ATTACHMENTS?: R2Bucket;
   HR_LEAVE_ATTACHMENT_RETENTION_DAYS?: string;
   REPORT_ARCHIVES?: R2Bucket;
@@ -193,7 +193,7 @@ async function actorFromOriginal(req: Request, env: Env) {
   url.search = "";
   const probe = await original.fetch(
     new Request(url, { method: "GET", headers: req.headers }),
-    env,
+    env as Parameters<typeof original.fetch>[1],
     {} as ExecutionContext,
   );
   if (!probe.ok) return null;
