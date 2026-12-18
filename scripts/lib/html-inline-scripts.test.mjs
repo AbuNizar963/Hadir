@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { extractInlineScripts } from "./html-inline-scripts.mjs";
+
+test("extracts non-empty inline script bodies", () => {
+  assert.deepEqual(
+    extractInlineScripts('<html><script>window.ready = true;</script></html>'),
+    ["window.ready = true;"],
+  );
+});
+
+test("ignores external scripts and recognizes src attributes case-insensitively", () => {
+  const html = [
+    '<script src="/assets/app.js"></script>',
+    '<SCRIPT defer SRC = "/assets/vendor.js"></SCRIPT>',
+    "<script>window.inline = true;</script>",
+  ].join("");
+
+  assert.deepEqual(extractInlineScripts(html), ["window.inline = true;"]);
+});
+
+test("does not mistake src text inside another attribute value for an attribute", () => {
+  const html = '<script data-note="the word src is not an attribute">run();</script>';
+
+  assert.deepEqual(extractInlineScripts(html), ["run();"]);
+});
+
+test("skips HTML comments containing script examples", () => {
+  const html = [
+    "<!-- <script>commented()</script> -->",
+    "<script>active()</script>",
+  ].join("");
+
+  assert.deepEqual(extractInlineScripts(html), ["active()"]);
+});
+
+test("handles quoted greater-than characters in opening-tag attributes", () => {
+  const html = '<script data-value="a > b">run();</script>';
+
+  assert.deepEqual(extractInlineScripts(html), ["run();"]);
+});
+
+test("ignores script-like tag names and empty script bodies", () => {
+  const html = [
+    "<scripture>not a script</scripture>",
+    "<script></script>",
+    "<script>  </script>",
+  ].join("");
+
+  assert.deepEqual(extractInlineScripts(html), ["  "]);
+});
+
+test("returns safely for incomplete comments and script elements", () => {
+  assert.deepEqual(extractInlineScripts("<!-- unfinished <script>ignored()</script>"), []);
+  assert.deepEqual(extractInlineScripts("<script data-value='unfinished>run()"), []);
+  assert.deepEqual(extractInlineScripts("<script>unfinished()"), []);
+});
+
+test("scans a large document containing many script elements", () => {
+  const count = 5000;
+  const html = Array.from(
+    { length: count },
+    (_, index) => `<script>window.value${index} = ${index};</script>`,
+  ).join("");
+
+  const scripts = extractInlineScripts(html);
+
+  assert.equal(scripts.length, count);
+  assert.equal(scripts[0], "window.value0 = 0;");
+  assert.equal(scripts[count - 1], `window.value${count - 1} = ${count - 1};`);
+});
