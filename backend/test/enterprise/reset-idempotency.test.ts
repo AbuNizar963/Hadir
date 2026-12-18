@@ -105,3 +105,52 @@ test("reset idempotency rejects malformed keys and mismatched finish owners", as
   });
   assert.equal(mismatch.status, 409);
 });
+
+
+test("realtime reconnect closes the previous socket without removing the replacement", async () => {
+  const { registerRealtimeSession } = await import("../../src/realtime.ts");
+  class FakeSocket extends EventTarget {
+    closed = false;
+    close() { this.closed = true; this.dispatchEvent(new Event("close")); }
+    send() {}
+  }
+  const sessions = new Map<string, FakeSocket>();
+  const previous = new FakeSocket();
+  const current = new FakeSocket();
+
+  registerRealtimeSession(sessions as any, "employee-1", previous as any);
+  registerRealtimeSession(sessions as any, "employee-1", current as any);
+
+  assert.equal(previous.closed, true);
+  assert.equal(sessions.get("employee-1"), current);
+
+  previous.dispatchEvent(new Event("close"));
+  assert.equal(sessions.get("employee-1"), current);
+
+  current.dispatchEvent(new Event("close"));
+  assert.equal(sessions.has("employee-1"), false);
+});
+
+test("realtime broadcast reports successful sends and removes failed sockets", async () => {
+  const { broadcastRealtimeSessions } = await import("../../src/realtime.ts");
+  class FakeSocket {
+    sent: string[] = [];
+    constructor(private readonly shouldFail = false) {}
+    addEventListener() {}
+    send(message: string) {
+      if (this.shouldFail) throw new Error("socket closed");
+      this.sent.push(message);
+    }
+  }
+  const sessions = new Map<string, FakeSocket>([
+    ["employee-1", new FakeSocket()],
+    ["employee-2", new FakeSocket(true)],
+    ["employee-3", new FakeSocket()],
+  ]);
+
+  const delivered = broadcastRealtimeSessions(sessions as any, "{\"type\":\"test\"}");
+
+  assert.equal(delivered, 2);
+  assert.equal(sessions.size, 2);
+  assert.deepEqual(sessions.get("employee-1")?.sent, ['{"type":"test"}']);
+});
