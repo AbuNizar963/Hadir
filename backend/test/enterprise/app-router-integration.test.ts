@@ -573,15 +573,18 @@ test("employee location history preserves assignment periods across transfers", 
   `);
   await DB.prepare("UPDATE employees SET location_id='history-branch' WHERE id='history-employee'").run();
   await DB.prepare("UPDATE employees SET location_id='main' WHERE id='history-employee'").run();
+  await DB.prepare("UPDATE locations SET name='المقر المحدث' WHERE id='main'").run();
   const history = await DB.prepare(
-    "SELECT location_id,effective_from,effective_to,source FROM employee_location_history WHERE employee_id=? ORDER BY rowid ASC",
+    "SELECT location_id,location_name,effective_from,effective_to,source FROM employee_location_history WHERE employee_id=? ORDER BY rowid ASC",
   ).bind("history-employee").all<any>();
   assert.equal(history.results.length, 3);
   assert.equal(history.results[0].location_id, "main");
+  assert.equal(history.results[0].location_name, "المقر المحدث");
   assert.ok(history.results[0].effective_to);
   assert.equal(history.results[1].location_id, "history-branch");
   assert.ok(history.results[1].effective_to);
   assert.equal(history.results[2].location_id, "main");
+  assert.equal(history.results[2].location_name, "المقر المحدث");
   assert.equal(history.results[2].effective_to, null);
   assert.ok(history.results.every((row: any) => row.source === "employee-assignment"));
 });
@@ -620,6 +623,10 @@ test("deleting a non-main location reassigns employees to headquarters and remov
     "SELECT location_id AS locationId FROM employees WHERE id='delete-location-employee'",
   ).first<any>();
   assert.equal(employee.locationId, "main");
+  const retainedHistory = await DB.prepare(
+    "SELECT location_name FROM employee_location_history WHERE employee_id='delete-location-employee' AND location_id='branch-delete' ORDER BY rowid DESC LIMIT 1",
+  ).first<{ location_name: string }>();
+  assert.equal(retainedHistory?.location_name, "فرع للحذف");
   const deletedLocation = await DB.prepare(
     "SELECT id FROM locations WHERE id='branch-delete'",
   ).first<any>();
