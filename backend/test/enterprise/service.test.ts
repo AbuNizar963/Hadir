@@ -3,7 +3,13 @@ import assert from "node:assert/strict";
 import { createTestDb } from "./d1";
 import { completeExpiredHrLeaves } from "../../src/hr-leave-completion";
 import { buildShiftReport } from "../../src/enterprise/reports";
-import { appendTimeZoneChange, ingestTimeEvent } from "../../src/enterprise/repository";
+import {
+  appendEmployeeLifecycleEvent,
+  appendTimeZoneChange,
+  createScheduleAssignment,
+  ingestTimeEvent,
+  saveEvaluation,
+} from "../../src/enterprise/repository";
 import { DEFAULT_POLICY } from "../../src/enterprise/types";
 import {
   buildActivityReport,
@@ -14,7 +20,6 @@ import {
   evaluateEmployees,
   systemTimeZone,
 } from "../../src/enterprise/service";
-import { appendEmployeeLifecycleEvent, createScheduleAssignment, saveEvaluation } from "../../src/enterprise/repository";
 
 function seedEmployee(d1: ReturnType<typeof createTestDb>) {
   d1.DB.exec(
@@ -70,7 +75,15 @@ test("read-only employee evaluations use bounded concurrency and preserve input 
   const d1 = createTestDb();
   seedEmployee(d1);
   d1.DB.exec(
-    "INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes) VALUES('emp-2','101','ليلى','active','ADMIN','09:00','17:00','[0,1,2,3,4,5,6]',10),('emp-3','102','سارة','active','ADMIN','09:00','17:00','[0,1,2,3,4,5,6]',10)",
+    `
+      INSERT INTO employees (
+        id, job_number, name, status, schedule_type,
+        work_start_time, work_end_time, work_days_json, grace_period_minutes
+      )
+      VALUES
+        ('emp-2', '101', 'ليلى', 'active', 'ADMIN', '09:00', '17:00', '[0,1,2,3,4,5,6]', 10),
+        ('emp-3', '102', 'سارة', 'active', 'ADMIN', '09:00', '17:00', '[0,1,2,3,4,5,6]', 10)
+    `,
   );
 
   let activeEvaluations = 0;
@@ -539,7 +552,6 @@ test("shift report preserves paid and unpaid break accounting separately", () =>
   assert.equal(row.workedMinutes, 465);
 });
 
-
 test("daily status preloads full employee rows once for the default roster and retains REST rows", async () => {
   const d1 = createTestDb();
   seedEmployee(d1);
@@ -581,7 +593,15 @@ test("daily status evaluates requested employees with bounded concurrency and no
   const d1 = createTestDb();
   seedEmployee(d1);
   d1.DB.exec(
-    "INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes) VALUES('emp-2','101','ليلى','active','ADMIN','09:00','17:00','[0,1,2,3,4,5,6]',10),('emp-3','102','سارة','active','ADMIN','09:00','17:00','[0,1,2,3,4,5,6]',10)",
+    `
+      INSERT INTO employees (
+        id, job_number, name, status, schedule_type,
+        work_start_time, work_end_time, work_days_json, grace_period_minutes
+      )
+      VALUES
+        ('emp-2', '101', 'ليلى', 'active', 'ADMIN', '09:00', '17:00', '[0,1,2,3,4,5,6]', 10),
+        ('emp-3', '102', 'سارة', 'active', 'ADMIN', '09:00', '17:00', '[0,1,2,3,4,5,6]', 10)
+    `,
   );
 
   let activeEvaluations = 0;
@@ -640,7 +660,6 @@ test("daily status evaluates requested employees with bounded concurrency and no
   assert.ok(maximumActiveEvaluations <= 4);
   assert.equal(employeeProfileReads, 3);
 });
-
 
 test("daily status applies the employee's department policy from the preloaded scope", async () => {
   const d1 = createTestDb();
