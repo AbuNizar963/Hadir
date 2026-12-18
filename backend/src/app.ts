@@ -310,7 +310,7 @@ export default {
       );
     }
     if (path === "/api/bootstrap/owner" && req.method === "POST") {
-      const response = await original.fetch(req, env, ctx);
+      const response = await original.fetch(req, env as unknown as Parameters<typeof original.fetch>[1], ctx);
       const clone = response.clone();
       const data = (await clone.json().catch(() => ({}))) as any;
       return withSessionCookie(
@@ -950,7 +950,7 @@ export default {
       origin,
     );
     if (enterpriseResponse) return enterpriseResponse;
-    const response = await original.fetch(req, env, ctx);
+    const response = await original.fetch(req, env as unknown as Parameters<typeof original.fetch>[1], ctx);
     return response;
   },
 };
