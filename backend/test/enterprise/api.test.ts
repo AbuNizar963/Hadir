@@ -1880,6 +1880,31 @@ test("manager request listing filters employee scope in one SQL query", async ()
   assert.equal(scopedRequestQueries, 1);
 });
 
+test("manager request listing reports a database failure instead of returning an empty success", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = (sql: string) => {
+    if (/FROM requests r LEFT JOIN request_time_intervals p ON p\.request_id=r\.id\s+WHERE EXISTS/i.test(sql)) {
+      throw new Error("forced scoped request query failure");
+    }
+    return originalPrepare(sql);
+  };
+
+  const response = await handleRequests(
+    request("/api/requests"),
+    { DB: db as any },
+    manager,
+    "*",
+  );
+
+  assert.equal(response.status, 500);
+  const body = await response.json() as { error?: string };
+  assert.equal(body.error, "تعذر تحميل الطلبات");
+  assert.equal(JSON.stringify(body).includes("forced scoped request query failure"), false);
+});
+
 test("request notifications are limited to managers in the employee scope and global owners", async () => {
   const d1 = createTestDb();
   seed(d1);
