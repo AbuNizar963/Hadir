@@ -4,6 +4,7 @@ import { createTestDb } from "./d1";
 import { handleEnterpriseApi } from "../../src/enterprise/api";
 import { resolveEffectiveAttendancePolicy } from "../../src/enterprise/policies";
 import { handleDailyStatus } from "../../src/attendance-engine";
+import { handleHrLeaveApi } from "../../src/hr-leaves";
 import { runAutomaticAttendance } from "../../src/attendance-engine-automatic-commands";
 import {
   getRequestNotificationRecipients,
@@ -422,6 +423,43 @@ test("leave requests enforce staff isolation and enrich manager rows", async () 
   assert.equal(managerData.find((row) => row.id === "leave-2")?.job_number, "101");
   const anonymous = await handleHrLeaveApi(request("/api/hr/leave-requests"), { DB: d1.DB as any }, null, "*");
   assert.equal(anonymous?.status, 401);
+});
+
+test("manager leave request listing resolves organizational scope once and filters out-of-scope rows", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("UPDATE employees SET branch_id='branch-a' WHERE id='emp-1'");
+  d1.DB.exec("UPDATE employees SET branch_id='branch-b' WHERE id='emp-2'");
+  d1.DB.exec("UPDATE admin_accounts SET branch_id='branch-a' WHERE id='mgr-1'");
+  d1.DB.exec(
+    "INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,created_by,created_at,updated_at) VALUES('leave-in-scope','emp-1','lt-annual','2026-04-01T08:00:00Z','2026-04-01T16:00:00Z',480,'ضمن النطاق','pending','scope-in-1','emp-1','2026-03-01','2026-03-01'),('leave-out-of-scope','emp-2','lt-annual','2026-04-02T08:00:00Z','2026-04-02T16:00:00Z',480,'خارج النطاق','pending','scope-out-1','emp-2','2026-03-01','2026-03-01')",
+  );
+
+  let perEmployeeScopeReads = 0;
+  let scopedEmployeeListReads = 0;
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = (sql: string) => {
+    if (/SELECT organization_id,branch_id,department_id FROM employees WHERE id=\? LIMIT 1/i.test(sql)) {
+      perEmployeeScopeReads += 1;
+    }
+    if (/SELECT id FROM employees WHERE organization_id=\?/i.test(sql)) {
+      scopedEmployeeListReads += 1;
+    }
+    return originalPrepare(sql);
+  };
+
+  const response = await handleHrLeaveApi(
+    request("/api/hr/leave-requests"),
+    { DB: db as any },
+    manager,
+    "*",
+  );
+  assert.equal(response?.status, 200);
+  const rows = await response!.json() as Array<{ id: string }>;
+  assert.deepEqual(rows.map((row) => row.id), ["leave-in-scope"]);
+  assert.equal(perEmployeeScopeReads, 0);
+  assert.equal(scopedEmployeeListReads, 1);
 });
 
 test("leave lifecycle supports cancellation extension and early return idempotently", async () => {
