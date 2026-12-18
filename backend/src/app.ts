@@ -797,8 +797,8 @@ export default {
         });
       }
 
-      let lifecycleMetadata: LifecycleWriteMetadata | null = null;
       if (changedEmployees.length > 0) {
+        let lifecycleMetadata: LifecycleWriteMetadata;
         try {
           lifecycleMetadata = await getLifecycleWriteMetadata(
             env.DB,
@@ -940,8 +940,8 @@ export default {
         });
       }
 
-      let lifecycleMetadata: LifecycleWriteMetadata | null = null;
       if (changedEmployees.length > 0) {
+        let lifecycleMetadata: LifecycleWriteMetadata;
         try {
           lifecycleMetadata = await getLifecycleWriteMetadata(
             env.DB,
