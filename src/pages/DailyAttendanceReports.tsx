@@ -230,6 +230,27 @@ const formatDateTime = (value: unknown) =>
         timeStyle: "medium",
       })
     : "—";
+const formatDailyReportTitle = (value: string) => {
+  const date = new Date(`${value}T12:00:00`);
+  if (Number.isNaN(date.getTime())) return `سجل الحضور والانصراف ليوم ${value}`;
+  const weekday = new Intl.DateTimeFormat("ar", {
+    timeZone: getSystemTimeZone(),
+    weekday: "long",
+  }).format(date);
+  const hijriParts = new Intl.DateTimeFormat(
+    "ar-SA-u-ca-islamic-umalqura-nu-latn",
+    {
+      timeZone: getSystemTimeZone(),
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    },
+  ).formatToParts(date);
+  const part = (type: string) =>
+    hijriParts.find((item) => item.type === type)?.value || "";
+  return `سجل الحضور والانصراف لـ يوم ${weekday} الواقع في ${part("day")} ${part("month")} ${part("year")} هـ الموافق ${value.replace(/-/g, "/")} م`;
+};
+
 
 function Kpi({
   title,
@@ -389,6 +410,80 @@ export default function DailyAttendanceReports() {
     [report?.analytics.dailySeries],
   );
   const rows = useMemo(() => report?.rows || [], [report?.rows]);
+  const printGroups = useMemo(() => {
+    const employeesById = new Map(
+      employees.map((employee) => [String(employee.id), employee]),
+    );
+    const configuredLocations = reportSettings.locations || [];
+    const locationsById = new Map(
+      configuredLocations.map((location) => [String(location.id), location]),
+    );
+    const specialtyOrder = Array.isArray(reportSettings.specialties)
+      ? reportSettings.specialties
+      : [];
+    const groups = new Map<
+      string,
+      { id: string; name: string; rows: ProfessionalAttendanceRow[] }
+    >();
+
+    for (const row of rows) {
+      const employee = employeesById.get(String(row.employeeId));
+      const locationId = String(employee?.locationId || row.locationId || "");
+      const configuredLocation = locationId
+        ? locationsById.get(locationId)
+        : undefined;
+      const locationName =
+        String(employee?.locationName || configuredLocation?.name || "").trim() ||
+        "غير محدد";
+      const groupId = locationId || `name:${locationName}`;
+      const group = groups.get(groupId) || {
+        id: groupId,
+        name: locationName,
+        rows: [],
+      };
+      group.rows.push(row);
+      groups.set(groupId, group);
+    }
+
+    const specialtyIndex = (row: ProfessionalAttendanceRow) => {
+      const employee = employeesById.get(String(row.employeeId));
+      const specialties = Array.isArray(employee?.specialties)
+        ? employee.specialties.map((item) => String(item))
+        : [];
+      const index = specialties.reduce((best, specialty) => {
+        const current = specialtyOrder.indexOf(specialty);
+        return current >= 0 && (best < 0 || current < best) ? current : best;
+      }, -1);
+      return index < 0 ? specialtyOrder.length : index;
+    };
+
+    return [...groups.values()]
+      .map((group) => ({
+        ...group,
+        rows: [...group.rows].sort(
+          (a, b) =>
+            a.attendanceDay.localeCompare(b.attendanceDay) ||
+            specialtyIndex(a) - specialtyIndex(b) ||
+            String(a.employeeName || "").localeCompare(
+              String(b.employeeName || ""),
+              "ar",
+            ),
+        ),
+      }))
+      .sort((a, b) => {
+        const ai = configuredLocations.findIndex(
+          (location) => String(location.id) === a.id,
+        );
+        const bi = configuredLocations.findIndex(
+          (location) => String(location.id) === b.id,
+        );
+        if (ai >= 0 || bi >= 0)
+          return (ai < 0 ? Number.MAX_SAFE_INTEGER : ai) -
+            (bi < 0 ? Number.MAX_SAFE_INTEGER : bi);
+        return a.name.localeCompare(b.name, "ar");
+      });
+  }, [rows, employees, reportSettings.locations, reportSettings.specialties]);
+
   const employeeSummary = useMemo(
     () => report?.analytics.employeeSummaries || [],
     [report?.analytics.employeeSummaries],
@@ -620,13 +715,13 @@ export default function DailyAttendanceReports() {
         .global-attendance-print { display: block !important; position: static !important; inset: auto !important; width: 100% !important; max-width: 100% !important; min-height: 0 !important; box-sizing: border-box !important; background: #fff !important; color: #000 !important; padding: 0 !important; margin: 0 !important; }
         .global-attendance-print-header { text-align: center; margin: 0 0 7mm; break-inside: avoid; page-break-inside: avoid; }
         .global-attendance-print-header { position: relative; min-height: 30mm; }
-        .global-attendance-print-qr { position: absolute; top: 0; left: 0; width: 30mm; height: 30mm; display: flex; align-items: flex-start; justify-content: flex-start; }
-        .global-attendance-print-qr svg { display: block; width: 30mm !important; height: 30mm !important; }
+        .global-attendance-print-qr { position: absolute; top: 0; left: 0; width: 18mm; height: 18mm; display: flex; align-items: flex-start; justify-content: flex-start; }
+        .global-attendance-print-qr svg { display: block; width: 18mm !important; height: 18mm !important; }
         .global-attendance-print-logo { display: block; width: 31mm !important; height: 31mm !important; max-width: 31mm !important; max-height: 31mm !important; object-fit: contain !important; margin: 0 auto 2mm; }
         .global-attendance-print-company { font-size: 18pt; font-weight: 900; margin-bottom: 2mm; }
         .global-attendance-print-title { font-size: 13pt; font-weight: 900; padding-bottom: 4mm; border-bottom: 0.5mm solid #111; }
         .global-attendance-print-table { width: 100% !important; max-width: 100% !important; box-sizing: border-box !important; border-collapse: separate !important; border-spacing: 0 !important; table-layout: auto !important; font-size: 8pt; border: 0.8mm solid #111 !important; border-radius: 2mm !important; overflow: hidden !important; }
-        .global-attendance-print-table th, .global-attendance-print-table td { border: 0 !important; border-left: 0.25mm solid #111 !important; border-bottom: 0.25mm solid #111 !important; padding: 0.6mm 0.6mm !important; text-align: center !important; vertical-align: middle !important; box-sizing: border-box !important; }
+        .global-attendance-print-table th, .global-attendance-print-table td { border: 0 !important; border-left: 0.25mm solid #111 !important; border-bottom: 0.25mm solid #111 !important; padding: 0.8mm 1.2mm !important; text-align: center !important; vertical-align: middle !important; box-sizing: border-box !important; line-height: 1.3 !important; }
         .global-attendance-print-table th:not(:last-child), .global-attendance-print-table td:not(:last-child) { width: 1% !important; white-space: nowrap !important; overflow-wrap: normal !important; word-break: normal !important; }
         .global-attendance-print-table th:last-child, .global-attendance-print-table td:last-child { width: auto !important; white-space: normal !important; overflow-wrap: anywhere !important; word-break: normal !important; }
         .global-attendance-print-table th:last-child, .global-attendance-print-table td:last-child { border-left: 0 !important; }
@@ -634,6 +729,12 @@ export default function DailyAttendanceReports() {
         .global-attendance-print-table tbody tr:last-child td { border-bottom: 0 !important; }
         .global-attendance-print-table th:first-child, .global-attendance-print-table td:first-child { border-right: 0.25mm solid #111 !important; }
         .global-attendance-print-table th { font-weight: 900; background: #f1f5f9 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .global-attendance-print-site { margin: 0 0 3mm; break-inside: auto; page-break-inside: auto; }
+        .global-attendance-print-site-title { margin: 3mm 0 1.5mm; padding: 1.5mm 2mm; border: 0.35mm solid #111; background: #f1f5f9 !important; text-align: right; font-size: 9pt; font-weight: 900; break-after: avoid; page-break-after: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .global-attendance-print-table th:nth-child(5), .global-attendance-print-table td:nth-child(5),
+        .global-attendance-print-table th:nth-child(6), .global-attendance-print-table td:nth-child(6) { width: auto !important; min-width: 13mm; padding-right: 2mm !important; padding-left: 2mm !important; white-space: nowrap !important; }
+        .global-attendance-print-time { white-space: nowrap !important; text-align: center !important; }
+        .global-attendance-print-notes { white-space: normal !important; overflow-wrap: anywhere !important; word-break: normal !important; line-height: 1.35 !important; }
         .global-attendance-print-table thead { display: table-header-group !important; }
         .global-attendance-print-table tr { break-inside: avoid !important; page-break-inside: avoid !important; }
         .global-attendance-print-center { text-align: center; }
@@ -641,6 +742,7 @@ export default function DailyAttendanceReports() {
         .global-attendance-print-status { display: inline-block; border: 0.35mm solid #94a3b8; border-radius: 999px; padding: 1.2mm 3mm; font-weight: 800; white-space: nowrap; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         ${attendanceStatusPrintCss}
         .global-attendance-print-summary { display: flex; align-items: center; justify-content: center; gap: 10mm; margin-top: 4mm; padding-top: 3mm; border-top: 0.5mm solid #111; font-size: 11pt; font-weight: 900; break-inside: avoid; page-break-inside: avoid; }
+        .global-attendance-print-summary { flex-wrap: wrap; justify-content: flex-start; gap: 2mm 5mm; font-size: 8pt; line-height: 1.4; }
         .global-attendance-print-summary-item { white-space: nowrap; }
       }
     `}</style>
@@ -664,32 +766,14 @@ export default function DailyAttendanceReports() {
                       : "") ||
                   "غير محدد";
                 const qrValue = JSON.stringify({
-                  reportDate: report.from,
-                  reportTo: report.to,
-                  extractedAt: printGeneratedAt,
-                  extractedAtDamascus: new Date(
-                    printGeneratedAt,
-                  ).toLocaleString("ar", {
-                    timeZone: getSystemTimeZone(),
-                    dateStyle: "medium",
-                    timeStyle: "medium",
-                  }),
-                  extractedAtSystemTimeZone: new Date(
-                    printGeneratedAt,
-                  ).toLocaleString("ar", {
-                    timeZone: getSystemTimeZone(),
-                    dateStyle: "medium",
-                    timeStyle: "medium",
-                  }),
-                  timezone: getSystemTimeZone(),
                   extractedBy: issuerName,
-                  role,
+                  reportDate: report.from,
                 });
                 return (
                   <div className="global-attendance-print-qr">
                     <QRCodeSVG
                       value={qrValue}
-                      size={128}
+                      size={72}
                       level="H"
                       includeMargin
                     />
@@ -708,133 +792,102 @@ export default function DailyAttendanceReports() {
               </div>
               <div className="global-attendance-print-title">
                 {report.days === 1
-                  ? `سجل الحضور والانصراف ليوم ${new Date(`${report.from}T12:00:00`).toLocaleDateString("ar", { timeZone: getSystemTimeZone(), dateStyle: "full" })}`
+                  ? formatDailyReportTitle(report.from)
                   : `سجل الحضور والانصراف للفترة من ${report.from} إلى ${report.to}`}
               </div>
             </header>
-            <table className="global-attendance-print-table">
-              <thead>
-                <tr>
-                  <th>ت</th>
-                  <th>اسم الموظف</th>
-                  <th>الاختصاص</th>
-                  <th>الحالة</th>
-                  <th>الحضور</th>
-                  <th>الانصراف</th>
-                  {report.days > 1 && <th>التاريخ</th>}
-                  <th>ملاحظات</th>
-                </tr>
-              </thead>
-              <tbody>
-                {[...rows]
-                  .sort((a, b) => {
-                    const order = Array.isArray(reportSettings.specialties)
-                      ? reportSettings.specialties
-                      : [];
-                    const specialtyIndex = (row: ProfessionalAttendanceRow) => {
+
+            {printGroups.map((group) => (
+              <section key={group.id} className="global-attendance-print-site" dir="rtl">
+                <div className="global-attendance-print-site-title">
+                  موقع العمل: {group.name}
+                </div>
+                <table className="global-attendance-print-table">
+                  <thead>
+                    <tr>
+                      <th>ت</th><th>اسم الموظف</th><th>الاختصاص</th><th>الحالة</th>
+                      <th>الحضور</th><th>الانصراف</th>
+                      {report.days > 1 && <th>التاريخ</th>}
+                      <th>ملاحظات</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {group.rows.map((r, index) => {
+                      const displayStatus = reportStatus(r);
+                      const statusClass = displayStatus.toLowerCase().replace(/_/g, "-");
                       const employee = employees.find(
-                        (e) => String(e.id) === String(row.employeeId),
+                        (item) => String(item.id) === String(r.employeeId),
                       );
-                      const employeeSpecialties = Array.isArray(
-                        employee?.specialties,
-                      )
-                        ? employee.specialties.map((s) => String(s))
-                        : [];
-                      const index = employeeSpecialties.reduce(
-                        (best, specialty) => {
-                          const i = order.indexOf(specialty);
-                          return i >= 0 && (best < 0 || i < best) ? i : best;
-                        },
-                        -1,
-                      );
-                      return index < 0 ? order.length : index;
-                    };
-                    const ai = specialtyIndex(a),
-                      bi = specialtyIndex(b);
-                    return (
-                      a.attendanceDay.localeCompare(b.attendanceDay) ||
-                      ai - bi ||
-                      String(a.employeeName || "").localeCompare(
-                        String(b.employeeName || ""),
-                        "ar",
-                      )
-                    );
-                  })
-                  .map((r, i) => {
-                    const displayStatus = reportStatus(r);
-                    const statusClass = displayStatus.toLowerCase().replace(/_/g, "-");
-                    return (
-                      <tr key={`${r.attendanceDay}-${r.employeeId}`}>
-                        <td className="global-attendance-print-center">
-                          {i + 1}
-                        </td>
-                        <td>
-                          <strong>{r.employeeName}</strong>
-                        </td>
-                        <td>
-                          {employees.find(
-                            (e) => String(e.id) === String(r.employeeId),
-                          )?.specialties?.map((specialty) => String(specialty).trim()).find((specialty) => specialty && specialty.toLocaleLowerCase() !== "general") || "غير محدد"}
-                        </td>
-                        <td className="global-attendance-print-center">
-                          <span
-                            className={`global-attendance-print-status global-attendance-print-status-${statusClass}`}
-                          >
-                            {labels[displayStatus] || displayStatus}
-                          </span>
-                        </td>
-                        <td className="global-attendance-print-center">
-                          {r.checkInAt
-                            ? new Date(r.checkInAt).toLocaleTimeString("ar", {
-                                timeZone: getSystemTimeZone(),
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })
-                            : "—"}
-                        </td>
-                        <td className="global-attendance-print-center">
-                          {r.checkOutAt
-                            ? new Date(r.checkOutAt).toLocaleTimeString("ar", {
-                                timeZone: getSystemTimeZone(),
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })
-                            : "—"}
-                        </td>
-                        {report.days > 1 && (
+                      const specialty = employee?.specialties
+                        ?.map((item) => String(item).trim())
+                        .find((item) => item && item.toLocaleLowerCase() !== "general") || "غير محدد";
+                      return (
+                        <tr key={`${r.attendanceDay}-${r.employeeId}`}>
+                          <td className="global-attendance-print-center">{index + 1}</td>
+                          <td><strong>{r.employeeName}</strong></td>
+                          <td>{specialty}</td>
                           <td className="global-attendance-print-center">
-                            {new Date(`${r.attendanceDay}T12:00:00`).toLocaleDateString("ar", {
-                              timeZone: getSystemTimeZone(),
-                              day: "2-digit",
-                              month: "2-digit",
-                              year: "numeric",
-                            })}
+                            <span className={`global-attendance-print-status global-attendance-print-status-${statusClass}`}>
+                              {labels[displayStatus] || displayStatus}
+                            </span>
                           </td>
-                        )}
-                        <td>{dailyPrintNote(r)}</td>
-                      </tr>
-                    );
-                  })}
-              </tbody>
-            </table>
+                          <td className="global-attendance-print-center global-attendance-print-time">
+                            {r.checkInAt
+                              ? new Date(r.checkInAt).toLocaleTimeString("ar", {
+                                  timeZone: getSystemTimeZone(), hour: "2-digit", minute: "2-digit",
+                                })
+                              : "—"}
+                          </td>
+                          <td className="global-attendance-print-center global-attendance-print-time">
+                            {r.checkOutAt
+                              ? new Date(r.checkOutAt).toLocaleTimeString("ar", {
+                                  timeZone: getSystemTimeZone(), hour: "2-digit", minute: "2-digit",
+                                })
+                              : "—"}
+                          </td>
+                          {report.days > 1 && (
+                            <td className="global-attendance-print-center">
+                              {new Date(`${r.attendanceDay}T12:00:00`).toLocaleDateString("ar", {
+                                timeZone: getSystemTimeZone(), day: "2-digit", month: "2-digit", year: "numeric",
+                              })}
+                            </td>
+                          )}
+                          <td className="global-attendance-print-notes">{dailyPrintNote(r)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </section>
+            ))}
+    </table>
             <div className="global-attendance-print-summary">
               <span className="global-attendance-print-summary-item">
-                مجموع الموظفين: {new Set(rows.map((row) => row.employeeId)).size}
+                إجمالي الموظفين: {new Set(rows.map((row) => row.employeeId)).size}
+              </span>
+              <span className="global-attendance-print-summary-item">إجمالي السجلات: {rows.length}</span>
+              {Object.entries(labels).map(([status, label]) => (
+                <span key={status} className="global-attendance-print-summary-item">
+                  {label}: {statusCounts[status] || 0}
+                </span>
+              ))}
+              <span className="global-attendance-print-summary-item">
+                الموظفون المتأخرون: {rows.filter((row) => row.lateMinutes > 0).length}
               </span>
               <span className="global-attendance-print-summary-item">
-                الحضور:{" "}
-                {
-                  [...rows].filter(
-                    (r) => r.status === "PRESENT" || r.status === "LATE",
-                  ).length
-                }
+                دقائق التأخر: {rows.reduce((total, row) => total + row.lateMinutes, 0)}
               </span>
               <span className="global-attendance-print-summary-item">
-                الغياب: {[...rows].filter((r) => r.status === "ABSENT").length}
+                دقائق الانصراف المبكر: {rows.reduce((total, row) => total + row.earlyLeaveMinutes, 0)}
               </span>
               <span className="global-attendance-print-summary-item">
-                الإذن:{" "}
-                {[...rows].filter((r) => r.status === "PERMISSION").length}
+                دقائق العمل الإضافي: {rows.reduce((total, row) => total + row.overtimeMinutes, 0)}
+              </span>
+              <span className="global-attendance-print-summary-item">
+                دقائق الإذن: {rows.reduce((total, row) => total + row.permissionMinutes, 0)}
+              </span>
+              <span className="global-attendance-print-summary-item">
+                دقائق الإجازات الساعية: {rows.reduce((total, row) => total + row.hourlyLeaveMinutes, 0)}
               </span>
             </div>
           </div>
