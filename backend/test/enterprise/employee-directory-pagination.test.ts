@@ -137,6 +137,10 @@ test("employee directory pagination is bounded and preserves the legacy array re
 
   const invalid = await request("/api/employees?page=1&pageSize=101");
   assert.equal(invalid.status, 400);
+  const unsafeOffset = await request(
+    "/api/employees?page=9007199254740991&pageSize=100",
+  );
+  assert.equal(unsafeOffset.status, 400);
 
   const legacy = await request("/api/employees");
   assert.equal(legacy.status, 200);
