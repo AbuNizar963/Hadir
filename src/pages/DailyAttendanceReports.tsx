@@ -102,6 +102,64 @@ function getPrintSitePinColor(
   return PRINT_SITE_PIN_COLORS[hash % PRINT_SITE_PIN_COLORS.length];
 }
 
+type ReportLocationOption = {
+  id: string;
+  name: string;
+  color?: string;
+};
+
+function getHistoricalLocationDisplay(
+  row: ProfessionalAttendanceRow,
+  locations: ReportLocationOption[],
+) {
+  const quality =
+    row.locationHistoryQuality ||
+    row.assignmentHistoryQuality ||
+    "unverified";
+  const locationId =
+    quality === "unverified" ? "" : String(row.locationId || "");
+  const configuredLocation = locationId
+    ? locations.find((location) => String(location.id) === locationId)
+    : undefined;
+  const name =
+    quality === "unverified"
+      ? "غير موثق تاريخياً"
+      : quality === "current-day"
+        ? String(row.locationName || configuredLocation?.name || "").trim() ||
+          "غير محدد"
+        : String(row.locationName || "").trim() || "غير محدد";
+
+  return {
+    id: locationId || `name:${name}`,
+    name,
+    color: configuredLocation?.color,
+  };
+}
+
+function getHistoricalSpecialtyDisplay(
+  row: ProfessionalAttendanceRow,
+  employees: Employee[],
+): string {
+  const quality =
+    row.specialtyHistoryQuality ||
+    row.assignmentHistoryQuality ||
+    "unverified";
+  if (quality === "unverified") return "غير موثق تاريخياً";
+
+  const employee = employees.find(
+    (item) => String(item.id) === String(row.employeeId),
+  );
+  const specialties =
+    quality === "current-day" && !Array.isArray(row.specialties)
+      ? employee?.specialties || []
+      : row.specialties || [];
+  const labels = specialties
+    .map((item) => String(item).trim())
+    .filter((item) => item && item.toLocaleLowerCase() !== "general");
+
+  return labels.join("، ") || "غير محدد";
+}
+
 const labels: Record<string, string> = {
   PRESENT: "حاضر",
   CHECKOUT_ON_TIME: "انصراف",
@@ -678,7 +736,12 @@ export default function DailyAttendanceReports() {
       dailyRows: rows.map((row) => ({
         employee: row.employeeName,
         jobNumber: row.jobNumber,
-        specialty: row.attendanceSource,
+        location: getHistoricalLocationDisplay(
+          row,
+          reportSettings.locations || [],
+        ).name,
+        specialty: getHistoricalSpecialtyDisplay(row, employees),
+        attendanceSource: row.attendanceSource,
         date: row.attendanceDay,
         day: row.attendanceDay,
         status: labels[reportStatus(row)] || reportStatus(row),
@@ -696,7 +759,12 @@ export default function DailyAttendanceReports() {
         .map((row) => ({
           employee: row.employeeName,
           jobNumber: row.jobNumber,
-          specialty: row.attendanceSource,
+          location: getHistoricalLocationDisplay(
+            row,
+            reportSettings.locations || [],
+          ).name,
+          specialty: getHistoricalSpecialtyDisplay(row, employees),
+          attendanceSource: row.attendanceSource,
           date: row.attendanceDay,
           day: row.attendanceDay,
           status: "غائب",
@@ -724,6 +792,8 @@ export default function DailyAttendanceReports() {
         "التاريخ",
         "الموظف",
         "الرقم الوظيفي",
+        "موقع العمل",
+        "الاختصاص",
         "الحالة",
         "جودة البيانات التاريخية",
         "الحضور",
@@ -738,6 +808,11 @@ export default function DailyAttendanceReports() {
         row.attendanceDay,
         row.employeeName,
         row.jobNumber || "",
+        getHistoricalLocationDisplay(
+          row,
+          reportSettings.locations || [],
+        ).name,
+        getHistoricalSpecialtyDisplay(row, employees),
         labels[reportStatus(row)] || reportStatus(row),
         getAttendanceDataQualityLabel(row.historicalDataQuality),
         row.checkInAt || "",
@@ -1531,6 +1606,8 @@ export default function DailyAttendanceReports() {
                         {[
                           "التاريخ",
                           "الموظف",
+                          "موقع العمل",
+                          "الاختصاص",
                           "الحالة",
                           "الحضور",
                           "الانصراف",
@@ -1592,6 +1669,32 @@ export default function DailyAttendanceReports() {
                             <div className="text-xs text-muted-foreground">
                               {row.jobNumber || "—"}
                             </div>
+                          </td>
+                          <td className="p-3">
+                            {(() => {
+                              const location = getHistoricalLocationDisplay(
+                                row,
+                                reportSettings.locations || [],
+                              );
+                              return (
+                                <span className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
+                                  <MapPin
+                                    aria-hidden="true"
+                                    className="h-4 w-4 shrink-0"
+                                    style={{
+                                      color: getPrintSitePinColor(
+                                        location.color,
+                                        location.id,
+                                      ),
+                                    }}
+                                  />
+                                  {location.name}
+                                </span>
+                              );
+                            })()}
+                          </td>
+                          <td className="p-3">
+                            {getHistoricalSpecialtyDisplay(row, employees)}
                           </td>
                           <td className="p-3">
                             <div className="flex flex-wrap items-center gap-1.5">
