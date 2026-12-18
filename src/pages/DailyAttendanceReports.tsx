@@ -52,24 +52,6 @@ import {
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 
-const PRINT_SITE_PIN_COLORS = [
-  "#2563eb",
-  "#dc2626",
-  "#16a34a",
-  "#ca8a04",
-  "#111827",
-] as const;
-
-function getPrintSitePinColor(configuredColor: unknown, siteIndex: number): string {
-  if (
-    typeof configuredColor === "string" &&
-    /^#[\da-f]{6}$/i.test(configuredColor)
-  ) {
-    return configuredColor;
-  }
-
-  return PRINT_SITE_PIN_COLORS[siteIndex % PRINT_SITE_PIN_COLORS.length];
-}
 import {
   ResponsiveContainer,
   ComposedChart,
@@ -93,6 +75,25 @@ import {
   getAttendanceStatusForegroundMap,
   getAttendanceStatusStyle,
 } from "@/lib/attendanceStatus";
+const PRINT_SITE_PIN_COLORS = [
+  "#2563eb",
+  "#dc2626",
+  "#16a34a",
+  "#ca8a04",
+  "#111827",
+] as const;
+
+function getPrintSitePinColor(configuredColor: unknown, siteIndex: number): string {
+  if (
+    typeof configuredColor === "string" &&
+    /^#[\da-f]{6}$/i.test(configuredColor)
+  ) {
+    return configuredColor;
+  }
+
+  return PRINT_SITE_PIN_COLORS[siteIndex % PRINT_SITE_PIN_COLORS.length];
+}
+
 const labels: Record<string, string> = {
   PRESENT: "حاضر",
   CHECKOUT_ON_TIME: "انصراف",
