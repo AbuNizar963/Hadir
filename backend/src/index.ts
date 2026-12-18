@@ -1794,42 +1794,84 @@ export default {
           const lifecycleTable = await env.DB.prepare(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='employee_lifecycle_events' LIMIT 1",
           ).first<{ name: string }>();
-          if (lifecycleTable) {
-            const triggers = await env.DB.prepare(
-              "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN ('employee_lifecycle_immutable_update','employee_lifecycle_immutable_delete')",
-            ).all<{ name: string }>();
-            const triggerNames = new Set((triggers.results || []).map((row) => row.name));
-            if (!triggerNames.has("employee_lifecycle_immutable_update") || !triggerNames.has("employee_lifecycle_immutable_delete")) {
-              return json({ error: "يلزم إكمال ترقية سجل دورة حياة الموظف قبل إنشاء موظف جديد" }, 503, origin);
-            }
-            const timezone = await getConfiguredSystemTimeZone(
-              env.DB,
-              env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
+          if (!lifecycleTable) {
+            return json(
+              { error: "يلزم إكمال ترقية سجل دورة حياة الموظف قبل إنشاء موظف جديد" },
+              503,
+              origin,
             );
-            const parts = new Intl.DateTimeFormat("en-CA", {
-              timeZone: timezone,
-              year: "numeric",
-              month: "2-digit",
-              day: "2-digit",
-            }).formatToParts(new Date(createdAt));
-            const part = (type: string) => parts.find((item) => item.type === type)?.value || "00";
-            const effectiveDate = `${part("year")}-${part("month")}-${part("day")}`;
-            const hireReason = "تسجيل تعيين الموظف عند إنشاء ملفه";
-            const startReason = "تسجيل مباشرة الموظف عند إنشاء ملفه";
-            statements.push(
-              env.DB.prepare(
-                "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
-              ).bind(
-                crypto.randomUUID(),
-                employeeId,
-                "HIRE",
-                effectiveDate,
-                JSON.stringify({ source: "employee-create", organizationId: assignment.organizationId, branchId: assignment.branchId, departmentId: assignment.departmentId }),
-                hireReason,
-                actor.id,
-                createdAt,
-              ),
+          }
+
+          const triggers = await env.DB.prepare(
+            "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN ('employee_lifecycle_immutable_update','employee_lifecycle_immutable_delete')",
+          ).all<{ name: string }>();
+          const triggerNames = new Set((triggers.results || []).map((row) => row.name));
+          if (
+            !triggerNames.has("employee_lifecycle_immutable_update") ||
+            !triggerNames.has("employee_lifecycle_immutable_delete")
+          ) {
+            return json(
+              { error: "يلزم إكمال ترقية سجل دورة حياة الموظف قبل إنشاء موظف جديد" },
+              503,
+              origin,
             );
+          }
+
+          const initialLocationId =
+            b.locationId == null || b.locationId === ""
+              ? null
+              : String(b.locationId);
+          const initialLocation = initialLocationId
+            ? await env.DB.prepare(
+                "SELECT name FROM locations WHERE id=? LIMIT 1",
+              ).bind(initialLocationId).first<{ name: string }>()
+            : null;
+          if (initialLocationId && !initialLocation) {
+            return json({ error: "موقع العمل المحدد غير موجود" }, 400, origin);
+          }
+
+          const timezone = await getConfiguredSystemTimeZone(
+            env.DB,
+            env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
+          );
+          const parts = new Intl.DateTimeFormat("en-CA", {
+            timeZone: timezone,
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+          }).formatToParts(new Date(createdAt));
+          const part = (type: string) =>
+            parts.find((item) => item.type === type)?.value || "00";
+          const effectiveDate = `${part("year")}-${part("month")}-${part("day")}`;
+          const hireReason = "تسجيل تعيين الموظف عند إنشاء ملفه";
+          const startReason = "تسجيل مباشرة الموظف عند إنشاء ملفه";
+          const initialAssignment = {
+            locationId: initialLocationId,
+            locationName: initialLocation?.name || null,
+            specialties: Array.isArray(b.specialties)
+              ? b.specialties.map((item: unknown) => String(item))
+              : [],
+          };
+          statements.push(
+            env.DB.prepare(
+              "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
+            ).bind(
+              crypto.randomUUID(),
+              employeeId,
+              "HIRE",
+              effectiveDate,
+              JSON.stringify({
+                source: "employee-create",
+                organizationId: assignment.organizationId,
+                branchId: assignment.branchId,
+                departmentId: assignment.departmentId,
+                assignment: initialAssignment,
+              }),
+              hireReason,
+              actor.id,
+              createdAt,
+            ),
+          );
             statements.push(
               env.DB.prepare(
                 "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
