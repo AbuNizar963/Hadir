@@ -861,7 +861,7 @@ test("employee location and specialty changes are captured together in immutable
   const transferDay = String(
     lifecycleRows.results?.find((row: any) => row.eventType === "TRANSFER")?.effectiveDate || "",
   );
-  assert.match(transferDay, /^\\d{4}-\\d{2}-\\d{2}$/);
+  assert.match(transferDay, /^\d{4}-\d{2}-\d{2}$/);
   const historicalAssignment = reconstructEmployeeAssignment(
     {
       locationId: "main",
