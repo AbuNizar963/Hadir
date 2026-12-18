@@ -42,7 +42,7 @@ const headers = (token, name) => ({
   headers: {
     authorization: "Bearer " + token,
     origin: target.origin,
-    "x-device-id": "hadir-staging-load-" + __VU,
+    "x-device-id": "hadir-staging-load-shared",
   },
   tags: { name },
   timeout: "30s",
