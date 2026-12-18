@@ -1,7 +1,6 @@
 import {
   type NotificationPushPayload,
 } from "./notification-outbox";
-import { administratorCanAccessEmployee } from "./organizational-scope";
 
 export type NotificationRole = "employee" | "manager" | "supervisor" | "owner";
 export type NotificationEventKey =
@@ -101,33 +100,42 @@ export async function getNotificationRecipients(
   employeeId: string,
   roles: NotificationRole[],
 ): Promise<Array<{ id: string; role: NotificationRole }>> {
-  const allowed = Array.from(new Set(roles.filter((role) => role !== "employee")));
+  const allowed: NotificationRole[] = Array.from(
+    new Set(roles.filter((role) => role !== "employee")),
+  );
   if (!allowed.length) return [];
   const placeholders = allowed.map(() => "?").join(",");
+  // Resolve recipient eligibility in one join instead of issuing two
+  // additional scope queries for every active administrator. The predicate
+  // mirrors administratorCanAccessEmployee and remains fail-closed for every
+  // non-owner role when the employee or persisted organization scope is absent.
   const rows = await db
     .prepare(
-      `SELECT id,role FROM admin_accounts
-        WHERE active=1 AND role IN (${placeholders})
-        ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END,id`,
+      `SELECT a.id,a.role
+         FROM admin_accounts AS a
+         LEFT JOIN employees AS e ON e.id=?
+        WHERE a.active=1
+          AND a.role IN (${placeholders})
+          AND (
+            a.role='owner'
+            OR (
+              e.organization_id IS NOT NULL
+              AND a.organization_id=e.organization_id
+              AND (COALESCE(a.branch_id,'')='' OR a.branch_id=e.branch_id)
+              AND (COALESCE(a.department_id,'')='' OR a.department_id=e.department_id)
+            )
+          )
+        ORDER BY CASE a.role WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END,a.id`,
     )
-    .bind(...allowed)
+    .bind(employeeId, ...allowed)
     .all<{ id: string; role: NotificationRole }>();
-  const eligible = await Promise.all(
-    (rows.results || []).map(async (row) => {
-      const id = String(row.id || "").trim();
-      const role = row.role;
-      if (!id || !allowed.includes(role)) return null;
-      const permitted = await administratorCanAccessEmployee(
-        db as any,
-        { id, role },
-        employeeId,
-      );
-      return permitted ? { id, role } : null;
-    }),
-  );
-  return eligible.filter(
-    (item): item is { id: string; role: NotificationRole } => item !== null,
-  );
+
+  return (rows.results || [])
+    .map((row) => ({
+      id: String(row.id || "").trim(),
+      role: row.role,
+    }))
+    .filter((row) => row.id && allowed.includes(row.role));
 }
 
 /**
