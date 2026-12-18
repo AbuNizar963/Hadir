@@ -335,6 +335,34 @@ DROP TRIGGER IF EXISTS trg_attendance_reporting_source_after_events_update;
         && actualRosterDocumentTriggers.length === rosterDocumentTriggerStatements.length
         && rosterDocumentTriggerEnds === rosterDocumentTriggerStatements.length
         && rosterDocumentTriggerStatements.every((expected) => actualRosterDocumentTriggers.includes(expected));
+      const locationHistoryTriggerStatements = [
+        "CREATE TRIGGER IF NOT EXISTS employee_location_history_insert AFTER INSERT ON employees BEGIN INSERT INTO employee_location_history ( id, employee_id, location_id, location_name, effective_from, effective_to, recorded_at, source ) VALUES ( lower(hex(randomblob(16))), NEW.id, NEW.location_id, (SELECT name FROM locations WHERE id = NEW.location_id LIMIT 1), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), NULL, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'employee-assignment' )",
+        "CREATE TRIGGER IF NOT EXISTS employee_location_history_before_update BEFORE UPDATE OF location_id ON employees WHEN OLD.location_id IS NOT NEW.location_id BEGIN UPDATE employee_location_history SET effective_to = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE employee_id = OLD.id AND effective_to IS NULL",
+        "CREATE TRIGGER IF NOT EXISTS employee_location_history_after_update AFTER UPDATE OF location_id ON employees WHEN OLD.location_id IS NOT NEW.location_id BEGIN INSERT INTO employee_location_history ( id, employee_id, location_id, location_name, effective_from, effective_to, recorded_at, source ) VALUES ( lower(hex(randomblob(16))), NEW.id, NEW.location_id, (SELECT name FROM locations WHERE id = NEW.location_id LIMIT 1), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), NULL, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'employee-assignment' )",
+        "CREATE TRIGGER IF NOT EXISTS employee_location_history_delete AFTER DELETE ON employees BEGIN UPDATE employee_location_history SET effective_to = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE employee_id = OLD.id AND effective_to IS NULL",
+        "CREATE TRIGGER IF NOT EXISTS trg_locations_reassign_on_delete BEFORE DELETE ON locations WHEN OLD.id <> 'main' BEGIN UPDATE employees SET location_id = 'main' WHERE location_id = OLD.id",
+        "CREATE TRIGGER IF NOT EXISTS trg_locations_protect_main_delete BEFORE DELETE ON locations WHEN OLD.id = 'main' BEGIN SELECT RAISE(ABORT, 'لا يمكن حذف المقر الرئيسي')",
+      ];
+      const actualLocationHistoryTriggers = statements
+        .map(normalizeStatement)
+        .filter((statement) =>
+          statement.startsWith("CREATE TRIGGER IF NOT EXISTS employee_location_history_")
+          || statement.startsWith("CREATE TRIGGER IF NOT EXISTS trg_locations_")
+        );
+      const locationHistoryTriggerEnds = statements
+        .map(normalizeStatement)
+        .filter((statement) => statement === "END").length;
+      const locationHistorySeedStatements = statements
+        .map(normalizeStatement)
+        .filter((statement) =>
+          statement.startsWith("INSERT INTO employee_location_history ( id, employee_id, location_id, location_name, effective_from, effective_to, recorded_at, source ) SELECT lower(hex(randomblob(16))), e.id, e.location_id, l.name, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), NULL, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'baseline-at-installation' FROM employees e LEFT JOIN locations l ON l.id = e.location_id WHERE NOT EXISTS")
+        );
+      const safeEmployeeLocationHistory = productionName === "0060_employee_location_history.sql"
+        && stageName === productionName
+        && actualLocationHistoryTriggers.length === locationHistoryTriggerStatements.length
+        && locationHistoryTriggerEnds === locationHistoryTriggerStatements.length
+        && locationHistoryTriggerStatements.every((expected) => actualLocationHistoryTriggers.includes(expected))
+        && locationHistorySeedStatements.length === 1;
       const additiveOnly = statements.length > 0 && statements.every((statement) => {
         const normalized = normalizeStatement(statement);
         return normalized.startsWith("CREATE TABLE IF NOT EXISTS")
@@ -347,7 +375,11 @@ DROP TRIGGER IF EXISTS trg_attendance_reporting_source_after_events_update;
           || (safeNotificationApprovalTriggers
             && (notificationApprovalTriggerStatements.includes(normalized) || normalized === "END"))
           || (safeNotificationSeed
-            && notificationSeedStatements.includes(normalized));
+            && notificationSeedStatements.includes(normalized))
+          || (safeEmployeeLocationHistory
+            && (locationHistoryTriggerStatements.includes(normalized)
+              || locationHistorySeedStatements.includes(normalized)
+              || normalized === "END"));
       });
 
       // Permit a narrowly-scoped index-only cleanup only when a separate,
