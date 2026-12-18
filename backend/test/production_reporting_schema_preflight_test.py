@@ -22,7 +22,7 @@ VALID_ROW = {
 
 
 class ProductionReportingSchemaPreflightTests(unittest.TestCase):
-    def test_parses_wranger_json_result_sets(self):
+    def test_parses_wrangler_json_result_sets(self):
         payload = [{"results": [VALID_ROW], "success": True}]
         self.assertEqual(parse_d1_rows(json.dumps(payload)), [VALID_ROW])
 
@@ -55,6 +55,23 @@ class ProductionReportingSchemaPreflightTests(unittest.TestCase):
     def test_retries_only_transient_cloudflare_failures(self, run_mock, sleep_mock):
         run_mock.side_effect = [
             subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr="Cloudflare API returned HTTP 503"),
+            subprocess.CompletedProcess(
+                args=[],
+                returncode=0,
+                stdout=json.dumps([{"results": [{"ready": 1}]}]),
+                stderr="",
+            ),
+        ]
+
+        self.assertEqual(query_d1("SELECT 1 AS ready"), [{"ready": 1}])
+        self.assertEqual(run_mock.call_count, 2)
+        sleep_mock.assert_called_once_with(1)
+
+    @patch("scripts.verify_production_reporting_schema.time.sleep")
+    @patch("scripts.verify_production_reporting_schema.subprocess.run")
+    def test_retries_bounded_query_timeouts(self, run_mock, sleep_mock):
+        run_mock.side_effect = [
+            subprocess.TimeoutExpired(cmd=["npx", "wrangler"], timeout=60),
             subprocess.CompletedProcess(
                 args=[],
                 returncode=0,
