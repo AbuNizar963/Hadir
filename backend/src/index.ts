@@ -1657,6 +1657,9 @@ export default {
           jobNumber = String(b.jobNumber || "").trim(),
           name = String(b.name || "").trim(),
           pin = String(b.pin || b.password || "");
+        if (b.specialties !== undefined && !Array.isArray(b.specialties)) {
+          return json({ error: "قائمة اختصاصات الموظف غير صالحة" }, 400, origin);
+        }
         if (!jobNumber || !name || pin.length < 4)
           return json(
             { error: "رقم الموظف والاسم ورمز PIN مطلوبة" },
