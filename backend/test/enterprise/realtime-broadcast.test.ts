@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { HadirRealtime } from "../../src/realtime";
+import {
+  HadirRealtime,
+  broadcastRealtimeSessions,
+  registerRealtimeSession,
+} from "../../src/realtime";
 
 function createRealtime() {
   return new HadirRealtime({} as DurableObjectState);
@@ -69,4 +73,57 @@ test("realtime broadcast rejects an oversized declared content length before rea
   );
 
   assert.equal(response.status, 413);
+});
+
+class FakeWebSocket extends EventTarget {
+  closed = false;
+  sent: string[] = [];
+  shouldThrowOnSend = false;
+
+  send(message: string) {
+    if (this.shouldThrowOnSend) throw new Error("socket is closed");
+    this.sent.push(message);
+  }
+
+  close() {
+    this.closed = true;
+  }
+}
+
+test("realtime session replacement closes the old socket without deleting the new one", () => {
+  const sessions = new Map<string, WebSocket>();
+  const previous = new FakeWebSocket();
+  const current = new FakeWebSocket();
+
+  registerRealtimeSession(sessions, "user-1", previous as unknown as WebSocket);
+  registerRealtimeSession(sessions, "user-1", current as unknown as WebSocket);
+
+  assert.equal(previous.closed, true);
+  assert.equal(sessions.get("user-1"), current as unknown as WebSocket);
+
+  previous.dispatchEvent(new Event("close"));
+  assert.equal(sessions.get("user-1"), current as unknown as WebSocket);
+
+  current.dispatchEvent(new Event("close"));
+  assert.equal(sessions.has("user-1"), false);
+});
+
+test("realtime broadcast removes only sockets that fail to accept a message", () => {
+  const sessions = new Map<string, WebSocket>();
+  const healthy = new FakeWebSocket();
+  const failed = new FakeWebSocket();
+  failed.shouldThrowOnSend = true;
+
+  sessions.set("healthy-user", healthy as unknown as WebSocket);
+  sessions.set("failed-user", failed as unknown as WebSocket);
+
+  const delivered = broadcastRealtimeSessions(
+    sessions,
+    JSON.stringify({ type: "cloud-data-changed" }),
+  );
+
+  assert.equal(delivered, 1);
+  assert.equal(healthy.sent.length, 1);
+  assert.equal(sessions.has("healthy-user"), true);
+  assert.equal(sessions.has("failed-user"), false);
 });
