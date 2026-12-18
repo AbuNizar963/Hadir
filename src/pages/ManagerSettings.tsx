@@ -45,6 +45,13 @@ import {
   setSystemTimeZone,
 } from "@/lib/systemTimezone";
 
+const LOCATION_PIN_PALETTE = [
+  "#2563eb", "#dc2626", "#16a34a", "#ca8a04", "#111827",
+  "#7c3aed", "#db2777", "#ea580c", "#0d9488", "#0891b2",
+  "#4f46e5", "#65a30d", "#e11d48", "#d97706", "#475569",
+  "#c026d3", "#059669", "#0284c7", "#6d28d9", "#92400e",
+] as const;
+
 function Field({
   label,
   children,
@@ -639,12 +646,14 @@ export default function ManagerSettings() {
     };
     setSavingLocation(true);
     try {
-      if (backendEnabled) await saveBackendLocation(location);
+      const savedLocation = backendEnabled
+        ? (await saveBackendLocation(location)).location
+        : { ...location, color: location.color || LOCATION_PIN_PALETTE[(s.locations || []).length % LOCATION_PIN_PALETTE.length] };
       setS((prev) => {
         const locations = [...(prev.locations || [])];
-        const index = locations.findIndex((l) => l.id === location.id);
-        if (index >= 0) locations[index] = location;
-        else locations.push(location);
+        const index = locations.findIndex((l) => l.id === savedLocation.id);
+        if (index >= 0) locations[index] = savedLocation;
+        else locations.push(savedLocation);
         const next = { ...prev, locations };
         if (!backendEnabled) saveSettings(next);
         return next;
@@ -669,7 +678,9 @@ export default function ManagerSettings() {
       return;
     setDeletingLocationId(id);
     try {
-      if (backendEnabled) await deleteBackendLocation(id);
+      const deletion = backendEnabled
+        ? await deleteBackendLocation(id)
+        : { ok: true, reassignedEmployees: 0 };
       setS((prev) => {
         const next = {
           ...prev,
@@ -678,7 +689,11 @@ export default function ManagerSettings() {
         if (!backendEnabled) saveSettings(next);
         return next;
       });
-      toast.success("تم حذف الموقع");
+      toast.success(
+        deletion.reassignedEmployees > 0
+          ? `تم حذف الموقع ونقل ${deletion.reassignedEmployees} موظف إلى المقر الرئيسي`
+          : "تم حذف الموقع",
+      );
     } catch (e) {
       console.error("تعذر حذف الموقع:", e);
       toast.error(
@@ -1330,10 +1345,33 @@ export default function ManagerSettings() {
                               <input className="input mt-1" value={locName} onChange={(e) => setLocName(e.target.value)} placeholder="مثال: مفرزة الجامعة" maxLength={120} />
                             </Field>
                             <Field label="لون دبوس الموقع في التقارير">
-                              <div className="mt-1 flex flex-wrap items-center gap-3 rounded-xl border border-border/70 bg-background px-3 py-2">
-                                <input type="color" value={locColor || "#2563eb"} onChange={(e) => setLocColor(e.target.value)} aria-label="اختر لون دبوس الموقع" className="h-9 w-12 cursor-pointer rounded-md border-0 bg-transparent p-0" />
-                                <span className="text-xs text-muted-foreground">{locColor ? "لون مخصص" : "اللون الافتراضي حسب ترتيب المواقع"}</span>
-                                {locColor && <button type="button" className="text-xs font-bold text-primary" onClick={() => setLocColor("")}>استعادة الافتراضي</button>}
+                              <div className="mt-1 space-y-3 rounded-xl border border-border/70 bg-background px-3 py-3">
+                                <div className="flex flex-wrap items-center gap-3">
+                                  <input
+                                    type="color"
+                                    value={locColor || "#2563eb"}
+                                    onChange={(event) => setLocColor(event.target.value.toLowerCase())}
+                                    aria-label="اختر لون دبوس الموقع"
+                                    className="h-9 w-12 cursor-pointer rounded-md border-0 bg-transparent p-0"
+                                  />
+                                  <span className="text-xs text-muted-foreground">
+                                    {locColor ? `اللون المختار: ${locColor}` : "سيُخصص لون متاح تلقائياً عند الحفظ"}
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap gap-2" role="group" aria-label="لوحة ألوان دبوس الموقع">
+                                  {LOCATION_PIN_PALETTE.map((color) => (
+                                    <button
+                                      key={color}
+                                      type="button"
+                                      title={color}
+                                      aria-label={`اختيار اللون ${color}`}
+                                      aria-pressed={locColor.toLowerCase() === color}
+                                      onClick={() => setLocColor(color)}
+                                      className={`h-7 w-7 rounded-full border-2 transition-transform hover:scale-110 ${locColor.toLowerCase() === color ? "border-foreground ring-2 ring-primary ring-offset-2 ring-offset-background" : "border-border"}`}
+                                      style={{ backgroundColor: color }}
+                                    />
+                                  ))}
+                                </div>
                               </div>
                             </Field>
                           </div>
@@ -1788,6 +1826,7 @@ export default function ManagerSettings() {
                           setEditingLocationId(null);
                           setShowLocation(true);
                           setLocName("");
+                          setLocColor("");
                           setLocLat(s.workSiteLat);
                           setLocLng(s.workSiteLng);
                           setLocRadius(s.radiusMeters);

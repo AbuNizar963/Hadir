@@ -198,6 +198,8 @@ async function buildProfessionalAttendanceDrilldown(
       employeeName: fact.employee_name,
       jobNumber: fact.job_number,
       locationId: fact.location_id,
+      locationName: fact.location_name ?? null,
+      locationColor: fact.location_color ?? null,
       status: fact.status,
       attendanceSource,
       scheduleType: fact.schedule_type,

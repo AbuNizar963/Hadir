@@ -164,6 +164,7 @@ def verify_worker_deployment_migration_gate() -> None:
         "0057_employee_job_role_backfill.sql",
         "0058_device_rebind_hardening.sql",
         "0059_approved_device_target.sql",
+        "0060_location_history_and_colors.sql",
     ]
     require(
         configured == required,
@@ -181,6 +182,7 @@ def verify_worker_deployment_migration_gate() -> None:
     for migration in (
         "0058_device_rebind_hardening.sql",
         "0059_approved_device_target.sql",
+        "0060_location_history_and_colors.sql",
     ):
         require(
             production_migration_workflow.count(f'"{migration}"') == 2,

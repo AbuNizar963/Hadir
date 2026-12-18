@@ -1639,7 +1639,7 @@ export async function getBackendLocations(role?: RoleHint) {
   return request<Location[]>("/api/locations", {}, role || activeRole());
 }
 export async function saveBackendLocation(location: Location) {
-  return requestWithRetry<{ ok: boolean }>(
+  return requestWithRetry<{ ok: boolean; location: Location }>(
     "/api/locations",
     { method: "PUT", body: JSON.stringify(location) },
     3,
@@ -1647,7 +1647,7 @@ export async function saveBackendLocation(location: Location) {
   );
 }
 export async function deleteBackendLocation(id: string) {
-  return requestWithRetry<{ ok: boolean }>(
+  return requestWithRetry<{ ok: boolean; reassignedEmployees: number; alreadyDeleted?: boolean }>(
     `/api/locations/${encodeURIComponent(id)}`,
     { method: "DELETE" },
     3,

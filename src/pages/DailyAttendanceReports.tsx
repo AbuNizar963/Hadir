@@ -76,22 +76,19 @@ import {
   getAttendanceStatusStyle,
 } from "@/lib/attendanceStatus";
 const PRINT_SITE_PIN_COLORS = [
-  "#2563eb",
-  "#dc2626",
-  "#16a34a",
-  "#ca8a04",
-  "#111827",
+  "#2563eb", "#dc2626", "#16a34a", "#ca8a04", "#111827",
+  "#7c3aed", "#db2777", "#ea580c", "#0d9488", "#0891b2",
+  "#4f46e5", "#65a30d", "#e11d48", "#d97706", "#475569",
+  "#c026d3", "#059669", "#0284c7", "#6d28d9", "#92400e",
 ] as const;
 
-function getPrintSitePinColor(configuredColor: unknown, siteIndex: number): string {
-  if (
-    typeof configuredColor === "string" &&
-    /^#[\da-f]{6}$/i.test(configuredColor)
-  ) {
+function getPrintSitePinColor(configuredColor: unknown, locationId: string): string {
+  if (typeof configuredColor === "string" && /^#[\da-f]{6}$/i.test(configuredColor))
     return configuredColor;
-  }
-
-  return PRINT_SITE_PIN_COLORS[siteIndex % PRINT_SITE_PIN_COLORS.length];
+  let hash = 0;
+  for (let index = 0; index < locationId.length; index += 1)
+    hash = (hash * 31 + locationId.charCodeAt(index)) | 0;
+  return PRINT_SITE_PIN_COLORS[Math.abs(hash) % PRINT_SITE_PIN_COLORS.length];
 }
 
 const labels: Record<string, string> = {
@@ -473,18 +470,17 @@ export default function DailyAttendanceReports() {
     >();
 
     for (const row of rows) {
-      const employee = employeesById.get(String(row.employeeId));
-      const locationId = String(employee?.locationId || row.locationId || "");
+      const locationId = String(row.locationId || "");
       const configuredLocation = locationId
         ? locationsById.get(locationId)
         : undefined;
-      const locationName =
-        String(configuredLocation?.name || employee?.locationName || "").trim() ||
-        "غير محدد";
+      const locationName = String(
+        configuredLocation?.name ||
+        row.locationName ||
+        (locationId ? `موقع سابق (${locationId})` : ""),
+      ).trim() || "غير محدد";
       const groupId = locationId || `name:${locationName}`;
-      const configuredColor = (
-        configuredLocation as { color?: string } | undefined
-      )?.color;
+      const configuredColor = configuredLocation?.color || row.locationColor;
       const group = groups.get(groupId) || {
         id: groupId,
         name: locationName,
@@ -856,7 +852,7 @@ export default function DailyAttendanceReports() {
                 <div className="global-attendance-print-site-title">
                   <MapPin
                     aria-hidden="true"
-                    style={{ color: getPrintSitePinColor(group.color, index) }}
+                    style={{ color: getPrintSitePinColor(group.color, group.id) }}
                   />
                   <span>موقع العمل: {group.name}</span>
                 </div>
