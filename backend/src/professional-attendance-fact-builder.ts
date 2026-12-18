@@ -330,70 +330,45 @@ export async function materializeDay(
     }
   }
 
-  const lifecycleByEmployee = new Map<string, any[]>();
+  const lifecycleByEmployee = new Map<string, EmployeeAssignmentEvent[]>();
   for (let offset = 0; offset < ids.length; offset += chunkSize) {
     const chunk = ids.slice(offset, offset + chunkSize);
     const placeholders = chunk.map(() => "?").join(",");
     const rows = await env.DB.prepare(
-      `SELECT employee_id AS employeeId,event_type AS eventType,effective_date AS effectiveDate,data_json AS dataJson,created_at AS createdAt
-         FROM employee_lifecycle_events
-        WHERE employee_id IN (${placeholders}) AND effective_date>?
-        ORDER BY effective_date DESC,created_at DESC,id DESC`,
-    ).bind(...chunk, day).all<any>();
+      `SELECT
+         employee_id AS employeeId,
+         event_type AS eventType,
+         effective_date AS effectiveDate,
+         data_json AS dataJson,
+         created_at AS createdAt
+       FROM employee_lifecycle_events
+       WHERE employee_id IN (${placeholders})
+         AND event_type IN ('HIRE','TRANSFER')
+       ORDER BY effective_date DESC,created_at DESC,id DESC`,
+    ).bind(...chunk).all<EmployeeAssignmentEvent & { employeeId: string }>();
+
     for (const row of rows.results || []) {
-      const key = String(row.employeeId);
+      const key = String((row as any).employeeId);
       const list = lifecycleByEmployee.get(key) || [];
       list.push(row);
       lifecycleByEmployee.set(key, list);
     }
   }
 
-  const assignmentByEmployee = new Map<string, {
-    locationId: string | null;
-    locationName: string | null;
-    specialties: string[];
-    historyQuality: "current-day" | "lifecycle-reconstructed" | "unverified";
-  }>();
+  const assignmentByEmployee = new Map<string, EmployeeAssignmentSnapshot>();
+  const currentDay = localDayNow(timezone);
+
   for (const id of ids) {
-    const current = currentAssignments.get(id) || { locationId: null, locationName: null, specialties: [] };
-    let locationId = current.locationId;
-    let locationName = current.locationName;
-    let specialties = [...current.specialties];
+    const current = currentAssignments.get(id) || {
+      locationId: null,
+      locationName: null,
+      specialties: [],
+    };
     const events = lifecycleByEmployee.get(id) || [];
-    for (const event of events) {
-      let data: any;
-      try {
-        data = JSON.parse(String(event.dataJson || "{}"));
-      } catch {
-        continue;
-      }
-      const changes = data && typeof data === "object" ? data.transferChanges : null;
-      if (!changes || typeof changes !== "object") continue;
-      const locationChange = changes.location_id;
-      if (locationChange && Object.prototype.hasOwnProperty.call(locationChange, "from")) {
-        locationId = locationChange.from == null ? null : String(locationChange.from);
-        const names = data.locationNames;
-        if (names && typeof names === "object" && Object.prototype.hasOwnProperty.call(names, "from"))
-          locationName = names.from == null ? null : String(names.from);
-      }
-      const specialtyChange = changes.specialties_json;
-      if (specialtyChange && Object.prototype.hasOwnProperty.call(specialtyChange, "from")) {
-        try {
-          const parsed = JSON.parse(String(specialtyChange.from || "[]"));
-          if (Array.isArray(parsed)) specialties = parsed.map((value) => String(value));
-        } catch {
-          specialties = [];
-        }
-      }
-    }
-    assignmentByEmployee.set(id, {
-      locationId,
-      locationName,
-      specialties,
-      historyQuality: day === localDayNow(timezone)
-        ? "current-day"
-        : events.length ? "lifecycle-reconstructed" : "unverified",
-    });
+    assignmentByEmployee.set(
+      id,
+      reconstructEmployeeAssignment(current, events, day, currentDay),
+    );
   }
   const eligible = filtered.filter((e: any) => {
     const createdDay = createdByEmployee.get(String(e.employeeId));
