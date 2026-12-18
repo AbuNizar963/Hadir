@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createTestDb } from "./d1";
-import { runAttendanceNotifications } from "../../src/notification-automation";
+import {
+  notificationAutomationErrorDetails,
+  runAttendanceNotifications,
+} from "../../src/notification-automation";
 
 test("scheduled shift reminders use effective schedules and deduplicate repeated cron ticks", async () => {
   const { DB, d1 } = createTestDb();
@@ -48,5 +51,40 @@ test("scheduled shift reminders use effective schedules and deduplicate repeated
   assert.equal(
     Number((await DB.prepare("SELECT COUNT(*) AS count FROM notifications").first<any>())?.count),
     1,
+  );
+});
+
+test("notification automation errors preserve safe diagnostic fields", () => {
+  const error = Object.assign(new Error("D1_ERROR: temporary failure"), {
+    code: "D1_ERROR",
+    cause: Object.assign(new Error("upstream unavailable"), {
+      code: "UPSTREAM_UNAVAILABLE",
+    }),
+  });
+
+  const details = notificationAutomationErrorDetails(error);
+  assert.equal(details.name, "Error");
+  assert.equal(details.message, "D1_ERROR: temporary failure");
+  assert.equal(details.code, "D1_ERROR");
+  assert.match(details.stack || "", /notification-automation.test.ts/);
+  assert.deepEqual(details.cause, {
+    name: "Error",
+    message: "upstream unavailable",
+    code: "UPSTREAM_UNAVAILABLE",
+  });
+});
+
+test("notification automation errors handle non-Error values safely", () => {
+  assert.deepEqual(
+    notificationAutomationErrorDetails({
+      name: "D1Failure",
+      message: "database unavailable",
+      code: 1101,
+    }),
+    {
+      name: "D1Failure",
+      message: "database unavailable",
+      code: "1101",
+    },
   );
 });
