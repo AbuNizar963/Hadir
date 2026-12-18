@@ -1668,9 +1668,16 @@ export default {
           jobNumber = String(b.jobNumber || "").trim(),
           name = String(b.name || "").trim(),
           pin = String(b.pin || b.password || "");
-        if (b.specialties !== undefined && !Array.isArray(b.specialties)) {
+        if (
+          b.specialties !== undefined &&
+          (!Array.isArray(b.specialties) ||
+            !b.specialties.every((item: unknown) => typeof item === "string"))
+        ) {
           return json({ error: "قائمة اختصاصات الموظف غير صالحة" }, 400, origin);
         }
+        const initialSpecialties = normalizeEmployeeSpecialties(
+          Array.isArray(b.specialties) ? b.specialties : [],
+        );
         if (!jobNumber || !name || pin.length < 4)
           return json(
             { error: "رقم الموظف والاسم ورمز PIN مطلوبة" },
@@ -1800,7 +1807,7 @@ export default {
               b.rotationDailyAttendanceTime || null,
               Number(b.rotationDailyAttendanceGraceMinutes ?? 0),
               Number(b.earlyCheckoutGraceMinutes ?? 0),
-              JSON.stringify(b.specialties || []),
+              JSON.stringify(initialSpecialties),
               JSON.stringify(b.workDays || []),
               b.avatar || null,
             ),
@@ -1862,9 +1869,7 @@ export default {
           const initialAssignment = {
             locationId: initialLocationId,
             locationName: initialLocation?.name || null,
-            specialties: Array.isArray(b.specialties)
-              ? b.specialties.map((item: unknown) => String(item))
-              : [],
+            specialties: initialSpecialties,
           };
 
           statements.push(
