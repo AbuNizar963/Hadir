@@ -30,9 +30,7 @@ export type ProfessionalReportSummary = {
 export type ProfessionalReportDay = {
   employee: string;
   jobNumber?: string | number | null;
-  location?: string;
   specialty?: string;
-  attendanceSource?: string;
   date: string;
   day: string;
   status: string;
@@ -152,26 +150,10 @@ function statusTone(
   return "neutral";
 }
 function normalizeDay(row: ProfessionalReportDay) {
-  const rawSpecialty = String(row.specialty || "").trim();
-  const rawSource = String(row.attendanceSource || "").trim();
-  const legacySource = sourceLabelSet.has(rawSpecialty)
-    ? rawSpecialty
-    : "";
-  const source = rawSource
-    ? sourceLabels[rawSource] || "غير محدد"
-    : legacySource || "غير محدد";
-  const specialty = rawSource
-    ? rawSpecialty || "غير محدد"
-    : legacySource
-      ? "غير محدد"
-      : rawSpecialty || "غير محدد";
-
-  return {
-    ...row,
-    location: String(row.location || "").trim() || "غير محدد",
-    specialty,
-    attendanceSource: source,
-  };
+  const raw = String(row.specialty || "").trim();
+  const source = sourceLabelSet.has(raw) ? raw : "غير محدد";
+  const specialty = sourceLabelSet.has(raw) ? "غير محدد" : raw || "غير محدد";
+  return { ...row, specialty, attendanceSource: source };
 }
 
 export function downloadProfessionalAttendanceReport(args: ExportArgs) {
@@ -350,8 +332,7 @@ export function downloadProfessionalAttendanceReport(args: ExportArgs) {
   const detailHeader: ExcelCell[] = [
     "الموظف",
     "الرقم الوظيفي",
-    "موقع العمل",
-    "الاختصاص",
+    "نوع العمل",
     "مصدر الحضور",
     "التاريخ",
     "اليوم",
@@ -372,7 +353,6 @@ export function downloadProfessionalAttendanceReport(args: ExportArgs) {
       [
         r.employee,
         r.jobNumber ?? "",
-        r.location,
         r.specialty,
         r.attendanceSource,
         r.date,
@@ -419,8 +399,7 @@ export function downloadProfessionalAttendanceReport(args: ExportArgs) {
   const absenceHeader: ExcelCell[] = [
     "الموظف",
     "الرقم الوظيفي",
-    "موقع العمل",
-    "الاختصاص",
+    "نوع العمل",
     "مصدر الحضور",
     "تاريخ الغياب",
     "اليوم",
@@ -432,7 +411,6 @@ export function downloadProfessionalAttendanceReport(args: ExportArgs) {
       [
         r.employee,
         r.jobNumber ?? "",
-        r.location,
         r.specialty,
         r.attendanceSource,
         r.date,
