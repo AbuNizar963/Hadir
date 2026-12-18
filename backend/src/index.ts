@@ -1658,6 +1658,10 @@ export default {
         ) {
           return json({ error: "معاملات Pagination غير صالحة" }, 400, origin);
         }
+        const offset = (page - 1) * pageSize;
+        if (!Number.isSafeInteger(offset)) {
+          return json({ error: "معاملات Pagination خارج النطاق" }, 400, origin);
+        }
 
         // Keep the legacy array response when no pagination parameters are
         // supplied. Paginated callers share one validated SQL scope for both
@@ -1699,7 +1703,7 @@ export default {
               .bind(...scopeBindings)
               .first<{ count: number }>(),
             env.DB.prepare(`${select} ORDER BY name,id LIMIT ? OFFSET ?`)
-              .bind(...scopeBindings, pageSize, (page - 1) * pageSize)
+              .bind(...scopeBindings, pageSize, offset)
               .all<any>(),
           ]);
           const employees = await employeesOutWithLifecycle(
