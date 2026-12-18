@@ -10,6 +10,7 @@ import {
   buildHoursReportForRange,
   buildShiftReport as buildEmployeeShiftReport,
   evaluateEmployee,
+  evaluateEmployees,
   systemTimeZone,
 } from "../../src/enterprise/service";
 import { appendEmployeeLifecycleEvent, createScheduleAssignment, saveEvaluation } from "../../src/enterprise/repository";
@@ -62,6 +63,60 @@ test("legacy employee columns are bridged into an effective schedule", async () 
   assert.equal(result!.evaluations[0].evaluation.status, "PRESENT");
   assert.equal(result!.evaluations[0].evaluation.minutes.actual, 480);
   assert.equal(result!.evaluations[0].evaluation.scheduleAssignmentId, "legacy:emp-1");
+});
+
+test("read-only employee evaluations use bounded concurrency and preserve input order", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  d1.DB.exec(
+    "INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes) VALUES('emp-2','101','ليلى','active','ADMIN','09:00','17:00','[0,1,2,3,4,5,6]',10),('emp-3','102','سارة','active','ADMIN','09:00','17:00','[0,1,2,3,4,5,6]',10)",
+  );
+
+  let activeStatements = 0;
+  let maximumActiveStatements = 0;
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  const wrapStatement = (statement: any): any =>
+    new Proxy(statement, {
+      get(target, property) {
+        if (property === "bind") {
+          return (...params: unknown[]) => wrapStatement(target.bind(...params));
+        }
+        if (property === "first" || property === "all" || property === "run") {
+          return async (...args: unknown[]) => {
+            activeStatements += 1;
+            maximumActiveStatements = Math.max(
+              maximumActiveStatements,
+              activeStatements,
+            );
+            await new Promise((resolve) => setTimeout(resolve, 2));
+            try {
+              return await target[property](...args);
+            } finally {
+              activeStatements -= 1;
+            }
+          };
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  db.prepare = (sql: string) => wrapStatement(originalPrepare(sql));
+
+  const results = await evaluateEmployees(
+    { DB: db as any },
+    ["emp-3", "emp-1", "emp-2"],
+    "2026-03-02",
+    "2026-03-02",
+    { asOf: new Date("2026-03-02T20:00:00.000Z") },
+  );
+
+  assert.deepEqual(
+    results.map((result) => result.employee.id),
+    ["emp-3", "emp-1", "emp-2"],
+  );
+  assert.ok(maximumActiveStatements > 1);
+  assert.ok(maximumActiveStatements <= 4);
 });
 
 test("daily activity uses the real occurrence day across midnight", async () => {
