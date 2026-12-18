@@ -5,6 +5,7 @@ import { handleEnterpriseApi } from "../../src/enterprise/api";
 import { resolveEffectiveAttendancePolicy } from "../../src/enterprise/policies";
 import { handleDailyStatus } from "../../src/attendance-engine";
 import { runAutomaticAttendance } from "../../src/attendance-engine-automatic-commands";
+import { handleHrLeaveApi } from "../../src/hr-leaves";
 import {
   getRequestNotificationRecipients,
   handleRequests,
@@ -522,6 +523,55 @@ test("staff leave types and requests are restricted to the employee scope", asyn
   assert.equal(denied?.status, 400);
 });
 
+
+test("manager HR leave listing filters scope in one SQL query", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec(
+    "UPDATE employees SET branch_id='branch-a' WHERE id='emp-1'",
+  );
+  d1.DB.exec(
+    "UPDATE employees SET branch_id='branch-b' WHERE id='emp-2'",
+  );
+  d1.DB.exec(
+    "UPDATE admin_accounts SET branch_id='branch-a' WHERE id='mgr-1'",
+  );
+  d1.DB.exec(
+    "INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,created_by,created_at,updated_at) VALUES('leave-in','emp-1','lt-annual','2026-04-01T08:00:00Z','2026-04-01T16:00:00Z',480,'ضمن النطاق','pending','leave-in-scope-key','emp-1','2026-03-01','2026-03-01'),('leave-out','emp-2','lt-annual','2026-04-02T08:00:00Z','2026-04-02T16:00:00Z',480,'خارج النطاق','pending','leave-out-scope-key','emp-2','2026-03-01','2026-03-01')",
+  );
+
+  let scopedLeaveQueries = 0;
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = (sql: string) => {
+    if (
+      /FROM hr_leave_requests r\s+INNER JOIN employees e ON e\.id=r\.employee_id/i.test(sql) &&
+      /FROM admin_accounts a/i.test(sql)
+    ) {
+      scopedLeaveQueries += 1;
+    }
+    return originalPrepare(sql);
+  };
+
+  const response = await handleHrLeaveApi(
+    request("/api/hr/leave-requests"),
+    { DB: db as any },
+    manager,
+    "*",
+  );
+  assert.equal(response?.status, 200);
+  const rows = await response!.json() as Array<{ id: string }>;
+  assert.deepEqual(rows.map((row) => row.id), ["leave-in"]);
+  assert.equal(scopedLeaveQueries, 1);
+
+  const outOfScope = await handleHrLeaveApi(
+    request("/api/hr/leave-requests?employeeId=emp-2"),
+    { DB: db as any },
+    manager,
+    "*",
+  );
+  assert.equal(outOfScope?.status, 403);
+});
 
 test("scoped manager cannot read or create leave requests outside assigned scope", async () => {
   const d1 = createTestDb();
