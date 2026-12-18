@@ -955,18 +955,28 @@ export default {
         !Number.isFinite(lng) || lng < -180 || lng > 180 ||
         !Number.isFinite(radiusMeters) || radiusMeters <= 0)
         return json({ error: "بيانات الموقع غير صحيحة" }, 400, origin);
-      await env.DB.prepare("INSERT INTO locations(id,name,lat,lng,radius_meters) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,lat=excluded.lat,lng=excluded.lng,radius_meters=excluded.radius_meters")
-        .bind(id, name, lat, lng, radiusMeters).run();
       const colorSetting = await env.DB.prepare("SELECT value FROM settings WHERE key='locationColors' LIMIT 1").first<{ value: string }>();
       let colors: Record<string, string> = {};
       try {
         const parsed = JSON.parse(String(colorSetting?.value || "{}"));
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) colors = parsed;
-      } catch { /* Replace malformed optional color metadata. */ }
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+          throw new Error("Invalid location color map");
+        colors = parsed as Record<string, string>;
+      } catch {
+        return json({ error: "تعذر قراءة ألوان المواقع؛ لم يتم حفظ أي تغيير" }, 409, origin);
+      }
       if (color) colors[id] = color;
       else delete colors[id];
-      await env.DB.prepare("INSERT INTO settings(key,value) VALUES('locationColors',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
-        .bind(JSON.stringify(colors)).run();
+      try {
+        await env.DB.batch([
+          env.DB.prepare("INSERT INTO locations(id,name,lat,lng,radius_meters) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,lat=excluded.lat,lng=excluded.lng,radius_meters=excluded.radius_meters")
+            .bind(id, name, lat, lng, radiusMeters),
+          env.DB.prepare("INSERT INTO settings(key,value) VALUES('locationColors',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+            .bind(JSON.stringify(colors)),
+        ]);
+      } catch {
+        return json({ error: "تعذر حفظ الموقع ولونه؛ لم تكتمل العملية" }, 409, origin);
+      }
       return json({ ok: true, location: { id, name, lat, lng, radiusMeters, ...(color ? { color } : {}) } }, 200, origin);
     }
     if (path.startsWith("/api/locations/") && req.method === "DELETE") {
