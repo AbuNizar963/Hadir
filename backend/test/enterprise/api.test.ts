@@ -595,6 +595,34 @@ test("manager HR leave listing filters scope in one SQL query", async () => {
   assert.equal(scopedLeaveQueries, 2);
 });
 
+test("manager HR leave listing reports a database failure instead of returning an empty success", async () => {
+  const failingDb = {
+    prepare() {
+      return {
+        bind() {
+          return {
+            async all() {
+              throw new Error("forced scoped leave query failure");
+            },
+          };
+        },
+      };
+    },
+  };
+
+  const response = await handleHrLeaveApi(
+    request("/api/hr/leave-requests"),
+    { DB: failingDb as any },
+    manager,
+    "*",
+  );
+
+  assert.equal(response?.status, 500);
+  const body = await response!.json() as { error?: string };
+  assert.equal(body.error, "تعذر تحميل طلبات الإجازات");
+  assert.equal(JSON.stringify(body).includes("forced scoped leave query failure"), false);
+});
+
 test("scoped manager cannot read or create leave requests outside assigned scope", async () => {
   const d1 = createTestDb();
   seed(d1);
