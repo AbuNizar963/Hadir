@@ -710,26 +710,58 @@ export async function handleHrLeaveApi(
       !(await adminCanAccessEmployee(env, actor, employeeId))
     )
       return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
-    const id = actor.role === "staff" ? actor.id : employeeId;
-    const rows = id
-      ? await env.DB.prepare(
-          "SELECT r.*,e.name AS employee_name,e.job_number FROM hr_leave_requests r LEFT JOIN employees e ON e.id=r.employee_id WHERE r.employee_id=? ORDER BY r.start_at DESC LIMIT 200",
-        )
-          .bind(id)
-          .all()
-      : await env.DB.prepare(
-          "SELECT r.*,e.name AS employee_name,e.job_number FROM hr_leave_requests r LEFT JOIN employees e ON e.id=r.employee_id ORDER BY r.start_at DESC LIMIT 500",
-        ).all();
-    const visible = rows.results || [];
-    if (actor.role === "staff") return json(visible, 200, origin);
-    const scoped = await Promise.all(
-      visible.map(async (row: any) =>
-        (await adminCanAccessEmployee(env, actor, String(row.employee_id)))
-          ? row
-          : null,
-      ),
-    );
-    return json(scoped.filter(Boolean), 200, origin);
+    const requestColumns =
+      "SELECT r.*,e.name AS employee_name,e.job_number FROM hr_leave_requests r LEFT JOIN employees e ON e.id=r.employee_id";
+
+    if (actor.role === "staff") {
+      const rows = await env.DB.prepare(
+        `${requestColumns} WHERE r.employee_id=? ORDER BY r.start_at DESC LIMIT 200`,
+      )
+        .bind(actor.id)
+        .all();
+      return json(rows.results || [], 200, origin);
+    }
+
+    if (actor.role === "owner") {
+      const rows = employeeId
+        ? await env.DB.prepare(
+            `${requestColumns} WHERE r.employee_id=? ORDER BY r.start_at DESC LIMIT 500`,
+          )
+            .bind(employeeId)
+            .all()
+        : await env.DB.prepare(
+            `${requestColumns} ORDER BY r.start_at DESC LIMIT 500`,
+          ).all();
+      return json(rows.results || [], 200, origin);
+    }
+
+    let rows: { results?: unknown[] };
+    try {
+      const employeeFilter = employeeId ? " AND r.employee_id=?" : "";
+      const statement = env.DB.prepare(
+        `SELECT r.*,e.name AS employee_name,e.job_number
+           FROM hr_leave_requests r
+           INNER JOIN employees e ON e.id=r.employee_id
+          WHERE EXISTS (
+            SELECT 1
+              FROM admin_accounts a
+             WHERE a.id=?
+               AND a.active=1
+               AND a.organization_id IS NOT NULL
+               AND a.organization_id=e.organization_id
+               AND (NULLIF(a.branch_id,'') IS NULL OR a.branch_id=e.branch_id)
+               AND (NULLIF(a.department_id,'') IS NULL OR a.department_id=e.department_id)
+          )${employeeFilter}
+          ORDER BY r.start_at DESC
+          LIMIT 500`,
+      );
+      rows = employeeId
+        ? await statement.bind(actor.id, employeeId).all()
+        : await statement.bind(actor.id).all();
+    } catch {
+      return json([], 200, origin);
+    }
+    return json(rows.results || [], 200, origin);
   }
 
   if (path === "/api/hr/leave-requests" && req.method === "POST") {
