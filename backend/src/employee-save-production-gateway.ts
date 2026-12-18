@@ -551,6 +551,43 @@ async function saveEmployee(
       transferChanges[column] = { from: current[column] ?? null, to: nextValue };
     }
   }
+  if (body.specialties !== undefined) {
+    let previousSpecialties: unknown;
+    try {
+      previousSpecialties = JSON.parse(String(current.specialties_json || "[]"));
+    } catch {
+      return json(
+        { error: "تعذر حفظ سجل الاختصاص التاريخي لأن بيانات اختصاص الموظف الحالية غير صالحة" },
+        409,
+        o,
+      );
+    }
+    if (!Array.isArray(previousSpecialties)) {
+      return json(
+        { error: "تعذر حفظ سجل الاختصاص التاريخي لأن بيانات اختصاص الموظف الحالية غير صالحة" },
+        409,
+        o,
+      );
+    }
+    const normalizeSpecialties = (items: unknown[]) => {
+      const seen = new Set<string>();
+      return items.map((item) => String(item ?? "").normalize("NFC").trim())
+        .filter((item) => {
+          const key = item.replace(/\\s+/g, " ").toLocaleLowerCase();
+          if (!key || seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+    };
+    const from = normalizeSpecialties(previousSpecialties);
+    const to = normalizeSpecialties(Array.isArray(body.specialties) ? body.specialties : []);
+    if (JSON.stringify(from) !== JSON.stringify(to)) {
+      transferChanges.specialties_json = {
+        from: JSON.stringify(from),
+        to: JSON.stringify(to),
+      };
+    }
+  }
   if (Object.keys(transferChanges).length) lifecycleEventTypes.push("TRANSFER");
   const textMap: Record<string, string> = {
     name: "name",
