@@ -303,9 +303,6 @@ export default function DailyAttendanceReports() {
   const detailRequestIdRef = useRef(0);
   const detailReturnFocusRef = useRef<HTMLElement | null>(null);
   const detailScrollYRef = useRef(0);
-  const [printGeneratedAt, setPrintGeneratedAt] = useState(() =>
-    new Date().toISOString(),
-  );
   const [reportSettings, setReportSettings] = useState(() => getSettings());
 
   const load = async () => {
@@ -633,7 +630,6 @@ export default function DailyAttendanceReports() {
 
   const printDailyReport = () => {
     if (!report) return;
-    setPrintGeneratedAt(new Date().toISOString());
     window.requestAnimationFrame(() => window.print());
   };
 
@@ -751,12 +747,6 @@ export default function DailyAttendanceReports() {
             <header className="global-attendance-print-header">
               {(() => {
                 const session = getManagerSession();
-                const role =
-                  session?.role === "owner"
-                    ? "مالك"
-                    : session?.role === "manager"
-                      ? "مدير"
-                      : "غير محدد";
                 const issuerName =
                   session?.name ||
                   (session?.role === "owner"
