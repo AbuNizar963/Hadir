@@ -184,7 +184,7 @@ const checks = [
       reportEngine.includes("'CENTRAL_ENGINE'") &&
       reportEngine.includes('deviceId.startsWith("CENTRAL_AUTO:")') &&
       reportApi.includes('deviceId.startsWith("CENTRAL_AUTO:")') &&
-      factBuilder.includes("central-engine-timezone-v11-vip-checkout-boundary"),
+      factBuilder.includes("central-engine-timezone-v12-location-history"),
   ],
 ];
 
