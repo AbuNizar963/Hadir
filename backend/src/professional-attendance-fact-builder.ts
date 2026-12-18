@@ -28,13 +28,16 @@ const json = (value: unknown) => JSON.stringify(value ?? []);
 function localMidnightUtc(day: string, timeZone = DEFAULT_SYSTEM_TIME_ZONE) {
   return localDateTime(day, "00:00", timeZone);
 }
-function localDayNow(timeZone = DEFAULT_SYSTEM_TIME_ZONE) {
+function localDayNow(
+  timeZone = DEFAULT_SYSTEM_TIME_ZONE,
+  at: Date = new Date(),
+) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).formatToParts(new Date());
+  }).formatToParts(at);
   const get = (type: string) => parts.find((p) => p.type === type)?.value || "";
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
@@ -359,7 +362,7 @@ export async function materializeDay(
   }
 
   const assignmentByEmployee = new Map<string, EmployeeAssignmentSnapshot>();
-  const currentDay = localDayNow(timezone);
+  const currentDay = localDayNow(timezone, evaluationTime);
 
   for (const id of ids) {
     const current = currentAssignments.get(id) || {
@@ -446,7 +449,7 @@ export async function materializeDay(
     auditsByEmployee.set(id, list);
   }
   const statements: D1PreparedStatement[] = [];
-  const today = localDayNow(timezone);
+  const today = localDayNow(timezone, evaluationTime);
   const quality = day === today ? "exact" : "reconstructed";
   const qualityReason =
     day === today
