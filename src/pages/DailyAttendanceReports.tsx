@@ -83,7 +83,10 @@ const PRINT_SITE_PIN_COLORS = [
   "#111827",
 ] as const;
 
-function getPrintSitePinColor(configuredColor: unknown, siteIndex: number): string {
+function getPrintSitePinColor(
+  configuredColor: unknown,
+  stableLocationKey: string,
+): string {
   if (
     typeof configuredColor === "string" &&
     /^#[\da-f]{6}$/i.test(configuredColor)
@@ -91,7 +94,12 @@ function getPrintSitePinColor(configuredColor: unknown, siteIndex: number): stri
     return configuredColor;
   }
 
-  return PRINT_SITE_PIN_COLORS[siteIndex % PRINT_SITE_PIN_COLORS.length];
+  let hash = 0;
+  for (let index = 0; index < stableLocationKey.length; index += 1) {
+    hash = (hash * 31 + stableLocationKey.charCodeAt(index)) >>> 0;
+  }
+
+  return PRINT_SITE_PIN_COLORS[hash % PRINT_SITE_PIN_COLORS.length];
 }
 
 const labels: Record<string, string> = {
@@ -885,7 +893,7 @@ export default function DailyAttendanceReports() {
                 <div className="global-attendance-print-site-title">
                   <MapPin
                     aria-hidden="true"
-                    style={{ color: getPrintSitePinColor(group.color, index) }}
+                    style={{ color: getPrintSitePinColor(group.color, group.id) }}
                   />
                   <span>موقع العمل: {group.name}</span>
                 </div>
