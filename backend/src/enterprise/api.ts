@@ -50,7 +50,6 @@ import {
   listEmployeeIdsInScope,
 } from "../organizational-scope";
 
-const MAX_EMPLOYEE_IDS_PER_QUERY = 100;
 
 type Actor = {
   id: string;
@@ -108,6 +107,36 @@ async function scopedEmployeeIds(
 ): Promise<Set<string> | null> {
   const ids = await listEmployeeIdsInScope(env.DB, actor);
   return ids === null ? null : new Set(ids || []);
+}
+
+/**
+ * Read roster employee details in bounded groups to stay below D1's bind limit.
+ */
+export async function listDailyRosterEmployees(
+  db: D1Database,
+  employeeIds: string[],
+): Promise<any[]> {
+  const uniqueEmployeeIds = [
+    ...new Set(employeeIds.map((id) => String(id || "").trim()).filter(Boolean)),
+  ];
+  const employeeRows: any[] = [];
+  const batchSize = 96;
+
+  for (let offset = 0; offset < uniqueEmployeeIds.length; offset += batchSize) {
+    const batchIds = uniqueEmployeeIds.slice(offset, offset + batchSize);
+    const placeholders = batchIds.map(() => "?").join(",");
+    const batch = await db.prepare(
+      `SELECT id,name,job_number AS jobNumber,phone,status,
+              specialties_json AS specialtiesJson,schedule_type AS scheduleType,
+              rotation_start_date AS rotationStartDate,work_start_time AS workStartTime,
+              work_end_time AS workEndTime,rotation_days_on AS rotationDaysOn,
+              rotation_days_off AS rotationDaysOff,work_days_json AS workDaysJson
+         FROM employees WHERE id IN (${placeholders})`,
+    ).bind(...batchIds).all<any>();
+    employeeRows.push(...(batch.results || []));
+  }
+
+  return employeeRows;
 }
 
 function dailyRosterEligibility(
@@ -833,27 +862,7 @@ export async function handleEnterpriseApi(
       }
 
       const uniqueEmployeeIds = [...new Set(preparedRows.map((item) => item.employeeId))];
-      const employeeRows: any[] = [];
-      for (
-        let offset = 0;
-        offset < uniqueEmployeeIds.length;
-        offset += MAX_EMPLOYEE_IDS_PER_QUERY
-      ) {
-        const batchIds = uniqueEmployeeIds.slice(
-          offset,
-          offset + MAX_EMPLOYEE_IDS_PER_QUERY,
-        );
-        const placeholders = batchIds.map(() => "?").join(",");
-        const batch = await env.DB.prepare(
-          `SELECT id,name,job_number AS jobNumber,phone,status,
-                  specialties_json AS specialtiesJson,schedule_type AS scheduleType,
-                  rotation_start_date AS rotationStartDate,work_start_time AS workStartTime,
-                  work_end_time AS workEndTime,rotation_days_on AS rotationDaysOn,
-                  rotation_days_off AS rotationDaysOff,work_days_json AS workDaysJson
-             FROM employees WHERE id IN (${placeholders})`,
-        ).bind(...batchIds).all<any>();
-        employeeRows.push(...(batch.results || []));
-      }
+      const employeeRows = await listDailyRosterEmployees(env.DB, uniqueEmployeeIds);
       const employeeById = new Map(employeeRows.map((employee) => [String(employee.id), employee]));
       const [lifecycleByEmployee, schedulesByEmployee, rosterTimeZone] =
         await Promise.all([
