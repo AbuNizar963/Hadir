@@ -9,7 +9,12 @@ import {
 } from "./system-timezone";
 import { dayKey } from "./enterprise/time";
 import { isSessionExpired } from "./session-expiry";
-import { buildEmployeeTransferHistoryStatements, getLifecycleWriteMetadata, type LifecycleTransferChanges } from "./employee-assignment-history";
+import {
+  buildEmployeeTransferHistoryStatements,
+  getLifecycleWriteMetadata,
+  normalizeEmployeeSpecialties,
+  type LifecycleTransferChanges,
+} from "./employee-assignment-history";
 import {
   clearEmployeeDevice,
   isDeviceAllowedForLogin,
@@ -1376,6 +1381,9 @@ export default {
               origin,
             );
           }
+          b.specialties = normalizeEmployeeSpecialties(
+            b.specialties as unknown[],
+          );
           sets.push("specialties_json=?");
           values.push(JSON.stringify(b.specialties));
         }
