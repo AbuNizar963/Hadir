@@ -101,7 +101,7 @@ export async function materializeDay(
     const chunk = ids.slice(offset, offset + chunkSize);
     const placeholders = chunk.map(() => "?").join(",");
     const createdResult = await env.DB.prepare(
-      `SELECT id,created_at AS createdAt,location_id AS locationId,specialties_json AS specialtiesJson FROM employees WHERE id IN (${placeholders})`,
+      `SELECT id,created_at AS createdAt FROM employees WHERE id IN (${placeholders})`,
     )
       .bind(...chunk)
       .all<any>();
