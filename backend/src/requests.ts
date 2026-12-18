@@ -292,8 +292,24 @@ export async function handleRequests(
       !["owner", "manager", "supervisor", "staff"].includes(actor.role)
     )
       return json({ error: "غير مصرح" }, 403, origin);
-    const requestColumns =
-      "SELECT r.id,r.employee_id AS employeeId,r.employee_name AS employeeName,r.job_number AS jobNumber,r.type,r.reason,r.status,r.created_at AS createdAt,r.start_date AS startDate,r.end_date AS endDate,p.start_at AS startAt,p.end_at AS endAt,p.timezone FROM requests r LEFT JOIN request_time_intervals p ON p.request_id=r.id";
+    const requestColumns = `
+      SELECT
+        r.id,
+        r.employee_id AS employeeId,
+        r.employee_name AS employeeName,
+        r.job_number AS jobNumber,
+        r.type,
+        r.reason,
+        r.status,
+        r.created_at AS createdAt,
+        r.start_date AS startDate,
+        r.end_date AS endDate,
+        p.start_at AS startAt,
+        p.end_at AS endAt,
+        p.timezone
+      FROM requests r
+      LEFT JOIN request_time_intervals p ON p.request_id=r.id
+    `;
     if (actor.role === "staff") {
       const rows = await env.DB.prepare(
         `${requestColumns} WHERE r.employee_id=? ORDER BY r.created_at DESC LIMIT 200`,
