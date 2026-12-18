@@ -103,7 +103,7 @@ test("notification automation errors preserve safe diagnostic fields", () => {
   assert.equal(details.name, "Error");
   assert.equal(details.message, "D1_ERROR: temporary failure");
   assert.equal(details.code, "D1_ERROR");
-  assert.match(details.stack || "", /notification-automation.test.ts/);
+  assert.equal("stack" in details, false);
   assert.deepEqual(details.cause, {
     name: "Error",
     message: "upstream unavailable",
