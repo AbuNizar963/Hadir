@@ -13,6 +13,8 @@ import {
   ingestTimeEvent,
   getEmployee,
   listEmployees,
+  listEvaluations,
+  listScheduleAssignmentsForEmployees,
   listCorrections,
   listTimeEvents,
   resolveTimeZoneAt,
@@ -512,6 +514,77 @@ test("schedule insertion failures return a generic error without exposing databa
     assert.equal(
       JSON.stringify(result).includes("sensitive database diagnostic detail"),
       false,
+    );
+  }
+});
+
+
+test("enterprise employee-ID batches stay within D1's 100-bound-parameter limit", async () => {
+  const employeeIds = Array.from(
+    { length: 205 },
+    (_, index) => `employee-${index + 1}`,
+  );
+
+  const createRecordingDatabase = () => {
+    const batchSizes: number[] = [];
+    const database = {
+      prepare: () => ({
+        bind: (...parameters: unknown[]) => {
+          batchSizes.push(parameters.length);
+          return {
+            all: async () => ({ results: [] }),
+          };
+        },
+      }),
+    };
+    return { database, batchSizes };
+  };
+
+  const eventsDb = createRecordingDatabase();
+  await listTimeEvents(eventsDb.database as any, {
+    employeeIds,
+    from: "2026-01-01T00:00:00.000Z",
+    to: "2026-02-01T00:00:00.000Z",
+  });
+  assert.deepEqual(eventsDb.batchSizes, [100, 100, 17]);
+
+  const correctionsDb = createRecordingDatabase();
+  await listCorrections(correctionsDb.database as any, {
+    employeeIds,
+    from: "2026-01-01T00:00:00.000Z",
+    to: "2026-02-01T00:00:00.000Z",
+  });
+  assert.deepEqual(correctionsDb.batchSizes, [100, 100, 17]);
+
+  const evaluationsDb = createRecordingDatabase();
+  await listEvaluations(evaluationsDb.database as any, {
+    employeeIds,
+    fromDay: "2026-01-01",
+    toDay: "2026-01-31",
+  });
+  assert.deepEqual(evaluationsDb.batchSizes, [98, 98, 15]);
+
+  const employeesDb = createRecordingDatabase();
+  await listEmployees(employeesDb.database as any, employeeIds);
+  assert.deepEqual(employeesDb.batchSizes, [96, 96, 13]);
+
+  const schedulesDb = createRecordingDatabase();
+  await listScheduleAssignmentsForEmployees(
+    schedulesDb.database as any,
+    employeeIds,
+  );
+  assert.deepEqual(schedulesDb.batchSizes, [96, 96, 13]);
+
+  for (const batchSizes of [
+    eventsDb.batchSizes,
+    correctionsDb.batchSizes,
+    evaluationsDb.batchSizes,
+    employeesDb.batchSizes,
+    schedulesDb.batchSizes,
+  ]) {
+    assert.ok(
+      batchSizes.every((size) => size <= 100),
+      `D1 bind parameter limit exceeded: ${batchSizes.join(", ")}`,
     );
   }
 });
