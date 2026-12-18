@@ -751,9 +751,6 @@ export default {
       }
       if (!Array.isArray(configuredSpecialties))
         return json({ error: "قائمة الاختصاصات المحفوظة غير صالحة." }, 500, origin);
-      const currentIndex = configuredSpecialties.findIndex(
-        (item) => normalizeSpecialty(item) === specialtyKey,
-      );
       const employees = await env.DB.prepare(
         "SELECT id,specialties_json FROM employees",
       ).all<{ id: string; specialties_json: string }>();
