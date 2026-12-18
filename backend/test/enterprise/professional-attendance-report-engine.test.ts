@@ -3,6 +3,7 @@ import { reconstructEmployeeAssignment } from "../../src/professional-attendance
 import assert from "node:assert/strict";
 import {
   classifyCheckOutOrigin,
+  resolveLiveCheckInLocation,
   findMissingFactEmployeeDays,
   findMissingFactRanges,
   shouldUseLiveSnapshotForStaleFactCheck,
@@ -103,6 +104,54 @@ test("checkout origin distinguishes a real checkout event from a derived time", 
     "SCHEDULED_OR_DERIVED",
   );
   assert.equal(classifyCheckOutOrigin(null, [{ type: "check-out" }]), null);
+});
+
+test("live rotation reports use the actual prior-day check-in location", () => {
+  const result = resolveLiveCheckInLocation(
+    [
+      {
+        type: "check-in",
+        timestamp: "2026-12-17T20:00:00.000Z",
+        locationId: "site-night-shift",
+      },
+      {
+        type: "check-out",
+        timestamp: "2026-12-18T06:00:00.000Z",
+        locationId: "site-night-shift",
+      },
+    ],
+    "2026-12-17T20:00:00.000Z",
+    "PRESENT",
+    Date.parse("2026-12-19T00:00:00.000Z"),
+  );
+
+  assert.equal(result.locationId, "site-night-shift");
+  assert.equal(
+    result.checkInEvent?.timestamp,
+    "2026-12-17T20:00:00.000Z",
+  );
+});
+
+test("live reports fall back to the latest check-in before day end when no target is supplied", () => {
+  const result = resolveLiveCheckInLocation(
+    [
+      {
+        type: "check-in",
+        timestamp: "2026-12-17T08:00:00.000Z",
+        locationId: "site-old",
+      },
+      {
+        type: "check-in",
+        timestamp: "2026-12-18T09:00:00.000Z",
+        locationId: "site-current",
+      },
+    ],
+    null,
+    "PRESENT",
+    Date.parse("2026-12-19T00:00:00.000Z"),
+  );
+
+  assert.equal(result.locationId, "site-current");
 });
 
 test("live current-day reports bypass stale fact rebuild checks only for that day", () => {
