@@ -175,7 +175,7 @@ export async function materializeDay(
     let specialties = [...current.specialties];
     const events = lifecycleByEmployee.get(id) || [];
     for (const event of events) {
-      let data: any = {};
+      let data: any;
       try {
         data = JSON.parse(String(event.dataJson || "{}"));
       } catch {
