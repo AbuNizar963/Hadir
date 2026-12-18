@@ -474,13 +474,34 @@ export default function DailyAttendanceReports() {
 
     for (const row of rows) {
       const employee = employeesById.get(String(row.employeeId));
-      const locationId = String(row.locationId || employee?.locationId || "");
+      const locationHistoryQuality =
+        row.locationHistoryQuality ||
+        row.assignmentHistoryQuality ||
+        "unverified";
+      const locationIsVerified = locationHistoryQuality !== "unverified";
+      const locationId = locationIsVerified
+        ? String(
+            row.locationId ||
+              (locationHistoryQuality === "current-day"
+                ? employee?.locationId
+                : "") ||
+              "",
+          )
+        : "";
       const configuredLocation = locationId
         ? locationsById.get(locationId)
         : undefined;
       const locationName =
-        String(row.locationName || configuredLocation?.name || employee?.locationName || "").trim() ||
-        "غير محدد";
+        locationHistoryQuality === "unverified"
+          ? "غير موثق تاريخياً"
+          : locationHistoryQuality === "current-day"
+            ? String(
+                row.locationName ||
+                  configuredLocation?.name ||
+                  employee?.locationName ||
+                  "",
+              ).trim() || "غير محدد"
+            : String(row.locationName || "").trim() || "غير محدد";
       const groupId = locationId || `name:${locationName}`;
       const configuredColor = (
         configuredLocation as { color?: string } | undefined
@@ -497,10 +518,15 @@ export default function DailyAttendanceReports() {
 
     const specialtyIndex = (row: ProfessionalAttendanceRow) => {
       const employee = employeesById.get(String(row.employeeId));
+      const specialtyHistoryQuality =
+        row.specialtyHistoryQuality ||
+        row.assignmentHistoryQuality ||
+        "unverified";
       const specialties = Array.isArray(row.specialties) &&
-        row.assignmentHistoryQuality !== "unverified"
+        specialtyHistoryQuality !== "unverified"
         ? row.specialties.map((item) => String(item))
-        : row.assignmentHistoryQuality === "current-day" && Array.isArray(employee?.specialties)
+        : specialtyHistoryQuality === "current-day" &&
+            Array.isArray(employee?.specialties)
           ? employee.specialties.map((item) => String(item))
           : [];
       const index = specialties.reduce((best, specialty) => {
@@ -879,15 +905,22 @@ export default function DailyAttendanceReports() {
                       const employee = employees.find(
                         (item) => String(item.id) === String(r.employeeId),
                       );
-                      const specialtySource = r.assignmentHistoryQuality === "unverified"
-                        ? []
-                        : r.assignmentHistoryQuality === "current-day"
-                          ? employee?.specialties || []
-                          : r.specialties || [];
+                      const specialtyHistoryQuality =
+                        r.specialtyHistoryQuality ||
+                        r.assignmentHistoryQuality ||
+                        "unverified";
+                      const specialtySource =
+                        specialtyHistoryQuality === "unverified"
+                          ? []
+                          : specialtyHistoryQuality === "current-day"
+                            ? employee?.specialties || []
+                            : r.specialties || [];
                       const specialty = specialtySource
                         .map((item) => String(item).trim())
                         .find((item) => item && item.toLocaleLowerCase() !== "general") ||
-                        (r.assignmentHistoryQuality === "unverified" ? "غير موثق تاريخياً" : "غير محدد");
+                        (specialtyHistoryQuality === "unverified"
+                          ? "غير موثق تاريخياً"
+                          : "غير محدد");
                       return (
                         <tr key={`${r.attendanceDay}-${r.employeeId}`}>
                           <td className="global-attendance-print-center">{index + 1}</td>
