@@ -639,10 +639,10 @@ async function loadLiveTodayFacts(
     const dayEnd = localDateTime(addDays(day, 1), "00:00", timezone);
     const attendanceQuery = employeeId
       ? env.DB.prepare(
-          "SELECT id,employee_id AS employeeId,type,timestamp,device_id AS deviceId,qr_code AS qrCode FROM attendance WHERE employee_id=? AND timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
+          "SELECT id,employee_id AS employeeId,type,timestamp,device_id AS deviceId,qr_code AS qrCode,location_id AS locationId FROM attendance WHERE employee_id=? AND timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
         ).bind(employeeId, dayStart.toISOString(), dayEnd.toISOString())
       : env.DB.prepare(
-          "SELECT id,employee_id AS employeeId,type,timestamp,device_id AS deviceId,qr_code AS qrCode FROM attendance WHERE timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
+          "SELECT id,employee_id AS employeeId,type,timestamp,device_id AS deviceId,qr_code AS qrCode,location_id AS locationId FROM attendance WHERE timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
         ).bind(dayStart.toISOString(), dayEnd.toISOString());
 
     const attendanceRows = await attendanceQuery.all<any>();
@@ -814,7 +814,10 @@ async function loadLiveTodayFacts(
         employeeId: String(row.employeeId),
         jobNumber: String(row.jobNumber || ""),
         employeeName: String(row.employeeName || ""),
-        locationId: null,
+        locationId:
+          events.find((event) => String(event.type).toLowerCase() === "check-in")?.locationId ||
+          row.locationId ||
+          null,
         status: String(row.status || "INVALID"),
         scheduleType: String(row.scheduleType || "ADMIN"),
         scheduledStart: expectedStart,
