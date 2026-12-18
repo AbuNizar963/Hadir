@@ -2,7 +2,6 @@ import {
   type NotificationPushPayload,
 } from "./notification-outbox";
 
-
 export type NotificationRole = "employee" | "manager" | "supervisor" | "owner";
 export type NotificationEventKey =
   | "shift_reminder"
