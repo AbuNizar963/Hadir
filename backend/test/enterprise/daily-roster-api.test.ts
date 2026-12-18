@@ -949,3 +949,59 @@ test("daily roster monthly save batches large employee lookups within D1's param
   assert.equal(((await response!.json()) as any).count, 101);
   assert.deepEqual(employeeLookupBatchSizes, [100, 1]);
 });
+
+
+test("roster approval handles more than 100 specialties without exceeding D1 bindings", async () => {
+  const { DB, d1 } = createTestDb();
+  seedEmployee(d1);
+  const specialties = Array.from(
+    { length: 101 },
+    (_, index) => `تخصص-${index + 1}`,
+  );
+  const values = specialties.map((specialty, index) => {
+    const id = `2026-12-02:${specialty}:employee-1`;
+    return `('${id}','2026-12-02','${specialty}','employee-1','مناوب','0501234567','',${index},'2026-12-01T00:00:00Z','owner-1','2026-12-01T00:00:00Z')`;
+  });
+  d1.exec(`
+    INSERT INTO daily_roster_assignments(
+      id,roster_date,specialty,employee_id,position,phone,notes,
+      sort_order,created_at,created_by,updated_at
+    ) VALUES ${values.join(",")}
+  `);
+
+  const specialtyQueryBindCounts: number[] = [];
+  const db = DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = (sql: string) => {
+    const statement = originalPrepare(sql);
+    if (
+      !/FROM daily_roster_assignments/i.test(sql) ||
+      !/json_each\(\?\)/i.test(sql)
+    ) return statement;
+    return {
+      bind: (...params: unknown[]) => {
+        specialtyQueryBindCounts.push(params.length);
+        return statement.bind(...params);
+      },
+    };
+  };
+
+  const response = await handleEnterpriseApi(
+    jsonRequest(
+      "https://hadir.test/api/enterprise/rosters/daily/approval/submit",
+      "POST",
+      { month: "2026-12", specialties },
+    ),
+    { DB: db },
+    owner,
+    origin,
+  );
+
+  assert.equal(response?.status, 200);
+  assert.deepEqual(specialtyQueryBindCounts, [2, 2]);
+  const snapshot = await d1.db.prepare(
+    "SELECT specialties_json AS specialtiesJson,snapshot_hash AS snapshotHash FROM daily_roster_approval_state WHERE roster_month='2026-12'",
+  ).get() as { specialtiesJson: string; snapshotHash: string };
+  assert.equal(JSON.parse(snapshot.specialtiesJson).length, 101);
+  assert.ok(snapshot.snapshotHash);
+});
