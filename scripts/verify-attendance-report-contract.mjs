@@ -103,6 +103,19 @@ const checks = [
     ].every((name) => workbookExport.includes(name)),
   ],
   [
+    "The daily print footer contains exactly seven semantic SVG summary indicators",
+    webReport.includes('aria-label="ملخص إحصائيات الحضور"') &&
+      webReport.includes('value={report.summary.present + report.summary.late}') &&
+      webReport.includes('icon={UserCheck}') &&
+      webReport.includes('icon={UserX}') &&
+      webReport.includes('icon={CalendarCheck}') &&
+      webReport.includes('icon={ClipboardCheck}') &&
+      webReport.includes('icon={Footprints}') &&
+      webReport.includes('icon={ClockAlert}') &&
+      !webReport.includes("إجمالي السجلات:") &&
+      !webReport.includes("دقائق التأخر:"),
+  ],
+  [
     "The canonical report exposes employee-day totals used by both clients",
     reportClient.includes("employeeDays: number") &&
       reportClient.includes("attendanceRate: number"),
