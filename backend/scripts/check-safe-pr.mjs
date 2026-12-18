@@ -426,10 +426,14 @@ for (const path of changed) {
     try {
       const script = execFileSync("git", ["show", "HEAD:" + path], { encoding: "utf8" });
       if (!isSafeProductionReportingPreflight(script)) {
-        findings.push(path + ": remote D1 preflight must use only the exact constant read-only reporting SELECT");
+        findings.push(
+          path + ": remote D1 preflight must use only the exact constant read-only reporting SELECT",
+        );
       }
     } catch {
-      findings.push(path + ": remote D1 preflight could not be verified against the head tree");
+      findings.push(
+        path + ": remote D1 preflight could not be verified against the head tree",
+      );
     }
   }
   const addedLines = diff.split("\n")
@@ -446,7 +450,11 @@ for (const path of changed) {
         allowed = false;
       }
     }
-    if (!allowed) findings.push(path + ": remote D1 command array is not on the exact read-only reporting preflight allowlist");
+    if (!allowed) {
+      findings.push(
+        path + ": remote D1 command array is not on the exact read-only reporting preflight allowlist",
+      );
+    }
   }
 
   for (const [index, line] of addedLines.entries()) {
