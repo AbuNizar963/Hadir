@@ -27,6 +27,51 @@ export interface RealtimeEnv {
   REALTIME: DurableObjectNamespace;
 }
 
+/**
+ * Keep one live socket per authenticated user. A replaced socket is closed
+ * before it is forgotten so reconnects do not leave orphaned connections
+ * inside the Durable Object.
+ */
+export function registerRealtimeSession(
+  sessions: Map<string, WebSocket>,
+  userId: string,
+  socket: WebSocket,
+): void {
+  const previous = sessions.get(userId);
+  if (previous && previous !== socket) {
+    sessions.delete(userId);
+    try {
+      previous.close(1000, "Replaced by a newer session");
+    } catch {
+      // A closing socket must not prevent the new session from registering.
+    }
+  }
+
+  sessions.set(userId, socket);
+  const removeIfCurrent = () => {
+    if (sessions.get(userId) === socket) sessions.delete(userId);
+  };
+  socket.addEventListener("close", removeIfCurrent);
+  socket.addEventListener("error", removeIfCurrent);
+}
+
+/** Send a broadcast and return the number of sockets that accepted it. */
+export function broadcastRealtimeSessions(
+  sessions: Map<string, WebSocket>,
+  message: string,
+): number {
+  let delivered = 0;
+  for (const [userId, socket] of sessions) {
+    try {
+      socket.send(message);
+      delivered += 1;
+    } catch {
+      if (sessions.get(userId) === socket) sessions.delete(userId);
+    }
+  }
+  return delivered;
+}
+
 export class HadirRealtime {
   private readonly sessions = new Map<string, WebSocket>();
 
@@ -112,14 +157,7 @@ export class HadirRealtime {
       const client = pair[0];
       const server = pair[1];
       server.accept();
-      this.sessions.set(userId, server);
-
-      server.addEventListener("close", () => {
-        if (this.sessions.get(userId) === server) this.sessions.delete(userId);
-      });
-      server.addEventListener("error", () => {
-        if (this.sessions.get(userId) === server) this.sessions.delete(userId);
-      });
+      registerRealtimeSession(this.sessions, userId, server);
 
       server.send(
         JSON.stringify({
@@ -136,14 +174,8 @@ export class HadirRealtime {
       if (!payload) return new Response("Invalid payload", { status: 400 });
 
       const message = JSON.stringify(payload);
-      for (const [userId, socket] of this.sessions) {
-        try {
-          socket.send(message);
-        } catch {
-          this.sessions.delete(userId);
-        }
-      }
-      return Response.json({ ok: true, delivered: this.sessions.size });
+      const delivered = broadcastRealtimeSessions(this.sessions, message);
+      return Response.json({ ok: true, delivered });
     }
 
     return new Response("Not found", { status: 404 });
