@@ -4,6 +4,7 @@ import { createTestDb } from "./d1";
 import { handleEnterpriseApi } from "../../src/enterprise/api";
 import { resolveEffectiveAttendancePolicy } from "../../src/enterprise/policies";
 import { handleDailyStatus } from "../../src/attendance-engine";
+import { getNotificationRecipients } from "../../src/notification-settings-api";
 import { runAutomaticAttendance } from "../../src/attendance-engine-automatic-commands";
 import {
   getRequestNotificationRecipients,
@@ -406,6 +407,40 @@ test("staff cannot adjust another employee's leave balance", async () => {
   seed(d1);
   const response = await handleHrLeaveApi(request("/api/hr/leave-balances/adjust", { method: "POST", body: JSON.stringify({ employeeId: "emp-2", leaveTypeId: "lt-missing", amountMinutes: 60, idempotencyKey: "staff-adjust-emp2" }) }), { DB: d1.DB as any }, staff, "*");
   assert.equal(response?.status, 403);
+});
+
+test("notification recipients use one scoped join and preserve owner and manager eligibility", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("UPDATE employees SET branch_id='branch-a',department_id='sales' WHERE id='emp-1'");
+  d1.DB.exec("UPDATE admin_accounts SET branch_id='branch-a',department_id='sales' WHERE id='mgr-1'");
+  d1.DB.exec(
+    "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,branch_id,department_id,created_at) VALUES('own-1','owner','hash','مالك','owner',1,NULL,NULL,NULL,'2026-01-01'),('mgr-2','other-mgr','hash','مدير آخر','manager',1,'org-1','branch-b','sales','2026-01-01')",
+  );
+
+  let recipientScopeQueries = 0;
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = (sql: string) => {
+    if (/FROM admin_accounts a\s+INNER JOIN employees e ON e\.id=\?/i.test(sql)) {
+      recipientScopeQueries += 1;
+    }
+    return originalPrepare(sql);
+  };
+
+  const recipients = await getNotificationRecipients(
+    db,
+    "emp-1",
+    ["manager", "owner", "manager"],
+  );
+  assert.deepEqual(
+    recipients,
+    [
+      { id: "own-1", role: "owner" },
+      { id: "mgr-1", role: "manager" },
+    ],
+  );
+  assert.equal(recipientScopeQueries, 1);
 });
 
 test("leave requests enforce staff isolation and enrich manager rows", async () => {
