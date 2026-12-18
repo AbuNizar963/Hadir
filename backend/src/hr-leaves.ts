@@ -75,6 +75,24 @@ async function notifyLeaveDecision(
   }
 }
 
+export function buildHrLeaveAttachmentContentDisposition(fileName: string): string {
+  const normalizedName = String(fileName || "attachment")
+    .normalize("NFC")
+    .replace(/[\\u0000-\\u001f\\u007f]/g, "")
+    .replace(/[\\/\\\\]/g, "_")
+    .trim()
+    .slice(0, 255) || "attachment";
+  const asciiFallback = normalizedName
+    .replace(/[^\\x20-\\x7e]/g, "_")
+    .replace(/["\\\\;]/g, "_")
+    .slice(0, 150) || "attachment";
+  const encodedName = encodeURIComponent(normalizedName).replace(
+    /[!'()*]/g,
+    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodedName}`;
+}
+
 export function isValidHrLeaveAttachmentPayload(contentType: string, bytes: ArrayBuffer): boolean {
   const data = new Uint8Array(bytes);
   if (data.length < 4) return false;
@@ -654,7 +672,7 @@ export async function handleHrLeaveApi(
           status: 200,
           headers: {
             "content-type": String(row.content_type),
-            "content-disposition": `attachment; filename="${String(row.file_name).replace(/["\\\r\n]/g, "_")}"`,
+            "content-disposition": buildHrLeaveAttachmentContentDisposition(String(row.file_name || "attachment")),
             "cache-control": "private, no-store",
             "access-control-allow-origin": origin,
             "access-control-allow-credentials": "true",
