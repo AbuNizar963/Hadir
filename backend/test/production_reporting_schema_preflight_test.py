@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import subprocess
 import sys
 import unittest
@@ -8,6 +9,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.verify_production_reporting_schema import (
+    REPORTING_PREFLIGHT_SQL,
     parse_d1_rows,
     query_d1,
     validate_reporting_row,
@@ -29,6 +31,36 @@ class ProductionReportingSchemaPreflightTests(unittest.TestCase):
     def test_parses_wrangler_json_result_sets(self):
         payload = [{"results": [VALID_ROW], "success": True}]
         self.assertEqual(parse_d1_rows(json.dumps(payload)), [VALID_ROW])
+
+    def test_combined_preflight_sql_runs_against_sqlite_schema(self):
+        database = sqlite3.connect(":memory:")
+        database.executescript(
+            """
+            CREATE TABLE daily_attendance_status (
+                status TEXT CHECK (status IN (
+                    'PRESENT','LATE','ABSENT','REST','LEAVE',
+                    'PERMISSION','ESCAPED','NOT_STARTED','INVALID'
+                ))
+            );
+            CREATE TABLE attendance_reporting_facts (
+                status TEXT CHECK (status IN (
+                    'PRESENT','LATE','ABSENT','REST','LEAVE',
+                    'PERMISSION','ESCAPED','NOT_STARTED','INVALID'
+                ))
+            );
+            CREATE TABLE report_archives (report_id TEXT PRIMARY KEY);
+            INSERT INTO daily_attendance_status(status) VALUES ('PRESENT');
+            INSERT INTO attendance_reporting_facts(status) VALUES ('LATE');
+            """
+        )
+        cursor = database.execute(REPORTING_PREFLIGHT_SQL)
+        row = dict(zip((column[0] for column in cursor.description), cursor.fetchone()))
+
+        self.assertEqual(
+            validate_reporting_row(row),
+            {"fact_total": 1, "daily_total": 1, "daily_open": 0, "fact_open": 0},
+        )
+        database.close()
 
     def test_validates_current_production_schema_and_counts(self):
         self.assertEqual(
