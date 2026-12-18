@@ -1348,9 +1348,27 @@ export default function ManagerSettings() {
                             <Field label="لون دبوس الموقع في التقارير">
                               <div className="mt-1 space-y-3 rounded-xl border border-border/70 bg-background px-3 py-3">
                                 <div className="flex flex-wrap items-center gap-3">
-                                  <input type="color" value={locColor || "#2563eb"} onChange={(e) => setLocColor(e.target.value)} aria-label="اختر لون دبوس الموقع" className="h-9 w-12 cursor-pointer rounded-md border-0 bg-transparent p-0" />
-                                  <span className="text-xs text-muted-foreground">{locColor ? "لون مخصص" : "اللون الافتراضي للموقع"}</span>
-                                  {locColor && <button type="button" className="text-xs font-bold text-primary" onClick={() => setLocColor("")}>استعادة الافتراضي</button>}
+                                  <input
+                                    type="color"
+                                    value={locColor || "#2563eb"}
+                                    onChange={(event) =>
+                                      setLocColor(event.target.value)
+                                    }
+                                    aria-label="اختر لون دبوس الموقع"
+                                    className="h-9 w-12 cursor-pointer rounded-md border-0 bg-transparent p-0"
+                                  />
+                                  <span className="text-xs text-muted-foreground">
+                                    {locColor ? "لون مخصص" : "اللون الافتراضي للموقع"}
+                                  </span>
+                                  {locColor && (
+                                    <button
+                                      type="button"
+                                      className="text-xs font-bold text-primary"
+                                      onClick={() => setLocColor("")}
+                                    >
+                                      استعادة الافتراضي
+                                    </button>
+                                  )}
                                 </div>
                                 <div className="flex flex-wrap gap-2" role="group" aria-label="ألوان دبوس الموقع الجاهزة">
                                   {LOCATION_COLOR_PRESETS.map((preset) => (
