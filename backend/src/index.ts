@@ -9,6 +9,7 @@ import {
 } from "./system-timezone";
 import { dayKey } from "./enterprise/time";
 import { isSessionExpired } from "./session-expiry";
+import { buildEmployeeTransferHistoryStatements, getLifecycleWriteMetadata, type LifecycleTransferChanges } from "./employee-assignment-history";
 import {
   clearEmployeeDevice,
   isDeviceAllowedForLogin,
@@ -1353,6 +1354,28 @@ export default {
           values.push(await hashPassword(String(b.pin || b.password)));
         }
         if (b.specialties !== undefined) {
+          if (!Array.isArray(b.specialties)) {
+            return json({ error: "قائمة اختصاصات الموظف غير صالحة" }, 400, origin);
+          }
+          let previousSpecialties: unknown;
+          try {
+            previousSpecialties = JSON.parse(
+              String(current.specialties_json || "[]"),
+            );
+          } catch {
+            return json(
+              { error: "تعذر حفظ السجل التاريخي بسبب بيانات اختصاص غير صالحة" },
+              409,
+              origin,
+            );
+          }
+          if (!Array.isArray(previousSpecialties)) {
+            return json(
+              { error: "تعذر حفظ السجل التاريخي بسبب بيانات اختصاص غير صالحة" },
+              409,
+              origin,
+            );
+          }
           sets.push("specialties_json=?");
           values.push(JSON.stringify(b.specialties));
         }
@@ -1366,17 +1389,118 @@ export default {
             200,
             origin,
           );
+
+        const transferChanges: LifecycleTransferChanges = {};
+        let locationNames:
+          | { from: string | null; to: string | null }
+          | undefined;
+
+        if (b.locationId !== undefined) {
+          const previousLocationId =
+            current.location_id == null || current.location_id === ""
+              ? null
+              : String(current.location_id);
+          const nextLocationId =
+            b.locationId == null || b.locationId === ""
+              ? null
+              : String(b.locationId);
+
+          if (previousLocationId !== nextLocationId) {
+            transferChanges.location_id = {
+              from: previousLocationId,
+              to: nextLocationId,
+            };
+
+            const locationRows = await env.DB.prepare(
+              "SELECT id,name FROM locations WHERE id IN (?,?)",
+            )
+              .bind(previousLocationId || "", nextLocationId || "")
+              .all<{ id: string; name: string }>();
+            const locationNamesById = new Map(
+              (locationRows.results || []).map((row) => [
+                String(row.id),
+                String(row.name),
+              ]),
+            );
+            locationNames = {
+              from: previousLocationId
+                ? locationNamesById.get(previousLocationId) || null
+                : null,
+              to: nextLocationId
+                ? locationNamesById.get(nextLocationId) || null
+                : null,
+            };
+          }
+        }
+
+        if (b.specialties !== undefined) {
+          const previousSpecialties = JSON.parse(
+            String(current.specialties_json || "[]"),
+          ) as unknown[];
+          const nextSpecialties = b.specialties as unknown[];
+          if (
+            JSON.stringify(previousSpecialties) !==
+            JSON.stringify(nextSpecialties)
+          ) {
+            transferChanges.specialties_json = {
+              from: JSON.stringify(previousSpecialties),
+              to: JSON.stringify(nextSpecialties),
+            };
+          }
+        }
+
+        const assignmentChanged =
+          Object.keys(transferChanges).length > 0;
+        let lifecycleMetadata:
+          | Awaited<ReturnType<typeof getLifecycleWriteMetadata>>
+          | null = null;
+
+        if (assignmentChanged) {
+          try {
+            lifecycleMetadata = await getLifecycleWriteMetadata(
+              env.DB,
+              env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
+            );
+          } catch {
+            return json(
+              {
+                error: "تعذر حفظ سجل موقع الموظف واختصاصه التاريخي؛ لم يتم تحديث البيانات.",
+              },
+              503,
+              origin,
+            );
+          }
+        }
+
         values.push(id);
-        try {
-          await env.DB.prepare(
+        const statements: D1PreparedStatement[] = [
+          env.DB.prepare(
             `UPDATE employees SET ${sets.join(",")} WHERE id=?`,
-          )
-            .bind(...values)
-            .run();
+          ).bind(...values),
+        ];
+
+        if (assignmentChanged && lifecycleMetadata) {
+          const reason = "تحديث موقع الموظف أو اختصاصه";
+          statements.push(
+            ...buildEmployeeTransferHistoryStatements(
+              env.DB,
+              actor,
+              id,
+              transferChanges,
+              reason,
+              lifecycleMetadata,
+              "employee-admin-update",
+              locationNames ? { locationNames } : {},
+            ),
+          );
+        }
+
+        try {
+          await env.DB.batch(statements);
         } catch {
           return json(
             {
-              error: "تعذر تحديث بيانات الموظف",
+              error: "تعذر تحديث بيانات الموظف أو حفظ سجل التغيير التاريخي",
             },
             409,
             origin,
