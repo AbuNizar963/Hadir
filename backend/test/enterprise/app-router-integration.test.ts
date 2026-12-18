@@ -767,6 +767,20 @@ test("location rename and deletion preserve history, reassign employees, and mer
     200,
     await concurrentColorResponse.text(),
   );
+
+  const preserveColorResponse = await updateLocation({
+    id: "site-other",
+    name: "موقع آخر",
+    lat: 36.4,
+    lng: 37.3,
+    radiusMeters: 100,
+  });
+  assert.equal(
+    preserveColorResponse.status,
+    200,
+    await preserveColorResponse.text(),
+  );
+
   const renameEvent = await DB.prepare(
     "SELECT data_json AS data FROM employee_lifecycle_events WHERE employee_id='location-history-employee' AND event_type='TRANSFER' ORDER BY created_at,id LIMIT 1",
   ).first<any>();
