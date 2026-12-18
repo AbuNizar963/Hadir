@@ -561,3 +561,78 @@ test("deleting a specialty clears it from every linked employee and preserves ot
   assert.equal(audit.actor_id, "specialty-owner");
   assert.equal(audit.reason, "حذف اختصاص وإلغاء ارتباطه من الموظفين");
 });
+
+
+test("employee location history preserves assignment periods across transfers", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec(`
+    INSERT OR IGNORE INTO locations(id,name,lat,lng,radius_meters)
+      VALUES ('main','المقر الرئيسي',0,0,100),('history-branch','فرع الاختبار',1,1,100);
+    INSERT INTO employees(id,job_number,name,status,location_id)
+      VALUES ('history-employee','9901','موظف سجل المواقع','active','main');
+  `);
+  await DB.prepare("UPDATE employees SET location_id='history-branch' WHERE id='history-employee'").run();
+  await DB.prepare("UPDATE employees SET location_id='main' WHERE id='history-employee'").run();
+  const history = await DB.prepare(
+    "SELECT location_id,effective_from,effective_to,source FROM employee_location_history WHERE employee_id=? ORDER BY effective_from ASC,recorded_at ASC",
+  ).bind("history-employee").all<any>();
+  assert.equal(history.results.length, 3);
+  assert.equal(history.results[0].location_id, "main");
+  assert.ok(history.results[0].effective_to);
+  assert.equal(history.results[1].location_id, "history-branch");
+  assert.ok(history.results[1].effective_to);
+  assert.equal(history.results[2].location_id, "main");
+  assert.equal(history.results[2].effective_to, null);
+  assert.ok(history.results.every((row: any) => row.source === "employee-assignment"));
+});
+
+test("deleting a non-main location reassigns employees to headquarters and removes its pin color", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL, user_type TEXT NOT NULL,
+      role TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, revoked_at TEXT
+    );
+    INSERT OR IGNORE INTO locations(id,name,lat,lng,radius_meters)
+      VALUES ('main','المقر الرئيسي',0,0,100),('branch-delete','فرع للحذف',1,1,100);
+    INSERT INTO employees(id,job_number,name,status,location_id)
+      VALUES ('delete-location-employee','9902','موظف الفرع','active','branch-delete');
+    INSERT INTO settings(key,value) VALUES('locationColors','{"branch-delete":"#dc2626"}')
+      ON CONFLICT(key) DO UPDATE SET value=excluded.value;
+    INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at)
+      VALUES('location-owner','location-owner','hash','مالك المواقع','owner',1,'2026-01-01');
+  `);
+  const token = "delete-location-integration-token";
+  const now = new Date().toISOString();
+  await DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind("location-session", "location-owner", "admin", "owner", await tokenHash(token), now, now).run();
+  const response = await app.fetch(
+    new Request("https://hadir.local/api/locations/branch-delete", {
+      method: "DELETE", headers: { authorization: `Bearer ${token}` },
+    }),
+    { DB: DB as any } as any, {} as ExecutionContext,
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, reassignedTo: "main" });
+  const employee = await DB.prepare(
+    "SELECT location_id AS locationId FROM employees WHERE id='delete-location-employee'",
+  ).first<any>();
+  assert.equal(employee.locationId, "main");
+  const deletedLocation = await DB.prepare(
+    "SELECT id FROM locations WHERE id='branch-delete'",
+  ).first<any>();
+  assert.equal(deletedLocation, null);
+  const colors = await DB.prepare(
+    "SELECT value FROM settings WHERE key='locationColors'",
+  ).first<{ value: string }>();
+  assert.equal(JSON.parse(colors?.value || "{}")["branch-delete"], undefined);
+  const mainDelete = await app.fetch(
+    new Request("https://hadir.local/api/locations/main", {
+      method: "DELETE", headers: { authorization: `Bearer ${token}` },
+    }),
+    { DB: DB as any } as any, {} as ExecutionContext,
+  );
+  assert.equal(mainDelete.status, 400);
+});
