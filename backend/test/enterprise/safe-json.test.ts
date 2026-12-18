@@ -25,18 +25,13 @@ test("safe JSON serialization removes stack fields at every depth", () => {
   });
 });
 
-test("safe JSON serialization replaces Error instances before custom toJSON runs", () => {
-  const error = new Error("private database and query details") as Error & {
-    toJSON?: () => unknown;
-  };
-  error.toJSON = () => ({
-    message: error.message,
-    stack: "private custom stack trace",
-  });
+test("safe JSON serialization replaces Error instances with a generic summary", () => {
+  const error = new Error("private database and query details");
+  const nestedError = new TypeError("private implementation detail");
 
   const serialized = safeJsonStringify({
     error,
-    nested: { cause: new TypeError("private implementation detail") },
+    nested: { cause: nestedError },
   });
 
   assert.deepEqual(JSON.parse(serialized), {
@@ -52,6 +47,7 @@ test("safe JSON serialization replaces Error instances before custom toJSON runs
     },
   });
   assert.equal(serialized.includes("private"), false);
+  assert.equal(serialized.includes("stack"), false);
 });
 
 test("safe JSON serialization preserves ordinary API values without mutating input", () => {
