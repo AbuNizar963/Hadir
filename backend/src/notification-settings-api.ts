@@ -1,7 +1,7 @@
 import {
   type NotificationPushPayload,
 } from "./notification-outbox";
-import { administratorCanAccessEmployee } from "./organizational-scope";
+
 
 export type NotificationRole = "employee" | "manager" | "supervisor" | "owner";
 export type NotificationEventKey =
