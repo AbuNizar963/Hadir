@@ -596,23 +596,23 @@ test("manager HR leave listing filters scope in one SQL query", async () => {
 });
 
 test("manager HR leave listing reports a database failure instead of returning an empty success", async () => {
-  const failingDb = {
-    prepare() {
-      return {
-        bind() {
-          return {
-            async all() {
-              throw new Error("forced scoped leave query failure");
-            },
-          };
-        },
-      };
-    },
+  const d1 = createTestDb();
+  seed(d1);
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = (sql: string) => {
+    if (
+      /FROM hr_leave_requests r\s+INNER JOIN employees e ON e\.id=r\.employee_id/i.test(sql) &&
+      /FROM admin_accounts a/i.test(sql)
+    ) {
+      throw new Error("forced scoped leave query failure");
+    }
+    return originalPrepare(sql);
   };
 
   const response = await handleHrLeaveApi(
     request("/api/hr/leave-requests"),
-    { DB: failingDb as any },
+    { DB: db as any },
     manager,
     "*",
   );
