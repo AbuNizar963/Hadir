@@ -958,7 +958,10 @@ export default {
       try {
         return await saveEmployee(req, env, decodeURIComponent(match[1]), a, o);
       } catch (error) {
+        const requestId =
+          req.headers.get("x-request-id")?.trim() || crypto.randomUUID();
         console.error("employee save failed", {
+          requestId,
           employeeId: decodeURIComponent(match[1]),
           errorName: error instanceof Error ? error.name : "UnknownError",
           errorMessage:
@@ -969,6 +972,7 @@ export default {
         return json(
           {
             error: "تعذر حفظ بيانات الموظف",
+            requestId,
           },
           500,
           o,

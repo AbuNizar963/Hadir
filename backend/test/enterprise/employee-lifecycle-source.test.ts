@@ -265,3 +265,15 @@ test("employee boolean controls reject malformed values instead of coercing trut
   }
   assert.deepEqual(validateEmployeeBooleanFields({}), { ok: true });
 });
+
+
+test("unexpected employee-save failures return a traceable request ID", () => {
+  const routeStart = employeeSaveSource.indexOf(
+    'if (match && req.method === "PATCH")',
+  );
+  const route = employeeSaveSource.slice(routeStart);
+  assert.ok(routeStart >= 0);
+  assert.match(route, /const requestId =\s*req\.headers\.get\("x-request-id"\)\?\.trim\(\) \|\| crypto\.randomUUID\(\)/);
+  assert.match(route, /error: "تعذر حفظ بيانات الموظف",\s*requestId,/);
+  assert.match(route, /console\.error\("employee save failed",\s*\{\s*requestId,/);
+});
