@@ -1,0 +1,79 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { handleWorkforce } from "../../src/workforce";
+
+test("workforce live paginates employees and keeps global summary totals", async () => {
+  const employeeQuery =
+    "SELECT id,job_number AS jobNumber,name,status,role,work_start_time AS workStartTime";
+  let employeeSql = "";
+  const db = {
+    prepare(sql: string) {
+      employeeSql = sql.includes(employeeQuery) ? sql : employeeSql;
+      return {
+        bind(..._args: unknown[]) {
+          return {
+            async all() {
+              if (sql.includes(employeeQuery))
+                return {
+                  results: [
+                    { id: "emp-21", name: "Employee 21", status: "active" },
+                    { id: "emp-22", name: "Employee 22", status: "inactive" },
+                  ],
+                };
+              return { results: [] };
+            },
+            async first() {
+              return null;
+            },
+            async run() {
+              return { meta: { changes: 0 } };
+            },
+          };
+        },
+        async all() {
+          if (sql.includes("GROUP BY type"))
+            return { results: [{ type: "check-in", count: 7 }] };
+          return { results: [] };
+        },
+        async first() {
+          if (sql.includes("COUNT(*) AS total")) return { total: 45, active: 40 };
+          return null;
+        },
+      };
+    },
+  } as any;
+
+  const response = await handleWorkforce(
+    new Request("https://hadir.local/api/workforce/live?page=2&pageSize=20"),
+    { DB: db },
+    { id: "manager-1", role: "manager" },
+    "/api/workforce/live",
+  );
+  assert.equal(response.status, 200);
+  const payload = await response.json() as any;
+  assert.equal(payload.employees.length, 2);
+  assert.deepEqual(payload.pagination, {
+    page: 2,
+    pageSize: 20,
+    total: 45,
+    totalPages: 3,
+  });
+  assert.deepEqual(payload.summary, {
+    total: 45,
+    active: 40,
+    checkedIn: 7,
+    checkedOut: 0,
+  });
+  assert.match(employeeSql, /ORDER BY name,id LIMIT \? OFFSET \?/);
+});
+
+test("workforce live rejects unsafe pagination values", async () => {
+  const db = { prepare() { throw new Error("database must not be queried"); } } as any;
+  const response = await handleWorkforce(
+    new Request("https://hadir.local/api/workforce/live?page=1&pageSize=101"),
+    { DB: db },
+    { id: "manager-1", role: "manager" },
+    "/api/workforce/live",
+  );
+  assert.equal(response.status, 400);
+});
