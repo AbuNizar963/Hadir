@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createTestDb } from "./d1";
 import { handleEnterpriseApi } from "../../src/enterprise/api";
+import { getNotificationRecipients } from "../../src/notification-settings-api";
+import { handleHrLeaveApi } from "../../src/hr-leaves";
 import { resolveEffectiveAttendancePolicies, resolveEffectiveAttendancePolicy } from "../../src/enterprise/policies";
 import { handleDailyStatus } from "../../src/attendance-engine";
 import { runAutomaticAttendance } from "../../src/attendance-engine-automatic-commands";
@@ -2446,3 +2448,206 @@ test("event listing includes an event amended into the requested historical loca
   assert.equal(data.events[0].idempotencyKey, "amended-event-source-01");
   assert.equal(data.events[0].effectiveOccurredAt, "2026-03-02T09:00:00.000Z");
 });
+
+test("notification recipients use one scoped join and preserve owner and manager eligibility", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("UPDATE employees SET branch_id='branch-a',department_id='sales' WHERE id='emp-1'");
+  d1.DB.exec("UPDATE admin_accounts SET branch_id='branch-a',department_id='sales' WHERE id='mgr-1'");
+  d1.DB.exec(
+    "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,branch_id,department_id,created_at) VALUES('own-1','owner','hash','مالك','owner',1,NULL,NULL,NULL,'2026-01-01'),('mgr-2','other-mgr','hash','مدير آخر','manager',1,'org-1','branch-b','sales','2026-01-01')",
+  );
+
+  let recipientScopeQueries = 0;
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = (sql: string) => {
+    if (/FROM admin_accounts a\s+LEFT JOIN employees e ON e\.id=\?/i.test(sql)) {
+      recipientScopeQueries += 1;
+    }
+    return originalPrepare(sql);
+  };
+
+  const recipients = await getNotificationRecipients(
+    db,
+    "emp-1",
+    ["manager", "owner", "manager"],
+  );
+  assert.deepEqual(
+    recipients,
+    [
+      { id: "own-1", role: "owner" },
+      { id: "mgr-1", role: "manager" },
+    ],
+  );
+  assert.equal(recipientScopeQueries, 1);
+
+  const missingEmployeeRecipients = await getNotificationRecipients(
+    db,
+    "missing-employee-id",
+    ["manager", "owner"],
+  );
+  assert.deepEqual(missingEmployeeRecipients, [
+    { id: "own-1", role: "owner" },
+  ]);
+  assert.equal(recipientScopeQueries, 2);
+});
+
+
+test("manager request listing filters employee scope in one SQL query", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("UPDATE employees SET branch_id='branch-a' WHERE id='emp-1'");
+  d1.DB.exec("UPDATE employees SET branch_id='branch-b' WHERE id='emp-2'");
+  d1.DB.exec("UPDATE admin_accounts SET branch_id='branch-a' WHERE id='mgr-1'");
+  d1.DB.exec(
+    "INSERT INTO requests(id,employee_id,employee_name,job_number,type,reason,status,created_at) VALUES('request-in','emp-1','أحمد','100','permission','ضمن النطاق','pending','2026-04-01'),('request-out','emp-2','سارة','101','permission','خارج النطاق','pending','2026-04-02')",
+  );
+
+  let scopedRequestQueries = 0;
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = (sql: string) => {
+    if (/FROM requests r LEFT JOIN request_time_intervals p ON p\.request_id=r\.id\s+WHERE EXISTS/i.test(sql)) {
+      scopedRequestQueries += 1;
+    }
+    return originalPrepare(sql);
+  };
+
+  const response = await handleRequests(
+    request("/api/requests"),
+    { DB: db as any },
+    manager,
+    "*",
+  );
+  assert.equal(response.status, 200);
+  const rows = await response.json() as Array<{ id: string }>;
+  assert.deepEqual(rows.map((row) => row.id), ["request-in"]);
+  assert.equal(scopedRequestQueries, 1);
+});
+
+test("manager request listing reports a database failure instead of returning an empty success", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = (sql: string) => {
+    if (/FROM requests r LEFT JOIN request_time_intervals p ON p\.request_id=r\.id\s+WHERE EXISTS/i.test(sql)) {
+      throw new Error("forced scoped request query failure");
+    }
+    return originalPrepare(sql);
+  };
+
+  const response = await handleRequests(
+    request("/api/requests"),
+    { DB: db as any },
+    manager,
+    "*",
+  );
+
+  assert.equal(response.status, 500);
+  const body = await response.json() as { error?: string };
+  assert.equal(body.error, "تعذر تحميل الطلبات");
+  assert.equal(JSON.stringify(body).includes("forced scoped request query failure"), false);
+});
+
+
+test("manager HR leave listing filters scope in one SQL query", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec(
+    "UPDATE employees SET branch_id='branch-a' WHERE id='emp-1'",
+  );
+  d1.DB.exec(
+    "UPDATE employees SET branch_id='branch-b' WHERE id='emp-2'",
+  );
+  d1.DB.exec(
+    "UPDATE admin_accounts SET branch_id='branch-a' WHERE id='mgr-1'",
+  );
+  d1.DB.exec(
+    "INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-annual','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')",
+  );
+  d1.DB.exec(
+    "INSERT INTO employees(id,job_number,name,status,organization_id) VALUES('emp-unassigned','102','موظف دون مؤسسة','active',NULL)",
+  );
+  d1.DB.exec(
+    "INSERT INTO hr_leave_requests(id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,created_by,created_at,updated_at) VALUES('leave-in','emp-1','lt-annual','2026-04-01T08:00:00Z','2026-04-01T16:00:00Z',480,'ضمن النطاق','pending','leave-in-scope-key','emp-1','2026-03-01','2026-03-01'),('leave-out','emp-2','lt-annual','2026-04-02T08:00:00Z','2026-04-02T16:00:00Z',480,'خارج النطاق','pending','leave-out-scope-key','emp-2','2026-03-01','2026-03-01'),('leave-unassigned','emp-unassigned','lt-annual','2026-04-03T08:00:00Z','2026-04-03T16:00:00Z',480,'موظف بلا مؤسسة','pending','leave-unassigned-key','emp-unassigned','2026-03-01','2026-03-01')",
+  );
+
+  let scopedLeaveQueries = 0;
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = (sql: string) => {
+    if (
+      /FROM hr_leave_requests r\s+INNER JOIN employees e ON e\.id=r\.employee_id/i.test(sql) &&
+      /FROM admin_accounts a/i.test(sql)
+    ) {
+      scopedLeaveQueries += 1;
+    }
+    return originalPrepare(sql);
+  };
+
+  const response = await handleHrLeaveApi(
+    request("/api/hr/leave-requests"),
+    { DB: db as any },
+    manager,
+    "*",
+  );
+  assert.equal(response?.status, 200);
+  const rows = await response!.json() as Array<{ id: string }>;
+  assert.deepEqual(rows.map((row) => row.id), ["leave-in"]);
+  assert.equal(scopedLeaveQueries, 1);
+
+  const outOfScope = await handleHrLeaveApi(
+    request("/api/hr/leave-requests?employeeId=emp-2"),
+    { DB: db as any },
+    manager,
+    "*",
+  );
+  assert.equal(outOfScope?.status, 403);
+
+  d1.DB.exec(
+    "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,created_at) VALUES('mgr-empty-scope','mgr-empty-scope','hash','مدير بنطاق فارغ','manager',1,'','2026-01-01')",
+  );
+  d1.DB.exec(
+    "UPDATE employees SET organization_id='',branch_id=NULL,department_id=NULL WHERE id='emp-2'",
+  );
+  const emptyScopeResponse = await handleHrLeaveApi(
+    request("/api/hr/leave-requests"),
+    { DB: db as any },
+    { id: "mgr-empty-scope", name: "مدير بنطاق فارغ", role: "manager" },
+    "*",
+  );
+  assert.equal(emptyScopeResponse?.status, 200);
+  assert.deepEqual(await emptyScopeResponse!.json(), []);
+  assert.equal(scopedLeaveQueries, 2);
+});
+
+test("manager HR leave listing reports a database failure instead of returning an empty success", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = (sql: string) => {
+    if (
+      /FROM hr_leave_requests r\s+INNER JOIN employees e ON e\.id=r\.employee_id/i.test(sql) &&
+      /FROM admin_accounts a/i.test(sql)
+    ) {
+      throw new Error("forced scoped leave query failure");
+    }
+    return originalPrepare(sql);
+  };
+
+  const response = await handleHrLeaveApi(
+    request("/api/hr/leave-requests"),
+    { DB: db as any },
+    manager,
+    "*",
+  );
+
+  assert.equal(response?.status, 500);
+  const body = await response!.json() as { error?: string };
+  assert.equal(body.error, "تعذر تحميل طلبات الإجازات");
+  assert.equal(JSON.stringify(body).includes("forced scoped leave query failure"), false);
+});
+
