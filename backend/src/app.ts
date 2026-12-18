@@ -589,16 +589,16 @@ export default {
         String(value ?? "")
           .normalize("NFC")
           .trim()
-          .replace(/\\s+/g, " ")
+          .replace(/\s+/g, " ")
           .toLocaleLowerCase();
       const oldName = String(payload.oldName ?? "")
         .normalize("NFC")
         .trim()
-        .replace(/\\s+/g, " ");
+        .replace(/\s+/g, " ");
       const newName = String(payload.newName ?? "")
         .normalize("NFC")
         .trim()
-        .replace(/\\s+/g, " ");
+        .replace(/\s+/g, " ");
       const oldKey = normalizeSpecialty(oldName);
       const newKey = normalizeSpecialty(newName);
       if (!oldKey || !newKey || oldName.length > 100 || newName.length > 100)
