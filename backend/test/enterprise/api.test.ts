@@ -1848,6 +1848,38 @@ test("concurrent request reviewers cannot both transition the same pending reque
 });
 
 
+test("manager request listing filters employee scope in one SQL query", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("UPDATE employees SET branch_id='branch-a' WHERE id='emp-1'");
+  d1.DB.exec("UPDATE employees SET branch_id='branch-b' WHERE id='emp-2'");
+  d1.DB.exec("UPDATE admin_accounts SET branch_id='branch-a' WHERE id='mgr-1'");
+  d1.DB.exec(
+    "INSERT INTO requests(id,employee_id,employee_name,job_number,type,reason,status,created_at) VALUES('request-in','emp-1','أحمد','100','permission','ضمن النطاق','pending','2026-04-01'),('request-out','emp-2','سارة','101','permission','خارج النطاق','pending','2026-04-02')",
+  );
+
+  let scopedRequestQueries = 0;
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = (sql: string) => {
+    if (/FROM requests r LEFT JOIN request_time_intervals p ON p\.request_id=r\.id\s+WHERE EXISTS/i.test(sql)) {
+      scopedRequestQueries += 1;
+    }
+    return originalPrepare(sql);
+  };
+
+  const response = await handleRequests(
+    request("/api/requests"),
+    { DB: db as any },
+    manager,
+    "*",
+  );
+  assert.equal(response.status, 200);
+  const rows = await response.json() as Array<{ id: string }>;
+  assert.deepEqual(rows.map((row) => row.id), ["request-in"]);
+  assert.equal(scopedRequestQueries, 1);
+});
+
 test("request notifications are limited to managers in the employee scope and global owners", async () => {
   const d1 = createTestDb();
   seed(d1);
