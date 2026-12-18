@@ -189,8 +189,6 @@ const checks = [
       reportApi.includes('deviceId.startsWith("CENTRAL_AUTO:")') &&
       factBuilder.includes("central-engine-timezone-v12-employee-assignment-history"),
   ],
-];
-
 
   [
     "Attendance-center API returns the canonical report and read-only integrity contract",
@@ -230,6 +228,7 @@ const checks = [
       workbookExport.includes("const rawSource = String(row.attendanceSource || \"\").trim()") &&
       workbookExport.includes("const specialty = rawSource"),
   ],
+];
 
 const failed = checks.filter(([, passed]) => !passed);
 for (const [name, passed] of checks) {
