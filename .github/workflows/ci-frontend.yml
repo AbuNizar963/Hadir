@@ -29,7 +29,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -91,3 +91,33 @@ jobs:
         env:
           VITE_BASE_PATH: /
         run: bun run build
+      - name: Install Playwright Chromium
+        run: bunx playwright install --with-deps chromium
+      - name: Run browser-level functional regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          bun run preview -- --host 127.0.0.1 --port 4173 > /tmp/hadir-vite-preview.log 2>&1 &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+
+          ready=false
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:4173/ > /dev/null; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+
+          if [ "$ready" != true ]; then
+            cat /tmp/hadir-vite-preview.log
+            echo "::error::Vite preview server did not become ready."
+            exit 1
+          fi
+
+          export BASE_URL="http://127.0.0.1:4173"
+          bun run test:e2e:attendance-dashboard
+          bun run test:e2e:manager-login-read-only
+          node scripts/e2e/manager-audit-offline-cache.mjs
