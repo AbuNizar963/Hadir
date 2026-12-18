@@ -17,6 +17,7 @@ type FactRow = {
   jobNumber: string | null;
   employeeName: string;
   locationId: string | null;
+  locationName?: string | null;
   status: string;
   scheduleType: string;
   scheduledStart: string | null;
@@ -419,6 +420,7 @@ async function loadFacts(
     f.job_number AS jobNumber,
     f.employee_name AS employeeName,
     f.location_id AS locationId,
+    json_extract(f.schedule_snapshot_json, '$.assignment.locationName') AS locationName,
     f.status AS status,
     f.schedule_type AS scheduleType,
     f.scheduled_start AS scheduledStart,
@@ -573,6 +575,9 @@ function toPublicRow(row: FactRow) {
     employeeName: row.employeeName,
     jobNumber: row.jobNumber,
     locationId: row.locationId,
+    locationName: typeof assignmentSnapshot.locationName === "string"
+      ? assignmentSnapshot.locationName
+      : row.locationName || null,
     specialties: Array.isArray(assignmentSnapshot.specialties)
       ? assignmentSnapshot.specialties.map(String)
       : [],
