@@ -36,10 +36,12 @@ import {
 export { HadirRealtime };
 
 type Env = NotificationAutomationEnv & {
+  REALTIME: DurableObjectNamespace;
   REPORT_ARCHIVES?: R2Bucket;
   LEAVE_ATTACHMENTS?: R2Bucket;
   HR_LEAVE_ATTACHMENT_RETENTION_DAYS?: string;
   PROFILE_IMAGES?: R2Bucket;
+  BROWSER?: BrowserRun;
   APP_ORIGIN?: string;
   APP_ORIGINS?: string;
   VAPID_PUBLIC_KEY?: string;
