@@ -427,8 +427,15 @@ export async function listScheduleAssignmentsForEmployees(
     ...new Set(employeeIds.map((id) => String(id || "").trim()).filter(Boolean)),
   ];
 
-  for (let offset = 0; offset < uniqueIds.length; offset += 400) {
-    const batch = uniqueIds.slice(offset, offset + 400);
+  for (
+    let offset = 0;
+    offset < uniqueIds.length;
+    offset += MAX_D1_BOUND_PARAMETERS
+  ) {
+    const batch = uniqueIds.slice(
+      offset,
+      offset + MAX_D1_BOUND_PARAMETERS,
+    );
     if (!batch.length) continue;
 
     const placeholders = batch.map(() => "?").join(",");
