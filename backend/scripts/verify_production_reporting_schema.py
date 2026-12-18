@@ -101,7 +101,7 @@ def validate_reporting_row(row):
     return counts
 
 
-def query_d1(sql):
+def query_d1():
     command = [
         "npx",
         "wrangler",
@@ -111,7 +111,7 @@ def query_d1(sql):
         "--remote",
         "--json",
         "--command",
-        sql,
+        REPORTING_PREFLIGHT_SQL,
     ]
 
     for attempt in range(3):
@@ -171,7 +171,7 @@ def query_d1(sql):
 
 
 def main():
-    rows = query_d1(REPORTING_PREFLIGHT_SQL)
+    rows = query_d1()
     if len(rows) != 1:
         raise ValueError(
             "Production D1 reporting preflight expected exactly one row; received "
