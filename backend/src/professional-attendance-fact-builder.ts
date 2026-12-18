@@ -121,7 +121,7 @@ export function reconstructEmployeeAssignment(
     try {
       data = JSON.parse(String(event.dataJson || "{}"));
     } catch {
-      if (effectiveDate > day) {
+      if (eventType === "TRANSFER" && effectiveDate > day) {
         completeLocationHistory = false;
         completeSpecialtyHistory = false;
       }
