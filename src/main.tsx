@@ -16,7 +16,7 @@ import "./styles/workforce-card-polish.css";
 import "./styles/attendance-actions.css";
 import { seedIfEmpty } from "@/lib/storage";
 import { initializeTheme } from "@/lib/theme";
-import { installGlobalDiagnostics } from "@/lib/systemDiagnostics";
+import { installGlobalDiagnostics, recordDiagnostic } from "@/lib/systemDiagnostics";
 import { startRealtimeSync } from "@/lib/realtime";
 import { installApiCredentials } from "@/lib/apiCredentials";
 import { installDeviceDirectoryEnhancer } from "./deviceDirectoryEnhancer";
@@ -92,7 +92,18 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
       });
     };
 
-    void registerServiceWorker().catch(() => undefined);
+    void registerServiceWorker().catch((error: unknown) => {
+      recordDiagnostic(
+        "warning",
+        "SERVICE_WORKER_REGISTRATION_FAILED",
+        "تعذر تسجيل عامل الخدمة؛ سيستمر التطبيق دون ميزات التحديث والعمل دون اتصال.",
+        error,
+        {
+          operation: "serviceWorker.register",
+          route: window.location.pathname,
+        },
+      );
+    });
   });
 }
 
