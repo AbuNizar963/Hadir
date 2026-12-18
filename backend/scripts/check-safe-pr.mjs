@@ -342,6 +342,7 @@ DROP TRIGGER IF EXISTS trg_attendance_reporting_source_after_events_update;
         "CREATE TRIGGER IF NOT EXISTS employee_location_history_delete AFTER DELETE ON employees BEGIN UPDATE employee_location_history SET effective_to = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE employee_id = OLD.id AND effective_to IS NULL",
         "CREATE TRIGGER IF NOT EXISTS trg_locations_reassign_on_delete BEFORE DELETE ON locations WHEN OLD.id <> 'main' BEGIN UPDATE employees SET location_id = 'main' WHERE location_id = OLD.id",
         "CREATE TRIGGER IF NOT EXISTS trg_locations_protect_main_delete BEFORE DELETE ON locations WHEN OLD.id = 'main' BEGIN SELECT RAISE(ABORT, 'لا يمكن حذف المقر الرئيسي')",
+        "CREATE TRIGGER IF NOT EXISTS employee_location_history_location_rename AFTER UPDATE OF name ON locations WHEN OLD.name IS NOT NEW.name BEGIN UPDATE employee_location_history SET location_name = NEW.name WHERE location_id = NEW.id",
       ];
       const actualLocationHistoryTriggers = statements
         .map(normalizeStatement)
