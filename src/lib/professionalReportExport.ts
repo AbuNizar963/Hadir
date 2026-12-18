@@ -30,6 +30,7 @@ export type ProfessionalReportSummary = {
 export type ProfessionalReportDay = {
   employee: string;
   jobNumber?: string | number | null;
+  location?: string;
   specialty?: string;
   date: string;
   day: string;
@@ -332,6 +333,7 @@ export function downloadProfessionalAttendanceReport(args: ExportArgs) {
   const detailHeader: ExcelCell[] = [
     "الموظف",
     "الرقم الوظيفي",
+    "موقع العمل",
     "نوع العمل",
     "مصدر الحضور",
     "التاريخ",
@@ -353,6 +355,7 @@ export function downloadProfessionalAttendanceReport(args: ExportArgs) {
       [
         r.employee,
         r.jobNumber ?? "",
+        r.location || "غير محدد",
         r.specialty,
         r.attendanceSource,
         r.date,
@@ -399,6 +402,7 @@ export function downloadProfessionalAttendanceReport(args: ExportArgs) {
   const absenceHeader: ExcelCell[] = [
     "الموظف",
     "الرقم الوظيفي",
+    "موقع العمل",
     "نوع العمل",
     "مصدر الحضور",
     "تاريخ الغياب",
@@ -411,6 +415,7 @@ export function downloadProfessionalAttendanceReport(args: ExportArgs) {
       [
         r.employee,
         r.jobNumber ?? "",
+        r.location || "غير محدد",
         r.specialty,
         r.attendanceSource,
         r.date,

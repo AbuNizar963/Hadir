@@ -623,6 +623,11 @@ export default function DailyAttendanceReports() {
     [employeeSummary],
   );
 
+  const getReportLocationName = (row: ProfessionalAttendanceRow) =>
+    row.locationName ||
+    reportSettings.locations?.find((location) => String(location.id) === String(row.locationId))?.name ||
+    (row.locationId ? `موقع سابق (${row.locationId})` : "غير محدد");
+
   const exportExcel = () => {
     if (!report) return;
 
@@ -645,6 +650,7 @@ export default function DailyAttendanceReports() {
       dailyRows: rows.map((row) => ({
         employee: row.employeeName,
         jobNumber: row.jobNumber,
+        location: getReportLocationName(row),
         specialty: row.attendanceSource,
         date: row.attendanceDay,
         day: row.attendanceDay,
@@ -663,6 +669,7 @@ export default function DailyAttendanceReports() {
         .map((row) => ({
           employee: row.employeeName,
           jobNumber: row.jobNumber,
+          location: getReportLocationName(row),
           specialty: row.attendanceSource,
           date: row.attendanceDay,
           day: row.attendanceDay,
@@ -691,6 +698,7 @@ export default function DailyAttendanceReports() {
         "التاريخ",
         "الموظف",
         "الرقم الوظيفي",
+        "موقع العمل",
         "الحالة",
         "جودة البيانات التاريخية",
         "الحضور",
@@ -705,6 +713,7 @@ export default function DailyAttendanceReports() {
         row.attendanceDay,
         row.employeeName,
         row.jobNumber || "",
+        getReportLocationName(row),
         labels[reportStatus(row)] || reportStatus(row),
         getAttendanceDataQualityLabel(row.historicalDataQuality),
         row.checkInAt || "",
