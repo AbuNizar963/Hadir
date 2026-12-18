@@ -262,12 +262,19 @@ export async function handleProfileImageRequest(
       .first<{ avatar: string | null }>();
     if (!row) return json({ error: "الموظف غير موجود" }, 404, origin);
     const storedKey = String(row.avatar || "");
-    if (isProfileImageKeyForEmployee(employeeId, storedKey)) {
-      await bucket.delete(storedKey).catch(() => undefined);
-    }
     await env.DB.prepare("UPDATE employees SET avatar=NULL WHERE id=?")
       .bind(employeeId)
       .run();
+
+    if (isProfileImageKeyForEmployee(employeeId, storedKey)) {
+      await bucket.delete(storedKey).catch((error) => {
+        console.warn(
+          "[profile-image] failed to delete detached R2 object",
+          error instanceof Error ? error.name : "UnknownError",
+        );
+      });
+    }
+
     return json({ ok: true }, 200, origin);
   }
 
