@@ -27,7 +27,7 @@ test("HTTP load workload uses only GET requests during the VU phase", () => {
 test("HTTP workload verifies current organization day before attendance-center load", () => {
   assert.match(httpScript, /api\/system\/timezone/);
   assert.match(httpScript, /target\.date !== currentOrganizationDay/);
-  assert.match(httpScript, /historical report requests are excluded/);
+  assert.match(httpScript, /historical attendance-center requests are excluded/);
 });
 
 test("load workloads include only explicit staging VU levels up to 1000", () => {
