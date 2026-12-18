@@ -59,7 +59,7 @@ test("monthly roster snapshots preserve month and specialty filtering while usin
   );
 });
 
-test("monthly roster recipient queries use a bounded date search", () => {
+test("monthly roster recipient queries use a bounded date search", async () => {
   const { d1 } = createTestDb();
   const queries = [
     {
