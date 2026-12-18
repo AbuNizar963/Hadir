@@ -774,6 +774,10 @@ test("employee location and specialty changes are captured together in immutable
     CREATE TABLE IF NOT EXISTS employee_checkout_policies (
       employee_id TEXT PRIMARY KEY,early_checkout_minutes INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS locations (
+      id TEXT PRIMARY KEY,name TEXT NOT NULL,lat REAL NOT NULL,lng REAL NOT NULL,radius_meters REAL NOT NULL
+    );
+    ALTER TABLE employees ADD COLUMN specialties_json TEXT NOT NULL DEFAULT '[]';
     INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at)
       VALUES('owner-assignment-history','owner-assignment-history','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z');
     INSERT INTO locations(id,name,lat,lng,radius_meters)
