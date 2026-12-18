@@ -832,6 +832,24 @@ test("employee location and specialty changes are captured together in immutable
     from: "الموقع السابق",
     to: "المقر الرئيسي",
   });
+
+  const invalidLocationResponse = await employeeSaveGateway.fetch(
+    new Request("https://hadir.test/api/employees/emp-assignment-history", {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ locationId: "missing-location" }),
+    }),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(invalidLocationResponse.status, 400, await invalidLocationResponse.text());
+  const unchangedEmployee = await d1.DB.prepare(
+    "SELECT location_id AS locationId FROM employees WHERE id='emp-assignment-history'",
+  ).first<any>();
+  assert.equal(unchangedEmployee?.locationId, "main");
 });
 
 
