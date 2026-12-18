@@ -168,6 +168,7 @@ export default {
           "settings_audit_log",
           "request_review_audit",
           "request_time_intervals",
+          "employee_location_history",
         ].filter((table) => !tables.has(table));
         for (const [table, column] of columnChecks) {
           if (!tables.has(table)) {
@@ -188,10 +189,13 @@ export default {
           "settings_audit_log_immutable_delete",
           "request_review_audit_immutable_update",
           "request_review_audit_immutable_delete",
+          "employee_location_history_insert",
+          "employee_location_history_update",
+          "employee_location_history_delete",
         ] as const;
         const triggerRows = await env.DB
           .prepare(
-            "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (?,?,?,?,?,?)",
+            "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (?,?,?,?,?,?,?,?,?)",
           )
           .bind(...requiredTriggers)
           .all<{ name: string }>();
@@ -215,6 +219,7 @@ export default {
               "request-review-audit-v1",
               "permission-time-intervals-v1",
               "employee-attendance-policy-v1",
+              "employee-location-history-v1",
             ],
             missingSchema,
           },
@@ -649,12 +654,19 @@ export default {
         }
         if (!Array.isArray(specialties)) continue;
         let changed = false;
-        const nextSpecialties = specialties.map((item) => {
+        const renamed = specialties.map((item) => {
           if (normalizeSpecialty(item) !== oldKey) return item;
           changed = true;
           return newName;
         });
         if (!changed) continue;
+        const seenSpecialties = new Set<string>();
+        const nextSpecialties = renamed.filter((item) => {
+          const key = normalizeSpecialty(item);
+          if (!key || seenSpecialties.has(key)) return false;
+          seenSpecialties.add(key);
+          return true;
+        });
         statements.push(
           env.DB.prepare("UPDATE employees SET specialties_json=? WHERE id=?")
             .bind(JSON.stringify(nextSpecialties), employee.id),
@@ -944,7 +956,7 @@ export default {
         !Number.isFinite(lng) || lng < -180 || lng > 180 ||
         !Number.isFinite(radiusMeters) || radiusMeters <= 0)
         return json({ error: "بيانات الموقع غير صحيحة" }, 400, origin);
-      await env.DB.prepare("INSERT INTO locations(id,name,lat,lng,radius_meters) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,lat=excluded.lat,lng=excluded.lng,radius_meters=excluded.radius_meters")
+      const colorPath = '$."' + id.replace(/["\\]/g, "\\      await env.DB.prepare("INSERT INTO locations(id,name,lat,lng,radius_meters) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,lat=excluded.lat,lng=excluded.lng,radius_meters=excluded.radius_meters")
         .bind(id, name, lat, lng, radiusMeters).run();
       const colorSetting = await env.DB.prepare("SELECT value FROM settings WHERE key='locationColors' LIMIT 1").first<{ value: string }>();
       let colors: Record<string, string> = {};
@@ -955,13 +967,29 @@ export default {
       if (color) colors[id] = color;
       else delete colors[id];
       await env.DB.prepare("INSERT INTO settings(key,value) VALUES('locationColors',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
-        .bind(JSON.stringify(colors)).run();
+        .bind(JSON.stringify(colors)).run();") + '"';
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO locations(id,name,lat,lng,radius_meters) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,lat=excluded.lat,lng=excluded.lng,radius_meters=excluded.radius_meters")
+          .bind(id, name, lat, lng, radiusMeters),
+        env.DB.prepare("INSERT INTO settings(key,value) VALUES('locationColors','{}') ON CONFLICT(key) DO NOTHING"),
+        color
+          ? env.DB.prepare("UPDATE settings SET value=json_set(CASE WHEN json_valid(value) THEN CASE WHEN json_type(value)='object' THEN value ELSE '{}' END ELSE '{}' END, ?, json(?)) WHERE key='locationColors'")
+              .bind(colorPath, JSON.stringify(color))
+          : env.DB.prepare("UPDATE settings SET value=json_remove(CASE WHEN json_valid(value) THEN CASE WHEN json_type(value)='object' THEN value ELSE '{}' END ELSE '{}' END, ?) WHERE key='locationColors'")
+              .bind(colorPath),
+      ]);
       return json({ ok: true, location: { id, name, lat, lng, radiusMeters, ...(color ? { color } : {}) } }, 200, origin);
     }
     if (path.startsWith("/api/locations/") && req.method === "DELETE") {
       if (!actor || !["owner", "manager"].includes(actor.role))
         return json({ error: "المالك أو المدير فقط" }, 403, origin);
       const id = decodeURIComponent(path.slice("/api/locations/".length));
+      if (id === "main")
+        return json({ error: "لا يمكن حذف المقر الرئيسي." }, 400, origin);
+      const mainLocation = await env.DB.prepare("SELECT id FROM locations WHERE id='main' LIMIT 1").first<{ id: string }>();
+      if (!mainLocation)
+        return json({ error: "تعذر حذف الموقع لأن المقر الرئيسي غير مهيأ." }, 409, origin);
+      const colorPath = '$."' + id.replace(/["\\]/g, "\\      const id = decodeURIComponent(path.slice("/api/locations/".length));
       await env.DB.prepare(
         "UPDATE employees SET location_id=NULL WHERE location_id=?",
       )
@@ -977,7 +1005,12 @@ export default {
             .bind(JSON.stringify(colors)).run();
         }
       } catch { /* Ignore optional color cleanup failures. */ }
-      return json({ ok: true }, 200, origin);
+      return json({ ok: true }, 200, origin);") + '"';
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM locations WHERE id=?").bind(id),
+        env.DB.prepare("UPDATE settings SET value=json_remove(CASE WHEN json_valid(value) THEN CASE WHEN json_type(value)='object' THEN value ELSE '{}' END ELSE '{}' END, ?) WHERE key='locationColors'").bind(colorPath),
+      ]);
+      return json({ ok: true, reassignedTo: "main" }, 200, origin);
     }
     if (path === "/api/notifications" && req.method === "GET") {
       if (!actor) return json({ error: "غير مصرح" }, 401, origin);
