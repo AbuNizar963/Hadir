@@ -879,9 +879,15 @@ export default function DailyAttendanceReports() {
                       const employee = employees.find(
                         (item) => String(item.id) === String(r.employeeId),
                       );
-                      const specialty = employee?.specialties
-                        ?.map((item) => String(item).trim())
-                        .find((item) => item && item.toLocaleLowerCase() !== "general") || "غير محدد";
+                      const specialtySource = r.assignmentHistoryQuality === "unverified"
+                        ? []
+                        : r.assignmentHistoryQuality === "current-day"
+                          ? employee?.specialties || []
+                          : r.specialties || [];
+                      const specialty = specialtySource
+                        .map((item) => String(item).trim())
+                        .find((item) => item && item.toLocaleLowerCase() !== "general") ||
+                        (r.assignmentHistoryQuality === "unverified" ? "غير موثق تاريخياً" : "غير محدد");
                       return (
                         <tr key={`${r.attendanceDay}-${r.employeeId}`}>
                           <td className="global-attendance-print-center">{index + 1}</td>
