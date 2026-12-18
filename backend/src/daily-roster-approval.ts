@@ -28,7 +28,7 @@ export async function dailyRosterSnapshot(
         ORDER BY roster_date,specialty,sort_order,employee_id`,
     )
     .bind(...params)
-    .all<any>();
+    .all();
   const normalized = (rows.results || []).map((row: any) => ({
     rosterDate: String(row.rosterDate || ""),
     specialty: String(row.specialty || ""),
