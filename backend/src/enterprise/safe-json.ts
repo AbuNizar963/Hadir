@@ -39,36 +39,25 @@ function sanitizeApiValue(
       return value.map((item) => sanitizeApiValue(item, ancestors));
     }
 
-    const {
-      stack: _stack,
-      componentStack: _componentStack,
-      stackTrace: _stackTrace,
-      componentStackTrace: _componentStackTrace,
-      stack_trace: _stackSnakeCase,
-      component_stack_trace: _componentSnakeCase,
-      ...recordWithoutStackDetails
-    } = value as Record<string, unknown>;
+    const record = value as Record<string, unknown>;
     const safeRecord: Record<string, unknown> = Object.create(null);
 
-    for (const [key, nestedValue] of Object.entries(recordWithoutStackDetails)) {
-      // JSON.stringify invokes an own toJSON method before serializing an
-      // object. Never copy that hook into the sanitized output: it could return
-      // the original, unsanitized object and reintroduce private stack data.
-      if (key === "toJSON") {
-        continue;
-      }
-
+    for (const key of Object.keys(record)) {
       const normalizedKey = key.replace(/[_-]/g, "").toLowerCase();
+
+      // Exclude diagnostic fields before reading their values. This prevents
+      // getters on stack properties from running during serialization.
       if (
         normalizedKey === "stack" ||
         normalizedKey === "componentstack" ||
         normalizedKey === "stacktrace" ||
-        normalizedKey === "componentstacktrace"
+        normalizedKey === "componentstacktrace" ||
+        key === "toJSON"
       ) {
         continue;
       }
 
-      safeRecord[key] = sanitizeApiValue(nestedValue, ancestors);
+      safeRecord[key] = sanitizeApiValue(record[key], ancestors);
     }
 
     return safeRecord;
