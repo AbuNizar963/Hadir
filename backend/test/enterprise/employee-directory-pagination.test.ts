@@ -16,6 +16,30 @@ async function tokenHash(token: string): Promise<string> {
     .replace(/=+$/g, "");
 }
 
+async function ensureEmployeeDirectoryColumns(
+  d1: ReturnType<typeof createTestDb>["d1"],
+) {
+  const existing = new Set(
+    d1.prepare("PRAGMA table_info(employees)").all<any>().results.map(
+      (column: any) => String(column.name),
+    ),
+  );
+  const optionalColumns: Array<[string, string]> = [
+    ["phone", "TEXT"],
+    ["device_id", "TEXT"],
+    ["device_label", "TEXT"],
+    ["avatar", "TEXT"],
+    ["role", "TEXT"],
+    ["specialties_json", "TEXT"],
+  ];
+
+  for (const [name, type] of optionalColumns) {
+    if (!existing.has(name)) {
+      d1.exec(`ALTER TABLE employees ADD COLUMN ${name} ${type}`);
+    }
+  }
+}
+
 async function createDirectorySession(
   d1: ReturnType<typeof createTestDb>["d1"],
   account: {
@@ -27,6 +51,7 @@ async function createDirectorySession(
     departmentId?: string | null;
   },
 ) {
+  await ensureEmployeeDirectoryColumns(d1);
   d1.exec(`
     CREATE TABLE IF NOT EXISTS auth_sessions (
       id TEXT PRIMARY KEY,
