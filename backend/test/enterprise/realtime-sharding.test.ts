@@ -160,6 +160,29 @@ test("fan-out retries failed shards once with the same event ID and reports pers
   assert.deepEqual([...eventIds], ["evt-retry"]);
 });
 
+test("recipient-specific events call only the recipient's deterministic shard", async () => {
+  const calls: string[] = [];
+  const namespace = {
+    idFromName: (name: string) => name,
+    get: (name: string) => ({
+      fetch: async () => {
+        calls.push(name);
+        return Response.json({ delivered: 1 });
+      },
+    }),
+  };
+
+  const result = await broadcastScopedRealtimeEvent(
+    { REALTIME: namespace },
+    { type: "employee-device-unbound", eventId: "evt-targeted" },
+    { organizationId: "org-a", branchId: "branch-a", departmentId: null, role: "staff" },
+    "employee-1",
+  );
+
+  assert.deepEqual(result, { ok: true, failedShards: 0, delivered: 1 });
+  assert.deepEqual(calls, [realtimeShardName("employee-1")]);
+});
+
 test("realtime scope comes only from an active persisted identity and fails closed", async () => {
   let query = "";
   let boundId = "";
