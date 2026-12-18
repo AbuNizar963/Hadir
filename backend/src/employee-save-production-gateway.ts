@@ -588,6 +588,26 @@ async function saveEmployee(
       };
     }
   }
+  let locationNames: { from: string | null; to: string | null } | undefined;
+  const locationChange = transferChanges.location_id;
+  if (locationChange) {
+    const locationIds = [locationChange.from, locationChange.to]
+      .map((value) => String(value ?? "").trim())
+      .filter(Boolean);
+    const locationNameById = new Map<string, string>();
+    if (locationIds.length) {
+      const placeholders = locationIds.map(() => "?").join(",");
+      const locationRows = await env.DB.prepare(
+        `SELECT id,name FROM locations WHERE id IN (${placeholders})`,
+      ).bind(...locationIds).all<{ id: string; name: string }>();
+      for (const row of locationRows.results || [])
+        locationNameById.set(String(row.id), String(row.name));
+    }
+    locationNames = {
+      from: locationChange.from == null ? null : locationNameById.get(String(locationChange.from)) || null,
+      to: locationChange.to == null ? null : locationNameById.get(String(locationChange.to)) || null,
+    };
+  }
   if (Object.keys(transferChanges).length) lifecycleEventTypes.push("TRANSFER");
   const textMap: Record<string, string> = {
     name: "name",
@@ -858,6 +878,7 @@ async function saveEmployee(
             previousStatus: currentStatus,
             nextStatus: requestedStatus,
             transferChanges,
+            locationNames,
             source: "employee-save",
           };
           statements.push(
