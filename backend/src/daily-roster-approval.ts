@@ -9,7 +9,7 @@ export function dailyRosterMonthBounds(month: string): {
   startDate: string;
   endDate: string;
 } {
-  const match = /^(\\d{4})-(0[1-9]|1[0-2])$/.exec(month);
+  const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(month);
   if (!match) throw new RangeError("Invalid roster month");
 
   const year = Number(match[1]);
