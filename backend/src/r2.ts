@@ -29,9 +29,12 @@ async function canAccess(
   employeeId: string,
 ): Promise<boolean> {
   if (actor.role === "owner") return true;
-  if (actor.role === "staff") return actor.id === employeeId;
-  if (actor.role === "manager" || actor.role === "supervisor")
+  if (actor.role === "staff" || actor.role === "supervisor") {
+    return actor.id === employeeId;
+  }
+  if (actor.role === "manager") {
     return administratorCanAccessEmployee(env.DB, actor, employeeId);
+  }
   return false;
 }
 
@@ -128,7 +131,7 @@ export async function handleProfileImageRequest(
     ) {
       return json({ error: "صورة الموظف غير موجودة" }, 404, origin);
     }
-    const object = await env.PROFILE_IMAGES.get(storedKey);
+    const object = await bucket.get(storedKey);
     if (!object)
       return json({ error: "صورة الموظف غير موجودة في R2" }, 404, origin);
     const headers = new Headers({
@@ -196,7 +199,7 @@ export async function handleProfileImageRequest(
     if (!employee) return json({ error: "الموظف غير موجود" }, 404, origin);
     const previousKey = String(employee.avatar || "");
 
-    await env.PROFILE_IMAGES.put(key, fileBytes, {
+    await bucket.put(key, fileBytes, {
       httpMetadata: {
         contentType: IMAGE_CONTENT_TYPE,
         cacheControl: "private, max-age=300, must-revalidate",
@@ -213,7 +216,7 @@ export async function handleProfileImageRequest(
         .bind(key, employeeId)
         .run();
     } catch (error) {
-      await env.PROFILE_IMAGES.delete(key).catch(() => undefined);
+      await bucket.delete(key).catch(() => undefined);
       throw error;
     }
 
@@ -222,7 +225,7 @@ export async function handleProfileImageRequest(
       previousKey !== key &&
       isProfileImageKeyForEmployee(employeeId, previousKey)
     )
-      await env.PROFILE_IMAGES.delete(previousKey).catch(() => undefined);
+      await bucket.delete(previousKey).catch(() => undefined);
     return json(
       { ok: true, key, size: file.size, contentType: IMAGE_CONTENT_TYPE },
       200,
@@ -241,7 +244,7 @@ export async function handleProfileImageRequest(
     if (!row) return json({ error: "الموظف غير موجود" }, 404, origin);
     const storedKey = String(row.avatar || "");
     if (isProfileImageKeyForEmployee(employeeId, storedKey)) {
-      await env.PROFILE_IMAGES.delete(storedKey).catch(() => undefined);
+      await bucket.delete(storedKey).catch(() => undefined);
     }
     await env.DB.prepare("UPDATE employees SET avatar=NULL WHERE id=?")
       .bind(employeeId)
