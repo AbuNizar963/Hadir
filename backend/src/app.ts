@@ -622,8 +622,11 @@ export default {
       const currentIndex = configuredSpecialties.findIndex(
         (item) => normalizeSpecialty(item) === oldKey,
       );
-      if (currentIndex < 0)
+      if (currentIndex < 0) {
+        if (configuredSpecialties.some((item) => normalizeSpecialty(item) === newKey))
+          return json({ ok: true, updatedEmployees: 0, alreadyApplied: true }, 200, origin);
         return json({ error: "الاختصاص المراد تعديله غير موجود." }, 404, origin);
+      }
       if (
         configuredSpecialties.some(
           (item, index) => index !== currentIndex && normalizeSpecialty(item) === newKey,
@@ -649,11 +652,19 @@ export default {
         }
         if (!Array.isArray(specialties)) continue;
         let changed = false;
-        const nextSpecialties = specialties.map((item) => {
-          if (normalizeSpecialty(item) !== oldKey) return item;
-          changed = true;
-          return newName;
-        });
+        const nextSpecialties: unknown[] = [];
+        const seen = new Set<string>();
+        for (const item of specialties) {
+          const replacement = normalizeSpecialty(item) === oldKey ? newName : item;
+          if (normalizeSpecialty(item) === oldKey) changed = true;
+          const key = normalizeSpecialty(replacement);
+          if (!key || seen.has(key)) {
+            if (key) changed = true;
+            continue;
+          }
+          seen.add(key);
+          nextSpecialties.push(replacement);
+        }
         if (!changed) continue;
         statements.push(
           env.DB.prepare("UPDATE employees SET specialties_json=? WHERE id=?")
@@ -726,7 +737,7 @@ export default {
         (item) => normalizeSpecialty(item) === specialtyKey,
       );
       if (currentIndex < 0)
-        return json({ error: "الاختصاص المراد حذفه غير موجود." }, 404, origin);
+        return json({ ok: true, updatedEmployees: 0, alreadyApplied: true }, 200, origin);
 
       const employees = await env.DB.prepare(
         "SELECT id,specialties_json FROM employees",
