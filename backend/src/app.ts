@@ -689,6 +689,101 @@ export default {
       await env.DB.batch(statements);
       return json({ ok: true, updatedEmployees }, 200, origin);
     }
+    if (path === "/api/settings/specialties/delete" && req.method === "POST") {
+      if (!actor || !["owner", "manager"].includes(actor.role))
+        return json({ error: "المالك أو المدير فقط" }, 403, origin);
+      const payload = (await req.json().catch(() => ({}))) as {
+        name?: unknown;
+      };
+      const normalizeSpecialty = (value: unknown) =>
+        String(value ?? "")
+          .normalize("NFC")
+          .trim()
+          .replace(/\s+/g, " ")
+          .toLocaleLowerCase();
+      const specialtyName = String(payload.name ?? "")
+        .normalize("NFC")
+        .trim()
+        .replace(/\s+/g, " ");
+      const specialtyKey = normalizeSpecialty(specialtyName);
+      if (!specialtyKey || specialtyName.length > 100)
+        return json({ error: "اسم الاختصاص غير صالح." }, 400, origin);
+
+      const setting = await env.DB.prepare(
+        "SELECT value FROM settings WHERE key='specialties' LIMIT 1",
+      ).first<{ value: string }>();
+      let configuredSpecialties: unknown;
+      try {
+        configuredSpecialties = setting?.value
+          ? JSON.parse(setting.value)
+          : [];
+      } catch {
+        return json({ error: "تعذر قراءة قائمة الاختصاصات المحفوظة." }, 500, origin);
+      }
+      if (!Array.isArray(configuredSpecialties))
+        return json({ error: "قائمة الاختصاصات المحفوظة غير صالحة." }, 500, origin);
+      const currentIndex = configuredSpecialties.findIndex(
+        (item) => normalizeSpecialty(item) === specialtyKey,
+      );
+      if (currentIndex < 0)
+        return json({ error: "الاختصاص المراد حذفه غير موجود." }, 404, origin);
+
+      const employees = await env.DB.prepare(
+        "SELECT id,specialties_json FROM employees",
+      ).all<{ id: string; specialties_json: string }>();
+      const statements: D1PreparedStatement[] = [];
+      let updatedEmployees = 0;
+      for (const employee of employees.results || []) {
+        let specialties: unknown;
+        try {
+          specialties = JSON.parse(employee.specialties_json || "[]");
+        } catch {
+          return json(
+            { error: "تعذر حذف الاختصاص بسبب بيانات غير سليمة لأحد الموظفين." },
+            500,
+            origin,
+          );
+        }
+        if (!Array.isArray(specialties)) continue;
+        const nextSpecialties = specialties.filter(
+          (item) => normalizeSpecialty(item) !== specialtyKey,
+        );
+        if (nextSpecialties.length === specialties.length) continue;
+        statements.push(
+          env.DB.prepare("UPDATE employees SET specialties_json=? WHERE id=?")
+            .bind(JSON.stringify(nextSpecialties), employee.id),
+        );
+        updatedEmployees += 1;
+      }
+
+      const nextConfiguredSpecialties = configuredSpecialties.filter(
+        (item) => normalizeSpecialty(item) !== specialtyKey,
+      );
+      const serialized = JSON.stringify(nextConfiguredSpecialties);
+      const changedAt = new Date().toISOString();
+      statements.push(
+        env.DB.prepare(
+          "INSERT INTO settings_audit_log(id,setting_key,previous_value,new_value,actor_id,actor_role,reason,redacted,changed_at) VALUES(?,?,?,?,?,?,?,?,?)",
+        ).bind(
+          uid(),
+          "specialties",
+          setting?.value ?? null,
+          serialized,
+          actor.id,
+          actor.role,
+          "حذف اختصاص وإلغاء ارتباطه من الموظفين",
+          0,
+          changedAt,
+        ),
+      );
+      statements.push(
+        env.DB.prepare(
+          "INSERT INTO settings(key,value) VALUES('specialties',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        ).bind(serialized),
+      );
+      await env.DB.batch(statements);
+      return json({ ok: true, updatedEmployees }, 200, origin);
+    }
     if (path === "/api/settings" && req.method === "GET") {
       if (!actor || !["owner", "manager", "supervisor"].includes(actor.role))
         return json({ error: "غير مصرح" }, 403, origin);

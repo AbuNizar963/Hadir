@@ -1565,6 +1565,17 @@ export async function renameBackendSpecialty(oldName: string, newName: string) {
     "admin",
   );
 }
+export async function deleteBackendSpecialty(name: string) {
+  return requestWithRetry<{ ok: boolean; updatedEmployees: number }>(
+    "/api/settings/specialties/delete",
+    {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    },
+    3,
+    "admin",
+  );
+}
 export async function getBackendSystemTimeZone() {
   return request<{ timezone: string }>("/api/system/timezone");
 }
