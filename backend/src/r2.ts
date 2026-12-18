@@ -124,6 +124,10 @@ export async function handleProfileImageRequest(
   const match = url.pathname.match(/^\/api\/employees\/([^/]+)\/avatar$/);
   if (!match) return null;
 
+  if (!["GET", "POST", "DELETE"].includes(req.method)) {
+    return json({ error: "الطريقة غير مدعومة" }, 405, origin);
+  }
+
   const bucket = env.PROFILE_IMAGES;
   if (!bucket) {
     return json({ error: "R2_PROFILE_IMAGES_NOT_CONFIGURED" }, 503, origin);
@@ -131,8 +135,10 @@ export async function handleProfileImageRequest(
   if (!actor) return json({ error: "غير مصرح" }, 401, origin);
 
   const employeeId = decodeURIComponent(match[1]);
-  if (!(await canAccess(env, actor, employeeId)))
-    return json({ error: "غير مصرح" }, 403, origin);
+  const allowed = req.method === "GET"
+    ? await canAccess(env, actor, employeeId)
+    : await canWrite(env, actor, employeeId);
+  if (!allowed) return json({ error: "غير مصرح" }, 403, origin);
 
   if (req.method === "GET") {
     const row = await env.DB.prepare(
@@ -164,8 +170,6 @@ export async function handleProfileImageRequest(
   }
 
   if (req.method === "POST") {
-    if (!(await canWrite(env, actor, employeeId)))
-      return json({ error: "لا تملك صلاحية تغيير هذه الصورة" }, 403, origin);
     const contentType = (req.headers.get("content-type") || "")
       .split(";", 1)[0]
       .toLowerCase();
@@ -252,8 +256,6 @@ export async function handleProfileImageRequest(
   }
 
   if (req.method === "DELETE") {
-    if (!(await canWrite(env, actor, employeeId)))
-      return json({ error: "لا تملك صلاحية حذف هذه الصورة" }, 403, origin);
     const row = await env.DB.prepare(
       "SELECT avatar FROM employees WHERE id=? LIMIT 1",
     )
