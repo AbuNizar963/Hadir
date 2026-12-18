@@ -280,6 +280,15 @@ export class TestD1 {
         "utf8",
       ),
     );
+    this.exec(`
+      CREATE TABLE IF NOT EXISTS locations (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        lat REAL NOT NULL,
+        lng REAL NOT NULL,
+        radius_meters INTEGER NOT NULL
+      );
+    `);
     this.exec(
       readFileSync(
         resolve(process.cwd(), "migrations/0060_employee_location_history.sql"),
