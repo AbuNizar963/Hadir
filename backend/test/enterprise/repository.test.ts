@@ -6,6 +6,7 @@ import {
   appendEmployeeLifecycleEvent,
   employeeStatusFromLifecycle,
   listEmployeeLifecycleEvents,
+  listEmployeeLifecycleEventsForEmployees,
   resolveEmployeeStatusAt,
   appendTimeZoneChange,
   createScheduleAssignment,
@@ -436,3 +437,45 @@ test("first lifecycle transition provides a safe historical baseline", async () 
   if (!terminate.ok) throw new Error(terminate.error);
   assert.equal(await resolveEmployeeStatusAt(d3.DB as any, "emp-1", "2026-04-30", "suspended"), "suspended");
 });
+
+test("employee lifecycle directory queries stay within D1's 100-parameter limit", async () => {
+  const batchSizes: number[] = [];
+  const database = {
+    prepare: () => ({
+      bind: (...employeeIds: string[]) => {
+        batchSizes.push(employeeIds.length);
+        return {
+          all: async () => ({
+            results: employeeIds.map((employeeId) => ({
+              id: `event-${employeeId}`,
+              employeeId,
+              eventType: "START",
+              effectiveDate: "2026-01-01",
+              dataJson: "{}",
+              reason: "اختبار حد معاملات D1",
+              createdBy: "test-owner",
+              createdAt: "2026-01-01T00:00:00.000Z",
+            })),
+          }),
+        };
+      },
+    }),
+  };
+
+  const employeeIds = Array.from(
+    { length: 205 },
+    (_, index) => `employee-${index + 1}`,
+  );
+  const grouped = await listEmployeeLifecycleEventsForEmployees(
+    database as any,
+    employeeIds,
+  );
+
+  assert.deepEqual(batchSizes, [100, 100, 5]);
+  assert.equal(Object.keys(grouped).length, employeeIds.length);
+  for (const employeeId of employeeIds) {
+    assert.equal(grouped[employeeId]?.length, 1);
+    assert.equal(grouped[employeeId]?.[0]?.employeeId, employeeId);
+  }
+});
+
