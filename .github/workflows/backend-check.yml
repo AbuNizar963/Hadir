@@ -48,6 +48,8 @@ jobs:
         run: npm run typecheck
       - name: Test bounded request body handling
         run: npm test
+      - name: Run employee assignment property-based fuzz tests
+        run: node --import tsx --test test/enterprise/employee-assignment-fuzz.test.ts
       - name: Validate Worker bundle
         run: npm run check
       - name: Test production-schema baseline and forward migration tail on isolated SQLite
