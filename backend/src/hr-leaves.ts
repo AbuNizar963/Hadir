@@ -78,19 +78,19 @@ async function notifyLeaveDecision(
 export function buildHrLeaveAttachmentContentDisposition(fileName: string): string {
   const normalizedName = String(fileName || "attachment")
     .normalize("NFC")
-    .replace(/[\\u0000-\\u001f\\u007f]/g, "")
-    .replace(/[\\/\\\\]/g, "_")
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(/[\/\\]/g, "_")
     .trim()
     .slice(0, 255) || "attachment";
   const asciiFallback = normalizedName
-    .replace(/[^\\x20-\\x7e]/g, "_")
-    .replace(/["\\\\;]/g, "_")
+    .replace(/[^\x20-\x7e]/g, "_")
+    .replace(/["\\;]/g, "_")
     .slice(0, 150) || "attachment";
   const encodedName = encodeURIComponent(normalizedName).replace(
     /[!'()*]/g,
-    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+    (character) => \`%\${character.charCodeAt(0).toString(16).toUpperCase()}\`,
   );
-  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodedName}`;
+  return \`attachment; filename="\${asciiFallback}"; filename*=UTF-8''\${encodedName}\`;
 }
 
 export function isValidHrLeaveAttachmentPayload(contentType: string, bytes: ArrayBuffer): boolean {
