@@ -96,6 +96,13 @@ export class TestD1 {
         department_id TEXT,
         created_at TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS locations (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        lat REAL NOT NULL,
+        lng REAL NOT NULL,
+        radius_meters REAL NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS employees (
         id TEXT PRIMARY KEY,
         job_number TEXT NOT NULL UNIQUE,
@@ -280,6 +287,8 @@ export class TestD1 {
         "utf8",
       ),
     );
+    this.exec(readFileSync(resolve(process.cwd(), "migrations/0008_location_delete_reassign.sql"), "utf8"));
+    this.exec(readFileSync(resolve(process.cwd(), "migrations/0060_location_history_and_colors.sql"), "utf8"));
   }
 
   exec(sql: string): void {

@@ -32,6 +32,12 @@ const original = (await import("./recovery")).default;
 const uid = () => crypto.randomUUID();
 const SESSION_COOKIE = "hadir_session";
 const SESSION_MAX_AGE = SESSION_COOKIE_MAX_AGE_SECONDS;
+const LOCATION_PIN_PALETTE = [
+  "#2563eb", "#dc2626", "#16a34a", "#ca8a04", "#111827",
+  "#7c3aed", "#db2777", "#ea580c", "#0d9488", "#0891b2",
+  "#4f46e5", "#65a30d", "#e11d48", "#d97706", "#475569",
+  "#c026d3", "#059669", "#0284c7", "#6d28d9", "#92400e",
+] as const;
 const json = (data: unknown, status = 200, origin = "*") =>
   new Response(JSON.stringify(data), {
     status,
@@ -622,13 +628,12 @@ export default {
       const currentIndex = configuredSpecialties.findIndex(
         (item) => normalizeSpecialty(item) === oldKey,
       );
-      if (currentIndex < 0)
+      const targetIndex = configuredSpecialties.findIndex(
+        (item) => normalizeSpecialty(item) === newKey,
+      );
+      if (currentIndex < 0 && targetIndex < 0)
         return json({ error: "الاختصاص المراد تعديله غير موجود." }, 404, origin);
-      if (
-        configuredSpecialties.some(
-          (item, index) => index !== currentIndex && normalizeSpecialty(item) === newKey,
-        )
-      )
+      if (currentIndex >= 0 && targetIndex >= 0)
         return json({ error: "اسم الاختصاص الجديد موجود بالفعل." }, 409, origin);
 
       const employees = await env.DB.prepare(
@@ -649,11 +654,22 @@ export default {
         }
         if (!Array.isArray(specialties)) continue;
         let changed = false;
-        const nextSpecialties = specialties.map((item) => {
-          if (normalizeSpecialty(item) !== oldKey) return item;
-          changed = true;
-          return newName;
-        });
+        let keptRenamedSpecialty = false;
+        const nextSpecialties: unknown[] = [];
+        for (const item of specialties) {
+          const key = normalizeSpecialty(item);
+          if (key === oldKey || key === newKey) {
+            if (keptRenamedSpecialty) {
+              changed = true;
+              continue;
+            }
+            nextSpecialties.push(key === oldKey ? newName : item);
+            if (key === oldKey) changed = true;
+            keptRenamedSpecialty = true;
+            continue;
+          }
+          nextSpecialties.push(item);
+        }
         if (!changed) continue;
         statements.push(
           env.DB.prepare("UPDATE employees SET specialties_json=? WHERE id=?")
@@ -663,8 +679,10 @@ export default {
       }
 
       const nextConfiguredSpecialties = [...configuredSpecialties];
-      nextConfiguredSpecialties[currentIndex] = newName;
+      if (currentIndex >= 0) nextConfiguredSpecialties[currentIndex] = newName;
       const serialized = JSON.stringify(nextConfiguredSpecialties);
+      if (updatedEmployees === 0 && setting?.value === serialized)
+        return json({ ok: true, updatedEmployees: 0 }, 200, origin);
       const changedAt = new Date().toISOString();
       statements.push(
         env.DB.prepare(
@@ -725,9 +743,6 @@ export default {
       const currentIndex = configuredSpecialties.findIndex(
         (item) => normalizeSpecialty(item) === specialtyKey,
       );
-      if (currentIndex < 0)
-        return json({ error: "الاختصاص المراد حذفه غير موجود." }, 404, origin);
-
       const employees = await env.DB.prepare(
         "SELECT id,specialties_json FROM employees",
       ).all<{ id: string; specialties_json: string }>();
@@ -760,6 +775,8 @@ export default {
         (item) => normalizeSpecialty(item) !== specialtyKey,
       );
       const serialized = JSON.stringify(nextConfiguredSpecialties);
+      if (updatedEmployees === 0 && setting?.value === serialized)
+        return json({ ok: true, updatedEmployees: 0 }, 200, origin);
       const changedAt = new Date().toISOString();
       statements.push(
         env.DB.prepare(
@@ -911,73 +928,90 @@ export default {
       }
     }
     if (path === "/api/locations" && req.method === "GET") {
-      if (
-        !actor ||
-        !["owner", "manager", "supervisor", "staff"].includes(actor.role)
-      )
+      if (!actor || !["owner", "manager", "supervisor", "staff"].includes(actor.role))
         return json({ error: "غير مصرح" }, 403, origin);
-      const [rows, colorSetting] = await Promise.all([
-        env.DB.prepare("SELECT id,name,lat,lng,radius_meters AS radiusMeters FROM locations ORDER BY name").all<any>(),
-        env.DB.prepare("SELECT value FROM settings WHERE key='locationColors' LIMIT 1").first<{ value: string }>(),
-      ]);
-      let colors: Record<string, string> = {};
-      try {
-        const parsed = JSON.parse(String(colorSetting?.value || "{}"));
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) colors = parsed;
-      } catch { /* Ignore invalid optional color metadata. */ }
-      return json((rows.results || []).map((location: any) => ({
-        ...location,
-        ...(typeof colors[String(location.id)] === "string" ? { color: colors[String(location.id)] } : {}),
-      })), 200, origin);
+      const rows = await env.DB.prepare(
+        "SELECT id,name,lat,lng,radius_meters AS radiusMeters,color FROM locations ORDER BY name",
+      ).all<any>();
+      return json(rows.results || [], 200, origin);
     }
     if (path === "/api/locations" && req.method === "PUT") {
       if (!actor || !["owner", "manager"].includes(actor.role))
         return json({ error: "المالك أو المدير فقط" }, 403, origin);
       const b = (await req.json().catch(() => ({}))) as any;
-      const id = String(b.id || uid()),
-        name = String(b.name || "").trim(),
-        lat = coordinate(b.lat),
-        lng = coordinate(b.lng),
-        radiusMeters = Number(Number(b.radiusMeters).toFixed(2)),
-        color = typeof b.color === "string" && /^#[\da-f]{6}$/i.test(b.color) ? b.color.toLowerCase() : "";
-      if (!name || name.length > 120 || !Number.isFinite(lat) || lat < -90 || lat > 90 ||
+      const id = String(b.id || uid()).trim();
+      const name = String(b.name || "").normalize("NFC").trim().replace(/\s+/g, " ");
+      const lat = coordinate(b.lat);
+      const lng = coordinate(b.lng);
+      const radiusMeters = Number(Number(b.radiusMeters).toFixed(2));
+      const hasColorInput = b.color !== undefined && b.color !== null && String(b.color).trim() !== "";
+      const requestedColor = hasColorInput ? String(b.color).trim().toLowerCase() : "";
+      if (!id || id.length > 128 || !name || name.length > 120 ||
+        !Number.isFinite(lat) || lat < -90 || lat > 90 ||
         !Number.isFinite(lng) || lng < -180 || lng > 180 ||
         !Number.isFinite(radiusMeters) || radiusMeters <= 0)
         return json({ error: "بيانات الموقع غير صحيحة" }, 400, origin);
-      await env.DB.prepare("INSERT INTO locations(id,name,lat,lng,radius_meters) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,lat=excluded.lat,lng=excluded.lng,radius_meters=excluded.radius_meters")
-        .bind(id, name, lat, lng, radiusMeters).run();
-      const colorSetting = await env.DB.prepare("SELECT value FROM settings WHERE key='locationColors' LIMIT 1").first<{ value: string }>();
-      let colors: Record<string, string> = {};
-      try {
-        const parsed = JSON.parse(String(colorSetting?.value || "{}"));
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) colors = parsed;
-      } catch { /* Replace malformed optional color metadata. */ }
-      if (color) colors[id] = color;
-      else delete colors[id];
-      await env.DB.prepare("INSERT INTO settings(key,value) VALUES('locationColors',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
-        .bind(JSON.stringify(colors)).run();
-      return json({ ok: true, location: { id, name, lat, lng, radiusMeters, ...(color ? { color } : {}) } }, 200, origin);
+      if (hasColorInput && !/^#[\da-f]{6}$/i.test(requestedColor))
+        return json({ error: "لون دبوس الموقع غير صالح" }, 400, origin);
+
+      const existing = await env.DB.prepare(
+        "SELECT id,name,lat,lng,radius_meters AS radiusMeters,color FROM locations WHERE id=? LIMIT 1",
+      ).bind(id).first<any>();
+      let color = requestedColor || String(existing?.color || "").toLowerCase();
+      if (!color) {
+        const used = await env.DB.prepare(
+          "SELECT color FROM locations WHERE id<>? AND color IS NOT NULL",
+        ).bind(id).all<{ color: string }>();
+        const usedColors = new Set((used.results || []).map((row) => String(row.color).toLowerCase()));
+        color = LOCATION_PIN_PALETTE.find((candidate) => !usedColors.has(candidate))
+          || LOCATION_PIN_PALETTE[(used.results || []).length % LOCATION_PIN_PALETTE.length];
+      }
+      if (requestedColor) {
+        const duplicate = await env.DB.prepare(
+          "SELECT id FROM locations WHERE id<>? AND lower(color)=? LIMIT 1",
+        ).bind(id, color).first<{ id: string }>();
+        if (duplicate)
+          return json({ error: "هذا اللون مستخدم لموقع آخر. اختر لوناً مختلفاً لتمييز المواقع." }, 409, origin);
+      }
+
+      const previousValue = existing ? JSON.stringify({
+        id: existing.id, name: existing.name, lat: existing.lat, lng: existing.lng,
+        radiusMeters: existing.radiusMeters, color: existing.color,
+      }) : null;
+      const nextValue = JSON.stringify({ id, name, lat, lng, radiusMeters, color });
+      const changedAt = new Date().toISOString();
+      await env.DB.batch([
+        env.DB.prepare(
+          "INSERT INTO locations(id,name,lat,lng,radius_meters,color) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,lat=excluded.lat,lng=excluded.lng,radius_meters=excluded.radius_meters,color=excluded.color",
+        ).bind(id, name, lat, lng, radiusMeters, color),
+        env.DB.prepare(
+          "INSERT INTO settings_audit_log(id,setting_key,previous_value,new_value,actor_id,actor_role,reason,redacted,changed_at) VALUES(?,?,?,?,?,?,?,?,?)",
+        ).bind(uid(), `location:${id}`, previousValue, nextValue, actor.id, actor.role,
+          existing ? "تعديل موقع العمل واسمه ولونه" : "إضافة موقع عمل ولونه", 0, changedAt),
+      ]);
+      return json({ ok: true, location: { id, name, lat, lng, radiusMeters, color } }, 200, origin);
     }
     if (path.startsWith("/api/locations/") && req.method === "DELETE") {
       if (!actor || !["owner", "manager"].includes(actor.role))
         return json({ error: "المالك أو المدير فقط" }, 403, origin);
       const id = decodeURIComponent(path.slice("/api/locations/".length));
-      await env.DB.prepare(
-        "UPDATE employees SET location_id=NULL WHERE location_id=?",
-      )
-        .bind(id)
-        .run();
-      await env.DB.prepare("DELETE FROM locations WHERE id=?").bind(id).run();
-      const colorSetting = await env.DB.prepare("SELECT value FROM settings WHERE key='locationColors' LIMIT 1").first<{ value: string }>();
-      try {
-        const colors = JSON.parse(String(colorSetting?.value || "{}")) as Record<string, unknown>;
-        if (colors && typeof colors === "object" && !Array.isArray(colors)) {
-          delete colors[id];
-          await env.DB.prepare("INSERT INTO settings(key,value) VALUES('locationColors',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
-            .bind(JSON.stringify(colors)).run();
-        }
-      } catch { /* Ignore optional color cleanup failures. */ }
-      return json({ ok: true }, 200, origin);
+      if (id === "main") return json({ error: "لا يمكن حذف المقر الرئيسي" }, 400, origin);
+      const [location, mainLocation, employeeCount] = await Promise.all([
+        env.DB.prepare("SELECT id,name,lat,lng,radius_meters AS radiusMeters,color FROM locations WHERE id=? LIMIT 1").bind(id).first<any>(),
+        env.DB.prepare("SELECT id FROM locations WHERE id='main' LIMIT 1").first<any>(),
+        env.DB.prepare("SELECT COUNT(*) AS total FROM employees WHERE location_id=?").bind(id).first<{ total: number }>(),
+      ]);
+      if (!location) return json({ ok: true, alreadyDeleted: true, reassignedEmployees: 0 }, 200, origin);
+      if (!mainLocation) return json({ error: "المقر الرئيسي غير موجود؛ لم يتم حذف الموقع أو تغيير الموظفين." }, 409, origin);
+      const changedAt = new Date().toISOString();
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM locations WHERE id=?").bind(id),
+        env.DB.prepare(
+          "INSERT INTO settings_audit_log(id,setting_key,previous_value,new_value,actor_id,actor_role,reason,redacted,changed_at) VALUES(?,?,?,?,?,?,?,?,?)",
+        ).bind(uid(), `location:${id}`, JSON.stringify(location), null, actor.id, actor.role,
+          "حذف موقع عمل ونقل الموظفين إلى المقر الرئيسي", 0, changedAt),
+      ]);
+      return json({ ok: true, reassignedEmployees: Number(employeeCount?.total || 0) }, 200, origin);
     }
     if (path === "/api/notifications" && req.method === "GET") {
       if (!actor) return json({ error: "غير مصرح" }, 401, origin);

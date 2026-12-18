@@ -896,6 +896,41 @@ def main() -> None:
         except sqlite3.Error as error:
             raise RuntimeError(f"Migration failed in synthetic baseline: {name}: {error}") from error
 
+
+    location_history_migration = MIGRATIONS / "0060_location_history_and_colors.sql"
+    stage_location_history_migration = stage_dir / location_history_migration.name
+    require(location_history_migration.is_file(), "Missing 0060 employee location history migration")
+    require(stage_location_history_migration.is_file(), "Missing staged 0060 employee location history migration")
+    location_history_sql = location_history_migration.read_text(encoding="utf-8")
+    require(
+        stage_location_history_migration.read_text(encoding="utf-8") == location_history_sql,
+        "0060 production/stage migrations differ",
+    )
+    db.execute("INSERT OR IGNORE INTO locations(id,name,lat,lng,radius_meters) VALUES('main','المقر الرئيسي',36.2,37.1,50)")
+    db.execute("INSERT OR IGNORE INTO locations(id,name,lat,lng,radius_meters) VALUES('history-site','موقع التاريخ',36.3,37.2,60)")
+    db.execute("UPDATE employees SET location_id='history-site' WHERE id='migration-test-employee'")
+    db.execute("INSERT INTO settings(key,value) VALUES('locationColors','{\"history-site\":\"#dc2626\"}') ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+    db.executescript(location_history_sql)
+    migrated_color = db.execute("SELECT color FROM locations WHERE id='history-site'").fetchone()[0]
+    require(migrated_color == "#dc2626", "0060 did not migrate the existing location color")
+    db.execute("UPDATE locations SET name='الموقع بعد التعديل', color='#16a34a' WHERE id='history-site'")
+    historical_label = db.execute(
+        "SELECT location_name,location_color FROM employee_location_history WHERE employee_id='migration-test-employee' AND location_id='history-site' ORDER BY effective_from DESC LIMIT 1"
+    ).fetchone()
+    require(historical_label == ("الموقع بعد التعديل", "#16a34a"), "0060 did not refresh historical labels")
+    db.execute("DELETE FROM locations WHERE id='history-site'")
+    reassigned = db.execute("SELECT location_id FROM employees WHERE id='migration-test-employee'").fetchone()[0]
+    require(reassigned == "main", "0060 did not reassign employees to headquarters")
+    retained_history = db.execute(
+        "SELECT location_name,location_color,effective_to FROM employee_location_history WHERE employee_id='migration-test-employee' AND location_id='history-site' ORDER BY effective_from DESC LIMIT 1"
+    ).fetchone()
+    require(
+        retained_history[0] == "الموقع بعد التعديل" and retained_history[1] == "#16a34a" and retained_history[2] is not None,
+        "0060 did not preserve the deleted location's historical assignment",
+    )
+    expect_trigger_rejection(db, "DELETE FROM locations WHERE id='main'", (), "0060 main-location protection")
+    print("0060 historical location, color migration, rename propagation and reassignment OK.")
+
     # Verify the durable notification outbox schema and production/stage parity.
     stage_outbox = stage_dir / "0047_durable_notification_outbox.sql"
     production_outbox = MIGRATIONS / "0047_durable_notification_outbox.sql"

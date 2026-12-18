@@ -122,12 +122,12 @@ export async function materializeDay(
   const end = localMidnightUtc(addDays(day, 8), timezone).toISOString();
   const eventsResult = employeeId
     ? await env.DB.prepare(
-        "SELECT id,employee_id AS employeeId,type,timestamp FROM attendance WHERE timestamp>=? AND timestamp<? AND employee_id=? ORDER BY timestamp ASC",
+        "SELECT id,employee_id AS employeeId,type,timestamp,location_id AS locationId FROM attendance WHERE timestamp>=? AND timestamp<? AND employee_id=? ORDER BY timestamp ASC",
       )
         .bind(start, end, employeeId)
         .all<any>()
     : await env.DB.prepare(
-        "SELECT id,employee_id AS employeeId,type,timestamp FROM attendance WHERE timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
+        "SELECT id,employee_id AS employeeId,type,timestamp,location_id AS locationId FROM attendance WHERE timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
       )
         .bind(start, end)
         .all<any>();
@@ -139,6 +139,32 @@ export async function materializeDay(
     list.push(event);
     eventsByEmployee.set(id, list);
   }
+  const locationHistoryByEmployee = new Map<string, any[]>();
+  for (let offset = 0; offset < ids.length; offset += chunkSize) {
+    const chunk = ids.slice(offset, offset + chunkSize);
+    const placeholders = chunk.map(() => "?").join(",");
+    const historyResult = await env.DB.prepare(
+      `SELECT employee_id AS employeeId,location_id AS locationId,location_name AS locationName,location_color AS locationColor,effective_from AS effectiveFrom,effective_to AS effectiveTo
+       FROM employee_location_history
+       WHERE employee_id IN (${placeholders}) AND effective_from < ? AND (effective_to IS NULL OR effective_to > ?)
+       ORDER BY effective_from DESC`,
+    ).bind(...chunk, end, start).all<any>();
+    for (const row of historyResult.results || []) {
+      const key = String(row.employeeId);
+      const history = locationHistoryByEmployee.get(key) || [];
+      history.push(row);
+      locationHistoryByEmployee.set(key, history);
+    }
+  }
+  const locationRows = await env.DB.prepare("SELECT id,name,color FROM locations").all<any>();
+  const locationNameById = new Map<string, string>(
+    (locationRows.results || []).map((row: any) => [String(row.id), String(row.name || "")]),
+  );
+  const locationColorById = new Map<string, string>(
+    (locationRows.results || []).map((row: any) => [String(row.id), String(row.color || "")]),
+  );
+  const dayStartIso = localMidnightUtc(day, timezone).toISOString();
+
   const requestResult = employeeId
     ? await env.DB.prepare(
         "SELECT id,employee_id AS employeeId,type,status,start_date AS startDate,end_date AS endDate,created_at AS createdAt FROM requests WHERE employee_id=? AND status IN ('approved','confirmed')",
@@ -253,6 +279,25 @@ export async function materializeDay(
     });
     const ins = events.filter((x) => String(x.type) === "check-in");
     const outs = events.filter((x) => String(x.type) === "check-out");
+    const checkInEvent = ins[0] || null;
+    const employeeHistory = locationHistoryByEmployee.get(id) || [];
+    const checkInTime = Date.parse(String(checkInEvent?.timestamp || ""));
+    const historyAtCheckIn = employeeHistory.find((item) =>
+      String(item.locationId || "") === String(checkInEvent?.locationId || "") &&
+      Number.isFinite(checkInTime) &&
+      Date.parse(String(item.effectiveFrom || "")) <= checkInTime &&
+      (!item.effectiveTo || Date.parse(String(item.effectiveTo)) > checkInTime),
+    );
+    const historyAtDayStart = employeeHistory.find((item) =>
+      Date.parse(String(item.effectiveFrom || "")) <= Date.parse(dayStartIso) &&
+      (!item.effectiveTo || Date.parse(String(item.effectiveTo)) > Date.parse(dayStartIso)),
+    ) || employeeHistory[employeeHistory.length - 1];
+    const locationSnapshot = historyAtCheckIn || historyAtDayStart || null;
+    const locationId = String(checkInEvent?.locationId || locationSnapshot?.locationId || "").trim() || null;
+    const locationName = locationSnapshot?.locationName
+      || (locationId ? locationNameById.get(locationId) : null) || null;
+    const locationColor = locationSnapshot?.locationColor
+      || (locationId ? locationColorById.get(locationId) : null) || null;
     const checkInAt = String(e.checkInAt || ins[0]?.timestamp || "") || null;
     const checkOutAt =
       String(e.checkOutAt || outs[outs.length - 1]?.timestamp || "") || null;
@@ -329,6 +374,8 @@ export async function materializeDay(
           job_number,
           employee_name,
           location_id,
+          location_name,
+          location_color,
           status,
           schedule_type,
           scheduled_start,
@@ -356,12 +403,14 @@ export async function materializeDay(
           schedule_snapshot_json,
           data_quality_reason
         ) VALUES (
-          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
         )
         ON CONFLICT(attendance_day, employee_id) DO UPDATE SET
           job_number = excluded.job_number,
           employee_name = excluded.employee_name,
-          location_id = excluded.location_id,
+          location_id = COALESCE(excluded.location_id, attendance_reporting_facts.location_id),
+          location_name = COALESCE(excluded.location_name, attendance_reporting_facts.location_name),
+          location_color = COALESCE(excluded.location_color, attendance_reporting_facts.location_color),
           status = excluded.status,
           schedule_type = excluded.schedule_type,
           scheduled_start = excluded.scheduled_start,
@@ -396,7 +445,9 @@ export async function materializeDay(
         id,
         String(e.jobNumber || ""),
         String(e.employeeName || ""),
-        e.locationId || null,
+        locationId,
+        locationName,
+        locationColor,
         String(e.status || "INVALID") === "OPEN"
           ? "PRESENT"
           : String(e.status || "INVALID"),

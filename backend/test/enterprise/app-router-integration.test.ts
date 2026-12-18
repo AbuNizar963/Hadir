@@ -561,3 +561,103 @@ test("deleting a specialty clears it from every linked employee and preserves ot
   assert.equal(audit.actor_id, "specialty-owner");
   assert.equal(audit.reason, "حذف اختصاص وإلغاء ارتباطه من الموظفين");
 });
+
+
+test("deleting a non-main location reassigns employees to headquarters and preserves historical assignment", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL, user_type TEXT NOT NULL,
+      role TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL, revoked_at TEXT
+    );
+    INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at)
+      VALUES('location-owner','location-owner','hash','مالك المواقع','owner',1,'2026-01-01T00:00:00.000Z');
+    INSERT INTO locations(id,name,lat,lng,radius_meters,color)
+      VALUES
+        ('main','المقر الرئيسي',36.2,37.1,50,'#2563eb'),
+        ('branch-a','الموقع الفرعي',36.3,37.2,60,'#dc2626');
+    INSERT INTO employees(id,job_number,name,status,location_id)
+      VALUES('location-employee','9201','موظف الموقع','active','branch-a');
+  `);
+  const token = "location-delete-integration-token";
+  const now = new Date().toISOString();
+  await DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind("location-session", "location-owner", "admin", "owner", await tokenHash(token), now, now).run();
+
+  const request = () => app.fetch(
+    new Request("https://hadir.local/api/locations/branch-a", {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${token}` },
+    }),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  const response = await request();
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, reassignedEmployees: 1 });
+  const employee = await DB.prepare(
+    "SELECT location_id AS locationId FROM employees WHERE id='location-employee'",
+  ).first<any>();
+  assert.equal(employee.locationId, "main");
+  const history = await DB.prepare(
+    "SELECT location_id AS locationId,location_name AS locationName,effective_to AS effectiveTo FROM employee_location_history WHERE employee_id='location-employee' ORDER BY effective_from",
+  ).all<any>();
+  assert.deepEqual(history.results.map((row: any) => [row.locationId, row.locationName, Boolean(row.effectiveTo)]), [
+    ["branch-a", "الموقع الفرعي", true],
+    ["main", "المقر الرئيسي", false],
+  ]);
+  assert.equal(await DB.prepare("SELECT id FROM locations WHERE id='branch-a'").first<any>(), null);
+
+  const retry = await request();
+  assert.equal(retry.status, 200);
+  assert.deepEqual(await retry.json(), { ok: true, alreadyDeleted: true, reassignedEmployees: 0 });
+  const protectMain = await app.fetch(
+    new Request("https://hadir.local/api/locations/main", {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${token}` },
+    }),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(protectMain.status, 400);
+  assert.ok(await DB.prepare("SELECT id FROM locations WHERE id='main'").first<any>());
+});
+
+test("renaming a specialty is safe to retry and removes duplicate employee links", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL, user_type TEXT NOT NULL,
+      role TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL, revoked_at TEXT
+    );
+    ALTER TABLE employees ADD COLUMN specialties_json TEXT NOT NULL DEFAULT '[]';
+    INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at)
+      VALUES('rename-owner','rename-owner','hash','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z');
+    INSERT INTO employees(id,job_number,name,specialties_json)
+      VALUES('rename-employee','9202','موظف الاختبار','["تمريض","تمريض طوارئ","تمريض"]');
+    INSERT INTO settings(key,value) VALUES('specialties','["تمريض"]');
+  `);
+  const token = "specialty-rename-idempotency-token";
+  const now = new Date().toISOString();
+  await DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind("rename-session", "rename-owner", "admin", "owner", await tokenHash(token), now, now).run();
+  const request = () => app.fetch(
+    new Request("https://hadir.local/api/settings/specialties/rename", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ oldName: "تمريض", newName: "تمريض طوارئ" }),
+    }),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal((await request()).status, 200);
+  assert.equal((await request()).status, 200);
+  const employee = await DB.prepare(
+    "SELECT specialties_json AS specialties FROM employees WHERE id='rename-employee'",
+  ).first<any>();
+  assert.deepEqual(JSON.parse(employee.specialties), ["تمريض طوارئ"]);
+});
