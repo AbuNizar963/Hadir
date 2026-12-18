@@ -169,39 +169,6 @@
   .employee-home-page { padding-inline: 2.5rem; }
 }
 
-/* Unified mobile canvas: keep OWNER and EMPLOYEE content wide on phones without touching desktop layout. */
-@media (max-width: 639px) {
-  header.mx-auto.max-w-7xl,
-  main.mx-auto.max-w-7xl,
-  main.max-w-xl.mx-auto,
-  .mx-auto.max-w-7xl {
-    width: 100%;
-    max-width: 100%;
-    margin-inline: 0;
-  }
-
-  header.mx-auto.max-w-7xl,
-  main.mx-auto.max-w-7xl,
-  main.max-w-xl.mx-auto {
-    padding-inline: 0.75rem;
-  }
-
-  /* Do not let legacy max-w-xl utility combinations recreate the narrow mobile canvas. */
-  .employee-home-page,
-  .employee-scan-content {
-    width: 100%;
-    max-width: 100%;
-    margin-inline: 0;
-    padding-inline: 0.75rem;
-  }
-
-  /* Cards/grids fill the available canvas while retaining their own internal padding. */
-  main.max-w-xl.mx-auto > .w-full,
-  main.mx-auto.max-w-7xl > .w-full {
-    width: 100%;
-    min-width: 0;
-  }
-}
 
 /* Mobile browser pull/overscroll: keep the page canvas and the weather area on one theme color. */
 html,
