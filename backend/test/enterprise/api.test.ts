@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createTestDb } from "./d1";
 import { handleEnterpriseApi } from "../../src/enterprise/api";
-import { resolveEffectiveAttendancePolicy } from "../../src/enterprise/policies";
+import { resolveEffectiveAttendancePolicies, resolveEffectiveAttendancePolicy } from "../../src/enterprise/policies";
 import { handleDailyStatus } from "../../src/attendance-engine";
 import { runAutomaticAttendance } from "../../src/attendance-engine-automatic-commands";
 import {
@@ -2039,6 +2039,103 @@ test("effective attendance policies resolve by business date and organizational 
   assert.equal(branchJuly.graceMinutes, 45);
   assert.equal(organizationJune.version, "org-policy-v1");
   assert.equal(organizationJune.graceMinutes, 20);
+});
+
+test("bulk attendance policy resolution preserves specificity, effective dates and tie-break ordering", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec(`CREATE TABLE enterprise_policies (
+    id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, branch_id TEXT, department_id TEXT,
+    version TEXT NOT NULL, policy_json TEXT NOT NULL, effective_from TEXT NOT NULL,
+    effective_to TEXT, active INTEGER NOT NULL DEFAULT 1, created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  )`);
+  d1.DB.exec(
+    "UPDATE employees SET branch_id='branch-1',department_id='department-1' WHERE id='emp-1'",
+  );
+
+  const insertPolicy = async (
+    id: string,
+    branchId: string | null,
+    departmentId: string | null,
+    version: string,
+    from: string,
+    to: string | null,
+    grace: number,
+    createdAt: string,
+    active = 1,
+  ) => {
+    await d1.DB.prepare(
+      "INSERT INTO enterprise_policies(id,organization_id,branch_id,department_id,version,policy_json,effective_from,effective_to,active,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,'own-1',?,?)",
+    ).bind(
+      id,
+      "org-1",
+      branchId,
+      departmentId,
+      version,
+      JSON.stringify({ graceMinutes: grace }),
+      from,
+      to,
+      active,
+      createdAt,
+      createdAt,
+    ).run();
+  };
+
+  await insertPolicy("org-v1", null, null, "org-v1", "2026-01-01", null, 10, "2026-01-01");
+  await insertPolicy("branch-v1", "branch-1", null, "branch-v1", "2026-01-01", null, 20, "2026-01-01");
+  await insertPolicy("branch-v2", "branch-1", null, "branch-v2", "2026-06-01", "2026-06-30", 25, "2026-05-01");
+  await insertPolicy("dept-v1", "branch-1", "department-1", "dept-v1", "2026-03-01", "2026-05-31", 30, "2026-03-01");
+  await insertPolicy("dept-v2", "branch-1", "department-1", "dept-v2", "2026-03-01", "2026-05-31", 35, "2026-03-02");
+  await insertPolicy("dept-v3", "branch-1", "department-1", "dept-v3", "2026-03-01", "2026-05-31", 40, "2026-03-02");
+  await insertPolicy("dept-v4", "branch-1", "department-1", "dept-v4", "2026-07-01", null, 45, "2026-06-01");
+  await insertPolicy("dept-inactive", "branch-1", "department-1", "dept-inactive", "2026-01-01", null, 99, "2026-01-01", 0);
+
+  const dates = [
+    "2026-02-28",
+    "2026-03-01",
+    "2026-05-31",
+    "2026-06-30",
+    "2026-07-01",
+    "2026-08-01",
+  ];
+  const statements: string[] = [];
+  const originalPrepare = d1.DB.prepare.bind(d1.DB);
+  const countedDb = {
+    prepare(sql: string) {
+      statements.push(sql);
+      return originalPrepare(sql);
+    },
+  };
+  const bulk = await resolveEffectiveAttendancePolicies(
+    countedDb as any,
+    {
+      organizationId: "org-1",
+      branchId: "branch-1",
+      departmentId: "department-1",
+    },
+    dates,
+  );
+
+  assert.equal(
+    statements.filter((sql) => /FROM enterprise_policies/i.test(sql)).length,
+    1,
+  );
+  assert.equal(bulk.size, dates.length);
+  assert.equal(bulk.get("2026-02-28")?.version, "branch-v1");
+  assert.equal(bulk.get("2026-03-01")?.version, "dept-v3");
+  assert.equal(bulk.get("2026-05-31")?.version, "dept-v3");
+  assert.equal(bulk.get("2026-06-30")?.version, "branch-v2");
+  assert.equal(bulk.get("2026-07-01")?.version, "dept-v4");
+
+  for (const date of dates) {
+    const reference = await resolveEffectiveAttendancePolicy(
+      d1.DB as any,
+      "emp-1",
+      date,
+    );
+    assert.deepEqual(bulk.get(date), reference);
+  }
 });
 
 test("enterprise policy API versions validated policies by organization and effective date", async () => {
