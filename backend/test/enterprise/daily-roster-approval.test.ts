@@ -80,7 +80,7 @@ test("daily roster employee IDs use one JSON bind and are sorted and deduplicate
   assert.deepEqual(bindValues[0], [
     "2026-12-01",
     "2027-01-01",
-    JSON.stringify(specialties),
+    JSON.stringify([...specialties].sort()),
   ]);
   assert.deepEqual(ids, ["employee-1", "employee-2", "shared-employee"]);
 });
