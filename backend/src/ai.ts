@@ -417,7 +417,9 @@ function analytics(data: any, timeZone = DEFAULT_SYSTEM_TIME_ZONE) {
     yearEscapes = escapes.filter((x: any) =>
       toLocalDay(x.timestamp).startsWith(year),
     );
-  const employeeMap = new Map(employees.map((e: any) => [String(e.id), e]));
+  const employeeMap = new Map<string, any>(
+    employees.map((employee: any): [string, any] => [String(employee.id), employee]),
+  );
   const byEmployee = new Map<string, any>();
   const rankingRows = hasCentralFacts
     ? factYear.filter((row: any) =>
