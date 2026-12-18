@@ -292,29 +292,68 @@ export async function handleRequests(
       !["owner", "manager", "supervisor", "staff"].includes(actor.role)
     )
       return json({ error: "غير مصرح" }, 403, origin);
-    const rows =
-      actor.role === "staff"
-        ? await env.DB.prepare(
-            "SELECT r.id,r.employee_id AS employeeId,r.employee_name AS employeeName,r.job_number AS jobNumber,r.type,r.reason,r.status,r.created_at AS createdAt,r.start_date AS startDate,r.end_date AS endDate,p.start_at AS startAt,p.end_at AS endAt,p.timezone FROM requests r LEFT JOIN request_time_intervals p ON p.request_id=r.id WHERE r.employee_id=? ORDER BY r.created_at DESC LIMIT 200",
-          )
-            .bind(actor.id)
-            .all<RequestRow>()
-        : await env.DB.prepare(
-            "SELECT r.id,r.employee_id AS employeeId,r.employee_name AS employeeName,r.job_number AS jobNumber,r.type,r.reason,r.status,r.created_at AS createdAt,r.start_date AS startDate,r.end_date AS endDate,p.start_at AS startAt,p.end_at AS endAt,p.timezone FROM requests r LEFT JOIN request_time_intervals p ON p.request_id=r.id ORDER BY r.created_at DESC LIMIT 500",
-          ).all<RequestRow>();
-    const visible =
-      actor.role === "staff"
-        ? rows.results || []
-        : (
-            await Promise.all(
-              (rows.results || []).map(async (row) =>
-                (await adminCanAccessEmployee(env.DB, actor, row.employeeId))
-                  ? row
-                  : null,
-              ),
-            )
-          ).filter((row): row is RequestRow => row !== null);
-    return json(visible, 200, origin);
+    const requestColumns =
+      "SELECT r.id,r.employee_id AS employeeId,r.employee_name AS employeeName,r.job_number AS jobNumber,r.type,r.reason,r.status,r.created_at AS createdAt,r.start_date AS startDate,r.end_date AS endDate,p.start_at AS startAt,p.end_at AS endAt,p.timezone FROM requests r LEFT JOIN request_time_intervals p ON p.request_id=r.id";
+    if (actor.role === "staff") {
+      const rows = await env.DB.prepare(
+        `${requestColumns} WHERE r.employee_id=? ORDER BY r.created_at DESC LIMIT 200`,
+      )
+        .bind(actor.id)
+        .all<RequestRow>();
+      return json(rows.results || [], 200, origin);
+    }
+
+    if (actor.role === "owner") {
+      const rows = await env.DB.prepare(
+        `${requestColumns} ORDER BY r.created_at DESC LIMIT 500`,
+      ).all<RequestRow>();
+      return json(rows.results || [], 200, origin);
+    }
+
+    let rows: { results?: RequestRow[] };
+    try {
+      rows = await env.DB.prepare(
+        `${requestColumns}
+         WHERE EXISTS (
+           SELECT 1
+             FROM admin_accounts a
+             INNER JOIN employees e ON e.id = r.employee_id
+            WHERE a.id = ?
+              AND a.active = 1
+              AND (
+                NULLIF(a.organization_id, '') IS NOT NULL
+                OR NULLIF(a.branch_id, '') IS NOT NULL
+                OR NULLIF(a.department_id, '') IS NOT NULL
+              )
+              AND NOT (
+                (
+                  NULLIF(a.branch_id, '') IS NOT NULL
+                  OR NULLIF(a.department_id, '') IS NOT NULL
+                )
+                AND NULLIF(a.organization_id, '') IS NULL
+              )
+              AND (
+                NULLIF(a.organization_id, '') IS NULL
+                OR a.organization_id = e.organization_id
+              )
+              AND (
+                NULLIF(a.branch_id, '') IS NULL
+                OR a.branch_id = e.branch_id
+              )
+              AND (
+                NULLIF(a.department_id, '') IS NULL
+                OR a.department_id = e.department_id
+              )
+         )
+         ORDER BY r.created_at DESC
+         LIMIT 500`,
+      )
+        .bind(actor.id)
+        .all<RequestRow>();
+    } catch {
+      return json([], 200, origin);
+    }
+    return json(rows.results || [], 200, origin);
   }
   if (path === "/api/requests" && method === "POST") {
     if (
