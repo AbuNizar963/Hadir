@@ -213,6 +213,15 @@ test("workforce controls pagination rejects unsafe page sizes and preserves scop
   assert.ok(invalid);
   assert.equal(invalid.status, 400);
 
+  const unsafeOffset = await workforceControls(
+    request("/api/manager/workforce-controls?page=9007199254740991&pageSize=100"),
+    { DB: db as any },
+    manager,
+    "*",
+  );
+  assert.ok(unsafeOffset);
+  assert.equal(unsafeOffset.status, 400);
+
   const legacy = await workforceControls(
     request("/api/manager/workforce-controls"),
     { DB: db as any },
