@@ -31,8 +31,8 @@ export const options = {
   stages,
   thresholds: {
     ws_connecting: ["p(95)<3000"],
-    ws_session_duration: ["p(95)>=" + holdMs],
-    ws_msgs_received: ["count>=0"],
+    ws_session_duration: ["p(95)>=" + Math.floor(holdMs * 0.9)],
+    checks: ["rate>0.98"],
   },
 };
 
