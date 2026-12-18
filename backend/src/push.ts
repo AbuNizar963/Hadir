@@ -60,10 +60,8 @@ export async function sendUserPush(
       {
         title: payload.title,
         body: payload.body,
-        icon: "/pwa-icon-192.png",
-        badge: "/pwa-icon-192.png",
+        url: payload.url || "/",
         tag: payload.tag || `hadir-${payload.type || "notification"}`,
-        data: { url: payload.url || "/", type: payload.type || "info" },
       },
       { publicKey, privateKey, subject },
     );
