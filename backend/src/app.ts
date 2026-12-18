@@ -1315,16 +1315,18 @@ export default {
       const colorSetting = await env.DB.prepare(
         "SELECT value FROM settings WHERE key='locationColors' LIMIT 1",
       ).first<{ value: string }>();
-      let colors: Record<string, string> = {};
       try {
         const parsed = JSON.parse(String(colorSetting?.value || "{}"));
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
           throw new Error("Invalid location color map");
-        colors = parsed as Record<string, string>;
+        }
       } catch {
-        return json({ error: "تعذر قراءة ألوان المواقع؛ لم يتم حذف الموقع أو نقل الموظفين" }, 409, origin);
+        return json(
+          { error: "تعذر قراءة ألوان المواقع؛ لم يتم حذف الموقع أو نقل الموظفين" },
+          409,
+          origin,
+        );
       }
-      delete colors[id];
 
       const employees = await env.DB.prepare(
         "SELECT id FROM employees WHERE location_id=?",
@@ -1364,7 +1366,12 @@ export default {
         ).bind(actor.id, actor.name, "employee:lifecycle:transfer", auditDetail, now, id),
         env.DB.prepare("UPDATE employees SET location_id='main' WHERE location_id=?").bind(id),
         env.DB.prepare("DELETE FROM locations WHERE id=? AND id<>'main'").bind(id),
-        env.DB.prepare("INSERT INTO settings(key,value) VALUES('locationColors',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(colors)),
+        env.DB.prepare(
+          "INSERT INTO settings(key,value) VALUES('locationColors','{}') ON CONFLICT(key) DO NOTHING",
+        ),
+        env.DB.prepare(
+          "UPDATE settings SET value=json_patch(value,json_object(?,NULL)) WHERE key='locationColors'",
+        ).bind(id),
       ];
       try {
         await env.DB.batch(statements);
