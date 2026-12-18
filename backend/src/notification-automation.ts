@@ -8,7 +8,8 @@ import { dailyRosterApprovalDeadline, dailyRosterSnapshot } from "./daily-roster
 import { evaluateEmployee, systemTimeZone } from "./enterprise/service";
 import { addDays, dayKey } from "./enterprise/time";
 
-type Env = { DB: D1Database; APP_TIMEZONE?: string };
+export type NotificationAutomationEnv = { DB: D1Database; APP_TIMEZONE?: string };
+type Env = NotificationAutomationEnv;
 
 type NotificationAutomationErrorDetails = {
   name: string;
