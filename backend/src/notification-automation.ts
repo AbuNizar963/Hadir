@@ -4,11 +4,7 @@ import {
   getNotificationRule,
   type NotificationRole,
 } from "./notification-settings-api";
-import {
-  dailyRosterApprovalDeadline,
-  dailyRosterSnapshot,
-  listDailyRosterEmployeeIds,
-} from "./daily-roster-approval";
+import { dailyRosterApprovalDeadline, dailyRosterEmployeeIds, dailyRosterSnapshot } from "./daily-roster-approval";
 import { evaluateEmployee, systemTimeZone } from "./enterprise/service";
 import { addDays, dayKey } from "./enterprise/time";
 
@@ -490,7 +486,11 @@ async function processLateRosterApprovals(env: Env, now: Date): Promise<number> 
     const stale = Boolean(state && snapshot.hash !== String(state.snapshotHash || ""));
     if (state?.status === "approved" && !stale) continue;
 
-    const employeeIds = await listDailyRosterEmployeeIds(env.DB, month, specialties);
+    const employeeIds = await dailyRosterEmployeeIds(
+      env.DB,
+      month,
+      specialties,
+    );
     const recipientMap = new Map<string, { id: string; role: NotificationRole }>();
     for (const employeeId of employeeIds) {
       if (rule.recipients.includes("employee")) {

@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createTestDb } from "./d1";
 import {
+  dailyRosterEmployeeIds,
+  dailyRosterSnapshot,
+} from "../../src/daily-roster-approval";
+import {
   getEmployeeShiftBatch,
   notificationAutomationErrorDetails,
   saveEmployeeShiftCursor,
@@ -124,4 +128,54 @@ test("notification automation errors handle non-Error values safely", () => {
       code: "1101",
     },
   );
+});
+
+test("late roster recipient and snapshot queries use indexed month bounds and support more than 100 specialties", async () => {
+  const { DB, d1 } = createTestDb();
+  const specialties = Array.from(
+    { length: 101 },
+    (_, index) => `تخصص-${index + 1}`,
+  );
+  const values = specialties.map((specialty) => {
+    const id = `2026-12-02:${specialty}:employee-1`;
+    return `('${id}','2026-12-02','${specialty}','employee-1','مناوب','0501234567','',0,'2026-12-01T00:00:00Z','owner-1','2026-12-01T00:00:00Z')`;
+  });
+  d1.exec(`
+    INSERT INTO daily_roster_assignments(
+      id,roster_date,specialty,employee_id,position,phone,notes,
+      sort_order,created_at,created_by,updated_at
+    ) VALUES ${values.join(",")}
+  `);
+
+  const queries: Array<{ sql: string; params: unknown[] }> = [];
+  const db = DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = (sql: string) => {
+    const statement = originalPrepare(sql);
+    if (!/FROM daily_roster_assignments/i.test(sql)) return statement;
+    return {
+      bind: (...params: unknown[]) => {
+        queries.push({ sql, params });
+        return statement.bind(...params);
+      },
+    };
+  };
+
+  const employeeIds = await dailyRosterEmployeeIds(db, "2026-12", specialties);
+  const snapshot = await dailyRosterSnapshot(db, "2026-12", specialties);
+
+  assert.deepEqual(employeeIds, ["employee-1"]);
+  assert.equal(snapshot.count, 101);
+  assert.match(snapshot.hash, /^[a-f0-9]{64}$/);
+  assert.equal(queries.length, 2);
+
+  for (const query of queries) {
+    assert.match(query.sql, /roster_date>=\? AND roster_date<\?/);
+    assert.doesNotMatch(query.sql, /substr\(roster_date/i);
+    assert.match(query.sql, /json_each\(\?\)/);
+    assert.equal(query.params[0], "2026-12-01");
+    assert.equal(query.params[1], "2027-01-01");
+    assert.equal(query.params.length, 3);
+    assert.equal(JSON.parse(String(query.params[2])).length, 101);
+  }
 });
