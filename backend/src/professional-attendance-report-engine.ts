@@ -688,22 +688,33 @@ async function loadLiveTodayFacts(
 
     const dayStart = localDateTime(day, "00:00", timezone);
     const dayEnd = localDateTime(addDays(day, 1), "00:00", timezone);
+    // A rotation shift may have started on a previous local day. Keep a bounded
+    // event window so the live report can resolve the actual check-in location.
+    const eventWindowStart = new Date(
+      dayStart.getTime() - 7 * 24 * 60 * 60 * 1000,
+    ).toISOString();
     const attendanceQuery = employeeId
       ? env.DB.prepare(
-          "SELECT id,employee_id AS employeeId,type,timestamp,device_id AS deviceId,qr_code AS qrCode FROM attendance WHERE employee_id=? AND timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
-        ).bind(employeeId, dayStart.toISOString(), dayEnd.toISOString())
+          "SELECT id,employee_id AS employeeId,type,timestamp,device_id AS deviceId,qr_code AS qrCode,location_id AS locationId FROM attendance WHERE employee_id=? AND timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
+        ).bind(employeeId, eventWindowStart, dayEnd.toISOString())
       : env.DB.prepare(
-          "SELECT id,employee_id AS employeeId,type,timestamp,device_id AS deviceId,qr_code AS qrCode FROM attendance WHERE timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
-        ).bind(dayStart.toISOString(), dayEnd.toISOString());
+          "SELECT id,employee_id AS employeeId,type,timestamp,device_id AS deviceId,qr_code AS qrCode,location_id AS locationId FROM attendance WHERE timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
+        ).bind(eventWindowStart, dayEnd.toISOString());
 
     const attendanceRows = await attendanceQuery.all<any>();
     const eventsByEmployee = new Map<string, any[]>();
+    const locationEventsByEmployee = new Map<string, any[]>();
 
     for (const event of attendanceRows.results || []) {
-      if (systemDay(new Date(String(event.timestamp)), timezone) !== day)
-        continue;
       const id = String(event.employeeId || "");
       if (!id) continue;
+
+      const locationEvents = locationEventsByEmployee.get(id) || [];
+      locationEvents.push(event);
+      locationEventsByEmployee.set(id, locationEvents);
+
+      if (systemDay(new Date(String(event.timestamp)), timezone) !== day)
+        continue;
       const list = eventsByEmployee.get(id) || [];
       list.push(event);
       eventsByEmployee.set(id, list);
@@ -763,6 +774,16 @@ async function loadLiveTodayFacts(
       }
     }
 
+    const locationNameById = new Map<string, string>();
+    if (locationsTable) {
+      const locationRows = await env.DB.prepare(
+        "SELECT id,name FROM locations",
+      ).all<{ id: string; name: string }>();
+      for (const location of locationRows.results || []) {
+        locationNameById.set(String(location.id), String(location.name || ""));
+      }
+    }
+
     const classifySource = (events: any[]) => {
       const sources = new Set<string>();
 
@@ -798,9 +819,53 @@ async function loadLiveTodayFacts(
     };
 
     return liveEmployees.map((row: any): FactRow => {
-      const events = eventsByEmployee.get(String(row.employeeId)) || [];
-      const assignment = liveAssignments.get(String(row.employeeId));
+      const employeeKey = String(row.employeeId);
+      const events = eventsByEmployee.get(employeeKey) || [];
+      const locationEvents = locationEventsByEmployee.get(employeeKey) || [];
+      const assignment = liveAssignments.get(employeeKey);
       const checkInAt = row.checkInAt || null;
+      const checkInTarget = row.rotationPeriodCheckInAt || checkInAt;
+      const checkInTargetTime = Date.parse(String(checkInTarget || ""));
+      const checkInCandidates = locationEvents.filter(
+        (event) => String(event.type) === "check-in",
+      );
+      const checkInEvent = (
+        checkInTarget
+          ? checkInCandidates.find(
+              (event) => String(event.timestamp) === String(checkInTarget),
+            ) ||
+            checkInCandidates
+              .filter(
+                (event) =>
+                  Date.parse(String(event.timestamp)) <= checkInTargetTime,
+              )
+              .sort(
+                (left, right) =>
+                  Date.parse(String(right.timestamp)) -
+                  Date.parse(String(left.timestamp)),
+              )[0]
+          : null
+      ) || (
+        ["PRESENT", "LATE", "OPEN"].includes(
+          String(row.status || "").toUpperCase(),
+        )
+          ? checkInCandidates
+              .filter(
+                (event) => Date.parse(String(event.timestamp)) < dayEnd.getTime(),
+              )
+              .sort(
+                (left, right) =>
+                  Date.parse(String(right.timestamp)) -
+                  Date.parse(String(left.timestamp)),
+              )[0]
+          : null
+      ) || null;
+      const eventLocationId = String(checkInEvent?.locationId || "").trim();
+      const locationId = eventLocationId || assignment?.locationId || null;
+      const locationName =
+        (locationId ? locationNameById.get(locationId) : null) ||
+        (locationId === assignment?.locationId ? assignment?.locationName : null) ||
+        null;
       const checkOutAt = row.checkOutAt || null;
       const expectedStart = row.scheduledStart || null;
       const expectedEnd = row.scheduledEnd || null;
@@ -920,8 +985,8 @@ async function loadLiveTodayFacts(
         employeeId: String(row.employeeId),
         jobNumber: String(row.jobNumber || ""),
         employeeName: String(row.employeeName || ""),
-        locationId: assignment?.locationId ?? null,
-        locationName: assignment?.locationName ?? null,
+        locationId,
+        locationName,
         specialties: assignment?.specialties ?? [],
         assignmentHistoryQuality: "current-day",
         locationHistoryQuality: "current-day",
@@ -962,7 +1027,9 @@ async function loadLiveTodayFacts(
         ),
         requestIdsJson: "[]",
         auditIdsJson: "[]",
-        attendanceSource: classifySource(events),
+        attendanceSource: classifySource(
+          events.length ? events : checkInEvent ? [checkInEvent] : [],
+        ),
         calculationSource: "attendance-engine-live",
         calculationVersion: PROFESSIONAL_FACT_CALCULATION_VERSION,
         historicalDataQuality: "exact",
