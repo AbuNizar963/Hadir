@@ -1422,6 +1422,9 @@ export default {
                 String(row.name),
               ]),
             );
+            if (nextLocationId && !locationNamesById.has(nextLocationId)) {
+              return json({ error: "موقع العمل المحدد غير موجود" }, 400, origin);
+            }
             locationNames = {
               from: previousLocationId
                 ? locationNamesById.get(previousLocationId) || null
