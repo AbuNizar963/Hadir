@@ -473,3 +473,21 @@ test("verified historical assignment snapshots remain authoritative over fact-ro
   assert.equal(result.locationName, "الموقع التاريخي");
   assert.deepEqual(result.specialties, ["تمريض"]);
 });
+
+test("public report rows preserve independently verified location history without leaking unverified specialties", () => {
+  const result = resolvePublicAssignmentFields({
+    scheduleSnapshotJson: "{}",
+    locationId: "site-historical",
+    locationName: "الموقع التاريخي",
+    specialties: ["طوارئ"],
+    assignmentHistoryQuality: "unverified",
+    locationHistoryQuality: "lifecycle-reconstructed",
+    specialtyHistoryQuality: "unverified",
+  });
+
+  assert.equal(result.locationId, "site-historical");
+  assert.equal(result.locationName, "الموقع التاريخي");
+  assert.equal(result.locationHistoryQuality, "lifecycle-reconstructed");
+  assert.deepEqual(result.specialties, []);
+  assert.equal(result.specialtyHistoryQuality, "unverified");
+});
