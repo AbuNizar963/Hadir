@@ -4,12 +4,14 @@ import { createTestDb } from "./d1";
 import { completeExpiredHrLeaves } from "../../src/hr-leave-completion";
 import { buildShiftReport } from "../../src/enterprise/reports";
 import { ingestTimeEvent } from "../../src/enterprise/repository";
+import { DEFAULT_POLICY } from "../../src/enterprise/types";
 import {
   buildActivityReport,
   buildDayStatus,
   buildHoursReportForRange,
   buildShiftReport as buildEmployeeShiftReport,
   evaluateEmployee,
+  evaluateEmployees,
   systemTimeZone,
 } from "../../src/enterprise/service";
 import { appendEmployeeLifecycleEvent, createScheduleAssignment, saveEvaluation } from "../../src/enterprise/repository";
@@ -62,6 +64,67 @@ test("legacy employee columns are bridged into an effective schedule", async () 
   assert.equal(result!.evaluations[0].evaluation.status, "PRESENT");
   assert.equal(result!.evaluations[0].evaluation.minutes.actual, 480);
   assert.equal(result!.evaluations[0].evaluation.scheduleAssignmentId, "legacy:emp-1");
+});
+
+test("read-only employee evaluations use bounded concurrency and preserve input order", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  d1.DB.exec(
+    "INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes) VALUES('emp-2','101','ليلى','active','ADMIN','09:00','17:00','[0,1,2,3,4,5,6]',10),('emp-3','102','سارة','active','ADMIN','09:00','17:00','[0,1,2,3,4,5,6]',10)",
+  );
+
+  let activeEvaluations = 0;
+  let maximumActiveEvaluations = 0;
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  const resetQuery = "SELECT value FROM settings WHERE key='operational.reset_from_day' LIMIT 1";
+  const wrapEvaluationStatement = (statement: any): any =>
+    new Proxy(statement, {
+      get(target, property) {
+        if (property === "bind") {
+          return (...params: unknown[]) =>
+            wrapEvaluationStatement(target.bind(...params));
+        }
+        if (property === "first") {
+          return async (...args: unknown[]) => {
+            activeEvaluations += 1;
+            maximumActiveEvaluations = Math.max(
+              maximumActiveEvaluations,
+              activeEvaluations,
+            );
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            try {
+              return await target.first(...args);
+            } finally {
+              activeEvaluations -= 1;
+            }
+          };
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  db.prepare = (sql: string) => {
+    const statement = originalPrepare(sql);
+    return sql === resetQuery
+      ? wrapEvaluationStatement(statement)
+      : statement;
+  };
+
+  const results = await evaluateEmployees(
+    { DB: db as any },
+    ["emp-3", "emp-1", "emp-2"],
+    "2026-03-02",
+    "2026-03-02",
+    { asOf: new Date("2026-03-02T20:00:00.000Z") },
+  );
+
+  assert.deepEqual(
+    results.map((result) => result.employee.id),
+    ["emp-3", "emp-1", "emp-2"],
+  );
+  assert.ok(maximumActiveEvaluations > 1);
+  assert.ok(maximumActiveEvaluations <= 4);
 });
 
 test("daily activity uses the real occurrence day across midnight", async () => {
@@ -474,4 +537,186 @@ test("shift report preserves paid and unpaid break accounting separately", () =>
   assert.equal(row.paidBreakMinutes, 30);
   assert.equal(row.unpaidBreakMinutes, 15);
   assert.equal(row.workedMinutes, 465);
+});
+
+
+test("daily status preloads full employee rows once for the default roster and retains REST rows", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  d1.DB.exec(
+    "UPDATE employees SET work_days_json='[6]' WHERE id='emp-1'",
+  );
+  d1.DB.exec(
+    "INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes) VALUES('emp-2','101','ليلى','active','ADMIN','09:00','17:00','[6]',10),('emp-3','102','سارة','active','ADMIN','09:00','17:00','[6]',10)",
+  );
+
+  let fullEmployeeListQueries = 0;
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = (sql: string) => {
+    if (
+      /schedule_type AS scheduleType/i.test(sql) &&
+      /FROM employees/i.test(sql)
+    ) {
+      fullEmployeeListQueries += 1;
+    }
+    return originalPrepare(sql);
+  };
+
+  const rows = await buildDayStatus(
+    { DB: db as any },
+    "2026-03-02",
+    { asOf: new Date("2026-03-02T20:00:00.000Z") },
+  );
+
+  assert.deepEqual(
+    rows.map((row) => row.employeeId),
+    ["emp-1", "emp-3", "emp-2"],
+  );
+  assert.ok(rows.every((row) => row.status === "REST" && !row.scheduled));
+  assert.equal(fullEmployeeListQueries, 1);
+});
+
+test("daily status evaluates requested employees with bounded concurrency and no duplicate employee lookup", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  d1.DB.exec(
+    "INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes) VALUES('emp-2','101','ليلى','active','ADMIN','09:00','17:00','[0,1,2,3,4,5,6]',10),('emp-3','102','سارة','active','ADMIN','09:00','17:00','[0,1,2,3,4,5,6]',10)",
+  );
+
+  let activeEvaluations = 0;
+  let maximumActiveEvaluations = 0;
+  let employeeProfileReads = 0;
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  const resetQuery = "SELECT value FROM settings WHERE key='operational.reset_from_day' LIMIT 1";
+  const wrapStatement = (statement: any, trackEvaluationStart: boolean): any =>
+    new Proxy(statement, {
+      get(target, property) {
+        if (property === "bind") {
+          return (...params: unknown[]) =>
+            wrapStatement(target.bind(...params), trackEvaluationStart);
+        }
+        if (property === "first" && trackEvaluationStart) {
+          return async (...args: unknown[]) => {
+            activeEvaluations += 1;
+            maximumActiveEvaluations = Math.max(
+              maximumActiveEvaluations,
+              activeEvaluations,
+            );
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            try {
+              return await target.first(...args);
+            } finally {
+              activeEvaluations -= 1;
+            }
+          };
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  db.prepare = (sql: string) => {
+    if (/schedule_type AS scheduleType/i.test(sql) && /FROM employees\s+WHERE id=\? LIMIT 1/i.test(sql)) {
+      employeeProfileReads += 1;
+    }
+    return wrapStatement(originalPrepare(sql), sql === resetQuery);
+  };
+
+  const rows = await buildDayStatus(
+    { DB: db as any },
+    "2026-03-02",
+    {
+      employeeIds: ["emp-3", "emp-1", "emp-2"],
+      asOf: new Date("2026-03-02T20:00:00.000Z"),
+    },
+  );
+
+  assert.deepEqual(
+    rows.map((row) => row.employeeId),
+    ["emp-1", "emp-3", "emp-2"],
+  );
+  assert.ok(maximumActiveEvaluations > 1);
+  assert.ok(maximumActiveEvaluations <= 4);
+  assert.equal(employeeProfileReads, 3);
+});
+
+
+test("daily status applies the employee's department policy from the preloaded scope", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  d1.DB.exec(
+    "UPDATE employees SET organization_id='org-1',branch_id='branch-1',department_id='dept-1' WHERE id='emp-1'",
+  );
+  d1.DB.exec(`CREATE TABLE enterprise_policies (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL,
+    branch_id TEXT,
+    department_id TEXT,
+    version TEXT NOT NULL,
+    policy_json TEXT NOT NULL,
+    effective_from TEXT NOT NULL,
+    effective_to TEXT,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`);
+  const departmentPolicy = {
+    ...DEFAULT_POLICY,
+    version: "dept-grace-30",
+    graceMinutes: 30,
+  };
+  await d1.DB.prepare(
+    "INSERT INTO enterprise_policies(id,organization_id,branch_id,department_id,version,policy_json,effective_from,effective_to,active,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,NULL,1,?,?,?)",
+  ).bind(
+    "dept-policy-1",
+    "org-1",
+    "branch-1",
+    "dept-1",
+    departmentPolicy.version,
+    JSON.stringify(departmentPolicy),
+    "2026-01-01",
+    "owner",
+    "2026-01-01T00:00:00.000Z",
+    "2026-01-01T00:00:00.000Z",
+  ).run();
+
+  await ingestTimeEvent(d1.DB as any, {
+    employeeId: "emp-1",
+    type: "CHECK_IN",
+    occurredAt: "2026-03-02T06:20:00.000Z",
+    source: "WEB",
+    idempotencyKey: "dept-policy-checkin-001",
+    timezone: "Asia/Damascus",
+  });
+  await ingestTimeEvent(d1.DB as any, {
+    employeeId: "emp-1",
+    type: "CHECK_OUT",
+    occurredAt: "2026-03-02T14:00:00.000Z",
+    source: "WEB",
+    idempotencyKey: "dept-policy-checkout-001",
+    timezone: "Asia/Damascus",
+  });
+
+  let policyQueries = 0;
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = (sql: string) => {
+    if (/FROM enterprise_policies/i.test(sql)) policyQueries += 1;
+    return originalPrepare(sql);
+  };
+
+  const rows = await buildDayStatus(
+    { DB: db as any },
+    "2026-03-02",
+    {
+      employeeIds: ["emp-1"],
+      asOf: new Date("2026-03-02T20:00:00.000Z"),
+    },
+  );
+
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].status, "PRESENT");
+  assert.equal(policyQueries, 1);
 });
