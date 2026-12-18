@@ -276,5 +276,41 @@ test("assignment history stays unverified before its baseline and when location 
   assert.equal(missingNameEvidence.locationId, null);
   assert.equal(missingNameEvidence.specialtyHistoryQuality, "lifecycle-reconstructed");
   assert.deepEqual(missingNameEvidence.specialties, ["تمريض"]);
+
+  const malformedSpecialtyEvidence = reconstructEmployeeAssignment(
+    current,
+    [
+      {
+        eventType: "TRANSFER",
+        effectiveDate: "2026-02-01",
+        createdAt: "2026-02-01T08:00:00.000Z",
+        dataJson: JSON.stringify({
+          transferChanges: {
+            location_id: { from: "site-old", to: "site-new" },
+            specialties_json: {
+              from: "not-valid-json",
+              to: JSON.stringify(["طوارئ"]),
+            },
+          },
+          locationNames: {
+            from: "الموقع القديم",
+            to: "الموقع الجديد",
+          },
+        }),
+      },
+      events[1],
+    ],
+    "2026-01-15",
+    "2026-03-15",
+  );
+  assert.equal(
+    malformedSpecialtyEvidence.locationHistoryQuality,
+    "lifecycle-reconstructed",
+  );
+  assert.equal(
+    malformedSpecialtyEvidence.specialtyHistoryQuality,
+    "unverified",
+  );
+  assert.deepEqual(malformedSpecialtyEvidence.specialties, []);
 });
 
