@@ -113,12 +113,12 @@ export async function materializeDay(
       );
     }
   }
-  const currentAssignments = new Map<string, { locationId: string | null; specialties: string[] }>();
+  const currentAssignments = new Map<string, { locationId: string | null; locationName: string | null; specialties: string[] }>();
   for (let offset = 0; offset < ids.length; offset += chunkSize) {
     const chunk = ids.slice(offset, offset + chunkSize);
     const placeholders = chunk.map(() => "?").join(",");
     const rows = await env.DB.prepare(
-      `SELECT id,location_id AS locationId,specialties_json AS specialtiesJson FROM employees WHERE id IN (${placeholders})`,
+      `SELECT employee.id,employee.location_id AS locationId,location.name AS locationName,employee.specialties_json AS specialtiesJson FROM employees employee LEFT JOIN locations location ON location.id=employee.location_id WHERE employee.id IN (${placeholders})`,
     ).bind(...chunk).all<any>();
     for (const row of rows.results || []) {
       let specialties: string[] = [];
@@ -130,6 +130,7 @@ export async function materializeDay(
       }
       currentAssignments.set(String(row.id), {
         locationId: row.locationId == null ? null : String(row.locationId),
+        locationName: row.locationName == null ? null : String(row.locationName),
         specialties,
       });
     }
@@ -155,12 +156,14 @@ export async function materializeDay(
 
   const assignmentByEmployee = new Map<string, {
     locationId: string | null;
+    locationName: string | null;
     specialties: string[];
     historyQuality: "current-day" | "lifecycle-reconstructed" | "unverified";
   }>();
   for (const id of ids) {
-    const current = currentAssignments.get(id) || { locationId: null, specialties: [] };
+    const current = currentAssignments.get(id) || { locationId: null, locationName: null, specialties: [] };
     let locationId = current.locationId;
+    let locationName = current.locationName;
     let specialties = [...current.specialties];
     const events = lifecycleByEmployee.get(id) || [];
     for (const event of events) {
@@ -173,8 +176,12 @@ export async function materializeDay(
       const changes = data && typeof data === "object" ? data.transferChanges : null;
       if (!changes || typeof changes !== "object") continue;
       const locationChange = changes.location_id;
-      if (locationChange && Object.prototype.hasOwnProperty.call(locationChange, "from"))
+      if (locationChange && Object.prototype.hasOwnProperty.call(locationChange, "from")) {
         locationId = locationChange.from == null ? null : String(locationChange.from);
+        const names = data.locationNames;
+        if (names && typeof names === "object" && Object.prototype.hasOwnProperty.call(names, "from"))
+          locationName = names.from == null ? null : String(names.from);
+      }
       const specialtyChange = changes.specialties_json;
       if (specialtyChange && Object.prototype.hasOwnProperty.call(specialtyChange, "from")) {
         try {
@@ -187,6 +194,7 @@ export async function materializeDay(
     }
     assignmentByEmployee.set(id, {
       locationId,
+      locationName,
       specialties,
       historyQuality: day === localDayNow(timezone)
         ? "current-day"
