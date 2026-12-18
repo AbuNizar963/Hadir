@@ -179,9 +179,12 @@ export async function ingestTimeEvent(
   return { inserted: false, event: rowToEvent(existing) };
 }
 
+// listTimeEvents and listCorrections each reserve four parameters for date bounds.
+const DEFAULT_EMPLOYEE_ID_CHUNK_SIZE = MAX_D1_BOUND_PARAMETERS - 4;
+
 function employeeIdGroups(
   employeeIds?: string[],
-  chunkSize = 500,
+  chunkSize = DEFAULT_EMPLOYEE_ID_CHUNK_SIZE,
 ): (string[] | undefined)[] {
   if (employeeIds === undefined) return [undefined];
   if (employeeIds.length === 0) return [];
