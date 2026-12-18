@@ -915,6 +915,10 @@ def main() -> None:
     db.executescript(location_history_sql)
     migrated_color = db.execute("SELECT color FROM locations WHERE id='history-site'").fetchone()[0]
     require(migrated_color == "#dc2626", "0060 did not migrate the existing location color")
+    mirrored_color = db.execute(
+        "SELECT json_extract(value, '$." + '"history-site"' + "') FROM settings WHERE key='locationColors'"
+    ).fetchone()[0]
+    require(mirrored_color == "#dc2626", "0060 did not preserve the complete legacy color mirror")
     db.execute("UPDATE locations SET name='الموقع بعد التعديل', color='#16a34a' WHERE id='history-site'")
     historical_label = db.execute(
         "SELECT location_name,location_color FROM employee_location_history WHERE employee_id='migration-test-employee' AND location_id='history-site' ORDER BY effective_from DESC LIMIT 1"

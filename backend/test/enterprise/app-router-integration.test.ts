@@ -581,6 +581,13 @@ test("deleting a non-main location reassigns employees to headquarters and prese
         ('branch-a','الموقع الفرعي',36.3,37.2,60,'#dc2626');
     INSERT INTO employees(id,job_number,name,status,location_id)
       VALUES('location-employee','9201','موظف الموقع','active','branch-a');
+    INSERT INTO attendance_reporting_facts(
+      attendance_day,employee_id,employee_name,location_id,location_name,location_color,
+      status,schedule_type,calculation_source,calculation_version,timezone,computed_at
+    ) VALUES(
+      '2026-12-18','location-employee','موظف الموقع','branch-a','الموقع الفرعي','#dc2626',
+      'PRESENT','ADMIN','integration-test','v1','UTC','2026-12-18T08:00:00.000Z'
+    );
   `);
   const token = "location-delete-integration-token";
   const now = new Date().toISOString();
@@ -604,6 +611,10 @@ test("deleting a non-main location reassigns employees to headquarters and prese
   const updatedLocation = await updateResponse.json() as { location: { color: string; name: string } };
   assert.equal(updatedLocation.location.color, "#7c3aed");
   assert.equal(updatedLocation.location.name, "الموقع المحدث");
+  const historicalFact = await DB.prepare(
+    "SELECT location_name AS locationName,location_color AS locationColor FROM attendance_reporting_facts WHERE attendance_day='2026-12-18' AND employee_id='location-employee'",
+  ).first<any>();
+  assert.deepEqual(historicalFact, { locationName: "الموقع المحدث", locationColor: "#7c3aed" });
   const legacyColors = await DB.prepare(
     "SELECT value FROM settings WHERE key='locationColors'",
   ).first<any>();
@@ -638,6 +649,10 @@ test("deleting a non-main location reassigns employees to headquarters and prese
     "SELECT value FROM settings WHERE key='locationColors'",
   ).first<any>();
   assert.equal(JSON.parse(cleanedColors.value)["branch-a"], undefined);
+  const retainedFact = await DB.prepare(
+    "SELECT location_name AS locationName,location_color AS locationColor FROM attendance_reporting_facts WHERE attendance_day='2026-12-18' AND employee_id='location-employee'",
+  ).first<any>();
+  assert.deepEqual(retainedFact, { locationName: "الموقع المحدث", locationColor: "#7c3aed" });
 
   const retry = await request();
   assert.equal(retry.status, 200);
