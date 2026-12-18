@@ -134,7 +134,27 @@ export async function getNotificationRecipients(
       )
       .bind(employeeId, ...allowed)
       .all<{ id: string; role: RecipientAdminRole }>();
-  } catch {
+  } catch (error) {
+    const details =
+      error && typeof error === "object"
+        ? (error as { name?: unknown; code?: unknown })
+        : null;
+    const errorName =
+      typeof details?.name === "string" && details.name.trim()
+        ? details.name.trim().slice(0, 80)
+        : "UnknownError";
+    const errorCode =
+      (typeof details?.code === "string" && details.code.trim()) ||
+      (typeof details?.code === "number" && Number.isFinite(details.code)
+        ? String(details.code)
+        : "");
+    console.error(
+      "[notification-settings:recipient-query-failed]",
+      JSON.stringify({
+        name: errorName,
+        ...(errorCode ? { code: errorCode.slice(0, 80) } : {}),
+      }),
+    );
     return [];
   }
   return (rows.results || [])
