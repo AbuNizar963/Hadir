@@ -441,6 +441,16 @@ test("notification recipients use one scoped join and preserve owner and manager
     ],
   );
   assert.equal(recipientScopeQueries, 1);
+
+  const missingEmployeeRecipients = await getNotificationRecipients(
+    db,
+    "missing-employee-id",
+    ["manager", "owner"],
+  );
+  assert.deepEqual(missingEmployeeRecipients, [
+    { id: "own-1", role: "owner" },
+  ]);
+  assert.equal(recipientScopeQueries, 2);
 });
 
 test("leave requests enforce staff isolation and enrich manager rows", async () => {
