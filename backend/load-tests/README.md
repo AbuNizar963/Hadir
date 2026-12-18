@@ -5,8 +5,8 @@ These k6 scripts are intentionally fail-closed. They are not production smoke te
 ## Preconditions
 
 1. Deploy the candidate Worker to a dedicated staging environment using `backend/wrangler.stage.jsonc`. Its D1 binding must point to `hadir-rollout-stage-20261203`, not `hadir`.
-2. Confirm the staging Worker hostname from the Cloudflare deployment output. The hostname must contain a distinct `stage` or `staging` label.
-3. Confirm the staging Pages/preview origin is explicitly allowed by the staging Worker CORS configuration.
+2. The expected Worker hostname from the stage config name and the account's Workers subdomain is `https://hadir-api-rollout-stage.abunizar963.workers.dev`. A read-only Cloudflare inventory currently lists only `hadir-api`; the staging Worker is **not deployed or verified yet**. Do not run either script until that dedicated Worker is deployed and its URL and D1 binding are confirmed.
+3. Confirm the actual staging Pages/preview origin from Cloudflare and explicitly allow it in the staging Worker CORS configuration. No staging Pages origin has been verified yet.
 4. Seed synthetic employees and a synthetic **manager** account in the staging database. The manager must be scoped to the synthetic organization.
 5. Use no production usernames, passwords, tokens, employee records, or personal data.
 6. Confirm that the selected `HADIR_LOAD_TEST_DATE` is the current date in the staging organization's configured timezone. The HTTP script checks this against `GET /api/system/timezone` before starting the VU workload. This keeps the attendance-center request on its read-only current-day path; historical report requests may materialize reporting facts.
@@ -17,7 +17,7 @@ Do not run until the staging deployment and synthetic dataset have been independ
 
 Set these values in a protected shell/CI secret context. Do not commit credentials or place them in source files.
 
-- `HADIR_STAGING_URL`: HTTPS origin of the staging Worker, e.g. the exact `hadir-api-rollout-stage` workers.dev origin returned by Cloudflare.
+- `HADIR_STAGING_URL`: exact HTTPS origin `https://hadir-api-rollout-stage.abunizar963.workers.dev`, but only after that Worker is deployed and verified.
 - `HADIR_STAGING_ORIGIN`: HTTPS origin of the staging Pages/preview app allowed by staging CORS.
 - `HADIR_STAGING_CONFIRM=YES_I_CONFIRM_STAGING_ONLY`: mandatory explicit confirmation.
 - `HADIR_STAGING_MANAGER_USERNAME` and `HADIR_STAGING_MANAGER_PASSWORD`: synthetic manager credentials only.
@@ -26,7 +26,7 @@ Set these values in a protected shell/CI secret context. Do not commit credentia
 - Optional HTTP budgets: `HADIR_P95_BUDGET_MS` (default 2500) and `HADIR_P99_BUDGET_MS` (default 5000).
 - Optional WebSocket hold: `HADIR_WS_HOLD_MS` (default 60000).
 
-The guard rejects HTTP, credentials/query/path-bearing URLs, unmarked Worker hostnames, missing confirmation, invalid dates, and the known production Pages/Worker hostnames.
+The guard accepts only the exact expected staging Worker hostname and rejects HTTP, credentials/query/path-bearing URLs, non-standard ports, missing confirmation, invalid dates, and the known production Pages/Worker hostnames.
 
 ## Read-only HTTP workload
 
