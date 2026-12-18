@@ -1,0 +1,73 @@
+name: Cleanup GitHub Actions Caches
+
+on:
+  schedule:
+    # Run daily during a low-traffic window.
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: actions-cache-cleanup
+  cancel-in-progress: true
+
+jobs:
+  cleanup:
+    name: Remove stale Actions caches
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete stale and orphaned caches
+        uses: actions/github-script@v7.0.1
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const now = Date.now();
+            const retentionMs = 7 * 24 * 60 * 60 * 1000;
+            const protectedRefs = new Set([
+              `refs/heads/${context.payload.repository.default_branch}`,
+              "refs/heads/flutter-mobile-app",
+            ]);
+
+            const caches = await github.paginate(
+              github.rest.actions.getActionsCacheList,
+              { owner, repo, per_page: 100 },
+            );
+
+            const ordered = caches
+              .map((cache) => ({
+                ...cache,
+                size: Number(cache.size_in_bytes || 0),
+                lastAccessed: Date.parse(cache.last_accessed_at || cache.created_at || ""),
+              }))
+              .sort((a, b) => (a.lastAccessed || 0) - (b.lastAccessed || 0));
+
+            let totalBytes = ordered.reduce((sum, cache) => sum + cache.size, 0);
+            const targetBytes = 8 * 1024 * 1024 * 1024;
+            const deleted = [];
+
+            for (const cache of ordered) {
+              const stale = !Number.isFinite(cache.lastAccessed) || now - cache.lastAccessed > retentionMs;
+              const orphaned = cache.ref && !protectedRefs.has(cache.ref);
+              const overBudget = totalBytes > targetBytes;
+
+              if (!stale && !orphaned && !overBudget) continue;
+
+              await github.rest.actions.deleteActionsCacheById({
+                owner,
+                repo,
+                cache_id: cache.id,
+              });
+              totalBytes -= cache.size;
+              deleted.push({ id: cache.id, key: cache.key, reason: orphaned ? "orphaned-ref" : stale ? "older-than-7-days" : "over-8GB-budget" });
+            }
+
+            core.info(`Inspected ${ordered.length} caches.`);
+            core.info(`Deleted ${deleted.length} caches.`);
+            core.info(`Remaining estimated size: ${Math.max(0, totalBytes)} bytes.`);
+            for (const item of deleted.slice(0, 20)) {
+              core.info(`Deleted ${item.id} (${item.reason}): ${item.key}`);
+            }
