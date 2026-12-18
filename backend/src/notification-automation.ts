@@ -10,6 +10,66 @@ import { addDays, dayKey } from "./enterprise/time";
 
 type Env = { DB: D1Database; APP_TIMEZONE?: string };
 
+type NotificationAutomationErrorDetails = {
+  name: string;
+  message: string;
+  code?: string;
+  cause?: {
+    name: string;
+    message: string;
+    code?: string;
+  };
+};
+
+function errorField(value: unknown): string | undefined {
+  if (typeof value === "string") return value.slice(0, 500);
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  return undefined;
+}
+
+export function notificationAutomationErrorDetails(
+  error: unknown,
+): NotificationAutomationErrorDetails {
+  const value =
+    error && typeof error === "object"
+      ? (error as Record<string, unknown>)
+      : null;
+  const causeValue =
+    value?.cause && typeof value.cause === "object"
+      ? (value.cause as Record<string, unknown>)
+      : null;
+  const message =
+    errorField(value?.message) ||
+    (typeof error === "string" ? errorField(error) : undefined) ||
+    "No error message exposed";
+  const causeMessage = errorField(causeValue?.message);
+
+  return {
+    name:
+      errorField(value?.name) ||
+      (error instanceof Error ? error.name : "UnknownError"),
+    message,
+    ...(errorField(value?.code)
+      ? { code: errorField(value?.code) }
+      : {}),
+    ...(causeValue
+      ? {
+          cause: {
+            name:
+              errorField(causeValue.name) ||
+              (value?.cause instanceof Error
+                ? value.cause.name
+                : "UnknownError"),
+            message: causeMessage || "No cause message exposed",
+            ...(errorField(causeValue.code)
+              ? { code: errorField(causeValue.code) }
+              : {}),
+          },
+        }
+      : {}),
+  };
+}
+
 async function mapLimit<T>(
   values: T[],
   limit: number,
@@ -22,7 +82,10 @@ async function mapLimit<T>(
       try {
         await worker(values[index]);
       } catch (error) {
-        console.error("[notification-automation:item-failed]", error);
+        console.error(
+          "[notification-automation:item-failed]",
+          JSON.stringify(notificationAutomationErrorDetails(error)),
+        );
       }
     }
   });
