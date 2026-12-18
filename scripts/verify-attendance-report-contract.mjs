@@ -139,8 +139,12 @@ const checks = [
       reportClient.includes("absent: number"),
   ],
   [
-    "The web workbook carries attendance source into daily and absence sheets",
-    webReport.includes("specialty: row.attendanceSource") &&
+    "The web workbook exports historical location and specialty separately from attendance source",
+    webReport.includes("location: assignment.location") &&
+      webReport.includes("specialty: assignment.specialty") &&
+      webReport.includes("attendanceSource: row.attendanceSource") &&
+      workbookExport.includes('"موقع العمل"') &&
+      workbookExport.includes('"الاختصاص"') &&
       workbookExport.includes("attendanceSource"),
   ],
   [
