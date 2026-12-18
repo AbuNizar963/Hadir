@@ -55,7 +55,7 @@ async function seedOrganizationScope(db: TestD1) {
   `);
   await db
     .prepare(
-      "INSERT INTO organizations(id,code,name,timezone,active,created_at,updated_at) VALUES('org-other','org-other','مؤسسة أخرى','Asia/Damascus',1,datetime('now'),datetime('now'))",
+      "INSERT INTO organizations(id,code,name,timezone,active,created_at,updated_at) VALUES('org-default','default','المؤسسة الرئيسية','Asia/Damascus',1,datetime('now'),datetime('now')),('org-other','org-other','مؤسسة أخرى','Asia/Damascus',1,datetime('now'),datetime('now'))",
     )
     .run();
   await db
