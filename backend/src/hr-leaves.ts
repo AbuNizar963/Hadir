@@ -76,9 +76,14 @@ async function notifyLeaveDecision(
 }
 
 export function buildHrLeaveAttachmentContentDisposition(fileName: string): string {
-  const normalizedName = String(fileName || "attachment")
-    .normalize("NFC")
-    .replace(/[\u0000-\u001f\u007f]/g, "")
+  const normalizedName = Array.from(
+    String(fileName || "attachment").normalize("NFC"),
+  )
+    .filter((character) => {
+      const codePoint = character.codePointAt(0) || 0;
+      return !(codePoint <= 0x1f || (codePoint >= 0x7f && codePoint <= 0x9f));
+    })
+    .join("")
     .replace(/[\/\\]/g, "_")
     .trim()
     .slice(0, 255) || "attachment";
