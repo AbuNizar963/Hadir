@@ -22,7 +22,7 @@ test("daily roster snapshots use one JSON bind for large specialty lists", async
   assert.deepEqual(bindValues, [[
     "2026-12-01",
     "2027-01-01",
-    JSON.stringify(specialties),
+    JSON.stringify([...specialties].sort()),
   ]]);
   assert.ok(bindValues[0].length <= 100);
   assert.equal(result.count, 0);
