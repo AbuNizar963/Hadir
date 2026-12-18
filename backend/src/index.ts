@@ -1851,7 +1851,9 @@ export default {
           const initialAssignment = {
             locationId: initialLocationId,
             locationName: initialLocation?.name || null,
-            specialties: b.specialties.map((item: unknown) => String(item)),
+            specialties: Array.isArray(b.specialties)
+              ? b.specialties.map((item: unknown) => String(item))
+              : [],
           };
 
           statements.push(
