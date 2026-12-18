@@ -73,8 +73,6 @@ export default function ReportArchive() {
   const [archiveProgress, setArchiveProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const archiveCursorKey = "hadir.archive.cursor.attendance-period";
-
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -104,24 +102,9 @@ export default function ReportArchive() {
     try {
       let cursor = 0;
       let employeeCursor = 0;
-      try {
-        const saved = JSON.parse(
-          sessionStorage.getItem(archiveCursorKey) || "null",
-        );
-        if (
-          Number.isInteger(saved?.cursor) &&
-          Number.isInteger(saved?.employeeCursor)
-        ) {
-          cursor = Math.max(0, saved.cursor);
-          employeeCursor = Math.max(0, saved.employeeCursor);
-        }
-      } catch {
-        // Ignore malformed local progress and safely start from the beginning.
-      }
       for (;;) {
         const batch = await prepareReportArchive(cursor, employeeCursor);
         if (batch.done) {
-          sessionStorage.removeItem(archiveCursorKey);
           setArchiveProgress("اكتملت جميع دفعات الشهر، جارٍ تثبيت الأرشيف…");
           break;
         }
@@ -136,15 +119,9 @@ export default function ReportArchive() {
             batch.nextEmployeeCursor ?? employeeCursor + 1,
           );
         }
-        // Persist numeric pagination offsets only; no employee data, names, or tokens are stored.
-        sessionStorage.setItem(
-          archiveCursorKey,
-          JSON.stringify({ cursor, employeeCursor }),
-        );
       }
       await refreshReportArchive();
       await refresh();
-      sessionStorage.removeItem(archiveCursorKey);
       setArchiveProgress("تم إنشاء أرشيف الشهر وإقفاله بنجاح.");
     } catch (cause) {
       setError(

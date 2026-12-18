@@ -135,7 +135,7 @@ export async function prepareReportArchive(cursor: number, employeeCursor = 0) {
   }
   if (!response) {
     throw new Error(
-      `تعذر الاتصال بخادم الأرشيف من ${window.location.origin}. تحقق من اتصال الشبكة أو افتح النظام من عنوان HADIR الرسمي، ثم أعد المحاولة؛ ستستكمل العملية من آخر دفعة ناجحة.`,
+      `تعذر الاتصال بخادم الأرشيف من ${window.location.origin}. تحقق من اتصال الشبكة أو افتح النظام من عنوان HADIR الرسمي، ثم أعد المحاولة؛ ستبدأ العملية من بداية الشهر.`,
     );
   }
   const data = (await response.json().catch(() => null)) as {
