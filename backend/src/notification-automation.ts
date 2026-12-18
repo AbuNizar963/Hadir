@@ -188,17 +188,21 @@ export async function getEmployeeShiftBatch(
     employees = rows.results || [];
   }
 
-  if (employees.length) {
-    const lastEmployeeId = String(employees[employees.length - 1].id);
-    await env.DB
-      .prepare(
-        "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-      )
-      .bind(SHIFT_NOTIFICATION_CURSOR_KEY, lastEmployeeId)
-      .run();
-  }
-
   return employees;
+}
+
+async function saveEmployeeShiftCursor(
+  env: Env,
+  employees: Array<{ id: string; name: string }>,
+): Promise<void> {
+  if (!employees.length) return;
+  const lastEmployeeId = String(employees[employees.length - 1].id);
+  await env.DB
+    .prepare(
+      "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+    )
+    .bind(SHIFT_NOTIFICATION_CURSOR_KEY, lastEmployeeId)
+    .run();
 }
 
 async function processEmployeeShifts(env: Env, now: Date): Promise<number> {
@@ -358,6 +362,10 @@ async function processEmployeeShifts(env: Env, now: Date): Promise<number> {
       }
     }
   });
+
+  // Commit the cursor only after every employee in this batch has completed.
+  // A failed evaluation therefore retries the same batch on the next tick.
+  await saveEmployeeShiftCursor(env, employees);
   return sent;
 }
 
