@@ -1586,6 +1586,7 @@ export default function ManagerSettings() {
                                       }
                                     />
                                   </Field>
+                                  </div>
                                 </div>
                               ) : null}
                               <div className="flex flex-wrap gap-2">
