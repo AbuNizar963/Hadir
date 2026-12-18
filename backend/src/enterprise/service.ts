@@ -53,7 +53,6 @@ import {
   listScheduleAssignments,
   listTimeEvents,
   listTimeZoneHistory,
-  resolveTimeZoneAt,
   saveEvaluation,
   type EmployeeRecord,
 } from "./repository";
@@ -68,17 +67,19 @@ export async function systemTimeZone(env: EngineEnv): Promise<string> {
 
 export async function timeZoneResolver(env: EngineEnv, fallback: string) {
   const history = await listTimeZoneHistory(env.DB);
-  return (instant: string): string => {
+  return (instant: string): { timezone: string; changeId: string | null } => {
     const at = new Date(instant).getTime();
-    let zone = fallback;
-    let changeId: string | null = null;
-    for (const change of history) {
-      if (new Date(change.effectiveFrom).getTime() <= at) {
-        zone = change.timezone;
-        changeId = change.id;
+    for (let index = history.length - 1; index >= 0; index -= 1) {
+      const change = history[index];
+      const effectiveFrom = new Date(change.effectiveFrom).getTime();
+      const effectiveTo = change.effectiveTo
+        ? new Date(change.effectiveTo).getTime()
+        : Number.POSITIVE_INFINITY;
+      if (effectiveFrom <= at && at < effectiveTo) {
+        return { timezone: change.timezone, changeId: change.id };
       }
     }
-    return zone;
+    return { timezone: fallback, changeId: null };
   };
 }
 
@@ -455,9 +456,7 @@ export async function evaluateEmployee(
         occurrence.date,
         employee.status,
       ),
-      timezoneChangeId: (
-        await resolveTimeZoneAt(env.DB, shift.scheduledStart, timezone)
-      ).changeId,
+      timezoneChangeId: resolver(shift.scheduledStart).changeId,
     };
     const evaluation = evaluateShift(shift, occurrence, context);
     evaluations.push({ attendanceDay: occurrence.date, evaluation });
@@ -649,7 +648,7 @@ export async function buildActivityReport(
   ).first<{ value: string }>();
   if (resetCutoff?.value && day < String(resetCutoff.value).slice(0, 10)) {
     const resolver = await timeZoneResolver(env, timezone);
-    return buildDailyActivity([], day, resolver);
+    return buildDailyActivity([], day, (instant) => resolver(instant).timezone);
   }
   const resolver = await timeZoneResolver(env, timezone);
   const from = localDateTimeToInstant(
@@ -674,7 +673,11 @@ export async function buildActivityReport(
     from,
     to,
   });
-  return buildDailyActivity(applyCorrections(raw, corrections), day, resolver);
+  return buildDailyActivity(
+    applyCorrections(raw, corrections),
+    day,
+    (instant) => resolver(instant).timezone,
+  );
 }
 
 export async function buildShiftReport(
