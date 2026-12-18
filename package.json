@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "node scripts/build.mjs",
     "verify:routes": "node scripts/verify-spa-routes.mjs",
+    "test:html-inline-scripts": "node --test scripts/lib/html-inline-scripts.test.mjs",
     "verify:parity": "node scripts/verify-feature-parity.mjs",
     "build:dev": "bun install && vite build --mode development",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
