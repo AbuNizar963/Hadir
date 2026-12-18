@@ -24,6 +24,7 @@ import { backendLogout, getBackendSystemTimeZone } from "@/lib/backend";
 import { setSystemTimeZone } from "@/lib/systemTimezone";
 import { applyTheme } from "@/lib/theme";
 import { getNotifications, syncNotificationsFromD1 } from "@/lib/notifications";
+import { recordDiagnostic } from "@/lib/systemDiagnostics";
 import "./EmployeeLayout.css";
 
 const NAV = [
@@ -187,7 +188,17 @@ export default function EmployeeLayout({
             (notification) => !notification.read,
           ).length,
         );
-      } catch {
+      } catch (error) {
+        recordDiagnostic(
+          "warning",
+          "EMPLOYEE_NOTIFICATION_BADGE_LOAD_FAILED",
+          "تعذر تحديث عداد الإشعارات؛ سيستمر التطبيق دون العداد.",
+          error,
+          {
+            operation: "employee.notifications.badge.load",
+            actorRole: "employee",
+          },
+        );
         setUnreadNotifications(0);
       }
     };
