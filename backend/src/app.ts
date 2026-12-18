@@ -90,7 +90,7 @@ async function actorFromOriginal(req: Request, env: Env) {
   url.search = "";
   const probe = await original.fetch(
     new Request(url, { method: "GET", headers: req.headers }),
-    env as Parameters<typeof original.fetch>[1],
+    env as unknown as Parameters<typeof original.fetch>[1],
     {} as ExecutionContext,
   );
   if (!probe.ok) return null;
