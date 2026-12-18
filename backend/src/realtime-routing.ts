@@ -134,7 +134,10 @@ export async function broadcastScopedRealtimeEvent(
     ...(recipientUserId ? { recipientUserId } : {}),
   };
   const body = JSON.stringify({ audience, event: stampedEvent });
-  const names = realtimeShardNames();
+  // A recipient-specific event has exactly one destination shard; avoid a 32-way fan-out.
+  const names = recipientUserId
+    ? [realtimeShardName(recipientUserId)]
+    : realtimeShardNames();
 
   const send = async (name: string): Promise<number> => {
     try {
