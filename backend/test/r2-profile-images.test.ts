@@ -203,10 +203,11 @@ test("supervisors cannot read another employee's profile image", async () => {
 test("profile image deletion clears the database reference before R2 cleanup", async () => {
   const { DB, d1 } = createTestDb();
   const storedKey = "employees/emp-1/avatar.webp";
-  d1.exec(
+  await DB.prepare(
     "INSERT INTO employees(id,job_number,name,status,avatar) VALUES('emp-1','100','أحمد','active',?)",
-    [storedKey],
-  );
+  )
+    .bind(storedKey)
+    .run();
 
   const deletedKeys: string[] = [];
   const bucket = {
