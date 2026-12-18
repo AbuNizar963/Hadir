@@ -136,6 +136,7 @@ test("daily roster uses content-sized columns and reserves remaining width for n
     /\.daily-page th:not\(:last-child\),\.daily-page td:not\(:last-child\)\{width:1%!important;white-space:nowrap;overflow-wrap:normal;word-break:normal\}/,
   );
   assert.match(built.css, /\.daily-page td\.phone-cell\{white-space:nowrap;direction:ltr;unicode-bidi:isolate;overflow-wrap:normal;word-break:keep-all\}/);
+  assert.match(built.css, /\.daily-page td\.position-cell\{width:1%!important;max-width:24mm;white-space:normal;overflow-wrap:anywhere;word-break:normal\}/);
 });
 
 test("daily roster signature matches Wathaeqi two-line order, placement, and typography", () => {
