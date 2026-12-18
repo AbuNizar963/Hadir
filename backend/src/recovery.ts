@@ -717,7 +717,7 @@ async function validatePasswordRules(
 }
 
 export default {
-  async fetch(req: Request, env: Env, ctx: ExecutionContext) {
+  async fetch(req: Request, env: Env, _ctx: ExecutionContext) {
     const url = new URL(req.url);
     const origin = env.APP_ORIGIN || "*";
     const path = url.pathname.replace(/\/$/, "") || "/";
@@ -827,7 +827,6 @@ export default {
       const response = await original.fetch(
         req,
         env as Parameters<typeof original.fetch>[1],
-        ctx,
       );
       if (response.status !== 404) return response;
       try {
@@ -840,6 +839,6 @@ export default {
       return response;
     }
 
-    return original.fetch(req, env, ctx);
+    return original.fetch(req, env as Parameters<typeof original.fetch>[1]);
   },
 };
