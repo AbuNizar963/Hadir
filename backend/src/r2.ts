@@ -134,8 +134,6 @@ export async function handleProfileImageRequest(
   if (!(await canAccess(env, actor, employeeId)))
     return json({ error: "غير مصرح" }, 403, origin);
 
-  const key = keyFor(employeeId);
-
   if (req.method === "GET") {
     const row = await env.DB.prepare(
       "SELECT avatar FROM employees WHERE id=? LIMIT 1",
@@ -217,6 +215,7 @@ export async function handleProfileImageRequest(
       .first<{ id: string; avatar: string | null }>();
     if (!employee) return json({ error: "الموظف غير موجود" }, 404, origin);
     const previousKey = String(employee.avatar || "");
+    const key = keyFor(employeeId);
 
     await bucket.put(key, fileBytes, {
       httpMetadata: {
