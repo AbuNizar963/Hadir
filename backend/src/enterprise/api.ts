@@ -7,7 +7,11 @@
  */
 import { CONTRACT_VERSION, DEFAULT_POLICY, ENGINE_VERSION } from "./types";
 import { dayKey, isDateKey, isValidTimeZone } from "./time";
-import { dailyRosterApprovalDeadline, dailyRosterEmployeeIds, dailyRosterSnapshot } from "../daily-roster-approval";
+import {
+  dailyRosterApprovalDeadline,
+  dailyRosterEmployeeIds,
+  dailyRosterSnapshot,
+} from "../daily-roster-approval";
 import {
   appendEmployeeLifecycleEvent,
   employeeStatusFromLifecycle,
