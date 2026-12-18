@@ -36,6 +36,7 @@ EXPECTED_TAIL = [
     "0052_daily_roster_documents.sql",
     "0053_daily_roster_document_cancellations.sql",
     "0054_notification_preferences_and_roster_approval.sql",
+    "0055_employee_location_history.sql",
 ]
 
 # Historical duplicate prefixes are retained because deployed D1 databases may
