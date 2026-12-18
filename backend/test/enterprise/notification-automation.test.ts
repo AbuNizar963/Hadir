@@ -4,6 +4,7 @@ import { createTestDb } from "./d1";
 import {
   getEmployeeShiftBatch,
   notificationAutomationErrorDetails,
+  saveEmployeeShiftCursor,
   runAttendanceNotifications,
 } from "../../src/notification-automation";
 
@@ -70,7 +71,12 @@ test("scheduled employee batches rotate through all eligible employees", async (
   }
 
   const first = await getEmployeeShiftBatch({ DB: DB as any }, "2026-12-18", "2026-12-19");
+  const retry = await getEmployeeShiftBatch({ DB: DB as any }, "2026-12-18", "2026-12-19");
+  assert.deepEqual(retry.map((employee) => employee.id), first.map((employee) => employee.id));
+
+  await saveEmployeeShiftCursor({ DB: DB as any }, first);
   const second = await getEmployeeShiftBatch({ DB: DB as any }, "2026-12-18", "2026-12-19");
+  await saveEmployeeShiftCursor({ DB: DB as any }, second);
   const wrapped = await getEmployeeShiftBatch({ DB: DB as any }, "2026-12-18", "2026-12-19");
 
   assert.equal(first.length, 25);
