@@ -8,6 +8,7 @@ import {
   dailyRosterApprovalDeadline,
   dailyRosterMonthBounds,
   dailyRosterSnapshot,
+  listDailyRosterEmployeeIds,
 } from "./daily-roster-approval";
 import { evaluateEmployee, systemTimeZone } from "./enterprise/service";
 import { addDays, dayKey } from "./enterprise/time";
@@ -490,22 +491,7 @@ async function processLateRosterApprovals(env: Env, now: Date): Promise<number> 
     const stale = Boolean(state && snapshot.hash !== String(state.snapshotHash || ""));
     if (state?.status === "approved" && !stale) continue;
 
-    const specialtyFilter = specialties.length
-      ? ` AND specialty IN (${specialties.map(() => "?").join(",")})`
-      : "";
-    const { startDate, endDate } = dailyRosterMonthBounds(month);
-    const assigned = await env.DB
-      .prepare(
-        `SELECT DISTINCT employee_id AS employeeId
-           FROM daily_roster_assignments
-          WHERE roster_date>=? AND roster_date<?${specialtyFilter}
-          ORDER BY employee_id`,
-      )
-      .bind(startDate, endDate, ...specialties)
-      .all<{ employeeId: string }>();
-    const employeeIds = (assigned.results || [])
-      .map((row) => String(row.employeeId || ""))
-      .filter(Boolean);
+    const employeeIds = await listDailyRosterEmployeeIds(env.DB, month, specialties);
     const recipientMap = new Map<string, { id: string; role: NotificationRole }>();
     for (const employeeId of employeeIds) {
       if (rule.recipients.includes("employee")) {
