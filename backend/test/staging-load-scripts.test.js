@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 
 const httpScript = readFileSync(
@@ -52,4 +53,16 @@ test("Realtime workload opens the authenticated realtime endpoint and holds the 
   assert.match(vuWorkload, /\/api\/realtime\?token=/);
   assert.match(vuWorkload, /socket\.setTimeout/);
   assert.doesNotMatch(vuWorkload, /http\.(?:post|put|patch|del)\s*\(/);
+});
+
+test("k6 workload files are valid JavaScript modules", () => {
+  for (const file of [
+    "load-tests/read-only-staging.k6.js",
+    "load-tests/realtime-staging.k6.js",
+    "load-tests/staging-guard.mjs",
+  ]) {
+    execFileSync(process.execPath, ["--check", resolve(process.cwd(), file)], {
+      stdio: "pipe",
+    });
+  }
 });
