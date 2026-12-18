@@ -599,17 +599,15 @@ function toPublicRow(row: FactRow) {
       ? assignmentSnapshot.locationId == null
         ? null
         : String(assignmentSnapshot.locationId)
-      : row.locationId,
+      : null,
     locationName: hasSnapshotField("locationName")
       ? assignmentSnapshot.locationName == null
         ? null
         : String(assignmentSnapshot.locationName)
-      : row.locationName || null,
+      : null,
     specialties: Array.isArray(assignmentSnapshot.specialties)
       ? assignmentSnapshot.specialties.map(String)
-      : Array.isArray(row.specialties)
-        ? row.specialties.map(String)
-        : [],
+      : [],
     assignmentHistoryQuality,
     locationHistoryQuality,
     specialtyHistoryQuality,
