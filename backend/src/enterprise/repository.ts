@@ -483,7 +483,8 @@ export async function createScheduleAssignment(
     if (/SCHEDULE_OVERLAP/.test(message)) {
       return fail("SCHEDULE_OVERLAP", "يتعارض الإسناد مع جدول ساري آخر");
     }
-    return fail("SCHEDULE_INSERT_FAILED", message);
+    console.error("createScheduleAssignment failed", { message });
+    return fail("SCHEDULE_INSERT_FAILED", "تعذر حفظ إسناد الجدول");
   }
   return { assignment };
 }
