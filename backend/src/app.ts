@@ -1281,10 +1281,16 @@ export default {
           "UPDATE settings SET value=json_patch(value,json_object(?,NULL)) WHERE key='locationColors'",
         ).bind(id),
       ];
-      let reassignedEmployees = 0;
       try {
         const results = await env.DB.batch(statements);
-        reassignedEmployees = Number(results[2]?.meta?.changes || 0);
+        return json(
+          {
+            ok: true,
+            reassignedEmployees: Number(results[2]?.meta?.changes || 0),
+          },
+          200,
+          origin,
+        );
       } catch {
         return json(
           { error: "تعذر حذف الموقع أو نقل موظفيه؛ لم تكتمل العملية" },
@@ -1292,7 +1298,6 @@ export default {
           origin,
         );
       }
-      return json({ ok: true, reassignedEmployees }, 200, origin);
     }
     if (path === "/api/notifications" && req.method === "GET") {
       if (!actor) return json({ error: "غير مصرح" }, 401, origin);
