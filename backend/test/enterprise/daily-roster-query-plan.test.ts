@@ -78,7 +78,7 @@ test("monthly roster specialty filter via json_each keeps the date index usable"
   assert.ok(
     details.some((detail) =>
       detail.includes("SEARCH daily_roster_assignments") &&
-      detail.includes("idx_daily_roster_assignments_month_specialty")
+      detail.includes("roster_date>? AND roster_date<?")
     ),
     `Expected indexed date-range search; query plan: ${details.join(" | ")}`,
   );
