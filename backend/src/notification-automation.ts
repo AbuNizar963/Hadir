@@ -4,7 +4,11 @@ import {
   getNotificationRule,
   type NotificationRole,
 } from "./notification-settings-api";
-import { dailyRosterApprovalDeadline, dailyRosterSnapshot } from "./daily-roster-approval";
+import {
+  dailyRosterApprovalDeadline,
+  dailyRosterMonthBounds,
+  dailyRosterSnapshot,
+} from "./daily-roster-approval";
 import { evaluateEmployee, systemTimeZone } from "./enterprise/service";
 import { addDays, dayKey } from "./enterprise/time";
 
@@ -489,14 +493,15 @@ async function processLateRosterApprovals(env: Env, now: Date): Promise<number> 
     const specialtyFilter = specialties.length
       ? ` AND specialty IN (${specialties.map(() => "?").join(",")})`
       : "";
+    const { startDate, endDate } = dailyRosterMonthBounds(month);
     const assigned = await env.DB
       .prepare(
         `SELECT DISTINCT employee_id AS employeeId
            FROM daily_roster_assignments
-          WHERE substr(roster_date,1,7)=?${specialtyFilter}
+          WHERE roster_date>=? AND roster_date<?${specialtyFilter}
           ORDER BY employee_id`,
       )
-      .bind(month, ...specialties)
+      .bind(startDate, endDate, ...specialties)
       .all<{ employeeId: string }>();
     const employeeIds = (assigned.results || [])
       .map((row) => String(row.employeeId || ""))

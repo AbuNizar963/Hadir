@@ -7,7 +7,11 @@
  */
 import { CONTRACT_VERSION, DEFAULT_POLICY, ENGINE_VERSION } from "./types";
 import { dayKey, isDateKey, isValidTimeZone } from "./time";
-import { dailyRosterApprovalDeadline, dailyRosterSnapshot } from "../daily-roster-approval";
+import {
+  dailyRosterApprovalDeadline,
+  dailyRosterMonthBounds,
+  dailyRosterSnapshot,
+} from "../daily-roster-approval";
 import {
   appendEmployeeLifecycleEvent,
   employeeStatusFromLifecycle,
@@ -276,11 +280,12 @@ export async function handleEnterpriseApi(
     if (!specialties.length || specialties.some((value: string) => !value || value.length > 200))
       return json({ error: "حدد اختصاصاً واحداً على الأقل لاعتماد الجدول." }, 400, origin);
     const specialtyPlaceholders = specialties.map(() => "?").join(",");
+    const { startDate, endDate } = dailyRosterMonthBounds(month);
     const rosterEmployees = await env.DB.prepare(
       `SELECT DISTINCT employee_id AS employeeId FROM daily_roster_assignments
-        WHERE substr(roster_date,1,7)=? AND specialty IN (${specialtyPlaceholders})
+        WHERE roster_date>=? AND roster_date<? AND specialty IN (${specialtyPlaceholders})
         ORDER BY employee_id`,
-    ).bind(month, ...specialties).all<{ employeeId: string }>();
+    ).bind(startDate, endDate, ...specialties).all<{ employeeId: string }>();
     const employeeIds = (rosterEmployees.results || []).map((row) => String(row.employeeId || ""));
     if (!employeeIds.length)
       return json({ error: "لا يمكن إرسال جدول فارغ للاعتماد." }, 409, origin);

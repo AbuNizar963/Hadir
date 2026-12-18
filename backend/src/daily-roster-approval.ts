@@ -5,6 +5,24 @@ type RosterDatabase = {
   prepare(sql: string): any;
 };
 
+export function dailyRosterMonthBounds(month: string): {
+  startDate: string;
+  endDate: string;
+} {
+  const match = /^(\\d{4})-(0[1-9]|1[0-2])$/.exec(month);
+  if (!match) throw new RangeError("Invalid roster month");
+
+  const year = Number(match[1]);
+  const monthNumber = Number(match[2]);
+  const nextYear = monthNumber === 12 ? year + 1 : year;
+  const nextMonth = monthNumber === 12 ? 1 : monthNumber + 1;
+
+  return {
+    startDate: `${month}-01`,
+    endDate: `${String(nextYear).padStart(4, "0")}-${String(nextMonth).padStart(2, "0")}-01`,
+  };
+}
+
 export async function dailyRosterSnapshot(
   db: RosterDatabase,
   month: string,
@@ -16,15 +34,16 @@ export async function dailyRosterSnapshot(
   const specialtyFilter = normalizedSpecialties.length
     ? ` AND specialty IN (${normalizedSpecialties.map(() => "?").join(",")})`
     : "";
+  const { startDate, endDate } = dailyRosterMonthBounds(month);
   const rows = await db
     .prepare(
       `SELECT roster_date AS rosterDate,specialty,employee_id AS employeeId,
               position,phone,notes,sort_order AS sortOrder
          FROM daily_roster_assignments
-        WHERE substr(roster_date,1,7)=?${specialtyFilter}
+        WHERE roster_date>=? AND roster_date<?${specialtyFilter}
         ORDER BY roster_date,specialty,sort_order,employee_id`,
     )
-    .bind(month, ...normalizedSpecialties)
+    .bind(startDate, endDate, ...normalizedSpecialties)
     .all<any>();
   const normalized = (rows.results || []).map((row: any) => ({
     rosterDate: String(row.rosterDate || ""),
