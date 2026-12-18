@@ -501,7 +501,7 @@ export default function DailyAttendanceReports() {
                   configuredLocation?.name ||
                   "",
               ).trim() || "غير محدد"
-            : String(row.locationName || "").trim() || "غير محدد";
+            : String(row.locationName || configuredLocation?.name || "").trim() || "غير محدد";
       const groupId = locationId || `name:${locationName}`;
       const configuredColor = (
         configuredLocation as { color?: string } | undefined
