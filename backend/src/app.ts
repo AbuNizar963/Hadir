@@ -30,6 +30,111 @@ type Env = {
 };
 const original = (await import("./recovery")).default;
 const uid = () => crypto.randomUUID();
+
+type LifecycleTransferChanges = Record<
+  string,
+  { from: unknown; to: unknown }
+>;
+
+type LifecycleWriteMetadata = {
+  effectiveDate: string;
+  createdAt: string;
+};
+
+async function getLifecycleWriteMetadata(
+  db: D1Database,
+  fallbackTimezone: string,
+): Promise<LifecycleWriteMetadata> {
+  const lifecycleTable = await db
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='employee_lifecycle_events' LIMIT 1",
+    )
+    .first<{ name: string }>();
+  const triggers = await db
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN ('employee_lifecycle_immutable_update','employee_lifecycle_immutable_delete')",
+    )
+    .all<{ name: string }>();
+  const triggerNames = new Set((triggers.results || []).map((row) => row.name));
+
+  if (
+    !lifecycleTable ||
+    !triggerNames.has("employee_lifecycle_immutable_update") ||
+    !triggerNames.has("employee_lifecycle_immutable_delete")
+  ) {
+    throw new Error("Employee lifecycle history is not ready for writes.");
+  }
+
+  const now = new Date();
+  const timezone = await getConfiguredSystemTimeZone(db, fallbackTimezone);
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const part = (type: string) =>
+    parts.find((item) => item.type === type)?.value || "00";
+
+  return {
+    effectiveDate: `${part("year")}-${part("month")}-${part("day")}`,
+    createdAt: now.toISOString(),
+  };
+}
+
+function buildEmployeeTransferHistoryStatements(
+  db: D1Database,
+  actor: any,
+  employeeId: string,
+  transferChanges: LifecycleTransferChanges,
+  reason: string,
+  metadata: LifecycleWriteMetadata,
+  source: string,
+  extraData: Record<string, unknown> = {},
+): D1PreparedStatement[] {
+  const eventData = {
+    transferChanges,
+    source,
+    ...extraData,
+  };
+  const auditDetail = {
+    effectiveDate: metadata.effectiveDate,
+    reason,
+    transferChanges,
+    source,
+    ...extraData,
+  };
+
+  return [
+    db
+      .prepare(
+        "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
+      )
+      .bind(
+        uid(),
+        employeeId,
+        "TRANSFER",
+        metadata.effectiveDate,
+        JSON.stringify(eventData),
+        reason,
+        String(actor.id),
+        metadata.createdAt,
+      ),
+    db
+      .prepare(
+        "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) VALUES(?,?,?,?,?,?,?)",
+      )
+      .bind(
+        uid(),
+        String(actor.id),
+        String(actor.name || actor.username || "مدير النظام"),
+        "employee:lifecycle:transfer",
+        employeeId,
+        JSON.stringify(auditDetail),
+        metadata.createdAt,
+      ),
+  ];
+}
 const SESSION_COOKIE = "hadir_session";
 const SESSION_MAX_AGE = SESSION_COOKIE_MAX_AGE_SECONDS;
 const json = (data: unknown, status = 200, origin = "*") =>
@@ -638,7 +743,12 @@ export default {
         "SELECT id,specialties_json FROM employees",
       ).all<{ id: string; specialties_json: string }>();
       const statements: D1PreparedStatement[] = [];
-      let updatedEmployees = 0;
+      const changedEmployees: Array<{
+        id: string;
+        previousSpecialties: string;
+        nextSpecialties: string;
+      }> = [];
+
       for (const employee of employees.results || []) {
         let specialties: unknown;
         try {
@@ -651,28 +761,79 @@ export default {
           );
         }
         if (!Array.isArray(specialties)) continue;
+
         let changed = false;
         const nextSpecialties: unknown[] = [];
         const seen = new Set<string>();
+
         for (const item of specialties) {
-          const replacement = normalizeSpecialty(item) === oldKey ? newName : item;
+          const replacement =
+            normalizeSpecialty(item) === oldKey ? newName : item;
           if (normalizeSpecialty(item) === oldKey) changed = true;
+
           const key = normalizeSpecialty(replacement);
           if (!key || seen.has(key)) {
             if (key) changed = true;
             continue;
           }
+
           seen.add(key);
           nextSpecialties.push(replacement);
         }
+
         if (!changed) continue;
+
+        const previousValue = JSON.stringify(specialties);
+        const nextValue = JSON.stringify(nextSpecialties);
         statements.push(
-          env.DB.prepare("UPDATE employees SET specialties_json=? WHERE id=?")
-            .bind(JSON.stringify(nextSpecialties), employee.id),
+          env.DB.prepare(
+            "UPDATE employees SET specialties_json=? WHERE id=?",
+          ).bind(nextValue, employee.id),
         );
-        updatedEmployees += 1;
+        changedEmployees.push({
+          id: employee.id,
+          previousSpecialties: previousValue,
+          nextSpecialties: nextValue,
+        });
       }
 
+      let lifecycleMetadata: LifecycleWriteMetadata | null = null;
+      if (changedEmployees.length > 0) {
+        try {
+          lifecycleMetadata = await getLifecycleWriteMetadata(
+            env.DB,
+            env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
+          );
+        } catch {
+          return json(
+            { error: "تعذر حفظ سجل الاختصاص التاريخي؛ لم يتم تعديل أي موظف." },
+            503,
+            origin,
+          );
+        }
+
+        const reason = "إعادة تسمية اختصاص الموظف وتحديث ارتباطاته";
+        for (const employee of changedEmployees) {
+          statements.push(
+            ...buildEmployeeTransferHistoryStatements(
+              env.DB,
+              actor,
+              employee.id,
+              {
+                specialties_json: {
+                  from: employee.previousSpecialties,
+                  to: employee.nextSpecialties,
+                },
+              },
+              reason,
+              lifecycleMetadata,
+              "specialty-rename",
+            ),
+          );
+        }
+      }
+
+      const updatedEmployees = changedEmployees.length;
       const nextConfiguredSpecialties = [...configuredSpecialties];
       nextConfiguredSpecialties[currentIndex] = newName;
       const serialized = JSON.stringify(nextConfiguredSpecialties);
@@ -743,7 +904,12 @@ export default {
         "SELECT id,specialties_json FROM employees",
       ).all<{ id: string; specialties_json: string }>();
       const statements: D1PreparedStatement[] = [];
-      let updatedEmployees = 0;
+      const changedEmployees: Array<{
+        id: string;
+        previousSpecialties: string;
+        nextSpecialties: string;
+      }> = [];
+
       for (const employee of employees.results || []) {
         let specialties: unknown;
         try {
@@ -756,17 +922,61 @@ export default {
           );
         }
         if (!Array.isArray(specialties)) continue;
+
         const nextSpecialties = specialties.filter(
           (item) => normalizeSpecialty(item) !== specialtyKey,
         );
         if (nextSpecialties.length === specialties.length) continue;
+
         statements.push(
-          env.DB.prepare("UPDATE employees SET specialties_json=? WHERE id=?")
-            .bind(JSON.stringify(nextSpecialties), employee.id),
+          env.DB.prepare(
+            "UPDATE employees SET specialties_json=? WHERE id=?",
+          ).bind(JSON.stringify(nextSpecialties), employee.id),
         );
-        updatedEmployees += 1;
+        changedEmployees.push({
+          id: employee.id,
+          previousSpecialties: JSON.stringify(specialties),
+          nextSpecialties: JSON.stringify(nextSpecialties),
+        });
       }
 
+      let lifecycleMetadata: LifecycleWriteMetadata | null = null;
+      if (changedEmployees.length > 0) {
+        try {
+          lifecycleMetadata = await getLifecycleWriteMetadata(
+            env.DB,
+            env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
+          );
+        } catch {
+          return json(
+            { error: "تعذر حفظ سجل الاختصاص التاريخي؛ لم يتم حذف الاختصاص من الموظفين." },
+            503,
+            origin,
+          );
+        }
+
+        const reason = "حذف اختصاص الموظف وإلغاء ارتباطاته";
+        for (const employee of changedEmployees) {
+          statements.push(
+            ...buildEmployeeTransferHistoryStatements(
+              env.DB,
+              actor,
+              employee.id,
+              {
+                specialties_json: {
+                  from: employee.previousSpecialties,
+                  to: employee.nextSpecialties,
+                },
+              },
+              reason,
+              lifecycleMetadata,
+              "specialty-delete",
+            ),
+          );
+        }
+      }
+
+      const updatedEmployees = changedEmployees.length;
       const nextConfiguredSpecialties = configuredSpecialties.filter(
         (item) => normalizeSpecialty(item) !== specialtyKey,
       );
