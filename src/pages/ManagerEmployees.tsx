@@ -284,6 +284,7 @@ function EmployeeCardBase({
             <img
               src={e.avatar}
               alt=""
+              loading="lazy"
               className="h-10 w-10 rounded-xl border border-primary/20 object-cover"
             />
           ) : (
@@ -401,7 +402,7 @@ function EmployeeCardBase({
         {canManage && e.status === "active" && (
           <button
             type="button"
-            className="inline-flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-[9px] font-bold transition active:scale-95 disabled:opacity-50 border-sky-500/30 bg-sky-500/5 text-sky-700 hover:bg-sky-500/10 dark:text-sky-300"
+            className="inline-flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-xs font-bold transition active:scale-95 disabled:opacity-50 border-sky-500/30 bg-sky-500/5 text-sky-700 hover:bg-sky-500/10 dark:text-sky-300"
             onClick={() => onRequest(e, "permission")}
             title="إذن"
             aria-label="إذن"
@@ -413,7 +414,7 @@ function EmployeeCardBase({
         {canManage && e.status === "active" && (
           <button
             type="button"
-            className="inline-flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-[9px] font-bold transition active:scale-95 disabled:opacity-50 border-violet-500/30 bg-violet-500/5 text-violet-700 hover:bg-violet-500/10 dark:text-violet-300"
+            className="inline-flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-xs font-bold transition active:scale-95 disabled:opacity-50 border-violet-500/30 bg-violet-500/5 text-violet-700 hover:bg-violet-500/10 dark:text-violet-300"
             onClick={() => onRequest(e, "leave")}
             title="إجازة"
             aria-label="إجازة"
@@ -425,7 +426,7 @@ function EmployeeCardBase({
         {isOwner && e.status === "active" && (
           <button
             type="button"
-            className="inline-flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-[9px] font-bold transition active:scale-95 disabled:opacity-50 border-emerald-500/30 bg-emerald-500/5 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
+            className="inline-flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-xs font-bold transition active:scale-95 disabled:opacity-50 border-emerald-500/30 bg-emerald-500/5 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
             onClick={() => onDirect(e)}
             title="تحضير مباشر"
             aria-label="تحضير مباشر"
@@ -437,7 +438,7 @@ function EmployeeCardBase({
         {isOwner && e.status === "active" && (
           <button
             type="button"
-            className="inline-flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-[9px] font-bold transition active:scale-95 disabled:opacity-50 border-orange-500/30 bg-orange-500/5 text-orange-700 hover:bg-orange-500/10 dark:text-orange-300"
+            className="inline-flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-xs font-bold transition active:scale-95 disabled:opacity-50 border-orange-500/30 bg-orange-500/5 text-orange-700 hover:bg-orange-500/10 dark:text-orange-300"
             onClick={() => onCheckout(e)}
             title="انصراف مباشر"
             aria-label="انصراف مباشر"
@@ -449,7 +450,7 @@ function EmployeeCardBase({
         {canManage && e.status === "active" && escapeStatus !== "escaped" && (
           <button
             type="button"
-            className="inline-flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-[9px] font-bold transition active:scale-95 disabled:opacity-50 border-destructive/30 bg-destructive/5 text-destructive hover:bg-destructive/10"
+            className="inline-flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-xs font-bold transition active:scale-95 disabled:opacity-50 border-destructive/30 bg-destructive/5 text-destructive hover:bg-destructive/10"
             onClick={() => onEscape(e)}
             title="هروب"
             aria-label="هروب"
@@ -461,7 +462,7 @@ function EmployeeCardBase({
         {canManage && escapeStatus === "escaped" && (
           <button
             type="button"
-            className="inline-flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-[9px] font-bold transition active:scale-95 disabled:opacity-50 border-primary/30 bg-primary/5 text-primary hover:bg-primary/10"
+            className="inline-flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-xs font-bold transition active:scale-95 disabled:opacity-50 border-primary/30 bg-primary/5 text-primary hover:bg-primary/10"
             onClick={() => onReturn(e)}
             title="إلغاء الهروب / عاد"
             aria-label="إلغاء الهروب / عاد"
@@ -473,7 +474,7 @@ function EmployeeCardBase({
         {canManage && e.status !== "active" && (
           <button
             type="button"
-            className="inline-flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-[9px] font-bold transition active:scale-95 disabled:opacity-50 border-emerald-500/30 bg-emerald-500/5 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
+            className="inline-flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-xs font-bold transition active:scale-95 disabled:opacity-50 border-emerald-500/30 bg-emerald-500/5 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
             onClick={() => onRestore(e)}
             title="إعادة الموظف إلى العمل مع الاحتفاظ بسجله السابق"
             aria-label="إعادة الموظف إلى العمل"
@@ -485,7 +486,7 @@ function EmployeeCardBase({
         {canManage && (
           <button
             type="button"
-            className="inline-flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-[9px] font-bold transition active:scale-95 disabled:opacity-50 border-border/70 bg-secondary/30 text-foreground hover:bg-secondary"
+            className="inline-flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-xs font-bold transition active:scale-95 disabled:opacity-50 border-border/70 bg-secondary/30 text-foreground hover:bg-secondary"
             onClick={() => onEdit(e)}
             title="تعديل"
             aria-label="تعديل"
@@ -497,7 +498,7 @@ function EmployeeCardBase({
         {canManage && (
           <button
             type="button"
-            className="inline-flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-[9px] font-bold transition active:scale-95 disabled:opacity-50 border-destructive/20 bg-destructive/5 text-destructive hover:bg-destructive/10"
+            className="inline-flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-xs font-bold transition active:scale-95 disabled:opacity-50 border-destructive/20 bg-destructive/5 text-destructive hover:bg-destructive/10"
             onClick={() => onRemove(e)}
             title="أرشفة الموظف مع الاحتفاظ بسجله"
             aria-label="أرشفة الموظف"
@@ -509,7 +510,7 @@ function EmployeeCardBase({
         {e.deviceId && (
           <button
             type="button"
-            className="inline-flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-[9px] font-bold transition active:scale-95 disabled:opacity-50 border-border/70 bg-secondary/20 text-muted-foreground hover:bg-secondary"
+            className="inline-flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-xs font-bold transition active:scale-95 disabled:opacity-50 border-border/70 bg-secondary/20 text-muted-foreground hover:bg-secondary"
             onClick={() => onReset(e)}
             title="فك ربط الهاتف"
             aria-label="فك ربط الهاتف"

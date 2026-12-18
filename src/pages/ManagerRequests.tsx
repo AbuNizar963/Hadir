@@ -746,6 +746,10 @@ function ManagerLeaveAttachments({ requestId }: { requestId: string }) {
       return;
     }
     previewWindow.opener = null;
+    previewWindow.document.write(
+      '<!doctype html><meta name="referrer" content="no-referrer">',
+    );
+    previewWindow.document.close();
     setBusy(true);
     setError("");
     try {

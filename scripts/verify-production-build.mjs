@@ -56,14 +56,20 @@ if (manifest.id !== expectedBasePath || manifest.start_url !== expectedBasePath 
 }
 
 const icons = Array.isArray(manifest.icons) ? manifest.icons : [];
-const iconSources = icons.map((icon) => String(icon.src || ""));
+const hasIcon = (src, size, purpose) => icons.some((icon) =>
+  String(icon.src || "").includes(src) &&
+  String(icon.sizes || "").includes(size) &&
+  String(icon.purpose || "").split(/\s+/).includes(purpose),
+);
 if (
-  icons.length < 3 ||
-  !iconSources.some((src) => src.includes("pwa-icon-192.png")) ||
-  !iconSources.some((src) => src.includes("pwa-icon-512.png")) ||
-  !iconSources.some((src) => src.includes("pwa-icon.svg"))
+  icons.length < 4 ||
+  !hasIcon("pwa-icon-192.png", "192x192", "any") ||
+  !hasIcon("pwa-icon-192.png", "192x192", "maskable") ||
+  !hasIcon("pwa-icon-512.png", "512x512", "any") ||
+  !hasIcon("pwa-icon-512.png", "512x512", "maskable") ||
+  icons.some((icon) => String(icon.src || "").endsWith(".svg"))
 ) {
-  throw new Error("Production build validation failed: PNG and SVG PWA icons are missing from the manifest.");
+  throw new Error("Production build validation failed: required compact PNG PWA icons are missing from the manifest.");
 }
 
 const serviceWorker = readFileSync(new URL("sw.js", dist), "utf8");

@@ -209,7 +209,7 @@ function SettingsSection({
     </details>
   );
 }
-const PROJECT_LOGO = `${import.meta.env.BASE_URL}favicon.svg`;
+const PROJECT_LOGO = `${import.meta.env.BASE_URL}pwa-icon-192.png`;
 const displayHolidayCountry = (country: { code: string; name: string }) => {
   try {
     return (

@@ -289,7 +289,11 @@ export async function openDailyRosterPrintPreview(
   popup.opener = null;
   const built = buildDailyRosterDocument(input);
   popup.document.open();
-  popup.document.write(`${built.html.replace("</head>", `<style>${built.css}.document-preview-toolbar{position:sticky;top:0;z-index:10;display:flex;justify-content:center;gap:8px;padding:10px;background:#0f172a;color:#fff}.document-preview-toolbar button{border:1px solid #64748b;border-radius:8px;padding:8px 14px;background:#fff;color:#0f172a;font:inherit;cursor:pointer}@media print{.document-preview-toolbar{display:none!important}}</style></head>`)}`);
+  const previewHtml = built.html.replace(
+    "</head>",
+    `<meta name="referrer" content="no-referrer"><style>${built.css}.document-preview-toolbar{position:sticky;top:0;z-index:10;display:flex;justify-content:center;gap:8px;padding:10px;background:#0f172a;color:#fff}.document-preview-toolbar button{border:1px solid #64748b;border-radius:8px;padding:8px 14px;background:#fff;color:#0f172a;font:inherit;cursor:pointer}@media print{.document-preview-toolbar{display:none!important}}</style></head>`,
+  );
+  popup.document.write(previewHtml);
   popup.document.close();
   const toolbar = popup.document.createElement("nav");
   toolbar.className = "document-preview-toolbar";

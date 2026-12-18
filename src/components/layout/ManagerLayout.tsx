@@ -1038,6 +1038,7 @@ export default function ManagerLayout({
       {showNotifications && (
         <div
           className="manager-notification-overlay fixed inset-0 z-[100] flex items-start justify-start bg-black/45 p-3 sm:p-5"
+          role="presentation"
           onClick={() => setShowNotifications(false)}
           onKeyDown={(event) => {
             if (event.key === "Escape") setShowNotifications(false);
@@ -1244,10 +1245,15 @@ export default function ManagerLayout({
       {showDiagnostics && (
         <div
           className="fixed inset-0 z-[90] flex items-start justify-center overflow-auto bg-black/50 p-4"
+          role="presentation"
           onClick={() => setShowDiagnostics(false)}
         >
           <div
             dir="rtl"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="manager-diagnostics-title"
+            tabIndex={-1}
             className="mt-8 w-full max-w-3xl rounded-2xl border border-primary/30 bg-card p-5 shadow-2xl"
             onClick={(event) => event.stopPropagation()}
           >
@@ -1256,7 +1262,7 @@ export default function ManagerLayout({
                 <div className="text-xs font-bold mono text-primary">
                   DIAGNOSTICS · OWNER ONLY
                 </div>
-                <h2 className="mt-1 text-xl font-extrabold">
+                <h2 id="manager-diagnostics-title" className="mt-1 text-xl font-extrabold">
                   سجل أخطاء النظام
                 </h2>
               </div>

@@ -22,10 +22,9 @@ assert.ok(
 const statusCopyFiles = [
   "src/components/ProtectedEmployee.tsx",
   "src/components/ProtectedManager.tsx",
-  "src/pages/EmployeeLogin.tsx",
+  "src/features/auth/employee/EmployeeLogin.tsx",
   "src/pages/ManagerLogin.tsx",
   "src/pages/EmployeeProfile.tsx",
-  "src/features/auth/employee/EmployeeLogin.tsx",
 ];
 for (const relativePath of statusCopyFiles) {
   const source = await readFile(join(root, relativePath), "utf8");

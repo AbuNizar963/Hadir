@@ -1430,6 +1430,7 @@ export default function EmployeeHome() {
       {showProfile && (
         <div
           className="fixed inset-0 z-[10000] bg-black/60 backdrop-blur-sm grid place-items-center p-4"
+          role="presentation"
           onMouseDown={(e) => {
             if (e.currentTarget === e.target) setShowProfile(false);
           }}
@@ -1438,9 +1439,11 @@ export default function EmployeeHome() {
             className="hud-card w-full max-w-md p-5"
             role="dialog"
             aria-modal="true"
+            aria-labelledby="employee-profile-dialog-title"
+            tabIndex={-1}
           >
             <div className="flex items-center justify-between">
-              <h2 className="font-black text-xl">الملف الشخصي</h2>
+              <h2 id="employee-profile-dialog-title" className="font-black text-xl">الملف الشخصي</h2>
               <button
                 type="button"
                 className="btn-ghost"
