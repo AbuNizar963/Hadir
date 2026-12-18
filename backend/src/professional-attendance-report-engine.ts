@@ -643,22 +643,28 @@ async function loadLiveTodayFacts(
 
     const dayStart = localDateTime(day, "00:00", timezone);
     const dayEnd = localDateTime(addDays(day, 1), "00:00", timezone);
+    const eventWindowStart = new Date(dayStart.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
     const attendanceQuery = employeeId
       ? env.DB.prepare(
           "SELECT id,employee_id AS employeeId,type,timestamp,device_id AS deviceId,qr_code AS qrCode,location_id AS locationId FROM attendance WHERE employee_id=? AND timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
-        ).bind(employeeId, dayStart.toISOString(), dayEnd.toISOString())
+        ).bind(employeeId, eventWindowStart, dayEnd.toISOString())
       : env.DB.prepare(
           "SELECT id,employee_id AS employeeId,type,timestamp,device_id AS deviceId,qr_code AS qrCode,location_id AS locationId FROM attendance WHERE timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
-        ).bind(dayStart.toISOString(), dayEnd.toISOString());
+        ).bind(eventWindowStart, dayEnd.toISOString());
 
     const attendanceRows = await attendanceQuery.all<any>();
     const eventsByEmployee = new Map<string, any[]>();
+    const locationEventsByEmployee = new Map<string, any[]>();
 
     for (const event of attendanceRows.results || []) {
-      if (systemDay(new Date(String(event.timestamp)), timezone) !== day)
-        continue;
       const id = String(event.employeeId || "");
       if (!id) continue;
+      const allEvents = locationEventsByEmployee.get(id) || [];
+      allEvents.push(event);
+      locationEventsByEmployee.set(id, allEvents);
+
+      if (systemDay(new Date(String(event.timestamp)), timezone) !== day)
+        continue;
       const list = eventsByEmployee.get(id) || [];
       list.push(event);
       eventsByEmployee.set(id, list);
@@ -674,7 +680,7 @@ async function loadLiveTodayFacts(
          FROM employee_location_history
          WHERE employee_id IN (${placeholders}) AND effective_from < ? AND (effective_to IS NULL OR effective_to > ?)
          ORDER BY effective_from DESC`,
-      ).bind(...chunk, dayEnd.toISOString(), dayStart.toISOString()).all<any>();
+      ).bind(...chunk, dayEnd.toISOString(), eventWindowStart).all<any>();
       for (const item of historyResult.results || []) {
         const id = String(item.employeeId);
         const list = locationHistoryByEmployee.get(id) || [];
@@ -726,10 +732,22 @@ async function loadLiveTodayFacts(
 
     return liveEmployees.map((row: any): FactRow => {
       const events = eventsByEmployee.get(String(row.employeeId)) || [];
-      const checkInEvent = events.find((event) =>
-        String(event.type) === "check-in" &&
-        (!row.checkInAt || String(event.timestamp) === String(row.checkInAt)),
-      ) || events.find((event) => String(event.type) === "check-in") || null;
+      const locationEvents = locationEventsByEmployee.get(String(row.employeeId)) || [];
+      const checkInTarget = row.rotationPeriodCheckInAt || row.checkInAt || null;
+      const checkInTargetTime = Date.parse(String(checkInTarget || ""));
+      const checkInCandidates = locationEvents.filter((event) => String(event.type) === "check-in");
+      const checkInEvent = (checkInTarget
+        ? checkInCandidates.find((event) => String(event.timestamp) === String(checkInTarget))
+          || checkInCandidates
+            .filter((event) => Date.parse(String(event.timestamp)) <= checkInTargetTime)
+            .sort((left, right) => Date.parse(String(right.timestamp)) - Date.parse(String(left.timestamp)))[0]
+        : null) || (
+          ["PRESENT", "LATE", "OPEN"].includes(String(row.status || "").toUpperCase())
+            ? checkInCandidates
+              .filter((event) => Date.parse(String(event.timestamp)) < dayEnd.getTime())
+              .sort((left, right) => Date.parse(String(right.timestamp)) - Date.parse(String(left.timestamp)))[0]
+            : null
+        ) || null;
       const employeeHistory = locationHistoryByEmployee.get(String(row.employeeId)) || [];
       const checkInTime = Date.parse(String(checkInEvent?.timestamp || ""));
       const historyAtCheckIn = employeeHistory.find((item) =>
@@ -922,7 +940,7 @@ async function loadLiveTodayFacts(
         ),
         requestIdsJson: "[]",
         auditIdsJson: "[]",
-        attendanceSource: classifySource(events),
+        attendanceSource: classifySource(events.length ? events : checkInEvent ? [checkInEvent] : []),
         calculationSource: "attendance-engine-live",
         calculationVersion: PROFESSIONAL_FACT_CALCULATION_VERSION,
         historicalDataQuality: "exact",
