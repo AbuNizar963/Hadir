@@ -422,7 +422,7 @@ test("notification recipients use one scoped join and preserve owner and manager
   const db = d1.DB as any;
   const originalPrepare = db.prepare.bind(db);
   db.prepare = (sql: string) => {
-    if (/FROM admin_accounts a\s+INNER JOIN employees e ON e\.id=\?/i.test(sql)) {
+    if (/FROM admin_accounts a\\s+LEFT JOIN employees e ON e\\.id=\\?/i.test(sql)) {
       recipientScopeQueries += 1;
     }
     return originalPrepare(sql);
