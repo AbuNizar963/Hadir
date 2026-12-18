@@ -19,10 +19,11 @@ async function tokenHash(token: string): Promise<string> {
 async function ensureEmployeeDirectoryColumns(
   d1: ReturnType<typeof createTestDb>["d1"],
 ) {
+  const tableInfo = await d1
+    .prepare("PRAGMA table_info(employees)")
+    .all<any>();
   const existing = new Set(
-    d1.prepare("PRAGMA table_info(employees)").all<any>().results.map(
-      (column: any) => String(column.name),
-    ),
+    tableInfo.results.map((column: any) => String(column.name)),
   );
   const optionalColumns: Array<[string, string]> = [
     ["phone", "TEXT"],
