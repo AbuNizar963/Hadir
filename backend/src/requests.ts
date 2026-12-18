@@ -350,8 +350,9 @@ export async function handleRequests(
       )
         .bind(actor.id)
         .all<RequestRow>();
-    } catch {
-      return json([], 200, origin);
+    } catch (error) {
+      console.error("[requests] scoped request listing failed", error);
+      return json({ error: "تعذر تحميل الطلبات" }, 500, origin);
     }
     return json(rows.results || [], 200, origin);
   }
