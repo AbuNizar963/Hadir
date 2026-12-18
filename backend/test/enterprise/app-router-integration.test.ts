@@ -491,3 +491,68 @@ test("generic employee update cannot bypass the approved device rebind flow", as
   assert.equal(employee.deviceLabel, "الهاتف الموثوق");
   assert.equal(employee.fingerprint, "trusted-fingerprint");
 });
+
+
+test("deleting a specialty clears it from every linked employee and preserves other specialties", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_type TEXT NOT NULL,
+      role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+  `);
+  d1.exec("ALTER TABLE employees ADD COLUMN specialties_json TEXT NOT NULL DEFAULT '[]'");
+  d1.exec(
+    "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at) VALUES('specialty-owner','specialty-owner','hash','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z')",
+  );
+  d1.exec(
+    "INSERT INTO employees(id,job_number,name,specialties_json) VALUES('specialty-employee-1','9101','موظف أول','[\\"تمريض\\",\\"إدارة\\"]'),('specialty-employee-2','9102','موظف ثان','[\\"تمريض\\"]'),('specialty-employee-3','9103','موظف ثالث','[\\"إدارة\\"]')",
+  );
+  d1.exec(
+    "INSERT INTO settings(key,value) VALUES('specialties','[\\"تمريض\\",\\"إدارة\\",\\"محاسبة\\"]')",
+  );
+  const token = "delete-specialty-integration-token";
+  const now = new Date().toISOString();
+  await DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind("specialty-session", "specialty-owner", "admin", "owner", await tokenHash(token), now, now).run();
+
+  const response = await app.fetch(
+    new Request("https://hadir.local/api/settings/specialties/delete", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ name: " تمريض " }),
+    }),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, updatedEmployees: 2 });
+
+  const employees = await DB.prepare(
+    "SELECT id,specialties_json FROM employees ORDER BY id",
+  ).all<any>();
+  assert.deepEqual(
+    employees.results.map((employee: any) => [employee.id, JSON.parse(employee.specialties_json)]),
+    [
+      ["specialty-employee-1", ["إدارة"]],
+      ["specialty-employee-2", []],
+      ["specialty-employee-3", ["إدارة"]],
+    ],
+  );
+  const setting = await DB.prepare(
+    "SELECT value FROM settings WHERE key='specialties'",
+  ).first<{ value: string }>();
+  assert.deepEqual(JSON.parse(setting?.value || "[]"), ["إدارة", "محاسبة"]);
+  const audit = await DB.prepare(
+    "SELECT reason,actor_id FROM settings_audit_log WHERE setting_key='specialties'",
+  ).first<any>();
+  assert.equal(audit.actor_id, "specialty-owner");
+  assert.equal(audit.reason, "حذف اختصاص وإلغاء ارتباطه من الموظفين");
+});
