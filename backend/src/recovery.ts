@@ -154,8 +154,7 @@ async function actorFromOriginal(req: Request, env: Env) {
   url.search = "";
   const probe = await original.fetch(
     new Request(url, { method: "GET", headers: req.headers }),
-    env,
-    {} as ExecutionContext,
+    env as unknown as Parameters<typeof original.fetch>[1],
   );
   if (!probe.ok) return null;
   return ((await probe.json().catch(() => ({}))) as any).user || null;
@@ -745,7 +744,7 @@ export default {
         .json()
         .catch(() => ({}))) as Record<string, unknown>;
       if (body.jobNumber === undefined)
-        return original.fetch(req, env, {} as ExecutionContext);
+        return original.fetch(req, env as unknown as Parameters<typeof original.fetch>[1]);
       const nextJobNumber = String(body.jobNumber || "").trim();
       if (!nextJobNumber)
         return json(
@@ -826,7 +825,7 @@ export default {
     if (path === "/api/employee-location" && req.method === "GET") {
       const response = await original.fetch(
         req,
-        env as Parameters<typeof original.fetch>[1],
+        env as unknown as Parameters<typeof original.fetch>[1],
       );
       if (response.status !== 404) return response;
       try {
@@ -839,6 +838,6 @@ export default {
       return response;
     }
 
-    return original.fetch(req, env as Parameters<typeof original.fetch>[1]);
+    return original.fetch(req, env as unknown as Parameters<typeof original.fetch>[1]);
   },
 };
