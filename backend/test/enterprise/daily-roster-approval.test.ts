@@ -73,9 +73,12 @@ test("daily roster recipient employee IDs are batched, deduplicated and sorted",
     prepare: () => ({
       bind: (...values: unknown[]) => {
         bindValues.push(values);
-        const rows = values.slice(2).map((specialty) => ({
-          employeeId: `employee-${String(specialty).split("-")[1]}`,
-        }));
+        const rows = [
+          { employeeId: "shared-employee" },
+          ...values.slice(2).map((specialty) => ({
+            employeeId: `employee-${String(specialty).split("-")[1]}`,
+          })),
+        ];
         return { all: async () => ({ results: rows }) };
       },
     }),
@@ -89,6 +92,7 @@ test("daily roster recipient employee IDs are batched, deduplicated and sorted",
 
   assert.deepEqual(bindValues.map((values) => values.length), [98, 98, 15]);
   assert.ok(bindValues.every((values) => values.length <= 100));
-  assert.equal(employeeIds.length, 205);
+  assert.equal(employeeIds.length, 206);
+  assert.equal(employeeIds.filter((id) => id === "shared-employee").length, 1);
   assert.deepEqual(employeeIds, [...employeeIds].sort());
 });
