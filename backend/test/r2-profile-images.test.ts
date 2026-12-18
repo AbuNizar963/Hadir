@@ -113,13 +113,17 @@ test("profile image upload rejects MIME-spoofed WebP before writing to R2", asyn
 test("profile image upload stores a validated image under a versioned employee-owned key", async () => {
   const { DB, d1 } = createTestDb();
   d1.exec(
-    "INSERT INTO employees(id,job_number,name,status) VALUES('emp-1','100','أحمد','active')",
+    "INSERT INTO employees(id,job_number,name,status,avatar) VALUES('emp-1','100','أحمد','active','employees/emp-2/avatar.webp')",
   );
 
   const writes: Array<{ key: string; body: ArrayBuffer }> = [];
+  const deletedKeys: string[] = [];
   const bucket = {
     put: async (key: string, body: ArrayBuffer) => {
       writes.push({ key, body });
+    },
+    delete: async (key: string) => {
+      deletedKeys.push(key);
     },
   };
   const form = new FormData();
@@ -137,6 +141,7 @@ test("profile image upload stores a validated image under a versioned employee-o
 
   assert.equal(response?.status, 200);
   assert.equal(writes.length, 1);
+  assert.deepEqual(deletedKeys, []);
   assert.match(
     writes[0].key,
     /^employees\/emp-1\/avatar-[0-9a-f-]{36}\.webp$/i,
@@ -230,4 +235,33 @@ test("profile image deletion clears the database reference before R2 cleanup", a
     "SELECT avatar FROM employees WHERE id='emp-1'",
   ).first<{ avatar: string | null }>();
   assert.equal(employee?.avatar, null);
+});
+
+
+test("managers cannot read profile images outside their assigned organization", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec(
+    "INSERT INTO employees(id,job_number,name,status,organization_id) VALUES('emp-1','100','أحمد','active','org-1')",
+  );
+  d1.exec(
+    "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,created_at) VALUES('manager-out','manager-out','hash','مدير خارج النطاق','manager',1,'org-2','2026-01-01T00:00:00.000Z')",
+  );
+
+  let reads = 0;
+  const bucket = {
+    get: async () => {
+      reads += 1;
+      return null;
+    },
+  };
+
+  const response = await handleProfileImageRequest(
+    profileRequest("GET", "emp-1"),
+    { DB: DB as any, PROFILE_IMAGES: bucket as any },
+    { id: "manager-out", name: "مدير خارج النطاق", role: "manager" },
+    "*",
+  );
+
+  assert.equal(response?.status, 403);
+  assert.equal(reads, 0);
 });
