@@ -173,3 +173,60 @@ test("profile image GET does not read an R2 key belonging to another employee", 
   assert.equal(response?.status, 404);
   assert.equal(reads, 0);
 });
+
+
+test("supervisors cannot read another employee's profile image", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec(
+    "INSERT INTO employees(id,job_number,name,status,avatar) VALUES('emp-1','100','أحمد','active','employees/emp-1/avatar.webp')",
+  );
+
+  let reads = 0;
+  const bucket = {
+    get: async () => {
+      reads += 1;
+      return null;
+    },
+  };
+
+  const response = await handleProfileImageRequest(
+    profileRequest("GET", "emp-1"),
+    { DB: DB as any, PROFILE_IMAGES: bucket as any },
+    { id: "emp-2", name: "مشرف", role: "supervisor" },
+    "*",
+  );
+
+  assert.equal(response?.status, 403);
+  assert.equal(reads, 0);
+});
+
+test("profile image deletion clears the database reference before R2 cleanup", async () => {
+  const { DB, d1 } = createTestDb();
+  const storedKey = "employees/emp-1/avatar.webp";
+  d1.exec(
+    "INSERT INTO employees(id,job_number,name,status,avatar) VALUES('emp-1','100','أحمد','active',?)",
+    [storedKey],
+  );
+
+  const deletedKeys: string[] = [];
+  const bucket = {
+    delete: async (key: string) => {
+      deletedKeys.push(key);
+      throw new Error("simulated R2 cleanup failure");
+    },
+  };
+
+  const response = await handleProfileImageRequest(
+    profileRequest("DELETE"),
+    { DB: DB as any, PROFILE_IMAGES: bucket as any },
+    owner,
+    "*",
+  );
+
+  assert.equal(response?.status, 200);
+  assert.deepEqual(deletedKeys, [storedKey]);
+  const employee = await DB.prepare(
+    "SELECT avatar FROM employees WHERE id='emp-1'",
+  ).first<{ avatar: string | null }>();
+  assert.equal(employee?.avatar, null);
+});
