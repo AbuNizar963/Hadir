@@ -22,6 +22,45 @@ const RESET_LOCK_TTL_MS = 2 * 60 * 60 * 1000;
 const RESET_KEY_PATTERN =
   /^reset-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const REQUEST_ID_PATTERN = /^req_[a-zA-Z0-9_-]{8,64}$/;
+const MAX_REALTIME_BROADCAST_BYTES = 16 * 1024;
+
+async function readBoundedRequestText(
+  request: Request,
+  maxBytes: number,
+): Promise<string | null> {
+  const reader = request.body?.getReader();
+  if (!reader) return null;
+
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel();
+        return null;
+      }
+
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const body = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  return new TextDecoder().decode(body);
+}
 
 export interface RealtimeEnv {
   REALTIME: DurableObjectNamespace;
@@ -275,9 +314,39 @@ export class HadirRealtime {
     }
 
     if (url.pathname === "/broadcast" && request.method === "POST") {
-      const payload = await request.json().catch(() => null);
+      const contentType = request.headers.get("content-type") || "";
+      if (!contentType.toLowerCase().includes("application/json")) {
+        return new Response("Unsupported content type", { status: 415 });
+      }
 
-      if (!payload) {
+      const declaredLength = Number(request.headers.get("content-length"));
+      if (
+        Number.isFinite(declaredLength) &&
+        declaredLength > MAX_REALTIME_BROADCAST_BYTES
+      ) {
+        return new Response("Payload too large", { status: 413 });
+      }
+
+      const bodyText = await readBoundedRequestText(
+        request,
+        MAX_REALTIME_BROADCAST_BYTES,
+      );
+      if (bodyText === null) {
+        return new Response("Payload too large or missing", { status: 413 });
+      }
+
+      let payload: unknown;
+      try {
+        payload = JSON.parse(bodyText);
+      } catch {
+        return new Response("Invalid payload", { status: 400 });
+      }
+
+      if (
+        !payload ||
+        typeof payload !== "object" ||
+        Array.isArray(payload)
+      ) {
         return new Response("Invalid payload", { status: 400 });
       }
 
