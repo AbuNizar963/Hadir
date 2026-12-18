@@ -110,7 +110,8 @@ export async function getNotificationRecipients(
   );
   if (!allowed.length) return [];
   const placeholders = allowed.map(() => "?").join(",");
-  let rows: { results?: Array<{ id: string; role: NotificationRole }> };
+  type RecipientAdminRole = Exclude<NotificationRole, "employee">;
+  let rows: { results?: Array<{ id: string; role: RecipientAdminRole }> };
   try {
     rows = await db
       .prepare(
@@ -132,7 +133,7 @@ export async function getNotificationRecipients(
           ORDER BY CASE a.role WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END,a.id`,
       )
       .bind(employeeId, ...allowed)
-      .all<{ id: string; role: NotificationRole }>();
+      .all<{ id: string; role: RecipientAdminRole }>();
   } catch {
     return [];
   }
