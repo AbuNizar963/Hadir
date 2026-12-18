@@ -179,6 +179,8 @@ export async function ingestTimeEvent(
   return { inserted: false, event: rowToEvent(existing) };
 }
 
+// Cloudflare D1 permits at most 100 bound parameters in one query.
+const MAX_D1_BOUND_PARAMETERS = 100;
 // listTimeEvents and listCorrections each reserve four parameters for date bounds.
 const DEFAULT_EMPLOYEE_ID_CHUNK_SIZE = MAX_D1_BOUND_PARAMETERS - 4;
 
