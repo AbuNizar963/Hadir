@@ -87,3 +87,27 @@ test("safe JSON serialization handles circular references without exposing stack
     self: "[Circular]",
   });
 });
+
+
+test("safe JSON serialization does not execute custom toJSON hooks", () => {
+  const payload = {
+    message: "safe value",
+    toJSON() {
+      return {
+        message: "overridden value",
+        stack: "private stack trace",
+      };
+    },
+    nested: {
+      status: "ok",
+      toJSON() {
+        return { componentStack: "private component trace" };
+      },
+    },
+  };
+
+  assert.deepEqual(JSON.parse(safeJsonStringify(payload)), {
+    message: "safe value",
+    nested: { status: "ok" },
+  });
+});
