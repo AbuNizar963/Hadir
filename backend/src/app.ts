@@ -1,4 +1,5 @@
 import { handleEmployeeAttendance } from "./employee-attendance-gateway";
+import { buildEmployeeTransferHistoryStatements, getLifecycleWriteMetadata, type LifecycleWriteMetadata } from "./employee-assignment-history";
 import { handleEnterpriseApi } from "./enterprise/api";
 import { handleHrLeaveApi } from "./hr-leaves";
 import { applyMainLocationSettings } from "./main-location-settings";
@@ -31,110 +32,6 @@ type Env = {
 const original = (await import("./recovery")).default;
 const uid = () => crypto.randomUUID();
 
-type LifecycleTransferChanges = Record<
-  string,
-  { from: unknown; to: unknown }
->;
-
-type LifecycleWriteMetadata = {
-  effectiveDate: string;
-  createdAt: string;
-};
-
-async function getLifecycleWriteMetadata(
-  db: D1Database,
-  fallbackTimezone: string,
-): Promise<LifecycleWriteMetadata> {
-  const lifecycleTable = await db
-    .prepare(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name='employee_lifecycle_events' LIMIT 1",
-    )
-    .first<{ name: string }>();
-  const triggers = await db
-    .prepare(
-      "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN ('employee_lifecycle_immutable_update','employee_lifecycle_immutable_delete')",
-    )
-    .all<{ name: string }>();
-  const triggerNames = new Set((triggers.results || []).map((row) => row.name));
-
-  if (
-    !lifecycleTable ||
-    !triggerNames.has("employee_lifecycle_immutable_update") ||
-    !triggerNames.has("employee_lifecycle_immutable_delete")
-  ) {
-    throw new Error("Employee lifecycle history is not ready for writes.");
-  }
-
-  const now = new Date();
-  const timezone = await getConfiguredSystemTimeZone(db, fallbackTimezone);
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(now);
-  const part = (type: string) =>
-    parts.find((item) => item.type === type)?.value || "00";
-
-  return {
-    effectiveDate: `${part("year")}-${part("month")}-${part("day")}`,
-    createdAt: now.toISOString(),
-  };
-}
-
-function buildEmployeeTransferHistoryStatements(
-  db: D1Database,
-  actor: any,
-  employeeId: string,
-  transferChanges: LifecycleTransferChanges,
-  reason: string,
-  metadata: LifecycleWriteMetadata,
-  source: string,
-  extraData: Record<string, unknown> = {},
-): D1PreparedStatement[] {
-  const eventData = {
-    transferChanges,
-    source,
-    ...extraData,
-  };
-  const auditDetail = {
-    effectiveDate: metadata.effectiveDate,
-    reason,
-    transferChanges,
-    source,
-    ...extraData,
-  };
-
-  return [
-    db
-      .prepare(
-        "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
-      )
-      .bind(
-        uid(),
-        employeeId,
-        "TRANSFER",
-        metadata.effectiveDate,
-        JSON.stringify(eventData),
-        reason,
-        String(actor.id),
-        metadata.createdAt,
-      ),
-    db
-      .prepare(
-        "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) VALUES(?,?,?,?,?,?,?)",
-      )
-      .bind(
-        uid(),
-        String(actor.id),
-        String(actor.name || actor.username || "مدير النظام"),
-        "employee:lifecycle:transfer",
-        employeeId,
-        JSON.stringify(auditDetail),
-        metadata.createdAt,
-      ),
-  ];
-}
 const SESSION_COOKIE = "hadir_session";
 const SESSION_MAX_AGE = SESSION_COOKIE_MAX_AGE_SECONDS;
 const json = (data: unknown, status = 200, origin = "*") =>
