@@ -57,6 +57,18 @@ test("returns safely for incomplete comments and script elements", () => {
   assert.deepEqual(extractInlineScripts("<script>unfinished()"), []);
 });
 
+test("preserves tag offsets when non-ASCII text precedes the script", () => {
+  const html = "İstanbul مرحباً <SCRIPT>window.ready = true;</SCRIPT>";
+
+  assert.deepEqual(extractInlineScripts(html), ["window.ready = true;"]);
+});
+
+test("does not close a script at a similarly named closing tag", () => {
+  const html = "<script>const value = \"</scriptx>\";</script>";
+
+  assert.deepEqual(extractInlineScripts(html), ['const value = "</scriptx>";']);
+});
+
 test("scans a large document containing many script elements", () => {
   const count = 5000;
   const html = Array.from(
