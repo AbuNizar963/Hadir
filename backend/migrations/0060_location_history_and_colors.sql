@@ -6,12 +6,13 @@ WITH ranked_locations AS (
  SELECT id,ROW_NUMBER() OVER (ORDER BY name,id)-1 AS color_index FROM locations
 )
 UPDATE locations SET color=COALESCE(
- (SELECT CASE
-  WHEN json_valid(s.value)
-   AND length(json_extract(s.value,'$.'||json_quote(locations.id)))=7
-   AND substr(json_extract(s.value,'$.'||json_quote(locations.id)),1,1)='#'
-   AND substr(json_extract(s.value,'$.'||json_quote(locations.id)),2) NOT GLOB '*[^0-9a-fA-F]*'
-  THEN lower(json_extract(s.value,'$.'||json_quote(locations.id))) ELSE NULL END
+ (SELECT CASE WHEN json_valid(s.value) THEN
+    CASE
+     WHEN length(json_extract(s.value,'$.'||json_quote(locations.id)))=7
+      AND substr(json_extract(s.value,'$.'||json_quote(locations.id)),1,1)='#'
+      AND substr(json_extract(s.value,'$.'||json_quote(locations.id)),2) NOT GLOB '*[^0-9a-fA-F]*'
+     THEN lower(json_extract(s.value,'$.'||json_quote(locations.id))) ELSE NULL END
+   ELSE NULL END
   FROM settings s WHERE s.key='locationColors' LIMIT 1),
  CASE (SELECT color_index%20 FROM ranked_locations WHERE id=locations.id)
   WHEN 0 THEN '#2563eb' WHEN 1 THEN '#dc2626' WHEN 2 THEN '#16a34a'

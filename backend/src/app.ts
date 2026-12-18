@@ -977,6 +977,14 @@ export default {
         color = LOCATION_PIN_PALETTE.find((candidate) => !usedColors.has(candidate))
           || LOCATION_PIN_PALETTE[(used.results || []).length % LOCATION_PIN_PALETTE.length];
       }
+      if (existing &&
+        String(existing.name) === name &&
+        Number(existing.lat) === lat &&
+        Number(existing.lng) === lng &&
+        Number(existing.radiusMeters) === radiusMeters &&
+        String(existing.color || "").toLowerCase() === color)
+        return json({ ok: true, location: { id, name, lat, lng, radiusMeters, color } }, 200, origin);
+
       if (requestedColor) {
         const duplicate = await env.DB.prepare(
           "SELECT id FROM locations WHERE id<>? AND lower(color)=? LIMIT 1",
@@ -1007,27 +1015,27 @@ export default {
         return json({ error: "المالك أو المدير فقط" }, 403, origin);
       const id = decodeURIComponent(path.slice("/api/locations/".length));
       if (id === "main") return json({ error: "لا يمكن حذف المقر الرئيسي" }, 400, origin);
-      const [location, mainLocation, employeeCount] = await Promise.all([
+      const [location, mainLocation] = await Promise.all([
         env.DB.prepare("SELECT id,name,lat,lng,radius_meters AS radiusMeters,color FROM locations WHERE id=? LIMIT 1").bind(id).first<any>(),
         env.DB.prepare("SELECT id FROM locations WHERE id='main' LIMIT 1").first<any>(),
-        env.DB.prepare("SELECT COUNT(*) AS total FROM employees WHERE location_id=?").bind(id).first<{ total: number }>(),
       ]);
       if (!mainLocation) return json({ error: "المقر الرئيسي غير موجود؛ لم يتم حذف الموقع أو تغيير الموظفين." }, 409, origin);
       if (!location) {
-        const reassignedEmployees = Number(employeeCount?.total || 0);
-        if (reassignedEmployees > 0)
-          await env.DB.prepare("UPDATE employees SET location_id='main' WHERE location_id=?").bind(id).run();
-        return json({ ok: true, alreadyDeleted: true, reassignedEmployees }, 200, origin);
+        const repair = await env.DB.prepare(
+          "UPDATE employees SET location_id='main' WHERE location_id=?",
+        ).bind(id).run();
+        return json({ ok: true, alreadyDeleted: true, reassignedEmployees: Number(repair.meta?.changes || 0) }, 200, origin);
       }
       const changedAt = new Date().toISOString();
-      await env.DB.batch([
+      const results = await env.DB.batch([
+        env.DB.prepare("UPDATE employees SET location_id='main' WHERE location_id=?").bind(id),
         env.DB.prepare("DELETE FROM locations WHERE id=?").bind(id),
         env.DB.prepare(
           "INSERT INTO settings_audit_log(id,setting_key,previous_value,new_value,actor_id,actor_role,reason,redacted,changed_at) VALUES(?,?,?,?,?,?,?,?,?)",
         ).bind(uid(), `location:${id}`, JSON.stringify(location), null, actor.id, actor.role,
           "حذف موقع عمل ونقل الموظفين إلى المقر الرئيسي", 0, changedAt),
       ]);
-      return json({ ok: true, reassignedEmployees: Number(employeeCount?.total || 0) }, 200, origin);
+      return json({ ok: true, reassignedEmployees: Number(results[0]?.meta?.changes || 0) }, 200, origin);
     }
     if (path === "/api/notifications" && req.method === "GET") {
       if (!actor) return json({ error: "غير مصرح" }, 401, origin);

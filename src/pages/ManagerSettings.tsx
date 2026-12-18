@@ -674,7 +674,7 @@ export default function ManagerSettings() {
   };
   const removeLocation = async (id: string) => {
     if (deletingLocationId) return;
-    if (!window.confirm("هل تريد حذف هذا الموقع؟ لا يمكن التراجع عن العملية."))
+    if (!window.confirm("سيتم حذف الموقع ونقل جميع الموظفين المرتبطين به إلى المقر الرئيسي. هل تريد المتابعة؟"))
       return;
     setDeletingLocationId(id);
     try {
