@@ -605,6 +605,7 @@ export default {
             ok: true,
             service: "hadir-api",
             database: "D1",
+            d1: true,
             ownerInitialized: await ownerExists(env),
             time: now(),
           },
