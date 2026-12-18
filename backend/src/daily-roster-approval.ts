@@ -87,9 +87,12 @@ export async function dailyRosterEmployeeIds(
     )
     .bind(startDate, endDate, ...specialtyParameters(selectedSpecialties))
     .all();
-  return (rows.results || [])
-    .map((row: any) => String(row.employeeId || "").trim())
-    .filter(Boolean);
+  const employeeIds = new Set<string>();
+  for (const row of rows.results || []) {
+    const employeeId = String((row as any).employeeId || "").trim();
+    if (employeeId) employeeIds.add(employeeId);
+  }
+  return [...employeeIds].sort();
 }
 
 export async function dailyRosterApprovalDeadline(
