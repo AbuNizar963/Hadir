@@ -373,6 +373,7 @@ export async function materializeDay(
     }
   }
   const currentAssignments = new Map<string, { locationId: string | null; locationName: string | null; specialties: string[] }>();
+  const specialtyBaselineAvailable = new Set<string>();
   const employeeColumns = await env.DB.prepare("PRAGMA table_info(employees)").all<{ name: string }>();
   const hasSpecialtiesColumn = (employeeColumns.results || []).some((column) => column.name === "specialties_json");
   const locationsTable = await env.DB.prepare(
@@ -391,7 +392,10 @@ export async function materializeDay(
       let specialties: string[] = [];
       try {
         const parsed = JSON.parse(String(row.specialtiesJson || "[]"));
-        if (Array.isArray(parsed)) specialties = parsed.map((value) => String(value));
+        if (Array.isArray(parsed)) {
+          specialties = parsed.map((value) => String(value));
+          if (hasSpecialtiesColumn) specialtyBaselineAvailable.add(String(row.id));
+        }
       } catch {
         // Keep malformed legacy specialty data explicitly empty in the snapshot.
       }
@@ -434,8 +438,237 @@ export async function materializeDay(
     }
   }
 
-  const assignmentByEmployee = new Map<string, EmployeeAssignmentSnapshot>();
   const currentDay = localDayNow(timezone, evaluationTime);
+
+  // Existing employees may predate lifecycle assignment snapshots. Capture
+  // their current assignment once so future reports have a trustworthy starting
+  // point without pretending that this baseline proves earlier history.
+  if (lifecycleTable) {
+    const [immutableTriggers, auditTable] = await Promise.all([
+      env.DB.prepare(
+        "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN ('employee_lifecycle_immutable_update','employee_lifecycle_immutable_delete')",
+      ).all<{ name: string }>(),
+      env.DB.prepare(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='enterprise_audit_log' LIMIT 1",
+      ).first<{ name: string }>(),
+    ]);
+    const triggerNames = new Set(
+      (immutableTriggers.results || []).map((row) => row.name),
+    );
+
+    if (
+      auditTable &&
+      triggerNames.has("employee_lifecycle_immutable_update") &&
+      triggerNames.has("employee_lifecycle_immutable_delete")
+    ) {
+      const baselineDay = currentDay;
+      const baselineTimestamp = evaluationTime.toISOString();
+      const baselineActorId = "system:assignment-history-baseline";
+      const baselineReason =
+        "بدء توثيق موقع الموظف واختصاصه من تاريخ تفعيل السجل التاريخي";
+      const pendingBaselines: Array<{
+        employeeId: string;
+        eventId: string;
+        auditId: string;
+        dataJson: string;
+        hasLocation: boolean;
+        hasSpecialties: boolean;
+      }> = [];
+
+      const hasDimensionHistory = (
+        events: EmployeeAssignmentEvent[],
+        dimension: "location" | "specialties",
+      ) =>
+        events.some((event) => {
+          let data: unknown;
+          try {
+            data = JSON.parse(String(event.dataJson || "{}"));
+          } catch {
+            return false;
+          }
+          if (!isRecord(data)) return false;
+          const eventType = String(event.eventType || "").toUpperCase();
+
+          if (eventType === "HIRE" && isRecord(data.assignment)) {
+            return dimension === "location"
+              ? Object.prototype.hasOwnProperty.call(
+                  data.assignment,
+                  "locationId",
+                )
+              : Array.isArray(data.assignment.specialties);
+          }
+
+          if (eventType !== "TRANSFER") return false;
+          if (isRecord(data.assignmentBaseline)) {
+            return dimension === "location"
+              ? Object.prototype.hasOwnProperty.call(
+                  data.assignmentBaseline,
+                  "locationId",
+                )
+              : Array.isArray(data.assignmentBaseline.specialties);
+          }
+
+          if (!isRecord(data.transferChanges)) return false;
+          return dimension === "location"
+            ? Object.prototype.hasOwnProperty.call(
+                data.transferChanges,
+                "location_id",
+              )
+            : Object.prototype.hasOwnProperty.call(
+                data.transferChanges,
+                "specialties_json",
+              );
+        });
+
+      for (const id of ids) {
+        const current = currentAssignments.get(id);
+        if (!current) continue;
+        const employeeEvents = lifecycleByEmployee.get(id) || [];
+        const hasLocationHistory = hasDimensionHistory(
+          employeeEvents,
+          "location",
+        );
+        const hasSpecialtyHistory = hasDimensionHistory(
+          employeeEvents,
+          "specialties",
+        );
+        const assignmentBaseline: Record<string, unknown> = {};
+
+        if (!hasLocationHistory) {
+          assignmentBaseline.locationId = current.locationId;
+          assignmentBaseline.locationName = current.locationName;
+        }
+        if (
+          !hasSpecialtyHistory &&
+          specialtyBaselineAvailable.has(id)
+        ) {
+          assignmentBaseline.specialties = current.specialties;
+        }
+
+        const hasLocation = Object.prototype.hasOwnProperty.call(
+          assignmentBaseline,
+          "locationId",
+        );
+        const hasSpecialties = Array.isArray(assignmentBaseline.specialties);
+        if (!hasLocation && !hasSpecialties) continue;
+
+        const eventId = crypto.randomUUID();
+        pendingBaselines.push({
+          employeeId: id,
+          eventId,
+          auditId: crypto.randomUUID(),
+          dataJson: JSON.stringify({
+            source: "assignment-history-baseline",
+            assignmentBaseline,
+          }),
+          hasLocation,
+          hasSpecialties,
+        });
+      }
+
+      for (let offset = 0; offset < pendingBaselines.length; offset += 40) {
+        const chunk = pendingBaselines.slice(offset, offset + 40);
+        const statements: D1PreparedStatement[] = [];
+
+        for (const baseline of chunk) {
+          const detail = JSON.stringify({
+            effectiveDate: baselineDay,
+            reason: baselineReason,
+            source: "assignment-history-baseline",
+            dimensions: {
+              location: baseline.hasLocation,
+              specialties: baseline.hasSpecialties,
+            },
+          });
+          statements.push(
+            env.DB.prepare(
+              `INSERT INTO employee_lifecycle_events
+                (id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at)
+               SELECT ?,?,'TRANSFER',?,?,?,?,?
+               WHERE NOT EXISTS (
+                 SELECT 1
+                   FROM employee_lifecycle_events
+                  WHERE employee_id=?
+                    AND event_type='TRANSFER'
+                    AND data_json LIKE '%"source":"assignment-history-baseline"%'
+                    AND (?=0 OR data_json LIKE '%"locationId"%')
+                    AND (?=0 OR data_json LIKE '%"specialties"%')
+               )`,
+            ).bind(
+              baseline.eventId,
+              baseline.employeeId,
+              baselineDay,
+              baseline.dataJson,
+              baselineReason,
+              baselineActorId,
+              baselineTimestamp,
+              baseline.employeeId,
+              baseline.hasLocation ? 1 : 0,
+              baseline.hasSpecialties ? 1 : 0,
+            ),
+            env.DB.prepare(
+              `INSERT INTO enterprise_audit_log
+                (id,actor_id,actor_name,action,subject,detail,timestamp)
+               SELECT ?,?,?,?,?,?,?
+               WHERE EXISTS (
+                 SELECT 1 FROM employee_lifecycle_events WHERE id=?
+               )`,
+            ).bind(
+              baseline.auditId,
+              baselineActorId,
+              "النظام",
+              "employee:lifecycle:assignment-baseline",
+              baseline.employeeId,
+              detail,
+              baselineTimestamp,
+              baseline.eventId,
+            ),
+          );
+        }
+
+        await env.DB.batch(statements);
+      }
+
+      // Reload persisted baselines rather than trusting local candidates: another
+      // report request may have won the conditional insert concurrently.
+      for (let offset = 0; offset < ids.length; offset += chunkSize) {
+        const chunk = ids.slice(offset, offset + chunkSize);
+        const placeholders = chunk.map(() => "?").join(",");
+        const baselineRows = await env.DB.prepare(
+          `SELECT
+             employee_id AS employeeId,
+             event_type AS eventType,
+             effective_date AS effectiveDate,
+             data_json AS dataJson,
+             created_at AS createdAt
+           FROM employee_lifecycle_events
+           WHERE employee_id IN (${placeholders})
+             AND event_type='TRANSFER'
+             AND data_json LIKE '%"source":"assignment-history-baseline"%'
+           ORDER BY effective_date DESC,created_at DESC,id DESC`,
+        ).bind(...chunk).all<EmployeeAssignmentEvent & { employeeId: string }>();
+
+        for (const row of baselineRows.results || []) {
+          const key = String(row.employeeId);
+          const existing = lifecycleByEmployee.get(key) || [];
+          if (
+            !existing.some(
+              (event) =>
+                event.eventType === "TRANSFER" &&
+                String(event.dataJson).includes(
+                  '"source":"assignment-history-baseline"',
+                ),
+            )
+          ) {
+            existing.push(row);
+            lifecycleByEmployee.set(key, existing);
+          }
+        }
+      }
+    }
+  }
+
+  const assignmentByEmployee = new Map<string, EmployeeAssignmentSnapshot>();
 
   for (const id of ids) {
     const current = currentAssignments.get(id) || {
