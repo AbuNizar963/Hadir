@@ -1,3 +1,5 @@
+import { recordDiagnostic } from "@/lib/systemDiagnostics";
+
 export type IntegrationEvent = {
   type: string;
   timestamp: string;
@@ -34,14 +36,32 @@ export const integrationConfig = {
 export async function emitIntegrationEvent(event: IntegrationEvent) {
   if (!enabled || !configured) return;
   try {
-    await fetch(configured, {
+    const response = await fetch(configured, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ source: "hadir", version: 1, event }),
       keepalive: true,
     });
-  } catch {
-    /* integrations must never break attendance */
+    if (!response.ok) {
+      recordDiagnostic(
+        "warning",
+        "INTEGRATION_WEBHOOK_REJECTED",
+        "رفض webhook استلام الحدث؛ لن يؤثر ذلك في تسجيل الحضور.",
+        new Error(`HTTP ${response.status}`),
+        {
+          operation: "integration.webhook.deliver",
+          httpStatus: response.status,
+        },
+      );
+    }
+  } catch (error) {
+    recordDiagnostic(
+      "warning",
+      "INTEGRATION_WEBHOOK_DELIVERY_FAILED",
+      "تعذر إرسال حدث التكامل؛ لن يؤثر ذلك في تسجيل الحضور.",
+      error,
+      { operation: "integration.webhook.deliver" },
+    );
   }
 }
 export function integrationHealth() {
