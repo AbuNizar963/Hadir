@@ -2508,7 +2508,7 @@ test("manager request listing filters employee scope in one SQL query", async ()
   const db = d1.DB as any;
   const originalPrepare = db.prepare.bind(db);
   db.prepare = (sql: string) => {
-    if (/FROM requests r LEFT JOIN request_time_intervals p ON p\.request_id=r\.id\s+WHERE EXISTS/i.test(sql)) {
+    if (/FROM requests r\s+LEFT JOIN request_time_intervals p ON p\.request_id=r\.id\s+WHERE EXISTS/i.test(sql)) {
       scopedRequestQueries += 1;
     }
     return originalPrepare(sql);
@@ -2532,7 +2532,7 @@ test("manager request listing reports a database failure instead of returning an
   const db = d1.DB as any;
   const originalPrepare = db.prepare.bind(db);
   db.prepare = (sql: string) => {
-    if (/FROM requests r LEFT JOIN request_time_intervals p ON p\.request_id=r\.id\s+WHERE EXISTS/i.test(sql)) {
+    if (/FROM requests r\s+LEFT JOIN request_time_intervals p ON p\.request_id=r\.id\s+WHERE EXISTS/i.test(sql)) {
       throw new Error("forced scoped request query failure");
     }
     return originalPrepare(sql);
