@@ -1,12 +1,14 @@
 import {
-  HADIR_PRODUCTION_API_ORIGIN,
   HADIR_PRODUCTION_APP_ORIGIN,
 } from "../../shared/deployment-origins.mjs";
-import { isCrossOriginProxyRequest } from "../../shared/proxy-origin-guard.mjs";
+import {
+  isCrossOriginProxyRequest,
+  resolveProxyApiOrigin,
+} from "../../shared/proxy-origin-guard.mjs";
 
-function upstreamUrl(request: Request, path?: string): URL {
-  const suffix = String(path || "").replace(/^\/+/, "");
-  const url = new URL(HADIR_PRODUCTION_API_ORIGIN + "/api/" + suffix);
+function upstreamUrl(request: Request, path: string | undefined, apiOrigin: string): URL {
+  const suffix = String(path || "").replace(/^\\/+/, "");
+  const url = new URL(apiOrigin + "/api/" + suffix);
   url.search = new URL(request.url).search;
   return url;
 }
@@ -18,11 +20,37 @@ function forbiddenOriginResponse(): Response {
   });
 }
 
+function unavailableProxyResponse(): Response {
+  return new Response(
+    JSON.stringify({
+      ok: false,
+      error: "واجهة API غير مهيأة لبيئة المعاينة هذه.",
+    }),
+    {
+      status: 503,
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store",
+        "retry-after": "60",
+        vary: "Origin, Sec-Fetch-Site",
+      },
+    },
+  );
+}
+
 export async function onRequest(context: any): Promise<Response> {
   const { request, params } = context;
   if (isCrossOriginProxyRequest(request)) return forbiddenOriginResponse();
+
+  const requestOrigin = new URL(request.url).origin;
+  const apiOrigin = resolveProxyApiOrigin(
+    requestOrigin,
+    context.env?.HADIR_API_ORIGIN,
+  );
+  if (!apiOrigin) return unavailableProxyResponse();
+
   const path = Array.isArray(params?.path) ? params.path.join("/") : String(params?.path || "");
-  const target = upstreamUrl(request, path);
+  const target = upstreamUrl(request, path, apiOrigin);
   const headers = new Headers(request.headers);
   headers.delete("host");
   headers.delete("content-length");
