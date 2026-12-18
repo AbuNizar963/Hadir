@@ -13,7 +13,7 @@ import {
 type Env = { DB: D1Database; APP_TIMEZONE?: string };
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const PROFESSIONAL_FACT_CALCULATION_VERSION =
-  "central-engine-timezone-v11-vip-checkout-boundary";
+  "central-engine-timezone-v12-employee-assignment-history";
 const dayNumber = (day: string) =>
   Date.UTC(
     Number(day.slice(0, 4)),
