@@ -27,6 +27,7 @@ import { runNotificationOutbox } from "./notification-outbox";
 import {
   runSecondaryAttendanceNotifications,
   runShiftNotifications,
+  type NotificationAutomationEnv,
 } from "./notification-automation";
 import {
   enqueueMissingAttendanceFactRebuilds,
@@ -34,13 +35,11 @@ import {
 } from "./attendance-engine-central";
 export { HadirRealtime };
 
-type Env = {
-  DB: D1Database;
+type Env = NotificationAutomationEnv & {
   REPORT_ARCHIVES?: R2Bucket;
   LEAVE_ATTACHMENTS?: R2Bucket;
   HR_LEAVE_ATTACHMENT_RETENTION_DAYS?: string;
   PROFILE_IMAGES?: R2Bucket;
-  APP_TIMEZONE?: string;
   APP_ORIGIN?: string;
   APP_ORIGINS?: string;
   VAPID_PUBLIC_KEY?: string;
@@ -183,7 +182,7 @@ export default {
       if (!archiveDeleteAllowed(a))
         return json({ error: "إصلاح الأرشيف متاح للمالك فقط" }, 403, o);
       try {
-        const body = await request.json().catch(() => ({}) as any);
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
         const id = String(body?.reportId || "attendance_period_2026-09-01");
         return json(await repairArchiveManifest(env, id), 200, o);
       } catch (error) {
