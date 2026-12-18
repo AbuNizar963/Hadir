@@ -189,6 +189,45 @@ const checks = [
       reportApi.includes('deviceId.startsWith("CENTRAL_AUTO:")') &&
       factBuilder.includes("central-engine-timezone-v12-employee-assignment-history"),
   ],
+
+  [
+    "Attendance-center API returns the canonical report and read-only integrity contract",
+    attendanceCenter.includes('centerVersion: "1.3"') &&
+      attendanceCenter.includes("report,") &&
+      attendanceCenter.includes("readOnly: true") &&
+      attendanceCenter.includes("noRawAttendanceMutation: true"),
+  ],
+  [
+    "Frontend report types preserve location and specialty history quality independently",
+    reportClient.includes("locationId: string | null") &&
+      reportClient.includes("locationName?: string | null") &&
+      reportClient.includes("specialties?: string[]") &&
+      reportClient.includes("locationHistoryQuality?") &&
+      reportClient.includes("specialtyHistoryQuality?"),
+  ],
+  [
+    "Daily report export resolves location and specialty from their own history quality",
+    webReport.includes("const locationQuality =") &&
+      webReport.includes("row.locationHistoryQuality") &&
+      webReport.includes("const specialtyQuality =") &&
+      webReport.includes("row.specialtyHistoryQuality") &&
+      webReport.includes('return { location, specialty: "غير موثق تاريخياً" }'),
+  ],
+  [
+    "Daily and absence workbook exports keep location, specialty, and attendance source as separate columns",
+    workbookExport.includes('"موقع العمل"') &&
+      workbookExport.includes('"الاختصاص"') &&
+      workbookExport.includes('"مصدر الحضور"') &&
+      workbookExport.includes("r.location") &&
+      workbookExport.includes("r.specialty") &&
+      workbookExport.includes("r.attendanceSource"),
+  ],
+  [
+    "Workbook normalization does not reinterpret a verified specialty as an attendance source",
+    workbookExport.includes("const rawSpecialty = String(row.specialty || \"\").trim()") &&
+      workbookExport.includes("const rawSource = String(row.attendanceSource || \"\").trim()") &&
+      workbookExport.includes("const specialty = rawSource"),
+  ],
 ];
 
 const failed = checks.filter(([, passed]) => !passed);
