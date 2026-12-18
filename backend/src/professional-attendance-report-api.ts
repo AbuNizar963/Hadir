@@ -203,18 +203,25 @@ async function buildProfessionalAttendanceDrilldown(
       employeeId: fact.employee_id,
       employeeName: fact.employee_name,
       jobNumber: fact.job_number,
-      locationId: assignment
-        ? assignment.locationHistoryQuality === "unverified"
-          ? null
-          : assignment.locationId ?? null
-        : null,
+      locationId:
+        assignment &&
+        ["current-day", "lifecycle-reconstructed"].includes(
+          String(assignment.locationHistoryQuality),
+        )
+          ? assignment.locationId ?? null
+          : null,
       locationName:
-        assignment?.locationHistoryQuality === "unverified"
-          ? null
-          : assignment?.locationName ?? null,
+        assignment &&
+        ["current-day", "lifecycle-reconstructed"].includes(
+          String(assignment.locationHistoryQuality),
+        )
+          ? assignment.locationName ?? null
+          : null,
       specialties:
         assignment &&
-        assignment.specialtyHistoryQuality !== "unverified" &&
+        ["current-day", "lifecycle-reconstructed"].includes(
+          String(assignment.specialtyHistoryQuality),
+        ) &&
         Array.isArray(assignment.specialties)
           ? assignment.specialties.map((value) => String(value))
           : [],
