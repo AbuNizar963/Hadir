@@ -956,18 +956,7 @@ export default {
         !Number.isFinite(lng) || lng < -180 || lng > 180 ||
         !Number.isFinite(radiusMeters) || radiusMeters <= 0)
         return json({ error: "بيانات الموقع غير صحيحة" }, 400, origin);
-      const colorPath = '$."' + id.replace(/["\\]/g, "\\      await env.DB.prepare("INSERT INTO locations(id,name,lat,lng,radius_meters) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,lat=excluded.lat,lng=excluded.lng,radius_meters=excluded.radius_meters")
-        .bind(id, name, lat, lng, radiusMeters).run();
-      const colorSetting = await env.DB.prepare("SELECT value FROM settings WHERE key='locationColors' LIMIT 1").first<{ value: string }>();
-      let colors: Record<string, string> = {};
-      try {
-        const parsed = JSON.parse(String(colorSetting?.value || "{}"));
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) colors = parsed;
-      } catch { /* Replace malformed optional color metadata. */ }
-      if (color) colors[id] = color;
-      else delete colors[id];
-      await env.DB.prepare("INSERT INTO settings(key,value) VALUES('locationColors',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
-        .bind(JSON.stringify(colors)).run();") + '"';
+      const colorPath = "$." + JSON.stringify(id);
       await env.DB.batch([
         env.DB.prepare("INSERT INTO locations(id,name,lat,lng,radius_meters) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,lat=excluded.lat,lng=excluded.lng,radius_meters=excluded.radius_meters")
           .bind(id, name, lat, lng, radiusMeters),
@@ -986,29 +975,16 @@ export default {
       const id = decodeURIComponent(path.slice("/api/locations/".length));
       if (id === "main")
         return json({ error: "لا يمكن حذف المقر الرئيسي." }, 400, origin);
-      const mainLocation = await env.DB.prepare("SELECT id FROM locations WHERE id='main' LIMIT 1").first<{ id: string }>();
+      const mainLocation = await env.DB.prepare(
+        "SELECT id FROM locations WHERE id='main' LIMIT 1",
+      ).first<{ id: string }>();
       if (!mainLocation)
         return json({ error: "تعذر حذف الموقع لأن المقر الرئيسي غير مهيأ." }, 409, origin);
-      const colorPath = '$."' + id.replace(/["\\]/g, "\\      const id = decodeURIComponent(path.slice("/api/locations/".length));
-      await env.DB.prepare(
-        "UPDATE employees SET location_id=NULL WHERE location_id=?",
-      )
-        .bind(id)
-        .run();
-      await env.DB.prepare("DELETE FROM locations WHERE id=?").bind(id).run();
-      const colorSetting = await env.DB.prepare("SELECT value FROM settings WHERE key='locationColors' LIMIT 1").first<{ value: string }>();
-      try {
-        const colors = JSON.parse(String(colorSetting?.value || "{}")) as Record<string, unknown>;
-        if (colors && typeof colors === "object" && !Array.isArray(colors)) {
-          delete colors[id];
-          await env.DB.prepare("INSERT INTO settings(key,value) VALUES('locationColors',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
-            .bind(JSON.stringify(colors)).run();
-        }
-      } catch { /* Ignore optional color cleanup failures. */ }
-      return json({ ok: true }, 200, origin);") + '"';
+      const colorPath = "$." + JSON.stringify(id);
       await env.DB.batch([
         env.DB.prepare("DELETE FROM locations WHERE id=?").bind(id),
-        env.DB.prepare("UPDATE settings SET value=json_remove(CASE WHEN json_valid(value) THEN CASE WHEN json_type(value)='object' THEN value ELSE '{}' END ELSE '{}' END, ?) WHERE key='locationColors'").bind(colorPath),
+        env.DB.prepare("UPDATE settings SET value=json_remove(CASE WHEN json_valid(value) THEN CASE WHEN json_type(value)='object' THEN value ELSE '{}' END ELSE '{}' END, ?) WHERE key='locationColors'")
+          .bind(colorPath),
       ]);
       return json({ ok: true, reassignedTo: "main" }, 200, origin);
     }
