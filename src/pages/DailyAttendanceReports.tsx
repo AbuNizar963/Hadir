@@ -51,6 +51,25 @@ import {
   MapPin,
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
+
+const PRINT_SITE_PIN_COLORS = [
+  "#2563eb",
+  "#dc2626",
+  "#16a34a",
+  "#ca8a04",
+  "#111827",
+] as const;
+
+function getPrintSitePinColor(configuredColor: unknown, siteIndex: number): string {
+  if (
+    typeof configuredColor === "string" &&
+    /^#[\da-f]{6}$/i.test(configuredColor)
+  ) {
+    return configuredColor;
+  }
+
+  return PRINT_SITE_PIN_COLORS[siteIndex % PRINT_SITE_PIN_COLORS.length];
+}
 import {
   ResponsiveContainer,
   ComposedChart,
@@ -449,7 +468,7 @@ export default function DailyAttendanceReports() {
       : [];
     const groups = new Map<
       string,
-      { id: string; name: string; rows: ProfessionalAttendanceRow[] }
+      { id: string; name: string; color?: string; rows: ProfessionalAttendanceRow[] }
     >();
 
     for (const row of rows) {
@@ -462,9 +481,13 @@ export default function DailyAttendanceReports() {
         String(employee?.locationName || configuredLocation?.name || "").trim() ||
         "غير محدد";
       const groupId = locationId || `name:${locationName}`;
+      const configuredColor = (
+        configuredLocation as { color?: string } | undefined
+      )?.color;
       const group = groups.get(groupId) || {
         id: groupId,
         name: locationName,
+        color: configuredColor,
         rows: [],
       };
       group.rows.push(row);
@@ -756,7 +779,7 @@ export default function DailyAttendanceReports() {
         .global-attendance-print-table th { font-weight: 900; background: #f1f5f9 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         .global-attendance-print-site { margin: 0 0 3mm; break-inside: auto; page-break-inside: auto; }
         .global-attendance-print-site-title { display: flex; align-items: center; justify-content: center; gap: 2mm; margin: 3mm 0 1.5mm; padding: 1.5mm 2mm; border: 0.35mm solid #111; background: #f1f5f9 !important; text-align: center; font-size: 9pt; font-weight: 900; break-after: avoid; page-break-after: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-        .global-attendance-print-site-title svg { width: 4mm; height: 4mm; flex: 0 0 4mm; stroke: #2563eb; stroke-width: 2.2; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+        .global-attendance-print-site-title svg { width: 4mm; height: 4mm; flex: 0 0 4mm; stroke: currentColor; stroke-width: 2.2; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         .global-attendance-print-table th:nth-child(5), .global-attendance-print-table td:nth-child(5),
         .global-attendance-print-table th:nth-child(6), .global-attendance-print-table td:nth-child(6) { width: auto !important; min-width: 13mm; padding-right: 2mm !important; padding-left: 2mm !important; white-space: nowrap !important; }
         .global-attendance-print-time { white-space: nowrap !important; text-align: center !important; }
@@ -829,7 +852,10 @@ export default function DailyAttendanceReports() {
 
             {printGroups.map((group) => (
               <section key={group.id} className="global-attendance-print-site" dir="rtl">
-                <div className="global-attendance-print-site-title">
+                <div
+                  className="global-attendance-print-site-title"
+                  style={{ color: getPrintSitePinColor(group.color, printGroups.indexOf(group)) }}
+                >
                   <MapPin aria-hidden="true" />
                   <span>موقع العمل: {group.name}</span>
                 </div>
