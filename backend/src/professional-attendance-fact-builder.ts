@@ -188,7 +188,7 @@ export async function materializeDay(
     assignmentByEmployee.set(id, {
       locationId,
       specialties,
-      historyQuality: day === timezoneDayForBuilder(new Date(), timezone)
+      historyQuality: day === localDayNow(timezone)
         ? "current-day"
         : events.length ? "lifecycle-reconstructed" : "unverified",
     });
