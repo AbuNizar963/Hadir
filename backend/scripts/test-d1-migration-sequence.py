@@ -165,6 +165,7 @@ def verify_worker_deployment_migration_gate() -> None:
         "0057_employee_job_role_backfill.sql",
         "0058_device_rebind_hardening.sql",
         "0059_approved_device_target.sql",
+        "0060_employee_location_history.sql",
     ]
     require(
         configured == required,
@@ -182,10 +183,11 @@ def verify_worker_deployment_migration_gate() -> None:
     for migration in (
         "0058_device_rebind_hardening.sql",
         "0059_approved_device_target.sql",
+        "0060_employee_location_history.sql",
     ):
         require(
             production_migration_workflow.count(f'"{migration}"') == 2,
-            "production migration workflow must include each device-security "
+            "production migration workflow must include each device-security/location-history "
             "migration in both preflight and postflight allowlists; "
             f"migration={migration}",
         )
@@ -1126,6 +1128,16 @@ def main() -> None:
 
     require("phone" in table_columns(db, "employees"), "0050 did not add employees.phone")
 
+    location_history_sql = (MIGRATIONS / "0060_employee_location_history.sql").read_text(encoding="utf-8")
+    stage_location_history = stage_dir / "0060_employee_location_history.sql"
+    require(stage_location_history.is_file(), "Missing staged 0060 employee location history migration")
+    require(stage_location_history.read_text(encoding="utf-8") == location_history_sql, "0060 production/stage migrations differ")
+    db.executescript(location_history_sql)
+    history_columns = set(table_columns(db, "employee_location_history"))
+    require({"employee_id", "location_id", "effective_from", "effective_to", "source"} <= history_columns, "0060 employee location history schema is incomplete")
+    history_triggers = {str(row[0]) for row in db.execute("SELECT name FROM sqlite_master WHERE type='trigger'")}
+    require({"employee_location_history_insert", "employee_location_history_before_update", "employee_location_history_after_update", "employee_location_history_delete"} <= history_triggers, "0060 employee location history triggers are missing")
+
     integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
     require(integrity == "ok", f"SQLite integrity_check failed: {integrity}")
     fk_violations = db.execute("PRAGMA foreign_key_check").fetchall()
@@ -1133,7 +1145,7 @@ def main() -> None:
 
     print(
         f"Synthetic production-schema baseline plus {len(EXPECTED_TAIL)} migrations passed; "
-        "0036-0048 collision resolved; integrity_check=ok; foreign_key_check=clean."
+        "0036-0048 collision resolved; 0060 employee location history verified; integrity_check=ok; foreign_key_check=clean."
     )
     db.close()
 
