@@ -54,6 +54,9 @@ function legacyScheduleEmployee(
       typeof legacyAssignment
     >[0]["status"],
     locationId: null,
+    organizationId: null,
+    branchId: null,
+    departmentId: null,
     scheduleType: String(employee.scheduleType || "ADMIN"),
     workStartTime:
       employee.workStartTime == null ? null : String(employee.workStartTime),
