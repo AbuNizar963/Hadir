@@ -153,15 +153,16 @@ test("successful leave attachment downloads are recorded before the file is serv
 
 test("attachment download filenames remain valid ASCII headers and preserve UTF-8 names", () => {
   const header = buildHrLeaveAttachmentContentDisposition("مرفق طبي.pdf");
-  assert.match(header, /^attachment; filename="[\\x20-\\x7e]+"; filename\\*=UTF-8''/);
+  assert.match(header, /^attachment; filename="[\x20-\x7e]+"; filename\*=UTF-8''/);
   assert.equal(header.includes("مرفق"), false);
   assert.match(header, /%D9%85%D8%B1%D9%81%D9%82/);
   assert.doesNotThrow(() => new Headers({ "content-disposition": header }));
 });
 
 test("attachment download filenames strip path separators and control characters", () => {
-  const header = buildHrLeaveAttachmentContentDisposition("../private\\r\\n\\\"file.pdf");
-  assert.doesNotMatch(header, /[\\r\\n]/);
-  assert.doesNotMatch(header, /filename="[^"]*\\.\\.\\//);
+  const unsafeName = "../private" + String.fromCharCode(13, 10) + "\"file.pdf";
+  const header = buildHrLeaveAttachmentContentDisposition(unsafeName);
+  assert.doesNotMatch(header, /[\r\n]/);
+  assert.doesNotMatch(header, /filename="[^"]*\.\.\//);
   assert.doesNotThrow(() => new Headers({ "content-disposition": header }));
 });
