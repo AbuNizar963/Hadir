@@ -190,12 +190,32 @@ export async function workforceControls(
   }
 
   if (req.method === "GET") {
-    const rows = await env.DB.prepare(
-      "SELECT id,job_number AS jobNumber,name,status,schedule_type AS scheduleType,rotation_start_date AS rotationStartDate,rotation_days_on AS rotationDaysOn,rotation_days_off AS rotationDaysOff,work_start_time AS workStartTime,work_end_time AS workEndTime,work_days_json AS workDaysJson,is_vip AS isVip,auto_check_in AS autoCheckIn,auto_check_out AS autoCheckOut FROM employees ORDER BY name",
-    ).all<any>();
+    const hasPagination =
+      url.searchParams.has("page") || url.searchParams.has("pageSize");
+    const page = Number(url.searchParams.get("page") || 1);
+    const pageSize = Number(url.searchParams.get("pageSize") || 20);
+    if (
+      !Number.isSafeInteger(page) ||
+      page < 1 ||
+      !Number.isSafeInteger(pageSize) ||
+      pageSize < 1 ||
+      pageSize > 100
+    ) {
+      return json({ error: "معاملات Pagination غير صالحة" }, 400, origin);
+    }
 
-    return json(
-      (rows.results || []).map((employee: any) => ({
+    const select =
+      "SELECT id,job_number AS jobNumber,name,status,schedule_type AS scheduleType,rotation_start_date AS rotationStartDate,rotation_days_on AS rotationDaysOn,rotation_days_off AS rotationDaysOff,work_start_time AS workStartTime,work_end_time AS workEndTime,work_days_json AS workDaysJson,is_vip AS isVip,auto_check_in AS autoCheckIn,auto_check_out AS autoCheckOut FROM employees";
+    const [count, rows] = hasPagination
+      ? await Promise.all([
+          env.DB.prepare("SELECT COUNT(*) AS count FROM employees").first<{ count: number }>(),
+          env.DB.prepare(`${select} ORDER BY name,id LIMIT ? OFFSET ?`)
+            .bind(pageSize, (page - 1) * pageSize)
+            .all<any>(),
+        ])
+      : [null, await env.DB.prepare(`${select} ORDER BY name,id`).all<any>()];
+
+    const employees = (rows.results || []).map((employee: any) => ({
         ...employee,
         isVip: Boolean(employee.isVip),
         autoCheckIn: Boolean(employee.autoCheckIn),
@@ -207,7 +227,21 @@ export async function workforceControls(
             return [];
           }
         })(),
-      })),
+      }));
+
+    if (!hasPagination) return json(employees, 200, origin);
+
+    const total = Number(count?.count || 0);
+    return json(
+      {
+        employees,
+        pagination: {
+          page,
+          pageSize,
+          total,
+          totalPages: total === 0 ? 0 : Math.ceil(total / pageSize),
+        },
+      },
       200,
       origin,
     );
