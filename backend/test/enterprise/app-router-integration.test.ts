@@ -613,6 +613,32 @@ test("deleting a non-main location reassigns employees to headquarters and remov
   await DB.prepare(
     "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
   ).bind("location-session", "location-owner", "admin", "owner", await tokenHash(token), now, now).run();
+
+  const colorSave = await app.fetch(
+    new Request("https://hadir.local/api/locations", {
+      method: "PUT",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        id: "branch-delete",
+        name: "فرع للحذف",
+        lat: 1,
+        lng: 1,
+        radiusMeters: 100,
+        color: "#0ea5e9",
+      }),
+    }),
+    { DB: DB as any } as any, {} as ExecutionContext,
+  );
+  assert.equal(colorSave.status, 200);
+  const locationsReload = await app.fetch(
+    new Request("https://hadir.local/api/locations", {
+      headers: { authorization: `Bearer ${token}` },
+    }),
+    { DB: DB as any } as any, {} as ExecutionContext,
+  );
+  const reloadedLocations = await locationsReload.json() as Array<{ id: string; color?: string }>;
+  assert.equal(reloadedLocations.find((location) => location.id === "branch-delete")?.color, "#0ea5e9");
+
   const response = await app.fetch(
     new Request("https://hadir.local/api/locations/branch-delete", {
       method: "DELETE", headers: { authorization: `Bearer ${token}` },
