@@ -17,6 +17,7 @@ export type ProfessionalAttendanceRow = {
   employeeName: string;
   jobNumber: string | null;
   locationId: string | null;
+  locationName: string | null;
   status: ProfessionalAttendanceStatus;
   attendanceSource:
     | "AUTOMATIC_VIP"
