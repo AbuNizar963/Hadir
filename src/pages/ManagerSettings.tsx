@@ -350,6 +350,7 @@ export default function ManagerSettings() {
     null,
   );
   const [locName, setLocName] = useState("");
+  const [locColor, setLocColor] = useState("");
   const [locLat, setLocLat] = useState(s.workSiteLat);
   const [locLng, setLocLng] = useState(s.workSiteLng);
   const [locRadius, setLocRadius] = useState(s.radiusMeters);
@@ -467,7 +468,8 @@ export default function ManagerSettings() {
     setSaved(false);
     const mainLocation = {
       id: "main",
-      name: "المقر الرئيسي",
+      name: s.locations?.find((location) => String(location.id) === "main")?.name || "المقر الرئيسي",
+      color: s.locations?.find((location) => String(location.id) === "main")?.color,
       lat: Number(s.workSiteLat),
       lng: Number(s.workSiteLng),
       radiusMeters: Number(s.radiusMeters),
@@ -599,6 +601,7 @@ export default function ManagerSettings() {
   const resetLocationForm = () => {
     setEditingLocationId(null);
     setLocName("");
+    setLocColor("");
     setLocLat(s.workSiteLat);
     setLocLng(s.workSiteLng);
     setLocRadius(s.radiusMeters);
@@ -607,6 +610,7 @@ export default function ManagerSettings() {
   const startEditLocation = (location: Location) => {
     setEditingLocationId(location.id);
     setLocName(location.name || "");
+    setLocColor(location.color || "");
     setLocLat(Number(location.lat));
     setLocLng(Number(location.lng));
     setLocRadius(Number(location.radiusMeters));
@@ -631,6 +635,7 @@ export default function ManagerSettings() {
       lat: Number(locLat),
       lng: Number(locLng),
       radiusMeters: Number(locRadius),
+      ...(locColor ? { color: locColor } : {}),
     };
     setSavingLocation(true);
     try {
@@ -1320,14 +1325,18 @@ export default function ManagerSettings() {
                       </div>
                       <div className="rounded-3xl border border-border/70 bg-card p-4 shadow-sm sm:p-6">
                         <div className="space-y-4">
-                          <Field label="اسم الموقع">
-                            <input
-                              className="input mt-1"
-                              value={locName}
-                              onChange={(e) => setLocName(e.target.value)}
-                              placeholder="مثال: مفرزة الجامعة"
-                            />
-                          </Field>
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <Field label="اسم الموقع">
+                              <input className="input mt-1" value={locName} onChange={(e) => setLocName(e.target.value)} placeholder="مثال: مفرزة الجامعة" maxLength={120} />
+                            </Field>
+                            <Field label="لون دبوس الموقع في التقارير">
+                              <div className="mt-1 flex flex-wrap items-center gap-3 rounded-xl border border-border/70 bg-background px-3 py-2">
+                                <input type="color" value={locColor || "#2563eb"} onChange={(e) => setLocColor(e.target.value)} aria-label="اختر لون دبوس الموقع" className="h-9 w-12 cursor-pointer rounded-md border-0 bg-transparent p-0" />
+                                <span className="text-xs text-muted-foreground">{locColor ? "لون مخصص" : "اللون الافتراضي حسب ترتيب المواقع"}</span>
+                                {locColor && <button type="button" className="text-xs font-bold text-primary" onClick={() => setLocColor("")}>استعادة الافتراضي</button>}
+                              </div>
+                            </Field>
+                          </div>
                           <LocationPicker
                             lat={Number(locLat)}
                             lng={Number(locLng)}
@@ -1413,7 +1422,8 @@ export default function ManagerSettings() {
                         selectedLocationId === "main"
                           ? {
                               id: "main",
-                              name: "المقر الرئيسي",
+                              name: s.locations?.find((location) => String(location.id) === "main")?.name || "المقر الرئيسي",
+                              color: s.locations?.find((location) => String(location.id) === "main")?.color,
                               lat: Number(s.workSiteLat),
                               lng: Number(s.workSiteLng),
                               radiusMeters: Number(s.radiusMeters),
@@ -1528,7 +1538,11 @@ export default function ManagerSettings() {
                                 </div>
                               </div>
                               {isMain ? (
-                                <div className="grid gap-3 md:grid-cols-3">
+                                <div className="space-y-3">
+                                  <Field label="اسم الموقع الرئيسي">
+                                    <input className="input mt-1" maxLength={120} value={s.locations?.find((location) => String(location.id) === "main")?.name || "المقر الرئيسي"} onChange={(e) => setS((prev) => ({ ...prev, locations: [...(prev.locations || []).filter((location) => String(location.id) !== "main"), { id: "main", name: e.target.value, lat: Number(prev.workSiteLat), lng: Number(prev.workSiteLng), radiusMeters: Number(prev.radiusMeters), color: prev.locations?.find((location) => String(location.id) === "main")?.color }] }))} />
+                                  </Field>
+                                  <div className="grid gap-3 md:grid-cols-3">
                                   <Field label="خط العرض">
                                     <input
                                       type="number"
@@ -1572,6 +1586,7 @@ export default function ManagerSettings() {
                                       }
                                     />
                                   </Field>
+                                  </div>
                                 </div>
                               ) : null}
                               <div className="flex flex-wrap gap-2">
@@ -1597,6 +1612,11 @@ export default function ManagerSettings() {
                                   </svg>
                                   استخدام موقعي الحالي
                                 </button>
+                                {isMain && (
+                                  <button type="button" className="btn-secondary inline-flex items-center gap-2" onClick={() => startEditLocation(selected)}>
+                                    تعديل اسم الموقع ولونه
+                                  </button>
+                                )}
                                 {isMain ? (
                                   <button
                                     type="button"
@@ -1711,7 +1731,8 @@ export default function ManagerSettings() {
                           {[
                             {
                               id: "main",
-                              name: "المقر الرئيسي",
+                              name: s.locations?.find((location) => String(location.id) === "main")?.name || "المقر الرئيسي",
+                              color: s.locations?.find((location) => String(location.id) === "main")?.color,
                               lat: Number(s.workSiteLat),
                               lng: Number(s.workSiteLng),
                               radiusMeters: Number(s.radiusMeters),
