@@ -497,9 +497,12 @@ export default function DailyAttendanceReports() {
 
     const specialtyIndex = (row: ProfessionalAttendanceRow) => {
       const employee = employeesById.get(String(row.employeeId));
-      const specialties = Array.isArray(employee?.specialties)
-        ? employee.specialties.map((item) => String(item))
-        : [];
+      const specialties = Array.isArray(row.specialties) &&
+        row.assignmentHistoryQuality !== "unverified"
+        ? row.specialties.map((item) => String(item))
+        : row.assignmentHistoryQuality === "current-day" && Array.isArray(employee?.specialties)
+          ? employee.specialties.map((item) => String(item))
+          : [];
       const index = specialties.reduce((best, specialty) => {
         const current = specialtyOrder.indexOf(specialty);
         return current >= 0 && (best < 0 || current < best) ? current : best;
