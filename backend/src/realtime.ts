@@ -42,7 +42,7 @@ async function readBoundedRequestText(
 
       totalBytes += value.byteLength;
       if (totalBytes > maxBytes) {
-        await reader.cancel();
+        await reader.cancel().catch(() => undefined);
         return null;
       }
 
