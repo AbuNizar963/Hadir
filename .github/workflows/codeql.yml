@@ -34,7 +34,7 @@ jobs:
       - name: Initialize CodeQL
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
-          languages: javascript-typescript
+          languages: javascript-typescript, actions
           build-mode: none
           queries: security-extended
 
