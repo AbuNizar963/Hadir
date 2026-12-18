@@ -706,10 +706,19 @@ export default {
         !["owner", "manager", "supervisor", "staff"].includes(actor.role)
       )
         return json({ error: "غير مصرح" }, 403, origin);
-      const rows = await env.DB.prepare(
-        "SELECT id,name,lat,lng,radius_meters AS radiusMeters FROM locations ORDER BY name",
-      ).all<any>();
-      return json(rows.results || [], 200, origin);
+      const [rows, colorSetting] = await Promise.all([
+        env.DB.prepare("SELECT id,name,lat,lng,radius_meters AS radiusMeters FROM locations ORDER BY name").all<any>(),
+        env.DB.prepare("SELECT value FROM settings WHERE key='locationColors' LIMIT 1").first<{ value: string }>(),
+      ]);
+      let colors: Record<string, string> = {};
+      try {
+        const parsed = JSON.parse(String(colorSetting?.value || "{}"));
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) colors = parsed;
+      } catch { /* Ignore invalid optional color metadata. */ }
+      return json((rows.results || []).map((location: any) => ({
+        ...location,
+        ...(typeof colors[String(location.id)] === "string" ? { color: colors[String(location.id)] } : {}),
+      })), 200, origin);
     }
     if (path === "/api/locations" && req.method === "PUT") {
       if (!actor || !["owner", "manager"].includes(actor.role))
@@ -719,25 +728,25 @@ export default {
         name = String(b.name || "").trim(),
         lat = coordinate(b.lat),
         lng = coordinate(b.lng),
-        radiusMeters = Number(Number(b.radiusMeters).toFixed(2));
-      if (
-        !name ||
-        !Number.isFinite(lat) ||
-        !Number.isFinite(lng) ||
-        !Number.isFinite(radiusMeters) ||
-        radiusMeters <= 0
-      )
+        radiusMeters = Number(Number(b.radiusMeters).toFixed(2)),
+        color = typeof b.color === "string" && /^#[\da-f]{6}$/i.test(b.color) ? b.color.toLowerCase() : "";
+      if (!name || name.length > 120 || !Number.isFinite(lat) || lat < -90 || lat > 90 ||
+        !Number.isFinite(lng) || lng < -180 || lng > 180 ||
+        !Number.isFinite(radiusMeters) || radiusMeters <= 0)
         return json({ error: "بيانات الموقع غير صحيحة" }, 400, origin);
-      await env.DB.prepare(
-        "INSERT INTO locations(id,name,lat,lng,radius_meters) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,lat=excluded.lat,lng=excluded.lng,radius_meters=excluded.radius_meters",
-      )
-        .bind(id, name, lat, lng, radiusMeters)
-        .run();
-      return json(
-        { ok: true, location: { id, name, lat, lng, radiusMeters } },
-        200,
-        origin,
-      );
+      await env.DB.prepare("INSERT INTO locations(id,name,lat,lng,radius_meters) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,lat=excluded.lat,lng=excluded.lng,radius_meters=excluded.radius_meters")
+        .bind(id, name, lat, lng, radiusMeters).run();
+      const colorSetting = await env.DB.prepare("SELECT value FROM settings WHERE key='locationColors' LIMIT 1").first<{ value: string }>();
+      let colors: Record<string, string> = {};
+      try {
+        const parsed = JSON.parse(String(colorSetting?.value || "{}"));
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) colors = parsed;
+      } catch { /* Replace malformed optional color metadata. */ }
+      if (color) colors[id] = color;
+      else delete colors[id];
+      await env.DB.prepare("INSERT INTO settings(key,value) VALUES('locationColors',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+        .bind(JSON.stringify(colors)).run();
+      return json({ ok: true, location: { id, name, lat, lng, radiusMeters, ...(color ? { color } : {}) } }, 200, origin);
     }
     if (path.startsWith("/api/locations/") && req.method === "DELETE") {
       if (!actor || !["owner", "manager"].includes(actor.role))
@@ -749,6 +758,15 @@ export default {
         .bind(id)
         .run();
       await env.DB.prepare("DELETE FROM locations WHERE id=?").bind(id).run();
+      const colorSetting = await env.DB.prepare("SELECT value FROM settings WHERE key='locationColors' LIMIT 1").first<{ value: string }>();
+      try {
+        const colors = JSON.parse(String(colorSetting?.value || "{}")) as Record<string, unknown>;
+        if (colors && typeof colors === "object" && !Array.isArray(colors)) {
+          delete colors[id];
+          await env.DB.prepare("INSERT INTO settings(key,value) VALUES('locationColors',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+            .bind(JSON.stringify(colors)).run();
+        }
+      } catch { /* Ignore optional color cleanup failures. */ }
       return json({ ok: true }, 200, origin);
     }
     if (path === "/api/notifications" && req.method === "GET") {
