@@ -27,7 +27,7 @@ export function normalizeEmployeeSpecialties(values: unknown[]): string[] {
   return values
     .map((value) => String(value ?? "").normalize("NFC").trim())
     .filter((value) => {
-      const key = value.replace(/\\s+/g, " ").toLocaleLowerCase();
+      const key = value.replace(/\s+/g, " ").toLocaleLowerCase();
       if (!key || seen.has(key)) return false;
       seen.add(key);
       return true;
