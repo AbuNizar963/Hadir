@@ -6,7 +6,9 @@ if (!base) {
   process.exit(2);
 }
 
-const range = base + "...HEAD";
+// Compare the exact base/head trees. Triple-dot diff is ambiguous when Git
+// finds multiple merge bases and can falsely classify unchanged migrations as PR changes.
+const range = base + "..HEAD";
 const changed = execFileSync("git", ["diff", "--name-only", range], { encoding: "utf8" })
   .split("\n").filter(Boolean);
 
