@@ -479,3 +479,39 @@ test("employee lifecycle directory queries stay within D1's 100-parameter limit"
   }
 });
 
+test("schedule insertion failures return a generic error without exposing database details", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.d1.db.exec(`
+    CREATE TRIGGER reject_schedule_assignment
+    BEFORE INSERT ON schedule_assignments
+    BEGIN
+      SELECT RAISE(ABORT, 'sensitive database diagnostic detail');
+    END;
+  `);
+
+  const result = await createScheduleAssignment(d1.DB as any, {
+    id: "A-error",
+    employeeId: "emp-1",
+    effectiveFrom: "2026-03-01",
+    effectiveTo: null,
+    schedule: {
+      kind: "FIXED" as const,
+      workDays: [0, 1, 2, 3, 4],
+      segments: [{ start: "09:00", end: "17:00" }],
+    },
+    policyVersion: "p1",
+    createdBy: "owner",
+    reason: "اختبار فشل الحفظ",
+  });
+
+  assert.ok("ok" in result && result.ok === false);
+  if ("ok" in result && !result.ok) {
+    assert.equal(result.code, "SCHEDULE_INSERT_FAILED");
+    assert.equal(result.error, "تعذر حفظ إسناد الجدول");
+    assert.equal(
+      JSON.stringify(result).includes("sensitive database diagnostic detail"),
+      false,
+    );
+  }
+});
