@@ -698,22 +698,39 @@ export async function handleHrLeaveApi(
           );
         }
         const deletedAt = now();
-        await env.DB.batch([
-          env.DB.prepare(
-            "UPDATE hr_leave_attachments SET deleted_at=? WHERE id=? AND deleted_at IS NULL",
-          ).bind(deletedAt, attachmentId),
-          env.DB.prepare(
-            "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) SELECT ?,?,?,?,?,?,? WHERE changes()>0",
-          ).bind(
-            uid(),
-            actor.id,
-            String(actor.name || actor.id),
-            "HR_LEAVE_ATTACHMENT_DELETED",
-            `leave-request:${requestId}`,
-            JSON.stringify({ attachmentId, fileName: String(row.file_name || "") }),
-            deletedAt,
-          ),
-        ]);
+        try {
+          // R2 deletion is idempotent: if D1 is temporarily unavailable after
+          // the object is removed, a retry can safely repeat this delete and
+          // complete the metadata/audit transaction.
+          await env.DB.batch([
+            env.DB.prepare(
+              "UPDATE hr_leave_attachments SET deleted_at=? WHERE id=? AND deleted_at IS NULL",
+            ).bind(deletedAt, attachmentId),
+            env.DB.prepare(
+              "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) SELECT ?,?,?,?,?,?,? WHERE changes()>0",
+            ).bind(
+              uid(),
+              actor.id,
+              String(actor.name || actor.id),
+              "HR_LEAVE_ATTACHMENT_DELETED",
+              `leave-request:${requestId}`,
+              JSON.stringify({ attachmentId, fileName: String(row.file_name || "") }),
+              deletedAt,
+            ),
+          ]);
+        } catch (error) {
+          console.error("[hr-leave-attachment-delete] metadata update failed after R2 deletion", {
+            attachmentId,
+            errorName: error instanceof Error ? error.name : "UnknownError",
+          });
+          return json(
+            {
+              error: "حُذف الملف من التخزين، لكن تعذر تحديث سجله. أعد المحاولة لإكمال الحذف بأمان.",
+            },
+            503,
+            origin,
+          );
+        }
         return json({ ok: true }, 200, origin);
       }
     }
