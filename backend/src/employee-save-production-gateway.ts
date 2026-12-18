@@ -539,6 +539,13 @@ async function saveEmployee(
     else if (requestedStatus === "suspended") lifecycleEventTypes.push("SUSPEND");
     else lifecycleEventTypes.push("TERMINATE");
   }
+  if (body.locationId !== undefined) {
+    body.locationId =
+      body.locationId == null || String(body.locationId).trim() === ""
+        ? null
+        : String(body.locationId).trim();
+  }
+
   const transferChanges: Record<string, { from: unknown; to: unknown }> = {};
   for (const [bodyKey, column] of [
     ["organizationId", "organization_id"],
