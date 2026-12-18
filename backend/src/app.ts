@@ -952,7 +952,9 @@ export default {
       const lat = coordinate(b.lat);
       const lng = coordinate(b.lng);
       const radiusMeters = Number(Number(b.radiusMeters).toFixed(2));
-      const hasColorInput = b.color !== undefined && b.color !== null && String(b.color).trim() !== "";
+      const hasColorInput = typeof b.color === "string" && b.color.trim() !== "";
+      const resetColor = Object.prototype.hasOwnProperty.call(b, "color") &&
+        (b.color === null || (typeof b.color === "string" && b.color.trim() === ""));
       const requestedColor = hasColorInput ? String(b.color).trim().toLowerCase() : "";
       if (!id || id.length > 128 || !name || name.length > 120 ||
         !Number.isFinite(lat) || lat < -90 || lat > 90 ||
@@ -965,7 +967,7 @@ export default {
       const existing = await env.DB.prepare(
         "SELECT id,name,lat,lng,radius_meters AS radiusMeters,color FROM locations WHERE id=? LIMIT 1",
       ).bind(id).first<any>();
-      let color = requestedColor || String(existing?.color || "").toLowerCase();
+      let color = requestedColor || (!resetColor ? String(existing?.color || "").toLowerCase() : "");
       if (!color) {
         const used = await env.DB.prepare(
           "SELECT color FROM locations WHERE id<>? AND color IS NOT NULL",

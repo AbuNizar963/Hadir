@@ -26,7 +26,7 @@ export interface Location {
   lat: number;
   lng: number;
   radiusMeters: number;
-  color?: string;
+  color?: string | null;
 }
 
 export interface AdminAccount {

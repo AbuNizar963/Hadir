@@ -642,7 +642,7 @@ export default function ManagerSettings() {
       lat: Number(locLat),
       lng: Number(locLng),
       radiusMeters: Number(locRadius),
-      ...(locColor ? { color: locColor } : {}),
+      color: locColor || null,
     };
     setSavingLocation(true);
     try {
@@ -1357,6 +1357,15 @@ export default function ManagerSettings() {
                                   <span className="text-xs text-muted-foreground">
                                     {locColor ? `اللون المختار: ${locColor}` : "سيُخصص لون متاح تلقائياً عند الحفظ"}
                                   </span>
+                                  {locColor && (
+                                    <button
+                                      type="button"
+                                      className="text-xs font-bold text-primary"
+                                      onClick={() => setLocColor("")}
+                                    >
+                                      استعادة اللون الافتراضي
+                                    </button>
+                                  )}
                                 </div>
                                 <div className="flex flex-wrap gap-2" role="group" aria-label="لوحة ألوان دبوس الموقع">
                                   {LOCATION_PIN_PALETTE.map((color) => (
