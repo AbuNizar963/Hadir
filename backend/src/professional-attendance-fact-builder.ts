@@ -101,7 +101,7 @@ export async function materializeDay(
     const chunk = ids.slice(offset, offset + chunkSize);
     const placeholders = chunk.map(() => "?").join(",");
     const createdResult = await env.DB.prepare(
-      `SELECT id,created_at AS createdAt FROM employees WHERE id IN (${placeholders})`,
+      `SELECT id,created_at AS createdAt,location_id AS locationId,specialties_json AS specialtiesJson FROM employees WHERE id IN (${placeholders})`,
     )
       .bind(...chunk)
       .all<any>();
@@ -112,6 +112,86 @@ export async function materializeDay(
         employeeCreatedDay(row.createdAt, timezone),
       );
     }
+  }
+  const currentAssignments = new Map<string, { locationId: string | null; specialties: string[] }>();
+  for (let offset = 0; offset < ids.length; offset += chunkSize) {
+    const chunk = ids.slice(offset, offset + chunkSize);
+    const placeholders = chunk.map(() => "?").join(",");
+    const rows = await env.DB.prepare(
+      `SELECT id,location_id AS locationId,specialties_json AS specialtiesJson FROM employees WHERE id IN (${placeholders})`,
+    ).bind(...chunk).all<any>();
+    for (const row of rows.results || []) {
+      let specialties: string[] = [];
+      try {
+        const parsed = JSON.parse(String(row.specialtiesJson || "[]"));
+        if (Array.isArray(parsed)) specialties = parsed.map((value) => String(value));
+      } catch {
+        // Keep malformed legacy specialty data explicitly empty in the snapshot.
+      }
+      currentAssignments.set(String(row.id), {
+        locationId: row.locationId == null ? null : String(row.locationId),
+        specialties,
+      });
+    }
+  }
+
+  const lifecycleByEmployee = new Map<string, any[]>();
+  for (let offset = 0; offset < ids.length; offset += chunkSize) {
+    const chunk = ids.slice(offset, offset + chunkSize);
+    const placeholders = chunk.map(() => "?").join(",");
+    const rows = await env.DB.prepare(
+      `SELECT employee_id AS employeeId,event_type AS eventType,effective_date AS effectiveDate,data_json AS dataJson,created_at AS createdAt
+         FROM employee_lifecycle_events
+        WHERE employee_id IN (${placeholders}) AND effective_date>?
+        ORDER BY effective_date DESC,created_at DESC,id DESC`,
+    ).bind(...chunk, day).all<any>();
+    for (const row of rows.results || []) {
+      const key = String(row.employeeId);
+      const list = lifecycleByEmployee.get(key) || [];
+      list.push(row);
+      lifecycleByEmployee.set(key, list);
+    }
+  }
+
+  const assignmentByEmployee = new Map<string, {
+    locationId: string | null;
+    specialties: string[];
+    historyQuality: "current-day" | "lifecycle-reconstructed" | "unverified";
+  }>();
+  for (const id of ids) {
+    const current = currentAssignments.get(id) || { locationId: null, specialties: [] };
+    let locationId = current.locationId;
+    let specialties = [...current.specialties];
+    const events = lifecycleByEmployee.get(id) || [];
+    for (const event of events) {
+      let data: any = {};
+      try {
+        data = JSON.parse(String(event.dataJson || "{}"));
+      } catch {
+        continue;
+      }
+      const changes = data && typeof data === "object" ? data.transferChanges : null;
+      if (!changes || typeof changes !== "object") continue;
+      const locationChange = changes.location_id;
+      if (locationChange && Object.prototype.hasOwnProperty.call(locationChange, "from"))
+        locationId = locationChange.from == null ? null : String(locationChange.from);
+      const specialtyChange = changes.specialties_json;
+      if (specialtyChange && Object.prototype.hasOwnProperty.call(specialtyChange, "from")) {
+        try {
+          const parsed = JSON.parse(String(specialtyChange.from || "[]"));
+          if (Array.isArray(parsed)) specialties = parsed.map((value) => String(value));
+        } catch {
+          specialties = [];
+        }
+      }
+    }
+    assignmentByEmployee.set(id, {
+      locationId,
+      specialties,
+      historyQuality: day === timezoneDayForBuilder(new Date(), timezone)
+        ? "current-day"
+        : events.length ? "lifecycle-reconstructed" : "unverified",
+    });
   }
   const eligible = filtered.filter((e: any) => {
     const createdDay = createdByEmployee.get(String(e.employeeId));
@@ -319,6 +399,7 @@ export async function materializeDay(
       hourlyLeaveMinutes,
       approvedExcusedMinutes,
       timezone,
+      assignment: assignmentByEmployee.get(String(e.employeeId)) || null,
       capturedAt: new Date().toISOString(),
     };
     statements.push(
@@ -396,7 +477,7 @@ export async function materializeDay(
         id,
         String(e.jobNumber || ""),
         String(e.employeeName || ""),
-        e.locationId || null,
+        assignmentByEmployee.get(String(e.employeeId))?.locationId ?? e.locationId ?? null,
         String(e.status || "INVALID") === "OPEN"
           ? "PRESENT"
           : String(e.status || "INVALID"),
