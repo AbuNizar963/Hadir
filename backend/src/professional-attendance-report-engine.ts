@@ -560,18 +560,35 @@ function deriveNotes(
   return "";
 }
 
-function toPublicRow(row: FactRow) {
+export function resolvePublicAssignmentFields(
+  row: Pick<
+    FactRow,
+    | "scheduleSnapshotJson"
+    | "locationId"
+    | "locationName"
+    | "specialties"
+    | "assignmentHistoryQuality"
+    | "locationHistoryQuality"
+    | "specialtyHistoryQuality"
+  >,
+) {
   let assignmentSnapshot: Record<string, unknown> = {};
   try {
     const snapshot = JSON.parse(String(row.scheduleSnapshotJson || "{}"));
-    if (snapshot && typeof snapshot === "object" && !Array.isArray(snapshot) &&
-        snapshot.assignment && typeof snapshot.assignment === "object" &&
-        !Array.isArray(snapshot.assignment)) {
+    if (
+      snapshot &&
+      typeof snapshot === "object" &&
+      !Array.isArray(snapshot) &&
+      snapshot.assignment &&
+      typeof snapshot.assignment === "object" &&
+      !Array.isArray(snapshot.assignment)
+    ) {
       assignmentSnapshot = snapshot.assignment as Record<string, unknown>;
     }
   } catch {
     // Legacy facts may not have an assignment snapshot.
   }
+
   const hasSnapshotField = (field: string) =>
     Object.prototype.hasOwnProperty.call(assignmentSnapshot, field);
   const assignmentHistoryQuality = String(
@@ -589,28 +606,56 @@ function toPublicRow(row: FactRow) {
       row.specialtyHistoryQuality ||
       assignmentHistoryQuality,
   );
+  const locationIsVerified = [
+    "current-day",
+    "lifecycle-reconstructed",
+  ].includes(locationHistoryQuality);
+  const specialtyIsVerified = [
+    "current-day",
+    "lifecycle-reconstructed",
+  ].includes(specialtyHistoryQuality);
+
+  return {
+    locationId: locationIsVerified
+      ? hasSnapshotField("locationId")
+        ? assignmentSnapshot.locationId == null
+          ? null
+          : String(assignmentSnapshot.locationId)
+        : row.locationId == null
+          ? null
+          : String(row.locationId)
+      : null,
+    locationName: locationIsVerified
+      ? hasSnapshotField("locationName")
+        ? assignmentSnapshot.locationName == null
+          ? null
+          : String(assignmentSnapshot.locationName)
+        : row.locationName == null
+          ? null
+          : String(row.locationName)
+      : null,
+    specialties: specialtyIsVerified
+      ? Array.isArray(assignmentSnapshot.specialties)
+        ? assignmentSnapshot.specialties.map(String)
+        : Array.isArray(row.specialties)
+          ? row.specialties.map(String)
+          : []
+      : [],
+    assignmentHistoryQuality,
+    locationHistoryQuality,
+    specialtyHistoryQuality,
+  };
+}
+
+function toPublicRow(row: FactRow) {
+  const assignment = resolvePublicAssignmentFields(row);
 
   return {
     attendanceDay: row.attendanceDay,
     employeeId: row.employeeId,
     employeeName: row.employeeName,
     jobNumber: row.jobNumber,
-    locationId: hasSnapshotField("locationId")
-      ? assignmentSnapshot.locationId == null
-        ? null
-        : String(assignmentSnapshot.locationId)
-      : null,
-    locationName: hasSnapshotField("locationName")
-      ? assignmentSnapshot.locationName == null
-        ? null
-        : String(assignmentSnapshot.locationName)
-      : null,
-    specialties: Array.isArray(assignmentSnapshot.specialties)
-      ? assignmentSnapshot.specialties.map(String)
-      : [],
-    assignmentHistoryQuality,
-    locationHistoryQuality,
-    specialtyHistoryQuality,
+    ...assignment,
     status: row.status,
     attendanceSource: row.attendanceSource,
     scheduleType: row.scheduleType,
