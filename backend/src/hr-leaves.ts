@@ -88,9 +88,9 @@ export function buildHrLeaveAttachmentContentDisposition(fileName: string): stri
     .slice(0, 150) || "attachment";
   const encodedName = encodeURIComponent(normalizedName).replace(
     /[!'()*]/g,
-    (character) => \`%\${character.charCodeAt(0).toString(16).toUpperCase()}\`,
+    (character) => "%" + character.charCodeAt(0).toString(16).toUpperCase(),
   );
-  return \`attachment; filename="\${asciiFallback}"; filename*=UTF-8''\${encodedName}\`;
+  return "attachment; filename=\"" + asciiFallback + "\"; filename*=UTF-8''" + encodedName;
 }
 
 export function isValidHrLeaveAttachmentPayload(contentType: string, bytes: ArrayBuffer): boolean {
