@@ -11,7 +11,9 @@ export type AIQuestionResult =
  * Validate and bound the user's AI request before loading any employee,
  * attendance, or organization context from D1.
  */
-export async function readAIQuestion(request: Request): Promise<AIQuestionResult> {
+export async function readAIQuestion(
+  request: Request,
+): Promise<AIQuestionResult> {
   const boundedRequest = await requestWithBodyLimit(
     request,
     MAX_AI_REQUEST_BYTES,
