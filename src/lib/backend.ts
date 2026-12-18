@@ -1554,6 +1554,17 @@ export async function getBackendSettings() {
   ]);
   return normalizeMainLocationSettings({ ...settings, locations });
 }
+export async function renameBackendSpecialty(oldName: string, newName: string) {
+  return requestWithRetry<{ ok: boolean; updatedEmployees: number }>(
+    "/api/settings/specialties/rename",
+    {
+      method: "POST",
+      body: JSON.stringify({ oldName, newName }),
+    },
+    3,
+    "admin",
+  );
+}
 export async function getBackendSystemTimeZone() {
   return request<{ timezone: string }>("/api/system/timezone");
 }

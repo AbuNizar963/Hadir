@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import type { Settings } from "@/types";
 import { getSettings } from "@/lib/storage";
-import { getBackendSettings, saveBackendSettings } from "@/lib/backend";
+import { getBackendSettings, renameBackendSpecialty, saveBackendSettings } from "@/lib/backend";
 import { setD1View } from "@/lib/d1View";
 import { compressProfileImageDataUrl } from "@/lib/imageCompression";
 
@@ -642,7 +642,8 @@ export default function CompanySpecialtiesPanel() {
   };
 
   const saveSpecialtyEdit = async (index: number) => {
-    const nextName = editingValue.trim();
+    const nextName = editingValue.normalize("NFC").trim().replace(/\s+/g, " ");
+    const previousName = items[index];
     if (!nextName) {
       setMessage("اكتب اسم الاختصاص قبل الحفظ.");
       return;
@@ -657,12 +658,40 @@ export default function CompanySpecialtiesPanel() {
       setMessage("هذا الاختصاص موجود بالفعل.");
       return;
     }
-    const next = [...items];
-    next[index] = nextName;
-    const saved = await persist({ specialties: next });
-    if (saved) {
+    if (normalizeSpecialtyName(previousName) === normalizedName) {
       setEditingIndex(null);
       setEditingValue("");
+      return;
+    }
+
+    setSaving(true);
+    setMessage(null);
+    const next = [...items];
+    next[index] = nextName;
+    try {
+      const result = await renameBackendSpecialty(previousName, nextName);
+      setItems(next);
+      applyRemoteSettings({ ...getSettings(), specialties: next });
+      setEditingIndex(null);
+      setEditingValue("");
+      setMessage(
+        `تم تغيير اسم الاختصاص وتحديث بيانات ${result.updatedEmployees} موظفًا مرتبطًا.`,
+      );
+      try {
+        const remote = await getBackendSettings();
+        applyRemoteSettings(remote);
+        setItems(clean(remote.specialties || next));
+      } catch {
+        // The atomic rename already succeeded on the server; retain the updated UI.
+      }
+    } catch (error) {
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "تعذر تغيير اسم الاختصاص للموظفين المرتبطين.",
+      );
+    } finally {
+      setSaving(false);
     }
   };
 
