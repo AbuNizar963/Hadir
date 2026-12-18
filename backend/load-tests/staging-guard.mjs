@@ -3,6 +3,10 @@ const PRODUCTION_HOSTS = new Set([
   "hadir-api.abunizar963.workers.dev",
 ]);
 
+// Pin the API target to the dedicated Worker declared by wrangler.stage.jsonc.
+// A generic hostname containing "stage" is not a sufficient safety boundary.
+const STAGING_API_HOST = "hadir-api-rollout-stage.abunizar963.workers.dev";
+
 function parseHttpsOrigin(value, label) {
   let parsed;
   try {
@@ -44,8 +48,10 @@ export function resolveStagingLoadTarget({
       PRODUCTION_HOSTS.has(app.hostname.toLowerCase()))
     throw new Error("Production hosts are forbidden for load testing");
 
-  if (!/(^|[-.])(stage|staging)([-.]|$)/i.test(api.hostname))
-    throw new Error("HADIR_STAGING_URL hostname must explicitly identify a stage/staging environment");
+  if (api.hostname.toLowerCase() !== STAGING_API_HOST)
+    throw new Error("HADIR_STAGING_URL must target the dedicated Hadir staging Worker hostname");
+  if (api.port)
+    throw new Error("HADIR_STAGING_URL must use the standard HTTPS port");
 
   if (!isValidCalendarDay(date))
     throw new Error("HADIR_LOAD_TEST_DATE must be a real YYYY-MM-DD calendar date");
