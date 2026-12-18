@@ -3,8 +3,10 @@ import { requestWithBodyLimit } from "./request-body-limit.js";
 const MAX_AI_REQUEST_BYTES = 16 * 1024;
 const MAX_AI_QUESTION_LENGTH = 1000;
 
+export type AIProvider = "cloudflare-workers-ai" | "google-gemini";
+
 export type AIQuestionResult =
-  | { ok: true; question: string }
+  | { ok: true; question: string; provider: AIProvider }
   | { ok: false; status: 400 | 413; error: string };
 
 /**
@@ -28,7 +30,7 @@ export async function readAIQuestion(
   }
 
   const body = (await boundedRequest.json().catch(() => null)) as
-    | { question?: unknown }
+    | { question?: unknown; provider?: unknown }
     | null;
 
   if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -41,6 +43,20 @@ export async function readAIQuestion(
 
   const question =
     typeof body.question === "string" ? body.question.trim() : "";
+  const provider =
+    body.provider === undefined || body.provider === "cloudflare-workers-ai"
+      ? "cloudflare-workers-ai"
+      : body.provider === "google-gemini"
+        ? "google-gemini"
+        : null;
+
+  if (!provider) {
+    return {
+      ok: false,
+      status: 400,
+      error: "مزود الذكاء الاصطناعي المحدد غير صالح.",
+    };
+  }
 
   if (!question) {
     return {
@@ -53,5 +69,6 @@ export async function readAIQuestion(
   return {
     ok: true,
     question: question.slice(0, MAX_AI_QUESTION_LENGTH),
+    provider,
   };
 }

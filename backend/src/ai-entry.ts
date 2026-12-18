@@ -409,6 +409,7 @@ export default {
       }
 
       const question = parsedQuestion.question;
+      const provider = parsedQuestion.provider;
       const role = actor.role === "staff" ? "employee" : "manager";
       const data = await buildAIContext(actor, env);
       if (!data) {
@@ -436,7 +437,7 @@ export default {
 
       const aiResponse = await handleAI(
         new Request(request, {
-          body: JSON.stringify({ role, question, data }),
+          body: JSON.stringify({ role, question, data, provider }),
         }),
         { ...env, GEMINI_API_KEY: env.GEMINI_API_KEY },
       );

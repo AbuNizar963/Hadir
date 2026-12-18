@@ -381,7 +381,7 @@ jobs:
           set -euo pipefail
           secrets="$(npx wrangler secret list 2>/dev/null)"; printf '%s\n' "$secrets"
           if printf '%s\n' "$secrets" | grep -q 'GEMINI_API_KEY'; then
-            echo 'Optional GEMINI_API_KEY is configured; Google Gemini provider is available.'
+            echo 'Optional GEMINI_API_KEY is configured; Google Gemini is available only after explicit user selection.'
           else
             echo 'Optional GEMINI_API_KEY is not configured; Cloudflare AI binding remains the default provider.'
           fi

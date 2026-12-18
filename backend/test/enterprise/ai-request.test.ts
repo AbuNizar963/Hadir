@@ -51,3 +51,40 @@ test("AI request trims and caps the question to the model prompt limit", async (
     assert.equal(result.question, "س".repeat(1000));
   }
 });
+
+
+test("AI request defaults to Cloudflare Workers AI when no provider is selected", async () => {
+  const result = await readAIQuestion(
+    request(JSON.stringify({ question: "كم عدد الموظفين؟" })),
+  );
+
+  assert.equal(result.ok, true);
+  if (result.ok) assert.equal(result.provider, "cloudflare-workers-ai");
+});
+
+test("AI request accepts Gemini only as an explicit provider selection", async () => {
+  const result = await readAIQuestion(
+    request(JSON.stringify({
+      question: "كم عدد الموظفين؟",
+      provider: "google-gemini",
+    })),
+  );
+
+  assert.equal(result.ok, true);
+  if (result.ok) assert.equal(result.provider, "google-gemini");
+});
+
+test("AI request rejects unknown provider values", async () => {
+  const result = await readAIQuestion(
+    request(JSON.stringify({
+      question: "كم عدد الموظفين؟",
+      provider: "automatic",
+    })),
+  );
+
+  assert.deepEqual(result, {
+    ok: false,
+    status: 400,
+    error: "مزود الذكاء الاصطناعي المحدد غير صالح.",
+  });
+});
