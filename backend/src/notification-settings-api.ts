@@ -1,7 +1,6 @@
 import {
   type NotificationPushPayload,
 } from "./notification-outbox";
-import { administratorCanAccessEmployee } from "./organizational-scope";
 
 export type NotificationRole = "employee" | "manager" | "supervisor" | "owner";
 export type NotificationEventKey =
@@ -101,33 +100,69 @@ export async function getNotificationRecipients(
   employeeId: string,
   roles: NotificationRole[],
 ): Promise<Array<{ id: string; role: NotificationRole }>> {
-  const allowed = Array.from(new Set(roles.filter((role) => role !== "employee")));
+  const allowed = Array.from(
+    new Set(
+      roles.filter(
+        (role): role is Exclude<NotificationRole, "employee"> =>
+          role !== "employee",
+      ),
+    ),
+  );
   if (!allowed.length) return [];
   const placeholders = allowed.map(() => "?").join(",");
-  const rows = await db
-    .prepare(
-      `SELECT id,role FROM admin_accounts
-        WHERE active=1 AND role IN (${placeholders})
-        ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END,id`,
-    )
-    .bind(...allowed)
-    .all<{ id: string; role: NotificationRole }>();
-  const eligible = await Promise.all(
-    (rows.results || []).map(async (row) => {
-      const id = String(row.id || "").trim();
-      const role = row.role;
-      if (!id || !allowed.includes(role)) return null;
-      const permitted = await administratorCanAccessEmployee(
-        db as any,
-        { id, role },
-        employeeId,
-      );
-      return permitted ? { id, role } : null;
-    }),
-  );
-  return eligible.filter(
-    (item): item is { id: string; role: NotificationRole } => item !== null,
-  );
+  type RecipientAdminRole = Exclude<NotificationRole, "employee">;
+  let rows: { results?: Array<{ id: string; role: RecipientAdminRole }> };
+  try {
+    rows = await db
+      .prepare(
+        `SELECT a.id,a.role
+           FROM admin_accounts a
+           LEFT JOIN employees e ON e.id=?
+          WHERE a.active=1
+            AND a.role IN (${placeholders})
+            AND (
+              a.role='owner'
+              OR (
+                NULLIF(a.organization_id,'') IS NOT NULL
+                AND NULLIF(e.organization_id,'') IS NOT NULL
+                AND a.organization_id=e.organization_id
+                AND (NULLIF(a.branch_id,'') IS NULL OR a.branch_id=e.branch_id)
+                AND (NULLIF(a.department_id,'') IS NULL OR a.department_id=e.department_id)
+              )
+            )
+          ORDER BY CASE a.role WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END,a.id`,
+      )
+      .bind(employeeId, ...allowed)
+      .all<{ id: string; role: RecipientAdminRole }>();
+  } catch (error) {
+    const details =
+      error && typeof error === "object"
+        ? (error as { name?: unknown; code?: unknown })
+        : null;
+    const errorName =
+      typeof details?.name === "string" && details.name.trim()
+        ? details.name.trim().slice(0, 80)
+        : "UnknownError";
+    const errorCode =
+      (typeof details?.code === "string" && details.code.trim()) ||
+      (typeof details?.code === "number" && Number.isFinite(details.code)
+        ? String(details.code)
+        : "");
+    console.error(
+      "[notification-settings:recipient-query-failed]",
+      JSON.stringify({
+        name: errorName,
+        ...(errorCode ? { code: errorCode.slice(0, 80) } : {}),
+      }),
+    );
+    return [];
+  }
+  return (rows.results || [])
+    .map((row) => ({
+      id: String(row.id || "").trim(),
+      role: row.role,
+    }))
+    .filter((recipient) => recipient.id && allowed.includes(recipient.role));
 }
 
 /**
