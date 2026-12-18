@@ -1332,6 +1332,13 @@ export default {
             jobNumberChanged = true;
           }
         }
+        if (b.locationId !== undefined) {
+          b.locationId =
+            b.locationId == null || String(b.locationId).trim() === ""
+              ? null
+              : String(b.locationId).trim();
+        }
+
         for (const [k, col] of Object.entries({
           name: "name",
           status: "status",
@@ -1400,13 +1407,6 @@ export default {
             200,
             origin,
           );
-
-        if (b.locationId !== undefined) {
-          b.locationId =
-            b.locationId == null || String(b.locationId).trim() === ""
-              ? null
-              : String(b.locationId).trim();
-        }
 
         const transferChanges: LifecycleTransferChanges = {};
         let locationNames:
