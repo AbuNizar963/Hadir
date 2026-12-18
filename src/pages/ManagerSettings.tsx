@@ -1590,7 +1590,39 @@ export default function ManagerSettings() {
                               {isMain ? (
                                 <div className="space-y-3">
                                   <Field label="اسم الموقع الرئيسي">
-                                    <input className="input mt-1" maxLength={120} value={s.locations?.find((location) => String(location.id) === "main")?.name || "المقر الرئيسي"} onChange={(e) => setS((prev) => ({ ...prev, locations: [...(prev.locations || []).filter((location) => String(location.id) !== "main"), { id: "main", name: e.target.value, lat: Number(prev.workSiteLat), lng: Number(prev.workSiteLng), radiusMeters: Number(prev.radiusMeters), color: prev.locations?.find((location) => String(location.id) === "main")?.color }] }))} />
+                                    <input
+                                      className="input mt-1"
+                                      maxLength={120}
+                                      value={
+                                        s.locations?.find(
+                                          (location) => String(location.id) === "main",
+                                        )?.name || "المقر الرئيسي"
+                                      }
+                                      onChange={(event) =>
+                                        setS((previous) => ({
+                                          ...previous,
+                                          locations: [
+                                            ...(previous.locations || []).filter(
+                                              (location) =>
+                                                String(location.id) !== "main",
+                                            ),
+                                            {
+                                              id: "main",
+                                              name: event.target.value,
+                                              lat: Number(previous.workSiteLat),
+                                              lng: Number(previous.workSiteLng),
+                                              radiusMeters: Number(
+                                                previous.radiusMeters,
+                                              ),
+                                              color: previous.locations?.find(
+                                                (location) =>
+                                                  String(location.id) === "main",
+                                              )?.color,
+                                            },
+                                          ],
+                                        }))
+                                      }
+                                    />
                                   </Field>
                                   <div className="grid gap-3 md:grid-cols-3">
                                   <Field label="خط العرض">
