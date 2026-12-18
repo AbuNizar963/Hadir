@@ -23,6 +23,36 @@ async function seedEmployees(db: TestD1, count: number) {
 }
 
 async function seedOrganizationScope(db: TestD1) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS organizations (
+      id TEXT PRIMARY KEY,
+      code TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      timezone TEXT NOT NULL DEFAULT 'Asia/Damascus',
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS branches (
+      id TEXT PRIMARY KEY,
+      organization_id TEXT NOT NULL,
+      code TEXT NOT NULL,
+      name TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS departments (
+      id TEXT PRIMARY KEY,
+      organization_id TEXT NOT NULL,
+      branch_id TEXT,
+      code TEXT NOT NULL,
+      name TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+  `);
   await db
     .prepare(
       "INSERT INTO organizations(id,code,name,timezone,active,created_at,updated_at) VALUES('org-other','org-other','مؤسسة أخرى','Asia/Damascus',1,datetime('now'),datetime('now'))",
@@ -155,7 +185,7 @@ test("workforce controls listing applies branch scope and fails closed for unsco
   assert.equal(branchManager.status, 200);
   const branchBody = (await branchManager.json()) as any;
   assert.deepEqual(
-    branchBody.employees.map((employee: any) => employee.id),
+    branchBody.employees.map((employee: any) => employee.id).sort(),
     ["employee-other-dept", "employee-visible"],
   );
   assert.equal(branchBody.pagination.total, 2);
