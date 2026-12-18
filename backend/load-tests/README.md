@@ -1,0 +1,76 @@
+# Staging-only load test harness
+
+These k6 scripts are intentionally fail-closed. They are not production smoke tests and must never target the production Worker or Pages app.
+
+## Preconditions
+
+1. Deploy the candidate Worker to a dedicated staging environment using `backend/wrangler.stage.jsonc`. Its D1 binding must point to `hadir-rollout-stage-20261203`, not `hadir`.
+2. Confirm the staging Worker hostname from the Cloudflare deployment output. The hostname must contain a distinct `stage` or `staging` label.
+3. Confirm the staging Pages/preview origin is explicitly allowed by the staging Worker CORS configuration.
+4. Seed synthetic employees and a synthetic **manager** account in the staging database. The manager must be scoped to the synthetic organization.
+5. Use no production usernames, passwords, tokens, employee records, or personal data.
+6. Confirm that the selected `HADIR_LOAD_TEST_DATE` is the current date in the staging organization's configured timezone. The HTTP script checks this against `GET /api/system/timezone` before starting the VU workload. This keeps the attendance-center request on its read-only current-day path; historical report requests may materialize reporting facts.
+
+Do not run until the staging deployment and synthetic dataset have been independently verified.
+
+## Environment
+
+Set these values in a protected shell/CI secret context. Do not commit credentials or place them in source files.
+
+- `HADIR_STAGING_URL`: HTTPS origin of the staging Worker, e.g. the exact `hadir-api-rollout-stage` workers.dev origin returned by Cloudflare.
+- `HADIR_STAGING_ORIGIN`: HTTPS origin of the staging Pages/preview app allowed by staging CORS.
+- `HADIR_STAGING_CONFIRM=YES_I_CONFIRM_STAGING_ONLY`: mandatory explicit confirmation.
+- `HADIR_STAGING_MANAGER_USERNAME` and `HADIR_STAGING_MANAGER_PASSWORD`: synthetic manager credentials only.
+- `HADIR_LOAD_TEST_DATE`: current staging-organization local date in `YYYY-MM-DD`.
+- `HADIR_MAX_VUS`: one of `25`, `100`, `250`, `500`, or `1000`; defaults to `25`.
+- Optional HTTP budgets: `HADIR_P95_BUDGET_MS` (default 2500) and `HADIR_P99_BUDGET_MS` (default 5000).
+- Optional WebSocket hold: `HADIR_WS_HOLD_MS` (default 60000).
+
+The guard rejects HTTP, credentials/query/path-bearing URLs, unmarked Worker hostnames, missing confirmation, invalid dates, and the known production Pages/Worker hostnames.
+
+## Read-only HTTP workload
+
+From the `backend` directory:
+
+```sh
+k6 run --summary-export=load-tests/http-summary.json load-tests/read-only-staging.k6.js
+```
+
+The script creates one manager session in setup, shares that token among VUs, and revokes it in teardown. Each iteration reads:
+
+- `GET /api/me`
+- `GET /api/employees?page=1&pageSize=20`
+- `GET /api/manager/daily-status?date=...`
+- `GET /api/manager/attendance-center?date=...&from=...&to=...`
+
+No employee, attendance, leave, payroll, or settings write is part of this workload. Login/logout are the only session lifecycle writes.
+
+## Realtime WebSocket workload
+
+Run separately so HTTP and WebSocket results can be attributed independently:
+
+```sh
+k6 run --summary-export=load-tests/realtime-summary.json load-tests/realtime-staging.k6.js
+```
+
+Each VU opens an authenticated `/api/realtime` WebSocket, holds it for the configured interval, then closes it. The same synthetic manager session is revoked in teardown.
+
+## Ramp sequence and stop conditions
+
+The scripts ramp through 25, 100, 250, 500, and 1000 VUs, holding each reached level for two minutes. `HADIR_MAX_VUS` caps the highest stage; begin at 25 and inspect results before raising it.
+
+Stop immediately if any of these occurs:
+- staging begins returning authentication/scope errors or unexpected writes;
+- sustained 5xx, 429, or WebSocket upgrade failures;
+- D1 errors/throttling, queue growth, Worker CPU/duration pressure, or unexpected R2 activity;
+- the observed error rate or latency exceeds the configured thresholds.
+
+Capture P50/P95/P99, request failure rate, status-code distribution, WebSocket connection success/duration, D1 metrics, queue depth, Worker CPU/duration, and Cloudflare usage/cost. Do not interpret k6 HTTP results alone as proof of 1000-user readiness.
+
+## Important limitations
+
+- The scripts have **not** been run because a verified staging URL, CORS origin, and synthetic manager credentials have not been supplied/confirmed.
+- The HTTP scenario deliberately uses the current local day to avoid historical fact materialization; it is not a full write-path attendance simulation.
+- A shared manager session isolates API concurrency from authentication hashing/session-creation load. Login capacity needs a separately approved synthetic-account test.
+- This harness does not prove Durable Object sharding or eliminate the current global `hadir-global` realtime coordination bottleneck.
+- No production endpoint, database, R2 bucket, secret, deployment, or configuration is changed by these scripts.
