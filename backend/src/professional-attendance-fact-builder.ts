@@ -626,7 +626,17 @@ export async function materializeDay(
           );
         }
 
-        await env.DB.batch(statements);
+        try {
+          await env.DB.batch(statements);
+        } catch (error) {
+          console.error("[assignment-history] baseline seed failed", {
+            employeeCount: chunk.length,
+            error:
+              error instanceof Error
+                ? error.message.slice(0, 300)
+                : "Unknown database failure",
+          });
+        }
       }
 
       // Reload persisted baselines rather than trusting local candidates: another
