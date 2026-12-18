@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createTestDb } from "./d1";
 import { completeExpiredHrLeaves } from "../../src/hr-leave-completion";
 import { buildShiftReport } from "../../src/enterprise/reports";
-import { ingestTimeEvent } from "../../src/enterprise/repository";
+import { appendTimeZoneChange, ingestTimeEvent } from "../../src/enterprise/repository";
 import { DEFAULT_POLICY } from "../../src/enterprise/types";
 import {
   buildActivityReport,
@@ -719,4 +719,62 @@ test("daily status applies the employee's department policy from the preloaded s
   assert.equal(rows.length, 1);
   assert.equal(rows[0].status, "PRESENT");
   assert.equal(policyQueries, 1);
+});
+
+test("employee evaluation resolves timezone change IDs from one effective-history snapshot", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  await seedDay(d1);
+  await appendTimeZoneChange(d1.DB as any, {
+    id: "timezone-effective",
+    timezone: "Europe/Istanbul",
+    effectiveFrom: "2026-01-01T00:00:00.000Z",
+    reason: "اختبار تاريخ المنطقة الزمنية",
+    changedBy: "test",
+  });
+
+  const statements: string[] = [];
+  const originalPrepare = d1.DB.prepare.bind(d1.DB);
+  const DB = {
+    prepare(sql: string) {
+      statements.push(sql);
+      return originalPrepare(sql);
+    },
+  };
+
+  const evaluate = () => evaluateEmployee(
+    { DB: DB as any },
+    "emp-1",
+    "2026-03-02",
+    "2026-03-02",
+    { asOf: new Date("2026-03-02T20:00:00.000Z") },
+  );
+
+  const active = await evaluate();
+  assert.ok(active);
+  assert.equal(
+    active!.evaluations[0].evaluation.provenance.timezoneChangeId,
+    "timezone-effective",
+  );
+  assert.equal(
+    statements.filter((sql) => /FROM timezone_history/i.test(sql)).length,
+    1,
+  );
+  assert.equal(
+    statements.some((sql) => /SELECT id,timezone FROM timezone_history/i.test(sql)),
+    false,
+  );
+
+  d1.DB.exec(
+    "UPDATE timezone_history SET effective_to='2026-03-02T05:30:00.000Z' WHERE id='timezone-effective'",
+  );
+  statements.length = 0;
+
+  const expired = await evaluate();
+  assert.ok(expired);
+  assert.equal(expired!.evaluations[0].evaluation.provenance.timezoneChangeId, null);
+  assert.equal(
+    statements.filter((sql) => /FROM timezone_history/i.test(sql)).length,
+    1,
+  );
 });
