@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 
 const dist = new URL("../dist/", import.meta.url);
 const configuredBasePath = process.env.VITE_BASE_PATH || "/";
@@ -25,6 +26,28 @@ if (!redirects.split(/\r?\n/).some((line) => line.trim() === "/* /index.html 200
 const indexHtml = readFileSync(new URL("index.html", dist), "utf8");
 if (!indexHtml.includes('<div id="root"></div>')) {
   throw new Error("Production build validation failed: React root container is missing from dist/index.html.");
+}
+
+const responseHeaders = readFileSync(new URL("_headers", dist), "utf8");
+const csp = responseHeaders.match(/^\s*Content-Security-Policy:\s*([^\r\n]+)$/m)?.[1];
+if (!csp) {
+  throw new Error("Production build validation failed: an enforcing Content-Security-Policy header is missing.");
+}
+const scriptDirective = csp.match(/(?:^|;\s*)script-src\s+([^;]+)/)?.[1] || "";
+if (!scriptDirective || scriptDirective.includes("'unsafe-inline'")) {
+  throw new Error("Production build validation failed: script-src must not allow unsafe inline scripts.");
+}
+const inlineScripts = [...indexHtml.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+  .filter(([, attributes, body]) => !/\bsrc\s*=/i.test(attributes) && body.length > 0)
+  .map(([, , body]) => body);
+if (inlineScripts.length === 0) {
+  throw new Error("Production build validation failed: expected inline bootstrap script was not found.");
+}
+for (const inlineScript of inlineScripts) {
+  const hash = createHash("sha256").update(inlineScript).digest("base64");
+  if (!scriptDirective.includes(`'sha256-${hash}'`)) {
+    throw new Error("Production build validation failed: an inline script is not authorized by the CSP hash.");
+  }
 }
 
 const manifest = JSON.parse(readFileSync(new URL("manifest.webmanifest", dist), "utf8"));
