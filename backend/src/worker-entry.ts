@@ -24,20 +24,24 @@ import {
   getConfiguredSystemTimeZone,
 } from "./system-timezone";
 import { runNotificationOutbox } from "./notification-outbox";
-import { runAttendanceNotifications } from "./notification-automation";
+import {
+  runSecondaryAttendanceNotifications,
+  runShiftNotifications,
+  type NotificationAutomationEnv,
+} from "./notification-automation";
 import {
   enqueueMissingAttendanceFactRebuilds,
   processAttendanceDerivativeRebuildQueue,
 } from "./attendance-engine-central";
 export { HadirRealtime };
 
-type Env = {
-  DB: D1Database;
+type Env = NotificationAutomationEnv & {
+  REALTIME: DurableObjectNamespace;
   REPORT_ARCHIVES?: R2Bucket;
   LEAVE_ATTACHMENTS?: R2Bucket;
   HR_LEAVE_ATTACHMENT_RETENTION_DAYS?: string;
   PROFILE_IMAGES?: R2Bucket;
-  APP_TIMEZONE?: string;
+  BROWSER?: BrowserRun;
   APP_ORIGIN?: string;
   APP_ORIGINS?: string;
   VAPID_PUBLIC_KEY?: string;
@@ -180,7 +184,7 @@ export default {
       if (!archiveDeleteAllowed(a))
         return json({ error: "إصلاح الأرشيف متاح للمالك فقط" }, 403, o);
       try {
-        const body = await request.json().catch(() => ({}) as any);
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
         const id = String(body?.reportId || "attendance_period_2026-09-01");
         return json(await repairArchiveManifest(env, id), 200, o);
       } catch (error) {
@@ -200,7 +204,7 @@ export default {
       if (!archiveDeleteAllowed(a))
         return json({ error: "تجهيز الأرشيف متاح للمالك فقط" }, 403, o);
       try {
-        const body = await request.json().catch(() => ({}) as any);
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
         const cursor = Math.max(0, Math.floor(Number(body?.cursor || 0)));
         const employeeCursor = Math.max(
           0,
@@ -391,19 +395,35 @@ export default {
     env: Env,
     ctx: ExecutionContext,
   ) {
+    // Shift evaluation has its own one-minute invocation and a bounded employee
+    // cursor. Do not combine it with maintenance work in the same D1 budget.
+    if (controller.cron === "* * * * *") {
+      ctx.waitUntil(
+        runShiftNotifications(env)
+          .then((shiftNotifications) => {
+            if (shiftNotifications > 0)
+              console.log("[attendance-notifications:shifts]", JSON.stringify({ shiftNotifications }));
+          })
+          .catch((error) =>
+            console.error("[attendance-notifications:shifts] failed", error),
+          ),
+      );
+      return;
+    }
+
     if (typeof (base as any).scheduled === "function")
       await (base as any).scheduled(controller, env, ctx);
 
-    // Attendance reminders and overdue roster approvals are evaluated on the
-    // same bounded five-minute schedule as durable push delivery.
+    // Anomalies and overdue roster approvals run separately from the more
+    // expensive per-employee shift evaluation.
     ctx.waitUntil(
-      runAttendanceNotifications(env)
+      runSecondaryAttendanceNotifications(env)
         .then((result) => {
-          if (result.shiftNotifications + result.anomalyNotifications + result.rosterNotifications > 0)
-            console.log("[attendance-notifications]", JSON.stringify(result));
+          if (result.anomalyNotifications + result.rosterNotifications > 0)
+            console.log("[attendance-notifications:secondary]", JSON.stringify(result));
         })
         .catch((error) =>
-          console.error("[attendance-notifications] failed", error),
+          console.error("[attendance-notifications:secondary] failed", error),
         ),
     );
 

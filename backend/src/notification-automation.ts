@@ -8,7 +8,8 @@ import { dailyRosterApprovalDeadline, dailyRosterSnapshot } from "./daily-roster
 import { evaluateEmployee, systemTimeZone } from "./enterprise/service";
 import { addDays, dayKey } from "./enterprise/time";
 
-type Env = { DB: D1Database; APP_TIMEZONE?: string };
+export type NotificationAutomationEnv = { DB: D1Database; APP_TIMEZONE?: string };
+type Env = NotificationAutomationEnv;
 
 type NotificationAutomationErrorDetails = {
   name: string;
@@ -78,14 +79,16 @@ async function mapLimit<T>(
   values: T[],
   limit: number,
   worker: (value: T) => Promise<void>,
-): Promise<void> {
+): Promise<boolean> {
   let cursor = 0;
+  let completed = true;
   const runners = Array.from({ length: Math.min(limit, values.length) }, async () => {
     while (cursor < values.length) {
       const index = cursor++;
       try {
         await worker(values[index]);
       } catch (error) {
+        completed = false;
         console.error(
           "[notification-automation:item-failed]",
           JSON.stringify(notificationAutomationErrorDetails(error)),
@@ -94,6 +97,7 @@ async function mapLimit<T>(
     }
   });
   await Promise.all(runners);
+  return completed;
 }
 
 async function notifyEmployeeAndManagers(
@@ -149,26 +153,67 @@ async function notifyEmployeeAndManagers(
   }
 }
 
+const SHIFT_NOTIFICATION_BATCH_SIZE = 25;
+const SHIFT_NOTIFICATION_CURSOR_KEY = "notification_automation.shift_employee_cursor";
+
+export async function getEmployeeShiftBatch(
+  env: Env,
+  today: string,
+  tomorrow: string,
+): Promise<Array<{ id: string; name: string }>> {
+  const cursorRow = await env.DB
+    .prepare("SELECT value FROM settings WHERE key=? LIMIT 1")
+    .bind(SHIFT_NOTIFICATION_CURSOR_KEY)
+    .first<{ value: string }>();
+  const cursor = String(cursorRow?.value || "");
+
+  const selectBatch = (afterId: string) =>
+    env.DB
+      .prepare(
+        `SELECT DISTINCT e.id,e.name
+           FROM employees e
+           LEFT JOIN schedule_assignments s
+             ON s.employee_id=e.id
+            AND s.effective_from<=?
+            AND (s.effective_to IS NULL OR s.effective_to>=?)
+          WHERE e.status='active'
+            AND (s.id IS NOT NULL OR (e.work_start_time IS NOT NULL AND e.work_end_time IS NOT NULL))
+            AND (?='' OR e.id>?)
+          ORDER BY e.id
+          LIMIT ?`,
+      )
+      .bind(tomorrow, today, afterId, afterId, SHIFT_NOTIFICATION_BATCH_SIZE)
+      .all<{ id: string; name: string }>();
+
+  let rows = await selectBatch(cursor);
+  let employees = rows.results || [];
+  if (!employees.length && cursor) {
+    rows = await selectBatch("");
+    employees = rows.results || [];
+  }
+
+  return employees;
+}
+
+export async function saveEmployeeShiftCursor(
+  env: Env,
+  employees: Array<{ id: string; name: string }>,
+): Promise<void> {
+  if (!employees.length) return;
+  const lastEmployeeId = String(employees[employees.length - 1].id);
+  await env.DB
+    .prepare(
+      "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+    )
+    .bind(SHIFT_NOTIFICATION_CURSOR_KEY, lastEmployeeId)
+    .run();
+}
+
 async function processEmployeeShifts(env: Env, now: Date): Promise<number> {
   const timeZone = await systemTimeZone(env);
   const today = dayKey(now, timeZone);
   const tomorrow = addDays(today, 1);
-  const employeeRows = await env.DB
-    .prepare(
-      `SELECT DISTINCT e.id,e.name
-         FROM employees e
-         LEFT JOIN schedule_assignments s
-           ON s.employee_id=e.id
-          AND s.effective_from<=?
-          AND (s.effective_to IS NULL OR s.effective_to>=?)
-        WHERE e.status='active'
-          AND (s.id IS NOT NULL OR (e.work_start_time IS NOT NULL AND e.work_end_time IS NOT NULL))
-        ORDER BY e.id
-        LIMIT 150`,
-    )
-    .bind(tomorrow, today)
-    .all<{ id: string; name: string }>();
-  const employees = employeeRows.results || [];
+  const employees = await getEmployeeShiftBatch(env, today, tomorrow);
   const rules = await Promise.all([
     getNotificationRule(env.DB, "shift_reminder"),
     getNotificationRule(env.DB, "missing_checkout"),
@@ -177,7 +222,7 @@ async function processEmployeeShifts(env: Env, now: Date): Promise<number> {
   const [reminderRule, checkoutRule, absenceRule] = rules;
   let sent = 0;
 
-  await mapLimit(employees, 6, async (employee) => {
+  const batchCompleted = await mapLimit(employees, 6, async (employee) => {
     const evaluation = await evaluateEmployee(env, employee.id, today, tomorrow, {
       asOf: now,
     });
@@ -321,6 +366,10 @@ async function processEmployeeShifts(env: Env, now: Date): Promise<number> {
       }
     }
   });
+
+  // Commit the cursor only after every employee in this batch has completed.
+  // Per-employee failures are logged but keep the same batch for the next tick.
+  if (batchCompleted) await saveEmployeeShiftCursor(env, employees);
   return sent;
 }
 
@@ -513,16 +562,32 @@ async function processLateRosterApprovals(env: Env, now: Date): Promise<number> 
   return sent;
 }
 
+export async function runShiftNotifications(
+  env: Env,
+  now = new Date(),
+): Promise<number> {
+  return processEmployeeShifts(env, now);
+}
+
+export async function runSecondaryAttendanceNotifications(
+  env: Env,
+  now = new Date(),
+): Promise<{ anomalyNotifications: number; rosterNotifications: number }> {
+  const [anomalyNotifications, rosterNotifications] = await Promise.all([
+    processAnomalies(env, now),
+    processLateRosterApprovals(env, now),
+  ]);
+  return { anomalyNotifications, rosterNotifications };
+}
+
 export async function runAttendanceNotifications(env: Env, now = new Date()): Promise<{
   shiftNotifications: number;
   anomalyNotifications: number;
   rosterNotifications: number;
 }> {
-  const [shiftNotifications, anomalyNotifications, rosterNotifications] =
-    await Promise.all([
-      processEmployeeShifts(env, now),
-      processAnomalies(env, now),
-      processLateRosterApprovals(env, now),
-    ]);
-  return { shiftNotifications, anomalyNotifications, rosterNotifications };
+  const [shiftNotifications, secondary] = await Promise.all([
+    runShiftNotifications(env, now),
+    runSecondaryAttendanceNotifications(env, now),
+  ]);
+  return { shiftNotifications, ...secondary };
 }

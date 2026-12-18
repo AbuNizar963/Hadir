@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createTestDb } from "./d1";
 import {
+  getEmployeeShiftBatch,
   notificationAutomationErrorDetails,
+  saveEmployeeShiftCursor,
   runAttendanceNotifications,
 } from "../../src/notification-automation";
 
@@ -52,6 +54,41 @@ test("scheduled shift reminders use effective schedules and deduplicate repeated
     Number((await DB.prepare("SELECT COUNT(*) AS count FROM notifications").first<any>())?.count),
     1,
   );
+});
+
+test("scheduled employee batches rotate through all eligible employees", async () => {
+  const { DB, d1 } = createTestDb();
+  for (let index = 1; index <= 26; index += 1) {
+    const id = `employee-${String(index).padStart(3, "0")}`;
+    d1.exec(
+      `INSERT INTO employees(
+        id,job_number,name,status,work_start_time,work_end_time
+      ) VALUES(
+        '${id}','${String(2000 + index)}','موظف اختبار ${index}',
+        'active','09:00','17:00'
+      )`,
+    );
+  }
+
+  const first = await getEmployeeShiftBatch({ DB: DB as any }, "2026-12-18", "2026-12-19");
+  const retry = await getEmployeeShiftBatch({ DB: DB as any }, "2026-12-18", "2026-12-19");
+  assert.deepEqual(retry.map((employee) => employee.id), first.map((employee) => employee.id));
+
+  await saveEmployeeShiftCursor({ DB: DB as any }, first);
+  const second = await getEmployeeShiftBatch({ DB: DB as any }, "2026-12-18", "2026-12-19");
+  await saveEmployeeShiftCursor({ DB: DB as any }, second);
+  const wrapped = await getEmployeeShiftBatch({ DB: DB as any }, "2026-12-18", "2026-12-19");
+
+  assert.equal(first.length, 25);
+  assert.deepEqual(
+    first.map((employee) => employee.id),
+    Array.from({ length: 25 }, (_, index) =>
+      `employee-${String(index + 1).padStart(3, "0")}`,
+    ),
+  );
+  assert.deepEqual(second.map((employee) => employee.id), ["employee-026"]);
+  assert.equal(wrapped.length, 25);
+  assert.equal(wrapped[0].id, "employee-001");
 });
 
 test("notification automation errors preserve safe diagnostic fields", () => {

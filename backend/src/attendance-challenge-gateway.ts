@@ -17,7 +17,7 @@ type Env = {
   HR_LEAVE_ATTACHMENT_RETENTION_DAYS?: string;
   JWT_SECRET?: string;
   OWNER_RECOVERY_CODE?: string;
-  REALTIME?: DurableObjectNamespace;
+  REALTIME: DurableObjectNamespace;
   BROWSER?: BrowserRun;
 };
 
