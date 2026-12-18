@@ -2,6 +2,7 @@ import { handleEmployeeAttendance } from "./employee-attendance-gateway";
 import { buildEmployeeTransferHistoryStatements, getLifecycleWriteMetadata, type LifecycleWriteMetadata } from "./employee-assignment-history";
 import { handleEnterpriseApi } from "./enterprise/api";
 import { handleHrLeaveApi } from "./hr-leaves";
+import { handleProfileImageRequest } from "./r2";
 import { applyMainLocationSettings } from "./main-location-settings";
 import { enqueueNotification } from "./notification-outbox";
 import { SESSION_COOKIE_MAX_AGE_SECONDS } from "./session-expiry";
@@ -111,9 +112,6 @@ async function notify(
   );
 }
 
-function avatarKey(employeeId: string) {
-  return `employees/${employeeId}/avatar.webp`;
-}
 function coordinate(value: unknown) {
   const n = Number(value);
   return Number.isFinite(n) ? Number(n.toFixed(7)) : NaN;
@@ -321,148 +319,13 @@ export default {
         origin,
       );
     }
-    const avatarMatch = path.match(/^\/api\/employees\/([^/]+)\/avatar$/);
-    if (avatarMatch && req.method === "POST") {
-      if (!env.PROFILE_IMAGES)
-        return json(
-          { ok: false, error: "R2 binding PROFILE_IMAGES غير موجود" },
-          503,
-          origin,
-        );
-      if (!actor) return json({ error: "غير مصرح" }, 401, origin);
-      const employeeId = decodeURIComponent(avatarMatch[1]);
-      if (
-        ["staff", "supervisor"].includes(String(actor.role)) &&
-        String(actor.id) !== String(employeeId)
-      )
-        return json({ error: "لا يمكنك تعديل صورة موظف آخر" }, 403, origin);
-      if (
-        !["staff", "supervisor", "owner", "manager"].includes(
-          String(actor.role),
-        )
-      )
-        return json({ error: "غير مصرح" }, 403, origin);
-      const employee = await env.DB.prepare(
-        "SELECT id,avatar FROM employees WHERE id=? LIMIT 1",
-      )
-        .bind(employeeId)
-        .first<any>();
-      if (!employee) return json({ error: "EMPLOYEE_NOT_FOUND" }, 404, origin);
-      const contentType = req.headers.get("content-type") || "";
-      if (!contentType.toLowerCase().includes("multipart/form-data"))
-        return json({ error: "MULTIPART_FORM_DATA_REQUIRED" }, 415, origin);
-      const form = await req.formData();
-      const file = form.get("file");
-      if (!(file instanceof File))
-        return json({ error: "IMAGE_FILE_REQUIRED" }, 400, origin);
-      if (file.type !== "image/webp")
-        return json({ error: "WEBP_REQUIRED" }, 415, origin);
-      if (file.size === 0 || file.size > 100 * 1024)
-        return json(
-          { error: "IMAGE_TOO_LARGE", maxBytes: 100 * 1024 },
-          413,
-          origin,
-        );
-      const key = avatarKey(employeeId);
-      await env.PROFILE_IMAGES.put(key, await file.arrayBuffer(), {
-        httpMetadata: {
-          contentType: "image/webp",
-          cacheControl: "private, max-age=31536000, immutable",
-        },
-        customMetadata: { employeeId, uploadedBy: actor.id },
-      });
-      try {
-        await env.DB.prepare("UPDATE employees SET avatar=? WHERE id=?")
-          .bind(key, employeeId)
-          .run();
-      } catch (error) {
-        await env.PROFILE_IMAGES.delete(key).catch(() => undefined);
-        return json(
-          {
-            error: "AVATAR_DB_UPDATE_FAILED",
-          },
-          500,
-          origin,
-        );
-      }
-      return json(
-        { ok: true, key, size: file.size, contentType: "image/webp" },
-        200,
-        origin,
-      );
-    }
-    if (avatarMatch && req.method === "GET") {
-      if (!env.PROFILE_IMAGES)
-        return json(
-          { ok: false, error: "R2 binding PROFILE_IMAGES غير موجود" },
-          503,
-          origin,
-        );
-      if (!actor) return json({ error: "غير مصرح" }, 401, origin);
-      const employeeId = decodeURIComponent(avatarMatch[1]);
-      if (
-        ["staff", "supervisor"].includes(String(actor.role)) &&
-        String(actor.id) !== String(employeeId)
-      )
-        return json({ error: "غير مصرح" }, 403, origin);
-      const row = await env.DB.prepare(
-        "SELECT avatar FROM employees WHERE id=? LIMIT 1",
-      )
-        .bind(employeeId)
-        .first<{ avatar: string | null }>();
-      if (!row) return json({ error: "EMPLOYEE_NOT_FOUND" }, 404, origin);
-      if (!row.avatar)
-        return new Response(null, {
-          status: 404,
-          headers: { "access-control-allow-origin": origin },
-        });
-      const object = await env.PROFILE_IMAGES.get(row.avatar);
-      if (!object)
-        return new Response(null, {
-          status: 404,
-          headers: { "access-control-allow-origin": origin },
-        });
-      const headers = new Headers({
-        "access-control-allow-origin": origin,
-        "access-control-allow-credentials": "true",
-        "cache-control": "private, max-age=300",
-      });
-      object.writeHttpMetadata(headers);
-      headers.set("etag", object.httpEtag);
-      return new Response(object.body, { status: 200, headers });
-    }
-    if (avatarMatch && req.method === "DELETE") {
-      if (!env.PROFILE_IMAGES)
-        return json(
-          { ok: false, error: "R2 binding PROFILE_IMAGES غير موجود" },
-          503,
-          origin,
-        );
-      if (!actor) return json({ error: "غير مصرح" }, 401, origin);
-      const employeeId = decodeURIComponent(avatarMatch[1]);
-      if (
-        ["staff", "supervisor"].includes(String(actor.role)) &&
-        String(actor.id) !== String(employeeId)
-      )
-        return json({ error: "لا يمكنك حذف صورة موظف آخر" }, 403, origin);
-      if (
-        !["staff", "supervisor", "owner", "manager"].includes(
-          String(actor.role),
-        )
-      )
-        return json({ error: "غير مصرح" }, 403, origin);
-      const row = await env.DB.prepare(
-        "SELECT id,avatar FROM employees WHERE id=? LIMIT 1",
-      )
-        .bind(employeeId)
-        .first<any>();
-      if (!row) return json({ error: "EMPLOYEE_NOT_FOUND" }, 404, origin);
-      if (row.avatar) await env.PROFILE_IMAGES.delete(row.avatar);
-      await env.DB.prepare("UPDATE employees SET avatar=NULL WHERE id=?")
-        .bind(employeeId)
-        .run();
-      return json({ ok: true }, 200, origin);
-    }
+    const profileImageResponse = await handleProfileImageRequest(
+      req,
+      env,
+      actor,
+      origin,
+    );
+    if (profileImageResponse) return profileImageResponse;
     if (path === "/api/employee-checkout-policies" && req.method === "GET") {
       if (!actor) return json({ error: "غير مصرح" }, 401, origin);
       if (actor.role === "staff") {

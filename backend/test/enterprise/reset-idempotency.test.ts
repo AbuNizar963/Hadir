@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { HadirRealtime } from "../../src/realtime.ts";
+import {
+  HadirRealtime,
+} from "../../src/realtime.ts";
 
 class MemoryStorage {
   private values = new Map<string, unknown>();

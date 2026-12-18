@@ -179,9 +179,14 @@ export async function ingestTimeEvent(
   return { inserted: false, event: rowToEvent(existing) };
 }
 
+// Cloudflare D1 permits at most 100 bound parameters in one query.
+const MAX_D1_BOUND_PARAMETERS = 100;
+// listTimeEvents and listCorrections each reserve four parameters for date bounds.
+const DEFAULT_EMPLOYEE_ID_CHUNK_SIZE = MAX_D1_BOUND_PARAMETERS - 4;
+
 function employeeIdGroups(
   employeeIds?: string[],
-  chunkSize = 96,
+  chunkSize = DEFAULT_EMPLOYEE_ID_CHUNK_SIZE,
 ): (string[] | undefined)[] {
   if (employeeIds === undefined) return [undefined];
   if (employeeIds.length === 0) return [];
@@ -190,6 +195,47 @@ function employeeIdGroups(
     groups.push(employeeIds.slice(index, index + chunkSize));
   }
   return groups;
+}
+
+// Keep batched D1 reads bounded so large employee scopes do not fan out
+// hundreds of simultaneous queries against the same database binding.
+const MAX_CONCURRENT_D1_READS = 4;
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  mapper: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  let failed = false;
+  let firstError: unknown;
+  const workerCount = Math.min(
+    items.length,
+    Math.max(1, Math.floor(concurrency)),
+  );
+
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (!failed) {
+        const index = nextIndex++;
+        if (index >= items.length) return;
+
+        try {
+          results[index] = await mapper(items[index], index);
+        } catch (error) {
+          if (!failed) {
+            failed = true;
+            firstError = error;
+          }
+          return;
+        }
+      }
+    }),
+  );
+
+  if (failed) throw firstError;
+  return results;
 }
 
 export async function listTimeEvents(
@@ -204,8 +250,10 @@ export async function listTimeEvents(
   const groups = options.employeeId
     ? [[options.employeeId]]
     : employeeIdGroups(options.employeeIds);
-  const results = await Promise.all(
-    groups.map(async (employeeIds) => {
+  const results = await mapWithConcurrency(
+    groups,
+    MAX_CONCURRENT_D1_READS,
+    async (employeeIds) => {
       const params: unknown[] = [
         options.from,
         options.to,
@@ -227,8 +275,7 @@ export async function listTimeEvents(
         .bind(...params)
         .all<EventRow>();
       return (rows.results || []).map(rowToEvent);
-    }),
-  );
+    });
   return results
     .flat()
     .sort(
@@ -283,8 +330,10 @@ export async function listCorrections(
   const groups = options.employeeId
     ? [[options.employeeId]]
     : employeeIdGroups(options.employeeIds);
-  const results = await Promise.all(
-    groups.map(async (employeeIds) => {
+  const results = await mapWithConcurrency(
+    groups,
+    MAX_CONCURRENT_D1_READS,
+    async (employeeIds) => {
       const params: unknown[] = [
         options.from,
         options.to,
@@ -306,8 +355,7 @@ export async function listCorrections(
         .bind(...params)
         .all<CorrectionRow>();
       return (rows.results || []).map(rowToCorrection);
-    }),
-  );
+    });
   return results.flat().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
@@ -422,8 +470,15 @@ export async function listScheduleAssignmentsForEmployees(
     ...new Set(employeeIds.map((id) => String(id || "").trim()).filter(Boolean)),
   ];
 
-  for (let offset = 0; offset < uniqueIds.length; offset += 96) {
-    const batch = uniqueIds.slice(offset, offset + 96);
+  for (
+    let offset = 0;
+    offset < uniqueIds.length;
+    offset += MAX_D1_BOUND_PARAMETERS
+  ) {
+    const batch = uniqueIds.slice(
+      offset,
+      offset + MAX_D1_BOUND_PARAMETERS,
+    );
     if (!batch.length) continue;
 
     const placeholders = batch.map(() => "?").join(",");
@@ -663,8 +718,10 @@ export async function listEvaluations(
   const groups = options.employeeId
     ? [[options.employeeId]]
     : employeeIdGroups(options.employeeIds);
-  const resultGroups = await Promise.all(
-    groups.map(async (employeeIds) => {
+  const resultGroups = await mapWithConcurrency(
+    groups,
+    MAX_CONCURRENT_D1_READS,
+    async (employeeIds) => {
       const params: unknown[] = [options.fromDay, options.toDay];
       let sql =
         "SELECT * FROM attendance_evaluations WHERE attendance_day>=? AND attendance_day<=?";
@@ -681,8 +738,7 @@ export async function listEvaluations(
         .bind(...params)
         .all<any>();
       return rows.results || [];
-    }),
-  );
+    });
   const allRows = resultGroups
     .flat()
     .sort(
@@ -945,9 +1001,6 @@ export function employeeStatusFromLifecycle(
   if (first?.eventType === "SUSPEND" || first?.eventType === "LEAVE") return fallback === "terminated" ? "terminated" : "active";
   return fallback;
 }
-
-// Cloudflare D1 permits at most 100 bound parameters in one query.
-const MAX_D1_BOUND_PARAMETERS = 100;
 
 export async function listEmployeeLifecycleEventsForEmployees(
   db: D1Database,

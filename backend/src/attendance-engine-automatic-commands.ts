@@ -1,5 +1,4 @@
 import {
-  dateKey,
   getAttendanceShift,
   getAttendanceShiftForDay,
 } from "./attendance-period";
@@ -35,6 +34,29 @@ function buildHrLeaveCompletionPredicate(
     ? ` OR (${alias}.status = 'returned' AND (${returnedConditions.join(" OR ")}))`
     : "";
   return `(${alias}.status IN ('approved', 'extended', 'partially_cancelled')${returnedPredicate})`;
+}
+
+type HrLeaveSchema = {
+  available: boolean;
+  columnNames: Set<string>;
+};
+
+async function loadHrLeaveSchema(env: Env): Promise<HrLeaveSchema> {
+  const tableRows = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('hr_leave_requests','hr_leave_types')",
+  ).all<{ name: string }>();
+  const tables = new Set((tableRows.results || []).map((row) => row.name));
+  if (!tables.has("hr_leave_requests") || !tables.has("hr_leave_types")) {
+    return { available: false, columnNames: new Set<string>() };
+  }
+
+  const columns = await env.DB.prepare(
+    "PRAGMA table_info(hr_leave_requests)",
+  ).all<{ name: string }>();
+  return {
+    available: true,
+    columnNames: new Set((columns.results || []).map((column) => column.name)),
+  };
 }
 
 export function dateKeyLocal(date: Date, tz: string) {
@@ -151,6 +173,7 @@ async function loadActiveRequests(
   day: string,
   from: string,
   to: string,
+  hrLeaveSchemaPromise: Promise<HrLeaveSchema>,
 ) {
   const result = await env.DB.prepare(
     `
@@ -187,19 +210,10 @@ async function loadActiveRequests(
     if (id) ids.add(id);
   }
 
-  const tableRows = await env.DB.prepare(
-    "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('hr_leave_requests','hr_leave_types')",
-  ).all<{ name: string }>();
-  const tables = new Set((tableRows.results || []).map((row) => row.name));
-  if (tables.has("hr_leave_requests") && tables.has("hr_leave_types")) {
-    const columns = await env.DB.prepare(
-      "PRAGMA table_info(hr_leave_requests)",
-    ).all<{ name: string }>();
-    const columnNames = new Set(
-      (columns.results || []).map((column) => column.name),
-    );
+  const hrLeaveSchema = await hrLeaveSchemaPromise;
+  if (hrLeaveSchema.available) {
     const completionPredicate = buildHrLeaveCompletionPredicate(
-      columnNames,
+      hrLeaveSchema.columnNames,
       "request",
     );
     const hrRows = await env.DB.prepare(
@@ -272,21 +286,13 @@ async function loadActiveHourlyLeaveIntervals(
   env: Env,
   from: string,
   to: string,
+  hrLeaveSchemaPromise: Promise<HrLeaveSchema>,
 ): Promise<Map<string, ApprovedPermissionInterval[]>> {
-  const tableRows = await env.DB.prepare(
-    "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('hr_leave_requests','hr_leave_types')",
-  ).all<{ name: string }>();
-  const tables = new Set((tableRows.results || []).map((row) => row.name));
-  if (!tables.has("hr_leave_requests") || !tables.has("hr_leave_types")) {
-    return new Map();
-  }
+  const hrLeaveSchema = await hrLeaveSchemaPromise;
+  if (!hrLeaveSchema.available) return new Map();
 
-  const columns = await env.DB.prepare(
-    "PRAGMA table_info(hr_leave_requests)",
-  ).all<{ name: string }>();
-  const columnNames = new Set((columns.results || []).map((column) => column.name));
   const completionPredicate = buildHrLeaveCompletionPredicate(
-    columnNames,
+    hrLeaveSchema.columnNames,
     "request",
   );
 
@@ -405,11 +411,13 @@ export async function runAutomaticAttendance(
     .slice(0, 10);
   const from = new Date(`${fromDay}T00:00:00Z`).toISOString();
   const to = new Date(`${toDay}T00:00:00Z`).toISOString();
+  const hrLeaveSchemaPromise = loadHrLeaveSchema(env);
   const activeRequestIds = await loadActiveRequests(
     env,
     currentDay,
     from,
     to,
+    hrLeaveSchemaPromise,
   );
   const [
     attendanceByEmployee,
@@ -418,7 +426,7 @@ export async function runAutomaticAttendance(
   ] = await Promise.all([
     loadAttendanceForEmployees(env, employeeIds, from, to),
     loadActivePermissionIntervals(env, from, to),
-    loadActiveHourlyLeaveIntervals(env, from, to),
+    loadActiveHourlyLeaveIntervals(env, from, to, hrLeaveSchemaPromise),
   ]);
 
   const results: any[] = [];

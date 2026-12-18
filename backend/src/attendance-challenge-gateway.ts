@@ -5,6 +5,7 @@ import {
   createAttendanceChallenge,
   releaseAttendanceChallenge,
 } from "./attendance-challenge";
+import { realtimeShardName, resolveRealtimeScope } from "./realtime-routing";
 
 type Env = {
   DB: D1Database;
@@ -131,15 +132,31 @@ export default {
         );
       }
 
+      const scope = await resolveRealtimeScope(env.DB, actor);
+      if (!scope) {
+        return json(
+          { ok: false, error: "نطاق المؤسسة أو الفرع غير صالح" },
+          403,
+          request,
+          env,
+        );
+      }
+
       const realtimeHeaders = new Headers(request.headers);
       const realtimeRequest = new Request(
-        `https://realtime/connect?userId=${encodeURIComponent(String(actor.id))}`,
+        `https://realtime/connect?userId=${encodeURIComponent(String(actor.id))}` +
+          `&organizationId=${encodeURIComponent(scope.organizationId)}` +
+          `&branchId=${encodeURIComponent(scope.branchId || "")}` +
+          `&departmentId=${encodeURIComponent(scope.departmentId || "")}` +
+          `&role=${encodeURIComponent(scope.role)}`,
         {
           method: "GET",
           headers: realtimeHeaders,
         },
       );
-      return env.REALTIME.get(env.REALTIME.idFromName("hadir-global")).fetch(
+      return env.REALTIME.get(
+        env.REALTIME.idFromName(realtimeShardName(String(actor.id))),
+      ).fetch(
         realtimeRequest,
       );
     }
@@ -228,7 +245,7 @@ export default {
           body,
         );
 
-        if (!claim.ok) {
+        if ("error" in claim) {
           return json(
             { ok: false, error: claim.error },
             claim.status,

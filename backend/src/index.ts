@@ -544,6 +544,9 @@ function employeeOut(r: any) {
     rotationDaysOff: r.rotation_days_off,
     workDays: arr(r.work_days_json),
     specialties: arr(r.specialties_json),
+    isVip: Boolean(r.is_vip),
+    autoCheckIn: Boolean(r.auto_check_in),
+    autoCheckOut: Boolean(r.auto_check_out),
   };
 }
 async function audit(
@@ -579,7 +582,8 @@ export default {
     const origin = env.APP_ORIGIN || "*";
     if (req.method === "OPTIONS")
       return new Response(null, { status: 204, headers: cors(origin) });
-    const path = new URL(req.url).pathname.replace(/\/$/, "") || "/";
+    const url = new URL(req.url);
+    const path = url.pathname.replace(/\/$/, "") || "/";
     try {
       if (!env.DB)
         return json(
@@ -601,6 +605,7 @@ export default {
             ok: true,
             service: "hadir-api",
             database: "D1",
+            d1: true,
             ownerInitialized: await ownerExists(env),
             time: now(),
           },
@@ -1641,35 +1646,96 @@ export default {
       if (path === "/api/employees" && req.method === "GET") {
         if (!isAdmin(actor.role))
           return json({ error: "غير مصرح" }, 403, origin);
-        if (actor.role === "owner") {
-          const rows = await env.DB.prepare(
-            "SELECT * FROM employees ORDER BY name",
-          ).all<any>();
-          return json(await employeesOutWithLifecycle(env, rows.results), 200, origin);
+
+        const hasPagination =
+          url.searchParams.has("page") || url.searchParams.has("pageSize");
+        const page = Number(url.searchParams.get("page") || 1);
+        const pageSize = Number(url.searchParams.get("pageSize") || 20);
+        if (
+          !Number.isSafeInteger(page) ||
+          page < 1 ||
+          !Number.isSafeInteger(pageSize) ||
+          pageSize < 1 ||
+          pageSize > 100
+        ) {
+          return json({ error: "معاملات Pagination غير صالحة" }, 400, origin);
         }
-        const adminScope = await env.DB.prepare(
-          "SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
-        )
-          .bind(actor.id)
-          .first<any>();
-        if (!adminScope?.organization_id)
+        const offset = (page - 1) * pageSize;
+        if (!Number.isSafeInteger(offset)) {
+          return json({ error: "معاملات Pagination خارج النطاق" }, 400, origin);
+        }
+
+        // Keep the legacy array response when no pagination parameters are
+        // supplied. Paginated callers share one validated SQL scope for both
+        // the count and page queries.
+        let scopeWhere = "";
+        const scopeBindings: string[] = [];
+        if (actor.role !== "owner") {
+          const scope = await resolveOrganizationAssignment(
+            env.DB,
+            actor,
+            {},
+          );
+          if (!scope) {
+            return json(
+              { error: "الحساب الإداري غير مرتبط بنطاق مؤسسي صالح" },
+              403,
+              origin,
+            );
+          }
+
+          scopeWhere = " WHERE organization_id=?";
+          scopeBindings.push(scope.organizationId);
+          if (scope.branchId) {
+            scopeWhere += " AND branch_id=?";
+            scopeBindings.push(scope.branchId);
+          }
+          if (scope.departmentId) {
+            scopeWhere += " AND department_id=?";
+            scopeBindings.push(scope.departmentId);
+          }
+        }
+
+        const select = `SELECT id,job_number,name,phone,status,device_id,device_label,created_at,schedule_type,rotation_start_date,avatar,work_start_time,work_end_time,rotation_daily_attendance_enabled,rotation_daily_attendance_time,rotation_daily_attendance_grace_minutes,grace_period_minutes,role,job_role,location_id,organization_id,branch_id,department_id,rotation_days_on,rotation_days_off,work_days_json,specialties_json,is_vip,auto_check_in,auto_check_out FROM employees${scopeWhere}`;
+        if (hasPagination) {
+          const [count, rows] = await Promise.all([
+            env.DB.prepare(
+              `SELECT COUNT(*) AS count FROM employees${scopeWhere}`,
+            )
+              .bind(...scopeBindings)
+              .first<{ count: number }>(),
+            env.DB.prepare(`${select} ORDER BY name,id LIMIT ? OFFSET ?`)
+              .bind(...scopeBindings, pageSize, offset)
+              .all<any>(),
+          ]);
+          const employees = await employeesOutWithLifecycle(
+            env,
+            rows.results || [],
+          );
+          const total = Number(count?.count || 0);
           return json(
-            { error: "الحساب الإداري غير مرتبط بنطاق مؤسسي" },
-            403,
+            {
+              employees,
+              pagination: {
+                page,
+                pageSize,
+                total,
+                totalPages: total === 0 ? 0 : Math.ceil(total / pageSize),
+              },
+            },
+            200,
             origin,
           );
-        const rows = await env.DB.prepare(
-          "SELECT * FROM employees WHERE organization_id=? AND (? IS NULL OR branch_id=?) AND (? IS NULL OR department_id=?) ORDER BY name",
-        )
-          .bind(
-            adminScope.organization_id,
-            adminScope.branch_id || null,
-            adminScope.branch_id || null,
-            adminScope.department_id || null,
-            adminScope.department_id || null,
-          )
+        }
+
+        const rows = await env.DB.prepare(`${select} ORDER BY name,id`)
+          .bind(...scopeBindings)
           .all<any>();
-        return json(await employeesOutWithLifecycle(env, rows.results), 200, origin);
+        return json(
+          await employeesOutWithLifecycle(env, rows.results || []),
+          200,
+          origin,
+        );
       }
       if (path === "/api/employees" && req.method === "POST") {
         if (!["owner", "manager", "supervisor"].includes(actor.role))

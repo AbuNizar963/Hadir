@@ -112,6 +112,20 @@ async function rows(db: D1Database, sql: string, ...b: any[]) {
   );
 }
 
+function readLivePagination(url: URL) {
+  const page = Number(url.searchParams.get("page") || 1);
+  const pageSize = Number(url.searchParams.get("pageSize") || 100);
+  if (
+    !Number.isSafeInteger(page) ||
+    page < 1 ||
+    !Number.isSafeInteger(pageSize) ||
+    pageSize < 1 ||
+    pageSize > 100
+  )
+    return null;
+  return { page, pageSize, offset: (page - 1) * pageSize };
+}
+
 export async function handleWorkforce(
   req: Request,
   env: Env,
@@ -271,6 +285,8 @@ export async function handleWorkforce(
   if (!actor) return J({ error: "غير مصرح" }, 401);
   if (pathname === "/api/workforce/live" && method === "GET") {
     if (!manage(actor)) return J({ error: "غير مصرح" }, 403);
+    const pagination = readLivePagination(u);
+    if (!pagination) return J({ error: "قيم pagination غير صحيحة" }, 400);
     const [
       employees,
       notifications,
@@ -282,10 +298,14 @@ export async function handleWorkforce(
       anomalies,
       insights,
       escapes,
+      employeeTotals,
+      checkedAttendance,
     ] = await Promise.all([
       rows(
         env.DB,
-        "SELECT id,job_number AS jobNumber,name,status,role,work_start_time AS workStartTime,work_end_time AS workEndTime,schedule_type AS scheduleType,is_vip AS isVip,auto_check_in AS autoCheckIn,auto_check_out AS autoCheckOut,avatar FROM employees ORDER BY name",
+        "SELECT id,job_number AS jobNumber,name,status,role,work_start_time AS workStartTime,work_end_time AS workEndTime,schedule_type AS scheduleType,is_vip AS isVip,auto_check_in AS autoCheckIn,auto_check_out AS autoCheckOut,avatar FROM employees ORDER BY name,id LIMIT ? OFFSET ?",
+        pagination.pageSize,
+        pagination.offset,
       ),
       rows(
         env.DB,
@@ -324,28 +344,36 @@ export async function handleWorkforce(
         env.DB,
         "SELECT x.*,e.name AS employeeName,e.job_number AS jobNumber FROM escape_events x LEFT JOIN employees e ON e.id=x.employee_id ORDER BY x.timestamp DESC LIMIT 100",
       ),
+      env.DB.prepare(
+        "SELECT COUNT(*) AS total, SUM(CASE WHEN status='active' THEN 1 ELSE 0 END) AS active FROM employees",
+      ).first<any>(),
+      env.DB.prepare(
+        "SELECT type,COUNT(*) AS count FROM (SELECT employee_id,type,ROW_NUMBER() OVER (PARTITION BY employee_id ORDER BY timestamp DESC) AS rowNumber FROM attendance WHERE timestamp>=datetime('now','-1 day')) WHERE rowNumber=1 GROUP BY type",
+      ).all(),
     ]);
-    const att = await rows(
-      env.DB,
-      "SELECT employee_id AS employeeId,type,timestamp FROM (SELECT employee_id,type,timestamp,ROW_NUMBER() OVER (PARTITION BY employee_id ORDER BY timestamp DESC) AS rowNumber FROM attendance WHERE timestamp>=datetime('now','-1 day')) WHERE rowNumber=1",
+    const totals = employeeTotals || { total: 0, active: 0 };
+    const attendanceCounts = new Map(
+      ((checkedAttendance?.results || []) as any[]).map((x) => [
+        String(x.type),
+        Number(x.count || 0),
+      ]),
     );
-    const latestAttendance = new Map(
-      (att as any[]).map((x) => [String(x.employeeId), x]),
-    );
-    const active = (employees as any[]).filter((x) => x.status === "active");
+    const total = Number(totals.total || 0);
     return J({
       generatedAt: now(),
       summary: {
-        total: employees.length,
-        active: active.length,
-        checkedIn: active.filter(
-          (x) => latestAttendance.get(String(x.id))?.type === "check-in",
-        ).length,
-        checkedOut: active.filter(
-          (x) => latestAttendance.get(String(x.id))?.type === "check-out",
-        ).length,
+        total,
+        active: Number(totals.active || 0),
+        checkedIn: attendanceCounts.get("check-in") || 0,
+        checkedOut: attendanceCounts.get("check-out") || 0,
       },
       employees,
+      pagination: {
+        page: pagination.page,
+        pageSize: pagination.pageSize,
+        total,
+        totalPages: total === 0 ? 0 : Math.ceil(total / pagination.pageSize),
+      },
       notifications,
       violations,
       leaveRequests,
@@ -422,8 +450,9 @@ export async function handleWorkforce(
   ) {
     const b = (await req.json().catch(() => ({}))) as any;
     const employeeId = String(b.employeeId || "").trim();
-    const type = String(b.type || "");
-    if (!employeeId || !["check-in", "check-out"].includes(type))
+    const type =
+      b.type === "check-in" || b.type === "check-out" ? b.type : null;
+    if (!employeeId || !type)
       return J({ error: "بيانات الإجراء غير صحيحة" }, 400);
     const employee = await env.DB.prepare(
       "SELECT id,status FROM employees WHERE id=? LIMIT 1",
@@ -458,12 +487,12 @@ export async function handleWorkforce(
       ),
     );
   if (pathname === "/api/notifications/read" && method === "POST") {
-    const b = await req.json().catch(() => ({}));
+    const b = (await req.json().catch(() => ({}))) as { id?: unknown };
     if (b.id)
       await env.DB.prepare(
         "UPDATE notifications SET read_at=? WHERE id=? AND recipient_id=?",
       )
-        .bind(now(), b.id, actor.id)
+        .bind(now(), String(b.id), actor.id)
         .run();
     else
       await env.DB.prepare(

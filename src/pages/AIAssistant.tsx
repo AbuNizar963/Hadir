@@ -49,7 +49,13 @@ function aiToken(manager: boolean) {
     ) || ""
   );
 }
-async function remoteAI(question: string, manager: boolean) {
+type AIProviderChoice = "cloudflare-workers-ai" | "google-gemini";
+
+async function remoteAI(
+  question: string,
+  manager: boolean,
+  selectedProvider: AIProviderChoice,
+) {
   const token = aiToken(manager);
   const headers = new Headers({ "content-type": "application/json" });
   if (token) headers.set("authorization", `Bearer ${token}`);
@@ -58,7 +64,7 @@ async function remoteAI(question: string, manager: boolean) {
     headers,
     credentials: "include",
     cache: "no-store",
-    body: JSON.stringify({ question }),
+    body: JSON.stringify({ question, provider: selectedProvider }),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data?.ok || !data?.text)
@@ -83,6 +89,8 @@ export default function AIAssistant() {
   const [context, setContext] = useState<AIContext>({});
   const [contextLoading, setContextLoading] = useState(true);
   const [provider, setProvider] = useState<string | null>(null);
+  const [selectedProvider, setSelectedProvider] =
+    useState<AIProviderChoice>("cloudflare-workers-ai");
   const examples = manager ? managerExamples : employeeExamples;
 
   useEffect(() => {
@@ -209,7 +217,7 @@ export default function AIAssistant() {
     setMessages((m) => [...m, { role: "user", text }]);
     setBusy(true);
     try {
-      const answer = await remoteAI(text, manager);
+      const answer = await remoteAI(text, manager, selectedProvider);
       setProvider(answer.provider);
       setMessages((m) => [
         ...m,
@@ -402,6 +410,37 @@ export default function AIAssistant() {
             </div>
 
             <div className="border-t border-border/70 bg-card/90 p-3 sm:p-4">
+              <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <label
+                  htmlFor="hadir-ai-provider"
+                  className="text-xs font-bold text-muted-foreground"
+                >
+                  مزود الذكاء الاصطناعي
+                </label>
+                <select
+                  id="hadir-ai-provider"
+                  value={selectedProvider}
+                  onChange={(event) =>
+                    setSelectedProvider(event.target.value as AIProviderChoice)
+                  }
+                  disabled={busy}
+                  className="min-h-10 rounded-xl border border-border bg-background px-3 py-2 text-xs font-semibold outline-none focus:border-primary/50"
+                >
+                  <option value="cloudflare-workers-ai">
+                    Cloudflare Workers AI (الافتراضي)
+                  </option>
+                  <option value="google-gemini">
+                    Google Gemini (اختيار صريح)
+                  </option>
+                </select>
+              </div>
+              {selectedProvider === "google-gemini" && (
+                <p className="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-[11px] leading-5 text-muted-foreground">
+                  عند اختيار Gemini، ستُرسل بيانات السياق اللازمة للإجابة، وقد
+                  تتضمن بيانات موظفين وحضور وإجازات، إلى Google لمعالجتها.
+                  اختره فقط إذا كنت توافق على ذلك.
+                </p>
+              )}
               <div className="mb-2 flex gap-2 overflow-x-auto pb-1 lg:hidden">
                 {examples.slice(0, 5).map((x) => (
                   <button

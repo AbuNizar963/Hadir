@@ -90,22 +90,24 @@ function token(): string {
   const role = activeRole();
   return role ? tokenForRole(role) : "";
 }
-function clearRoleSession(role: RoleHint): void {
+function clearRoleSession(role: RoleHint, notifyRealtime = true): void {
   if (typeof window === "undefined") return;
   localStorage.removeItem(
     role === "admin" ? ADMIN_TOKEN_KEY : EMPLOYEE_TOKEN_KEY,
   );
   if (role === "admin") localStorage.removeItem(MANAGER_SESSION_KEY);
   else localStorage.removeItem(EMPLOYEE_SESSION_KEY);
+  if (notifyRealtime) window.dispatchEvent(new Event("hadir:auth-token-changed"));
 }
 function persistToken(role: RoleHint, value: string): void {
   if (typeof window === "undefined") return;
   const opposite: RoleHint = role === "admin" ? "employee" : "admin";
-  clearRoleSession(opposite);
+  clearRoleSession(opposite, false);
   localStorage.setItem(
     role === "admin" ? ADMIN_TOKEN_KEY : EMPLOYEE_TOKEN_KEY,
     value,
   );
+  window.dispatchEvent(new Event("hadir:auth-token-changed"));
 }
 export function validateAvatarDataUrl(value: unknown): string | null {
   if (value == null || value === "") return null;
@@ -1723,38 +1725,245 @@ export async function getBackendEmployeeAttendancePolicy() {
     "employee",
   );
 }
-export async function getBackendEmployees() {
-  const [employees, controls] = await Promise.all([
-    request<Employee[]>("/api/employees", {}, "admin"),
-    request<
-      Array<{
-        id: string;
-        isVip?: boolean;
-        autoCheckIn?: boolean;
-        autoCheckOut?: boolean;
-      }>
-    >("/api/manager/workforce-controls", {}, "admin").catch(() => []),
-  ]);
+type EmployeeDirectoryPage = {
+  employees: Employee[];
+  pagination: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  };
+};
 
-  const byId = new Map(
-    controls.map((control) => [String(control.id), control]),
+const EMPLOYEE_DIRECTORY_PAGE_SIZE = 96;
+const EMPLOYEE_DIRECTORY_PAGE_CONCURRENCY = 3;
+
+type WorkforceControl = {
+  id: string;
+  isVip?: boolean;
+  autoCheckIn?: boolean;
+  autoCheckOut?: boolean;
+};
+
+type WorkforceControlsPage = {
+  employees: WorkforceControl[];
+  pagination: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  };
+};
+
+async function fetchAllBackendWorkforceControls(): Promise<WorkforceControl[]> {
+  const pageSize = EMPLOYEE_DIRECTORY_PAGE_SIZE;
+  const first = await requestWithRetry<
+    WorkforceControlsPage | WorkforceControl[]
+  >(
+    `/api/manager/workforce-controls?page=1&pageSize=${pageSize}`,
+    {},
+    3,
+    "admin",
   );
 
-  return employees.map((employee) => {
-    const control = byId.get(String(employee.id));
+  // Older Worker versions ignore pagination and retain the original array
+  // response. Keep this compatibility path while bounding requests to newer
+  // deployments that return page metadata.
+  if (Array.isArray(first)) return first;
 
-    return {
-      ...employee,
-      ...(control
-        ? {
-            isVip: Boolean(control.isVip),
-            autoCheckIn: Boolean(control.autoCheckIn),
-            autoCheckOut: Boolean(control.autoCheckOut),
-          }
-        : {}),
-      avatar: employeeAvatarUrl(employee.avatar, employee.id),
-    };
-  });
+  const pagination = first.pagination;
+  if (
+    !Array.isArray(first.employees) ||
+    pagination?.page !== 1 ||
+    pagination.pageSize !== pageSize ||
+    !Number.isSafeInteger(pagination.total) ||
+    pagination.total < 0 ||
+    !Number.isSafeInteger(pagination.totalPages) ||
+    pagination.totalPages < 0
+  ) {
+    throw new Error("استجابة صفحات إعدادات الموظفين غير صالحة.");
+  }
+
+  const controls = [...first.employees];
+  const seenIds = new Set(controls.map((control) => String(control.id)));
+
+  for (
+    let firstPage = 2;
+    firstPage <= pagination.totalPages;
+    firstPage += EMPLOYEE_DIRECTORY_PAGE_CONCURRENCY
+  ) {
+    const pageNumbers = Array.from(
+      {
+        length: Math.min(
+          EMPLOYEE_DIRECTORY_PAGE_CONCURRENCY,
+          pagination.totalPages - firstPage + 1,
+        ),
+      },
+      (_, index) => firstPage + index,
+    );
+    const pages = await Promise.all(
+      pageNumbers.map((page) =>
+        requestWithRetry<WorkforceControlsPage>(
+          `/api/manager/workforce-controls?page=${page}&pageSize=${pageSize}`,
+          {},
+          3,
+          "admin",
+        ),
+      ),
+    );
+
+    for (let index = 0; index < pages.length; index += 1) {
+      const result = pages[index];
+      if (
+        !Array.isArray(result.employees) ||
+        result.pagination?.page !== pageNumbers[index] ||
+        result.pagination?.pageSize !== pageSize ||
+        result.pagination?.total !== pagination.total ||
+        result.pagination?.totalPages !== pagination.totalPages
+      ) {
+        throw new Error(
+          "تغيرت إعدادات الموظفين أثناء تحميل الصفحات. أعد المحاولة.",
+        );
+      }
+
+      for (const control of result.employees) {
+        const id = String(control.id);
+        if (seenIds.has(id)) {
+          throw new Error("تكررت إعدادات موظف أثناء التحميل. أعد المحاولة.");
+        }
+        seenIds.add(id);
+        controls.push(control);
+      }
+    }
+  }
+
+  if (controls.length !== pagination.total) {
+    throw new Error("لم يكتمل تحميل إعدادات جميع الموظفين. أعد المحاولة.");
+  }
+
+  return controls;
+}
+
+async function fetchAllBackendEmployees(): Promise<Employee[]> {
+  const first = await requestWithRetry<
+    EmployeeDirectoryPage | Employee[]
+  >(
+    `/api/employees?page=1&pageSize=${EMPLOYEE_DIRECTORY_PAGE_SIZE}`,
+    {},
+    3,
+    "admin",
+  );
+
+  // Older Worker deployments ignore pagination parameters and return the
+  // original array contract. Preserve their employee-control enrichment
+  // until the API and frontend have both been deployed.
+  if (Array.isArray(first)) {
+    const controls = await fetchAllBackendWorkforceControls().catch(
+      () => [],
+    );
+    const byId = new Map(
+      controls.map((control) => [String(control.id), control]),
+    );
+
+    return first.map((employee) => {
+      const control = byId.get(String(employee.id));
+      return {
+        ...employee,
+        ...(control
+          ? {
+              isVip: Boolean(control.isVip),
+              autoCheckIn: Boolean(control.autoCheckIn),
+              autoCheckOut: Boolean(control.autoCheckOut),
+            }
+          : {}),
+      };
+    });
+  }
+
+  const pagination = first.pagination;
+  if (
+    !Array.isArray(first.employees) ||
+    !pagination ||
+    pagination.page !== 1 ||
+    pagination.pageSize !== EMPLOYEE_DIRECTORY_PAGE_SIZE ||
+    !Number.isSafeInteger(pagination.total) ||
+    pagination.total < 0 ||
+    !Number.isSafeInteger(pagination.totalPages) ||
+    pagination.totalPages < 0
+  ) {
+    throw new Error("استجابة صفحات دليل الموظفين غير صالحة.");
+  }
+
+  const employees = [...first.employees];
+  const seenIds = new Set(employees.map((employee) => String(employee.id)));
+
+  for (
+    let firstPage = 2;
+    firstPage <= pagination.totalPages;
+    firstPage += EMPLOYEE_DIRECTORY_PAGE_CONCURRENCY
+  ) {
+    const pageNumbers = Array.from(
+      {
+        length: Math.min(
+          EMPLOYEE_DIRECTORY_PAGE_CONCURRENCY,
+          pagination.totalPages - firstPage + 1,
+        ),
+      },
+      (_, index) => firstPage + index,
+    );
+    const pages = await Promise.all(
+      pageNumbers.map((page) =>
+        requestWithRetry<EmployeeDirectoryPage>(
+          `/api/employees?page=${page}&pageSize=${EMPLOYEE_DIRECTORY_PAGE_SIZE}`,
+          {},
+          3,
+          "admin",
+        ),
+      ),
+    );
+
+    for (let index = 0; index < pages.length; index += 1) {
+      const result = pages[index];
+      if (
+        !Array.isArray(result.employees) ||
+        result.pagination?.page !== pageNumbers[index] ||
+        result.pagination?.pageSize !== EMPLOYEE_DIRECTORY_PAGE_SIZE ||
+        result.pagination?.total !== pagination.total ||
+        result.pagination?.totalPages !== pagination.totalPages
+      ) {
+        throw new Error(
+          "تغيرت بيانات دليل الموظفين أثناء التحميل. أعد المحاولة.",
+        );
+      }
+
+      for (const employee of result.employees) {
+        const id = String(employee.id);
+        if (seenIds.has(id)) {
+          throw new Error(
+            "تكررت سجلات أثناء تحميل دليل الموظفين. أعد المحاولة.",
+          );
+        }
+        seenIds.add(id);
+        employees.push(employee);
+      }
+    }
+  }
+
+  if (employees.length !== pagination.total) {
+    throw new Error(
+      "لم يكتمل تحميل جميع صفحات دليل الموظفين. أعد المحاولة.",
+    );
+  }
+
+  return employees;
+}
+
+export async function getBackendEmployees() {
+  const employees = await fetchAllBackendEmployees();
+  return employees.map((employee) => ({
+    ...employee,
+    avatar: employeeAvatarUrl(employee.avatar, employee.id),
+  }));
 }
 export async function createBackendEmployee(input: Record<string, unknown>) {
   const avatar = await prepareAvatar(input.avatar);

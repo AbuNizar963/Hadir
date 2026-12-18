@@ -519,72 +519,161 @@ test("schedule insertion failures return a generic error without exposing databa
 });
 
 
-test("enterprise employee-ID batches stay within D1's 100-bound-parameter limit", async () => {
+test("employee-id query batches reserve fixed date parameters under D1's 100-parameter limit", async () => {
+  const bindCounts: number[] = [];
+  const database = {
+    prepare: () => ({
+      bind: (...params: unknown[]) => {
+        bindCounts.push(params.length);
+        return { all: async () => ({ results: [] }) };
+      },
+    }),
+  };
+  const employeeIds = Array.from(
+    { length: 205 },
+    (_, index) => `employee-${index + 1}`,
+  );
+  const range = { from: "2026-01-01", to: "2026-12-31" };
+
+  await listTimeEvents(database as any, { ...range, employeeIds });
+  assert.deepEqual(bindCounts, [100, 100, 17]);
+
+  bindCounts.length = 0;
+  await listCorrections(database as any, { ...range, employeeIds });
+  assert.deepEqual(bindCounts, [100, 100, 17]);
+
+  bindCounts.length = 0;
+  await listEvaluations(database as any, {
+    fromDay: range.from,
+    toDay: range.to,
+    employeeIds,
+  });
+  assert.deepEqual(bindCounts, [98, 98, 15]);
+
+  bindCounts.length = 0;
+  await listEmployees(database as any, employeeIds);
+  assert.deepEqual(bindCounts, [96, 96, 13]);
+
+  assert.ok(bindCounts.every((count) => count <= 100));
+});
+
+
+test("schedule assignment directory queries stay within D1's 100-parameter limit", async () => {
+  const batchSizes: number[] = [];
+  const database = {
+    prepare: () => ({
+      bind: (...employeeIds: string[]) => {
+        batchSizes.push(employeeIds.length);
+        return { all: async () => ({ results: [] }) };
+      },
+    }),
+  };
   const employeeIds = Array.from(
     { length: 205 },
     (_, index) => `employee-${index + 1}`,
   );
 
-  const createRecordingDatabase = () => {
-    const batchSizes: number[] = [];
+  const grouped = await listScheduleAssignmentsForEmployees(
+    database as any,
+    employeeIds,
+  );
+
+  assert.deepEqual(batchSizes, [100, 100, 5]);
+  assert.deepEqual(grouped, {});
+});
+
+test("enterprise D1 employee batches limit concurrent reads without dropping results", async () => {
+  const employeeIds = Array.from(
+    { length: 600 },
+    (_, index) => `employee-${index + 1}`,
+  );
+
+  const createTrackingDatabase = () => {
+    let active = 0;
+    let maximumActive = 0;
+    let queryCount = 0;
     const database = {
       prepare: () => ({
-        bind: (...parameters: unknown[]) => {
-          batchSizes.push(parameters.length);
-          return {
-            all: async () => ({ results: [] }),
-          };
-        },
+        bind: () => ({
+          all: async () => {
+            active += 1;
+            queryCount += 1;
+            maximumActive = Math.max(maximumActive, active);
+            await new Promise((resolve) => setTimeout(resolve, 2));
+            active -= 1;
+            return { results: [] };
+          },
+        }),
       }),
     };
-    return { database, batchSizes };
+
+    return {
+      database,
+      get maximumActive() { return maximumActive; },
+      get queryCount() { return queryCount; },
+    };
   };
 
-  const eventsDb = createRecordingDatabase();
-  await listTimeEvents(eventsDb.database as any, {
+  const events = createTrackingDatabase();
+  const eventRows = await listTimeEvents(events.database as any, {
     employeeIds,
     from: "2026-01-01T00:00:00.000Z",
     to: "2026-02-01T00:00:00.000Z",
   });
-  assert.deepEqual(eventsDb.batchSizes, [100, 100, 17]);
+  assert.equal(events.queryCount, 7);
+  assert.ok(events.maximumActive <= 4);
+  assert.deepEqual(eventRows, []);
 
-  const correctionsDb = createRecordingDatabase();
-  await listCorrections(correctionsDb.database as any, {
+  const corrections = createTrackingDatabase();
+  const correctionRows = await listCorrections(corrections.database as any, {
     employeeIds,
     from: "2026-01-01T00:00:00.000Z",
     to: "2026-02-01T00:00:00.000Z",
   });
-  assert.deepEqual(correctionsDb.batchSizes, [100, 100, 17]);
+  assert.equal(corrections.queryCount, 7);
+  assert.ok(corrections.maximumActive <= 4);
+  assert.deepEqual(correctionRows, []);
 
-  const evaluationsDb = createRecordingDatabase();
-  await listEvaluations(evaluationsDb.database as any, {
+  const evaluations = createTrackingDatabase();
+  const evaluationRows = await listEvaluations(evaluations.database as any, {
     employeeIds,
     fromDay: "2026-01-01",
     toDay: "2026-01-31",
   });
-  assert.deepEqual(evaluationsDb.batchSizes, [98, 98, 15]);
+  assert.equal(evaluations.queryCount, 7);
+  assert.ok(evaluations.maximumActive <= 4);
+  assert.deepEqual(evaluationRows, []);
+});
 
-  const employeesDb = createRecordingDatabase();
-  await listEmployees(employeesDb.database as any, employeeIds);
-  assert.deepEqual(employeesDb.batchSizes, [96, 96, 13]);
-
-  const schedulesDb = createRecordingDatabase();
-  await listScheduleAssignmentsForEmployees(
-    schedulesDb.database as any,
-    employeeIds,
+test("enterprise D1 batch failures reject the whole read and stop scheduling pending batches", async () => {
+  const employeeIds = Array.from(
+    { length: 600 },
+    (_, index) => `employee-${index + 1}`,
   );
-  assert.deepEqual(schedulesDb.batchSizes, [96, 96, 13]);
+  let queryCount = 0;
+  const database = {
+    prepare: () => ({
+      bind: () => ({
+        all: async () => {
+          queryCount += 1;
+          if (queryCount === 1) {
+            await new Promise((resolve) => setTimeout(resolve, 1));
+            throw new Error("simulated D1 failure");
+          }
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          return { results: [] };
+        },
+      }),
+    }),
+  };
 
-  for (const batchSizes of [
-    eventsDb.batchSizes,
-    correctionsDb.batchSizes,
-    evaluationsDb.batchSizes,
-    employeesDb.batchSizes,
-    schedulesDb.batchSizes,
-  ]) {
-    assert.ok(
-      batchSizes.every((size) => size <= 100),
-      `D1 bind parameter limit exceeded: ${batchSizes.join(", ")}`,
-    );
-  }
+  await assert.rejects(
+    () => listTimeEvents(database as any, {
+      employeeIds,
+      from: "2026-01-01T00:00:00.000Z",
+      to: "2026-02-01T00:00:00.000Z",
+    }),
+    /simulated D1 failure/,
+  );
+  assert.equal(queryCount, 4);
 });

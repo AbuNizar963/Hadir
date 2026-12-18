@@ -21,6 +21,12 @@ type Employee = {
 
 type WorkforcePayload = {
   employees?: Employee[];
+  pagination?: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  };
 };
 
 const API = getBackendApiUrl();
@@ -53,9 +59,10 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   return data as T;
 }
 
-async function loadEmployees(): Promise<Employee[]> {
-  const payload = await call<WorkforcePayload>("/api/workforce/live");
-  return Array.isArray(payload.employees) ? payload.employees : [];
+async function loadEmployees(page: number): Promise<WorkforcePayload> {
+  return call<WorkforcePayload>(
+    `/api/workforce/live?page=${page}&pageSize=20`,
+  );
 }
 
 function schedule(employee: Employee): string {
@@ -72,18 +79,22 @@ export default function ManagerWorkforceControls() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState<WorkforcePayload["pagination"]>();
 
   const load = useCallback(async () => {
     try {
       setLoading(true);
-      setRows(await loadEmployees());
+      const payload = await loadEmployees(page);
+      setRows(Array.isArray(payload.employees) ? payload.employees : []);
+      setPagination(payload.pagination);
       setError("");
     } catch (error) {
       setError(error instanceof Error ? error.message : "تعذر تحميل التحكم");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [page]);
 
   useEffect(() => {
     try {
@@ -105,6 +116,7 @@ export default function ManagerWorkforceControls() {
     () => rows.filter((employee) => employee.status === "active"),
     [rows],
   );
+  const totalPages = pagination?.totalPages || 0;
 
   const update = async (
     id: string,
@@ -184,7 +196,7 @@ export default function ManagerWorkforceControls() {
               </p>
             </div>
             <div className="rounded-xl border border-border/60 px-3 py-2 text-xs">
-              <b>{active.length}</b> موظف فعال
+              <b>{pagination?.total ?? active.length}</b> موظف في الدليل
             </div>
           </div>
         </section>
@@ -297,6 +309,27 @@ export default function ManagerWorkforceControls() {
                 )}
               </article>
             ))}
+          </div>
+        )}
+        {pagination && (
+          <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+            <button
+              className="btn-secondary"
+              disabled={loading || page <= 1}
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+            >
+              السابق
+            </button>
+            <span>
+              صفحة {pagination.page} من {totalPages || 1} · {active.length} فعال في الصفحة
+            </span>
+            <button
+              className="btn-secondary"
+              disabled={loading || page >= totalPages}
+              onClick={() => setPage((current) => current + 1)}
+            >
+              التالي
+            </button>
           </div>
         )}
       </div>

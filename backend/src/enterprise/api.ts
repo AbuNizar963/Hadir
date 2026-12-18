@@ -9,8 +9,8 @@ import { CONTRACT_VERSION, DEFAULT_POLICY, ENGINE_VERSION } from "./types";
 import { dayKey, isDateKey, isValidTimeZone } from "./time";
 import {
   dailyRosterApprovalDeadline,
+  dailyRosterEmployeeIds,
   dailyRosterSnapshot,
-  listDailyRosterEmployeeIds,
 } from "../daily-roster-approval";
 import {
   appendEmployeeLifecycleEvent,
@@ -53,6 +53,7 @@ import {
   administratorCanAccessEmployee,
   listEmployeeIdsInScope,
 } from "../organizational-scope";
+
 
 type Actor = {
   id: string;
@@ -113,7 +114,7 @@ async function scopedEmployeeIds(
 }
 
 /**
- * Read employee details in bounded groups to stay below D1's 100 bind limit.
+ * Read roster employee details in bounded groups to stay below D1's bind limit.
  */
 export async function listDailyRosterEmployees(
   db: D1Database,
@@ -309,7 +310,11 @@ export async function handleEnterpriseApi(
     }
     if (!specialties.length || specialties.some((value: string) => !value || value.length > 200))
       return json({ error: "حدد اختصاصاً واحداً على الأقل لاعتماد الجدول." }, 400, origin);
-    const employeeIds = await listDailyRosterEmployeeIds(env.DB, month, specialties);
+    const employeeIds = await dailyRosterEmployeeIds(
+      env.DB,
+      month,
+      specialties,
+    );
     if (!employeeIds.length)
       return json({ error: "لا يمكن إرسال جدول فارغ للاعتماد." }, 409, origin);
     const allowedEmployeeIds = await scopedEmployeeIds(env, currentActor);

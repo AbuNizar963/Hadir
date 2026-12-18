@@ -546,7 +546,10 @@ export async function archiveClosedMonth(
   }
 }
 export async function listReportArchives(env: Env, limit = 25) {
-  const safeLimit = Math.min(100, Math.max(1, Math.floor(limit)));
+  const parsedLimit = Number(limit);
+  const safeLimit = Number.isFinite(parsedLimit)
+    ? Math.min(100, Math.max(1, Math.floor(parsedLimit)))
+    : 25;
   let result = await env.DB.prepare(
     "SELECT report_id,report_type,period_from,period_to,employee_id,generated_at,generated_by,generated_by_name,report_version,data_snapshot_hash,status,file_key,file_name,file_size,mime_type,file_sha256,created_at,locked_at,locked_by,revision FROM report_archives WHERE status='LOCKED' ORDER BY period_from DESC LIMIT ?",
   )

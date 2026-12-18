@@ -1,7 +1,10 @@
 import entry, { HadirRealtime } from "./entry";
 import { handleAI } from "./ai";
+import { readAIQuestion } from "./ai-request";
 import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
 import { isSessionExpired } from "./session-expiry";
+import { resolveOrganizationAssignment } from "./organizational-scope";
+import { buildAIEmployeeScopeFilter } from "./ai-context-scope";
 import { employeeFactAnswer } from "./employee-ai-facts";
 import {
   DEFAULT_SYSTEM_TIME_ZONE,
@@ -14,9 +17,7 @@ import { handleDeviceRebind } from "./device-rebind-api";
 import { handlePushSubscriptionApi } from "./push-subscription-api";
 import {
   listCentralAttendanceForEmployee,
-  listCentralAttendanceForManagement,
   listCentralAttendanceFactsForEmployee,
-  listCentralAttendanceFactsForManagement,
 } from "./attendance-engine-central";
 
 export { HadirRealtime };
@@ -232,35 +233,102 @@ async function buildAIContext(actor: any, env: Env) {
     return null;
   }
 
+  const managerScope =
+    actor.role === "owner"
+      ? null
+      : await resolveOrganizationAssignment(
+          env.DB,
+          { id: actor.id, role: actor.role },
+          {},
+        );
+  if (actor.role !== "owner" && !managerScope) return null;
+
+  const employeeScope = buildAIEmployeeScopeFilter("e", managerScope);
   const employees = await env.DB.prepare(
-    "SELECT id,job_number AS jobNumber,name,status,schedule_type AS scheduleType,work_start_time AS workStartTime,work_end_time AS workEndTime,grace_period_minutes AS gracePeriodMinutes,rotation_days_on AS rotationDaysOn,rotation_days_off AS rotationDaysOff,work_days_json AS workDaysJson FROM employees ORDER BY name LIMIT 5000",
-  ).all<any>();
+    `SELECT e.id,e.job_number AS jobNumber,e.name,e.status,
+      e.schedule_type AS scheduleType,e.work_start_time AS workStartTime,
+      e.work_end_time AS workEndTime,e.grace_period_minutes AS gracePeriodMinutes,
+      e.rotation_days_on AS rotationDaysOn,e.rotation_days_off AS rotationDaysOff,
+      e.work_days_json AS workDaysJson
+     FROM employees e${employeeScope.sql}
+     ORDER BY e.name LIMIT 5000`,
+  )
+    .bind(...employeeScope.bindings)
+    .all<any>();
 
-  const attendance = {
-    results: await listCentralAttendanceForManagement(env),
-  };
-  const attendanceFacts = await listCentralAttendanceFactsForManagement(
-    env,
-    yearRange.from,
-    yearRange.to,
-  );
+  const attendanceScope = buildAIEmployeeScopeFilter("e", managerScope);
+  const attendance = await env.DB.prepare(
+    `SELECT a.employee_id AS employeeId,a.job_number AS jobNumber,
+      a.employee_name AS employeeName,a.type,a.timestamp
+     FROM attendance a
+     INNER JOIN employees e ON e.id=a.employee_id${attendanceScope.sql}
+     ORDER BY a.timestamp DESC LIMIT ?`,
+  )
+    .bind(...attendanceScope.bindings, 5000)
+    .all<any>();
 
+  const attendanceFactsScope = buildAIEmployeeScopeFilter("e", managerScope);
+  const attendanceFactsScopeSql = attendanceFactsScope.sql.replace(/^ WHERE /, " AND ");
+  const attendanceFacts = await env.DB.prepare(
+    `SELECT f.attendance_day AS attendanceDay,f.employee_id AS employeeId,
+      f.employee_name AS employeeName,f.job_number AS jobNumber,f.status,
+      f.check_in_at AS checkInAt,f.check_out_at AS checkOutAt,
+      f.expected_minutes AS expectedMinutes,f.worked_minutes AS workedMinutes,
+      f.late_minutes AS lateMinutes,f.early_leave_minutes AS earlyLeaveMinutes,
+      f.overtime_minutes AS overtimeMinutes,f.timezone,
+      f.exception_code AS exceptionCode
+     FROM attendance_reporting_facts f
+     INNER JOIN employees e ON e.id=f.employee_id
+     WHERE f.attendance_day>=? AND f.attendance_day<=?${attendanceFactsScopeSql}
+     ORDER BY f.attendance_day DESC,e.name ASC LIMIT ?`,
+  )
+    .bind(
+      yearRange.from,
+      yearRange.to,
+      ...attendanceFactsScope.bindings,
+      20000,
+    )
+    .all<any>();
+
+  const escapeScope = buildAIEmployeeScopeFilter("e", managerScope);
   const escapes = await env.DB.prepare(
-    "SELECT employee_id AS employeeId,job_number AS jobNumber,employee_name AS employeeName,status,timestamp,reason FROM escape_events ORDER BY timestamp DESC LIMIT 2000",
-  ).all<any>();
+    `SELECT x.employee_id AS employeeId,x.job_number AS jobNumber,
+      x.employee_name AS employeeName,x.status,x.timestamp,x.reason
+     FROM escape_events x
+     INNER JOIN employees e ON e.id=x.employee_id${escapeScope.sql}
+     ORDER BY x.timestamp DESC LIMIT 2000`,
+  )
+    .bind(...escapeScope.bindings)
+    .all<any>();
 
+  const requestScope = buildAIEmployeeScopeFilter("e", managerScope);
   const requests = await env.DB.prepare(
-    "SELECT employee_id AS employeeId,employee_name AS employeeName,type,reason,status,created_at AS createdAt FROM requests ORDER BY created_at DESC LIMIT 1000",
-  ).all<any>();
+    `SELECT r.employee_id AS employeeId,r.employee_name AS employeeName,
+      r.type,r.reason,r.status,r.created_at AS createdAt
+     FROM requests r
+     INNER JOIN employees e ON e.id=r.employee_id${requestScope.sql}
+     ORDER BY r.created_at DESC LIMIT 1000`,
+  )
+    .bind(...requestScope.bindings)
+    .all<any>();
 
+  const leaveScope = buildAIEmployeeScopeFilter("e", managerScope);
   const leaveRequests = await env.DB.prepare(
-    "SELECT l.employee_id AS employeeId,e.job_number AS jobNumber,e.name AS employeeName,l.type,l.reason,l.status,l.start_date AS startDate,l.end_date AS endDate,l.created_at AS createdAt FROM leave_requests l LEFT JOIN employees e ON e.id=l.employee_id ORDER BY l.created_at DESC LIMIT 2000",
-  ).all<any>();
+    `SELECT l.employee_id AS employeeId,e.job_number AS jobNumber,
+      e.name AS employeeName,l.type,l.reason,l.status,
+      l.start_date AS startDate,l.end_date AS endDate,
+      l.created_at AS createdAt
+     FROM leave_requests l
+     INNER JOIN employees e ON e.id=l.employee_id${leaveScope.sql}
+     ORDER BY l.created_at DESC LIMIT 2000`,
+  )
+    .bind(...leaveScope.bindings)
+    .all<any>();
 
   return {
     employees: employees.results || [],
     attendance: attendance.results || [],
-    attendanceFacts,
+    attendanceFacts: attendanceFacts.results || [],
     escapes: escapes.results || [],
     requests: requests.results || [],
     leaveRequests: leaveRequests.results || [],
@@ -331,6 +399,17 @@ export default {
       const actor = await getActor(request, env);
       if (!actor) return json({ ok: false, error: "غير مصرح" }, 401, origin);
 
+      const parsedQuestion = await readAIQuestion(request);
+      if (parsedQuestion.ok === false) {
+        return json(
+          { ok: false, error: parsedQuestion.error },
+          parsedQuestion.status,
+          origin,
+        );
+      }
+
+      const question = parsedQuestion.question;
+      const provider = parsedQuestion.provider;
       const role = actor.role === "staff" ? "employee" : "manager";
       const data = await buildAIContext(actor, env);
       if (!data) {
@@ -339,12 +418,6 @@ export default {
           403,
           origin,
         );
-      }
-
-      const body = (await request.json().catch(() => ({}))) as any;
-      const question = String(body?.question || "").trim();
-      if (!question) {
-        return json({ ok: false, error: "السؤال فارغ" }, 400, origin);
       }
 
       if (role === "employee") {
@@ -364,7 +437,7 @@ export default {
 
       const aiResponse = await handleAI(
         new Request(request, {
-          body: JSON.stringify({ role, question, data }),
+          body: JSON.stringify({ role, question, data, provider }),
         }),
         { ...env, GEMINI_API_KEY: env.GEMINI_API_KEY },
       );

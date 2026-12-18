@@ -16,6 +16,13 @@ import { normalizeRequestId } from "./diagnostics";
 import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
 import { isSessionExpired } from "./session-expiry";
 import { getAttendanceDerivativeRebuildStatus } from "./attendance-engine-central";
+import {
+  broadcastScopedRealtimeEvent,
+  resolveRealtimeScope,
+  realtimeShardName,
+  type RealtimeScope,
+  type ScopedRealtimeEnv,
+} from "./realtime-routing";
 
 type Env = {
   REALTIME: DurableObjectNamespace;
@@ -141,19 +148,25 @@ async function actorForAdministrativeAction(
   }
   return actorFromSession(request, env);
 }
-function realtimeId(env: Env) {
-  return env.REALTIME.idFromName("hadir-global");
-}
-async function broadcast(env: Env, payload: Record<string, unknown>) {
+async function broadcast(
+  env: Env,
+  payload: Record<string, unknown>,
+  scope: RealtimeScope,
+  recipientUserId?: string,
+) {
   if (!env.REALTIME) return;
-  const stub = env.REALTIME.get(realtimeId(env));
-  await stub
-    .fetch("https://realtime/broadcast", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
-    })
-    .catch(() => undefined);
+  const result = await broadcastScopedRealtimeEvent(
+    env as ScopedRealtimeEnv,
+    payload as Parameters<typeof broadcastScopedRealtimeEvent>[1],
+    scope,
+    recipientUserId,
+  );
+  if (!result.ok) {
+    console.warn("Realtime broadcast partially failed.", {
+      type: payload.type,
+      failedShards: result.failedShards,
+    });
+  }
 }
 function validDeviceId(value: string | null): value is string {
   return Boolean(
@@ -273,8 +286,8 @@ async function handleRequest(
     try {
       const url = new URL(request.url);
       if (url.pathname === "/api/realtime" && request.method === "GET") {
-        const userId = await actorIdFromSession(request, env);
-        if (!userId)
+        const realtimeActor = await actorForAdministrativeAction(request, env);
+        if (!realtimeActor?.id)
           return new Response("غير مصرح", {
             status: 401,
             headers: cors(origin),
@@ -284,11 +297,24 @@ async function handleRequest(
             status: 503,
             headers: cors(origin),
           });
-        const response = await env.REALTIME.get(realtimeId(env)).fetch(
-          new URL(
-            "https://realtime/connect?userId=" + encodeURIComponent(userId),
+        const scope = await resolveRealtimeScope(env.DB, realtimeActor);
+        if (!scope)
+          return new Response("نطاق المؤسسة أو الفرع غير صالح", {
+            status: 403,
+            headers: cors(origin),
+          });
+        const userId = String(realtimeActor.id);
+        const response = await env.REALTIME.get(
+          env.REALTIME.idFromName(realtimeShardName(userId)),
+        ).fetch(
+          new Request(
+            `https://realtime/connect?userId=${encodeURIComponent(userId)}` +
+              `&organizationId=${encodeURIComponent(scope.organizationId)}` +
+              `&branchId=${encodeURIComponent(scope.branchId || "")}` +
+              `&departmentId=${encodeURIComponent(scope.departmentId || "")}` +
+              `&role=${encodeURIComponent(scope.role)}`,
+            { method: "GET", headers: request.headers },
           ),
-          { method: "GET" },
         );
         return response.status === 101
           ? response
@@ -568,15 +594,17 @@ async function handleRequest(
             admin,
           );
         if (attendanceResponse.status !== 404) {
-          if (attendanceResponse.ok)
-            ctx.waitUntil(
+          if (attendanceResponse.ok) {
+            const scope = await resolveRealtimeScope(env.DB, admin);
+            if (scope) ctx.waitUntil(
               broadcast(env, {
                 type: "cloud-data-changed",
                 timestamp: new Date().toISOString(),
                 path: "/api/attendance",
                 method: "POST",
-              }),
+              }, scope),
             );
+          }
           return addDeviceCookie(
             attendanceResponse,
             prepared.deviceId,
@@ -606,7 +634,7 @@ async function handleRequest(
           );
         const employeeId = decodeURIComponent(deviceReset[1]);
         const employee = await env.DB.prepare(
-          "SELECT id,job_number AS jobNumber,name FROM employees WHERE id=? LIMIT 1",
+          "SELECT id,job_number AS jobNumber,name,organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId FROM employees WHERE id=? LIMIT 1",
         )
           .bind(employeeId)
           .first<any>();
@@ -641,11 +669,15 @@ async function handleRequest(
           )
           .run()
           .catch(() => undefined);
-        await broadcast(env, {
+        const employeeScope = await resolveRealtimeScope(env.DB, {
+          id: employee.id,
+          role: "staff",
+        });
+        if (employeeScope) await broadcast(env, {
           type: "employee-device-unbound",
           employeeId: employee.id,
           timestamp: new Date().toISOString(),
-        });
+        }, employeeScope, employee.id);
         return new Response(
           JSON.stringify({ ok: true, employeeId: employee.id }),
           {
@@ -656,15 +688,18 @@ async function handleRequest(
       }
 
       const response = await app.fetch(prepared.request, env, ctx);
-      if (mutation && response.ok)
-        ctx.waitUntil(
+      if (mutation && response.ok) {
+        const realtimeActor = workforceActor || actor;
+        const scope = await resolveRealtimeScope(env.DB, realtimeActor);
+        if (scope) ctx.waitUntil(
           broadcast(env, {
             type: "cloud-data-changed",
             timestamp: new Date().toISOString(),
             path: url.pathname,
             method: request.method,
-          }),
+          }, scope),
         );
+      }
       return addDeviceCookie(
         response,
         prepared.deviceId,

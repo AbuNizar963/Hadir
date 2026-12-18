@@ -389,3 +389,43 @@ test("trusted automatic timestamps resolve both sides of 24-hour and rotation bo
   );
   assert.equal(rotationShift?.end.toISOString(), boundary);
 });
+
+
+test("automatic attendance loads shared HR leave schema metadata once per run", async () => {
+  const d1 = createTestDb();
+  d1.DB.exec(
+    "INSERT INTO settings(key,value) VALUES('timezone','\"Asia/Damascus\"')",
+  );
+  addEmployee(d1, {
+    id: "vip-shared-hr-schema",
+    scheduleType: "ADMIN",
+  });
+
+  let tableLookups = 0;
+  let columnLookups = 0;
+  const originalPrepare = d1.DB.prepare.bind(d1.DB);
+  const instrumentedDb = {
+    prepare(sql: string) {
+      if (
+        sql.includes(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('hr_leave_requests','hr_leave_types')",
+        )
+      ) {
+        tableLookups += 1;
+      }
+      if (sql === "PRAGMA table_info(hr_leave_requests)") {
+        columnLookups += 1;
+      }
+      return originalPrepare(sql);
+    },
+  };
+
+  await runAutomaticAttendance(
+    { DB: instrumentedDb as any } as any,
+    new Date("2026-04-04T06:05:00.000Z"),
+    async () => null,
+  );
+
+  assert.equal(tableLookups, 1);
+  assert.equal(columnLookups, 1);
+});

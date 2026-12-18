@@ -105,8 +105,20 @@ test("scoped administrator employee directory resolves archived lifecycle status
   const routeEnd = source.indexOf('if (path === "/api/employees" && req.method === "POST")', routeStart);
   assert.ok(routeStart >= 0 && routeEnd > routeStart);
   const route = source.slice(routeStart, routeEnd);
-  assert.match(route, /WHERE organization_id=\?/);
-  assert.match(route, /employeesOutWithLifecycle\(env, rows\.results\)/);
+  assert.match(route, /resolveOrganizationAssignment\(\s*env\.DB,\s*actor,/);
+  assert.match(route, /scopeWhere = " WHERE organization_id=\?"/);
+  assert.match(route, /scopeWhere \+= " AND branch_id=\?"/);
+  assert.match(route, /scopeWhere \+= " AND department_id=\?"/);
+  assert.match(route, /SELECT COUNT\(\*\) AS count FROM employees\$\{scopeWhere\}/);
+  assert.match(
+    route,
+    /SELECT id,job_number,name,phone,status,device_id,device_label,created_at/,
+  );
+  assert.doesNotMatch(route, /SELECT \* FROM employees/);
+  assert.match(
+    route,
+    /employeesOutWithLifecycle\(\s*env,\s*rows\.results \|\| \[\]\s*\)/,
+  );
   assert.doesNotMatch(route, /rows\.results\.map\(employeeOut\)/);
 });
 
@@ -121,10 +133,9 @@ test("employee directory response preserves the human-facing job role", () => {
 });
 
 test("legacy employee and administrator reads are restricted to persisted scope", () => {
-  assert.match(
-    source,
-    /FROM employees WHERE organization_id=\? AND \(\? IS NULL OR branch_id=\?\)/,
-  );
+  assert.match(source, /scopeWhere = " WHERE organization_id=\?"/);
+  assert.match(source, /scopeWhere \+= " AND branch_id=\?"/);
+  assert.match(source, /scopeWhere \+= " AND department_id=\?"/);
   assert.match(
     source,
     /FROM admin_accounts WHERE organization_id=\? AND \(\? IS NULL OR branch_id=\?\)/,

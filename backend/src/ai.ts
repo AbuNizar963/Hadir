@@ -48,20 +48,6 @@ function isHadirQuestion(q: string) {
     q,
   );
 }
-function requestedProvider(q: string): "gemini" | "workers" | "auto" {
-  const s = q.trim().toLowerCase();
-  if (
-    /(جيميناي|جيميني|gemini)/iu.test(s) &&
-    /(استخدم|شغل|استعمل|أريد|اريد|بدي|بدّي)/iu.test(s)
-  )
-    return "gemini";
-  if (
-    /(workers\s*ai|ووركرز)/iu.test(s) &&
-    /(استخدم|شغل|استعمل|أريد|اريد|بدي|بدّي)/iu.test(s)
-  )
-    return "workers";
-  return "auto";
-}
 function dateInZone(timeZone = DEFAULT_SYSTEM_TIME_ZONE) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone,
@@ -431,7 +417,9 @@ function analytics(data: any, timeZone = DEFAULT_SYSTEM_TIME_ZONE) {
     yearEscapes = escapes.filter((x: any) =>
       toLocalDay(x.timestamp).startsWith(year),
     );
-  const employeeMap = new Map(employees.map((e: any) => [String(e.id), e]));
+  const employeeMap = new Map<string, any>(
+    employees.map((employee: any): [string, any] => [String(employee.id), employee]),
+  );
   const byEmployee = new Map<string, any>();
   const rankingRows = hasCentralFacts
     ? factYear.filter((row: any) =>
@@ -690,8 +678,21 @@ export async function handleAI(request: Request, env: Env) {
       )
     : env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE;
   const prompt = buildPrompt(role, question, body?.data ?? {}, timezone);
-  const requested = requestedProvider(question);
-  if (requested === "gemini") {
+  const requestedProvider =
+    body?.provider === undefined ||
+    body.provider === "cloudflare-workers-ai"
+      ? "cloudflare-workers-ai"
+      : body.provider === "google-gemini"
+        ? "google-gemini"
+        : null;
+  if (!requestedProvider) {
+    return reply(
+      { ok: false, error: "مزود الذكاء الاصطناعي المحدد غير صالح." },
+      400,
+      env,
+    );
+  }
+  if (requestedProvider === "google-gemini") {
     if (!env.GEMINI_API_KEY)
       return reply(
         {
@@ -728,7 +729,7 @@ export async function handleAI(request: Request, env: Env) {
       );
     }
   }
-  if (requested === "workers") {
+  if (requestedProvider === "cloudflare-workers-ai") {
     if (!env.AI)
       return reply(
         {
@@ -765,43 +766,10 @@ export async function handleAI(request: Request, env: Env) {
       );
     }
   }
-  if (env.GEMINI_API_KEY) {
-    try {
-      return reply(
-        {
-          ok: true,
-          provider: "google-gemini",
-          text: await runGemini(prompt, env.GEMINI_API_KEY),
-        },
-        200,
-        env,
-      );
-    } catch (e) {
-      console.error(
-        "Gemini failed; fallback Workers AI",
-        e instanceof Error ? e.message : e,
-      );
-    }
-  }
-  if (env.AI) {
-    try {
-      return reply(
-        {
-          ok: true,
-          provider: "cloudflare-workers-ai",
-          text: await runWorkers(prompt, env.AI),
-        },
-        200,
-        env,
-      );
-    } catch (e) {
-      console.error("Workers AI failed", e instanceof Error ? e.message : e);
-    }
-  }
   return reply(
     {
       ok: false,
-      available: Boolean(env.AI || env.GEMINI_API_KEY),
+      available: Boolean(env.AI),
       error: "تعذر تشغيل المساعد الذكي حاليًا",
     },
     503,

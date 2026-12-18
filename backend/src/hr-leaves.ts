@@ -75,6 +75,29 @@ async function notifyLeaveDecision(
   }
 }
 
+export function buildHrLeaveAttachmentContentDisposition(fileName: string): string {
+  const normalizedName = Array.from(
+    String(fileName || "attachment").normalize("NFC"),
+  )
+    .filter((character) => {
+      const codePoint = character.codePointAt(0) || 0;
+      return !(codePoint <= 0x1f || (codePoint >= 0x7f && codePoint <= 0x9f));
+    })
+    .join("")
+    .replace(/[\/\\]/g, "_")
+    .trim()
+    .slice(0, 255) || "attachment";
+  const asciiFallback = normalizedName
+    .replace(/[^\x20-\x7e]/g, "_")
+    .replace(/["\\;]/g, "_")
+    .slice(0, 150) || "attachment";
+  const encodedName = encodeURIComponent(normalizedName).replace(
+    /[!'()*]/g,
+    (character) => "%" + character.charCodeAt(0).toString(16).toUpperCase(),
+  );
+  return "attachment; filename=\"" + asciiFallback + "\"; filename*=UTF-8''" + encodedName;
+}
+
 export function isValidHrLeaveAttachmentPayload(contentType: string, bytes: ArrayBuffer): boolean {
   const data = new Uint8Array(bytes);
   if (data.length < 4) return false;
@@ -654,7 +677,7 @@ export async function handleHrLeaveApi(
           status: 200,
           headers: {
             "content-type": String(row.content_type),
-            "content-disposition": `attachment; filename="${String(row.file_name).replace(/["\\\r\n]/g, "_")}"`,
+            "content-disposition": buildHrLeaveAttachmentContentDisposition(String(row.file_name || "attachment")),
             "cache-control": "private, no-store",
             "access-control-allow-origin": origin,
             "access-control-allow-credentials": "true",
@@ -675,22 +698,39 @@ export async function handleHrLeaveApi(
           );
         }
         const deletedAt = now();
-        await env.DB.batch([
-          env.DB.prepare(
-            "UPDATE hr_leave_attachments SET deleted_at=? WHERE id=? AND deleted_at IS NULL",
-          ).bind(deletedAt, attachmentId),
-          env.DB.prepare(
-            "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) SELECT ?,?,?,?,?,?,? WHERE changes()>0",
-          ).bind(
-            uid(),
-            actor.id,
-            String(actor.name || actor.id),
-            "HR_LEAVE_ATTACHMENT_DELETED",
-            `leave-request:${requestId}`,
-            JSON.stringify({ attachmentId, fileName: String(row.file_name || "") }),
-            deletedAt,
-          ),
-        ]);
+        try {
+          // R2 deletion is idempotent: if D1 is temporarily unavailable after
+          // the object is removed, a retry can safely repeat this delete and
+          // complete the metadata/audit transaction.
+          await env.DB.batch([
+            env.DB.prepare(
+              "UPDATE hr_leave_attachments SET deleted_at=? WHERE id=? AND deleted_at IS NULL",
+            ).bind(deletedAt, attachmentId),
+            env.DB.prepare(
+              "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) SELECT ?,?,?,?,?,?,? WHERE changes()>0",
+            ).bind(
+              uid(),
+              actor.id,
+              String(actor.name || actor.id),
+              "HR_LEAVE_ATTACHMENT_DELETED",
+              `leave-request:${requestId}`,
+              JSON.stringify({ attachmentId, fileName: String(row.file_name || "") }),
+              deletedAt,
+            ),
+          ]);
+        } catch (error) {
+          console.error("[hr-leave-attachment-delete] metadata update failed after R2 deletion", {
+            attachmentId,
+            errorName: error instanceof Error ? error.name : "UnknownError",
+          });
+          return json(
+            {
+              error: "حُذف الملف من التخزين، لكن تعذر تحديث سجله. أعد المحاولة لإكمال الحذف بأمان.",
+            },
+            503,
+            origin,
+          );
+        }
         return json({ ok: true }, 200, origin);
       }
     }
@@ -710,26 +750,60 @@ export async function handleHrLeaveApi(
       !(await adminCanAccessEmployee(env, actor, employeeId))
     )
       return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
-    const id = actor.role === "staff" ? actor.id : employeeId;
-    const rows = id
-      ? await env.DB.prepare(
-          "SELECT r.*,e.name AS employee_name,e.job_number FROM hr_leave_requests r LEFT JOIN employees e ON e.id=r.employee_id WHERE r.employee_id=? ORDER BY r.start_at DESC LIMIT 200",
-        )
-          .bind(id)
-          .all()
-      : await env.DB.prepare(
-          "SELECT r.*,e.name AS employee_name,e.job_number FROM hr_leave_requests r LEFT JOIN employees e ON e.id=r.employee_id ORDER BY r.start_at DESC LIMIT 500",
-        ).all();
-    const visible = rows.results || [];
-    if (actor.role === "staff") return json(visible, 200, origin);
-    const scoped = await Promise.all(
-      visible.map(async (row: any) =>
-        (await adminCanAccessEmployee(env, actor, String(row.employee_id)))
-          ? row
-          : null,
-      ),
-    );
-    return json(scoped.filter(Boolean), 200, origin);
+    const requestColumns =
+      "SELECT r.*,e.name AS employee_name,e.job_number FROM hr_leave_requests r LEFT JOIN employees e ON e.id=r.employee_id";
+
+    if (actor.role === "staff") {
+      const rows = await env.DB.prepare(
+        `${requestColumns} WHERE r.employee_id=? ORDER BY r.start_at DESC LIMIT 200`,
+      )
+        .bind(actor.id)
+        .all();
+      return json(rows.results || [], 200, origin);
+    }
+
+    if (actor.role === "owner") {
+      const rows = employeeId
+        ? await env.DB.prepare(
+            `${requestColumns} WHERE r.employee_id=? ORDER BY r.start_at DESC LIMIT 500`,
+          )
+            .bind(employeeId)
+            .all()
+        : await env.DB.prepare(
+            `${requestColumns} ORDER BY r.start_at DESC LIMIT 500`,
+          ).all();
+      return json(rows.results || [], 200, origin);
+    }
+
+    let rows: { results?: unknown[] };
+    try {
+      const employeeFilter = employeeId ? " AND r.employee_id=?" : "";
+      const statement = env.DB.prepare(
+        `SELECT r.*,e.name AS employee_name,e.job_number
+           FROM hr_leave_requests r
+           INNER JOIN employees e ON e.id=r.employee_id
+          WHERE EXISTS (
+            SELECT 1
+              FROM admin_accounts a
+             WHERE a.id=?
+               AND a.active=1
+               AND NULLIF(a.organization_id,'') IS NOT NULL
+               AND NULLIF(e.organization_id,'') IS NOT NULL
+               AND a.organization_id=e.organization_id
+               AND (NULLIF(a.branch_id,'') IS NULL OR a.branch_id=e.branch_id)
+               AND (NULLIF(a.department_id,'') IS NULL OR a.department_id=e.department_id)
+          )${employeeFilter}
+          ORDER BY r.start_at DESC
+          LIMIT 500`,
+      );
+      rows = employeeId
+        ? await statement.bind(actor.id, employeeId).all()
+        : await statement.bind(actor.id).all();
+    } catch (error) {
+      console.error("[hr-leave] scoped request listing failed", error);
+      return json({ error: "تعذر تحميل طلبات الإجازات" }, 500, origin);
+    }
+    return json(rows.results || [], 200, origin);
   }
 
   if (path === "/api/hr/leave-requests" && req.method === "POST") {

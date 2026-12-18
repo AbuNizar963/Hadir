@@ -605,33 +605,6 @@ export default function ManagerEmployees() {
         try {
           const token = localStorage.getItem("hadir.api.token.admin") || "";
           const api = getBackendApiUrl();
-          const response = await fetch(
-            `${api}/api/manager/workforce-controls`,
-            {
-              headers: {
-                authorization: `Bearer ${token}`,
-                "content-type": "application/json",
-              },
-              credentials: "include",
-              cache: "no-store",
-            },
-          );
-          const controls = await response.json().catch(() => []);
-          if (response.ok && Array.isArray(controls)) {
-            const byId = new Map(
-              controls.map((control: any) => [String(control.id), control]),
-            );
-            next = next.map((employee) => {
-              const control = byId.get(String(employee.id));
-              if (!control) return employee;
-              return {
-                ...employee,
-                isVip: Boolean(control.isVip),
-                autoCheckIn: Boolean(control.autoCheckIn),
-                autoCheckOut: Boolean(control.autoCheckOut),
-              };
-            });
-          }
           const policyResponse = await fetch(
             `${api}/api/employee-checkout-policies`,
             {

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { handleHrLeaveApi } from "../../src/hr-leaves";
+import { buildHrLeaveAttachmentContentDisposition, handleHrLeaveApi } from "../../src/hr-leaves";
 import { createTestDb } from "./d1";
 
 function request(path: string) {
@@ -130,6 +130,8 @@ test("attachment upload rejects MIME-spoofed content before writing to R2", asyn
 
 test("successful leave attachment downloads are recorded before the file is served", async () => {
   const { DB } = seedAttachmentDb();
+  await DB.prepare("UPDATE hr_leave_attachments SET file_name=? WHERE id=?")
+    .bind("مرفق طبي.pdf", "attachment-1").run();
   const response = await handleHrLeaveApi(
     request("/api/hr/leave-requests/leave-1/attachments/attachment-1"),
     {
@@ -142,6 +144,7 @@ test("successful leave attachment downloads are recorded before the file is serv
     "*",
   );
   assert.equal(response?.status, 200);
+  assert.match(response!.headers.get("content-disposition") || "", /filename\*=UTF-8\x27\x27%D9%85%D8%B1%D9%81%D9%82/);
   assert.equal(await response!.text(), "private PDF bytes");
   const audit = await DB.prepare(
     "SELECT action,subject,detail FROM enterprise_audit_log WHERE action='HR_LEAVE_ATTACHMENT_DOWNLOADED'",
@@ -149,4 +152,82 @@ test("successful leave attachment downloads are recorded before the file is serv
   assert.equal(audit?.action, "HR_LEAVE_ATTACHMENT_DOWNLOADED");
   assert.equal(audit?.subject, "leave-request:leave-1");
   assert.equal(JSON.parse(audit?.detail || "{}").attachmentId, "attachment-1");
+});
+
+test("attachment download filenames remain valid ASCII headers and preserve UTF-8 names", () => {
+  const header = buildHrLeaveAttachmentContentDisposition("مرفق طبي.pdf");
+  assert.match(header, /^attachment; filename="[\x20-\x7e]+"; filename\*=UTF-8''/);
+  assert.equal(header.includes("مرفق"), false);
+  assert.match(header, /%D9%85%D8%B1%D9%81%D9%82/);
+  assert.doesNotThrow(() => new Headers({ "content-disposition": header }));
+});
+
+test("attachment download filenames strip path separators and control characters", () => {
+  const unsafeName = "../private" + String.fromCharCode(13, 10) + "\"file.pdf";
+  const header = buildHrLeaveAttachmentContentDisposition(unsafeName);
+  assert.doesNotMatch(header, /[\r\n]/);
+  assert.doesNotMatch(header, /filename="[^"]*\.\.\//);
+  assert.doesNotThrow(() => new Headers({ "content-disposition": header }));
+});
+
+test("attachment deletion can be retried when D1 fails after the R2 object is removed", async () => {
+  const { DB } = seedAttachmentDb();
+  let failNextBatch = true;
+  const retryableDb = new Proxy(DB as any, {
+    get(target, property) {
+      if (property === "batch") {
+        return async (statements: unknown[]) => {
+          if (failNextBatch) {
+            failNextBatch = false;
+            throw new Error("simulated transient D1 outage");
+          }
+          return target.batch(statements);
+        };
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  let deleteCalls = 0;
+  const bucket = {
+    delete: async () => {
+      // R2 delete is idempotent; repeating it for an already-absent key is safe.
+      deleteCalls += 1;
+    },
+  };
+  const deleteRequest = () => new Request(
+    "https://hadir.local/api/hr/leave-requests/leave-1/attachments/attachment-1",
+    { method: "DELETE" },
+  );
+  const actor = { id: "owner-1", name: "مالك", role: "owner" };
+
+  const first = await handleHrLeaveApi(
+    deleteRequest(),
+    { DB: retryableDb, LEAVE_ATTACHMENTS: bucket as any },
+    actor,
+    "*",
+  );
+  assert.equal(first?.status, 503);
+  const pendingMetadata = await DB.prepare(
+    "SELECT deleted_at AS deletedAt FROM hr_leave_attachments WHERE id=?",
+  ).bind("attachment-1").first<any>();
+  assert.equal(pendingMetadata?.deletedAt, null);
+
+  const retry = await handleHrLeaveApi(
+    deleteRequest(),
+    { DB: retryableDb, LEAVE_ATTACHMENTS: bucket as any },
+    actor,
+    "*",
+  );
+  assert.equal(retry?.status, 200);
+  assert.equal(deleteCalls, 2);
+
+  const completedMetadata = await DB.prepare(
+    "SELECT deleted_at AS deletedAt FROM hr_leave_attachments WHERE id=?",
+  ).bind("attachment-1").first<any>();
+  assert.ok(completedMetadata?.deletedAt);
+  const audit = await DB.prepare(
+    "SELECT COUNT(*) AS count FROM enterprise_audit_log WHERE action='HR_LEAVE_ATTACHMENT_DELETED'",
+  ).first<any>();
+  assert.equal(Number(audit?.count), 1);
 });
