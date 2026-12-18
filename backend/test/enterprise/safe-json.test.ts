@@ -87,3 +87,48 @@ test("safe JSON serialization handles circular references without exposing stack
     self: "[Circular]",
   });
 });
+
+
+test("safe JSON serialization does not execute custom toJSON hooks", () => {
+  const payload = {
+    message: "safe value",
+    toJSON() {
+      return {
+        message: "overridden value",
+        stack: "private stack trace",
+      };
+    },
+    nested: {
+      status: "ok",
+      toJSON() {
+        return { componentStack: "private component trace" };
+      },
+    },
+  };
+
+  assert.deepEqual(JSON.parse(safeJsonStringify(payload)), {
+    message: "safe value",
+    nested: { status: "ok" },
+  });
+});
+
+
+test("safe JSON serialization skips stack getters without invoking them", () => {
+  let stackWasRead = false;
+  const payload = Object.defineProperty(
+    { message: "safe value" },
+    "stack",
+    {
+      enumerable: true,
+      get() {
+        stackWasRead = true;
+        throw new Error("stack getter must not execute");
+      },
+    },
+  );
+
+  assert.deepEqual(JSON.parse(safeJsonStringify(payload)), {
+    message: "safe value",
+  });
+  assert.equal(stackWasRead, false);
+});
