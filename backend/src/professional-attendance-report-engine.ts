@@ -825,42 +825,13 @@ async function loadLiveTodayFacts(
       const assignment = liveAssignments.get(employeeKey);
       const checkInAt = row.checkInAt || null;
       const checkInTarget = row.rotationPeriodCheckInAt || checkInAt;
-      const checkInTargetTime = Date.parse(String(checkInTarget || ""));
-      const checkInCandidates = locationEvents.filter(
-        (event) => String(event.type) === "check-in",
-      );
-      const checkInEvent = (
-        checkInTarget
-          ? checkInCandidates.find(
-              (event) => String(event.timestamp) === String(checkInTarget),
-            ) ||
-            checkInCandidates
-              .filter(
-                (event) =>
-                  Date.parse(String(event.timestamp)) <= checkInTargetTime,
-              )
-              .sort(
-                (left, right) =>
-                  Date.parse(String(right.timestamp)) -
-                  Date.parse(String(left.timestamp)),
-              )[0]
-          : null
-      ) || (
-        ["PRESENT", "LATE", "OPEN"].includes(
-          String(row.status || "").toUpperCase(),
-        )
-          ? checkInCandidates
-              .filter(
-                (event) => Date.parse(String(event.timestamp)) < dayEnd.getTime(),
-              )
-              .sort(
-                (left, right) =>
-                  Date.parse(String(right.timestamp)) -
-                  Date.parse(String(left.timestamp)),
-              )[0]
-          : null
-      ) || null;
-      const eventLocationId = String(checkInEvent?.locationId || "").trim();
+      const { checkInEvent, locationId: eventLocationId } =
+        resolveLiveCheckInLocation(
+          locationEvents,
+          checkInTarget ? String(checkInTarget) : null,
+          String(row.status || ""),
+          dayEnd.getTime(),
+        );
       const locationId = eventLocationId || assignment?.locationId || null;
       const locationName =
         (locationId ? locationNameById.get(locationId) : null) ||
@@ -1041,6 +1012,51 @@ async function loadLiveTodayFacts(
     console.error("professional attendance live read failed", { day, error });
     return null;
   }
+}
+
+export function resolveLiveCheckInLocation(
+  events: Array<Record<string, unknown>>,
+  checkInTarget: string | null,
+  status: string,
+  dayEndTime: number,
+): { checkInEvent: Record<string, unknown> | null; locationId: string | null } {
+  const candidates = events.filter(
+    (event) => String(event.type || "") === "check-in",
+  );
+  const targetTime = Date.parse(String(checkInTarget || ""));
+  const checkInEvent = (
+    checkInTarget
+      ? candidates.find(
+          (event) => String(event.timestamp || "") === checkInTarget,
+        ) ||
+        candidates
+          .filter(
+            (event) => Date.parse(String(event.timestamp || "")) <= targetTime,
+          )
+          .sort(
+            (left, right) =>
+              Date.parse(String(right.timestamp || "")) -
+              Date.parse(String(left.timestamp || "")),
+          )[0]
+      : null
+  ) || (
+    ["PRESENT", "LATE", "OPEN"].includes(status.toUpperCase())
+      ? candidates
+          .filter(
+            (event) => Date.parse(String(event.timestamp || "")) < dayEndTime,
+          )
+          .sort(
+            (left, right) =>
+              Date.parse(String(right.timestamp || "")) -
+              Date.parse(String(left.timestamp || "")),
+          )[0]
+      : null
+  ) || null;
+
+  return {
+    checkInEvent,
+    locationId: String(checkInEvent?.locationId || "").trim() || null,
+  };
 }
 
 export function shouldUseLiveSnapshotForStaleFactCheck(
