@@ -1359,7 +1359,10 @@ export default {
           values.push(await hashPassword(String(b.pin || b.password)));
         }
         if (b.specialties !== undefined) {
-          if (!Array.isArray(b.specialties)) {
+          if (
+            !Array.isArray(b.specialties) ||
+            !b.specialties.every((item: unknown) => typeof item === "string")
+          ) {
             return json({ error: "قائمة اختصاصات الموظف غير صالحة" }, 400, origin);
           }
           let previousSpecialties: unknown;
