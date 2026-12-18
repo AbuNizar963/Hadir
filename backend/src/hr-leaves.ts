@@ -6,7 +6,7 @@ type Env = {
   APP_TIMEZONE?: string;
 };
 type Actor = { id: string; role: string; name?: string };
-import { administratorCanAccessEmployee } from "./organizational-scope";
+import { administratorCanAccessEmployee, listEmployeeIdsInScope } from "./organizational-scope";
 import { getAttendanceShiftForDay, dateKey } from "./attendance-period";
 import { requestWithBodyLimit } from "./request-body-limit.js";
 import { systemTimeZone } from "./enterprise/service";
@@ -722,14 +722,16 @@ export async function handleHrLeaveApi(
         ).all();
     const visible = rows.results || [];
     if (actor.role === "staff") return json(visible, 200, origin);
-    const scoped = await Promise.all(
-      visible.map(async (row: any) =>
-        (await adminCanAccessEmployee(env, actor, String(row.employee_id)))
-          ? row
-          : null,
+    const scopedEmployeeIds = await listEmployeeIdsInScope(env.DB, actor);
+    if (scopedEmployeeIds === null) return json(visible, 200, origin);
+    const allowedEmployeeIds = new Set(scopedEmployeeIds);
+    return json(
+      visible.filter((row: any) =>
+        allowedEmployeeIds.has(String(row.employee_id)),
       ),
+      200,
+      origin,
     );
-    return json(scoped.filter(Boolean), 200, origin);
   }
 
   if (path === "/api/hr/leave-requests" && req.method === "POST") {
