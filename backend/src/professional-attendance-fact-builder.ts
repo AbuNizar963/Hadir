@@ -254,7 +254,7 @@ export function reconstructEmployeeAssignment(
           try {
             const parsed =
               typeof specialtyChange.from === "string"
-                ? JSON.parse(specialtyChange.from || "[]")
+                ? JSON.parse(specialtyChange.from)
                 : specialtyChange.from;
             if (Array.isArray(parsed)) {
               specialties = parsed.map((value) => String(value));
