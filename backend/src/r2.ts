@@ -2,7 +2,7 @@ import { administratorCanAccessEmployee } from "./organizational-scope";
 import { requestWithBodyLimit } from "./request-body-limit.js";
 type Role = "owner" | "manager" | "supervisor" | "staff";
 type Actor = { id: string; username?: string; name: string; role: Role };
-type Env = { DB: D1Database; PROFILE_IMAGES: R2Bucket };
+type Env = { DB: D1Database; PROFILE_IMAGES?: R2Bucket };
 
 const MAX_PROFILE_IMAGE_BYTES = 100 * 1024;
 const MAX_PROFILE_IMAGE_REQUEST_BYTES = 128 * 1024;
@@ -49,7 +49,50 @@ async function canWrite(
 }
 
 function keyFor(employeeId: string): string {
-  return `employees/${encodeURIComponent(employeeId)}/avatar.webp`;
+  return `employees/${encodeURIComponent(employeeId)}/avatar-${crypto.randomUUID()}.webp`;
+}
+
+export function isProfileImageKeyForEmployee(
+  employeeId: string,
+  storedKey: string,
+): boolean {
+  const legacyKey = `employees/${employeeId}/avatar.webp`;
+  const encodedLegacyKey = `employees/${encodeURIComponent(employeeId)}/avatar.webp`;
+  const versionedPrefix = `employees/${encodeURIComponent(employeeId)}/avatar-`;
+  if (storedKey === legacyKey || storedKey === encodedLegacyKey) return true;
+  if (!storedKey.startsWith(versionedPrefix) || !storedKey.endsWith(".webp")) {
+    return false;
+  }
+
+  const version = storedKey.slice(
+    versionedPrefix.length,
+    -".webp".length,
+  );
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+    version,
+  );
+}
+
+export function isValidWebpImagePayload(payload: ArrayBuffer): boolean {
+  const bytes = new Uint8Array(payload);
+  if (bytes.byteLength < 20) return false;
+
+  const signature = (start: number, value: string) =>
+    value.split("").every((character, index) =>
+      bytes[start + index] === character.charCodeAt(0),
+    );
+
+  if (!signature(0, "RIFF") || !signature(8, "WEBP")) return false;
+
+  const view = new DataView(payload);
+  if (view.getUint32(4, true) !== bytes.byteLength - 8) return false;
+
+  const firstChunk =
+    String.fromCharCode(...bytes.subarray(12, 16));
+  if (!["VP8 ", "VP8L", "VP8X"].includes(firstChunk)) return false;
+
+  const firstChunkSize = view.getUint32(16, true);
+  return firstChunkSize > 0 && 20 + firstChunkSize <= bytes.byteLength;
 }
 
 export async function handleProfileImageRequest(
@@ -79,8 +122,12 @@ export async function handleProfileImageRequest(
       .first<{ avatar: string | null }>();
     if (!row) return json({ error: "الموظف غير موجود" }, 404, origin);
     const storedKey = String(row.avatar || "");
-    if (!storedKey)
+    if (
+      !storedKey ||
+      !isProfileImageKeyForEmployee(employeeId, storedKey)
+    ) {
       return json({ error: "صورة الموظف غير موجودة" }, 404, origin);
+    }
     const object = await env.PROFILE_IMAGES.get(storedKey);
     if (!object)
       return json({ error: "صورة الموظف غير موجودة في R2" }, 404, origin);
@@ -124,12 +171,22 @@ export async function handleProfileImageRequest(
       return json({ error: "ملف الصورة مطلوب" }, 400, origin);
     if (file.type !== IMAGE_CONTENT_TYPE)
       return json({ error: "يجب أن تكون الصورة WebP" }, 415, origin);
-    if (file.size <= 0 || file.size > MAX_PROFILE_IMAGE_BYTES)
+    if (file.size <= 0 || file.size > MAX_PROFILE_IMAGE_BYTES) {
       return json(
         { error: "حجم صورة الموظف يجب أن يكون أقل من 100 كيلوبايت" },
         413,
         origin,
       );
+    }
+
+    const fileBytes = await file.arrayBuffer();
+    if (!isValidWebpImagePayload(fileBytes)) {
+      return json(
+        { error: "محتوى الصورة لا يطابق صيغة WebP" },
+        415,
+        origin,
+      );
+    }
 
     const employee = await env.DB.prepare(
       "SELECT id,avatar FROM employees WHERE id=? LIMIT 1",
@@ -139,7 +196,7 @@ export async function handleProfileImageRequest(
     if (!employee) return json({ error: "الموظف غير موجود" }, 404, origin);
     const previousKey = String(employee.avatar || "");
 
-    await env.PROFILE_IMAGES.put(key, file.stream(), {
+    await env.PROFILE_IMAGES.put(key, fileBytes, {
       httpMetadata: {
         contentType: IMAGE_CONTENT_TYPE,
         cacheControl: "private, max-age=300, must-revalidate",
@@ -163,7 +220,7 @@ export async function handleProfileImageRequest(
     if (
       previousKey &&
       previousKey !== key &&
-      previousKey.startsWith("employees/")
+      isProfileImageKeyForEmployee(employeeId, previousKey)
     )
       await env.PROFILE_IMAGES.delete(previousKey).catch(() => undefined);
     return json(
@@ -182,8 +239,10 @@ export async function handleProfileImageRequest(
       .bind(employeeId)
       .first<{ avatar: string | null }>();
     if (!row) return json({ error: "الموظف غير موجود" }, 404, origin);
-    const storedKey = String(row.avatar || key);
-    await env.PROFILE_IMAGES.delete(storedKey).catch(() => undefined);
+    const storedKey = String(row.avatar || "");
+    if (isProfileImageKeyForEmployee(employeeId, storedKey)) {
+      await env.PROFILE_IMAGES.delete(storedKey).catch(() => undefined);
+    }
     await env.DB.prepare("UPDATE employees SET avatar=NULL WHERE id=?")
       .bind(employeeId)
       .run();
