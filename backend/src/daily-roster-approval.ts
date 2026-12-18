@@ -34,7 +34,7 @@ export async function dailyRosterSnapshot(
           ORDER BY roster_date,specialty,sort_order,employee_id`,
       )
       .bind(month, ...specialtyBatch)
-      .all<any>();
+      .all();
     rosterRows.push(...(rows.results || []));
   }
 
