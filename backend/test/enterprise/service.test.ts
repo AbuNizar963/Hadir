@@ -559,7 +559,15 @@ test("daily status preloads full employee rows once for the default roster and r
     "UPDATE employees SET work_days_json='[6]' WHERE id='emp-1'",
   );
   d1.DB.exec(
-    "INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes) VALUES('emp-2','101','ليلى','active','ADMIN','09:00','17:00','[6]',10),('emp-3','102','سارة','active','ADMIN','09:00','17:00','[6]',10)",
+    `
+      INSERT INTO employees (
+        id, job_number, name, status, schedule_type,
+        work_start_time, work_end_time, work_days_json, grace_period_minutes
+      )
+      VALUES
+        ('emp-2', '101', 'ليلى', 'active', 'ADMIN', '09:00', '17:00', '[6]', 10),
+        ('emp-3', '102', 'سارة', 'active', 'ADMIN', '09:00', '17:00', '[6]', 10)
+    `,
   );
 
   let fullEmployeeListQueries = 0;
