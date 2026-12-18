@@ -561,7 +561,7 @@ export async function buildActivityReport(
   ).first<{ value: string }>();
   if (resetCutoff?.value && day < String(resetCutoff.value).slice(0, 10)) {
     const resolver = await timeZoneResolver(env, timezone);
-    return buildDailyActivity([], day, resolver);
+    return buildDailyActivity([], day, (instant) => resolver(instant).timezone);
   }
   const resolver = await timeZoneResolver(env, timezone);
   const from = localDateTimeToInstant(
@@ -586,7 +586,11 @@ export async function buildActivityReport(
     from,
     to,
   });
-  return buildDailyActivity(applyCorrections(raw, corrections), day, resolver);
+  return buildDailyActivity(
+    applyCorrections(raw, corrections),
+    day,
+    (instant) => resolver(instant).timezone,
+  );
 }
 
 export async function buildShiftReport(
