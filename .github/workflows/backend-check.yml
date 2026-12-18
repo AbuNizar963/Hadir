@@ -37,6 +37,8 @@ jobs:
           node backend/scripts/check-safe-pr.mjs "origin/$BASE_REF"
       - name: Test migration prefix guard
         run: node --test scripts/verify-migration-prefixes.test.js
+      - name: Test production reporting schema preflight logic
+        run: python3 test/production_reporting_schema_preflight_test.py
       - name: Verify prefixes of newly added migrations
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         env:
