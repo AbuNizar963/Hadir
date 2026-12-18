@@ -50,6 +50,8 @@ import {
   listEmployeeIdsInScope,
 } from "../organizational-scope";
 
+const MAX_EMPLOYEE_IDS_PER_QUERY = 100;
+
 type Actor = {
   id: string;
   name: string;
@@ -834,8 +836,15 @@ export async function handleEnterpriseApi(
 
       const uniqueEmployeeIds = [...new Set(preparedRows.map((item) => item.employeeId))];
       const employeeRows: any[] = [];
-      for (let offset = 0; offset < uniqueEmployeeIds.length; offset += 400) {
-        const batchIds = uniqueEmployeeIds.slice(offset, offset + 400);
+      for (
+        let offset = 0;
+        offset < uniqueEmployeeIds.length;
+        offset += MAX_EMPLOYEE_IDS_PER_QUERY
+      ) {
+        const batchIds = uniqueEmployeeIds.slice(
+          offset,
+          offset + MAX_EMPLOYEE_IDS_PER_QUERY,
+        );
         const placeholders = batchIds.map(() => "?").join(",");
         const batch = await env.DB.prepare(
           `SELECT id,name,job_number AS jobNumber,phone,status,
