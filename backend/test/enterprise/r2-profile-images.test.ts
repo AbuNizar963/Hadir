@@ -7,6 +7,12 @@ import {
 } from "../../src/r2";
 import { createTestDb } from "./d1";
 
+function createProfileImageTestDb() {
+  const database = createTestDb();
+  database.d1.exec("ALTER TABLE employees ADD COLUMN avatar TEXT");
+  return database;
+}
+
 function webpContainerFixture(): ArrayBuffer {
   const bytes = new Uint8Array(30);
   const view = new DataView(bytes.buffer);
@@ -74,7 +80,7 @@ test("profile image object keys are restricted to the requested employee", () =>
 });
 
 test("profile image upload rejects MIME-spoofed WebP before writing to R2", async () => {
-  const { DB, d1 } = createTestDb();
+  const { DB, d1 } = createProfileImageTestDb();
   d1.exec(
     "INSERT INTO employees(id,job_number,name,status) VALUES('emp-1','100','أحمد','active')",
   );
@@ -111,7 +117,7 @@ test("profile image upload rejects MIME-spoofed WebP before writing to R2", asyn
 });
 
 test("profile image upload stores a validated image under a versioned employee-owned key", async () => {
-  const { DB, d1 } = createTestDb();
+  const { DB, d1 } = createProfileImageTestDb();
   d1.exec(
     "INSERT INTO employees(id,job_number,name,status,avatar) VALUES('emp-1','100','أحمد','active','employees/emp-2/avatar.webp')",
   );
@@ -155,7 +161,7 @@ test("profile image upload stores a validated image under a versioned employee-o
 });
 
 test("profile image GET does not read an R2 key belonging to another employee", async () => {
-  const { DB, d1 } = createTestDb();
+  const { DB, d1 } = createProfileImageTestDb();
   d1.exec(
     "INSERT INTO employees(id,job_number,name,status,avatar) VALUES('emp-1','100','أحمد','active','employees/emp-2/avatar.webp')",
   );
@@ -180,7 +186,7 @@ test("profile image GET does not read an R2 key belonging to another employee", 
 });
 
 test("supervisors cannot read another employee's profile image", async () => {
-  const { DB, d1 } = createTestDb();
+  const { DB, d1 } = createProfileImageTestDb();
   d1.exec(
     "INSERT INTO employees(id,job_number,name,status,avatar) VALUES('emp-1','100','أحمد','active','employees/emp-1/avatar.webp')",
   );
@@ -205,7 +211,7 @@ test("supervisors cannot read another employee's profile image", async () => {
 });
 
 test("profile image deletion clears the database reference before R2 cleanup", async () => {
-  const { DB } = createTestDb();
+  const { DB } = createProfileImageTestDb();
   const storedKey = "employees/emp-1/avatar.webp";
   await DB.prepare(
     "INSERT INTO employees(id,job_number,name,status,avatar) VALUES('emp-1','100','أحمد','active',?)",
@@ -237,7 +243,7 @@ test("profile image deletion clears the database reference before R2 cleanup", a
 });
 
 test("managers cannot read profile images outside their assigned organization", async () => {
-  const { DB, d1 } = createTestDb();
+  const { DB, d1 } = createProfileImageTestDb();
   d1.exec(
     "INSERT INTO employees(id,job_number,name,status,organization_id) VALUES('emp-1','100','أحمد','active','org-1')",
   );
