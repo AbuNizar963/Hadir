@@ -481,20 +481,13 @@ export default function DailyAttendanceReports() {
     >();
 
     for (const row of rows) {
-      const employee = employeesById.get(String(row.employeeId));
       const locationHistoryQuality =
         row.locationHistoryQuality ||
         row.assignmentHistoryQuality ||
         "unverified";
       const locationIsVerified = locationHistoryQuality !== "unverified";
       const locationId = locationIsVerified
-        ? String(
-            row.locationId ||
-              (locationHistoryQuality === "current-day"
-                ? employee?.locationId
-                : "") ||
-              "",
-          )
+        ? String(row.locationId || "")
         : "";
       const configuredLocation = locationId
         ? locationsById.get(locationId)
@@ -506,7 +499,6 @@ export default function DailyAttendanceReports() {
             ? String(
                 row.locationName ||
                   configuredLocation?.name ||
-                  employee?.locationName ||
                   "",
               ).trim() || "غير محدد"
             : String(row.locationName || "").trim() || "غير محدد";
