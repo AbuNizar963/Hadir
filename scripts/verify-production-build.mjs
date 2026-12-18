@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { extractInlineScripts } from "./lib/html-inline-scripts.mjs";
 
 const dist = new URL("../dist/", import.meta.url);
 const configuredBasePath = process.env.VITE_BASE_PATH || "/";
@@ -37,9 +38,7 @@ const scriptDirective = csp.match(/(?:^|;\s*)script-src\s+([^;]+)/)?.[1] || "";
 if (!scriptDirective || scriptDirective.includes("'unsafe-inline'")) {
   throw new Error("Production build validation failed: script-src must not allow unsafe inline scripts.");
 }
-const inlineScripts = [...indexHtml.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
-  .filter(([, attributes, body]) => !/\bsrc\s*=/i.test(attributes) && body.length > 0)
-  .map(([, , body]) => body);
+const inlineScripts = extractInlineScripts(indexHtml);
 if (inlineScripts.length === 0) {
   throw new Error("Production build validation failed: expected inline bootstrap script was not found.");
 }
