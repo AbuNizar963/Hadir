@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { isCrossOriginProxyRequest, resolveProxyApiOrigin } from "../shared/proxy-origin-guard.mjs";
+import {
+  isCrossOriginProxyRequest,
+  resolveProxyApiOrigin,
+} from "../shared/proxy-origin-guard.mjs";
 import {
   HADIR_PRODUCTION_API_ORIGIN,
   HADIR_PRODUCTION_APP_ORIGIN,
@@ -44,6 +47,11 @@ assert.equal(
   "the production Pages origin must always use the canonical production API",
 );
 assert.equal(
+  resolveProxyApiOrigin(HADIR_PRODUCTION_APP_ORIGIN, HADIR_STAGING_API_ORIGIN),
+  HADIR_PRODUCTION_API_ORIGIN,
+  "preview configuration must never redirect the production Pages origin to staging",
+);
+assert.equal(
   resolveProxyApiOrigin(previewOrigin),
   null,
   "a Pages preview without an explicitly configured isolated API must fail closed",
@@ -67,6 +75,16 @@ assert.equal(
   resolveProxyApiOrigin(previewOrigin, HADIR_STAGING_API_ORIGIN + "/api"),
   null,
   "staging API configuration must be an origin without a path",
+);
+assert.equal(
+  resolveProxyApiOrigin(previewOrigin, "https://hadir-api-rollout-stage.abunizar963.workers.dev:8443"),
+  null,
+  "staging API configuration must use the standard HTTPS port",
+);
+assert.equal(
+  resolveProxyApiOrigin(previewOrigin, "https://user:pass@hadir-api-rollout-stage.abunizar963.workers.dev"),
+  null,
+  "staging API configuration must not contain credentials",
 );
 assert.equal(
   resolveProxyApiOrigin(previewOrigin, "https://hadir-api-rollout-stage.abunizar963.workers.dev.attacker.invalid"),
