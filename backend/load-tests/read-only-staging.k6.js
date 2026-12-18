@@ -85,6 +85,41 @@ export function setup() {
     );
   }
 
+  const timezoneResponse = http.get(
+    target.baseUrl + "/api/system/timezone",
+    headers(payload.token, "staging-timezone-preflight"),
+  );
+  let timezonePayload = null;
+  try {
+    timezonePayload = timezoneResponse.json();
+  } catch {
+    timezonePayload = null;
+  }
+  if (
+    timezoneResponse.status !== 200 ||
+    typeof timezonePayload?.timezone !== "string" ||
+    typeof timezonePayload?.serverNow !== "string"
+  ) {
+    throw new Error("Could not verify the staging organization's current timezone/date");
+  }
+  const dateParts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: timezonePayload.timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date(timezonePayload.serverNow));
+  const datePart = (type) =>
+    dateParts.find((part) => part.type === type)?.value || "";
+  const currentOrganizationDay =
+    datePart("year") + "-" + datePart("month") + "-" + datePart("day");
+  if (target.date !== currentOrganizationDay) {
+    throw new Error(
+      "HADIR_LOAD_TEST_DATE must equal the current date in the staging organization's timezone (" +
+        currentOrganizationDay +
+        "); historical attendance-center requests are excluded from this read-only workload",
+    );
+  }
+
   return { token: payload.token };
 }
 
