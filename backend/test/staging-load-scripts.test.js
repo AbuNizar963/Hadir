@@ -12,6 +12,10 @@ const realtimeScript = readFileSync(
   resolve(process.cwd(), "load-tests/realtime-staging.k6.js"),
   "utf8",
 );
+const guardSource = readFileSync(
+  resolve(process.cwd(), "load-tests/staging-guard.mjs"),
+  "utf8",
+);
 
 test("HTTP load workload uses only GET requests during the VU phase", () => {
   const start = httpScript.indexOf("export default function (data)");
@@ -36,12 +40,13 @@ test("load workloads include only explicit staging VU levels up to 1000", () => 
   for (const script of [httpScript, realtimeScript]) {
     assert.match(script, /\[25, 100, 250, 500, 1000\]/);
     assert.match(script, /HADIR_MAX_VUS/);
-    assert.match(script, /YES_I_CONFIRM_STAGING_ONLY/);
+    assert.match(script, /HADIR_STAGING_CONFIRM/);
     assert.doesNotMatch(
       script,
       /hadir-9rq\.pages\.dev|hadir-api\.abunizar963\.workers\.dev/,
     );
   }
+  assert.match(guardSource, /YES_I_CONFIRM_STAGING_ONLY/);
 });
 
 test("Realtime workload opens the authenticated realtime endpoint and holds the socket", () => {
