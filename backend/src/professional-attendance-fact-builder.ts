@@ -143,6 +143,13 @@ export function reconstructEmployeeAssignment(
             firstLocationHistoryDay,
             effectiveDate,
           );
+          if (
+            baseline.locationId != null &&
+            (!Object.prototype.hasOwnProperty.call(baseline, "locationName") ||
+              baseline.locationName == null)
+          ) {
+            completeLocationNames = false;
+          }
         }
         if (Array.isArray(baseline.specialties)) {
           firstSpecialtyHistoryDay = earlierDate(
@@ -154,10 +161,36 @@ export function reconstructEmployeeAssignment(
       continue;
     }
 
+    const assignmentBaseline = isRecord(data.assignmentBaseline)
+      ? data.assignmentBaseline
+      : null;
+    if (assignmentBaseline) {
+      if (Object.prototype.hasOwnProperty.call(assignmentBaseline, "locationId")) {
+        firstLocationHistoryDay = earlierDate(
+          firstLocationHistoryDay,
+          effectiveDate,
+        );
+        if (
+          assignmentBaseline.locationId != null &&
+          (!Object.prototype.hasOwnProperty.call(assignmentBaseline, "locationName") ||
+            assignmentBaseline.locationName == null)
+        ) {
+          completeLocationNames = false;
+        }
+      }
+      if (Array.isArray(assignmentBaseline.specialties)) {
+        firstSpecialtyHistoryDay = earlierDate(
+          firstSpecialtyHistoryDay,
+          effectiveDate,
+        );
+      }
+    }
+
     const changes = isRecord(data.transferChanges)
       ? data.transferChanges
       : null;
     if (!changes) {
+      if (assignmentBaseline) continue;
       if (effectiveDate > day) {
         completeLocationHistory = false;
         completeSpecialtyHistory = false;
