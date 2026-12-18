@@ -114,7 +114,8 @@ export function reconstructEmployeeAssignment(
   for (const event of orderedEvents) {
     const effectiveDate = String(event.effectiveDate || "");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate)) continue;
-    if (String(event.eventType || "").toUpperCase() !== "TRANSFER") continue;
+    const eventType = String(event.eventType || "").toUpperCase();
+    if (eventType !== "HIRE" && eventType !== "TRANSFER") continue;
 
     let data: unknown;
     try {
@@ -127,9 +128,28 @@ export function reconstructEmployeeAssignment(
       continue;
     }
     if (!isRecord(data)) {
-      if (effectiveDate > day) {
+      if (eventType === "TRANSFER" && effectiveDate > day) {
         completeLocationHistory = false;
         completeSpecialtyHistory = false;
+      }
+      continue;
+    }
+
+    if (eventType === "HIRE") {
+      const baseline = isRecord(data.assignment) ? data.assignment : null;
+      if (baseline) {
+        if (Object.prototype.hasOwnProperty.call(baseline, "locationId")) {
+          firstLocationHistoryDay = earlierDate(
+            firstLocationHistoryDay,
+            effectiveDate,
+          );
+        }
+        if (Array.isArray(baseline.specialties)) {
+          firstSpecialtyHistoryDay = earlierDate(
+            firstSpecialtyHistoryDay,
+            effectiveDate,
+          );
+        }
       }
       continue;
     }
