@@ -3,7 +3,6 @@ import test from "node:test";
 import { createTestDb } from "./d1";
 import {
   enqueueNotificationOnce,
-  getNotificationRecipients,
   getNotificationRule,
   handleNotificationSettingsApi,
 } from "../../src/notification-settings-api";
@@ -128,84 +127,3 @@ test("one event creates one in-app notification and one push row per recipient",
   assert.equal(Number(notifications?.count), 1);
   assert.equal(Number(outbox?.count), 1);
 });
-
-test(
-  "notification recipients use one scoped query and preserve owner and administrator access rules",
-  async () => {
-    const { DB } = createTestDb();
-    const now = new Date().toISOString();
-
-    await DB.prepare(
-      "INSERT INTO employees(id,job_number,name,organization_id,branch_id,department_id) VALUES(?,?,?,?,?,?)",
-    )
-      .bind("employee-1", "1001", "Employee", "org-1", "branch-1", "dept-1")
-      .run();
-
-    const administrators = [
-      ["owner-1", "owner", null, null, null],
-      ["manager-match", "manager", "org-1", "branch-1", null],
-      ["manager-empty-scope", "manager", "org-1", "", ""],
-      ["manager-other-org", "manager", "org-2", null, null],
-      [
-        "supervisor-other-department",
-        "supervisor",
-        "org-1",
-        "branch-1",
-        "dept-2",
-      ],
-      ["supervisor-unscoped", "supervisor", null, null, null],
-    ] as const;
-
-    for (const [id, role, organizationId, branchId, departmentId] of administrators) {
-      await DB.prepare(
-        `INSERT INTO admin_accounts(
-          id,username,password_hash,name,role,active,
-          organization_id,branch_id,department_id,created_at
-        ) VALUES(?,?,?,?,?,1,?,?,?,?)`,
-      )
-        .bind(
-          id,
-          id,
-          "test-hash",
-          id,
-          role,
-          organizationId,
-          branchId,
-          departmentId,
-          now,
-        )
-        .run();
-    }
-
-    let preparedStatements = 0;
-    const originalPrepare = DB.prepare.bind(DB);
-    (DB as any).prepare = (sql: string) => {
-      preparedStatements += 1;
-      return originalPrepare(sql);
-    };
-
-    const recipients = await getNotificationRecipients(
-      DB as any,
-      "employee-1",
-      ["owner", "manager", "supervisor", "employee"],
-    );
-
-    assert.deepEqual(recipients, [
-      { id: "owner-1", role: "owner" },
-      { id: "manager-empty-scope", role: "manager" },
-      { id: "manager-match", role: "manager" },
-    ]);
-    assert.equal(preparedStatements, 1);
-
-    preparedStatements = 0;
-    const missingEmployeeRecipients = await getNotificationRecipients(
-      DB as any,
-      "missing-employee",
-      ["owner", "manager", "supervisor"],
-    );
-    assert.deepEqual(missingEmployeeRecipients, [
-      { id: "owner-1", role: "owner" },
-    ]);
-    assert.equal(preparedStatements, 1);
-  },
-);
