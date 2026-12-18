@@ -1,7 +1,4 @@
 import {
-  HADIR_PRODUCTION_APP_ORIGIN,
-} from "../../shared/deployment-origins.mjs";
-import {
   isCrossOriginProxyRequest,
   resolveProxyApiOrigin,
 } from "../../shared/proxy-origin-guard.mjs";
@@ -54,7 +51,7 @@ export async function onRequest(context: any): Promise<Response> {
   const headers = new Headers(request.headers);
   headers.delete("host");
   headers.delete("content-length");
-  headers.set("origin", HADIR_PRODUCTION_APP_ORIGIN);
+  headers.set("origin", requestOrigin);
   headers.set("x-hadir-proxy", "cloudflare-pages");
   const init: RequestInit = { method: request.method, headers, redirect: "manual" };
   if (request.method !== "GET" && request.method !== "HEAD") init.body = request.body;
