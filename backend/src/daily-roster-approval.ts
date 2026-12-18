@@ -46,6 +46,34 @@ export async function dailyRosterSnapshot(
   return { hash, count: normalized.length };
 }
 
+export async function dailyRosterEmployeeIds(
+  db: RosterDatabase,
+  month: string,
+  specialties: string[] = [],
+): Promise<string[]> {
+  const normalizedSpecialties = Array.from(
+    new Set(specialties.map((value) => String(value || "").trim()).filter(Boolean)),
+  );
+  const specialtyFilter = normalizedSpecialties.length
+    ? " AND specialty IN (SELECT value FROM json_each(?))"
+    : "";
+  const params = normalizedSpecialties.length
+    ? [month, JSON.stringify(normalizedSpecialties)]
+    : [month];
+  const rows = await db
+    .prepare(
+      `SELECT DISTINCT employee_id AS employeeId
+         FROM daily_roster_assignments
+        WHERE substr(roster_date,1,7)=?${specialtyFilter}
+        ORDER BY employee_id`,
+    )
+    .bind(...params)
+    .all();
+  return (rows.results || [])
+    .map((row: any) => String(row.employeeId || ""))
+    .filter(Boolean);
+}
+
 export async function dailyRosterApprovalDeadline(
   db: RosterDatabase,
   month: string,
