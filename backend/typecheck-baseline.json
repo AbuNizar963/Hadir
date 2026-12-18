@@ -1,6 +1,6 @@
 {
-  "generatedFrom": "53 existing diagnostics from GitHub Actions run 50157722340 (commit 38baea626340bafc7911d3090caa55d3524682d3), plus 17 diagnostics reproduced on PR head db115ecd33eea3bcbfb0ade1b69103be5fdd0722; all nine affected source files were verified byte-identical to main commit 9029afce97e4674b694deafec2a29929c32142ff. Corrected on 2026-12-18: removed 17 truncated duplicate entries that shared diagnostic coordinates with complete messages; 53 unique complete diagnostics remain.",
-  "diagnosticCount": 43,
+  "generatedFrom": "53 existing diagnostics from GitHub Actions run 50157722340 (commit 38baea626340bafc7911d3090caa55d3524682d3), plus 17 diagnostics reproduced on PR head db115ecd33eea3bcbfb0ade1b69103be5fdd0722; all nine affected source files were verified byte-identical to main commit 9029afce97e4674b694deafec2a29929c32142ff. Corrected on 2026-12-18: removed 17 truncated duplicate entries that shared diagnostic coordinates with complete messages; 53 unique complete diagnostics remain. Resolved on 2026-12-18 in PR #405: removed the obsolete TS2353 push payload diagnostic after aligning the payload with the provider's PushPayload type.",
+  "diagnosticCount": 41,
   "entries": [
     {
       "path": "src/ai.ts",
@@ -204,14 +204,6 @@
     },
     {
       "path": "src/notification-outbox.ts",
-      "line": 3,
-      "column": 8,
-      "code": "TS2459",
-      "message": "Module '\"./push\"' declares 'PushSubscriptionData' locally, but it is not exported.",
-      "count": 1
-    },
-    {
-      "path": "src/notification-outbox.ts",
       "line": 236,
       "column": 7,
       "code": "TS2322",
@@ -232,14 +224,6 @@
       "column": 28,
       "code": "TS2345",
       "message": "Argument of type '{ attendanceDay: string; status: string; scheduleType: string; checkInAt: any; checkOutAt: any; checkOutOrigin: \"ACTUAL\" | \"SCHEDULED_OR_DERIVED\"; scheduledEnd: any; exceptionCode: any; lateMinutes: number; timezone: string; }' is not assignable to parameter of type 'Pick<FactRow, \"scheduleType\" | \"status\" | \"attendanceDay\" | \"timezone\" | \"checkInAt\" | \"checkOutAt\" | \"scheduledEnd\" | \"lateMinutes\" | \"earlyLeaveMinutes\" | \"overtimeMinutes\" | \"exceptionCode\" | \"checkOutOrigin\">'.",
-      "count": 1
-    },
-    {
-      "path": "src/push.ts",
-      "line": 61,
-      "column": 9,
-      "code": "TS2353",
-      "message": "Object literal may only specify known properties, and 'icon' does not exist in type 'PushPayload | RawBytes'.",
       "count": 1
     },
     {
