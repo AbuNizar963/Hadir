@@ -53,13 +53,38 @@ assert.match(
 );
 
 const employeeReader = backend.slice(
-  backend.indexOf("export async function getBackendEmployees()"),
+  backend.indexOf("type EmployeeDirectoryPage"),
   backend.indexOf("export async function createBackendEmployee("),
 );
 assert.match(
   employeeReader,
-  /request<Employee\[]>\("\/api\/employees",\s*\{\},\s*"admin"\)/,
-  "employee hydration must read employees through the admin GET request",
+  /const EMPLOYEE_DIRECTORY_PAGE_SIZE = 96;/,
+  "employee hydration must use a bounded page size",
+);
+assert.match(
+  employeeReader,
+  /`\/api\/employees\?page=1&pageSize=\$\{EMPLOYEE_DIRECTORY_PAGE_SIZE\}`/,
+  "employee hydration must start with the authenticated admin paginated GET request",
+);
+assert.match(
+  employeeReader,
+  /requestWithRetry<EmployeeDirectoryPage>/,
+  "subsequent employee pages must use the authenticated retry-safe GET helper",
+);
+assert.match(
+  employeeReader,
+  /result\.pagination\?\.total !== pagination\.total/,
+  "employee hydration must reject inconsistent page snapshots",
+);
+assert.match(
+  employeeReader,
+  /if \(Array\.isArray\(first\)\)/,
+  "employee hydration must preserve compatibility with older Worker array responses",
+);
+assert.match(
+  employeeReader,
+  /\/api\/manager\/workforce-controls/,
+  "older Worker responses must retain employee-control enrichment",
 );
 assert.doesNotMatch(
   employeeReader,
