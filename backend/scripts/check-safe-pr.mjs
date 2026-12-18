@@ -55,6 +55,15 @@ const isStageSnapshotSystemTablesCleanup =
   && stageMigrations.length === 1
   && stageMigrations[0] === stageSystemSnapshotPath;
 
+const locationHistoryMigrationName = "0060_location_history_and_colors.sql";
+const locationHistoryProductionPath = "backend/migrations/" + locationHistoryMigrationName;
+const locationHistoryStagePath = "backend/migrations-stage/" + locationHistoryMigrationName;
+const isLocationHistoryMigration =
+  productionMigrations.length === 1
+  && productionMigrations[0] === locationHistoryProductionPath
+  && stageMigrations.length === 1
+  && stageMigrations[0] === locationHistoryStagePath;
+
 const employeeJobRoleBackfillName = "0057_employee_job_role_backfill.sql";
 const employeeJobRoleBackfillProductionPath = "backend/migrations/" + employeeJobRoleBackfillName;
 const employeeJobRoleBackfillStagePath = "backend/migrations-stage/" + employeeJobRoleBackfillName;
@@ -210,6 +219,26 @@ DROP TRIGGER IF EXISTS trg_attendance_reporting_source_after_events_update;
     findings.push("stage system-table cleanup could not be verified against the base and head trees");
   }
 
+} else if (isLocationHistoryMigration) {
+  try {
+    // This digest pins the reviewed additive schema/backfill migration exactly.
+    // Any SQL change requires a fresh review and an explicit digest update here.
+    const productionBlob = execFileSync("git", ["rev-parse", "HEAD:" + locationHistoryProductionPath], { encoding: "utf8" }).trim();
+    const stageBlob = execFileSync("git", ["rev-parse", "HEAD:" + locationHistoryStagePath], { encoding: "utf8" }).trim();
+    const baseMigrations = execFileSync(
+      "git",
+      ["ls-tree", "-r", "--name-only", base, "backend/migrations"],
+      { encoding: "utf8" },
+    ).split("\n");
+    if (productionBlob !== "3e68d523309fd1d6537a9cc54100f26530300d62"
+      || stageBlob !== productionBlob
+      || !baseMigrations.includes("backend/migrations/0059_approved_device_target.sql")
+      || baseMigrations.includes(locationHistoryProductionPath)) {
+      findings.push("0060 location history migration must match the exact reviewed production/stage SQL and follow 0059");
+    }
+  } catch {
+    findings.push("0060 location history migration could not be verified against the base and head trees");
+  }
 } else if (isEmployeeJobRoleBackfill) {
   try {
     // This exact allowlist permits only the requested employee-facing data backfill.
