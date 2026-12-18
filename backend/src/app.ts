@@ -977,15 +977,14 @@ export default {
         color = LOCATION_PIN_PALETTE.find((candidate) => !usedColors.has(candidate))
           || LOCATION_PIN_PALETTE[(used.results || []).length % LOCATION_PIN_PALETTE.length];
       }
-      if (existing &&
-        String(existing.name) === name &&
-        Number(existing.lat) === lat &&
-        Number(existing.lng) === lng &&
-        Number(existing.radiusMeters) === radiusMeters &&
-        String(existing.color || "").toLowerCase() === color)
-        return json({ ok: true, location: { id, name, lat, lng, radiusMeters, color } }, 200, origin);
+      const locationChanged = !existing ||
+        String(existing.name) !== name ||
+        Number(existing.lat) !== lat ||
+        Number(existing.lng) !== lng ||
+        Number(existing.radiusMeters) !== radiusMeters ||
+        String(existing.color || "").toLowerCase() !== color;
 
-      if (requestedColor) {
+      if (requestedColor && requestedColor !== String(existing?.color || "").toLowerCase()) {
         const duplicate = await env.DB.prepare(
           "SELECT id FROM locations WHERE id<>? AND lower(color)=? LIMIT 1",
         ).bind(id, color).first<{ id: string }>();
@@ -999,15 +998,21 @@ export default {
       }) : null;
       const nextValue = JSON.stringify({ id, name, lat, lng, radiusMeters, color });
       const changedAt = new Date().toISOString();
-      await env.DB.batch([
+      const statements: D1PreparedStatement[] = [
         env.DB.prepare(
           "INSERT INTO locations(id,name,lat,lng,radius_meters,color) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,lat=excluded.lat,lng=excluded.lng,radius_meters=excluded.radius_meters,color=excluded.color",
         ).bind(id, name, lat, lng, radiusMeters, color),
         env.DB.prepare(
+          "INSERT INTO settings(key,value) VALUES('locationColors',json_object(?,?)) ON CONFLICT(key) DO UPDATE SET value=json_set(CASE WHEN json_valid(settings.value) THEN settings.value ELSE '{}' END,'$.'||json_quote(?),?)",
+        ).bind(id, color, id, color),
+      ];
+      if (locationChanged) {
+        statements.push(env.DB.prepare(
           "INSERT INTO settings_audit_log(id,setting_key,previous_value,new_value,actor_id,actor_role,reason,redacted,changed_at) VALUES(?,?,?,?,?,?,?,?,?)",
         ).bind(uid(), `location:${id}`, previousValue, nextValue, actor.id, actor.role,
-          existing ? "تعديل موقع العمل واسمه ولونه" : "إضافة موقع عمل ولونه", 0, changedAt),
-      ]);
+          existing ? "تعديل موقع العمل واسمه ولونه" : "إضافة موقع عمل ولونه", 0, changedAt));
+      }
+      await env.DB.batch(statements);
       return json({ ok: true, location: { id, name, lat, lng, radiusMeters, color } }, 200, origin);
     }
     if (path.startsWith("/api/locations/") && req.method === "DELETE") {
@@ -1021,15 +1026,21 @@ export default {
       ]);
       if (!mainLocation) return json({ error: "المقر الرئيسي غير موجود؛ لم يتم حذف الموقع أو تغيير الموظفين." }, 409, origin);
       if (!location) {
-        const repair = await env.DB.prepare(
-          "UPDATE employees SET location_id='main' WHERE location_id=?",
-        ).bind(id).run();
-        return json({ ok: true, alreadyDeleted: true, reassignedEmployees: Number(repair.meta?.changes || 0) }, 200, origin);
+        const repair = await env.DB.batch([
+          env.DB.prepare("UPDATE employees SET location_id='main' WHERE location_id=?").bind(id),
+          env.DB.prepare(
+            "UPDATE settings SET value=json_remove(CASE WHEN json_valid(value) THEN value ELSE '{}' END,'$.'||json_quote(?)) WHERE key='locationColors'",
+          ).bind(id),
+        ]);
+        return json({ ok: true, alreadyDeleted: true, reassignedEmployees: Number(repair[0]?.meta?.changes || 0) }, 200, origin);
       }
       const changedAt = new Date().toISOString();
       const results = await env.DB.batch([
         env.DB.prepare("UPDATE employees SET location_id='main' WHERE location_id=?").bind(id),
         env.DB.prepare("DELETE FROM locations WHERE id=?").bind(id),
+        env.DB.prepare(
+          "UPDATE settings SET value=json_remove(CASE WHEN json_valid(value) THEN value ELSE '{}' END,'$.'||json_quote(?)) WHERE key='locationColors'",
+        ).bind(id),
         env.DB.prepare(
           "INSERT INTO settings_audit_log(id,setting_key,previous_value,new_value,actor_id,actor_role,reason,redacted,changed_at) VALUES(?,?,?,?,?,?,?,?,?)",
         ).bind(uid(), `location:${id}`, JSON.stringify(location), null, actor.id, actor.role,

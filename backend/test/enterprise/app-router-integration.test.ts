@@ -588,6 +588,27 @@ test("deleting a non-main location reassigns employees to headquarters and prese
     "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
   ).bind("location-session", "location-owner", "admin", "owner", await tokenHash(token), now, now).run();
 
+  const updateResponse = await app.fetch(
+    new Request("https://hadir.local/api/locations", {
+      method: "PUT",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        id: "branch-a", name: "الموقع المحدث", lat: 36.3, lng: 37.2,
+        radiusMeters: 60, color: "#7c3aed",
+      }),
+    }),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(updateResponse.status, 200);
+  const updatedLocation = await updateResponse.json() as { location: { color: string; name: string } };
+  assert.equal(updatedLocation.location.color, "#7c3aed");
+  assert.equal(updatedLocation.location.name, "الموقع المحدث");
+  const legacyColors = await DB.prepare(
+    "SELECT value FROM settings WHERE key='locationColors'",
+  ).first<any>();
+  assert.equal(JSON.parse(legacyColors.value)["branch-a"], "#7c3aed");
+
   const request = () => app.fetch(
     new Request("https://hadir.local/api/locations/branch-a", {
       method: "DELETE",
@@ -607,10 +628,14 @@ test("deleting a non-main location reassigns employees to headquarters and prese
     "SELECT location_id AS locationId,location_name AS locationName,effective_to AS effectiveTo FROM employee_location_history WHERE employee_id='location-employee' ORDER BY effective_from",
   ).all<any>();
   assert.deepEqual(history.results.map((row: any) => [row.locationId, row.locationName, Boolean(row.effectiveTo)]), [
-    ["branch-a", "الموقع الفرعي", true],
+    ["branch-a", "الموقع المحدث", true],
     ["main", "المقر الرئيسي", false],
   ]);
   assert.equal(await DB.prepare("SELECT id FROM locations WHERE id='branch-a'").first<any>(), null);
+  const cleanedColors = await DB.prepare(
+    "SELECT value FROM settings WHERE key='locationColors'",
+  ).first<any>();
+  assert.equal(JSON.parse(cleanedColors.value)["branch-a"], undefined);
 
   const retry = await request();
   assert.equal(retry.status, 200);
