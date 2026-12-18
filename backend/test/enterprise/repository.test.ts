@@ -581,3 +581,66 @@ test("schedule assignment directory queries stay within D1's 100-parameter limit
   assert.deepEqual(batchSizes, [100, 100, 5]);
   assert.deepEqual(grouped, {});
 });
+
+test("enterprise D1 employee batches limit concurrent reads without dropping results", async () => {
+  const employeeIds = Array.from(
+    { length: 600 },
+    (_, index) => `employee-${index + 1}`,
+  );
+
+  const createTrackingDatabase = () => {
+    let active = 0;
+    let maximumActive = 0;
+    let queryCount = 0;
+    const database = {
+      prepare: () => ({
+        bind: () => ({
+          all: async () => {
+            active += 1;
+            queryCount += 1;
+            maximumActive = Math.max(maximumActive, active);
+            await new Promise((resolve) => setTimeout(resolve, 2));
+            active -= 1;
+            return { results: [] };
+          },
+        }),
+      }),
+    };
+
+    return {
+      database,
+      get maximumActive() { return maximumActive; },
+      get queryCount() { return queryCount; },
+    };
+  };
+
+  const events = createTrackingDatabase();
+  const eventRows = await listTimeEvents(events.database as any, {
+    employeeIds,
+    from: "2026-01-01T00:00:00.000Z",
+    to: "2026-02-01T00:00:00.000Z",
+  });
+  assert.equal(events.queryCount, 7);
+  assert.ok(events.maximumActive <= 4);
+  assert.deepEqual(eventRows, []);
+
+  const corrections = createTrackingDatabase();
+  const correctionRows = await listCorrections(corrections.database as any, {
+    employeeIds,
+    from: "2026-01-01T00:00:00.000Z",
+    to: "2026-02-01T00:00:00.000Z",
+  });
+  assert.equal(corrections.queryCount, 7);
+  assert.ok(corrections.maximumActive <= 4);
+  assert.deepEqual(correctionRows, []);
+
+  const evaluations = createTrackingDatabase();
+  const evaluationRows = await listEvaluations(evaluations.database as any, {
+    employeeIds,
+    fromDay: "2026-01-01",
+    toDay: "2026-01-31",
+  });
+  assert.equal(evaluations.queryCount, 7);
+  assert.ok(evaluations.maximumActive <= 4);
+  assert.deepEqual(evaluationRows, []);
+});
