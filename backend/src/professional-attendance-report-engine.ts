@@ -18,6 +18,10 @@ type FactRow = {
   employeeName: string;
   locationId: string | null;
   locationName?: string | null;
+  specialties?: string[];
+  assignmentHistoryQuality?: string;
+  locationHistoryQuality?: string;
+  specialtyHistoryQuality?: string;
   status: string;
   scheduleType: string;
   scheduledStart: string | null;
@@ -420,7 +424,6 @@ async function loadFacts(
     f.job_number AS jobNumber,
     f.employee_name AS employeeName,
     f.location_id AS locationId,
-    json_extract(f.schedule_snapshot_json, '$.assignment.locationName') AS locationName,
     f.status AS status,
     f.schedule_type AS scheduleType,
     f.scheduled_start AS scheduledStart,
@@ -569,19 +572,47 @@ function toPublicRow(row: FactRow) {
   } catch {
     // Legacy facts may not have an assignment snapshot.
   }
+  const hasSnapshotField = (field: string) =>
+    Object.prototype.hasOwnProperty.call(assignmentSnapshot, field);
+  const assignmentHistoryQuality = String(
+    assignmentSnapshot.historyQuality ||
+      row.assignmentHistoryQuality ||
+      "unverified",
+  );
+  const locationHistoryQuality = String(
+    assignmentSnapshot.locationHistoryQuality ||
+      row.locationHistoryQuality ||
+      assignmentHistoryQuality,
+  );
+  const specialtyHistoryQuality = String(
+    assignmentSnapshot.specialtyHistoryQuality ||
+      row.specialtyHistoryQuality ||
+      assignmentHistoryQuality,
+  );
+
   return {
     attendanceDay: row.attendanceDay,
     employeeId: row.employeeId,
     employeeName: row.employeeName,
     jobNumber: row.jobNumber,
-    locationId: row.locationId,
-    locationName: typeof assignmentSnapshot.locationName === "string"
-      ? assignmentSnapshot.locationName
+    locationId: hasSnapshotField("locationId")
+      ? assignmentSnapshot.locationId == null
+        ? null
+        : String(assignmentSnapshot.locationId)
+      : row.locationId,
+    locationName: hasSnapshotField("locationName")
+      ? assignmentSnapshot.locationName == null
+        ? null
+        : String(assignmentSnapshot.locationName)
       : row.locationName || null,
     specialties: Array.isArray(assignmentSnapshot.specialties)
       ? assignmentSnapshot.specialties.map(String)
-      : [],
-    assignmentHistoryQuality: String(assignmentSnapshot.historyQuality || "unverified"),
+      : Array.isArray(row.specialties)
+        ? row.specialties.map(String)
+        : [],
+    assignmentHistoryQuality,
+    locationHistoryQuality,
+    specialtyHistoryQuality,
     status: row.status,
     attendanceSource: row.attendanceSource,
     scheduleType: row.scheduleType,
