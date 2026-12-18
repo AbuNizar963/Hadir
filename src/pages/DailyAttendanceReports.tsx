@@ -483,7 +483,7 @@ export default function DailyAttendanceReports() {
         ? locationsById.get(locationId)
         : undefined;
       const locationName = locationId
-        ? String(configuredLocation?.name || "موقع غير متاح (" + locationId + ")").trim()
+        ? String(configuredLocation?.name || row.locationName || "موقع غير متاح (" + locationId + ")").trim()
         : "غير محدد";
       const groupId = locationId || `name:${locationName}`;
       const configuredColor = (
