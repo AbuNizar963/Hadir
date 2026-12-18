@@ -28,7 +28,7 @@ import {
   resolveScheduleAssignment,
 } from "./schedules";
 import { pairEvents, type PairingResult } from "./pairing";
-import { resolveEffectiveAttendancePolicy } from "./policies";
+import { resolveEffectiveAttendancePolicies } from "./policies";
 import { applyCorrections, activeEvents } from "./corrections";
 import {
   combineEvaluations,
@@ -45,7 +45,6 @@ import {
   getConfiguredSystemTimeZone,
 } from "../system-timezone";
 import {
-  getEmployee,
   employeeStatusFromLifecycle,
   listEmployeeLifecycleEvents,
   listCorrections,
@@ -92,6 +91,9 @@ type EmployeeRow = EmployeeRecord & {
   rotationDaysOn?: number | null;
   rotationDaysOff?: number | null;
   gracePeriodMinutes?: number | null;
+  organizationId: string | null;
+  branchId: string | null;
+  departmentId: string | null;
 };
 
 function legacyWorkDays(json: string | null | undefined): number[] {
@@ -182,16 +184,44 @@ export function legacyAssignment(employee: EmployeeRow): ScheduleAssignment {
   };
 }
 
+const EMPLOYEE_ROW_SELECT = `
+  SELECT
+    id,
+    name,
+    job_number AS jobNumber,
+    status,
+    location_id AS locationId,
+    schedule_type AS scheduleType,
+    work_start_time AS workStartTime,
+    work_end_time AS workEndTime,
+    work_days_json AS workDaysJson,
+    rotation_start_date AS rotationStartDate,
+    rotation_days_on AS rotationDaysOn,
+    rotation_days_off AS rotationDaysOff,
+    grace_period_minutes AS gracePeriodMinutes,
+    organization_id AS organizationId,
+    branch_id AS branchId,
+    department_id AS departmentId
+  FROM employees
+`;
+
 async function employeeRow(
   env: EngineEnv,
   employeeId: string,
 ): Promise<EmployeeRow | null> {
   const row = await env.DB.prepare(
-    "SELECT id,name,job_number AS jobNumber,status,location_id AS locationId,schedule_type AS scheduleType,work_start_time AS workStartTime,work_end_time AS workEndTime,work_days_json AS workDaysJson,rotation_start_date AS rotationStartDate,rotation_days_on AS rotationDaysOn,rotation_days_off AS rotationDaysOff,grace_period_minutes AS gracePeriodMinutes FROM employees WHERE id=? LIMIT 1",
+    `${EMPLOYEE_ROW_SELECT} WHERE id=? LIMIT 1`,
   )
     .bind(employeeId)
     .first<EmployeeRow>();
   return row || null;
+}
+
+async function listEmployeeRows(env: EngineEnv): Promise<EmployeeRow[]> {
+  const rows = await env.DB.prepare(
+    `${EMPLOYEE_ROW_SELECT} ORDER BY name`,
+  ).all<EmployeeRow>();
+  return rows.results || [];
 }
 
 async function holidayDatesFor(
@@ -336,6 +366,7 @@ export async function evaluateEmployee(
     persist?: boolean;
     reason?: string;
   } = {},
+  preloadedEmployee?: EmployeeRow,
 ): Promise<EmployeeEvaluation | null> {
   const resetCutoff = await env.DB.prepare(
     "SELECT value FROM settings WHERE key='operational.reset_from_day' LIMIT 1",
@@ -344,9 +375,8 @@ export async function evaluateEmployee(
   if (operationalStart && toDay < operationalStart) return null;
   if (operationalStart && fromDay < operationalStart) fromDay = operationalStart;
 
-  const employee = await employeeRow(env, employeeId);
+  const employee = preloadedEmployee ?? (await employeeRow(env, employeeId));
   if (!employee) return null;
-  const fallbackPolicy = options.policy || await resolveEffectiveAttendancePolicy(env.DB, employeeId, fromDay);
   const asOf = options.asOf || new Date();
   const timezone = await systemTimeZone(env);
   const resolver = await timeZoneResolver(env, timezone);
@@ -382,11 +412,10 @@ export async function evaluateEmployee(
     timezone,
   );
   const policyDates = [...new Set([fromDay, ...occurrences.map((occurrence) => occurrence.date)])];
-  const resolvedPolicies = await Promise.all(policyDates.map(async (date) => [
-    date,
-    options.policy || await resolveEffectiveAttendancePolicy(env.DB, employeeId, date),
-  ] as const));
-  const policyByDate = new Map<string, AttendancePolicy>(resolvedPolicies);
+  const policyByDate = options.policy
+    ? new Map(policyDates.map((date) => [date, options.policy!] as const))
+    : await resolveEffectiveAttendancePolicies(env.DB, employee, policyDates);
+  const fallbackPolicy = policyByDate.get(fromDay) || DEFAULT_POLICY;
   const policiesForPairing = [...policyByDate.values()];
   const pairingPolicy: AttendancePolicy = {
     ...fallbackPolicy,
@@ -470,6 +499,7 @@ export async function evaluateEmployees(
     persist?: boolean;
     reason?: string;
   } = {},
+  preloadedEmployees?: ReadonlyMap<string, EmployeeRow>,
 ): Promise<EmployeeEvaluation[]> {
   // Keep persisted recalculations sequential: a failure must not leave a
   // larger set of concurrently-written employee evaluations behind.
@@ -482,6 +512,7 @@ export async function evaluateEmployees(
         fromDay,
         toDay,
         options,
+        preloadedEmployees?.get(employeeId),
       );
       if (result) results.push(result);
     }
@@ -507,6 +538,7 @@ export async function evaluateEmployees(
           fromDay,
           toDay,
           options,
+          preloadedEmployees?.get(employeeIds[index]),
         );
       } catch (error) {
         if (!failed) {
@@ -535,19 +567,26 @@ export async function buildDayStatus(
   day: string,
   options: { employeeIds?: string[]; asOf?: Date } = {},
 ): Promise<DayStatusRow[]> {
-  const employees = options.employeeIds
-    ? ((
-        await Promise.all(
-          options.employeeIds.map((id) => getEmployee(env.DB, id)),
-        )
-      ).filter(Boolean) as EmployeeRecord[])
-    : await listEmployees(env.DB);
+  const preloadedEmployees =
+    options.employeeIds === undefined
+      ? await listEmployeeRows(env)
+      : undefined;
+  const employeeIds =
+    options.employeeIds ?? preloadedEmployees!.map((employee) => employee.id);
+  const preloadedById = preloadedEmployees
+    ? new Map(preloadedEmployees.map((employee) => [employee.id, employee]))
+    : undefined;
+  const evaluations = await evaluateEmployees(
+    env,
+    employeeIds,
+    day,
+    day,
+    { asOf: options.asOf },
+    preloadedById,
+  );
   const rows: DayStatusRow[] = [];
-  for (const employee of employees) {
-    const result = await evaluateEmployee(env, employee.id, day, day, {
-      asOf: options.asOf,
-    });
-    if (!result) continue;
+  for (const result of evaluations) {
+    const employee = result.employee;
     const dayStart = startOfLocalDay(day, result.timezone);
     const dayEnd = endOfLocalDay(day, result.timezone);
     const relevant = result.evaluations.filter(({ evaluation }) => {
