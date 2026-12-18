@@ -34,7 +34,7 @@ test("AI request rejects malformed JSON before context loading", async () => {
 
 test("AI request rejects missing and non-string questions", async () => {
   for (const body of [{}, { question: 42 }, { question: "   " }]) {
-    const result = await readAIQuestion(JSON.stringify(body));
+    const result = await readAIQuestion(request(JSON.stringify(body)));
     assert.equal(result.ok, false);
     if (!result.ok) assert.equal(result.status, 400);
   }
