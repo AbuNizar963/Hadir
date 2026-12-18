@@ -193,10 +193,11 @@ export default {
           "employee_location_history_before_update",
           "employee_location_history_after_update",
           "employee_location_history_delete",
+          "employee_location_history_location_rename",
         ] as const;
         const triggerRows = await env.DB
           .prepare(
-            "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (?,?,?,?,?,?,?,?,?,?)",
+            "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (?,?,?,?,?,?,?,?,?,?,?)",
           )
           .bind(...requiredTriggers)
           .all<{ name: string }>();
