@@ -85,7 +85,11 @@ export type RealtimeSession = {
   branchId: string | null;
   departmentId: string | null;
   role: string;
+  /** Absolute authorization lease expiry; reconnect revalidates the D1-backed session. */
+  authorizationExpiresAt: number;
 };
+
+const REALTIME_AUTHORIZATION_LEASE_MS = 2 * 60 * 1000;
 
 function isAdministrator(role: string): boolean {
   return ["owner", "manager", "supervisor"].includes(role);
@@ -168,9 +172,12 @@ export class HadirRealtime {
           const session = socket.deserializeAttachment() as RealtimeSession;
           if (
             session?.connectionId && session.userId && session.organizationId &&
-            session.role
+            session.role && Number.isFinite(session.authorizationExpiresAt) &&
+            session.authorizationExpiresAt > Date.now()
           ) {
             this.sessions.set(session.connectionId, { session, socket });
+          } else {
+            socket.close(1012, "Realtime session requires reauthentication");
           }
         } catch {
           socket.close(1008, "Invalid realtime session state");
@@ -185,6 +192,36 @@ export class HadirRealtime {
 
   webSocketError(socket: WebSocket): void {
     this.removeSocket(socket);
+  }
+
+  /** Close sockets whose short authorization lease expired; reconnect revalidates D1. */
+  async alarm(): Promise<void> {
+    this.expireStaleSessions(Date.now());
+    await this.scheduleAuthorizationExpiryAlarm();
+  }
+
+  private expireStaleSessions(now: number): void {
+    for (const [connectionId, entry] of this.sessions) {
+      if (entry.session.authorizationExpiresAt > now) continue;
+      this.sessions.delete(connectionId);
+      try {
+        entry.socket.close(1012, "Realtime authorization expired; reconnect");
+      } catch {
+        // The socket may already be closed; its session has still been removed.
+      }
+    }
+  }
+
+  private async scheduleAuthorizationExpiryAlarm(): Promise<void> {
+    let nextExpiry = Number.POSITIVE_INFINITY;
+    for (const { session } of this.sessions.values()) {
+      nextExpiry = Math.min(nextExpiry, session.authorizationExpiresAt);
+    }
+    if (Number.isFinite(nextExpiry)) {
+      await this.state.storage.setAlarm(nextExpiry);
+    } else {
+      await this.state.storage.deleteAlarm();
+    }
   }
 
   private removeSocket(socket: WebSocket): void {
@@ -386,6 +423,7 @@ export class HadirRealtime {
         branchId,
         departmentId,
         role,
+        authorizationExpiresAt: Date.now() + REALTIME_AUTHORIZATION_LEASE_MS,
       };
 
       const pair = new WebSocketPair();
@@ -399,6 +437,13 @@ export class HadirRealtime {
         server.accept();
       }
       registerRealtimeSession(this.sessions, session, server);
+      try {
+        await this.scheduleAuthorizationExpiryAlarm();
+      } catch {
+        this.removeSocket(server);
+        server.close(1011, "Unable to schedule authorization expiry");
+        return new Response("Realtime connection unavailable", { status: 503 });
+      }
 
       server.send(
         JSON.stringify({
@@ -461,6 +506,7 @@ export class HadirRealtime {
         return new Response("Invalid realtime event envelope", { status: 400 });
       }
 
+      this.expireStaleSessions(Date.now());
       const message = JSON.stringify(event);
       const result = broadcastScopedRealtimeSessions(
         this.sessions,
