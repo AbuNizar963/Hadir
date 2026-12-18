@@ -122,12 +122,12 @@ export async function materializeDay(
   const end = localMidnightUtc(addDays(day, 8), timezone).toISOString();
   const eventsResult = employeeId
     ? await env.DB.prepare(
-        "SELECT id,employee_id AS employeeId,type,timestamp FROM attendance WHERE timestamp>=? AND timestamp<? AND employee_id=? ORDER BY timestamp ASC",
+        "SELECT id,employee_id AS employeeId,type,timestamp,location_id AS locationId FROM attendance WHERE timestamp>=? AND timestamp<? AND employee_id=? ORDER BY timestamp ASC",
       )
         .bind(start, end, employeeId)
         .all<any>()
     : await env.DB.prepare(
-        "SELECT id,employee_id AS employeeId,type,timestamp FROM attendance WHERE timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
+        "SELECT id,employee_id AS employeeId,type,timestamp,location_id AS locationId FROM attendance WHERE timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
       )
         .bind(start, end)
         .all<any>();
@@ -138,6 +138,30 @@ export async function materializeDay(
     const list = eventsByEmployee.get(id) || [];
     list.push(event);
     eventsByEmployee.set(id, list);
+  }
+  const locationHistoryByEmployee = new Map<string, string | null>();
+  for (let offset = 0; offset < ids.length; offset += chunkSize) {
+    const chunk = ids.slice(offset, offset + chunkSize);
+    const placeholders = chunk.map(() => "?").join(",");
+    const historyResult = await env.DB.prepare(
+      `SELECT employee_id AS employeeId,location_id AS locationId
+         FROM employee_location_history
+        WHERE effective_from < ?
+          AND (effective_to IS NULL OR effective_to >= ?)
+          AND employee_id IN (${placeholders})
+        ORDER BY effective_from DESC, effective_to IS NULL DESC`,
+    )
+      .bind(
+        localMidnightUtc(addDays(day, 1), timezone).toISOString(),
+        localMidnightUtc(day, timezone).toISOString(),
+        ...chunk,
+      )
+      .all<any>();
+    for (const history of historyResult.results || []) {
+      const employeeKey = String(history.employeeId || "");
+      if (!locationHistoryByEmployee.has(employeeKey))
+        locationHistoryByEmployee.set(employeeKey, history.locationId ? String(history.locationId) : null);
+    }
   }
   const requestResult = employeeId
     ? await env.DB.prepare(
@@ -396,7 +420,9 @@ export async function materializeDay(
         id,
         String(e.jobNumber || ""),
         String(e.employeeName || ""),
-        e.locationId || null,
+        (events.find((event) => String(event.type).toLowerCase() === "check-in")?.locationId ||
+          locationHistoryByEmployee.get(id) ||
+          (day === today ? e.locationId : null)) || null,
         String(e.status || "INVALID") === "OPEN"
           ? "PRESENT"
           : String(e.status || "INVALID"),
