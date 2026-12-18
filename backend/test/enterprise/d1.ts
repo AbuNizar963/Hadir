@@ -280,6 +280,12 @@ export class TestD1 {
         "utf8",
       ),
     );
+    this.exec(
+      readFileSync(
+        resolve(process.cwd(), "migrations/0055_employee_location_history.sql"),
+        "utf8",
+      ),
+    );
   }
 
   exec(sql: string): void {
