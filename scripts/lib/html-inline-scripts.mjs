@@ -1,9 +1,9 @@
 /**
  * Extract non-empty inline script bodies from an HTML document.
  *
- * A forward-only scanner is used instead of a backtracking regular expression.
- * Tag searches compare ASCII characters without changing the source string,
- * preserving offsets even when the document contains non-ASCII text.
+ * The scanner advances monotonically through the source. It avoids regular
+ * expressions and repeated searches over the remaining document, keeping the
+ * work linear in the input size (apart from constant-size tag comparisons).
  */
 
 function isWhitespace(character) {
@@ -33,11 +33,49 @@ function matchesAsciiCaseInsensitive(input, position, expected) {
   return true;
 }
 
-function indexOfAsciiCaseInsensitive(input, expected, start) {
-  const lastPossibleStart = input.length - expected.length;
+function findNextScriptStart(html, start) {
+  let index = start;
 
-  for (let index = start; index <= lastPossibleStart; index += 1) {
-    if (matchesAsciiCaseInsensitive(input, index, expected)) return index;
+  while (index < html.length) {
+    if (
+      html[index] === "<" &&
+      html[index + 1] === "!" &&
+      html[index + 2] === "-" &&
+      html[index + 3] === "-"
+    ) {
+      index += 4;
+
+      while (
+        index + 2 < html.length &&
+        !(
+          html[index] === "-" &&
+          html[index + 1] === "-" &&
+          html[index + 2] === ">"
+        )
+      ) {
+        index += 1;
+      }
+
+      if (index + 2 >= html.length) return -1;
+      index += 3;
+      continue;
+    }
+
+    if (
+      html[index] === "<" &&
+      matchesAsciiCaseInsensitive(html, index, "<script")
+    ) {
+      const boundary = html[index + 7];
+      if (
+        boundary === ">" ||
+        boundary === undefined ||
+        isWhitespace(boundary)
+      ) {
+        return index;
+      }
+    }
+
+    index += 1;
   }
 
   return -1;
@@ -117,20 +155,25 @@ function hasSourceAttribute(html, start, end) {
 }
 
 function findClosingScriptTag(html, start) {
-  let candidate = indexOfAsciiCaseInsensitive(html, "</script", start);
+  let index = start;
 
-  while (candidate !== -1) {
-    const boundary = html[candidate + 8];
+  while (index < html.length) {
     if (
-      boundary === ">" ||
-      boundary === "/" ||
-      boundary === undefined ||
-      isWhitespace(boundary)
+      html[index] === "<" &&
+      matchesAsciiCaseInsensitive(html, index, "</script")
     ) {
-      return candidate;
+      const boundary = html[index + 8];
+      if (
+        boundary === ">" ||
+        boundary === "/" ||
+        boundary === undefined ||
+        isWhitespace(boundary)
+      ) {
+        return index;
+      }
     }
 
-    candidate = indexOfAsciiCaseInsensitive(html, "</script", candidate + 8);
+    index += 1;
   }
 
   return -1;
@@ -150,27 +193,8 @@ export function extractInlineScripts(html) {
   let cursor = 0;
 
   while (cursor < html.length) {
-    const commentStart = html.indexOf("<!--", cursor);
-    const scriptStart = indexOfAsciiCaseInsensitive(html, "<script", cursor);
-
-    if (commentStart !== -1 && (scriptStart === -1 || commentStart < scriptStart)) {
-      const commentEnd = html.indexOf("-->", commentStart + 4);
-      if (commentEnd === -1) break;
-      cursor = commentEnd + 3;
-      continue;
-    }
-
+    const scriptStart = findNextScriptStart(html, cursor);
     if (scriptStart === -1) break;
-
-    const nameBoundary = html[scriptStart + 7];
-    if (
-      nameBoundary !== ">" &&
-      nameBoundary !== undefined &&
-      !isWhitespace(nameBoundary)
-    ) {
-      cursor = scriptStart + 1;
-      continue;
-    }
 
     const openingTagEnd = findTagEnd(html, scriptStart + 7);
     if (openingTagEnd === -1) break;
