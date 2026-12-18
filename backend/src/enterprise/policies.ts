@@ -168,7 +168,7 @@ export async function resolveEffectiveAttendancePolicies(
     for (const date of dates) {
       const row = policies.find((candidate) =>
         candidate.effectiveFrom <= date &&
-        (!candidate.effectiveTo || candidate.effectiveTo >= date),
+        (candidate.effectiveTo === null || candidate.effectiveTo >= date),
       );
       resolved.set(date, validatedPolicy(row || null));
     }
