@@ -9,6 +9,10 @@ test("safe JSON serialization removes stack fields at every depth", () => {
       message: "request failed",
       stack: "private stack trace",
       componentStack: "private component trace",
+      stack_trace: "private snake-case trace",
+      component_stack_trace: "private component trace",
+      stackTrace: "private camel-case trace",
+      backstackCount: 2,
     },
   });
 
@@ -16,12 +20,20 @@ test("safe JSON serialization removes stack fields at every depth", () => {
     ok: true,
     details: {
       message: "request failed",
+      backstackCount: 2,
     },
   });
 });
 
-test("safe JSON serialization replaces Error instances with a generic summary", () => {
-  const error = new Error("database password or internal query details");
+test("safe JSON serialization replaces Error instances before custom toJSON runs", () => {
+  const error = new Error("private database and query details") as Error & {
+    toJSON?: () => unknown;
+  };
+  error.toJSON = () => ({
+    message: error.message,
+    stack: "private custom stack trace",
+  });
+
   const serialized = safeJsonStringify({
     error,
     nested: { cause: new TypeError("private implementation detail") },
@@ -34,7 +46,7 @@ test("safe JSON serialization replaces Error instances with a generic summary", 
     },
     nested: {
       cause: {
-        name: "TypeError",
+        name: "Error",
         message: "حدث خطأ داخلي.",
       },
     },
@@ -42,12 +54,40 @@ test("safe JSON serialization replaces Error instances with a generic summary", 
   assert.equal(serialized.includes("private"), false);
 });
 
-test("safe JSON serialization preserves ordinary API payloads", () => {
+test("safe JSON serialization preserves ordinary API values without mutating input", () => {
   const payload = {
     ok: true,
     employee: { id: "employee-1", name: "Test", role: "staff" },
     count: 3,
+    generatedAt: new Date("2026-12-18T00:00:00.000Z"),
+    reportUrl: new URL("https://example.test/reports/1"),
+  };
+  const original = {
+    ...payload,
+    employee: { ...payload.employee },
   };
 
-  assert.deepEqual(JSON.parse(safeJsonStringify(payload)), payload);
+  const serialized = safeJsonStringify(payload);
+
+  assert.deepEqual(JSON.parse(serialized), {
+    ok: true,
+    employee: { id: "employee-1", name: "Test", role: "staff" },
+    count: 3,
+    generatedAt: "2026-12-18T00:00:00.000Z",
+    reportUrl: "https://example.test/reports/1",
+  });
+  assert.deepEqual(payload, original);
+});
+
+test("safe JSON serialization handles circular references without exposing stack data", () => {
+  const payload: { name: string; stack?: string; self?: unknown } = {
+    name: "report",
+    stack: "private stack trace",
+  };
+  payload.self = payload;
+
+  assert.deepEqual(JSON.parse(safeJsonStringify(payload)), {
+    name: "report",
+    self: "[Circular]",
+  });
 });
