@@ -108,6 +108,7 @@ export class TestD1 {
             ${options.allowInactiveEmployeeStatus ? ", 'inactive'" : ""}
           )
         ),
+        specialties_json TEXT NOT NULL DEFAULT '[]',
         location_id TEXT,
         organization_id TEXT,
         branch_id TEXT,
