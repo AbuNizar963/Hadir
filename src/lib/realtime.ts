@@ -1,4 +1,6 @@
 import { getBackendApiUrl } from "@/lib/apiUrl";
+import { getRealtimeReconnectDelay } from "./realtimeBackoff";
+
 const API_URL = getBackendApiUrl();
 
 let socket: WebSocket | null = null;
@@ -6,6 +8,7 @@ let reconnectTimer: number | null = null;
 let pollTimer: number | null = null;
 let stopped = false;
 let connected = false;
+let reconnectAttempts = 0;
 
 function getToken(): string {
   if (typeof window === "undefined") return "";
@@ -27,6 +30,32 @@ function clearPoll() {
   }
 
   pollTimer = null;
+}
+
+function clearReconnectTimer() {
+  if (reconnectTimer !== null && typeof window !== "undefined") {
+    window.clearTimeout(reconnectTimer);
+  }
+
+  reconnectTimer = null;
+}
+
+function scheduleReconnect() {
+  if (
+    stopped ||
+    typeof window === "undefined" ||
+    socket ||
+    reconnectTimer !== null
+  ) {
+    return;
+  }
+
+  const delay = getRealtimeReconnectDelay(reconnectAttempts);
+  reconnectAttempts = Math.min(reconnectAttempts + 1, 32);
+  reconnectTimer = window.setTimeout(() => {
+    reconnectTimer = null;
+    connect();
+  }, delay);
 }
 
 function scheduleFallbackPoll() {
@@ -57,6 +86,7 @@ function scheduleFallbackPoll() {
 function connect() {
   if (stopped || typeof window === "undefined" || socket) return;
 
+  clearReconnectTimer();
   const token = getToken();
   if (!token) {
     connected = false;
@@ -90,6 +120,8 @@ function connect() {
     };
 
     ws.onopen = () => {
+      clearReconnectTimer();
+      reconnectAttempts = 0;
       connected = true;
       clearPoll();
       window.dispatchEvent(
@@ -112,12 +144,7 @@ function connect() {
       );
       scheduleFallbackPoll();
 
-      if (!stopped && reconnectTimer === null) {
-        reconnectTimer = window.setTimeout(() => {
-          reconnectTimer = null;
-          connect();
-        }, 30000);
-      }
+      scheduleReconnect();
     };
 
     ws.onerror = () => {
@@ -130,6 +157,7 @@ function connect() {
   } catch {
     connected = false;
     scheduleFallbackPoll();
+    scheduleReconnect();
   }
 }
 
@@ -146,11 +174,8 @@ export function stopRealtimeSync() {
   socket?.close();
   socket = null;
 
-  if (reconnectTimer !== null) {
-    window.clearTimeout(reconnectTimer);
-  }
-
-  reconnectTimer = null;
+  clearReconnectTimer();
+  reconnectAttempts = 0;
   clearPoll();
 }
 
@@ -165,6 +190,8 @@ if (typeof window !== "undefined") {
       ].includes(event.key || "")
     ) {
       clearPoll();
+      clearReconnectTimer();
+      reconnectAttempts = 0;
       socket?.close();
       socket = null;
       connected = false;
