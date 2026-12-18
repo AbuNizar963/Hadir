@@ -99,7 +99,7 @@ class ProductionReportingSchemaPreflightTests(unittest.TestCase):
             ),
         ]
 
-        self.assertEqual(query_d1("SELECT 1 AS ready"), [{"ready": 1}])
+        self.assertEqual(query_d1(), [{"ready": 1}])
         self.assertEqual(run_mock.call_count, 2)
         sleep_mock.assert_called_once_with(1)
 
@@ -131,7 +131,7 @@ class ProductionReportingSchemaPreflightTests(unittest.TestCase):
         )
 
         with self.assertRaisesRegex(RuntimeError, "SQLITE_ERROR"):
-            query_d1("SELECT * FROM missing_table")
+            query_d1()
 
         run_mock.assert_called_once()
         sleep_mock.assert_not_called()
