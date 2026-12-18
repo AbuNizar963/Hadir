@@ -56,7 +56,7 @@ test("Gemini is called only when its provider is explicitly selected", async () 
   let geminiCalls = 0;
   globalThis.fetch = (async (input) => {
     geminiCalls += 1;
-    assert.match(String(input), /generativelanguage\.googleapis\.com/);
+    assert.match(String(input), /^https:\/\/generativelanguage\.googleapis\.com(?:\/|$)/);
     return new Response(
       JSON.stringify({
         candidates: [{ content: { parts: [{ text: "تم التحليل عبر Gemini" }] } }],
