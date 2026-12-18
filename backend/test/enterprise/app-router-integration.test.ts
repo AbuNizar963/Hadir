@@ -600,7 +600,9 @@ test("deleting a non-main location reassigns employees to headquarters and remov
     INSERT OR IGNORE INTO locations(id,name,lat,lng,radius_meters)
       VALUES ('main','المقر الرئيسي',0,0,100),('branch-delete','فرع للحذف',1,1,100);
     INSERT INTO employees(id,job_number,name,status,location_id)
-      VALUES ('delete-location-employee','9902','موظف الفرع','active','branch-delete');
+      VALUES
+        ('delete-location-employee','9902','موظف الفرع الأول','active','branch-delete'),
+        ('delete-location-employee-2','9904','موظف الفرع الثاني','active','branch-delete');
     INSERT INTO settings(key,value) VALUES('locationColors','{"branch-delete":"#dc2626"}')
       ON CONFLICT(key) DO UPDATE SET value=excluded.value;
     INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at)
@@ -623,6 +625,10 @@ test("deleting a non-main location reassigns employees to headquarters and remov
     "SELECT location_id AS locationId FROM employees WHERE id='delete-location-employee'",
   ).first<any>();
   assert.equal(employee.locationId, "main");
+  const reassignedCount = await DB.prepare(
+    "SELECT COUNT(*) AS count FROM employees WHERE location_id='main' AND id IN ('delete-location-employee','delete-location-employee-2')",
+  ).first<{ count: number }>();
+  assert.equal(Number(reassignedCount?.count || 0), 2);
   const retainedHistory = await DB.prepare(
     "SELECT location_name FROM employee_location_history WHERE employee_id='delete-location-employee' AND location_id='branch-delete' ORDER BY rowid DESC LIMIT 1",
   ).first<{ location_name: string }>();
