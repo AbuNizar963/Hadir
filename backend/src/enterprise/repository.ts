@@ -197,6 +197,36 @@ function employeeIdGroups(
   return groups;
 }
 
+
+// Keep batched D1 reads bounded so large employee scopes do not fan out
+// hundreds of simultaneous queries against the same database binding.
+const MAX_CONCURRENT_D1_READS = 4;
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  mapper: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const workerCount = Math.min(
+    items.length,
+    Math.max(1, Math.floor(concurrency)),
+  );
+
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (true) {
+        const index = nextIndex++;
+        if (index >= items.length) return;
+        results[index] = await mapper(items[index], index);
+      }
+    }),
+  );
+
+  return results;
+}
+
 export async function listTimeEvents(
   db: D1Database,
   options: {
@@ -209,8 +239,10 @@ export async function listTimeEvents(
   const groups = options.employeeId
     ? [[options.employeeId]]
     : employeeIdGroups(options.employeeIds);
-  const results = await Promise.all(
-    groups.map(async (employeeIds) => {
+  const results = await mapWithConcurrency(
+    groups,
+    MAX_CONCURRENT_D1_READS,
+    async (employeeIds) => {
       const params: unknown[] = [
         options.from,
         options.to,
@@ -232,8 +264,7 @@ export async function listTimeEvents(
         .bind(...params)
         .all<EventRow>();
       return (rows.results || []).map(rowToEvent);
-    }),
-  );
+    });
   return results
     .flat()
     .sort(
@@ -288,8 +319,10 @@ export async function listCorrections(
   const groups = options.employeeId
     ? [[options.employeeId]]
     : employeeIdGroups(options.employeeIds);
-  const results = await Promise.all(
-    groups.map(async (employeeIds) => {
+  const results = await mapWithConcurrency(
+    groups,
+    MAX_CONCURRENT_D1_READS,
+    async (employeeIds) => {
       const params: unknown[] = [
         options.from,
         options.to,
@@ -311,8 +344,7 @@ export async function listCorrections(
         .bind(...params)
         .all<CorrectionRow>();
       return (rows.results || []).map(rowToCorrection);
-    }),
-  );
+    });
   return results.flat().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
@@ -675,8 +707,10 @@ export async function listEvaluations(
   const groups = options.employeeId
     ? [[options.employeeId]]
     : employeeIdGroups(options.employeeIds);
-  const resultGroups = await Promise.all(
-    groups.map(async (employeeIds) => {
+  const resultGroups = await mapWithConcurrency(
+    groups,
+    MAX_CONCURRENT_D1_READS,
+    async (employeeIds) => {
       const params: unknown[] = [options.fromDay, options.toDay];
       let sql =
         "SELECT * FROM attendance_evaluations WHERE attendance_day>=? AND attendance_day<=?";
@@ -693,8 +727,7 @@ export async function listEvaluations(
         .bind(...params)
         .all<any>();
       return rows.results || [];
-    }),
-  );
+    });
   const allRows = resultGroups
     .flat()
     .sort(
