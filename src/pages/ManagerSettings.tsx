@@ -220,6 +220,24 @@ const displayHolidayCountry = (country: { code: string; name: string }) => {
     return country.name;
   }
 };
+const LOCATION_COLOR_OPTIONS = [
+  { value: "#2563eb", label: "أزرق" },
+  { value: "#dc2626", label: "أحمر" },
+  { value: "#16a34a", label: "أخضر" },
+  { value: "#ca8a04", label: "أصفر" },
+  { value: "#111827", label: "أسود" },
+  { value: "#0ea5e9", label: "سماوي" },
+  { value: "#7c3aed", label: "بنفسجي" },
+  { value: "#db2777", label: "وردي" },
+  { value: "#ea580c", label: "برتقالي" },
+  { value: "#0f766e", label: "فيروزي داكن" },
+  { value: "#65a30d", label: "أخضر ليموني" },
+  { value: "#92400e", label: "بني" },
+  { value: "#64748b", label: "رمادي" },
+  { value: "#1d4ed8", label: "أزرق داكن" },
+  { value: "#be123c", label: "قرمزي" },
+] as const;
+
 type SettingsTab =
   | "profile"
   | "locations"
@@ -1331,9 +1349,14 @@ export default function ManagerSettings() {
                             </Field>
                             <Field label="لون دبوس الموقع في التقارير">
                               <div className="mt-1 flex flex-wrap items-center gap-3 rounded-xl border border-border/70 bg-background px-3 py-2">
-                                <input type="color" value={locColor || "#2563eb"} onChange={(e) => setLocColor(e.target.value)} aria-label="اختر لون دبوس الموقع" className="h-9 w-12 cursor-pointer rounded-md border-0 bg-transparent p-0" />
-                                <span className="text-xs text-muted-foreground">{locColor ? "لون مخصص" : "اللون الافتراضي حسب ترتيب المواقع"}</span>
-                                {locColor && <button type="button" className="text-xs font-bold text-primary" onClick={() => setLocColor("")}>استعادة الافتراضي</button>}
+                                <select className="input min-w-0 flex-1" value={locColor} onChange={(event) => setLocColor(event.target.value)} aria-label="اختر لون دبوس الموقع">
+                                  <option value="">لون تلقائي ثابت للموقع</option>
+                                  {LOCATION_COLOR_OPTIONS.map((option) => (
+                                    <option key={option.value} value={option.value}>{option.label}</option>
+                                  ))}
+                                </select>
+                                <input type="color" value={locColor || "#2563eb"} onChange={(e) => setLocColor(e.target.value)} aria-label="اختيار لون مخصص" className="h-9 w-12 cursor-pointer rounded-md border-0 bg-transparent p-0" />
+                                {locColor && <span className="h-7 w-7 rounded-full border border-border" style={{ backgroundColor: locColor }} aria-label="معاينة اللون" />}
                               </div>
                             </Field>
                           </div>
