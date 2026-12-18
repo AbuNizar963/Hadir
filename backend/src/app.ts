@@ -1057,15 +1057,16 @@ export default {
       const lat = coordinate(b.lat);
       const lng = coordinate(b.lng);
       const radiusMeters = Number(Number(b.radiusMeters).toFixed(2));
+      const hasColorUpdate = Object.prototype.hasOwnProperty.call(b, "color");
       if (
-        b.color !== undefined &&
+        hasColorUpdate &&
         b.color !== null &&
         typeof b.color !== "string"
       ) {
         return json({ error: "لون الموقع غير صالح" }, 400, origin);
       }
       const color = typeof b.color === "string" ? b.color.trim() : "";
-      if (color && !/^#[\da-f]{6}$/i.test(color)) {
+      if (hasColorUpdate && color && !/^#[\da-f]{6}$/i.test(color)) {
         return json({ error: "لون الموقع يجب أن يكون بصيغة HEX صحيحة" }, 400, origin);
       }
       const normalizedColor = color.toLowerCase();
@@ -1084,20 +1085,22 @@ export default {
       ) {
         return json({ error: "بيانات الموقع غير صحيحة" }, 400, origin);
       }
-      const colorSetting = await env.DB.prepare(
-        "SELECT value FROM settings WHERE key='locationColors' LIMIT 1",
-      ).first<{ value: string }>();
-      try {
-        const parsed = JSON.parse(String(colorSetting?.value || "{}"));
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-          throw new Error("Invalid location color map");
+      if (hasColorUpdate) {
+        const colorSetting = await env.DB.prepare(
+          "SELECT value FROM settings WHERE key='locationColors' LIMIT 1",
+        ).first<{ value: string }>();
+        try {
+          const parsed = JSON.parse(String(colorSetting?.value || "{}"));
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            throw new Error("Invalid location color map");
+          }
+        } catch {
+          return json(
+            { error: "تعذر قراءة ألوان المواقع؛ لم يتم حفظ أي تغيير" },
+            409,
+            origin,
+          );
         }
-      } catch {
-        return json(
-          { error: "تعذر قراءة ألوان المواقع؛ لم يتم حفظ أي تغيير" },
-          409,
-          origin,
-        );
       }
 
       const existingLocation = await env.DB.prepare(
@@ -1168,13 +1171,18 @@ export default {
         env.DB.prepare(
           "INSERT INTO locations(id,name,lat,lng,radius_meters) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,lat=excluded.lat,lng=excluded.lng,radius_meters=excluded.radius_meters",
         ).bind(id, name, lat, lng, radiusMeters),
-        env.DB.prepare(
-          "INSERT INTO settings(key,value) VALUES('locationColors','{}') ON CONFLICT(key) DO NOTHING",
-        ),
-        env.DB.prepare(
-          "UPDATE settings SET value=json_patch(value,json_object(?,?)) WHERE key='locationColors'",
-        ).bind(id, normalizedColor || null),
       );
+
+      if (hasColorUpdate) {
+        statements.push(
+          env.DB.prepare(
+            "INSERT INTO settings(key,value) VALUES('locationColors','{}') ON CONFLICT(key) DO NOTHING",
+          ),
+          env.DB.prepare(
+            "UPDATE settings SET value=json_patch(value,json_object(?,?)) WHERE key='locationColors'",
+          ).bind(id, normalizedColor || null),
+        );
+      }
 
       try {
         await env.DB.batch(statements);
@@ -1195,7 +1203,7 @@ export default {
             lat,
             lng,
             radiusMeters,
-            ...(normalizedColor ? { color: normalizedColor } : {}),
+            ...(hasColorUpdate && normalizedColor ? { color: normalizedColor } : {}),
           },
         },
         200,
