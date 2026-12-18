@@ -596,6 +596,11 @@ async function saveEmployee(
       for (const row of locationRows.results || [])
         locationNameById.set(String(row.id), String(row.name));
     }
+    const nextLocationId =
+      locationChange.to == null ? null : String(locationChange.to).trim();
+    if (nextLocationId && !locationNameById.has(nextLocationId)) {
+      return json({ error: "موقع العمل المحدد غير موجود" }, 400, o);
+    }
     locationNames = {
       from: locationChange.from == null ? null : locationNameById.get(String(locationChange.from)) || null,
       to: locationChange.to == null ? null : locationNameById.get(String(locationChange.to)) || null,
