@@ -1052,16 +1052,38 @@ export default {
       if (!actor || !["owner", "manager"].includes(actor.role))
         return json({ error: "المالك أو المدير فقط" }, 403, origin);
       const b = (await req.json().catch(() => ({}))) as any;
-      const id = String(b.id || uid()),
-        name = String(b.name || "").trim(),
-        lat = coordinate(b.lat),
-        lng = coordinate(b.lng),
-        radiusMeters = Number(Number(b.radiusMeters).toFixed(2)),
-        color = typeof b.color === "string" && /^#[\da-f]{6}$/i.test(b.color) ? b.color.toLowerCase() : "";
-      if (!name || name.length > 120 || !Number.isFinite(lat) || lat < -90 || lat > 90 ||
-        !Number.isFinite(lng) || lng < -180 || lng > 180 ||
-        !Number.isFinite(radiusMeters) || radiusMeters <= 0)
+      const id = String(b.id || uid());
+      const name = String(b.name || "").trim();
+      const lat = coordinate(b.lat);
+      const lng = coordinate(b.lng);
+      const radiusMeters = Number(Number(b.radiusMeters).toFixed(2));
+      if (
+        b.color !== undefined &&
+        b.color !== null &&
+        typeof b.color !== "string"
+      ) {
+        return json({ error: "لون الموقع غير صالح" }, 400, origin);
+      }
+      const color = typeof b.color === "string" ? b.color.trim() : "";
+      if (color && !/^#[\da-f]{6}$/i.test(color)) {
+        return json({ error: "لون الموقع يجب أن يكون بصيغة HEX صحيحة" }, 400, origin);
+      }
+      const normalizedColor = color.toLowerCase();
+
+      if (
+        !name ||
+        name.length > 120 ||
+        !Number.isFinite(lat) ||
+        lat < -90 ||
+        lat > 90 ||
+        !Number.isFinite(lng) ||
+        lng < -180 ||
+        lng > 180 ||
+        !Number.isFinite(radiusMeters) ||
+        radiusMeters <= 0
+      ) {
         return json({ error: "بيانات الموقع غير صحيحة" }, 400, origin);
+      }
       const colorSetting = await env.DB.prepare(
         "SELECT value FROM settings WHERE key='locationColors' LIMIT 1",
       ).first<{ value: string }>();
@@ -1082,14 +1104,9 @@ export default {
         "SELECT id,name FROM locations WHERE id=? LIMIT 1",
       ).bind(id).first<{ id: string; name: string }>();
       const isRename = Boolean(existingLocation && existingLocation.name !== name);
-      const assignedEmployees = isRename
-        ? await env.DB.prepare(
-            "SELECT id FROM employees WHERE location_id=?",
-          ).bind(id).all<{ id: string }>()
-        : { results: [] as Array<{ id: string }> };
-
-      let lifecycleMetadata: LifecycleWriteMetadata | null = null;
-      if (isRename && (assignedEmployees.results || []).length > 0) {
+      const statements: D1PreparedStatement[] = [];
+      if (isRename) {
+        let lifecycleMetadata: LifecycleWriteMetadata;
         try {
           lifecycleMetadata = await getLifecycleWriteMetadata(
             env.DB,
@@ -1102,10 +1119,7 @@ export default {
             origin,
           );
         }
-      }
 
-      const statements: D1PreparedStatement[] = [];
-      if (isRename && lifecycleMetadata) {
         const reason = "إعادة تسمية موقع العمل";
         const eventData = JSON.stringify({
           transferChanges: { location_id: { from: id, to: id } },
@@ -1141,7 +1155,7 @@ export default {
             "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) SELECT lower(hex(randomblob(16))),?,?,?,id,?,? FROM employees WHERE location_id=?",
           ).bind(
             actor.id,
-            actor.name,
+            actor.name || actor.username || "مدير النظام",
             "employee:lifecycle:transfer",
             auditDetail,
             lifecycleMetadata.createdAt,
@@ -1159,7 +1173,7 @@ export default {
         ),
         env.DB.prepare(
           "UPDATE settings SET value=json_patch(value,json_object(?,?)) WHERE key='locationColors'",
-        ).bind(id, color || null),
+        ).bind(id, normalizedColor || null),
       );
 
       try {
@@ -1181,7 +1195,7 @@ export default {
             lat,
             lng,
             radiusMeters,
-            ...(color ? { color } : {}),
+            ...(normalizedColor ? { color: normalizedColor } : {}),
           },
         },
         200,
@@ -1225,9 +1239,6 @@ export default {
         );
       }
 
-      const employees = await env.DB.prepare(
-        "SELECT id FROM employees WHERE location_id=?",
-      ).bind(id).all<{ id: string }>();
       const now = new Date().toISOString();
       const timezone = await getConfiguredSystemTimeZone(
         env.DB,
@@ -1270,12 +1281,18 @@ export default {
           "UPDATE settings SET value=json_patch(value,json_object(?,NULL)) WHERE key='locationColors'",
         ).bind(id),
       ];
+      let reassignedEmployees = 0;
       try {
-        await env.DB.batch(statements);
+        const results = await env.DB.batch(statements);
+        reassignedEmployees = Number(results[2]?.meta?.changes || 0);
       } catch {
-        return json({ error: "تعذر حذف الموقع أو نقل موظفيه؛ لم تكتمل العملية" }, 409, origin);
+        return json(
+          { error: "تعذر حذف الموقع أو نقل موظفيه؛ لم تكتمل العملية" },
+          409,
+          origin,
+        );
       }
-      return json({ ok: true, reassignedEmployees: (employees.results || []).length }, 200, origin);
+      return json({ ok: true, reassignedEmployees }, 200, origin);
     }
     if (path === "/api/notifications" && req.method === "GET") {
       if (!actor) return json({ error: "غير مصرح" }, 401, origin);
