@@ -447,10 +447,30 @@ function arr(value: unknown) {
   }
 }
 async function employeesOutWithLifecycle(env: Env, rows: any[]) {
+  // Employee records keep the stable location_id only. Resolve the current
+  // location name from the authoritative locations table on every directory
+  // read so a rename is reflected for every linked employee without stale
+  // denormalized names or a data migration.
+  const locationRows = await env.DB.prepare(
+    "SELECT id,name FROM locations",
+  ).all<{ id: string; name: string }>();
+  const locationNames = new Map(
+    (locationRows.results || []).map((location) => [
+      String(location.id),
+      String(location.name || ""),
+    ]),
+  );
+  const rowsWithLocationNames = rows.map((row) => ({
+    ...row,
+    location_name: row.location_id
+      ? locationNames.get(String(row.location_id)) || null
+      : null,
+  }));
+
   const table = await env.DB.prepare(
     "SELECT name FROM sqlite_master WHERE type='table' AND name='employee_lifecycle_events' LIMIT 1",
   ).first<{ name: string }>();
-  if (!table) return rows.map((row) => employeeOut(row));
+  if (!table) return rowsWithLocationNames.map((row) => employeeOut(row));
   try {
     const timezone = await getConfiguredSystemTimeZone(
       env.DB,
@@ -459,9 +479,9 @@ async function employeesOutWithLifecycle(env: Env, rows: any[]) {
     const today = dayKey(new Date(), timezone);
     const timelines = await listEmployeeLifecycleEventsForEmployees(
       env.DB,
-      rows.map((row) => String(row.id)),
+      rowsWithLocationNames.map((row) => String(row.id)),
     );
-    return rows.map((row) => {
+    return rowsWithLocationNames.map((row) => {
       const fallback = row.status === "active"
         ? "active"
         : row.status === "suspended"
@@ -479,7 +499,7 @@ async function employeesOutWithLifecycle(env: Env, rows: any[]) {
     });
   } catch (error) {
     console.error("employee-lifecycle-directory-fallback", error);
-    return rows.map((row) => employeeOut(row));
+    return rowsWithLocationNames.map((row) => employeeOut(row));
   }
 }
 
@@ -510,6 +530,7 @@ function employeeOut(r: any) {
     role: r.role,
     jobRole: r.job_role || null,
     locationId: r.location_id,
+    locationName: r.location_name || null,
     organizationId: r.organization_id || null,
     branchId: r.branch_id || null,
     departmentId: r.department_id || null,
