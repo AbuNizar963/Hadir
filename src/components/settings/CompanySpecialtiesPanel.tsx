@@ -642,7 +642,7 @@ export default function CompanySpecialtiesPanel() {
   };
 
   const saveSpecialtyEdit = async (index: number) => {
-    const nextName = editingValue.normalize("NFC").trim().replace(/\\s+/g, " ");
+    const nextName = editingValue.normalize("NFC").trim().replace(/\s+/g, " ");
     const previousName = items[index];
     if (!nextName) {
       setMessage("اكتب اسم الاختصاص قبل الحفظ.");
