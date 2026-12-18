@@ -197,7 +197,6 @@ function employeeIdGroups(
   return groups;
 }
 
-
 // Keep batched D1 reads bounded so large employee scopes do not fan out
 // hundreds of simultaneous queries against the same database binding.
 const MAX_CONCURRENT_D1_READS = 4;
