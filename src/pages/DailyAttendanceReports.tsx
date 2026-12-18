@@ -850,7 +850,6 @@ export default function DailyAttendanceReports() {
                 </table>
               </section>
             ))}
-    </table>
             <div className="global-attendance-print-summary">
               <span className="global-attendance-print-summary-item">
                 إجمالي الموظفين: {new Set(rows.map((row) => row.employeeId)).size}
