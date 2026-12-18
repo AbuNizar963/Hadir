@@ -400,7 +400,7 @@ export default {
       if (!actor) return json({ ok: false, error: "غير مصرح" }, 401, origin);
 
       const parsedQuestion = await readAIQuestion(request);
-      if (!parsedQuestion.ok) {
+      if (parsedQuestion.ok === false) {
         return json(
           { ok: false, error: parsedQuestion.error },
           parsedQuestion.status,
