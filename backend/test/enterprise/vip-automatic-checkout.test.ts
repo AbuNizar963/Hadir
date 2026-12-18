@@ -240,6 +240,35 @@ test("historical VIP report facts expose derived scheduled attendance times", as
     .bind("vip-historical")
     .first<{ count: number }>();
   assert.equal(rawEvents?.count, 0);
+
+  await d1.DB.prepare(
+    "UPDATE attendance_reporting_facts SET historical_data_quality='exact',schedule_snapshot_json=? WHERE attendance_day=? AND employee_id=?",
+  ).bind(
+    JSON.stringify({
+      scheduleType: "ADMIN",
+      legacyScheduleField: "preserve-exact-schedule",
+    }),
+    "2026-04-04",
+    "vip-historical",
+  ).run();
+
+  const refreshed = await materializeDay(
+    { DB: d1.DB as any } as any,
+    "2026-04-04",
+    { id: "owner-test", name: "مالك الاختبار", role: "owner" },
+    "vip-historical",
+    "Asia/Damascus",
+    new Date("2026-04-05T06:00:00.000Z"),
+  );
+  assert.equal(refreshed, 1);
+
+  const refreshedFact = await d1.DB.prepare(
+    "SELECT schedule_snapshot_json AS snapshot FROM attendance_reporting_facts WHERE attendance_day=? AND employee_id=?",
+  ).bind("2026-04-04", "vip-historical").first<{ snapshot: string }>();
+  const snapshot = JSON.parse(refreshedFact?.snapshot || "{}");
+  assert.equal(snapshot.legacyScheduleField, "preserve-exact-schedule");
+  assert.equal(snapshot.assignment.locationHistoryQuality, "unverified");
+  assert.equal(snapshot.assignment.specialtyHistoryQuality, "unverified");
 });
 
 
