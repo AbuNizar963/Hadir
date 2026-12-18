@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import employeeSaveGateway from "../../src/employee-save-production-gateway";
 import { createTestDb } from "./d1";
 import { addDays, dayKey } from "../../src/enterprise/time";
+import { reconstructEmployeeAssignment } from "../../src/professional-attendance-fact-builder";
 
 async function tokenHash(token: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
@@ -785,6 +786,25 @@ test("employee location and specialty changes are captured together in immutable
     INSERT INTO employees(id,job_number,name,status,location_id,specialties_json)
       VALUES('emp-assignment-history','777','موظف التاريخ','active','site-old','["تمريض"]');
   `);
+  const hireDate = addDays(dayKey(new Date(), "Asia/Damascus"), -30);
+  await d1.DB.prepare(
+    "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
+  ).bind(
+    "hire-assignment-history",
+    "emp-assignment-history",
+    "HIRE",
+    hireDate,
+    JSON.stringify({
+      assignment: {
+        locationId: "site-old",
+        locationName: "الموقع السابق",
+        specialties: ["تمريض"],
+      },
+    }),
+    "خط أساس اختبار سجل التعيين",
+    "owner-assignment-history",
+    new Date().toISOString(),
+  ).run();
   const token = "employee-assignment-history-test-token";
   await d1.DB.prepare(
     "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
@@ -832,6 +852,31 @@ test("employee location and specialty changes are captured together in immutable
     from: "الموقع السابق",
     to: "المقر الرئيسي",
   });
+
+  // Verify the persisted employee-save event can be consumed by the same
+  // reconstruction path used by attendance reporting.
+  const lifecycleRows = await d1.DB.prepare(
+    "SELECT event_type AS eventType,effective_date AS effectiveDate,data_json AS dataJson,created_at AS createdAt FROM employee_lifecycle_events WHERE employee_id='emp-assignment-history' ORDER BY effective_date,created_at,id",
+  ).all<any>();
+  const transferDay = String(
+    lifecycleRows.results?.find((row: any) => row.eventType === "TRANSFER")?.effectiveDate || "",
+  );
+  assert.match(transferDay, /^\\d{4}-\\d{2}-\\d{2}$/);
+  const historicalAssignment = reconstructEmployeeAssignment(
+    {
+      locationId: "main",
+      locationName: "المقر الرئيسي",
+      specialties: ["طوارئ"],
+    },
+    lifecycleRows.results || [],
+    addDays(transferDay, -1),
+    addDays(transferDay, 1),
+  );
+  assert.equal(historicalAssignment.locationId, "site-old");
+  assert.equal(historicalAssignment.locationName, "الموقع السابق");
+  assert.deepEqual(historicalAssignment.specialties, ["تمريض"]);
+  assert.equal(historicalAssignment.locationHistoryQuality, "lifecycle-reconstructed");
+  assert.equal(historicalAssignment.specialtyHistoryQuality, "lifecycle-reconstructed");
 
   const invalidLocationResponse = await employeeSaveGateway.fetch(
     new Request("https://hadir.test/api/employees/emp-assignment-history", {
