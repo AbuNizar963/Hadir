@@ -645,10 +645,10 @@ async function loadLiveTodayFacts(
     const dayEnd = localDateTime(addDays(day, 1), "00:00", timezone);
     const attendanceQuery = employeeId
       ? env.DB.prepare(
-          "SELECT id,employee_id AS employeeId,type,timestamp,device_id AS deviceId,qr_code AS qrCode FROM attendance WHERE employee_id=? AND timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
+          "SELECT id,employee_id AS employeeId,type,timestamp,device_id AS deviceId,qr_code AS qrCode,location_id AS locationId FROM attendance WHERE employee_id=? AND timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
         ).bind(employeeId, dayStart.toISOString(), dayEnd.toISOString())
       : env.DB.prepare(
-          "SELECT id,employee_id AS employeeId,type,timestamp,device_id AS deviceId,qr_code AS qrCode FROM attendance WHERE timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
+          "SELECT id,employee_id AS employeeId,type,timestamp,device_id AS deviceId,qr_code AS qrCode,location_id AS locationId FROM attendance WHERE timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
         ).bind(dayStart.toISOString(), dayEnd.toISOString());
 
     const attendanceRows = await attendanceQuery.all<any>();
@@ -663,6 +663,32 @@ async function loadLiveTodayFacts(
       list.push(event);
       eventsByEmployee.set(id, list);
     }
+
+    const liveEmployeeIds = liveEmployees.map((row: any) => String(row.employeeId));
+    const locationHistoryByEmployee = new Map<string, any[]>();
+    for (let offset = 0; offset < liveEmployeeIds.length; offset += 80) {
+      const chunk = liveEmployeeIds.slice(offset, offset + 80);
+      const placeholders = chunk.map(() => "?").join(",");
+      const historyResult = await env.DB.prepare(
+        `SELECT employee_id AS employeeId,location_id AS locationId,location_name AS locationName,location_color AS locationColor,effective_from AS effectiveFrom,effective_to AS effectiveTo
+         FROM employee_location_history
+         WHERE employee_id IN (${placeholders}) AND effective_from < ? AND (effective_to IS NULL OR effective_to > ?)
+         ORDER BY effective_from DESC`,
+      ).bind(...chunk, dayEnd.toISOString(), dayStart.toISOString()).all<any>();
+      for (const item of historyResult.results || []) {
+        const id = String(item.employeeId);
+        const list = locationHistoryByEmployee.get(id) || [];
+        list.push(item);
+        locationHistoryByEmployee.set(id, list);
+      }
+    }
+    const locations = await env.DB.prepare("SELECT id,name,color FROM locations").all<any>();
+    const locationNameById = new Map<string, string>(
+      (locations.results || []).map((item: any) => [String(item.id), String(item.name || "")]),
+    );
+    const locationColorById = new Map<string, string>(
+      (locations.results || []).map((item: any) => [String(item.id), String(item.color || "")]),
+    );
 
     const classifySource = (events: any[]) => {
       const sources = new Set<string>();
@@ -700,6 +726,43 @@ async function loadLiveTodayFacts(
 
     return liveEmployees.map((row: any): FactRow => {
       const events = eventsByEmployee.get(String(row.employeeId)) || [];
+      const checkInEvent = events.find((event) =>
+        String(event.type) === "check-in" &&
+        (!row.checkInAt || String(event.timestamp) === String(row.checkInAt)),
+      ) || events.find((event) => String(event.type) === "check-in") || null;
+      const employeeHistory = locationHistoryByEmployee.get(String(row.employeeId)) || [];
+      const checkInTime = Date.parse(String(checkInEvent?.timestamp || ""));
+      const historyAtCheckIn = employeeHistory.find((item) =>
+        String(item.locationId || "") === String(checkInEvent?.locationId || "") &&
+        Number.isFinite(checkInTime) &&
+        Date.parse(String(item.effectiveFrom || "")) <= checkInTime &&
+        (!item.effectiveTo || Date.parse(String(item.effectiveTo)) > checkInTime),
+      );
+      const dayStartIso = dayStart.toISOString();
+      const dayEndIso = dayEnd.toISOString();
+      const historyAtDayStart = employeeHistory.find((item) =>
+        Date.parse(String(item.effectiveFrom || "")) <= Date.parse(dayStartIso) &&
+        (!item.effectiveTo || Date.parse(String(item.effectiveTo)) > Date.parse(dayStartIso)),
+      ) || employeeHistory
+        .filter((item) => {
+          const from = Date.parse(String(item.effectiveFrom || ""));
+          return from >= Date.parse(dayStartIso) && from < Date.parse(dayEndIso);
+        })
+        .sort((left, right) =>
+          Date.parse(String(left.effectiveFrom || "")) - Date.parse(String(right.effectiveFrom || "")),
+        )[0] || null;
+      const locationSnapshot = historyAtCheckIn
+        || (!checkInEvent?.locationId ? historyAtDayStart : null)
+        || null;
+      const locationId = String(
+        checkInEvent?.locationId || locationSnapshot?.locationId || row.locationId || "",
+      ).trim() || null;
+      const locationName = locationSnapshot?.locationName
+        || (locationId ? locationNameById.get(locationId) : null)
+        || row.locationName || null;
+      const locationColor = locationSnapshot?.locationColor
+        || (locationId ? locationColorById.get(locationId) : null)
+        || row.locationColor || null;
       const checkInAt = row.checkInAt || null;
       const checkOutAt = row.checkOutAt || null;
       const expectedStart = row.scheduledStart || null;
@@ -820,7 +883,9 @@ async function loadLiveTodayFacts(
         employeeId: String(row.employeeId),
         jobNumber: String(row.jobNumber || ""),
         employeeName: String(row.employeeName || ""),
-        locationId: null,
+        locationId,
+        locationName,
+        locationColor,
         status: String(row.status || "INVALID"),
         scheduleType: String(row.scheduleType || "ADMIN"),
         scheduledStart: expectedStart,
@@ -848,6 +913,8 @@ async function loadLiveTodayFacts(
           scheduledEnd: expectedEnd,
           exceptionCode,
           lateMinutes,
+          earlyLeaveMinutes,
+          overtimeMinutes,
           timezone,
         }),
         attendanceEventIdsJson: JSON.stringify(
