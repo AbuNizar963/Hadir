@@ -421,7 +421,6 @@ const secretPatterns = [
 for (const path of changed) {
   if (path === "backend/scripts/check-safe-pr.mjs") continue;
   const diff = execFileSync("git", ["diff", "--unified=0", range, "--", path], { encoding: "utf8" });
-  }
   if (path === productionReportingPreflightPath) {
     try {
       const script = execFileSync("git", ["show", "HEAD:" + path], { encoding: "utf8" });
