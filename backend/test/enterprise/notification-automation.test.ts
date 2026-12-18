@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createTestDb } from "./d1";
+import { dailyRosterEmployeeIds } from "../../src/daily-roster-approval";
 import {
   getEmployeeShiftBatch,
   notificationAutomationErrorDetails,
@@ -124,4 +125,49 @@ test("notification automation errors handle non-Error values safely", () => {
       code: "1101",
     },
   );
+});
+
+
+test("late roster recipient lookup supports more than 100 specialties within D1's parameter limit", async () => {
+  const { DB, d1 } = createTestDb();
+  const specialties = Array.from(
+    { length: 101 },
+    (_, index) => `تخصص-${index + 1}`,
+  );
+  const values = specialties.map((specialty) => {
+    const id = `2026-12-02:${specialty}:employee-1`;
+    return `('${id}','2026-12-02','${specialty}','employee-1','مناوب','0501234567','',0,'2026-12-01T00:00:00Z','owner-1','2026-12-01T00:00:00Z')`;
+  });
+  d1.exec(`
+    INSERT INTO daily_roster_assignments(
+      id,roster_date,specialty,employee_id,position,phone,notes,
+      sort_order,created_at,created_by,updated_at
+    ) VALUES ${values.join(",")}
+  `);
+
+  let boundParameterCount = 0;
+  const db = DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = (sql: string) => {
+    const statement = originalPrepare(sql);
+    if (
+      !/FROM daily_roster_assignments/i.test(sql) ||
+      !/json_each\(\?\)/i.test(sql)
+    ) return statement;
+    return {
+      bind: (...params: unknown[]) => {
+        boundParameterCount = params.length;
+        return statement.bind(...params);
+      },
+    };
+  };
+
+  const employeeIds = await dailyRosterEmployeeIds(
+    db,
+    "2026-12",
+    specialties,
+  );
+
+  assert.deepEqual(employeeIds, ["employee-1"]);
+  assert.equal(boundParameterCount, 2);
 });
