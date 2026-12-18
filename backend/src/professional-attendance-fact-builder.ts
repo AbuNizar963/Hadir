@@ -128,13 +128,6 @@ export function reconstructEmployeeAssignment(
           firstLocationHistoryDay,
           effectiveDate,
         );
-        if (
-          baseline.locationId != null &&
-          (!Object.prototype.hasOwnProperty.call(baseline, "locationName") ||
-            baseline.locationName == null)
-        ) {
-          completeLocationNames = false;
-        }
       }
       if (Array.isArray(baseline.specialties)) {
         firstSpecialtyHistoryDay = earlierDate(
