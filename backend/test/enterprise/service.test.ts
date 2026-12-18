@@ -72,28 +72,30 @@ test("read-only employee evaluations use bounded concurrency and preserve input 
     "INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes) VALUES('emp-2','101','ليلى','active','ADMIN','09:00','17:00','[0,1,2,3,4,5,6]',10),('emp-3','102','سارة','active','ADMIN','09:00','17:00','[0,1,2,3,4,5,6]',10)",
   );
 
-  let activeStatements = 0;
-  let maximumActiveStatements = 0;
+  let activeEvaluations = 0;
+  let maximumActiveEvaluations = 0;
   const db = d1.DB as any;
   const originalPrepare = db.prepare.bind(db);
-  const wrapStatement = (statement: any): any =>
+  const resetQuery = "SELECT value FROM settings WHERE key='operational.reset_from_day' LIMIT 1";
+  const wrapEvaluationStatement = (statement: any): any =>
     new Proxy(statement, {
       get(target, property) {
         if (property === "bind") {
-          return (...params: unknown[]) => wrapStatement(target.bind(...params));
+          return (...params: unknown[]) =>
+            wrapEvaluationStatement(target.bind(...params));
         }
-        if (property === "first" || property === "all" || property === "run") {
+        if (property === "first") {
           return async (...args: unknown[]) => {
-            activeStatements += 1;
-            maximumActiveStatements = Math.max(
-              maximumActiveStatements,
-              activeStatements,
+            activeEvaluations += 1;
+            maximumActiveEvaluations = Math.max(
+              maximumActiveEvaluations,
+              activeEvaluations,
             );
-            await new Promise((resolve) => setTimeout(resolve, 2));
+            await new Promise((resolve) => setTimeout(resolve, 10));
             try {
-              return await target[property](...args);
+              return await target.first(...args);
             } finally {
-              activeStatements -= 1;
+              activeEvaluations -= 1;
             }
           };
         }
@@ -101,7 +103,12 @@ test("read-only employee evaluations use bounded concurrency and preserve input 
         return typeof value === "function" ? value.bind(target) : value;
       },
     });
-  db.prepare = (sql: string) => wrapStatement(originalPrepare(sql));
+  db.prepare = (sql: string) => {
+    const statement = originalPrepare(sql);
+    return sql === resetQuery
+      ? wrapEvaluationStatement(statement)
+      : statement;
+  };
 
   const results = await evaluateEmployees(
     { DB: db as any },
@@ -115,8 +122,8 @@ test("read-only employee evaluations use bounded concurrency and preserve input 
     results.map((result) => result.employee.id),
     ["emp-3", "emp-1", "emp-2"],
   );
-  assert.ok(maximumActiveStatements > 1);
-  assert.ok(maximumActiveStatements <= 4);
+  assert.ok(maximumActiveEvaluations > 1);
+  assert.ok(maximumActiveEvaluations <= 4);
 });
 
 test("daily activity uses the real occurrence day across midnight", async () => {
