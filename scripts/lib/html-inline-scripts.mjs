@@ -14,6 +14,13 @@ function isWhitespace(character) {
     character === "\f";
 }
 
+function isAsciiLetter(character) {
+  if (typeof character !== "string" || character.length === 0) return false;
+
+  const code = character.charCodeAt(0);
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+}
+
 function asciiLowerCode(code) {
   return code >= 65 && code <= 90 ? code + 32 : code;
 }
@@ -33,54 +40,6 @@ function matchesAsciiCaseInsensitive(input, position, expected) {
   return true;
 }
 
-function findNextScriptStart(html, start) {
-  let index = start;
-
-  while (index < html.length) {
-    if (
-      html[index] === "<" &&
-      html[index + 1] === "!" &&
-      html[index + 2] === "-" &&
-      html[index + 3] === "-"
-    ) {
-      index += 4;
-
-      while (
-        index + 2 < html.length &&
-        !(
-          html[index] === "-" &&
-          html[index + 1] === "-" &&
-          html[index + 2] === ">"
-        )
-      ) {
-        index += 1;
-      }
-
-      if (index + 2 >= html.length) return -1;
-      index += 3;
-      continue;
-    }
-
-    if (
-      html[index] === "<" &&
-      matchesAsciiCaseInsensitive(html, index, "<script")
-    ) {
-      const boundary = html[index + 7];
-      if (
-        boundary === ">" ||
-        boundary === undefined ||
-        isWhitespace(boundary)
-      ) {
-        return index;
-      }
-    }
-
-    index += 1;
-  }
-
-  return -1;
-}
-
 function findTagEnd(html, start) {
   let quote = null;
 
@@ -97,6 +56,92 @@ function findTagEnd(html, start) {
     } else if (character === ">") {
       return index;
     }
+  }
+
+  return -1;
+}
+
+function findHtmlCommentEnd(html, start) {
+  let index = start;
+
+  while (index < html.length) {
+    if (
+      html[index] === "-" &&
+      html[index + 1] === "-" &&
+      html[index + 2] === ">"
+    ) {
+      return index + 3;
+    }
+
+    if (
+      html[index] === "-" &&
+      html[index + 1] === "-" &&
+      html[index + 2] === "!" &&
+      html[index + 3] === ">"
+    ) {
+      return index + 4;
+    }
+
+    index += 1;
+  }
+
+  return -1;
+}
+
+/**
+ * Find a script start tag while skipping comments and all other HTML tags.
+ * Skipping complete tags is important: a quoted attribute may contain text
+ * that looks exactly like a script element but is not executable markup.
+ */
+function findNextScriptStart(html, start) {
+  let index = start;
+
+  while (index < html.length) {
+    if (html[index] !== "<") {
+      index += 1;
+      continue;
+    }
+
+    if (
+      html[index + 1] === "!" &&
+      html[index + 2] === "-" &&
+      html[index + 3] === "-"
+    ) {
+      const commentEnd = findHtmlCommentEnd(html, index + 4);
+      if (commentEnd === -1) return -1;
+
+      index = commentEnd;
+      continue;
+    }
+
+    let tagNameStart = index + 1;
+    if (html[tagNameStart] === "/") tagNameStart += 1;
+
+    if (!isAsciiLetter(html[tagNameStart])) {
+      index += 1;
+      continue;
+    }
+
+    const isClosingTag = html[index + 1] === "/";
+    if (
+      !isClosingTag &&
+      matchesAsciiCaseInsensitive(html, index, "<script")
+    ) {
+      const boundary = html[index + 7];
+      if (
+        boundary === ">" ||
+        boundary === "/" ||
+        boundary === undefined ||
+        isWhitespace(boundary)
+      ) {
+        return index;
+      }
+    }
+
+    const tagEnd = findTagEnd(html, index + 1);
+    if (tagEnd === -1) return -1;
+
+    index = tagEnd + 1;
   }
 
   return -1;
@@ -183,8 +228,8 @@ function findClosingScriptTag(html, start) {
  * Return inline script bodies that require CSP hash validation.
  *
  * Script elements with a src attribute are external and are intentionally
- * excluded. HTML comments are skipped so examples in comments are not treated
- * as executable scripts.
+ * excluded. HTML comments and non-script tags are skipped so script-like text
+ * inside comments or quoted attributes is not treated as executable markup.
  */
 export function extractInlineScripts(html) {
   if (typeof html !== "string" || html.length === 0) return [];
