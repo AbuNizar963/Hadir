@@ -6,6 +6,7 @@ import {
   DEFAULT_SYSTEM_TIME_ZONE,
   getConfiguredSystemTimeZone,
 } from "./system-timezone";
+import { resolveOrganizationAssignment } from "./organizational-scope";
 
 export { runAutomaticAttendance } from "./attendance-engine-automatic-commands";
 
@@ -177,19 +178,25 @@ export async function workforceControls(
   origin: string,
 ) {
   const url = new URL(req.url);
-
-  if (!url.pathname.startsWith("/api/manager/workforce-controls")) return null;
+  const controlsPath = "/api/manager/workforce-controls";
 
   if (
-    !actor ||
-    !["owner", "manager", "supervisor"].includes(
-      String(actor.role).toLowerCase(),
-    )
+    url.pathname !== controlsPath &&
+    !url.pathname.startsWith(`${controlsPath}/`)
   ) {
+    return null;
+  }
+
+  const role = String(actor?.role || "").toLowerCase();
+  if (!actor || !["owner", "manager", "supervisor"].includes(role)) {
     return json({ error: "غير مصرح" }, 403, origin);
   }
 
   if (req.method === "GET") {
+    if (url.pathname !== controlsPath) {
+      return json({ error: "WORKFORCE_CONTROL_ROUTE_NOT_FOUND" }, 404, origin);
+    }
+
     const hasPagination =
       url.searchParams.has("page") || url.searchParams.has("pageSize");
     const page = Number(url.searchParams.get("page") || 1);
@@ -204,30 +211,72 @@ export async function workforceControls(
       return json({ error: "معاملات Pagination غير صالحة" }, 400, origin);
     }
 
+    // Owners can inspect the whole directory. Other administrators must use
+    // their persisted, active organization/branch/department assignment.
+    // Resolve it once and apply it in SQL so pagination and totals share the
+    // same authorization boundary without loading an unbounded ID list.
+    let scopeWhere = "";
+    const scopeBindings: string[] = [];
+    if (role !== "owner") {
+      const scope = await resolveOrganizationAssignment(
+        env.DB,
+        { id: actor.id, role },
+        {},
+      );
+      if (!scope) {
+        return json(
+          { error: "نطاق المؤسسة أو الفرع غير مهيأ لهذا الحساب" },
+          403,
+          origin,
+        );
+      }
+
+      scopeWhere = " WHERE organization_id=?";
+      scopeBindings.push(scope.organizationId);
+      if (scope.branchId) {
+        scopeWhere += " AND branch_id=?";
+        scopeBindings.push(scope.branchId);
+      }
+      if (scope.departmentId) {
+        scopeWhere += " AND department_id=?";
+        scopeBindings.push(scope.departmentId);
+      }
+    }
+
     const select =
-      "SELECT id,job_number AS jobNumber,name,status,schedule_type AS scheduleType,rotation_start_date AS rotationStartDate,rotation_days_on AS rotationDaysOn,rotation_days_off AS rotationDaysOff,work_start_time AS workStartTime,work_end_time AS workEndTime,work_days_json AS workDaysJson,is_vip AS isVip,auto_check_in AS autoCheckIn,auto_check_out AS autoCheckOut FROM employees";
+      "SELECT id,job_number AS jobNumber,name,status,schedule_type AS scheduleType,rotation_start_date AS rotationStartDate,rotation_days_on AS rotationDaysOn,rotation_days_off AS rotationDaysOff,work_start_time AS workStartTime,work_end_time AS workEndTime,work_days_json AS workDaysJson,is_vip AS isVip,auto_check_in AS autoCheckIn,auto_check_out AS autoCheckOut FROM employees" +
+      scopeWhere;
     const [count, rows] = hasPagination
       ? await Promise.all([
-          env.DB.prepare("SELECT COUNT(*) AS count FROM employees").first<{ count: number }>(),
+          env.DB.prepare(
+            `SELECT COUNT(*) AS count FROM employees${scopeWhere}`,
+          )
+            .bind(...scopeBindings)
+            .first<{ count: number }>(),
           env.DB.prepare(`${select} ORDER BY name,id LIMIT ? OFFSET ?`)
-            .bind(pageSize, (page - 1) * pageSize)
+            .bind(...scopeBindings, pageSize, (page - 1) * pageSize)
             .all<any>(),
         ])
-      : [null, await env.DB.prepare(`${select} ORDER BY name,id`).all<any>()];
+      : [
+          null,
+          await env.DB.prepare(`${select} ORDER BY name,id`)
+            .bind(...scopeBindings)
+            .all<any>(),
+        ];
 
     const employees = (rows.results || []).map((employee: any) => ({
-        ...employee,
-        isVip: Boolean(employee.isVip),
-        autoCheckIn: Boolean(employee.autoCheckIn),
-        autoCheckOut: Boolean(employee.autoCheckOut),
-        workDays: (() => {
-          try {
-            return JSON.parse(employee.workDaysJson || "[]");
-          } catch {
-            return [];
-          }
-        })(),
-      }));
+      ...employee,
+      isVip: Boolean(employee.isVip),
+      autoCheckIn: Boolean(employee.autoCheckIn),
+      autoCheckOut: Boolean(employee.autoCheckOut),
+      workDays: (() => {
+        try {
+          return JSON.parse(employee.workDaysJson || "[]");
+        } catch {
+          return [];
+        }
+      })(),
+    }));
 
     if (!hasPagination) return json(employees, 200, origin);
 
