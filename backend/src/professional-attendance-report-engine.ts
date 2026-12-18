@@ -17,6 +17,7 @@ type FactRow = {
   jobNumber: string | null;
   employeeName: string;
   locationId: string | null;
+  locationName?: string | null;
   status: string;
   scheduleType: string;
   scheduledStart: string | null;
@@ -418,6 +419,9 @@ async function loadFacts(
     f.job_number AS jobNumber,
     f.employee_name AS employeeName,
     f.location_id AS locationId,
+    (SELECT h.location_name FROM employee_location_history h
+      WHERE h.employee_id = f.employee_id AND h.location_id = f.location_id
+      ORDER BY h.effective_from DESC LIMIT 1) AS locationName,
     f.status AS status,
     f.schedule_type AS scheduleType,
     f.scheduled_start AS scheduledStart,
@@ -560,6 +564,7 @@ function toPublicRow(row: FactRow) {
     employeeName: row.employeeName,
     jobNumber: row.jobNumber,
     locationId: row.locationId,
+    locationName: row.locationName || null,
     status: row.status,
     attendanceSource: row.attendanceSource,
     scheduleType: row.scheduleType,
