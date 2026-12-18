@@ -220,6 +220,58 @@ test("historical assignments reverse multiple location and specialty transfers f
   assert.equal(march.historyQuality, "current-day");
 });
 
+test("rollout assignment baselines establish history only from their effective date", () => {
+  const current = {
+    locationId: "site-current",
+    locationName: "الموقع الحالي",
+    specialties: ["طوارئ"],
+  };
+  const events = [
+    {
+      eventType: "TRANSFER",
+      effectiveDate: "2026-03-15",
+      createdAt: "2026-03-15T08:00:00.000Z",
+      dataJson: JSON.stringify({
+        source: "assignment-history-baseline",
+        assignmentBaseline: {
+          locationId: "site-current",
+          locationName: "الموقع الحالي",
+          specialties: ["طوارئ"],
+        },
+      }),
+    },
+  ];
+
+  const beforeBaseline = reconstructEmployeeAssignment(
+    current,
+    events,
+    "2026-03-14",
+    "2026-03-18",
+  );
+  assert.equal(beforeBaseline.locationHistoryQuality, "unverified");
+  assert.equal(beforeBaseline.specialtyHistoryQuality, "unverified");
+  assert.equal(beforeBaseline.locationId, null);
+  assert.deepEqual(beforeBaseline.specialties, []);
+
+  const afterBaseline = reconstructEmployeeAssignment(
+    current,
+    events,
+    "2026-03-16",
+    "2026-03-18",
+  );
+  assert.equal(
+    afterBaseline.locationHistoryQuality,
+    "lifecycle-reconstructed",
+  );
+  assert.equal(
+    afterBaseline.specialtyHistoryQuality,
+    "lifecycle-reconstructed",
+  );
+  assert.equal(afterBaseline.locationId, "site-current");
+  assert.equal(afterBaseline.locationName, "الموقع الحالي");
+  assert.deepEqual(afterBaseline.specialties, ["طوارئ"]);
+});
+
 test("assignment history stays unverified before its baseline and when location names cannot be reconstructed", () => {
   const current = {
     locationId: "site-new",
