@@ -24,6 +24,15 @@ UPDATE locations SET color=COALESCE(
   WHEN 18 THEN '#6d28d9' ELSE '#92400e' END
 ) WHERE color IS NULL OR trim(color)='';
 
+-- Keep the legacy settings mirror complete for safe rollback to older Workers.
+INSERT INTO settings(key,value)
+SELECT 'locationColors',
+       COALESCE((SELECT json_group_object(id,color) FROM locations WHERE color IS NOT NULL),'{}')
+WHERE NOT EXISTS (SELECT 1 FROM settings WHERE key='locationColors');
+UPDATE settings
+SET value=COALESCE((SELECT json_group_object(id,color) FROM locations WHERE color IS NOT NULL),'{}')
+WHERE key='locationColors';
+
 UPDATE attendance_reporting_facts
 SET location_name=(SELECT name FROM locations WHERE id=attendance_reporting_facts.location_id),
     location_color=(SELECT color FROM locations WHERE id=attendance_reporting_facts.location_id)
