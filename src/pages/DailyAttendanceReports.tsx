@@ -853,11 +853,11 @@ export default function DailyAttendanceReports() {
 
             {printGroups.map((group, index) => (
               <section key={group.id} className="global-attendance-print-site" dir="rtl">
-                <div
-                  className="global-attendance-print-site-title"
-                  style={{ color: getPrintSitePinColor(group.color, index) }}
-                >
-                  <MapPin aria-hidden="true" />
+                <div className="global-attendance-print-site-title">
+                  <MapPin
+                    aria-hidden="true"
+                    style={{ color: getPrintSitePinColor(group.color, index) }}
+                  />
                   <span>موقع العمل: {group.name}</span>
                 </div>
                 <table className="global-attendance-print-table">
