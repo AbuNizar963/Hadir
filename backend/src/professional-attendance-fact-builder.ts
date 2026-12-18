@@ -114,11 +114,19 @@ export async function materializeDay(
     }
   }
   const currentAssignments = new Map<string, { locationId: string | null; locationName: string | null; specialties: string[] }>();
+  const employeeColumns = await env.DB.prepare("PRAGMA table_info(employees)").all<{ name: string }>();
+  const hasSpecialtiesColumn = (employeeColumns.results || []).some((column) => column.name === "specialties_json");
+  const locationsTable = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='locations' LIMIT 1",
+  ).first<{ name: string }>();
   for (let offset = 0; offset < ids.length; offset += chunkSize) {
     const chunk = ids.slice(offset, offset + chunkSize);
     const placeholders = chunk.map(() => "?").join(",");
     const rows = await env.DB.prepare(
-      `SELECT employee.id,employee.location_id AS locationId,location.name AS locationName,employee.specialties_json AS specialtiesJson FROM employees employee LEFT JOIN locations location ON location.id=employee.location_id WHERE employee.id IN (${placeholders})`,
+      `SELECT employee.id,employee.location_id AS locationId,${locationsTable ? "location.name" : "NULL"} AS locationName,${hasSpecialtiesColumn ? "employee.specialties_json" : "'[]'"} AS specialtiesJson
+         FROM employees employee
+         ${locationsTable ? "LEFT JOIN locations location ON location.id=employee.location_id" : ""}
+        WHERE employee.id IN (${placeholders})`,
     ).bind(...chunk).all<any>();
     for (const row of rows.results || []) {
       let specialties: string[] = [];
