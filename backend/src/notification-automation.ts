@@ -13,6 +13,7 @@ type Env = { DB: D1Database; APP_TIMEZONE?: string };
 type NotificationAutomationErrorDetails = {
   name: string;
   message: string;
+  stack?: string;
   code?: string;
   cause?: {
     name: string;
@@ -49,6 +50,9 @@ export function notificationAutomationErrorDetails(
       errorField(value?.name) ||
       (error instanceof Error ? error.name : "UnknownError"),
     message,
+    ...(typeof value?.stack === "string"
+      ? { stack: value.stack.slice(0, 2000) }
+      : {}),
     ...(errorField(value?.code)
       ? { code: errorField(value?.code) }
       : {}),
