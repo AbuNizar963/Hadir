@@ -146,14 +146,14 @@ def query_d1(sql):
             except (json.JSONDecodeError, TypeError) as error:
                 raise RuntimeError("Wrangler returned invalid JSON for the read-only D1 preflight.") from error
 
-        details = (completed.stderr or "") + "\\n" + (completed.stdout or "")
+        details = (completed.stderr or "") + chr(10) + (completed.stdout or "")
         transient = any(marker in details.upper() for marker in TRANSIENT_ERROR_MARKERS)
         if not transient or attempt == 2:
             diagnostic = details.strip()[-6000:]
             raise RuntimeError(
                 "Read-only production D1 reporting query failed with exit code "
                 + str(completed.returncode)
-                + (":\\n" + diagnostic if diagnostic else "; Wrangler returned no diagnostic output.")
+                + (chr(10) + diagnostic if diagnostic else "; Wrangler returned no diagnostic output.")
             )
 
         delay_seconds = 2 ** attempt
