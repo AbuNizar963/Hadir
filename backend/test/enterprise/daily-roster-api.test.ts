@@ -947,7 +947,7 @@ test("daily roster monthly save batches large employee lookups within D1's param
 
   assert.equal(response?.status, 200);
   assert.equal(((await response!.json()) as any).count, 101);
-  assert.deepEqual(employeeLookupBatchSizes, [100, 1]);
+  assert.deepEqual(employeeLookupBatchSizes, [96, 5]);
 });
 
 
@@ -998,7 +998,7 @@ test("roster approval handles more than 100 specialties without exceeding D1 bin
   );
 
   assert.equal(response?.status, 200);
-  assert.deepEqual(specialtyQueryBindCounts, [2, 2]);
+  assert.deepEqual(specialtyQueryBindCounts, [3, 3]);
   const snapshot = await d1.db.prepare(
     "SELECT specialties_json AS specialtiesJson,snapshot_hash AS snapshotHash FROM daily_roster_approval_state WHERE roster_month='2026-12'",
   ).get() as { specialtiesJson: string; snapshotHash: string };
