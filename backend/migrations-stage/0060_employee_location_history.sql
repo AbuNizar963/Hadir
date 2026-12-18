@@ -80,3 +80,10 @@ WHEN OLD.id = 'main'
 BEGIN
   SELECT RAISE(ABORT, 'لا يمكن حذف المقر الرئيسي');
 END;
+
+CREATE TRIGGER IF NOT EXISTS employee_location_history_location_rename
+AFTER UPDATE OF name ON locations
+WHEN OLD.name IS NOT NEW.name
+BEGIN
+  UPDATE employee_location_history SET location_name = NEW.name WHERE location_id = NEW.id;
+END;
