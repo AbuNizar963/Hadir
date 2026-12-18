@@ -57,6 +57,7 @@ test("integration fan-out across 32 shards isolates tenants and scoped branches"
         branchId,
         departmentId: null,
         role,
+        authorizationExpiresAt: Date.now() + 60_000,
       },
       socket: socket as unknown as WebSocket,
     });
@@ -110,7 +111,7 @@ test("targeted device events are delivered only to the identified employee", asy
   const target = new FakeSocket();
   const peer = new FakeSocket();
   const add = (userId: string, socket: FakeSocket) => sessions.set(userId, {
-    session: { connectionId: userId, userId, organizationId: "org-a", branchId: "branch-a", departmentId: null, role: "staff" },
+    session: { connectionId: userId, userId, organizationId: "org-a", branchId: "branch-a", departmentId: null, role: "staff", authorizationExpiresAt: Date.now() + 60_000 },
     socket: socket as unknown as WebSocket,
   });
   add("employee-1", target);
