@@ -71,21 +71,3 @@ BEGIN
  UPDATE attendance_reporting_facts SET location_name=NEW.name,location_color=NEW.color WHERE location_id=NEW.id;
 END;
 
-DROP TRIGGER IF EXISTS trg_locations_reassign_on_delete;
-CREATE TRIGGER trg_locations_reassign_on_delete
-BEFORE DELETE ON locations WHEN OLD.id<>'main'
-BEGIN
- SELECT CASE
-  WHEN NOT EXISTS(SELECT 1 FROM locations WHERE id='main')
-  THEN RAISE(ABORT,'المقر الرئيسي غير موجود')
- END;
- UPDATE employees SET location_id='main' WHERE location_id=OLD.id;
-END;
-DROP TRIGGER IF EXISTS trg_locations_protect_main_delete;
-CREATE TRIGGER trg_locations_protect_main_delete
-BEFORE DELETE ON locations WHEN OLD.id='main'
-BEGIN
- SELECT RAISE(ABORT,'لا يمكن حذف المقر الرئيسي');
-END;
-
-DELETE FROM settings WHERE key='locationColors';

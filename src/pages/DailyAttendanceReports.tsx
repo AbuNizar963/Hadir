@@ -466,7 +466,7 @@ export default function DailyAttendanceReports() {
       : [];
     const groups = new Map<
       string,
-      { id: string; name: string; color?: string; rows: ProfessionalAttendanceRow[] }
+      { id: string; name: string; color?: string | null; rows: ProfessionalAttendanceRow[] }
     >();
 
     for (const row of rows) {
@@ -485,7 +485,7 @@ export default function DailyAttendanceReports() {
         id: groupId,
         name: locationName,
         color: configuredColor,
-        rows: [],
+        rows: [] as ProfessionalAttendanceRow[],
       };
       group.rows.push(row);
       groups.set(groupId, group);
