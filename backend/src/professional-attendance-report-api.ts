@@ -213,10 +213,11 @@ async function buildProfessionalAttendanceDrilldown(
           ? null
           : assignment?.locationName ?? null,
       specialties:
-        assignment?.specialtyHistoryQuality === "unverified" ||
-        !Array.isArray(assignment?.specialties)
-          ? []
-          : assignment.specialties,
+        assignment &&
+        assignment.specialtyHistoryQuality !== "unverified" &&
+        Array.isArray(assignment.specialties)
+          ? assignment.specialties.map((value) => String(value))
+          : [],
       assignmentHistoryQuality:
         assignment?.historyQuality ?? "unverified",
       locationHistoryQuality:
