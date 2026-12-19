@@ -1,3 +1,5 @@
+import { HADIR_STAGING_API_ORIGIN } from "../../shared/deployment-origins.mjs";
+
 const PRODUCTION_HOSTS = new Set([
   "hadir-9rq.pages.dev",
   "hadir-api.abunizar963.workers.dev",
@@ -15,7 +17,7 @@ function isProductionHost(hostname) {
 
 // Pin the API target to the dedicated Worker declared by wrangler.stage.jsonc.
 // A generic hostname containing "stage" is not a sufficient safety boundary.
-const STAGING_API_HOST = "hadir-api-rollout-stage.abunizar963.workers.dev";
+const STAGING_API_HOST = new URL(HADIR_STAGING_API_ORIGIN).hostname;
 
 function parseHttpsOrigin(value, label) {
   let parsed;
