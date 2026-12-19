@@ -125,7 +125,7 @@ function reconstructOrganizationalScope(
     let completeNames = true;
     for (const event of ordered) {
       const effectiveDate = String(event.effectiveDate || "");
-      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(effectiveDate)) continue;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate)) continue;
       const eventType = String(event.eventType || "").toUpperCase();
       if (eventType !== "HIRE" && eventType !== "TRANSFER") continue;
       let parsed: unknown;
