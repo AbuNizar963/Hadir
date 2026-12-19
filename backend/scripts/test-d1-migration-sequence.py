@@ -171,8 +171,8 @@ def verify_worker_deployment_migration_gate() -> None:
     require(
         configured == required,
         "deploy-api.yml migration preflight must require every runtime migration "
-        "from 0036 through 0050 plus 0052-0059, while leaving optional index cleanup "
-        "0051 outside the Worker runtime gate; "
+        "from 0036 through 0050 plus 0052-0062, while leaving optional historical "
+        "index cleanup 0051 outside the Worker runtime gate; "
         f"configured={configured}, required={required}",
     )
     production_migration_workflow = (
