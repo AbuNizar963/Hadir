@@ -231,6 +231,14 @@ async function buildProfessionalAttendanceDrilldown(
         assignment?.locationHistoryQuality ?? "unverified",
       specialtyHistoryQuality:
         assignment?.specialtyHistoryQuality ?? "unverified",
+      jobRole:
+        ["current-day", "lifecycle-reconstructed"].includes(
+          String(assignment?.jobRoleHistoryQuality || "unverified"),
+        )
+          ? assignment?.jobRole ?? null
+          : null,
+      jobRoleHistoryQuality:
+        assignment?.jobRoleHistoryQuality ?? "unverified",
       status: fact.status,
       attendanceSource,
       scheduleType: fact.schedule_type,
