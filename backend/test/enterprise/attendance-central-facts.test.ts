@@ -7,6 +7,7 @@ import {
   listCentralAttendanceFactsForEmployee,
   listCentralAttendanceFactsForManagement,
   processAttendanceDerivativeRebuildQueue,
+  ingestAttendanceEventThroughCentralEngine,
 } from "../../src/attendance-engine-central";
 
 function insertFact(d1: ReturnType<typeof createTestDb>["d1"], day: string, employeeId: string, status = "PRESENT") {
@@ -115,6 +116,27 @@ test("missing daily-status facts are queued and rebuilt idempotently", async () 
   const discovered = await enqueueMissingAttendanceFactRebuilds({ DB: DB as any }, 10);
   assert.deepEqual(discovered, { scanned: 1, queued: 1 });
 
+  const queueRow = d1.db.prepare(
+    "SELECT id FROM attendance_derivative_rebuild_queue WHERE dedupe_key=?",
+  ).get("missing-fact:emp-recovery:2026-12-10") as any;
+  d1.db.prepare(
+    "UPDATE attendance_derivative_rebuild_queue SET status='RUNNING',claimed_at=? WHERE id=?",
+  ).run("2020-01-01T00:00:00.000Z", queueRow.id);
+  await enqueueMissingAttendanceFactRebuilds({ DB: DB as any }, 10);
+  const stillRunning = d1.db.prepare(
+    "SELECT status FROM attendance_derivative_rebuild_queue WHERE id=?",
+  ).get(queueRow.id) as any;
+  assert.equal(stillRunning.status, "RUNNING", "duplicate discovery must not release a live claim");
+  const staleStatus = await getAttendanceDerivativeRebuildStatus({ DB: DB as any });
+  assert.equal(staleStatus.running, 1);
+  assert.equal(staleStatus.staleRunning, 1);
+  const stalePlan = d1.db.prepare(
+    "EXPLAIN QUERY PLAN SELECT id FROM attendance_derivative_rebuild_queue WHERE status='RUNNING' AND (claimed_at IS NULL OR claimed_at<=?) ORDER BY created_at ASC LIMIT 1",
+  ).all("2026-12-10T06:00:00.000Z") as any[];
+  const stalePlanText = stalePlan.map((item) => String(item.detail || "")).join(" ");
+  assert.ok(stalePlanText.includes("idx_attendance_derivative_queue_running_lease"), stalePlanText);
+  assert.ok(!stalePlanText.includes("TEMP B-TREE"), stalePlanText);
+
   const processed = await processAttendanceDerivativeRebuildQueue(
     { DB: DB as any },
     1,
@@ -127,7 +149,7 @@ test("missing daily-status facts are queued and rebuilt idempotently", async () 
     1,
     `recovery failed: ${queueResult?.status} / ${queueResult?.last_error}`,
   );
-  assert.deepEqual(processed, { processed: 1, succeeded: 1, failed: 0 });
+  assert.deepEqual(processed, { processed: 1, succeeded: 1, failed: 0, deadLettered: 0, reclaimed: 1 });
 
   const fact = d1.db.prepare(
     "SELECT status,check_in_at AS checkInAt,check_out_at AS checkOutAt FROM attendance_reporting_facts WHERE attendance_day=? AND employee_id=?",
@@ -161,11 +183,15 @@ test("derivative rebuild queue records failed work durably and retries with back
   );
 
   const result = await processAttendanceDerivativeRebuildQueue({ DB: DB as any }, 1);
-  assert.deepEqual(result, { processed: 1, succeeded: 0, failed: 1 });
+  assert.deepEqual(result, { processed: 1, succeeded: 0, failed: 1, deadLettered: 0, reclaimed: 0 });
   const status = await getAttendanceDerivativeRebuildStatus({ DB: DB as any });
   assert.equal(status.available, true);
   assert.equal(status.outstanding, 1);
   assert.equal(status.failed, 1);
+  assert.equal(status.running, 0);
+  assert.equal(status.deadLettered, 0);
+  assert.ok(status.oldestOutstandingAt);
+  assert.ok(status.oldestOutstandingAgeMs >= 0);
   const row = d1.db.prepare(
     "SELECT status,attempts,last_error,available_at FROM attendance_derivative_rebuild_queue WHERE id='queue-1'",
   ).get() as any;
@@ -173,4 +199,71 @@ test("derivative rebuild queue records failed work durably and retries with back
   assert.equal(row.attempts, 1);
   assert.equal(row.last_error, "RAW_EVENT_NOT_FOUND");
   assert.ok(String(row.available_at) > now);
+});
+
+test("derivative rebuild attempts are bounded and dead-lettered work is observable", async () => {
+  const { DB, d1 } = createTestDb();
+  const now = new Date().toISOString();
+  d1.db.prepare(
+    "INSERT INTO attendance_derivative_rebuild_queue (id,dedupe_key,event_id,employee_id,attendance_day,reason,provenance_json,status,attempts,available_at,created_at,updated_at) VALUES (?,?,?,?,?,?,'{}','PENDING',7,?,?,?)",
+  ).run("queue-exhausted", "event:exhausted:2026-12-10", "missing-event", "emp-1", "2026-12-10", "test", now, now, now);
+
+  const result = await processAttendanceDerivativeRebuildQueue({ DB: DB as any }, 1);
+  assert.deepEqual(result, { processed: 1, succeeded: 0, failed: 0, deadLettered: 1, reclaimed: 0 });
+  const row = d1.db.prepare(
+    "SELECT status,attempts,claimed_at,last_error FROM attendance_derivative_rebuild_queue WHERE id='queue-exhausted'",
+  ).get() as any;
+  assert.equal(row.status, "FAILED");
+  assert.equal(row.attempts, 8);
+  assert.match(row.last_error, /^ATTENDANCE_REBUILD_ATTEMPTS_EXHAUSTED:/);
+  assert.equal(row.claimed_at, null);
+
+  const status = await getAttendanceDerivativeRebuildStatus({ DB: DB as any }, new Date(now));
+  assert.equal(status.outstanding, 0);
+  assert.equal(status.deadLettered, 1);
+});
+
+test("event replay does not reset an active derivative rebuild claim", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.db.exec(
+    "INSERT INTO employees (id,job_number,name,status,location_id,schedule_type,work_start_time,work_end_time,work_days_json,created_at) VALUES ('emp-queue','901','Queue employee','active','main','ADMIN','08:00','17:00','[0,1,2,3,4]','2026-01-01T00:00:00.000Z')",
+  );
+  d1.db.exec("DROP TABLE attendance_reporting_facts");
+  const input = {
+    employeeId: "emp-queue",
+    type: "CHECK_IN" as const,
+    occurredAt: "2026-12-10T06:00:00.000Z",
+    source: "WEB" as const,
+    idempotencyKey: "queue-replay-0001",
+    timezone: "Asia/Damascus",
+  };
+  await ingestAttendanceEventThroughCentralEngine({ DB: DB as any }, input);
+  const row = d1.db.prepare(
+    "SELECT id,status FROM attendance_derivative_rebuild_queue WHERE dedupe_key LIKE 'event:%'",
+  ).get() as any;
+  assert.ok(row);
+  assert.equal(row.status, "PENDING");
+  const claimedAt = new Date().toISOString();
+  d1.db.prepare(
+    "UPDATE attendance_derivative_rebuild_queue SET status='RUNNING',claimed_at=? WHERE id=?",
+  ).run(claimedAt, row.id);
+
+  await ingestAttendanceEventThroughCentralEngine({ DB: DB as any }, input);
+  const replayed = d1.db.prepare(
+    "SELECT status,claimed_at FROM attendance_derivative_rebuild_queue WHERE id=?",
+  ).get(row.id) as any;
+  assert.equal(replayed.status, "RUNNING");
+  assert.equal(replayed.claimed_at, claimedAt);
+
+  const retryAt = "2099-01-01T00:00:00.000Z";
+  d1.db.prepare(
+    "UPDATE attendance_derivative_rebuild_queue SET status='FAILED',available_at=?,last_error='RETRY_BACKOFF' WHERE id=?",
+  ).run(retryAt, row.id);
+  await ingestAttendanceEventThroughCentralEngine({ DB: DB as any }, input);
+  const backedOff = d1.db.prepare(
+    "SELECT status,available_at,last_error FROM attendance_derivative_rebuild_queue WHERE id=?",
+  ).get(row.id) as any;
+  assert.equal(backedOff.status, "FAILED");
+  assert.equal(backedOff.available_at, retryAt);
+  assert.equal(backedOff.last_error, "RETRY_BACKOFF");
 });
