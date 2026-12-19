@@ -60,6 +60,7 @@ type EmployeeAssignmentState = {
   locationId: string | null;
   locationName: string | null;
   specialties: string[];
+  jobRole?: string | null;
 };
 
 type EmployeeAssignmentEvent = {
@@ -73,6 +74,8 @@ type EmployeeAssignmentSnapshot = EmployeeAssignmentState & {
   historyQuality: AssignmentHistoryQuality;
   locationHistoryQuality: AssignmentHistoryQuality;
   specialtyHistoryQuality: AssignmentHistoryQuality;
+  jobRole: string | null;
+  jobRoleHistoryQuality: AssignmentHistoryQuality;
 };
 
 function isRecord(value: unknown): value is Record<string, any> {
@@ -99,10 +102,13 @@ export function reconstructEmployeeAssignment(
   let locationId = current.locationId;
   let locationName = current.locationName;
   let specialties = [...current.specialties];
+  let jobRole = current.jobRole == null ? null : String(current.jobRole);
   let firstLocationHistoryDay: string | null = null;
   let firstSpecialtyHistoryDay: string | null = null;
+  let firstJobRoleHistoryDay: string | null = null;
   let completeLocationHistory = true;
   let completeSpecialtyHistory = true;
+  let completeJobRoleHistory = true;
   let completeLocationNames = true;
 
   const orderedEvents = [...events].sort(
@@ -157,6 +163,9 @@ export function reconstructEmployeeAssignment(
             effectiveDate,
           );
         }
+        if (Object.prototype.hasOwnProperty.call(baseline, "jobRole")) {
+          firstJobRoleHistoryDay = earlierDate(firstJobRoleHistoryDay, effectiveDate);
+        }
       }
       continue;
     }
@@ -183,6 +192,9 @@ export function reconstructEmployeeAssignment(
           firstSpecialtyHistoryDay,
           effectiveDate,
         );
+      }
+      if (Object.prototype.hasOwnProperty.call(assignmentBaseline, "jobRole")) {
+        firstJobRoleHistoryDay = earlierDate(firstJobRoleHistoryDay, effectiveDate);
       }
     }
 
@@ -267,6 +279,20 @@ export function reconstructEmployeeAssignment(
         }
       }
     }
+
+    if (Object.prototype.hasOwnProperty.call(changes, "job_role")) {
+      firstJobRoleHistoryDay = earlierDate(firstJobRoleHistoryDay, effectiveDate);
+      const roleChange = isRecord(changes.job_role) ? changes.job_role : null;
+      if (effectiveDate > day) {
+        if (!roleChange ||
+            !Object.prototype.hasOwnProperty.call(roleChange, "from") ||
+            !Object.prototype.hasOwnProperty.call(roleChange, "to")) {
+          completeJobRoleHistory = false;
+        } else {
+          jobRole = roleChange.from == null ? null : String(roleChange.from);
+        }
+      }
+    }
   }
 
   const locationHistoryQuality: AssignmentHistoryQuality =
@@ -286,12 +312,22 @@ export function reconstructEmployeeAssignment(
           completeSpecialtyHistory
         ? "lifecycle-reconstructed"
         : "unverified";
+  const jobRoleHistoryQuality: AssignmentHistoryQuality =
+    day === currentDay
+      ? "current-day"
+      : firstJobRoleHistoryDay &&
+          day >= firstJobRoleHistoryDay &&
+          completeJobRoleHistory
+        ? "lifecycle-reconstructed"
+        : "unverified";
   const historyQuality: AssignmentHistoryQuality =
     locationHistoryQuality === "current-day" &&
-    specialtyHistoryQuality === "current-day"
+    specialtyHistoryQuality === "current-day" &&
+    jobRoleHistoryQuality === "current-day"
       ? "current-day"
       : locationHistoryQuality === "lifecycle-reconstructed" &&
-          specialtyHistoryQuality === "lifecycle-reconstructed"
+          specialtyHistoryQuality === "lifecycle-reconstructed" &&
+          jobRoleHistoryQuality === "lifecycle-reconstructed"
         ? "lifecycle-reconstructed"
         : "unverified";
 
@@ -305,6 +341,8 @@ export function reconstructEmployeeAssignment(
     historyQuality,
     locationHistoryQuality,
     specialtyHistoryQuality,
+    jobRole: jobRoleHistoryQuality === "unverified" ? null : jobRole,
+    jobRoleHistoryQuality,
   };
 }
 export async function materializeDay(
@@ -372,8 +410,9 @@ export async function materializeDay(
       );
     }
   }
-  const currentAssignments = new Map<string, { locationId: string | null; locationName: string | null; specialties: string[] }>();
+  const currentAssignments = new Map<string, { locationId: string | null; locationName: string | null; specialties: string[]; jobRole: string | null }>();
   const specialtyBaselineAvailable = new Set<string>();
+  const jobRoleBaselineAvailable = new Set<string>();
   const employeeColumns = await env.DB.prepare("PRAGMA table_info(employees)").all<{ name: string }>();
   const hasSpecialtiesColumn = (employeeColumns.results || []).some((column) => column.name === "specialties_json");
   const locationsTable = await env.DB.prepare(
@@ -383,7 +422,7 @@ export async function materializeDay(
     const chunk = ids.slice(offset, offset + chunkSize);
     const placeholders = chunk.map(() => "?").join(",");
     const rows = await env.DB.prepare(
-      `SELECT employee.id,employee.location_id AS locationId,${locationsTable ? "location.name" : "NULL"} AS locationName,${hasSpecialtiesColumn ? "employee.specialties_json" : "'[]'"} AS specialtiesJson
+      `SELECT employee.id,employee.location_id AS locationId,employee.job_role AS jobRole,${locationsTable ? "location.name" : "NULL"} AS locationName,${hasSpecialtiesColumn ? "employee.specialties_json" : "'[]'"} AS specialtiesJson
          FROM employees employee
          ${locationsTable ? "LEFT JOIN locations location ON location.id=employee.location_id" : ""}
         WHERE employee.id IN (${placeholders})`,
@@ -403,7 +442,9 @@ export async function materializeDay(
         locationId: row.locationId == null ? null : String(row.locationId),
         locationName: row.locationName == null ? null : String(row.locationName),
         specialties,
+        jobRole: row.jobRole == null ? null : String(row.jobRole),
       });
+      jobRoleBaselineAvailable.add(String(row.id));
     }
   }
 
@@ -473,11 +514,12 @@ export async function materializeDay(
         dataJson: string;
         hasLocation: boolean;
         hasSpecialties: boolean;
+        hasJobRole: boolean;
       }> = [];
 
       const hasDimensionHistory = (
         events: EmployeeAssignmentEvent[],
-        dimension: "location" | "specialties",
+        dimension: "location" | "specialties" | "jobRole",
       ) =>
         events.some((event) => {
           let data: unknown;
@@ -495,7 +537,9 @@ export async function materializeDay(
                   data.assignment,
                   "locationId",
                 )
-              : Array.isArray(data.assignment.specialties);
+              : dimension === "specialties"
+                ? Array.isArray(data.assignment.specialties)
+                : Object.prototype.hasOwnProperty.call(data.assignment, "jobRole");
           }
 
           if (eventType !== "TRANSFER") return false;
@@ -505,7 +549,9 @@ export async function materializeDay(
                   data.assignmentBaseline,
                   "locationId",
                 )
-              : Array.isArray(data.assignmentBaseline.specialties);
+              : dimension === "specialties"
+                ? Array.isArray(data.assignmentBaseline.specialties)
+                : Object.prototype.hasOwnProperty.call(data.assignmentBaseline, "jobRole");
           }
 
           if (!isRecord(data.transferChanges)) return false;
@@ -514,10 +560,9 @@ export async function materializeDay(
                 data.transferChanges,
                 "location_id",
               )
-            : Object.prototype.hasOwnProperty.call(
-                data.transferChanges,
-                "specialties_json",
-              );
+            : dimension === "specialties"
+              ? Object.prototype.hasOwnProperty.call(data.transferChanges, "specialties_json")
+              : Object.prototype.hasOwnProperty.call(data.transferChanges, "job_role");
         });
 
       for (const id of ids) {
@@ -532,6 +577,7 @@ export async function materializeDay(
           employeeEvents,
           "specialties",
         );
+        const hasJobRoleHistory = hasDimensionHistory(employeeEvents, "jobRole");
         const assignmentBaseline: Record<string, unknown> = {};
 
         if (!hasLocationHistory) {
@@ -544,13 +590,17 @@ export async function materializeDay(
         ) {
           assignmentBaseline.specialties = current.specialties;
         }
+        if (!hasJobRoleHistory && jobRoleBaselineAvailable.has(id)) {
+          assignmentBaseline.jobRole = current.jobRole;
+        }
 
         const hasLocation = Object.prototype.hasOwnProperty.call(
           assignmentBaseline,
           "locationId",
         );
         const hasSpecialties = Array.isArray(assignmentBaseline.specialties);
-        if (!hasLocation && !hasSpecialties) continue;
+        const hasJobRole = Object.prototype.hasOwnProperty.call(assignmentBaseline, "jobRole");
+        if (!hasLocation && !hasSpecialties && !hasJobRole) continue;
 
         const eventId = crypto.randomUUID();
         pendingBaselines.push({
@@ -563,6 +613,7 @@ export async function materializeDay(
           }),
           hasLocation,
           hasSpecialties,
+          hasJobRole,
         });
       }
 
@@ -578,6 +629,7 @@ export async function materializeDay(
             dimensions: {
               location: baseline.hasLocation,
               specialties: baseline.hasSpecialties,
+              jobRole: baseline.hasJobRole,
             },
           });
           statements.push(
@@ -593,6 +645,7 @@ export async function materializeDay(
                     AND data_json LIKE '%"source":"assignment-history-baseline"%'
                     AND (?=0 OR data_json LIKE '%"locationId"%')
                     AND (?=0 OR data_json LIKE '%"specialties"%')
+                    AND (?=0 OR data_json LIKE '%"jobRole"%')
                )`,
             ).bind(
               baseline.eventId,
@@ -605,6 +658,7 @@ export async function materializeDay(
               baseline.employeeId,
               baseline.hasLocation ? 1 : 0,
               baseline.hasSpecialties ? 1 : 0,
+              baseline.hasJobRole ? 1 : 0,
             ),
             env.DB.prepare(
               `INSERT INTO enterprise_audit_log
@@ -699,6 +753,7 @@ export async function materializeDay(
       locationId: null,
       locationName: null,
       specialties: [],
+      jobRole: null,
     };
     const events = lifecycleByEmployee.get(id) || [];
     assignmentByEmployee.set(
