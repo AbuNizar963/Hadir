@@ -20,6 +20,7 @@ test("Workers AI remains the default even when the Gemini secret exists", async 
   const originalFetch = globalThis.fetch;
   let workersCalls = 0;
   let geminiCalls = 0;
+  let rejectIfBusy = false;
   globalThis.fetch = (async () => {
     geminiCalls += 1;
     throw new Error("Gemini must not be contacted by default");
@@ -29,8 +30,9 @@ test("Workers AI remains the default even when the Gemini secret exists", async 
     const response = await handleAI(aiRequest(), {
       GEMINI_API_KEY: "test-secret",
       AI: {
-        async run() {
+        async run(_model, _input, options) {
           workersCalls += 1;
+          rejectIfBusy = options?.rejectIfBusy === true;
           return { response: "تم التحليل عبر Workers AI" };
         },
       },
@@ -46,6 +48,7 @@ test("Workers AI remains the default even when the Gemini secret exists", async 
     assert.equal(body.provider, "cloudflare-workers-ai");
     assert.equal(workersCalls, 1);
     assert.equal(geminiCalls, 0);
+    assert.equal(rejectIfBusy, true);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -243,6 +246,65 @@ test("Gemini receives client cancellation and does not retry an aborted request"
     assert.equal(response.status, 499);
     assert.equal(calls, 1);
     assert.equal(requestSignal?.aborted, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Workers AI deadline returns 504 for a binding call that never resolves", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let markStarted!: () => void;
+  const started = new Promise<void>((resolve) => {
+    markStarted = resolve;
+  });
+  const responsePromise = handleAI(aiRequest("cloudflare-workers-ai"), {
+    AI: {
+      async run() {
+        markStarted();
+        return await new Promise<never>(() => undefined);
+      },
+    },
+  });
+  await started;
+  t.mock.timers.tick(10_000);
+  const response = await responsePromise;
+  assert.equal(response.status, 504);
+  t.mock.timers.reset();
+});
+
+test("Workers AI request cancellation returns 499 without invoking another provider", async () => {
+  const originalFetch = globalThis.fetch;
+  const controller = new AbortController();
+  let markStarted!: () => void;
+  const started = new Promise<void>((resolve) => {
+    markStarted = resolve;
+  });
+  let workersCalls = 0;
+  let geminiCalls = 0;
+  globalThis.fetch = (async () => {
+    geminiCalls += 1;
+    throw new Error("Gemini must not be used for a Workers AI request");
+  }) as typeof fetch;
+  try {
+    const responsePromise = handleAI(
+      aiRequest("cloudflare-workers-ai", controller.signal),
+      {
+        GEMINI_API_KEY: "test-secret",
+        AI: {
+          async run() {
+            workersCalls += 1;
+            markStarted();
+            return await new Promise<never>(() => undefined);
+          },
+        },
+      },
+    );
+    await started;
+    controller.abort();
+    const response = await responsePromise;
+    assert.equal(response.status, 499);
+    assert.equal(workersCalls, 1);
+    assert.equal(geminiCalls, 0);
   } finally {
     globalThis.fetch = originalFetch;
   }
