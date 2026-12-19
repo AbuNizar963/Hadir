@@ -501,7 +501,13 @@ async function saveEmployee(
     ).first<{ name: string }>();
     if (scheduleTable) {
       const activeSchedule = await env.DB.prepare(
-        "SELECT schedule_json AS scheduleJson FROM schedule_assignments WHERE employee_id=? AND effective_from<=? AND (effective_to IS NULL OR effective_to>=?) ORDER BY effective_from DESC LIMIT 1",
+        `SELECT schedule_json AS scheduleJson
+           FROM schedule_assignments
+          WHERE employee_id=?
+            AND effective_from<=?
+            AND (effective_to IS NULL OR effective_to>=?)
+          ORDER BY effective_from DESC
+          LIMIT 1`,
       ).bind(id, systemDay, systemDay).first<{ scheduleJson: string }>();
       if (activeSchedule?.scheduleJson) {
         let parsedSchedule: unknown;
