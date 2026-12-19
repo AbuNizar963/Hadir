@@ -243,12 +243,14 @@ export function validateDailyRosterEmployee(
   scheduleAssignments: ScheduleAssignment[] = [],
   timeZone = "UTC",
   precomputedScheduleEligibleDates?: ReadonlySet<string>,
+  precomputedSpecialties?: readonly string[],
 ): DailyRosterEligibility {
   if (String(employee.status ?? "").toLowerCase() !== "active") {
     return { ok: false, reason: "employee-inactive" };
   }
 
-  const specialties = parseSpecialties(employee.specialtiesJson);
+  const specialties =
+    precomputedSpecialties ?? parseSpecialties(employee.specialtiesJson);
   if (!specialties || !specialties.includes(specialty)) {
     return { ok: false, reason: "specialty-mismatch" };
   }
