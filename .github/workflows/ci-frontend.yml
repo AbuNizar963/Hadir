@@ -127,4 +127,54 @@ jobs:
           bun run test:e2e:attendance-dashboard
           bun run test:e2e:manager-login-read-only
           node scripts/e2e/manager-audit-offline-cache.mjs
-          node scripts/e2e/daily-roster-print-preview.mjs
+
+  daily-roster-print-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.2.15
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Install Playwright Chromium
+        run: bunx playwright install --with-deps chromium
+      - name: Start Vite development server
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          bun run dev -- --host 127.0.0.1 --port 4173 > /tmp/hadir-vite-print-preview.log 2>&1 &
+          server_pid=$!
+          echo "$server_pid" > /tmp/hadir-vite-print-preview.pid
+
+          ready=false
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:4173/ > /dev/null; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+
+          if [ "$ready" != true ]; then
+            cat /tmp/hadir-vite-print-preview.log
+            echo "::error::Vite server did not become ready for the daily roster print test."
+            exit 1
+          fi
+      - name: Test daily roster print preview in Chromium
+        env:
+          BASE_URL: http://127.0.0.1:4173
+        run: node scripts/e2e/daily-roster-print-preview.mjs
+      - name: Stop Vite development server
+        if: always()
+        shell: bash
+        run: |
+          if [ -f /tmp/hadir-vite-print-preview.pid ]; then
+            kill "$(cat /tmp/hadir-vite-print-preview.pid)" 2>/dev/null || true
+          fi
