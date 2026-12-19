@@ -494,6 +494,7 @@ async function saveEmployee(
   );
   const systemDay = dayKey(new Date(), timezone);
   let effectiveScheduleSnapshot: Record<string, unknown> | null = null;
+  let previousEffectiveScheduleSnapshot: Record<string, unknown> | null = null;
   if (scheduleChanged) {
     const scheduleTable = await env.DB.prepare(
       "SELECT name FROM sqlite_master WHERE type='table' AND name='schedule_assignments' LIMIT 1",
@@ -522,6 +523,7 @@ async function saveEmployee(
           !Array.isArray(parsedSchedule)
         ) {
           const existingSchedule = parsedSchedule as Record<string, unknown>;
+          previousEffectiveScheduleSnapshot = existingSchedule;
           const segments = Array.isArray(existingSchedule.segments)
             ? existingSchedule.segments
             : [];
@@ -708,7 +710,7 @@ async function saveEmployee(
   }
   if (scheduleChanged) {
     transferChanges.schedule_json = {
-      from: JSON.stringify(scheduleSnapshot(current, {})),
+      from: JSON.stringify(previousEffectiveScheduleSnapshot || scheduleSnapshot(current, {})),
       to: JSON.stringify(effectiveScheduleSnapshot),
     };
   }
