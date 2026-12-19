@@ -1,6 +1,7 @@
 import {
   HADIR_PRODUCTION_API_ORIGIN,
   HADIR_PRODUCTION_APP_ORIGIN,
+  HADIR_STAGING_APP_ORIGIN,
   HADIR_STAGING_API_ORIGIN,
 } from "./deployment-origins.mjs";
 
@@ -34,6 +35,12 @@ export function resolveProxyApiOrigin(requestOrigin, configuredApiOrigin) {
 
   if (pageOrigin === HADIR_PRODUCTION_APP_ORIGIN) {
     return HADIR_PRODUCTION_API_ORIGIN;
+  }
+
+  // The dedicated staging Pages origin is permanently bound to the staging
+  // Worker. It never depends on mutable Pages environment configuration.
+  if (pageOrigin === HADIR_STAGING_APP_ORIGIN) {
+    return HADIR_STAGING_API_ORIGIN;
   }
 
   const apiOrigin = parseHttpsOrigin(configuredApiOrigin);
