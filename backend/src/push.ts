@@ -11,6 +11,8 @@ export type PushEnv = {
   VAPID_SUBJECT?: string;
 };
 
+const PUSH_REQUEST_TIMEOUT_MS = 15_000;
+
 export function isAllowedWebPushEndpoint(value: string): boolean {
   try {
     const endpoint = new URL(value);
@@ -46,6 +48,7 @@ export async function sendUserPush(
     tag?: string;
     type?: string;
   },
+  sender: typeof sendPushNotification = sendPushNotification,
 ) {
   const publicKey = String(env.VAPID_PUBLIC_KEY || "").trim();
   const privateKey = String(env.VAPID_PRIVATE_KEY || "").trim();
@@ -55,7 +58,7 @@ export async function sendUserPush(
   if (!isAllowedWebPushEndpoint(subscription.endpoint))
     return { ok: false, configured: true, status: 400, error: "PUSH_ENDPOINT_NOT_ALLOWED" };
   try {
-    const result = await sendPushNotification(
+    const result = await sender(
       subscription,
       {
         title: payload.title,
@@ -64,8 +67,17 @@ export async function sendUserPush(
         tag: payload.tag || `hadir-${payload.type || "notification"}`,
       },
       { publicKey, privateKey, subject },
+      { timeoutMs: PUSH_REQUEST_TIMEOUT_MS },
     );
-    return { ok: Boolean(result), configured: true };
+    if (!result) {
+      return {
+        ok: false,
+        configured: true,
+        status: 410,
+        error: "PUSH_SUBSCRIPTION_GONE",
+      };
+    }
+    return { ok: true, configured: true };
   } catch (error) {
     const status = Number(
       (error as any)?.status || (error as any)?.statusCode || 0,
