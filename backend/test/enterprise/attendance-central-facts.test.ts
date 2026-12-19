@@ -127,6 +127,9 @@ test("missing daily-status facts are queued and rebuilt idempotently", async () 
     "SELECT status FROM attendance_derivative_rebuild_queue WHERE id=?",
   ).get(queueRow.id) as any;
   assert.equal(stillRunning.status, "RUNNING", "duplicate discovery must not release a live claim");
+  const staleStatus = await getAttendanceDerivativeRebuildStatus({ DB: DB as any });
+  assert.equal(staleStatus.running, 1);
+  assert.equal(staleStatus.staleRunning, 1);
 
   const processed = await processAttendanceDerivativeRebuildQueue(
     { DB: DB as any },
@@ -246,4 +249,16 @@ test("event replay does not reset an active derivative rebuild claim", async () 
   ).get(row.id) as any;
   assert.equal(replayed.status, "RUNNING");
   assert.equal(replayed.claimed_at, claimedAt);
+
+  const retryAt = "2099-01-01T00:00:00.000Z";
+  d1.db.prepare(
+    "UPDATE attendance_derivative_rebuild_queue SET status='FAILED',available_at=?,last_error='RETRY_BACKOFF' WHERE id=?",
+  ).run(retryAt, row.id);
+  await ingestAttendanceEventThroughCentralEngine({ DB: DB as any }, input);
+  const backedOff = d1.db.prepare(
+    "SELECT status,available_at,last_error FROM attendance_derivative_rebuild_queue WHERE id=?",
+  ).get(row.id) as any;
+  assert.equal(backedOff.status, "FAILED");
+  assert.equal(backedOff.available_at, retryAt);
+  assert.equal(backedOff.last_error, "RETRY_BACKOFF");
 });
