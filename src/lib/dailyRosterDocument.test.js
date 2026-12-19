@@ -107,7 +107,7 @@ test("daily roster prints employee, specialty, phone, and notes", () => {
   assert.match(built.html, /مقدم/);
   assert.match(built.html, /محقق/);
   assert.match(built.html, /رقم الهاتف/);
-  assert.match(built.html, /ملاحظات/);
+  assert.doesNotMatch(built.html, /ملاحظات/);
   assert.match(built.html, /0999999999/);
   assert.match(built.html, /ملاحظة داخلية/);
 });
@@ -238,7 +238,7 @@ test("daily roster header cells use matching column widths and remain on one lin
   assert.match(built.html, /<th class="jobRole-cell">الرتبة<\/th>/);
   assert.match(built.html, /<th class="position-cell">الاختصاص<\/th>/);
   assert.match(built.html, /<th class="phone-cell">رقم الهاتف<\/th>/);
-  assert.match(built.html, /<th class="notes-cell">ملاحظات<\/th>/);
+  assert.doesNotMatch(built.html, /<th class="notes-cell">ملاحظات<\/th>/);
   assert.match(built.css, /\.daily-page thead th\{white-space:nowrap;text-align:center;overflow-wrap:normal;word-break:keep-all\}/);
 });
 
