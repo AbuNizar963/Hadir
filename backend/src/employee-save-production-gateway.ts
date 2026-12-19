@@ -534,7 +534,8 @@ async function saveEmployee(
           const scheduleShapeChanged =
             (body.scheduleType !== undefined &&
               nextScheduleType !== currentScheduleType) ||
-            (body.rotationStartDate !== undefined &&
+            (rotationScheduleRelevant &&
+              body.rotationStartDate !== undefined &&
               (String(body.rotationStartDate ?? "").trim() || null) !==
                 (String(current.rotation_start_date ?? "").trim() || null)) ||
             (body.workStartTime !== undefined &&
@@ -543,13 +544,36 @@ async function saveEmployee(
             (body.workEndTime !== undefined &&
               normalizeClockTime(body.workEndTime) !==
                 normalizeClockTime(current.work_end_time)) ||
-            (body.rotationDaysOn !== undefined &&
-              Number(body.rotationDaysOn) !== Number(current.rotation_days_on)) ||
-            (body.rotationDaysOff !== undefined &&
-              Number(body.rotationDaysOff) !== Number(current.rotation_days_off)) ||
-            (body.workDays !== undefined &&
-              JSON.stringify(body.workDays) !==
-                JSON.stringify(jsonArray(current.work_days_json)));
+            (rotationScheduleRelevant &&
+              body.rotationDaysOn !== undefined &&
+              (body.rotationDaysOn == null || body.rotationDaysOn === ""
+                ? null
+                : Number(body.rotationDaysOn)) !==
+                (current.rotation_days_on == null
+                  ? null
+                  : Number(current.rotation_days_on))) ||
+            (rotationScheduleRelevant &&
+              body.rotationDaysOff !== undefined &&
+              (body.rotationDaysOff == null || body.rotationDaysOff === ""
+                ? null
+                : Number(body.rotationDaysOff)) !==
+                (current.rotation_days_off == null
+                  ? null
+                  : Number(current.rotation_days_off))) ||
+            (fixedScheduleRelevant &&
+              body.workDays !== undefined &&
+              JSON.stringify(
+                (Array.isArray(body.workDays) ? body.workDays : [])
+                  .map(Number)
+                  .filter((day) => Number.isInteger(day) && day >= 0 && day <= 6)
+                  .sort((left, right) => left - right),
+              ) !==
+                JSON.stringify(
+                  jsonArray(current.work_days_json)
+                    .map(Number)
+                    .filter((day) => Number.isInteger(day) && day >= 0 && day <= 6)
+                    .sort((left, right) => left - right),
+                ));
           if (advancedSchedule && scheduleShapeChanged) {
             return json(
               {
