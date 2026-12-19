@@ -53,40 +53,64 @@ import {
 import { QRCodeSVG } from "qrcode.react";
 
 const ResponsiveContainer = lazy(() =>
-  import("recharts").then(({ ResponsiveContainer }) => ({ default: ResponsiveContainer })),
+  import("recharts").then(({ ResponsiveContainer }) => ({
+    default: ResponsiveContainer,
+  })),
 );
 const ComposedChart = lazy(() =>
-  import("recharts").then(({ ComposedChart }) => ({ default: ComposedChart })),
+  import("recharts").then(({ ComposedChart }) => ({
+    default: ComposedChart,
+  })),
 );
 const CartesianGrid = lazy(() =>
-  import("recharts").then(({ CartesianGrid }) => ({ default: CartesianGrid })),
+  import("recharts").then(({ CartesianGrid }) => ({
+    default: CartesianGrid,
+  })),
 );
 const XAxis = lazy(() =>
-  import("recharts").then(({ XAxis }) => ({ default: XAxis })),
+  import("recharts").then(({ XAxis }) => ({
+    default: XAxis,
+  })),
 );
 const YAxis = lazy(() =>
-  import("recharts").then(({ YAxis }) => ({ default: YAxis })),
+  import("recharts").then(({ YAxis }) => ({
+    default: YAxis,
+  })),
 );
 const Tooltip = lazy(() =>
-  import("recharts").then(({ Tooltip }) => ({ default: Tooltip })),
+  import("recharts").then(({ Tooltip }) => ({
+    default: Tooltip,
+  })),
 );
 const BarChart = lazy(() =>
-  import("recharts").then(({ BarChart }) => ({ default: BarChart })),
+  import("recharts").then(({ BarChart }) => ({
+    default: BarChart,
+  })),
 );
 const Bar = lazy(() =>
-  import("recharts").then(({ Bar }) => ({ default: Bar })),
+  import("recharts").then(({ Bar }) => ({
+    default: Bar,
+  })),
 );
 const Line = lazy(() =>
-  import("recharts").then(({ Line }) => ({ default: Line })),
+  import("recharts").then(({ Line }) => ({
+    default: Line,
+  })),
 );
 const Cell = lazy(() =>
-  import("recharts").then(({ Cell }) => ({ default: Cell })),
+  import("recharts").then(({ Cell }) => ({
+    default: Cell,
+  })),
 );
 const LabelList = lazy(() =>
-  import("recharts").then(({ LabelList }) => ({ default: LabelList })),
+  import("recharts").then(({ LabelList }) => ({
+    default: LabelList,
+  })),
 );
 const Legend = lazy(() =>
-  import("recharts").then(({ Legend }) => ({ default: Legend })),
+  import("recharts").then(({ Legend }) => ({
+    default: Legend,
+  })),
 );
 import type { Employee } from "@/types";
 
