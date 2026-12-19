@@ -79,12 +79,23 @@ try {
   const popupPromise = context.waitForEvent("page", { timeout: 15000 });
   await page.locator("#run-daily-roster-preview").click();
   const popup = await popupPromise;
-  await popup.waitForLoadState("domcontentloaded");
+  const popupErrors = [];
+  popup.on("pageerror", (error) => popupErrors.push(error.message));
+  popup.on("console", (message) => {
+    if (message.type() === "error") popupErrors.push(message.text());
+  });
 
-  await popup.locator(".document-preview-toolbar").waitFor({
+  const previewReady = popup.locator(".document-preview-toolbar").waitFor({
     state: "visible",
     timeout: 15000,
   });
+  const previewFailed = page.waitForFunction(
+    () => Boolean(window.__dailyRosterPreviewError),
+    { timeout: 15000 },
+  ).then(async () => {
+    throw new Error(`Daily roster preview function failed: ${await page.evaluate(() => window.__dailyRosterPreviewError)}`);
+  });
+  await Promise.race([previewReady, previewFailed]);
 
   const result = await popup.evaluate(() => {
     const pages = document.querySelectorAll(".document-a4-page");
@@ -124,7 +135,8 @@ try {
     "يجب أن يستدعي زر الطباعة نافذة الطباعة",
   );
 
-  assert.deepEqual(pageErrors, [], "يجب ألا تحدث أخطاء JavaScript أثناء اختبار المعاينة");
+  assert.deepEqual(pageErrors, [], "يجب ألا تحدث أخطاء JavaScript في صفحة الاختبار");
+  assert.deepEqual(popupErrors, [], "يجب ألا تحدث أخطاء JavaScript أو تحميل في نافذة المعاينة");
   console.log("PASS: daily roster preview readiness, all 31 pages, watermark, security text, notes, and print action.");
 } finally {
   await browser.close();
