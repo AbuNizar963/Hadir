@@ -991,7 +991,19 @@ export default function ManagerDailyRoster() {
             </CardDescription>
           </CardHeader>
           <CardContent className="min-w-0 space-y-4">
-            <input type="search" className="input w-full min-w-0" value={employeeSearch} onChange={(event) => setEmployeeSearch(event.target.value)} placeholder="ابحث باسم الموظف أو رقم الهاتف..." aria-label="البحث عن موظف" disabled={!selectedSpecialties.length || employeeLoadStatus !== "loaded" || !scheduleEligibilityReady} />
+            <input
+              type="search"
+              className="input w-full min-w-0"
+              value={employeeSearch}
+              onChange={(event) => setEmployeeSearch(event.target.value)}
+              placeholder="ابحث باسم الموظف أو رقم الهاتف..."
+              aria-label="البحث عن موظف"
+              disabled={
+                !selectedSpecialties.length ||
+                employeeLoadStatus !== "loaded" ||
+                !scheduleEligibilityReady
+              }
+            />
             {employeeLoadStatus === "loading" ? (
               <p role="status" className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">جارٍ تحميل قائمة الموظفين؛ لن تُزامن التعيينات قبل اكتمال التحميل.</p>
             ) : employeeLoadStatus === "error" ? (
@@ -1038,7 +1050,21 @@ export default function ManagerDailyRoster() {
                           const key = specialty + "|" + employeeId;
                           return (
                             <label key={key} className={`flex min-w-0 flex-wrap items-center gap-3 p-3 transition-colors hover:bg-muted/30 ${selected ? "bg-primary/[0.03]" : ""}`}>
-                              <input type="checkbox" className="h-5 w-5 shrink-0 accent-primary" checked={selected} disabled={loading || employeeLoadStatus !== "loaded" || !employeeDirectoryReady || !scheduleEligibilityReady} onChange={(event) => toggleAssignment(employee, specialty, event.target.checked)} aria-label={`اختيار ${employee.name} لاختصاص ${specialty}`} />
+                              <input
+                                type="checkbox"
+                                className="h-5 w-5 shrink-0 accent-primary"
+                                checked={selected}
+                                disabled={
+                                  loading ||
+                                  employeeLoadStatus !== "loaded" ||
+                                  !employeeDirectoryReady ||
+                                  !scheduleEligibilityReady
+                                }
+                                onChange={(event) =>
+                                  toggleAssignment(employee, specialty, event.target.checked)
+                                }
+                                aria-label={`اختيار ${employee.name} لاختصاص ${specialty}`}
+                              />
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate font-semibold">{employee.name}</span>
                                 <span className="mt-0.5 block truncate text-xs text-muted-foreground">
