@@ -549,3 +549,92 @@ test("historical job roles reverse transfers and remain unverified before their 
   assert.equal(beforeBaseline.jobRole, null);
   assert.equal(beforeBaseline.jobRoleHistoryQuality, "unverified");
 });
+
+
+test("historical organization branch and department names reverse from immutable transfer snapshots", () => {
+  const current = {
+    locationId: null,
+    locationName: null,
+    specialties: [],
+    jobRole: "موزع",
+    organizationId: "org-b",
+    organizationName: "المؤسسة ب",
+    branchId: "branch-b",
+    branchName: "الفرع ب",
+    departmentId: "dept-b",
+    departmentName: "القسم ب",
+  };
+  const events = [
+    {
+      eventType: "TRANSFER",
+      effectiveDate: "2026-10-01",
+      createdAt: "2026-10-01T08:00:00.000Z",
+      dataJson: JSON.stringify({
+        transferChanges: {
+          organization_id: { from: "org-a", to: "org-b" },
+          branch_id: { from: "branch-a", to: "branch-b" },
+          department_id: { from: "dept-a", to: "dept-b" },
+        },
+        organizationalScopeNames: {
+          organization: { from: "المؤسسة أ", to: "المؤسسة ب" },
+          branch: { from: "الفرع أ", to: "الفرع ب" },
+          department: { from: "القسم أ", to: "القسم ب" },
+        },
+      }),
+    },
+    {
+      eventType: "TRANSFER",
+      effectiveDate: "2026-01-01",
+      createdAt: "2026-01-01T08:00:00.000Z",
+      dataJson: JSON.stringify({
+        source: "assignment-history-baseline",
+        assignmentBaseline: {
+          organizationId: "org-a",
+          organizationName: "المؤسسة أ",
+          branchId: "branch-a",
+          branchName: "الفرع أ",
+          departmentId: "dept-a",
+          departmentName: "القسم أ",
+        },
+      }),
+    },
+  ];
+
+  const september = reconstructEmployeeAssignment(
+    current,
+    events,
+    "2026-09-30",
+    "2026-12-20",
+  );
+  assert.equal(september.organizationId, "org-a");
+  assert.equal(september.organizationName, "المؤسسة أ");
+  assert.equal(september.branchId, "branch-a");
+  assert.equal(september.branchName, "الفرع أ");
+  assert.equal(september.departmentId, "dept-a");
+  assert.equal(september.departmentName, "القسم أ");
+  assert.equal(september.organizationHistoryQuality, "lifecycle-reconstructed");
+  assert.equal(september.branchHistoryQuality, "lifecycle-reconstructed");
+  assert.equal(september.departmentHistoryQuality, "lifecycle-reconstructed");
+
+  const october = reconstructEmployeeAssignment(
+    current,
+    events,
+    "2026-10-15",
+    "2026-12-20",
+  );
+  assert.equal(october.organizationName, "المؤسسة ب");
+  assert.equal(october.branchName, "الفرع ب");
+  assert.equal(october.departmentName, "القسم ب");
+
+  const beforeBaseline = reconstructEmployeeAssignment(
+    current,
+    events,
+    "2025-12-31",
+    "2026-12-20",
+  );
+  assert.equal(beforeBaseline.organizationId, null);
+  assert.equal(beforeBaseline.organizationName, null);
+  assert.equal(beforeBaseline.organizationHistoryQuality, "unverified");
+  assert.equal(beforeBaseline.branchHistoryQuality, "unverified");
+  assert.equal(beforeBaseline.departmentHistoryQuality, "unverified");
+});
