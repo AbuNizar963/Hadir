@@ -93,7 +93,7 @@ function requiresScheduleOccurrenceExpansion(
       return true;
     }
 
-    const startMatch = /^(\\d{1,2}):(\\d{2})$/.exec(
+    const startMatch = /^(\d{1,2}):(\d{2})$/.exec(
       String(segment.start || ""),
     );
     if (!startMatch) return true;
@@ -104,7 +104,7 @@ function requiresScheduleOccurrenceExpansion(
       return startMinutes + duration > 24 * 60;
     }
 
-    const endMatch = /^(\\d{1,2}):(\\d{2})$/.exec(
+    const endMatch = /^(\d{1,2}):(\d{2})$/.exec(
       String(segment.end || segment.start || ""),
     );
     if (!endMatch) return true;
