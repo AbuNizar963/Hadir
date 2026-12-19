@@ -591,7 +591,7 @@ export default {
         let phone: string | null = null;
         if (hasPhone) {
           const validation = validateEmployeePhone(b.phone);
-          if (!validation.ok)
+          if ("error" in validation)
             return json({ error: validation.error }, 400, o);
           phone = validation.phone;
         }
