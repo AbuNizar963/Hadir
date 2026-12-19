@@ -137,11 +137,11 @@ function reconstructOrganizationalScope(
       try {
         parsed = JSON.parse(String(event.dataJson || "{}"));
       } catch {
-        if (effectiveDate > day && eventType === "TRANSFER") complete = false;
+        if (eventType === "TRANSFER") complete = false;
         continue;
       }
       if (!isRecord(parsed)) {
-        if (effectiveDate > day && eventType === "TRANSFER") complete = false;
+        if (eventType === "TRANSFER") complete = false;
         continue;
       }
       const baseline = eventType === "HIRE"
@@ -157,7 +157,6 @@ function reconstructOrganizationalScope(
       if (eventType !== "TRANSFER" || !isRecord(parsed.transferChanges) ||
           !Object.prototype.hasOwnProperty.call(parsed.transferChanges, dimension.changeKey)) continue;
       baselineDay = earlierDate(baselineDay, effectiveDate);
-      if (effectiveDate <= day) continue;
       const change = isRecord(parsed.transferChanges[dimension.changeKey])
         ? parsed.transferChanges[dimension.changeKey] : null;
       if (!change || !Object.prototype.hasOwnProperty.call(change, "from") ||
@@ -170,7 +169,11 @@ function reconstructOrganizationalScope(
         ? parsed.organizationalScopeNames[dimension.key] : null;
       const priorName = names && Object.prototype.hasOwnProperty.call(names, "from")
         ? names.from : null;
-      if (change.from != null && priorName == null) completeNames = false;
+      const nextName = names && Object.prototype.hasOwnProperty.call(names, "to")
+        ? names.to : null;
+      if ((change.from != null && priorName == null) ||
+          (change.to != null && nextName == null)) completeNames = false;
+      if (effectiveDate <= day) continue;
       id = change.from == null ? null : String(change.from);
       name = priorName == null ? null : String(priorName);
     }
