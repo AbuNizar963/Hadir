@@ -638,3 +638,46 @@ test("historical organization branch and department names reverse from immutable
   assert.equal(beforeBaseline.branchHistoryQuality, "unverified");
   assert.equal(beforeBaseline.departmentHistoryQuality, "unverified");
 });
+
+
+test("organizational scope history stays unverified when a transfer lacks name snapshots", () => {
+  const result = reconstructEmployeeAssignment(
+    {
+      locationId: null,
+      locationName: null,
+      specialties: [],
+      organizationId: "org-new",
+      organizationName: "المؤسسة الجديدة",
+      branchId: null,
+      branchName: null,
+      departmentId: null,
+      departmentName: null,
+    },
+    [
+      {
+        eventType: "TRANSFER",
+        effectiveDate: "2026-10-01",
+        dataJson: JSON.stringify({
+          transferChanges: {
+            organization_id: { from: "org-old", to: "org-new" },
+          },
+        }),
+      },
+      {
+        eventType: "TRANSFER",
+        effectiveDate: "2026-01-01",
+        dataJson: JSON.stringify({
+          assignmentBaseline: {
+            organizationId: "org-old",
+            organizationName: "المؤسسة القديمة",
+          },
+        }),
+      },
+    ],
+    "2026-10-15",
+    "2026-12-20",
+  );
+  assert.equal(result.organizationId, null);
+  assert.equal(result.organizationName, null);
+  assert.equal(result.organizationHistoryQuality, "unverified");
+});
