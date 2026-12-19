@@ -5,6 +5,17 @@ import {
 
 export type { PushSubscriptionData };
 
+export type PushDeliveryResult =
+  | { ok: true; configured: true }
+  | { ok: false; configured: false }
+  | {
+      ok: false;
+      configured: true;
+      status: number;
+      error: string;
+      retryAfterMs?: number;
+    };
+
 export type PushEnv = {
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
@@ -49,7 +60,7 @@ export async function sendUserPush(
     type?: string;
   },
   sender: typeof sendPushNotification = sendPushNotification,
-) {
+): Promise<PushDeliveryResult> {
   const publicKey = String(env.VAPID_PUBLIC_KEY || "").trim();
   const privateKey = String(env.VAPID_PRIVATE_KEY || "").trim();
   const subject = String(env.VAPID_SUBJECT || "").trim();
@@ -82,11 +93,18 @@ export async function sendUserPush(
     const status = Number(
       (error as any)?.status || (error as any)?.statusCode || 0,
     );
+    const retryAfterValue = Number((error as any)?.retryAfterMs);
+    const retryAfterMs =
+      Number.isFinite(retryAfterValue) && retryAfterValue >= 0
+        ? retryAfterValue
+        : undefined;
+
     return {
       ok: false,
       configured: true,
       status,
       error: "PUSH_PROVIDER_FAILED",
+      ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
     };
   }
 }
