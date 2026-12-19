@@ -703,8 +703,14 @@ export async function handleEnterpriseApi(
       return json({ error: "غير مصرح" }, 403, origin);
     const input = await body(req);
     const month = String(input.month || "").trim();
-    const requestedIds = Array.isArray(input.employeeIds)
-      ? [...new Set(input.employeeIds.map((value: unknown) => String(value || "").trim()).filter(Boolean))]
+    const requestedIds: string[] = Array.isArray(input.employeeIds)
+      ? Array.from(
+          new Set(
+            input.employeeIds
+              .map((value: unknown) => String(value ?? "").trim())
+              .filter((value: string) => value.length > 0),
+          ),
+        )
       : [];
     if (
       !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) ||
