@@ -9,7 +9,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS = ROOT / "migrations"
 STAGE_MIGRATIONS = ROOT / "migrations-stage"
-ROLLBACKS = ROOT / "rollback"
 
 
 def require(condition: bool, message: str) -> None:
@@ -140,7 +139,7 @@ def main() -> None:
     for name in queries:
         print(f"{name}: before=[{before_plans[name]}] after=[{after_plans[name]}] "
               f"avg_ms_before={before_ms[name]:.4f} avg_ms_after={after_ms[name]:.4f}")
-    print("Result order, index columns, production/stage parity, rollback and re-apply: OK.")
+    print("Result order, index columns and production/stage parity: OK.")
     db.close()
 
 
