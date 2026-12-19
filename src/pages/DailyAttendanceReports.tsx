@@ -30,7 +30,7 @@ import {
   type ProfessionalAttendanceRow,
   type ProfessionalAttendanceReport,
 } from "@/lib/professionalAttendanceReport";
-import { downloadProfessionalAttendanceReport } from "@/lib/professionalReportExport";
+import { toast } from "@/components/system/ToastProvider";
 import { downloadCSV } from "@/lib/csv";
 import {
   BarChart3,
@@ -656,7 +656,7 @@ export default function DailyAttendanceReports() {
     [employeeSummary],
   );
 
-  const exportExcel = () => {
+  const exportExcel = async () => {
     if (!report) return;
 
     const assignmentForExport = (row: ProfessionalAttendanceRow) => {
@@ -701,7 +701,9 @@ export default function DailyAttendanceReports() {
       return { location, specialty };
     };
 
-    downloadProfessionalAttendanceReport({
+    try {
+      const { downloadProfessionalAttendanceReport } = await import("@/lib/professionalReportExport");
+      downloadProfessionalAttendanceReport({
       mode:
         report.days === 1 ? "daily" : report.days <= 31 ? "monthly" : "annual",
       period: `${report.from} → ${report.to}`,
@@ -759,7 +761,11 @@ export default function DailyAttendanceReports() {
             detail: getExceptionLabel(row.exceptionCode, row.status),
           };
         }),
-    });
+      });
+    } catch (error) {
+      console.error("تعذر تحميل مكوّن تصدير Excel.", error);
+      toast.error("تعذر تجهيز ملف Excel. أعد المحاولة.");
+    }
   };
 
   const printDailyReport = () => {
