@@ -816,18 +816,31 @@ export default function ManagerDailyRoster() {
               <span aria-hidden="true">⌄</span>
             </summary>
             <div className="absolute right-0 z-30 mt-2 grid w-56 max-w-[calc(100vw-2rem)] gap-1 rounded-xl border bg-popover p-2 text-popover-foreground shadow-xl">
-              <button type="button" className="min-w-0 whitespace-normal break-words rounded-lg px-3 py-2 text-right text-sm leading-6 hover:bg-muted disabled:opacity-50" disabled={!selectedSpecialties.length || loading || !scheduleEligibilityReady} onClick={() => void previewDocument()}>
+              <button
+                type="button"
+                className="min-w-0 whitespace-normal break-words rounded-lg px-3 py-2 text-right text-sm leading-6 hover:bg-muted disabled:opacity-50"
+                disabled={!selectedSpecialties.length || loading || !scheduleEligibilityReady}
+                onClick={() => void previewDocument()}
+              >
                 معاينة وطباعة
               </button>
-              <button type="button" className="rounded-lg px-3 py-2 text-right text-sm hover:bg-muted disabled:opacity-50" disabled={!selectedSpecialties.length || loading || !scheduleEligibilityReady} onClick={() => void (async () => {
-                setError("");
-                if (!scheduleEligibilityReady || eligibilityMonth.current !== month) {
-                  setError("انتظر اكتمال التحقق من جداول الدوام قبل إخراج الوثيقة.");
-                  return;
-                }
-                try { await downloadDailyRosterPdf(buildPreviewContent()); }
-                catch (cause) { setError(cause instanceof Error ? cause.message : "تعذر تنزيل ملف PDF."); }
-              })()}>
+              <button
+                type="button"
+                className="rounded-lg px-3 py-2 text-right text-sm hover:bg-muted disabled:opacity-50"
+                disabled={!selectedSpecialties.length || loading || !scheduleEligibilityReady}
+                onClick={() => void (async () => {
+                  setError("");
+                  if (!scheduleEligibilityReady || eligibilityMonth.current !== month) {
+                    setError("انتظر اكتمال التحقق من جداول الدوام قبل إخراج الوثيقة.");
+                    return;
+                  }
+                  try {
+                    await downloadDailyRosterPdf(buildPreviewContent());
+                  } catch (cause) {
+                    setError(cause instanceof Error ? cause.message : "تعذر تنزيل ملف PDF.");
+                  }
+                })()}
+              >
                 تنزيل PDF مباشرة
               </button>
             </div>
@@ -957,7 +970,16 @@ export default function ManagerDailyRoster() {
             )}
             <div className="flex flex-wrap gap-2">
               {(approval?.status === "draft" || approval?.status === "rejected" || !approval) && (
-                <Button onClick={() => void submitForApproval()} disabled={approvalBusy || loading || !scheduleEligibilityReady || !selectedSpecialties.length || !calculatedAssignments.length}>
+                <Button
+                  onClick={() => void submitForApproval()}
+                  disabled={
+                    approvalBusy ||
+                    loading ||
+                    !scheduleEligibilityReady ||
+                    !selectedSpecialties.length ||
+                    !calculatedAssignments.length
+                  }
+                >
                   {approvalBusy ? "جارٍ الإرسال…" : "إرسال للاعتماد"}
                 </Button>
               )}
@@ -1014,7 +1036,12 @@ export default function ManagerDailyRoster() {
                 </Button>
               </div>
             ) : scheduleEligibilityStatus === "loading" ? (
-              <p role="status" className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">جارٍ مطابقة أيام المناوبة مع جداول الدوام التاريخية السارية...</p>
+              <p
+                role="status"
+                className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground"
+              >
+                جارٍ مطابقة أيام المناوبة مع جداول الدوام التاريخية السارية...
+              </p>
             ) : scheduleEligibilityStatus === "error" ? (
               <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm">
                 <span>{scheduleEligibilityError || "تعذر التحقق من أهلية الموظفين وفق جداول الدوام السارية. أُوقفت المزامنة حفاظاً على البيانات."}</span>
