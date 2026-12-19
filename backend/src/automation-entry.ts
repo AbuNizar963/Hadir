@@ -5,7 +5,10 @@ import {
   runAutomaticAttendance,
 } from "./automaticAttendance";
 import { resetSystemData } from "./test-data-reset";
-import { handleProfileImageRequest } from "./r2";
+import {
+  handleProfileImageRequest,
+  replaceEmployeeProfileImage,
+} from "./r2";
 import { clearEmployeeDevice } from "./deviceSecurity";
 import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
 import { isSessionExpired } from "./session-expiry";
@@ -241,26 +244,18 @@ export default {
               o,
             );
           const employees = await env.DB.prepare(
-            "SELECT id FROM employees",
+            "SELECT id,avatar FROM employees ORDER BY id",
           ).all<any>();
           let updated = 0;
           const bytes = await file.arrayBuffer();
           for (const employee of (employees.results || []) as any[]) {
-            const key = `employees/${employee.id}/avatar.webp`;
-            await env.PROFILE_IMAGES.put(key, bytes, {
-              httpMetadata: {
-                contentType: "image/webp",
-                cacheControl: "private, max-age=31536000, immutable",
-              },
-              customMetadata: {
-                employeeId: String(employee.id),
-                uploadedBy: String(a.id),
-                bulkUpdate: "true",
-              },
-            });
-            await env.DB.prepare("UPDATE employees SET avatar=? WHERE id=?")
-              .bind(key, employee.id)
-              .run();
+            await replaceEmployeeProfileImage(
+              env,
+              String(employee.id),
+              bytes,
+              { id: String(a.id), role: String(a.role) },
+              String(employee.avatar || ""),
+            );
             updated++;
           }
           return json(
