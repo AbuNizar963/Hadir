@@ -697,14 +697,14 @@ export default function ManagerDailyRoster() {
       title="المناوبون يومياً"
       subtitle="اختيار اختصاصات وموظفين الشهر وفق جداول الدوام الفعلية"
       actions={(
-        <div className="flex items-center gap-2">
-          <details className="relative">
-            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm hover:bg-primary/90">
+        <div className="flex w-full min-w-0 flex-wrap items-center justify-start gap-2 sm:w-auto sm:justify-end">
+          <details className="relative min-w-0">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
               <Printer className="h-4 w-4" />إخراج الوثيقة
               <span aria-hidden="true">⌄</span>
             </summary>
-            <div className="absolute left-0 z-30 mt-2 grid min-w-52 gap-1 rounded-xl border bg-popover p-2 text-popover-foreground shadow-lg">
-              <button type="button" className="rounded-lg px-3 py-2 text-right text-sm hover:bg-muted disabled:opacity-50" disabled={!selectedSpecialties.length || loading} onClick={() => void previewDocument()}>
+            <div className="absolute right-0 z-30 mt-2 grid w-56 max-w-[calc(100vw-2rem)] gap-1 rounded-xl border bg-popover p-2 text-popover-foreground shadow-xl">
+              <button type="button" className="min-w-0 whitespace-normal break-words rounded-lg px-3 py-2 text-right text-sm leading-6 hover:bg-muted disabled:opacity-50" disabled={!selectedSpecialties.length || loading} onClick={() => void previewDocument()}>
                 معاينة وطباعة
               </button>
               <button type="button" className="rounded-lg px-3 py-2 text-right text-sm hover:bg-muted disabled:opacity-50" disabled={!selectedSpecialties.length || loading} onClick={() => void (async () => {
@@ -716,17 +716,17 @@ export default function ManagerDailyRoster() {
               </button>
             </div>
           </details>
-          <Button variant="outline" onClick={() => void load()} disabled={loading}>
+          <Button className="min-w-0 flex-1 whitespace-nowrap sm:flex-none" variant="outline" onClick={() => void load()} disabled={loading}>
             <RefreshCw className={`ml-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
             تحديث السجلات
           </Button>
         </div>
       )}
     >
-      <main dir="rtl" className="mx-auto max-w-7xl space-y-5 pb-10">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
+      <main dir="rtl" className="mx-auto w-full min-w-0 max-w-7xl space-y-4 pb-10 sm:space-y-5">
+        <Card className="min-w-0">
+          <CardHeader className="min-w-0"> 
+            <CardTitle className="flex min-w-0 flex-wrap items-center gap-2 text-balance">
               <CalendarDays className="h-5 w-5 text-primary" />
               نطاق المناوبات الشهري
             </CardTitle>
@@ -734,7 +734,7 @@ export default function ManagerDailyRoster() {
               اختر الشهر والاختصاصات المطلوبة. يحتسب Hadir أهلية كل موظف تلقائياً من جدول دوامه الفعلي في جميع أيام الشهر.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="min-w-0 space-y-4">
             <label className="block max-w-sm space-y-1.5 text-sm font-semibold">
               الشهر
               <input type="month" className="input w-full" value={month} onChange={(event) => {
@@ -752,12 +752,12 @@ export default function ManagerDailyRoster() {
               ) : filteredSpecialties.length === 0 ? (
                 <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">لا توجد نتائج مطابقة للبحث.</p>
               ) : (
-                <div className="grid max-h-64 gap-2 overflow-y-auto rounded-xl border p-3 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="grid max-h-64 min-w-0 grid-cols-1 gap-2 overflow-x-hidden overflow-y-auto rounded-xl border p-3 sm:grid-cols-2 lg:grid-cols-3">
                   {filteredSpecialties.map((item) => {
                     const checked = selectedSpecialties.includes(item);
                     const count = employees.filter((employee) => Array.isArray(employee.specialties) && employee.specialties.map(String).includes(item)).length;
                     return (
-                      <label key={item} className={`flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-sm transition-colors hover:bg-muted/40 ${checked ? "border-primary bg-primary/5" : "border-border"}`}>
+                      <label key={item} className={`flex min-w-0 cursor-pointer items-center gap-3 rounded-xl border p-3 text-sm transition-colors hover:bg-muted/40 ${checked ? "border-primary bg-primary/5" : "border-border"}`}>
                         <input type="checkbox" className="h-4 w-4 shrink-0 accent-primary" checked={checked} onChange={() => {
                           const next = checked ? selectedSpecialties.filter((value) => value !== item) : [...selectedSpecialties, item];
                           setSelectedSpecialties(next);
@@ -797,9 +797,9 @@ export default function ManagerDailyRoster() {
           </div>
         )}
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex flex-wrap items-center justify-between gap-3">
+        <Card className="min-w-0">
+          <CardHeader className="min-w-0">
+            <CardTitle className="flex min-w-0 flex-wrap items-center justify-between gap-3">
               <span className="flex items-center gap-2">
                 <Check className="h-5 w-5 text-primary" />
                 اعتماد جدول المناوبات
@@ -812,8 +812,8 @@ export default function ManagerDailyRoster() {
               الإرسال للاعتماد يحفظ بصمة التكليفات المختارة. أي تعديل لاحق على هذه التكليفات يجعل الاعتماد السابق غير صالح تلقائياً.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2">
+          <CardContent className="min-w-0 space-y-4">
+            <div className="grid min-w-0 gap-3 sm:grid-cols-2">
               <div className="rounded-xl border border-border/70 bg-muted/20 p-3">
                 <div className="text-xs text-muted-foreground">موعد الاعتماد</div>
                 <div className="mt-1 text-sm font-bold" dir="ltr">
@@ -867,15 +867,15 @@ export default function ManagerDailyRoster() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2"><Users className="h-5 w-5 text-primary" />الموظفون المجدولون خلال الشهر</CardTitle>
+        <Card className="min-w-0">
+          <CardHeader className="min-w-0">
+            <CardTitle className="flex min-w-0 flex-wrap items-center gap-2"><Users className="h-5 w-5 text-primary" />الموظفون المجدولون خلال الشهر</CardTitle>
             <CardDescription>
               يعرض Hadir الموظفين الذين يتقاطع اختصاصهم مع الاختيارات ويشملهم جدول الدوام في يوم واحد على الأقل من الشهر. اختر الموظف مرة واحدة ليُدرج تلقائياً في جميع أيام مناوباته.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <input type="search" className="input w-full" value={employeeSearch} onChange={(event) => setEmployeeSearch(event.target.value)} placeholder="ابحث باسم الموظف أو رقم الهاتف..." aria-label="البحث عن موظف" disabled={!selectedSpecialties.length || employeeLoadStatus !== "loaded"} />
+          <CardContent className="min-w-0 space-y-4">
+            <input type="search" className="input w-full min-w-0" value={employeeSearch} onChange={(event) => setEmployeeSearch(event.target.value)} placeholder="ابحث باسم الموظف أو رقم الهاتف..." aria-label="البحث عن موظف" disabled={!selectedSpecialties.length || employeeLoadStatus !== "loaded"} />
             {employeeLoadStatus === "loading" ? (
               <p role="status" className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">جارٍ تحميل قائمة الموظفين؛ لن تُزامن التعيينات قبل اكتمال التحميل.</p>
             ) : employeeLoadStatus === "error" ? (
@@ -912,7 +912,7 @@ export default function ManagerDailyRoster() {
                           const days = scheduledDayCount(employee);
                           const key = specialty + "|" + employeeId;
                           return (
-                            <label key={key} className={`flex min-w-0 cursor-pointer items-center gap-3 p-3 transition-colors hover:bg-muted/30 ${selected ? "bg-primary/[0.03]" : ""}`}>
+                            <label key={key} className={`flex min-w-0 flex-wrap items-center gap-3 p-3 transition-colors hover:bg-muted/30 ${selected ? "bg-primary/[0.03]" : ""}`}>
                               <input type="checkbox" className="h-5 w-5 shrink-0 accent-primary" checked={selected} disabled={loading || employeeLoadStatus !== "loaded" || !employeeDirectoryReady} onChange={(event) => toggleAssignment(employee, specialty, event.target.checked)} aria-label={`اختيار ${employee.name} لاختصاص ${specialty}`} />
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate font-semibold">{employee.name}</span>
@@ -921,7 +921,7 @@ export default function ManagerDailyRoster() {
                                 </span>
                                 <span className="mt-0.5 block text-xs text-muted-foreground">{shiftLabel}{startTime && endTime ? ` · ${startTime} – ${endTime}` : ""}</span>
                               </span>
-                              <span className="shrink-0 text-left text-xs text-muted-foreground" dir="ltr">{employee.phone || "—"}</span>
+                              <span className="min-w-0 max-w-full break-all text-left text-xs text-muted-foreground" dir="ltr">{employee.phone || "—"}</span>
                               <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground">{days} يوم</span>
                             </label>
                           );
@@ -936,11 +936,11 @@ export default function ManagerDailyRoster() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardContent className="pt-6">
+        <Card className="min-w-0">
+          <CardContent className="min-w-0 pt-6">
             <details className="rounded-xl border p-4">
               <summary className="flex cursor-pointer list-none items-center gap-2 font-semibold"><Settings2 className="h-4 w-4" />إعدادات مظهر الوثيقة</summary>
-              <div className="mt-4 space-y-4">
+              <div className="mt-4 min-w-0 space-y-4">
                 <label className="block space-y-1.5 text-sm font-semibold">الجهة المخاطبة<textarea className="input min-h-14 w-full" rows={2} value={template.recipient} onChange={(event) => setTemplate((current) => ({ ...current, recipient: event.target.value }))} maxLength={300} placeholder="مثال: إلى السيد/ة …" /></label>
                 <label className="block space-y-1.5 text-sm font-semibold">عنوان الوثيقة<textarea className="input min-h-14 w-full" rows={2} value={template.title} maxLength={160} onChange={(event) => setTemplate((current) => ({ ...current, title: event.target.value }))} /></label>
                 <div className="grid gap-3 sm:grid-cols-2">
