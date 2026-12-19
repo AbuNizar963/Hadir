@@ -123,7 +123,9 @@ function readLivePagination(url: URL) {
     pageSize > 100
   )
     return null;
-  return { page, pageSize, offset: (page - 1) * pageSize };
+  const offset = (page - 1) * pageSize;
+  if (!Number.isSafeInteger(offset)) return null;
+  return { page, pageSize, offset };
 }
 
 export async function handleWorkforce(

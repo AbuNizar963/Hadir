@@ -76,6 +76,16 @@ test("workforce live rejects unsafe pagination values", async () => {
     "/api/workforce/live",
   );
   assert.equal(response.status, 400);
+
+  const unsafeOffset = await handleWorkforce(
+    new Request(
+      "https://hadir.local/api/workforce/live?page=9007199254740991&pageSize=100",
+    ),
+    { DB: db },
+    { id: "manager-1", role: "manager" },
+    "/api/workforce/live",
+  );
+  assert.equal(unsafeOffset.status, 400);
 });
 
 test("workforce live defaults to 20 employees when pagination is omitted", async () => {
