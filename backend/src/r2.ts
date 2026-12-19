@@ -552,71 +552,32 @@ export async function handleProfileImageRequest(
       );
     }
 
-    const employee = await env.DB.prepare(
-      "SELECT id,avatar FROM employees WHERE id=? LIMIT 1",
-    )
-      .bind(employeeId)
-      .first<{ id: string; avatar: string | null }>();
-    if (!employee) return json({ error: "الموظف غير موجود" }, 404, origin);
-    const previousKey = String(employee.avatar || "");
-    const key = keyFor(employeeId);
-
-    await bucket.put(key, fileBytes, {
-      httpMetadata: {
-        contentType: IMAGE_CONTENT_TYPE,
-        cacheControl: "private, max-age=300, must-revalidate",
-      },
-      customMetadata: {
-        employeeId,
-        uploadedBy: actor.id,
-        uploadedRole: actor.role,
-      },
-    });
-
-    try {
-      await env.DB.prepare("UPDATE employees SET avatar=? WHERE id=?")
-        .bind(key, employeeId)
-        .run();
-    } catch (error) {
-      await bucket.delete(key).catch(() => undefined);
+    const stored = await replaceEmployeeProfileImage(
+      env,
+      employeeId,
+      fileBytes,
+      { id: actor.id, role: actor.role },
+    ).catch((error) => {
+      if (error instanceof Error && error.message === "EMPLOYEE_NOT_FOUND")
+        return null;
+      if (error instanceof Error && error.message === "PROFILE_IMAGE_UPDATE_CONFLICT")
+        return "conflict" as const;
       throw error;
-    }
-
-    if (
-      previousKey &&
-      previousKey !== key &&
-      isProfileImageKeyForEmployee(employeeId, previousKey)
-    )
-      await bucket.delete(previousKey).catch(() => undefined);
+    });
+    if (stored === null) return json({ error: "الموظف غير موجود" }, 404, origin);
+    if (stored === "conflict")
+      return json({ error: "تم تحديث الصورة من طلب آخر؛ أعد المحاولة" }, 409, origin);
     return json(
-      { ok: true, key, size: file.size, contentType: IMAGE_CONTENT_TYPE },
+      { ok: true, key: stored.key, size: file.size, contentType: IMAGE_CONTENT_TYPE },
       200,
       origin,
     );
   }
 
   if (req.method === "DELETE") {
-    const row = await env.DB.prepare(
-      "SELECT avatar FROM employees WHERE id=? LIMIT 1",
-    )
-      .bind(employeeId)
-      .first<{ avatar: string | null }>();
-    if (!row) return json({ error: "الموظف غير موجود" }, 404, origin);
-    const storedKey = String(row.avatar || "");
-    await env.DB.prepare("UPDATE employees SET avatar=NULL WHERE id=?")
-      .bind(employeeId)
-      .run();
-
-    if (isProfileImageKeyForEmployee(employeeId, storedKey)) {
-      await bucket.delete(storedKey).catch((error) => {
-        console.warn(
-          "[profile-image] failed to delete detached R2 object",
-          error instanceof Error ? error.name : "UnknownError",
-        );
-      });
-    }
-
-    return json({ ok: true }, 200, origin);
+    const cleared = await clearEmployeeProfileImage(env, employeeId);
+    if (!cleared) return json({ error: "الموظف غير موجود" }, 404, origin);
+    return json({ ok: true, cleanupQueued: true }, 200, origin);
   }
 
   return json({ error: "الطريقة غير مدعومة" }, 405, origin);
