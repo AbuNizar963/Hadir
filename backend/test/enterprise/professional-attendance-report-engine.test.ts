@@ -491,3 +491,61 @@ test("public report rows preserve independently verified location history withou
   assert.deepEqual(result.specialties, []);
   assert.equal(result.specialtyHistoryQuality, "unverified");
 });
+
+
+test("historical job roles reverse transfers and remain unverified before their baseline", () => {
+  const current = {
+    locationId: "site-current",
+    locationName: "الموقع الحالي",
+    specialties: ["توزيع"],
+    jobRole: "موزع",
+  };
+  const events = [
+    {
+      eventType: "TRANSFER",
+      effectiveDate: "2026-10-01",
+      createdAt: "2026-10-01T08:00:00.000Z",
+      dataJson: JSON.stringify({
+        transferChanges: {
+          job_role: { from: "سائق", to: "موزع" },
+        },
+      }),
+    },
+    {
+      eventType: "TRANSFER",
+      effectiveDate: "2026-01-01",
+      createdAt: "2026-01-01T08:00:00.000Z",
+      dataJson: JSON.stringify({
+        source: "assignment-history-baseline",
+        assignmentBaseline: { jobRole: "سائق" },
+      }),
+    },
+  ];
+
+  const september = reconstructEmployeeAssignment(
+    current,
+    events,
+    "2026-09-30",
+    "2026-12-20",
+  );
+  assert.equal(september.jobRole, "سائق");
+  assert.equal(september.jobRoleHistoryQuality, "lifecycle-reconstructed");
+
+  const october = reconstructEmployeeAssignment(
+    current,
+    events,
+    "2026-10-15",
+    "2026-12-20",
+  );
+  assert.equal(october.jobRole, "موزع");
+  assert.equal(october.jobRoleHistoryQuality, "lifecycle-reconstructed");
+
+  const beforeBaseline = reconstructEmployeeAssignment(
+    current,
+    events,
+    "2025-12-31",
+    "2026-12-20",
+  );
+  assert.equal(beforeBaseline.jobRole, null);
+  assert.equal(beforeBaseline.jobRoleHistoryQuality, "unverified");
+});
