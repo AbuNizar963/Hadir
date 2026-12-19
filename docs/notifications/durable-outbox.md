@@ -26,6 +26,10 @@ Network failures, request timeouts, HTTP 408/429, and HTTP 5xx are retried with 
 
 Delivery is **at-least-once**, not exactly-once. A Worker crash after the push provider accepts a message but before D1 records `delivered` can cause a duplicate on lease recovery. The lease token prevents concurrent active claims but cannot make the external push provider and D1 one distributed transaction.
 
+## Queue health metrics
+
+The existing five-minute Worker poll logs both the per-run delivery counters and an aggregate queue-health snapshot when work is pending or a failure state exists. The snapshot contains pending/ready/retrying counts, active processing rows, expired leases, dead letters, and the age of the oldest pending/outstanding delivery. It contains no push endpoints or notification payloads. These measurements are intended to establish actual arrival/backlog and drain behavior before changing the 25-row default batch or five-worker concurrency; no throughput limit is raised by this instrumentation.
+
 ## Owner operations
 
 The owner-only Workforce API exposes:
