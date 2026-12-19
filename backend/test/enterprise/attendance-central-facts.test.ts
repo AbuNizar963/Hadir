@@ -162,6 +162,82 @@ test("missing daily-status facts are queued and rebuilt idempotently", async () 
   assert.deepEqual(repeated, { scanned: 0, queued: 0 });
 });
 
+test("event derivative rebuild uses the canonical raw-event projection and materializes attendance", async () => {
+  const { DB, d1 } = createTestDb();
+  const occurredAt = "2026-12-10T06:00:00.000Z";
+  const now = new Date().toISOString();
+  d1.db.exec(
+    "CREATE TABLE audit (id TEXT PRIMARY KEY, employee_id TEXT, timestamp TEXT)",
+  );
+
+  d1.db.exec(
+    "INSERT INTO employees (id,job_number,name,status,location_id,schedule_type,work_start_time,work_end_time,work_days_json,created_at) VALUES ('emp-event-rebuild','902','Event rebuild employee','active','main','ADMIN','08:00','17:00','[0,1,2,3,4]','2026-01-01T00:00:00.000Z')",
+  );
+  d1.db.prepare(
+    `INSERT INTO raw_time_events
+      (event_id,employee_id,event_type,occurred_at,server_received_at,timezone,source,provenance_json,idempotency_key,schedule_assignment_id,policy_version,engine_version,sequence,created_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+  ).run(
+    "event-rebuild-1",
+    "emp-event-rebuild",
+    "CHECK_IN",
+    occurredAt,
+    occurredAt,
+    "Asia/Damascus",
+    "WEB",
+    "{}",
+    "event-rebuild-key-1",
+    null,
+    "test-policy",
+    "test-engine",
+    1,
+    now,
+  );
+  d1.db.prepare(
+    `INSERT INTO attendance_derivative_rebuild_queue
+      (id,dedupe_key,event_id,employee_id,attendance_day,reason,actor_id,actor_name,actor_role,provenance_json,status,attempts,available_at,created_at,updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,'PENDING',0,?,?,?)`,
+  ).run(
+    "queue-event-rebuild-1",
+    "event:event-rebuild-1:2026-12-10",
+    "event-rebuild-1",
+    "emp-event-rebuild",
+    "2026-12-10",
+    "event-derived-refresh",
+    "emp-event-rebuild",
+    "Event rebuild employee",
+    "staff",
+    "{}",
+    now,
+    now,
+    now,
+  );
+
+  const result = await processAttendanceDerivativeRebuildQueue({ DB: DB as any }, 1);
+  const queue = d1.db.prepare(
+    "SELECT status,last_error FROM attendance_derivative_rebuild_queue WHERE id='queue-event-rebuild-1'",
+  ).get() as any;
+  assert.deepEqual(
+    result,
+    {
+      processed: 1,
+      succeeded: 1,
+      failed: 0,
+      deadLettered: 0,
+      reclaimed: 0,
+    },
+    `event rebuild queue result: ${queue?.status} / ${queue?.last_error}`,
+  );
+  assert.equal(queue.status, "SUCCEEDED");
+  assert.equal(queue.last_error, null);
+
+  const fact = d1.db.prepare(
+    "SELECT status,check_in_at AS checkInAt FROM attendance_reporting_facts WHERE attendance_day='2026-12-10' AND employee_id='emp-event-rebuild'",
+  ).get() as any;
+  assert.ok(fact);
+  assert.equal(fact.checkInAt, occurredAt);
+});
+
 test("derivative rebuild queue records failed work durably and retries with backoff", async () => {
   const { DB, d1 } = createTestDb();
   const now = new Date().toISOString();
