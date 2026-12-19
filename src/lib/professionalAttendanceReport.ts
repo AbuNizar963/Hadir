@@ -24,6 +24,15 @@ export type ProfessionalAttendanceRow = {
   specialtyHistoryQuality?: "current-day" | "lifecycle-reconstructed" | "unverified" | string;
   jobRole?: string | null;
   jobRoleHistoryQuality?: "current-day" | "lifecycle-reconstructed" | "unverified" | string;
+  organizationId?: string | null;
+  organizationName?: string | null;
+  organizationHistoryQuality?: "current-day" | "lifecycle-reconstructed" | "unverified" | string;
+  branchId?: string | null;
+  branchName?: string | null;
+  branchHistoryQuality?: "current-day" | "lifecycle-reconstructed" | "unverified" | string;
+  departmentId?: string | null;
+  departmentName?: string | null;
+  departmentHistoryQuality?: "current-day" | "lifecycle-reconstructed" | "unverified" | string;
   status: ProfessionalAttendanceStatus;
   attendanceSource:
     | "AUTOMATIC_VIP"
@@ -182,6 +191,15 @@ export type ProfessionalAttendanceDrilldown = {
     locationId: string | null;
     jobRole?: string | null;
     jobRoleHistoryQuality?: "current-day" | "lifecycle-reconstructed" | "unverified" | string;
+    organizationId?: string | null;
+    organizationName?: string | null;
+    organizationHistoryQuality?: "current-day" | "lifecycle-reconstructed" | "unverified" | string;
+    branchId?: string | null;
+    branchName?: string | null;
+    branchHistoryQuality?: "current-day" | "lifecycle-reconstructed" | "unverified" | string;
+    departmentId?: string | null;
+    departmentName?: string | null;
+    departmentHistoryQuality?: "current-day" | "lifecycle-reconstructed" | "unverified" | string;
     status: ProfessionalAttendanceStatus;
     attendanceSource: ProfessionalAttendanceRow["attendanceSource"];
     scheduleType: string;
