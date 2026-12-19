@@ -85,17 +85,23 @@ async function enqueueDerivativeRebuild(
          status=CASE
            WHEN attendance_derivative_rebuild_queue.status IN ('SUCCEEDED','RUNNING') THEN attendance_derivative_rebuild_queue.status
            WHEN attendance_derivative_rebuild_queue.dead_lettered_at IS NOT NULL THEN 'FAILED'
+           WHEN attendance_derivative_rebuild_queue.status='FAILED'
+             AND attendance_derivative_rebuild_queue.available_at>excluded.available_at THEN 'FAILED'
            ELSE 'PENDING'
          END,
          available_at=CASE
            WHEN attendance_derivative_rebuild_queue.status IN ('SUCCEEDED','RUNNING')
              OR attendance_derivative_rebuild_queue.dead_lettered_at IS NOT NULL
+             OR (attendance_derivative_rebuild_queue.status='FAILED'
+               AND attendance_derivative_rebuild_queue.available_at>excluded.available_at)
            THEN attendance_derivative_rebuild_queue.available_at
            ELSE excluded.available_at
          END,
          last_error=CASE
            WHEN attendance_derivative_rebuild_queue.status IN ('SUCCEEDED','RUNNING')
              OR attendance_derivative_rebuild_queue.dead_lettered_at IS NOT NULL
+             OR (attendance_derivative_rebuild_queue.status='FAILED'
+               AND attendance_derivative_rebuild_queue.available_at>excluded.available_at)
            THEN attendance_derivative_rebuild_queue.last_error
            ELSE excluded.last_error
          END,
@@ -146,7 +152,8 @@ export async function enqueueMissingAttendanceFactRebuilds(
   env: Env,
   limit = 50,
 ) {
-  const boundedLimit = Math.max(1, Math.min(200, Math.floor(limit)));
+  const requestedLimit = Number.isFinite(limit) ? Math.floor(limit) : 50;
+  const boundedLimit = Math.max(1, Math.min(200, requestedLimit));
   const missing = await env.DB.prepare(
     `SELECT d.attendance_day AS attendanceDay,d.employee_id AS employeeId
      FROM daily_attendance_status d
@@ -228,7 +235,9 @@ export async function processAttendanceDerivativeRebuildQueue(
     const staleBefore = new Date(now.getTime() - ATTENDANCE_REBUILD_LEASE_MS).toISOString();
     const eligible = "id=? AND dead_lettered_at IS NULL AND ((status IN ('PENDING','FAILED') AND available_at<=?) OR (status='RUNNING' AND (claimed_at IS NULL OR claimed_at<=?)))";
     const row = await env.DB.prepare(
-      `SELECT * FROM attendance_derivative_rebuild_queue
+      `SELECT id,event_id,employee_id,attendance_day,reason,actor_id,actor_name,actor_role,
+              provenance_json,attempts,status,claimed_at,dead_lettered_at
+       FROM attendance_derivative_rebuild_queue
        WHERE dead_lettered_at IS NULL AND (
          (status IN ('PENDING','FAILED') AND available_at<=?)
          OR (status='RUNNING' AND (claimed_at IS NULL OR claimed_at<=?))
@@ -243,7 +252,8 @@ export async function processAttendanceDerivativeRebuildQueue(
       const exhausted = await env.DB.prepare(
         `UPDATE attendance_derivative_rebuild_queue
          SET status='FAILED', dead_lettered_at=?, claimed_at=NULL,
-             last_error=COALESCE(last_error,'ATTENDANCE_REBUILD_ATTEMPTS_EXHAUSTED'), updated_at=?
+             last_error=CASE WHEN last_error IS NULL OR last_error='' THEN 'ATTENDANCE_REBUILD_ATTEMPTS_EXHAUSTED' ELSE last_error END,
+             updated_at=?
          WHERE ${eligible}`,
       )
         .bind(nowIso, nowIso, row.id, nowIso, staleBefore)
