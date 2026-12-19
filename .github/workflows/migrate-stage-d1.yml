@@ -164,7 +164,8 @@ jobs:
 
       - name: Apply pending Staging D1 migrations
         working-directory: backend
-        run: npx wrangler d1 migrations apply hadir-rollout-stage-20261203 --remote --config wrangler.stage.jsonc
+        run: |
+          npx wrangler d1 migrations apply hadir-rollout-stage-20261203 --remote --config wrangler.stage.jsonc
 
       - name: Verify the complete Staging D1 migration ledger
         working-directory: backend
