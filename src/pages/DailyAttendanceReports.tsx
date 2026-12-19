@@ -702,47 +702,26 @@ export default function DailyAttendanceReports() {
     };
 
     try {
-      const { downloadProfessionalAttendanceReport } = await import("@/lib/professionalReportExport");
+      const { downloadProfessionalAttendanceReport } = await import(
+        "@/lib/professionalReportExport"
+      );
       downloadProfessionalAttendanceReport({
-      mode:
-        report.days === 1 ? "daily" : report.days <= 31 ? "monthly" : "annual",
-      period: `${report.from} → ${report.to}`,
-      generatedAt: report.generatedAt,
-      summaries: employeeSummary.map((item) => ({
-        employee: { name: item.employeeName, jobNumber: item.jobNumber },
-        workDays: item.days,
-        present: item.present,
-        absent: item.absent,
-        early: item.earlyLeaveMinutes,
-        late: item.late,
-        open: item.open,
-        off: item.rest,
-        worked: item.workedMinutes,
-      })),
-      dailyRows: rows.map((row) => {
-        const assignment = assignmentForExport(row);
-        return {
-          employee: row.employeeName,
-          jobNumber: row.jobNumber,
-          location: assignment.location,
-          specialty: assignment.specialty,
-          attendanceSource: row.attendanceSource,
-          date: row.attendanceDay,
-          day: row.attendanceDay,
-          status: labels[reportStatus(row)] || reportStatus(row),
-          dataQuality: getAttendanceDataQualityLabel(row.historicalDataQuality),
-          checkIn: row.checkInAt || "—",
-          checkOut: row.checkOutAt || "—",
-          worked: fmt(row.workedMinutes || 0),
-          late: row.lateMinutes,
-          early: row.earlyLeaveMinutes,
-          detail: row.notes || getExceptionLabel(row.exceptionCode, row.status),
-        };
-      }),
-      chartData: statusData.map(({ name, value }) => ({ label: name, value })),
-      absenceRows: rows
-        .filter((row) => row.status === "ABSENT")
-        .map((row) => {
+        mode:
+          report.days === 1 ? "daily" : report.days <= 31 ? "monthly" : "annual",
+        period: `${report.from} → ${report.to}`,
+        generatedAt: report.generatedAt,
+        summaries: employeeSummary.map((item) => ({
+          employee: { name: item.employeeName, jobNumber: item.jobNumber },
+          workDays: item.days,
+          present: item.present,
+          absent: item.absent,
+          early: item.earlyLeaveMinutes,
+          late: item.late,
+          open: item.open,
+          off: item.rest,
+          worked: item.workedMinutes,
+        })),
+        dailyRows: rows.map((row) => {
           const assignment = assignmentForExport(row);
           return {
             employee: row.employeeName,
@@ -752,15 +731,38 @@ export default function DailyAttendanceReports() {
             attendanceSource: row.attendanceSource,
             date: row.attendanceDay,
             day: row.attendanceDay,
-            status: "غائب",
-            checkIn: "—",
-            checkOut: "—",
-            worked: "—",
-            late: 0,
-            early: 0,
-            detail: getExceptionLabel(row.exceptionCode, row.status),
+            status: labels[reportStatus(row)] || reportStatus(row),
+            dataQuality: getAttendanceDataQualityLabel(row.historicalDataQuality),
+            checkIn: row.checkInAt || "—",
+            checkOut: row.checkOutAt || "—",
+            worked: fmt(row.workedMinutes || 0),
+            late: row.lateMinutes,
+            early: row.earlyLeaveMinutes,
+            detail: row.notes || getExceptionLabel(row.exceptionCode, row.status),
           };
         }),
+        chartData: statusData.map(({ name, value }) => ({ label: name, value })),
+        absenceRows: rows
+          .filter((row) => row.status === "ABSENT")
+          .map((row) => {
+            const assignment = assignmentForExport(row);
+            return {
+              employee: row.employeeName,
+              jobNumber: row.jobNumber,
+              location: assignment.location,
+              specialty: assignment.specialty,
+              attendanceSource: row.attendanceSource,
+              date: row.attendanceDay,
+              day: row.attendanceDay,
+              status: "غائب",
+              checkIn: "—",
+              checkOut: "—",
+              worked: "—",
+              late: 0,
+              early: 0,
+              detail: getExceptionLabel(row.exceptionCode, row.status),
+            };
+          }),
       });
     } catch (error) {
       console.error("تعذر تحميل مكوّن تصدير Excel.", error);
