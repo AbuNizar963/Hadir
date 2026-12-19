@@ -113,7 +113,7 @@ test("daily roster prints employee, specialty, phone, and notes", () => {
   assert.match(built.html, /ملاحظة داخلية/);
 });
 
-test("daily roster sizes columns to content and omits an empty notes column", () => {
+test("daily roster sizes columns to content and keeps an empty notes column", () => {
   const built = buildDailyRosterDocument({
     ...emptyRoster,
     assignments: [{
@@ -128,7 +128,7 @@ test("daily roster sizes columns to content and omits an empty notes column", ()
     }],
   });
   const colgroup = built.html.match(/<colgroup>(.*?)<\/colgroup>/)?.[1] || "";
-  assert.match(colgroup, /^<col><col><col><col><col>$/);
+  assert.match(colgroup, /^<col><col><col><col><col><col>$/);
   assert.doesNotMatch(colgroup, /style="width:/);
   assert.match(built.html, /<th class="jobRole-cell">الرتبة<\/th>/);
   assert.match(built.css, /\.daily-page table\{font-size:10\.5pt;table-layout:auto\}/);
@@ -189,7 +189,7 @@ test("legacy specialty filters and column selections no longer hide document con
   assert.match(built.html, /الاسم الثلاثي/);
   assert.match(built.html, /الاختصاص/);
   assert.match(built.html, /رقم الهاتف/);
-  assert.doesNotMatch(built.html, /ملاحظات/);
+  assert.match(built.html, /<th class="notes-cell">ملاحظات<\/th>/);
 });
 
 test("daily roster sizes cells to content, keeps phone numbers on one line, and uses compact professional cell padding", () => {
@@ -239,7 +239,7 @@ test("daily roster header cells use matching column widths and remain on one lin
   assert.match(built.html, /<th class="jobRole-cell">الرتبة<\/th>/);
   assert.match(built.html, /<th class="position-cell">الاختصاص<\/th>/);
   assert.match(built.html, /<th class="phone-cell">رقم الهاتف<\/th>/);
-  assert.doesNotMatch(built.html, /<th class="notes-cell">ملاحظات<\/th>/);
+  assert.match(built.html, /<th class="notes-cell">ملاحظات<\/th>/);
   assert.match(built.css, /\.daily-page thead th\{white-space:nowrap;text-align:center;overflow-wrap:normal;word-break:keep-all\}/);
 });
 
