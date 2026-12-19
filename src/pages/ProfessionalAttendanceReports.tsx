@@ -1,6 +1,6 @@
 import AttendanceDataQualityNotice from "@/components/reports/AttendanceDataQualityNotice";
 import { getAttendanceDataQualityLabel } from "@/lib/attendanceDataQuality";
-import { useEffect, useMemo, useState } from "react";
+import { lazy, useEffect, useMemo, useState } from "react";
 import ManagerLayout from "@/components/layout/ManagerLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -28,20 +28,42 @@ import {
   Users,
   Share2,
 } from "lucide-react";
-import {
-  ResponsiveContainer,
-  AreaChart,
-  Area,
-  CartesianGrid,
-  XAxis,
-  YAxis,
-  Tooltip,
-  BarChart,
-  Bar,
-  PieChart,
-  Pie,
-  Cell,
-} from "recharts";
+const ResponsiveContainer = lazy(() =>
+  import("recharts").then(({ ResponsiveContainer }) => ({ default: ResponsiveContainer })),
+);
+const AreaChart = lazy(() =>
+  import("recharts").then(({ AreaChart }) => ({ default: AreaChart })),
+);
+const Area = lazy(() =>
+  import("recharts").then(({ Area }) => ({ default: Area })),
+);
+const CartesianGrid = lazy(() =>
+  import("recharts").then(({ CartesianGrid }) => ({ default: CartesianGrid })),
+);
+const XAxis = lazy(() =>
+  import("recharts").then(({ XAxis }) => ({ default: XAxis })),
+);
+const YAxis = lazy(() =>
+  import("recharts").then(({ YAxis }) => ({ default: YAxis })),
+);
+const Tooltip = lazy(() =>
+  import("recharts").then(({ Tooltip }) => ({ default: Tooltip })),
+);
+const BarChart = lazy(() =>
+  import("recharts").then(({ BarChart }) => ({ default: BarChart })),
+);
+const Bar = lazy(() =>
+  import("recharts").then(({ Bar }) => ({ default: Bar })),
+);
+const PieChart = lazy(() =>
+  import("recharts").then(({ PieChart }) => ({ default: PieChart })),
+);
+const Pie = lazy(() =>
+  import("recharts").then(({ Pie }) => ({ default: Pie })),
+);
+const Cell = lazy(() =>
+  import("recharts").then(({ Cell }) => ({ default: Cell })),
+);
 import type { Employee } from "@/types";
 
 import { getSystemTimeZone } from "@/lib/systemTimezone";
