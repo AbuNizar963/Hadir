@@ -454,6 +454,13 @@ test("employee grace-period edits preserve advanced multi-segment schedule histo
   assert.equal(savedSchedule.kind, "SPLIT");
   assert.deepEqual(savedSchedule.segments, originalSchedule.segments);
   assert.equal(savedSchedule.graceMinutes, 15);
+  const lifecycle = await d1.DB.prepare(
+    "SELECT data_json AS dataJson FROM employee_lifecycle_events WHERE employee_id='emp-advanced-schedule' AND event_type='TRANSFER' ORDER BY created_at DESC LIMIT 1",
+  ).first<any>();
+  assert.ok(lifecycle?.dataJson);
+  const transferChanges = JSON.parse(lifecycle.dataJson).transferChanges;
+  assert.deepEqual(JSON.parse(transferChanges.schedule_json.from).segments, originalSchedule.segments);
+  assert.deepEqual(JSON.parse(transferChanges.schedule_json.to).segments, originalSchedule.segments);
 });
 
 test("employee editor rejects legacy time edits that would flatten an advanced schedule", async () => {
