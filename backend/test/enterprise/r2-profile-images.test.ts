@@ -316,7 +316,7 @@ test("replacing a valid previous avatar queues it only after the new D1 pointer 
 });
 
 test("profile image cleanup retries R2 failures and removes the queue row after verified deletion", async () => {
-  const { DB } = createProfileImageTestDb();
+  const { DB, d1 } = createProfileImageTestDb();
   const objectKey = "employees/emp-1/avatar-123e4567-e89b-42d3-a456-426614174000.webp";
   const now = new Date("2026-12-19T00:00:00.000Z");
   await DB.prepare(
