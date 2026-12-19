@@ -350,6 +350,9 @@ test("profile image cleanup retries R2 failures and removes the queue row after 
   assert.equal(retry?.attempts, 1);
   assert.equal(retry?.last_error, "Error");
   assert.ok(Date.parse(retry.available_at) > now.getTime());
+  const queueStatus = await getProfileImageCleanupQueueStatus({ DB: DB as any }, now);
+  assert.equal(queueStatus.pending, 1);
+  assert.equal(queueStatus.deadLettered, 0);
 
   const retryAt = new Date(Date.parse(retry.available_at) + 1_000);
   const second = await processProfileImageCleanupQueue(
@@ -364,6 +367,9 @@ test("profile image cleanup retries R2 failures and removes the queue row after 
     "SELECT id FROM profile_image_cleanup_queue WHERE id='cleanup-1'",
   ).first<any>();
   assert.equal(remaining, null);
+  const finalStatus = await getProfileImageCleanupQueueStatus({ DB: DB as any }, retryAt);
+  assert.equal(finalStatus.pending, 0);
+  assert.equal(finalStatus.deadLettered, 0);
 });
 
 test("profile image cleanup never deletes an object still referenced by an employee", async () => {
