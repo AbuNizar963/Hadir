@@ -410,6 +410,10 @@ test("profile image cleanup never deletes an object still referenced by an emplo
     "SELECT avatar FROM employees WHERE id='emp-1'",
   ).first<any>();
   assert.equal(employee.avatar, objectKey);
+  const otherEmployee = await DB.prepare(
+    "SELECT avatar FROM employees WHERE id='emp-2'",
+  ).first<any>();
+  assert.equal(otherEmployee.avatar, objectKey);
   const queue = await DB.prepare(
     "SELECT id FROM profile_image_cleanup_queue WHERE id='cleanup-referenced'",
   ).first<any>();
