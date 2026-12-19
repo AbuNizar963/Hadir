@@ -163,6 +163,45 @@ def main() -> None:
     )
     cleanup.close()
 
+    # The guarded production migration workflow must verify the canonical
+    # singular index after 0060 and explicitly reject the reintroduced plural
+    # duplicate. Keep this assertion beside the SQLite migration simulation so
+    # a successful migration cannot be followed by a guaranteed-failing postflight.
+    workflow_path = ROOT / ".github" / "workflows" / "migrate-production-d1.yml"
+    workflow = workflow_path.read_text(encoding="utf-8")
+    postflight_start = workflow.find(
+        "name: Verify attendance-source schema and refresh triggers after migration"
+    )
+    postflight_end = workflow.find(
+        "name: Verify Production D1 quick and foreign-key checks",
+        postflight_start,
+    )
+    require(
+        postflight_start >= 0 and postflight_end > postflight_start,
+        "Production migration workflow postflight section is missing",
+    )
+    postflight = workflow[postflight_start:postflight_end]
+    require(
+        "'idx_employee_device_fingerprint'" in postflight,
+        "Production postflight does not query the canonical device-fingerprint index",
+    )
+    require(
+        "'idx_employees_device_fingerprint'" in postflight,
+        "Production postflight must query the obsolete duplicate to verify its absence",
+    )
+    require(
+        '"idx_employee_device_fingerprint",' in postflight,
+        "Production postflight must require the canonical device-fingerprint index",
+    )
+    require(
+        '"idx_employees_device_fingerprint",' not in postflight,
+        "Production postflight must not require the duplicate removed by migration 0060",
+    )
+    require(
+        'if "idx_employees_device_fingerprint" in objects:' in postflight,
+        "Production postflight must fail if the duplicate index remains",
+    )
+
     print(
         "Device-security migration ordering verified: fresh lexical replay, "
         "idempotent existing-schema reapplication, stage baseline, and post-0051 "
