@@ -17,5 +17,5 @@ CREATE TABLE IF NOT EXISTS profile_image_cleanup_queue (
 CREATE INDEX IF NOT EXISTS idx_profile_image_cleanup_ready
   ON profile_image_cleanup_queue(status, available_at, lease_until, created_at);
 
-CREATE INDEX IF NOT EXISTS idx_employees_avatar_key
+CREATE INDEX IF NOT EXISTS idx_employees_avatar_object_key
   ON employees(avatar) WHERE avatar IS NOT NULL;
