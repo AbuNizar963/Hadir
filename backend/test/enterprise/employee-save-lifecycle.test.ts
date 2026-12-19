@@ -954,5 +954,3 @@ test("employee assignment changes fail closed when immutable lifecycle history i
   ).first<any>();
   assert.equal(employee?.locationId, null);
 });
-
-
