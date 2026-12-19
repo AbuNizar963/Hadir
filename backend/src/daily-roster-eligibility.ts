@@ -99,11 +99,23 @@ export function validateDailyRosterEmployee(
     return { ok: false, reason: "schedule-ineligible" };
   }
 
+  const legacy = legacyAssignment(legacyScheduleEmployee(employee));
   const effectiveAssignments = scheduleAssignments.length
     ? scheduleAssignments
-    : [legacyAssignment(legacyScheduleEmployee(employee))];
+    : [legacy];
   const resolved = resolveScheduleAssignment(effectiveAssignments, rosterDate);
-  const assignment = resolved.assignment;
+  const isNewRotationAnchorDate =
+    String(employee.scheduleType || "").trim().toUpperCase() === "ROTATION" &&
+    String(employee.rotationStartDate || "").trim() === rosterDate;
+  // A schedule edit is recorded from the edit day, while the rotation anchor
+  // can intentionally be an earlier first-work day. On that exact anchor day,
+  // honor the employee's newly saved rotation settings instead of the prior
+  // effective-dated snapshot. Other historical dates remain unchanged.
+  const assignment =
+    isNewRotationAnchorDate &&
+    resolved.assignment?.schedule.rotation?.anchorDate !== rosterDate
+      ? legacy
+      : resolved.assignment || (scheduleAssignments.length ? null : legacy);
 
   if (!assignment) {
     return { ok: false, reason: "schedule-ineligible" };
