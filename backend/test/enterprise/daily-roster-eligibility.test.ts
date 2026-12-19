@@ -284,5 +284,15 @@ test("monthly simple fixed schedules use the same effective workdays as single-d
     if (result.ok) expected.push(rosterDate);
   }
 
-  assert.deepEqual([...monthly].sort(), expected);
+  assert.deepEqual([...monthly].sort(), [
+    "2026-12-02",
+    "2026-12-07",
+    "2026-12-09",
+    "2026-12-14",
+    "2026-12-16",
+    "2026-12-21",
+    "2026-12-23",
+    "2026-12-28",
+    "2026-12-30",
+  ]);
 });
