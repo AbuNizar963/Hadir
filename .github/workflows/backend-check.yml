@@ -70,6 +70,51 @@ jobs:
         run: python3 scripts/test-employee-job-role-backfill.py
       - name: Test safe-PR guard allowlist for employee rank backfill
         run: node scripts/test-safe-pr-employee-backfill-guard.mjs
+      - name: Test staging migration ledger verifier
+        run: |
+          python3 - <<'PY'
+          import json
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          baseline = {
+              "0031_leave_scope_foundation.sql",
+              "0032_admin_scope_foundation.sql",
+              "0035_organizational_reference_model.sql",
+          }
+          migration_names = sorted(
+              {path.name for path in Path("migrations-stage").glob("*.sql")} | baseline
+          )
+
+          def run_verifier(names):
+              payload = json.dumps([{"results": [{"name": name} for name in names]}])
+              return subprocess.run(
+                  [sys.executable, "scripts/verify_stage_migration_ledger.py", payload],
+                  capture_output=True,
+                  text=True,
+                  check=False,
+              )
+
+          complete = run_verifier(migration_names)
+          if complete.returncode != 0:
+              raise SystemExit(complete.stderr or "Complete staging migration ledger was rejected.")
+
+          missing_name = "0063_profile_image_cleanup_queue.sql"
+          incomplete = run_verifier([name for name in migration_names if name != missing_name])
+          if incomplete.returncode == 0 or missing_name not in incomplete.stderr:
+              raise SystemExit("Staging migration ledger verifier did not reject a missing migration.")
+
+          unexpected = run_verifier(migration_names + ["9999_untracked_migration.sql"])
+          if unexpected.returncode == 0 or "9999_untracked_migration.sql" not in unexpected.stderr:
+              raise SystemExit("Staging migration ledger verifier did not reject an unexpected migration.")
+
+          duplicate = run_verifier(migration_names + [migration_names[0]])
+          if duplicate.returncode == 0 or "duplicate migration names" not in duplicate.stderr:
+              raise SystemExit("Staging migration ledger verifier did not reject a duplicate migration.")
+
+          print("Staging migration ledger verifier passed complete, missing, unexpected, and duplicate cases.")
+          PY
       - name: Test full D1 migration chain from an empty SQLite database
         run: python3 scripts/test-clean-d1-bootstrap.py
       - name: Verify Wrangler production migrations on a fresh local D1 database
