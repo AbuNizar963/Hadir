@@ -388,6 +388,28 @@ const forbiddenCommand = /\bwrangler\s+(?:deploy|d1\s+[^\n]*--remote)|\bwrangler
 // command blocked, including arbitrary SQL passed to "d1 execute".
 const safeReadOnlyD1Command = /^\s*npx\s+wrangler\s+d1\s+(?:execute\s+["']?\$D1_DATABASE_NAME["']?\s+--remote\s+--command\s+["']SELECT\s+1\s+AS\s+ok;?["']|execute\s+["']?\$D1_DATABASE_NAME["']?\s+--remote\s+--json\s+--command\s+["']PRAGMA\s+table_info\((?:attendance_reporting_facts|employees)\)["']\s*>\s*\/tmp\/hadir-(?:attendance-reporting|employees)-columns\.json|execute\s+["']?\$D1_DATABASE_NAME["']?\s+--remote\s+--json\s+--command\s+["']SELECT\s+name\s+FROM\s+sqlite_master\s+WHERE\s+name\s+IN\s*\('employee_passkeys',\s*'webauthn_challenges',\s*'idx_employees_device_fingerprint',\s*'idx_employee_passkeys_employee',\s*'idx_webauthn_challenges_employee_kind',\s*'idx_attendance_reporting_facts_source',\s*'trg_attendance_reporting_source_after_insert',\s*'trg_attendance_reporting_source_after_events_update'\)\s+ORDER\s+BY\s+name["']\s*>\s*\/tmp\/hadir-attendance-source-objects-post\.json|export\s+hadir\s+--remote\s+--output\s+["']?\$backup_file["']?)\s*$/i;
 const safeStageDryRunCommand = /^\s*(?:run:\s*)?npx\s+wrangler\s+deploy\s+--dry-run\s+--config\s+wrangler\.stage\.jsonc\s+--outdir\s+\/tmp\/hadir-stage-worker\s*$/i;
+const productionReportingPreflightPath = "backend/scripts/verify_production_reporting_schema.py";
+const expectedReportingPreflightSql = [
+  "SELECT",
+  "(SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'daily_attendance_status') AS daily_schema,",
+  "(SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'attendance_reporting_facts') AS fact_schema,",
+  "(SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'report_archives') AS archive_schema,",
+  "(SELECT COUNT(*) FROM attendance_reporting_facts) AS fact_total,",
+  "(SELECT COUNT(*) FROM daily_attendance_status) AS daily_total,",
+  "(SELECT COUNT(*) FROM daily_attendance_status WHERE status = 'OPEN') AS daily_open,",
+  "(SELECT COUNT(*) FROM attendance_reporting_facts WHERE status = 'OPEN') AS fact_open",
+].join(" ").replace(/\s+/g, " ").trim();
+function isSafeProductionReportingPreflight(script) {
+  const query = script.match(/REPORTING_PREFLIGHT_SQL\s*=\s*"""([\s\S]*?)"""/)?.[1]
+    ?.replace(/\s+/g, " ")
+    .trim();
+  return query === expectedReportingPreflightSql
+    && (script.match(/subprocess\.run\(/g) || []).length === 1
+    && script.includes("def query_d1():")
+    && script.includes('"--remote"')
+    && /"--command",\s*REPORTING_PREFLIGHT_SQL,/.test(script);
+}
+
 const secretPatterns = [
   /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
   /\bgh[pousr]_[A-Za-z0-9_]{30,}\b/,
@@ -399,9 +421,40 @@ const secretPatterns = [
 for (const path of changed) {
   if (path === "backend/scripts/check-safe-pr.mjs") continue;
   const diff = execFileSync("git", ["diff", "--unified=0", range, "--", path], { encoding: "utf8" });
+  if (path === productionReportingPreflightPath) {
+    try {
+      const script = execFileSync("git", ["show", "HEAD:" + path], { encoding: "utf8" });
+      if (!isSafeProductionReportingPreflight(script)) {
+        findings.push(
+          path + ": remote D1 preflight must use only the exact constant read-only reporting SELECT",
+        );
+      }
+    } catch {
+      findings.push(
+        path + ": remote D1 preflight could not be verified against the head tree",
+      );
+    }
+  }
   const addedLines = diff.split("\n")
     .filter((line) => line.startsWith("+") && !line.startsWith("+++"))
     .map((line) => line.slice(1));
+  const addedText = addedLines.join("\n");
+  if (/["']wrangler["']\s*,\s*["']d1["'][\s\S]*?["']--remote["']/.test(addedText)) {
+    let allowed = false;
+    if (path === productionReportingPreflightPath) {
+      try {
+        const script = execFileSync("git", ["show", "HEAD:" + path], { encoding: "utf8" });
+        allowed = isSafeProductionReportingPreflight(script);
+      } catch {
+        allowed = false;
+      }
+    }
+    if (!allowed) {
+      findings.push(
+        path + ": remote D1 command array is not on the exact read-only reporting preflight allowlist",
+      );
+    }
+  }
 
   for (const [index, line] of addedLines.entries()) {
     if (forbiddenCommand.test(line) && !safeReadOnlyD1Command.test(line) && !safeStageDryRunCommand.test(line)) findings.push(path + ":added-line-" + (index + 1) + ": remote deploy/migration command");
