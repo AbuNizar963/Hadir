@@ -3,7 +3,7 @@ import {
   expandScheduleOccurrences,
   resolveScheduleAssignment,
 } from "./enterprise/schedules";
-import { addDays, dayKey, daysBetween, isDateKey } from "./enterprise/time";
+import { addDays, dayKey, daysBetween, isDateKey, weekdayOf } from "./enterprise/time";
 import type { ScheduleAssignment } from "./enterprise/types";
 
 export type DailyRosterEmployee = {
@@ -79,6 +79,40 @@ function legacyScheduleEmployee(
   };
 }
 
+function requiresScheduleOccurrenceExpansion(
+  schedule: ScheduleAssignment["schedule"],
+): boolean {
+  if (schedule.kind === "ROTATION") return false;
+  if (!Array.isArray(schedule.segments) || schedule.segments.length === 0) {
+    return true;
+  }
+
+  return schedule.segments.some((segment) => {
+    const rawDayOffset = Number(segment.dayOffset ?? 0);
+    if (!Number.isFinite(rawDayOffset) || Math.floor(rawDayOffset) > 0) {
+      return true;
+    }
+
+    const startMatch = /^(\\d{1,2}):(\\d{2})$/.exec(
+      String(segment.start || ""),
+    );
+    if (!startMatch) return true;
+    const startMinutes = Number(startMatch[1]) * 60 + Number(startMatch[2]);
+
+    const duration = Number(segment.durationMinutes);
+    if (Number.isFinite(duration) && duration > 0) {
+      return startMinutes + duration > 24 * 60;
+    }
+
+    const endMatch = /^(\\d{1,2}):(\\d{2})$/.exec(
+      String(segment.end || segment.start || ""),
+    );
+    if (!endMatch) return true;
+    const endMinutes = Number(endMatch[1]) * 60 + Number(endMatch[2]);
+    return endMinutes <= startMinutes;
+  });
+}
+
 /**
  * Resolve schedule eligibility for a complete date range in one expansion.
  *
@@ -108,13 +142,18 @@ export function getDailyRosterScheduleEligibleDates(
     ? scheduleAssignments
     : [getLegacyAssignment()];
 
-  const occurrences = expandScheduleOccurrences(
-    effectiveAssignments,
-    fromDate,
-    toDate,
-    timeZone,
-    8,
+  const requiresOccurrenceExpansion = effectiveAssignments.some(
+    (assignment) => requiresScheduleOccurrenceExpansion(assignment.schedule),
   );
+  const occurrences = requiresOccurrenceExpansion
+    ? expandScheduleOccurrences(
+        effectiveAssignments,
+        fromDate,
+        toDate,
+        timeZone,
+        8,
+      )
+    : [];
   const occurrenceDates = new Set<string>();
   for (const occurrence of occurrences) {
     const occurrenceStartDate = dayKey(occurrence.start, timeZone);
@@ -172,7 +211,16 @@ export function getDailyRosterScheduleEligibleDates(
           eligibleDates.add(rosterDate);
         }
       }
-    } else if (assignment && occurrenceDates.has(rosterDate)) {
+    } else if (
+      assignment &&
+      (requiresOccurrenceExpansion
+        ? occurrenceDates.has(rosterDate)
+        : Boolean(
+            resolved.assignment &&
+              (resolved.assignment.schedule.workDays.length === 0 ||
+                resolved.assignment.schedule.workDays.includes(weekdayOf(rosterDate))),
+          ))
+    ) {
       eligibleDates.add(rosterDate);
     }
 
