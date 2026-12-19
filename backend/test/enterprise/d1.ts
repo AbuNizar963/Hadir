@@ -280,6 +280,12 @@ export class TestD1 {
         "utf8",
       ),
     );
+    this.exec(
+      readFileSync(
+        resolve(process.cwd(), "migrations/0062_attendance_derivative_queue_recovery.sql"),
+        "utf8",
+      ),
+    );
   }
 
   exec(sql: string): void {
