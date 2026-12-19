@@ -6,6 +6,7 @@ import {
 import {
   HADIR_PRODUCTION_API_ORIGIN,
   HADIR_PRODUCTION_APP_ORIGIN,
+  HADIR_STAGING_APP_ORIGIN,
   HADIR_STAGING_API_ORIGIN,
 } from "../shared/deployment-origins.mjs";
 
@@ -17,6 +18,16 @@ assert.equal(
   isCrossOriginProxyRequest(request({ origin: "https://hadir-9rq.pages.dev" })),
   false,
   "same-origin browser request must pass",
+);
+assert.equal(
+  isCrossOriginProxyRequest(
+    new Request(`${HADIR_STAGING_APP_ORIGIN}/api/auth/login`, {
+      method: "POST",
+      headers: { origin: HADIR_STAGING_APP_ORIGIN },
+    }),
+  ),
+  false,
+  "same-origin browser request from the dedicated staging Pages origin must pass",
 );
 assert.equal(
   isCrossOriginProxyRequest(request({ origin: "https://evil.example" })),
@@ -50,6 +61,16 @@ assert.equal(
   resolveProxyApiOrigin(HADIR_PRODUCTION_APP_ORIGIN, HADIR_STAGING_API_ORIGIN),
   HADIR_PRODUCTION_API_ORIGIN,
   "preview configuration must never redirect the production Pages origin to staging",
+);
+assert.equal(
+  resolveProxyApiOrigin(HADIR_STAGING_APP_ORIGIN),
+  HADIR_STAGING_API_ORIGIN,
+  "the dedicated staging Pages origin must always use the staging Worker without environment configuration",
+);
+assert.equal(
+  resolveProxyApiOrigin(HADIR_STAGING_APP_ORIGIN, HADIR_PRODUCTION_API_ORIGIN),
+  HADIR_STAGING_API_ORIGIN,
+  "Pages environment configuration must never redirect the staging Pages origin to production",
 );
 assert.equal(
   resolveProxyApiOrigin(previewOrigin),

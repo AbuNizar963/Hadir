@@ -7,7 +7,7 @@ DROP INDEX IF EXISTS idx_auth_sessions_revoked;
 -- Exact duplicate device-fingerprint indexes; retain the singular canonical name.
 DROP INDEX IF EXISTS idx_employees_device_fingerprint;
 
--- Exact duplicate employee/time index; retain the descriptive canonical name.
+-- Exact duplicate violations employee/time index; retain idx_violations_employee.
 DROP INDEX IF EXISTS v1;
 
 -- The DESC index supports both ASC and DESC scans; retain idx_attendance_time.

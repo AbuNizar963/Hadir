@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HADIR_PRODUCTION_API_ORIGIN, HADIR_PRODUCTION_APP_ORIGIN } from "../shared/deployment-origins.mjs";
+import {
+  HADIR_PRODUCTION_API_ORIGIN,
+  HADIR_PRODUCTION_APP_ORIGIN,
+  HADIR_STAGING_APP_ORIGIN,
+} from "../shared/deployment-origins.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const sourceRoots = ["src", "functions", ".github/workflows"];
@@ -30,7 +34,10 @@ assert.ok(pagesProxy.includes("response.status === 101"), "Pages proxy must pres
 const proxyOriginGuard = readFileSync(join(root, "shared/proxy-origin-guard.mjs"), "utf8");
 assert.ok(proxyOriginGuard.includes("HADIR_PRODUCTION_API_ORIGIN"));
 assert.ok(proxyOriginGuard.includes("HADIR_PRODUCTION_APP_ORIGIN"));
+assert.ok(proxyOriginGuard.includes("HADIR_STAGING_APP_ORIGIN"));
 assert.ok(proxyOriginGuard.includes("HADIR_STAGING_API_ORIGIN"));
+assert.ok(proxyOriginGuard.includes("pageOrigin === HADIR_STAGING_APP_ORIGIN"));
+assert.ok(HADIR_STAGING_APP_ORIGIN === "https://hadir-stage.pages.dev");
 for (const workflow of [".github/workflows/deploy-api.yml", ".github/workflows/deploy-frontend.yml", ".github/workflows/production-monitoring.yml"]) {
   assert.ok(readFileSync(join(root, workflow), "utf8").includes("shared/deployment-origins.mjs"), workflow + " must load canonical origins");
 }

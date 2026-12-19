@@ -1,0 +1,176 @@
+name: Apply Hadir Staging D1 Migrations
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_stage_database:
+        description: Type hadir-rollout-stage-20261203 to confirm the isolated staging database
+        required: true
+        type: string
+      approve_stage_migrations:
+        description: I separately approve applying the pending Staging D1 migrations
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hadir-stage-d1-migrations
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    if: github.ref == 'refs/heads/main' && inputs.confirm_stage_database == 'hadir-rollout-stage-20261203' && inputs.approve_stage_migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: staging
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_STAGE_D1_MIGRATION_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      D1_DATABASE_ID: 6a7af98f-96de-4300-8401-3876626c8fcf
+    steps:
+      - name: Require explicit staging-only migration approval
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/main"
+          test "${{ inputs.confirm_stage_database }}" = "hadir-rollout-stage-20261203"
+          test "${{ inputs.approve_stage_migrations }}" = "true"
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test "$CLOUDFLARE_ACCOUNT_ID" = "7c2f371786ada855f514d223e48daa72"
+          test "$D1_DATABASE_ID" = "6a7af98f-96de-4300-8401-3876626c8fcf"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+
+      - name: Install pinned Wrangler
+        working-directory: backend
+        run: npm ci --no-audit --no-fund
+
+      - name: Verify configured Staging D1 identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 3 --retry-delay 2 --retry-all-errors \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database?per_page=100" \
+            -o /tmp/hadir-stage-d1-databases.json
+          python3 - /tmp/hadir-stage-d1-databases.json <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          if payload.get("success") is not True:
+              raise SystemExit(f"Cloudflare D1 database listing failed: {payload.get('errors')}")
+
+          matches = [
+              item for item in payload.get("result", [])
+              if item.get("name") == "hadir-rollout-stage-20261203"
+          ]
+          if len(matches) != 1 or matches[0].get("uuid") != "6a7af98f-96de-4300-8401-3876626c8fcf":
+              raise SystemExit(f"Staging D1 identity mismatch: {matches}")
+
+          print("Staging D1 name and UUID match the isolated target.")
+          PY
+
+      - name: Export and verify the Staging D1 backup
+        working-directory: backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          backup_file="/tmp/hadir-stage-before-migrations.sql"
+          manifest_file="/tmp/hadir-stage-before-migrations.manifest.json"
+
+          npx wrangler d1 export hadir-rollout-stage-20261203 --remote --output /tmp/hadir-stage-before-migrations.sql --config wrangler.stage.jsonc
+          test -s "$backup_file"
+
+          python3 - "$backup_file" "$manifest_file" "$D1_DATABASE_ID" "$GITHUB_SHA" <<'PY'
+          import hashlib
+          import json
+          import pathlib
+          import sqlite3
+          import sys
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          backup_path, manifest_path, database_id, commit_sha = sys.argv[1:]
+          backup = Path(backup_path)
+          backup_bytes = backup.stat().st_size
+          backup_sha = hashlib.sha256(backup.read_bytes()).hexdigest()
+
+          restored = sqlite3.connect(":memory:")
+          restored.executescript(backup.read_text(encoding="utf-8"))
+          restored.execute("PRAGMA foreign_keys = ON")
+
+          integrity = restored.execute("PRAGMA integrity_check").fetchone()[0]
+          if integrity != "ok":
+              raise SystemExit(f"Staging backup integrity_check failed: {integrity}")
+
+          foreign_key_violations = restored.execute("PRAGMA foreign_key_check").fetchall()
+          if foreign_key_violations:
+              raise SystemExit(
+                  "Staging backup foreign_key_check failed: "
+                  f"{foreign_key_violations[:20]}"
+              )
+
+          manifest = {
+              "schema": "hadir.staging-d1-backup-manifest.v1",
+              "database_name": "hadir-rollout-stage-20261203",
+              "database_id": database_id,
+              "source_commit_sha": commit_sha,
+              "backup_time_utc": datetime.now(timezone.utc).isoformat(),
+              "backup_file": backup.name,
+              "size_bytes": backup_bytes,
+              "sha256": backup_sha,
+              "migration_files": sorted(
+                  path.name for path in Path("migrations-stage").glob("*.sql")
+              ),
+              "restore_validation": {
+                  "engine": "sqlite3",
+                  "integrity_check": "ok",
+                  "foreign_key_check": "clean",
+              },
+          }
+
+          Path(manifest_path).write_text(
+              json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          print(
+              f"Staging backup verified: {backup_bytes} bytes; "
+              "integrity_check=ok; foreign_key_check=clean."
+          )
+          restored.close()
+          PY
+
+      - name: Preserve verified Staging backup artifact
+        uses: actions/upload-artifact@4cec3d8aa04e39d1a68397de0c4cd6fb9dce8ec1
+        with:
+          name: hadir-stage-d1-backup-${{ github.run_id }}
+          path: |
+            /tmp/hadir-stage-before-migrations.sql
+            /tmp/hadir-stage-before-migrations.manifest.json
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Apply pending Staging D1 migrations
+        working-directory: backend
+        run: |
+          npx wrangler d1 migrations apply hadir-rollout-stage-20261203 --remote --config wrangler.stage.jsonc
+
+      - name: Verify the complete Staging D1 migration ledger
+        working-directory: backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          raw="$(npx wrangler d1 execute hadir-rollout-stage-20261203 --remote --json --command 'SELECT name FROM d1_migrations ORDER BY name' --config wrangler.stage.jsonc)"
+          python scripts/verify_stage_migration_ledger.py "$raw"
