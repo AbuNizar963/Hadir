@@ -1904,6 +1904,24 @@ export default function DailyAttendanceReports() {
                         ? "غير موثق للفترة"
                         : detail.fact.jobRole || "—"}
                     </div>
+                    <div className="mt-1 text-xs text-muted-foreground">
+                      المؤسسة:{" "}
+                      {detail.fact.organizationHistoryQuality === "unverified"
+                        ? "غير موثقة للفترة"
+                        : detail.fact.organizationName || "—"}
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      الفرع:{" "}
+                      {detail.fact.branchHistoryQuality === "unverified"
+                        ? "غير موثق للفترة"
+                        : detail.fact.branchName || "—"}
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      القسم:{" "}
+                      {detail.fact.departmentHistoryQuality === "unverified"
+                        ? "غير موثق للفترة"
+                        : detail.fact.departmentName || "—"}
+                    </div>
                   </CardContent>
                 </Card>
                 <Card>
