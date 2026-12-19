@@ -298,6 +298,21 @@ export async function openDailyRosterPrintPreview(
   );
   popup.document.write(previewHtml);
   popup.document.close();
+
+  // Wait until the browser has finished laying out the document before
+  // exposing print controls. This does not alter the document markup or CSS.
+  await popup.document.fonts.ready;
+  await Promise.all(
+    Array.from(popup.document.images, (image) =>
+      image.decode().catch(() => undefined),
+    ),
+  );
+  await new Promise<void>((resolve) => {
+    popup.requestAnimationFrame(() => {
+      popup.requestAnimationFrame(() => resolve());
+    });
+  });
+
   const toolbar = popup.document.createElement("nav");
   toolbar.className = "document-preview-toolbar";
   toolbar.setAttribute("aria-label", "خيارات معاينة الوثيقة");
