@@ -726,6 +726,7 @@ async function runWorkers(
   signal?: AbortSignal,
   timeoutMs = WORKERS_AI_REQUEST_TIMEOUT_MS,
 ) {
+  if (signal?.aborted) throw new AIRequestAbortedError();
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
   let abortHandler: (() => void) | undefined;
   const timeout = new Promise<never>((_resolve, reject) => {
