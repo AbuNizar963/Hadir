@@ -533,9 +533,15 @@ export async function materializeDay(
   const locationsTable = await env.DB.prepare(
     "SELECT name FROM sqlite_master WHERE type='table' AND name='locations' LIMIT 1",
   ).first<{ name: string }>();
-  const organizationsTable = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='organizations' LIMIT 1").first<{ name: string }>();
-  const branchesTable = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='branches' LIMIT 1").first<{ name: string }>();
-  const departmentsTable = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='departments' LIMIT 1").first<{ name: string }>();
+  const organizationsTable = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='organizations' LIMIT 1",
+  ).first<{ name: string }>();
+  const branchesTable = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='branches' LIMIT 1",
+  ).first<{ name: string }>();
+  const departmentsTable = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='departments' LIMIT 1",
+  ).first<{ name: string }>();
   for (let offset = 0; offset < ids.length; offset += chunkSize) {
     const chunk = ids.slice(offset, offset + chunkSize);
     const placeholders = chunk.map(() => "?").join(",");
