@@ -705,6 +705,7 @@ export async function handleEnterpriseApi(
     const month = String(input.month || "").trim();
     const requestedIds = Array.isArray(input.employeeIds)
       ? [...new Set(input.employeeIds.map((value: unknown) => String(value || "").trim()).filter(Boolean))]
+      : [];
     if (
       !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) ||
       !requestedIds.length ||
@@ -716,8 +717,6 @@ export async function handleEnterpriseApi(
         origin,
       );
     }
-      return json({ error: "الشهر وقائمة موظفين صالحة (حتى 500 موظف) مطلوبة" }, 400, origin);
-
     const allowedEmployeeIds = await scopedEmployeeIds(env, currentActor);
     const employeeIds = allowedEmployeeIds
       ? requestedIds.filter((id) => allowedEmployeeIds.has(id))
