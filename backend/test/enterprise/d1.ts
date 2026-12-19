@@ -280,9 +280,16 @@ export class TestD1 {
         "utf8",
       ),
     );
+    this.exec("ALTER TABLE employees ADD COLUMN avatar TEXT");
     this.exec(
       readFileSync(
         resolve(process.cwd(), "migrations/0062_attendance_derivative_queue_recovery.sql"),
+        "utf8",
+      ),
+    );
+    this.exec(
+      readFileSync(
+        resolve(process.cwd(), "migrations/0063_profile_image_cleanup_queue.sql"),
         "utf8",
       ),
     );
