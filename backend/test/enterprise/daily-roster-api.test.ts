@@ -1030,7 +1030,20 @@ test("daily roster eligibility endpoint and monthly save share effective-dated s
       ),
       (
         'current-rotation','employee-1','2026-12-10',NULL,
-        '{"kind":"ROTATION","timezone":"UTC","workDays":[],"segments":[{"start":"08:00","end":"08:00"}],"rotation":{"anchorDate":"2026-12-10","onDays":2,"offDays":2,"startTime":"08:00","shiftDurationMinutes":2880},"graceMinutes":10}',
+        '{
+          "kind": "ROTATION",
+          "timezone": "UTC",
+          "workDays": [],
+          "segments": [{ "start": "08:00", "end": "08:00" }],
+          "rotation": {
+            "anchorDate": "2026-12-10",
+            "onDays": 2,
+            "offDays": 2,
+            "startTime": "08:00",
+            "shiftDurationMinutes": 2880
+          },
+          "graceMinutes": 10
+        }',
         'p1','2026-12-10T00:00:00.000Z','owner-1','Current rotation schedule'
       );
   `);
