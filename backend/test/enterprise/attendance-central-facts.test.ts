@@ -211,7 +211,6 @@ test("derivative rebuild attempts are bounded and dead-lettered work is observab
   assert.equal(row.attempts, 8);
   assert.match(row.last_error, /^ATTENDANCE_REBUILD_ATTEMPTS_EXHAUSTED:/);
   assert.equal(row.claimed_at, null);
-  assert.equal(row.last_error, "RAW_EVENT_NOT_FOUND");
 
   const status = await getAttendanceDerivativeRebuildStatus({ DB: DB as any }, new Date(now));
   assert.equal(status.outstanding, 0);
