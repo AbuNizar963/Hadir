@@ -239,3 +239,50 @@ test("monthly legacy rotation eligibility does not include dates before its anch
   assert.deepEqual([...monthly].sort(), expected);
   assert.equal(monthly.has("2026-12-17"), false);
 });
+
+
+test("monthly simple fixed schedules use the same effective workdays as single-day checks", () => {
+  const fixedEmployee = {
+    ...employee,
+    scheduleType: "ADMIN",
+    rotationStartDate: null,
+    workStartTime: "08:00",
+    workEndTime: "16:00",
+    workDaysJson: "[1,3]",
+  };
+  const fixedSchedule: ScheduleAssignment = {
+    ...oldSchedule,
+    id: "simple-fixed-schedule",
+    effectiveFrom: "2026-12-01",
+    effectiveTo: null,
+    schedule: {
+      kind: "FIXED",
+      timezone: "Asia/Damascus",
+      workDays: [1, 3],
+      segments: [{ start: "08:00", end: "16:00" }],
+      graceMinutes: 10,
+    },
+  };
+  const monthly = getDailyRosterScheduleEligibleDates(
+    fixedEmployee,
+    "2026-12-01",
+    "2026-12-31",
+    [fixedSchedule],
+    "Asia/Damascus",
+  );
+  const expected: string[] = [];
+
+  for (let day = 1; day <= 31; day += 1) {
+    const rosterDate = `2026-12-${String(day).padStart(2, "0")}`;
+    const result = validateDailyRosterEmployee(
+      fixedEmployee,
+      "مناوب دوريات",
+      rosterDate,
+      [fixedSchedule],
+      "Asia/Damascus",
+    );
+    if (result.ok) expected.push(rosterDate);
+  }
+
+  assert.deepEqual([...monthly].sort(), expected);
+});
