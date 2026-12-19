@@ -107,7 +107,7 @@ test("daily roster prints employee, specialty, phone, and notes", () => {
   assert.match(built.html, /مقدم/);
   assert.match(built.html, /محقق/);
   assert.match(built.html, /رقم الهاتف/);
-  assert.doesNotMatch(built.html, /ملاحظات/);
+  assert.match(built.html, /ملاحظات/);
   assert.match(built.html, /0999999999/);
   assert.match(built.html, /ملاحظة داخلية/);
 });
@@ -188,7 +188,7 @@ test("legacy specialty filters and column selections no longer hide document con
   assert.match(built.html, /الاسم الثلاثي/);
   assert.match(built.html, /الاختصاص/);
   assert.match(built.html, /رقم الهاتف/);
-  assert.match(built.html, /ملاحظات/);
+  assert.doesNotMatch(built.html, /ملاحظات/);
 });
 
 test("daily roster sizes cells to content, keeps phone numbers on one line, and uses compact professional cell padding", () => {
