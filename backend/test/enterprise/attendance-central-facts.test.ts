@@ -205,11 +205,11 @@ test("derivative rebuild attempts are bounded and dead-lettered work is observab
   const result = await processAttendanceDerivativeRebuildQueue({ DB: DB as any }, 1);
   assert.deepEqual(result, { processed: 1, succeeded: 0, failed: 0, deadLettered: 1, reclaimed: 0 });
   const row = d1.db.prepare(
-    "SELECT status,attempts,dead_lettered_at,claimed_at,last_error FROM attendance_derivative_rebuild_queue WHERE id='queue-exhausted'",
+    "SELECT status,attempts,claimed_at,last_error FROM attendance_derivative_rebuild_queue WHERE id='queue-exhausted'",
   ).get() as any;
   assert.equal(row.status, "FAILED");
   assert.equal(row.attempts, 8);
-  assert.ok(row.dead_lettered_at);
+  assert.match(row.last_error, /^ATTENDANCE_REBUILD_ATTEMPTS_EXHAUSTED:/);
   assert.equal(row.claimed_at, null);
   assert.equal(row.last_error, "RAW_EVENT_NOT_FOUND");
 
