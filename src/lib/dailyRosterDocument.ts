@@ -281,7 +281,8 @@ export async function downloadDailyRosterPdf(
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  // Keep the object URL alive long enough for slower mobile download managers to consume it.
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export async function openDailyRosterPrintPreview(
