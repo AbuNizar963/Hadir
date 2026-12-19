@@ -165,12 +165,13 @@ def verify_worker_deployment_migration_gate() -> None:
         "0058_device_rebind_hardening.sql",
         "0059_approved_device_target.sql",
         "0060_remove_reintroduced_device_fingerprint_index.sql",
+        "0061_employee_directory_order_indexes.sql",
     ]
     require(
         configured == required,
         "deploy-api.yml migration preflight must require every runtime migration "
-        "from 0036 through 0050 plus 0052-0059, while leaving optional index cleanup "
-        "0051 outside the Worker runtime gate; "
+        "from 0036 through 0050 plus 0052-0061, while leaving optional historical "
+        "index cleanup 0051 outside the Worker runtime gate; "
         f"configured={configured}, required={required}",
     )
     production_migration_workflow = (
@@ -183,6 +184,7 @@ def verify_worker_deployment_migration_gate() -> None:
         "0058_device_rebind_hardening.sql",
         "0059_approved_device_target.sql",
         "0060_remove_reintroduced_device_fingerprint_index.sql",
+        "0061_employee_directory_order_indexes.sql",
     ):
         require(
             production_migration_workflow.count(f'"{migration}"') == 2,
