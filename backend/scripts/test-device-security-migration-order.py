@@ -165,7 +165,8 @@ def main() -> None:
 
     print(
         "Device-security migration ordering verified: fresh lexical replay, "
-        "idempotent existing-schema reapplication, and stage baseline all passed."
+        "idempotent existing-schema reapplication, stage baseline, and post-0051 "
+        "duplicate-index cleanup all passed."
     )
 
 
