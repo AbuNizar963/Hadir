@@ -377,6 +377,12 @@ export default function ManagerDailyRoster() {
     const count = new Date(year, monthNumber, 0).getDate();
     return Array.from({ length: count }, (_, index) => `${month}-${String(index + 1).padStart(2, "0")}`);
   }, [month]);
+  const isEmployeeEligibleOnRosterDate = useCallback(
+    (employee: Employee | null | undefined, rosterDate: string) =>
+      !!employee &&
+      (eligibleDatesByEmployee[String(employee.id)] || []).includes(rosterDate),
+    [eligibleDatesByEmployee],
+  );
   const calculatedAssignments = useMemo(() => {
     if (!selectedSpecialties.length || !monthDateKeys.length) return [];
     return assignments
@@ -405,12 +411,6 @@ export default function ManagerDailyRoster() {
         || left.sortOrder - right.sortOrder
         || String(left.employeeName || "").localeCompare(String(right.employeeName || ""), "ar"));
   }, [assignments, employeeById, monthDateKeys, selectedSpecialtySet, selectedSpecialties.length, specialtyOrderIndex, isEmployeeEligibleOnRosterDate]);
-  const isEmployeeEligibleOnRosterDate = useCallback(
-    (employee: Employee | null | undefined, rosterDate: string) =>
-      !!employee &&
-      (eligibleDatesByEmployee[String(employee.id)] || []).includes(rosterDate),
-    [eligibleDatesByEmployee],
-  );
   const scheduledEmployees = useMemo(
     () => employeesForSpecialties.filter((employee) =>
       monthDateKeys.some((rosterDate) => isEmployeeEligibleOnRosterDate(employee, rosterDate)),
