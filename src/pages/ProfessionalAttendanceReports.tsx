@@ -1,6 +1,6 @@
 import AttendanceDataQualityNotice from "@/components/reports/AttendanceDataQualityNotice";
 import { getAttendanceDataQualityLabel } from "@/lib/attendanceDataQuality";
-import { useEffect, useMemo, useState } from "react";
+import { lazy, useEffect, useMemo, useState } from "react";
 import ManagerLayout from "@/components/layout/ManagerLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,7 @@ import {
   getProfessionalAttendanceReport,
   type ProfessionalAttendanceReport,
 } from "@/lib/professionalAttendanceReport";
-import { downloadProfessionalAttendanceReport } from "@/lib/professionalReportExport";
+import { toast } from "@/components/system/ToastProvider";
 import {
   generateProfessionalReportPdf,
   pdfBlobToFile,
@@ -28,20 +28,66 @@ import {
   Users,
   Share2,
 } from "lucide-react";
-import {
-  ResponsiveContainer,
-  AreaChart,
-  Area,
-  CartesianGrid,
-  XAxis,
-  YAxis,
-  Tooltip,
-  BarChart,
-  Bar,
-  PieChart,
-  Pie,
-  Cell,
-} from "recharts";
+const ResponsiveContainer = lazy(() =>
+  import("recharts").then(({ ResponsiveContainer }) => ({
+    default: ResponsiveContainer,
+  })),
+);
+const AreaChart = lazy(() =>
+  import("recharts").then(({ AreaChart }) => ({
+    default: AreaChart,
+  })),
+);
+const Area = lazy(() =>
+  import("recharts").then(({ Area }) => ({
+    default: Area,
+  })),
+);
+const CartesianGrid = lazy(() =>
+  import("recharts").then(({ CartesianGrid }) => ({
+    default: CartesianGrid,
+  })),
+);
+const XAxis = lazy(() =>
+  import("recharts").then(({ XAxis }) => ({
+    default: XAxis,
+  })),
+);
+const YAxis = lazy(() =>
+  import("recharts").then(({ YAxis }) => ({
+    default: YAxis,
+  })),
+);
+const Tooltip = lazy(() =>
+  import("recharts").then(({ Tooltip }) => ({
+    default: Tooltip,
+  })),
+);
+const BarChart = lazy(() =>
+  import("recharts").then(({ BarChart }) => ({
+    default: BarChart,
+  })),
+);
+const Bar = lazy(() =>
+  import("recharts").then(({ Bar }) => ({
+    default: Bar,
+  })),
+);
+const PieChart = lazy(() =>
+  import("recharts").then(({ PieChart }) => ({
+    default: PieChart,
+  })),
+);
+const Pie = lazy(() =>
+  import("recharts").then(({ Pie }) => ({
+    default: Pie,
+  })),
+);
+const Cell = lazy(() =>
+  import("recharts").then(({ Cell }) => ({
+    default: Cell,
+  })),
+);
 import type { Employee } from "@/types";
 
 import { getSystemTimeZone } from "@/lib/systemTimezone";
@@ -214,74 +260,82 @@ export default function ProfessionalAttendanceReports() {
     : [];
   const dailyRows = report?.rows || [];
 
-  const exportExcel = () => {
+  const exportExcel = async () => {
     if (!report) return;
-    downloadProfessionalAttendanceReport({
-      mode:
-        report.days === 1 ? "daily" : report.days <= 31 ? "monthly" : "annual",
-      period: `${report.from} → ${report.to}`,
-      generatedAt: report.generatedAt,
-      summaries: employeesSummary.map((x) => ({
-        employee: { name: x.employeeName, jobNumber: x.jobNumber },
-        workDays: x.days,
-        present: x.present,
-        absent: x.absent,
-        early: 0,
-        late: x.late,
-        open: x.open,
-        off: x.rest,
-        worked: x.workedMinutes,
-        permissionMinutes: x.permissionMinutes,
-        hourlyLeaveMinutes: x.hourlyLeaveMinutes,
-        approvedExcusedMinutes: x.approvedExcusedMinutes,
-      })),
-      dailyRows: dailyRows.map((x) => ({
-        employee: x.employeeName,
-        jobNumber: x.jobNumber,
-        specialty: sourceLabels[x.attendanceSource] || x.attendanceSource,
-        date: x.attendanceDay,
-        day: x.attendanceDay,
-        status: statusLabels[reportStatus(x)] || reportStatus(x),
-        dataQuality: getAttendanceDataQualityLabel(x.historicalDataQuality),
-        checkIn: x.checkInAt || "—",
-        checkOut: x.checkOutAt || "—",
-        worked: fmtMinutes(x.workedMinutes || 0),
-        permissionMinutes: x.permissionMinutes,
-        hourlyLeaveMinutes: x.hourlyLeaveMinutes,
-        approvedExcusedMinutes: x.approvedExcusedMinutes,
-        late: x.lateMinutes,
-        early: x.earlyLeaveMinutes,
-        detail:
-          x.status === "ESCAPED"
-            ? "هروب؛ يتطلب مراجعة الإدارة"
-            : x.notes ||
-              exceptionLabels[x.exceptionCode || ""] ||
-              x.exceptionCode ||
-              "",
-      })),
-      chartData: statusData.map(({ name, value }) => ({
-        label: String(name),
-        value: Number(value),
-      })),
-      absenceRows: dailyRows
-        .filter((x) => x.status === "ABSENT")
-        .map((x) => ({
+    try {
+      const { downloadProfessionalAttendanceReport } = await import(
+        "@/lib/professionalReportExport"
+      );
+      downloadProfessionalAttendanceReport({
+        mode:
+          report.days === 1 ? "daily" : report.days <= 31 ? "monthly" : "annual",
+        period: `${report.from} → ${report.to}`,
+        generatedAt: report.generatedAt,
+        summaries: employeesSummary.map((x) => ({
+          employee: { name: x.employeeName, jobNumber: x.jobNumber },
+          workDays: x.days,
+          present: x.present,
+          absent: x.absent,
+          early: 0,
+          late: x.late,
+          open: x.open,
+          off: x.rest,
+          worked: x.workedMinutes,
+          permissionMinutes: x.permissionMinutes,
+          hourlyLeaveMinutes: x.hourlyLeaveMinutes,
+          approvedExcusedMinutes: x.approvedExcusedMinutes,
+        })),
+        dailyRows: dailyRows.map((x) => ({
           employee: x.employeeName,
           jobNumber: x.jobNumber,
           specialty: sourceLabels[x.attendanceSource] || x.attendanceSource,
           date: x.attendanceDay,
           day: x.attendanceDay,
-          status: "غائب",
+          status: statusLabels[reportStatus(x)] || reportStatus(x),
           dataQuality: getAttendanceDataQualityLabel(x.historicalDataQuality),
-          checkIn: "—",
-          checkOut: "—",
-          worked: "—",
-          late: 0,
-          early: 0,
+          checkIn: x.checkInAt || "—",
+          checkOut: x.checkOutAt || "—",
+          worked: fmtMinutes(x.workedMinutes || 0),
+          permissionMinutes: x.permissionMinutes,
+          hourlyLeaveMinutes: x.hourlyLeaveMinutes,
+          approvedExcusedMinutes: x.approvedExcusedMinutes,
+          late: x.lateMinutes,
+          early: x.earlyLeaveMinutes,
           detail:
-            exceptionLabels[x.exceptionCode || ""] || x.exceptionCode || "",
+            x.status === "ESCAPED"
+              ? "هروب؛ يتطلب مراجعة الإدارة"
+              : x.notes ||
+                exceptionLabels[x.exceptionCode || ""] ||
+                x.exceptionCode ||
+                "",
         })),
-    });
+        chartData: statusData.map(({ name, value }) => ({
+          label: String(name),
+          value: Number(value),
+        })),
+        absenceRows: dailyRows
+          .filter((x) => x.status === "ABSENT")
+          .map((x) => ({
+            employee: x.employeeName,
+            jobNumber: x.jobNumber,
+            specialty: sourceLabels[x.attendanceSource] || x.attendanceSource,
+            date: x.attendanceDay,
+            day: x.attendanceDay,
+            status: "غائب",
+            dataQuality: getAttendanceDataQualityLabel(x.historicalDataQuality),
+            checkIn: "—",
+            checkOut: "—",
+            worked: "—",
+            late: 0,
+            early: 0,
+            detail:
+              exceptionLabels[x.exceptionCode || ""] || x.exceptionCode || "",
+          })),
+      });
+    } catch (error) {
+      console.error("تعذر تحميل مكوّن تصدير Excel.", error);
+      toast.error("تعذر تجهيز ملف Excel. أعد المحاولة.");
+    }
   };
 
   const exportCsv = () => {
