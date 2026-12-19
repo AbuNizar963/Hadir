@@ -28,6 +28,10 @@ import {
   runNotificationOutbox,
 } from "./notification-outbox";
 import {
+  getProfileImageCleanupQueueStatus,
+  processProfileImageCleanupQueue,
+} from "./r2";
+import {
   runSecondaryAttendanceNotifications,
   runShiftNotifications,
   type NotificationAutomationEnv,
@@ -444,6 +448,22 @@ export default {
         })
         .catch((error) =>
           console.error("[notification-outbox] failed", error),
+        ),
+    );
+
+    // Detached employee profile images are deleted through a durable, bounded cleanup queue.
+    ctx.waitUntil(
+      processProfileImageCleanupQueue(env, 10)
+        .then(async (result) => {
+          const queue = await getProfileImageCleanupQueueStatus(env);
+          if (
+            result.processed > 0 || !queue.available || queue.pending > 0 ||
+            queue.deadLettered > 0 || queue.expiredLeases > 0
+          )
+            console.log("[profile-image-cleanup]", JSON.stringify({ ...result, queue }));
+        })
+        .catch((error) =>
+          console.error("[profile-image-cleanup] failed", error instanceof Error ? error.name : "UnknownError"),
         ),
     );
 
