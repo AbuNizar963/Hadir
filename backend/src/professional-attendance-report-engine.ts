@@ -22,6 +22,8 @@ type FactRow = {
   assignmentHistoryQuality?: string;
   locationHistoryQuality?: string;
   specialtyHistoryQuality?: string;
+  jobRole?: string | null;
+  jobRoleHistoryQuality?: string;
   status: string;
   scheduleType: string;
   scheduledStart: string | null;
@@ -570,6 +572,8 @@ export function resolvePublicAssignmentFields(
     | "assignmentHistoryQuality"
     | "locationHistoryQuality"
     | "specialtyHistoryQuality"
+    | "jobRole"
+    | "jobRoleHistoryQuality"
   >,
 ) {
   let assignmentSnapshot: Record<string, unknown> = {};
@@ -606,6 +610,9 @@ export function resolvePublicAssignmentFields(
       row.specialtyHistoryQuality ||
       assignmentHistoryQuality,
   );
+  const jobRoleHistoryQuality = String(
+    assignmentSnapshot.jobRoleHistoryQuality || row.jobRoleHistoryQuality || "unverified",
+  );
   const locationIsVerified = [
     "current-day",
     "lifecycle-reconstructed",
@@ -614,6 +621,10 @@ export function resolvePublicAssignmentFields(
     "current-day",
     "lifecycle-reconstructed",
   ].includes(specialtyHistoryQuality);
+  const jobRoleIsVerified = [
+    "current-day",
+    "lifecycle-reconstructed",
+  ].includes(jobRoleHistoryQuality);
 
   return {
     locationId: locationIsVerified
@@ -641,6 +652,14 @@ export function resolvePublicAssignmentFields(
           ? row.specialties.map(String)
           : []
       : [],
+    jobRole: jobRoleIsVerified
+      ? hasSnapshotField("jobRole")
+        ? assignmentSnapshot.jobRole == null
+          ? null
+          : String(assignmentSnapshot.jobRole)
+        : row.jobRole == null ? null : String(row.jobRole)
+      : null,
+    jobRoleHistoryQuality,
     assignmentHistoryQuality,
     locationHistoryQuality,
     specialtyHistoryQuality,
