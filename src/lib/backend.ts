@@ -1129,22 +1129,48 @@ export async function getBackendDailyRosterEligibility(
     new Set(employeeIds.map((id) => String(id || "").trim()).filter(Boolean)),
   );
   const eligibleDates: Record<string, string[]> = {};
-  const batchSize = 200;
+  // Keep each CPU-intensive monthly schedule calculation bounded. The
+  // backend performs the month expansion once per employee, and small batches
+  // prevent a large directory from exceeding the Worker invocation CPU limit.
+  const batchSize = 6;
+  const batchConcurrency = 2;
 
-  for (let offset = 0; offset < uniqueIds.length; offset += batchSize) {
-    const employeeIdsBatch = uniqueIds.slice(offset, offset + batchSize);
-    const result = await request<{
-      month: string;
-      eligibleDates: Record<string, string[]>;
-    }>(
-      "/api/enterprise/rosters/daily/eligibility",
+  for (
+    let offset = 0;
+    offset < uniqueIds.length;
+    offset += batchSize * batchConcurrency
+  ) {
+    const batches = Array.from(
       {
-        method: "POST",
-        body: JSON.stringify({ month, employeeIds: employeeIdsBatch }),
+        length: Math.min(
+          batchConcurrency,
+          Math.ceil((uniqueIds.length - offset) / batchSize),
+        ),
       },
-      "admin",
+      (_, index) =>
+        uniqueIds.slice(
+          offset + index * batchSize,
+          offset + (index + 1) * batchSize,
+        ),
     );
-    Object.assign(eligibleDates, result.eligibleDates);
+    const results = await Promise.all(
+      batches.map((employeeIdsBatch) =>
+        request<{
+          month: string;
+          eligibleDates: Record<string, string[]>;
+        }>(
+          "/api/enterprise/rosters/daily/eligibility",
+          {
+            method: "POST",
+            body: JSON.stringify({ month, employeeIds: employeeIdsBatch }),
+          },
+          "admin",
+        ),
+      ),
+    );
+    for (const result of results) {
+      Object.assign(eligibleDates, result.eligibleDates);
+    }
   }
 
   return eligibleDates;
@@ -1764,8 +1790,8 @@ type EmployeeDirectoryPage = {
   };
 };
 
-const EMPLOYEE_DIRECTORY_PAGE_SIZE = 96;
-const EMPLOYEE_DIRECTORY_PAGE_CONCURRENCY = 3;
+const EMPLOYEE_DIRECTORY_PAGE_SIZE = 20;
+const EMPLOYEE_DIRECTORY_PAGE_CONCURRENCY = 2;
 
 type WorkforceControl = {
   id: string;
