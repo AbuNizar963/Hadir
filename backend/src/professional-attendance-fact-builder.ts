@@ -506,7 +506,7 @@ export async function materializeDay(
       const baselineTimestamp = evaluationTime.toISOString();
       const baselineActorId = "system:assignment-history-baseline";
       const baselineReason =
-        "بدء توثيق موقع الموظف واختصاصه من تاريخ تفعيل السجل التاريخي";
+        "بدء توثيق الارتباط الوظيفي والموقع والاختصاص والمسمى من تاريخ تفعيل السجل التاريخي";
       const pendingBaselines: Array<{
         employeeId: string;
         eventId: string;
