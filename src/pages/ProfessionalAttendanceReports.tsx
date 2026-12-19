@@ -217,72 +217,74 @@ export default function ProfessionalAttendanceReports() {
   const exportExcel = async () => {
     if (!report) return;
     try {
-      const { downloadProfessionalAttendanceReport } = await import("@/lib/professionalReportExport");
+      const { downloadProfessionalAttendanceReport } = await import(
+        "@/lib/professionalReportExport"
+      );
       downloadProfessionalAttendanceReport({
-      mode:
-        report.days === 1 ? "daily" : report.days <= 31 ? "monthly" : "annual",
-      period: `${report.from} → ${report.to}`,
-      generatedAt: report.generatedAt,
-      summaries: employeesSummary.map((x) => ({
-        employee: { name: x.employeeName, jobNumber: x.jobNumber },
-        workDays: x.days,
-        present: x.present,
-        absent: x.absent,
-        early: 0,
-        late: x.late,
-        open: x.open,
-        off: x.rest,
-        worked: x.workedMinutes,
-        permissionMinutes: x.permissionMinutes,
-        hourlyLeaveMinutes: x.hourlyLeaveMinutes,
-        approvedExcusedMinutes: x.approvedExcusedMinutes,
-      })),
-      dailyRows: dailyRows.map((x) => ({
-        employee: x.employeeName,
-        jobNumber: x.jobNumber,
-        specialty: sourceLabels[x.attendanceSource] || x.attendanceSource,
-        date: x.attendanceDay,
-        day: x.attendanceDay,
-        status: statusLabels[reportStatus(x)] || reportStatus(x),
-        dataQuality: getAttendanceDataQualityLabel(x.historicalDataQuality),
-        checkIn: x.checkInAt || "—",
-        checkOut: x.checkOutAt || "—",
-        worked: fmtMinutes(x.workedMinutes || 0),
-        permissionMinutes: x.permissionMinutes,
-        hourlyLeaveMinutes: x.hourlyLeaveMinutes,
-        approvedExcusedMinutes: x.approvedExcusedMinutes,
-        late: x.lateMinutes,
-        early: x.earlyLeaveMinutes,
-        detail:
-          x.status === "ESCAPED"
-            ? "هروب؛ يتطلب مراجعة الإدارة"
-            : x.notes ||
-              exceptionLabels[x.exceptionCode || ""] ||
-              x.exceptionCode ||
-              "",
-      })),
-      chartData: statusData.map(({ name, value }) => ({
-        label: String(name),
-        value: Number(value),
-      })),
-      absenceRows: dailyRows
-        .filter((x) => x.status === "ABSENT")
-        .map((x) => ({
+        mode:
+          report.days === 1 ? "daily" : report.days <= 31 ? "monthly" : "annual",
+        period: `${report.from} → ${report.to}`,
+        generatedAt: report.generatedAt,
+        summaries: employeesSummary.map((x) => ({
+          employee: { name: x.employeeName, jobNumber: x.jobNumber },
+          workDays: x.days,
+          present: x.present,
+          absent: x.absent,
+          early: 0,
+          late: x.late,
+          open: x.open,
+          off: x.rest,
+          worked: x.workedMinutes,
+          permissionMinutes: x.permissionMinutes,
+          hourlyLeaveMinutes: x.hourlyLeaveMinutes,
+          approvedExcusedMinutes: x.approvedExcusedMinutes,
+        })),
+        dailyRows: dailyRows.map((x) => ({
           employee: x.employeeName,
           jobNumber: x.jobNumber,
           specialty: sourceLabels[x.attendanceSource] || x.attendanceSource,
           date: x.attendanceDay,
           day: x.attendanceDay,
-          status: "غائب",
+          status: statusLabels[reportStatus(x)] || reportStatus(x),
           dataQuality: getAttendanceDataQualityLabel(x.historicalDataQuality),
-          checkIn: "—",
-          checkOut: "—",
-          worked: "—",
-          late: 0,
-          early: 0,
+          checkIn: x.checkInAt || "—",
+          checkOut: x.checkOutAt || "—",
+          worked: fmtMinutes(x.workedMinutes || 0),
+          permissionMinutes: x.permissionMinutes,
+          hourlyLeaveMinutes: x.hourlyLeaveMinutes,
+          approvedExcusedMinutes: x.approvedExcusedMinutes,
+          late: x.lateMinutes,
+          early: x.earlyLeaveMinutes,
           detail:
-            exceptionLabels[x.exceptionCode || ""] || x.exceptionCode || "",
+            x.status === "ESCAPED"
+              ? "هروب؛ يتطلب مراجعة الإدارة"
+              : x.notes ||
+                exceptionLabels[x.exceptionCode || ""] ||
+                x.exceptionCode ||
+                "",
         })),
+        chartData: statusData.map(({ name, value }) => ({
+          label: String(name),
+          value: Number(value),
+        })),
+        absenceRows: dailyRows
+          .filter((x) => x.status === "ABSENT")
+          .map((x) => ({
+            employee: x.employeeName,
+            jobNumber: x.jobNumber,
+            specialty: sourceLabels[x.attendanceSource] || x.attendanceSource,
+            date: x.attendanceDay,
+            day: x.attendanceDay,
+            status: "غائب",
+            dataQuality: getAttendanceDataQualityLabel(x.historicalDataQuality),
+            checkIn: "—",
+            checkOut: "—",
+            worked: "—",
+            late: 0,
+            early: 0,
+            detail:
+              exceptionLabels[x.exceptionCode || ""] || x.exceptionCode || "",
+          })),
       });
     } catch (error) {
       console.error("تعذر تحميل مكوّن تصدير Excel.", error);
