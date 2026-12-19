@@ -646,9 +646,18 @@ export function resolvePublicAssignmentFields(
     "current-day",
     "lifecycle-reconstructed",
   ].includes(jobRoleHistoryQuality);
-  const organizationIsVerified = ["current-day", "lifecycle-reconstructed"].includes(organizationHistoryQuality);
-  const branchIsVerified = ["current-day", "lifecycle-reconstructed"].includes(branchHistoryQuality);
-  const departmentIsVerified = ["current-day", "lifecycle-reconstructed"].includes(departmentHistoryQuality);
+  const organizationIsVerified = [
+    "current-day",
+    "lifecycle-reconstructed",
+  ].includes(organizationHistoryQuality);
+  const branchIsVerified = [
+    "current-day",
+    "lifecycle-reconstructed",
+  ].includes(branchHistoryQuality);
+  const departmentIsVerified = [
+    "current-day",
+    "lifecycle-reconstructed",
+  ].includes(departmentHistoryQuality);
 
   return {
     locationId: locationIsVerified
@@ -684,14 +693,44 @@ export function resolvePublicAssignmentFields(
         : row.jobRole == null ? null : String(row.jobRole)
       : null,
     jobRoleHistoryQuality,
-    organizationId: organizationIsVerified && hasSnapshotField("organizationId") ? assignmentSnapshot.organizationId == null ? null : String(assignmentSnapshot.organizationId) : null,
-    organizationName: organizationIsVerified && hasSnapshotField("organizationName") ? assignmentSnapshot.organizationName == null ? null : String(assignmentSnapshot.organizationName) : null,
+    organizationId:
+      organizationIsVerified && hasSnapshotField("organizationId")
+        ? assignmentSnapshot.organizationId == null
+          ? null
+          : String(assignmentSnapshot.organizationId)
+        : null,
+    organizationName:
+      organizationIsVerified && hasSnapshotField("organizationName")
+        ? assignmentSnapshot.organizationName == null
+          ? null
+          : String(assignmentSnapshot.organizationName)
+        : null,
     organizationHistoryQuality,
-    branchId: branchIsVerified && hasSnapshotField("branchId") ? assignmentSnapshot.branchId == null ? null : String(assignmentSnapshot.branchId) : null,
-    branchName: branchIsVerified && hasSnapshotField("branchName") ? assignmentSnapshot.branchName == null ? null : String(assignmentSnapshot.branchName) : null,
+    branchId:
+      branchIsVerified && hasSnapshotField("branchId")
+        ? assignmentSnapshot.branchId == null
+          ? null
+          : String(assignmentSnapshot.branchId)
+        : null,
+    branchName:
+      branchIsVerified && hasSnapshotField("branchName")
+        ? assignmentSnapshot.branchName == null
+          ? null
+          : String(assignmentSnapshot.branchName)
+        : null,
     branchHistoryQuality,
-    departmentId: departmentIsVerified && hasSnapshotField("departmentId") ? assignmentSnapshot.departmentId == null ? null : String(assignmentSnapshot.departmentId) : null,
-    departmentName: departmentIsVerified && hasSnapshotField("departmentName") ? assignmentSnapshot.departmentName == null ? null : String(assignmentSnapshot.departmentName) : null,
+    departmentId:
+      departmentIsVerified && hasSnapshotField("departmentId")
+        ? assignmentSnapshot.departmentId == null
+          ? null
+          : String(assignmentSnapshot.departmentId)
+        : null,
+    departmentName:
+      departmentIsVerified && hasSnapshotField("departmentName")
+        ? assignmentSnapshot.departmentName == null
+          ? null
+          : String(assignmentSnapshot.departmentName)
+        : null,
     departmentHistoryQuality,
     assignmentHistoryQuality,
     locationHistoryQuality,
