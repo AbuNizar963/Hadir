@@ -278,6 +278,7 @@ export default function ManagerDailyRoster() {
   const loadSequence = useRef(0);
   const employeeLoadSequence = useRef(0);
   const eligibilityLoadSequence = useRef(0);
+  const eligibilityMonth = useRef("");
   const templateLoaded = useRef(false);
 
   useEffect(() => {
@@ -380,8 +381,9 @@ export default function ManagerDailyRoster() {
   const isEmployeeEligibleOnRosterDate = useCallback(
     (employee: Employee | null | undefined, rosterDate: string) =>
       !!employee &&
+      eligibilityMonth.current === month &&
       (eligibleDatesByEmployee[String(employee.id)] || []).includes(rosterDate),
-    [eligibleDatesByEmployee],
+    [eligibleDatesByEmployee, month],
   );
   const calculatedAssignments = useMemo(() => {
     if (!selectedSpecialties.length || !monthDateKeys.length) return [];
@@ -518,11 +520,13 @@ export default function ManagerDailyRoster() {
   useEffect(() => {
     if (employeeLoadStatus !== "loaded" || !monthDateKeys.length) return;
     const sequence = ++eligibilityLoadSequence.current;
+    eligibilityMonth.current = "";
     const employeeIds = employees.map((employee) => String(employee.id || "").trim()).filter(Boolean);
     setScheduleEligibilityStatus("loading");
     setScheduleEligibilityError("");
     setEligibleDatesByEmployee({});
     if (!employeeIds.length) {
+      eligibilityMonth.current = month;
       setScheduleEligibilityStatus("ready");
       return () => { eligibilityLoadSequence.current += 1; };
     }
@@ -530,6 +534,7 @@ export default function ManagerDailyRoster() {
     void getBackendDailyRosterEligibility(month, employeeIds)
       .then((eligibleDates) => {
         if (sequence !== eligibilityLoadSequence.current) return;
+        eligibilityMonth.current = month;
         setEligibleDatesByEmployee(eligibleDates);
         setScheduleEligibilityStatus("ready");
       })
@@ -556,7 +561,7 @@ export default function ManagerDailyRoster() {
   const savedSelectionSync = useRef("");
 
   useEffect(() => {
-    if (!templateLoaded.current || loading || !monthDateKeys.length || !selectedSpecialties.length || !employeeDirectoryReady || scheduleEligibilityStatus !== "ready") return;
+    if (!templateLoaded.current || loading || !monthDateKeys.length || !selectedSpecialties.length || !employeeDirectoryReady || scheduleEligibilityStatus !== "ready" || eligibilityMonth.current !== month) return;
     const signature = JSON.stringify({
       month,
       selectedSpecialties,
