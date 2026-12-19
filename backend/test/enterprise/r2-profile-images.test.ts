@@ -6,6 +6,7 @@ import {
   hasValidWebpContainer,
   processProfileImageCleanupQueue,
   getProfileImageCleanupQueueStatus,
+  replaceEmployeeProfileImage,
 } from "../../src/r2";
 import { createTestDb } from "./d1";
 
@@ -404,4 +405,74 @@ test("profile image cleanup never deletes an object still referenced by an emplo
     "SELECT id FROM profile_image_cleanup_queue WHERE id='cleanup-referenced'",
   ).first<any>();
   assert.equal(queue, null);
+});
+
+test("failed D1 pointer commit leaves the newly uploaded object durably scheduled for cleanup", async () => {
+  const { DB } = createProfileImageTestDb();
+  const previousKey = "employees/emp-1/avatar.webp";
+  await DB.prepare(
+    "INSERT INTO employees(id,job_number,name,status,avatar) VALUES('emp-1','100','أحمد','active',?)",
+  ).bind(previousKey).run();
+
+  const writes: string[] = [];
+  const bucket = {
+    put: async (key: string) => { writes.push(key); },
+    delete: async () => undefined,
+    head: async () => null,
+  };
+  const failingDb = {
+    prepare: DB.prepare.bind(DB),
+    batch: async () => { throw new Error("D1Unavailable"); },
+  };
+
+  await assert.rejects(
+    replaceEmployeeProfileImage(
+      { DB: failingDb as any, PROFILE_IMAGES: bucket as any },
+      "emp-1",
+      webpContainerFixture(),
+      { id: "owner-1", role: "owner" },
+    ),
+    /D1Unavailable/,
+  );
+  assert.equal(writes.length, 1);
+  const employee = await DB.prepare(
+    "SELECT avatar FROM employees WHERE id='emp-1'",
+  ).first<any>();
+  assert.equal(employee.avatar, previousKey);
+  const cleanup = await DB.prepare(
+    "SELECT status,object_key FROM profile_image_cleanup_queue WHERE employee_id='emp-1'",
+  ).first<any>();
+  assert.equal(cleanup.status, "pending");
+  assert.equal(cleanup.object_key, writes[0]);
+});
+
+test("profile image cleanup dead-letters after the bounded eighth failed attempt", async () => {
+  const { DB } = createProfileImageTestDb();
+  const objectKey = "employees/emp-1/avatar-123e4567-e89b-42d3-a456-426614174000.webp";
+  const now = new Date("2026-12-19T00:00:00.000Z");
+  await DB.prepare(
+    "INSERT INTO profile_image_cleanup_queue (id,employee_id,object_key,status,attempts,available_at,created_at,updated_at) VALUES (?,?,?,'pending',7,?,?,?)",
+  ).bind("cleanup-terminal", "emp-1", objectKey, now.toISOString(), now.toISOString(), now.toISOString()).run();
+  const bucket = {
+    delete: async () => { throw new Error("R2Unavailable"); },
+    head: async () => null,
+  };
+
+  const result = await processProfileImageCleanupQueue(
+    { DB: DB as any, PROFILE_IMAGES: bucket as any },
+    1,
+    now,
+    () => 0,
+  );
+  assert.equal(result.deadLettered, 1);
+  const row = await DB.prepare(
+    "SELECT status,attempts,last_error,lease_token,lease_until FROM profile_image_cleanup_queue WHERE id='cleanup-terminal'",
+  ).first<any>();
+  assert.equal(row.status, "dead_letter");
+  assert.equal(row.attempts, 8);
+  assert.equal(row.last_error, "MAX_ATTEMPTS_EXHAUSTED:Error");
+  assert.equal(row.lease_token, null);
+  assert.equal(row.lease_until, null);
+  const status = await getProfileImageCleanupQueueStatus({ DB: DB as any }, now);
+  assert.equal(status.deadLettered, 1);
 });
