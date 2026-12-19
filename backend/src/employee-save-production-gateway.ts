@@ -753,6 +753,38 @@ async function saveEmployee(
       to: locationChange.to == null ? null : locationNameById.get(String(locationChange.to)) || null,
     };
   }
+  const organizationalScopeNames: Record<string, { from: string | null; to: string | null }> = {};
+  for (const [changeKey, table] of [
+    ["organization_id", "organizations"],
+    ["branch_id", "branches"],
+    ["department_id", "departments"],
+  ] as const) {
+    const change = transferChanges[changeKey];
+    if (!change) continue;
+    const ids = [change.from, change.to]
+      .map((value) => String(value ?? "").trim())
+      .filter(Boolean);
+    const names = new Map<string, string>();
+    if (ids.length) {
+      const placeholders = ids.map(() => "?").join(",");
+      const rows = await env.DB.prepare(
+        `SELECT id,name FROM ${table} WHERE id IN (${placeholders})`,
+      ).bind(...ids).all<{ id: string; name: string }>();
+      for (const row of rows.results || []) names.set(String(row.id), String(row.name));
+    }
+    const fromId = change.from == null ? null : String(change.from);
+    const toId = change.to == null ? null : String(change.to);
+    if (toId && !names.has(toId)) {
+      return json({ error: "تعذر توثيق اسم المؤسسة أو الفرع أو القسم المحدد" }, 409, o);
+    }
+    organizationalScopeNames[
+      changeKey === "organization_id" ? "organization" :
+        changeKey === "branch_id" ? "branch" : "department"
+    ] = {
+      from: fromId == null ? null : names.get(fromId) || null,
+      to: toId == null ? null : names.get(toId) || null,
+    };
+  }
   if (scheduleChanged) {
     transferChanges.schedule_json = {
       from: JSON.stringify(previousEffectiveScheduleSnapshot || scheduleSnapshot(current, {})),
@@ -1059,6 +1091,7 @@ async function saveEmployee(
           nextStatus: requestedStatus,
           transferChanges,
           locationNames,
+          organizationalScopeNames,
           source: "employee-save",
         };
         statements.push(
