@@ -153,7 +153,7 @@ export function buildDailyRosterDocument(
   const rows = [...input.assignments].sort(
     (left, right) => left.rosterDate.localeCompare(right.rosterDate)
       || (specialtyOrderIndex.get(normalizeSpecialtyOrderKey(left.specialty || "")) ?? Number.MAX_SAFE_INTEGER)
-        - (specialtyOrderIndex.get(String(right.specialty || "")) ?? Number.MAX_SAFE_INTEGER)
+        - (specialtyOrderIndex.get(normalizeSpecialtyOrderKey(right.specialty || "")) ?? Number.MAX_SAFE_INTEGER)
       || String(left.specialty).localeCompare(String(right.specialty), "ar")
       || Number(left.sortOrder || 0) - Number(right.sortOrder || 0)
       || String(left.employeeName || "").localeCompare(String(right.employeeName || ""), "ar"),
@@ -231,7 +231,7 @@ export function buildDailyRosterDocument(
     const dayRows = rows.filter((row) => row.rosterDate === dateKey).sort(
       (left, right) =>
         (specialtyOrderIndex.get(normalizeSpecialtyOrderKey(left.specialty || "")) ?? Number.MAX_SAFE_INTEGER)
-          - (specialtyOrderIndex.get(String(right.specialty || "")) ?? Number.MAX_SAFE_INTEGER)
+          - (specialtyOrderIndex.get(normalizeSpecialtyOrderKey(right.specialty || "")) ?? Number.MAX_SAFE_INTEGER)
         || String(left.specialty || "").localeCompare(String(right.specialty || ""), "ar")
         || Number(left.sortOrder || 0) - Number(right.sortOrder || 0)
         || String(left.employeeName || "").localeCompare(String(right.employeeName || ""), "ar"),
