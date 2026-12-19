@@ -275,12 +275,21 @@ export default function ManagerDailyRoster() {
 
   useEffect(() => {
     const refreshConfiguredSpecialties = () => {
+      // Central settings hydration updates the D1 view independently of the
+      // settings editor's custom event. Subscribe to both sources so the
+      // roster never keeps an outdated specialty order after a remote refresh.
       const value = getSettings().specialties;
       setConfiguredSpecialties(Array.isArray(value) ? value.map((item) => String(item)) : []);
     };
+
     window.addEventListener("hadir:settings-changed", refreshConfiguredSpecialties);
+    window.addEventListener("hadir:d1-view-changed", refreshConfiguredSpecialties);
     refreshConfiguredSpecialties();
-    return () => window.removeEventListener("hadir:settings-changed", refreshConfiguredSpecialties);
+
+    return () => {
+      window.removeEventListener("hadir:settings-changed", refreshConfiguredSpecialties);
+      window.removeEventListener("hadir:d1-view-changed", refreshConfiguredSpecialties);
+    };
   }, []);
 
   useEffect(() => {
