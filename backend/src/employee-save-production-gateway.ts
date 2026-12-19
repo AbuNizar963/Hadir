@@ -785,25 +785,12 @@ async function saveEmployee(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='schedule_assignments' LIMIT 1",
       ).first<{ name: string }>();
       if (scheduleTable) {
-        // When an administrator explicitly changes a rotation's first-work date
-        // to a past date, the new schedule must be effective from that anchor.
-        // Otherwise that first work day has no effective schedule assignment.
-        const requestedRotationStartDate = String(body.rotationStartDate ?? "").trim();
-        const rotationAnchorChanged =
-          rotationScheduleRelevant &&
-          body.rotationStartDate !== undefined &&
-          requestedRotationStartDate !== "" &&
-          requestedRotationStartDate !== String(current.rotation_start_date ?? "").trim();
-        const scheduleEffectiveFrom =
-          rotationAnchorChanged && requestedRotationStartDate < systemDay
-            ? requestedRotationStartDate
-            : systemDay;
         const previous = await env.DB.prepare(
           "SELECT id,effective_from AS effectiveFrom,effective_to AS effectiveTo FROM schedule_assignments WHERE employee_id=? AND effective_from<=? AND (effective_to IS NULL OR effective_to>=?) ORDER BY effective_from DESC LIMIT 1",
-        ).bind(id, scheduleEffectiveFrom, scheduleEffectiveFrom).first<any>();
+        ).bind(id, systemDay, systemDay).first<any>();
         const next = await env.DB.prepare(
           "SELECT id,effective_from AS effectiveFrom FROM schedule_assignments WHERE employee_id=? AND effective_from>? ORDER BY effective_from ASC LIMIT 1",
-        ).bind(id, scheduleEffectiveFrom).first<any>();
+        ).bind(id, systemDay).first<any>();
         const nextEffectiveTo = next?.effectiveFrom
           ? addDays(String(next.effectiveFrom), -1)
           : null;
@@ -812,7 +799,7 @@ async function saveEmployee(
           String(body.scheduleReason || body.reason || "تغيير جدول الموظف").trim() ||
           "تغيير جدول الموظف";
 
-        if (previous?.effectiveFrom === scheduleEffectiveFrom) {
+        if (previous?.effectiveFrom === systemDay) {
           statements.push(
             env.DB.prepare(
               "UPDATE schedule_assignments SET effective_to=?,schedule_json=?,policy_version=?,created_at=?,created_by=?,reason=? WHERE id=?",
@@ -831,7 +818,7 @@ async function saveEmployee(
             statements.push(
               env.DB.prepare(
                 "UPDATE schedule_assignments SET effective_to=? WHERE id=?",
-              ).bind(addDays(scheduleEffectiveFrom, -1), previous.id),
+              ).bind(addDays(systemDay, -1), previous.id),
             );
           } else {
             const historical = await env.DB.prepare(
@@ -862,7 +849,7 @@ async function saveEmployee(
             ).bind(
               crypto.randomUUID(),
               id,
-              scheduleEffectiveFrom,
+              systemDay,
               nextEffectiveTo,
               snapshot,
               DEFAULT_POLICY_VERSION,
