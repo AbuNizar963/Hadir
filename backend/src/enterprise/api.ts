@@ -698,6 +698,68 @@ export async function handleEnterpriseApi(
     }
   }
 
+  if (path === "/api/enterprise/rosters/daily/eligibility" && req.method === "POST") {
+    if (!canManage(currentActor))
+      return json({ error: "غير مصرح" }, 403, origin);
+    const input = await body(req);
+    const month = String(input.month || "").trim();
+    const requestedIds = Array.isArray(input.employeeIds)
+      ? [...new Set(input.employeeIds.map((value: unknown) => String(value || "").trim()).filter(Boolean))]
+      : [];
+    if (!/^\\d{4}-(0[1-9]|1[0-2])$/.test(month) || !requestedIds.length || requestedIds.length > 500)
+      return json({ error: "الشهر وقائمة موظفين صالحة (حتى 500 موظف) مطلوبة" }, 400, origin);
+
+    const allowedEmployeeIds = await scopedEmployeeIds(env, currentActor);
+    const employeeIds = allowedEmployeeIds
+      ? requestedIds.filter((id) => allowedEmployeeIds.has(id))
+      : requestedIds;
+    if (!employeeIds.length)
+      return json({ month, eligibleDates: {} }, 200, origin);
+
+    const [employeeRows, lifecycleByEmployee, schedulesByEmployee, rosterTimeZone] =
+      await Promise.all([
+        listDailyRosterEmployees(env.DB, employeeIds),
+        listEmployeeLifecycleEventsForEmployees(env.DB, employeeIds),
+        listScheduleAssignmentsForEmployees(env.DB, employeeIds),
+        systemTimeZone(env),
+      ]);
+    const daysInMonth = new Date(Date.UTC(
+      Number(month.slice(0, 4)),
+      Number(month.slice(5, 7)),
+      0,
+    )).getUTCDate();
+    const eligibleDates: Record<string, string[]> = {};
+    for (const employee of employeeRows) {
+      const employeeId = String(employee.id || "");
+      const specialties = (() => {
+        try {
+          const parsed = JSON.parse(String(employee.specialtiesJson || "[]"));
+          return Array.isArray(parsed)
+            ? parsed.map((value: unknown) => String(value).trim()).filter(Boolean)
+            : [];
+        } catch {
+          return [];
+        }
+      })();
+      if (!employeeId || !specialties.length) continue;
+      const dates: string[] = [];
+      for (let day = 1; day <= daysInMonth; day += 1) {
+        const rosterDate = `${month}-${String(day).padStart(2, "0")}`;
+        const eligibility = dailyRosterEligibility(
+          employee,
+          lifecycleByEmployee[employeeId] || [],
+          rosterDate,
+          specialties[0],
+          schedulesByEmployee[employeeId] || [],
+          rosterTimeZone,
+        );
+        if (eligibility.ok) dates.push(rosterDate);
+      }
+      eligibleDates[employeeId] = dates;
+    }
+    return json({ month, eligibleDates }, 200, origin);
+  }
+
   if (path === "/api/enterprise/rosters/daily" && req.method === "GET") {
     if (!canManage(currentActor))
       return json({ error: "غير مصرح" }, 403, origin);
