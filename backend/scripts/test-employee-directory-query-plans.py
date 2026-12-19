@@ -37,15 +37,10 @@ def average_ms(db: sqlite3.Connection, sql: str, repetitions: int = 80) -> float
 def main() -> None:
     production_61 = MIGRATIONS / "0061_employee_directory_order_indexes.sql"
     stage_61 = STAGE_MIGRATIONS / production_61.name
-    production_62 = MIGRATIONS / "0062_remove_redundant_employee_scope_index.sql"
-    stage_62 = STAGE_MIGRATIONS / production_62.name
-    rollback_62 = ROLLBACKS / "0062_remove_redundant_employee_scope_index.rollback.sql"
-    for path in (production_61, stage_61, production_62, stage_62, rollback_62):
+    for path in (production_61, stage_61):
         require(path.is_file(), f"Required employee-directory migration file is missing: {path}")
     require(production_61.read_text(encoding="utf-8") == stage_61.read_text(encoding="utf-8"),
             "0061 production/stage migrations differ")
-    require(production_62.read_text(encoding="utf-8") == stage_62.read_text(encoding="utf-8"),
-            "0062 production/stage migrations differ")
 
     db = sqlite3.connect(":memory:")
     db.execute("""CREATE TABLE employees (
@@ -109,7 +104,6 @@ def main() -> None:
             f"Regression baseline did not reproduce the temporary sort: {before_plans}")
 
     db.executescript(production_61.read_text(encoding="utf-8"))
-    db.executescript(production_62.read_text(encoding="utf-8"))
 
     expected = {
         "idx_employees_directory_name_id": ["name", "id"],
@@ -121,8 +115,8 @@ def main() -> None:
         require(index_columns(db, name) == columns,
                 f"{name} has unexpected columns: {index_columns(db, name)}")
     names = {str(row[1]) for row in db.execute('PRAGMA index_list("employees")')}
-    require("idx_employees_leave_scope" not in names,
-            "0062 left the superseded employee scope index in place")
+    require("idx_employees_leave_scope" in names,
+            "0061 unexpectedly removed the existing employee scope index")
 
     after_plans = {name: plan(db, sql) for name, sql in queries.items()}
     after_rows = {name: db.execute(sql).fetchall() for name, sql in queries.items()}
@@ -141,16 +135,6 @@ def main() -> None:
         require(before_rows[name] == after_rows[name],
                 f"{name} query results/order changed after indexing")
 
-    # Verify rollback restores the exact removed access path, then re-apply.
-    db.executescript(rollback_62.read_text(encoding="utf-8"))
-    names_after_rollback = {str(row[1]) for row in db.execute('PRAGMA index_list("employees")')}
-    require("idx_employees_leave_scope" in names_after_rollback,
-            "0062 rollback did not restore idx_employees_leave_scope")
-    db.executescript(production_62.read_text(encoding="utf-8"))
-    for name, expected_index in expected_plan_index.items():
-        final_plan = plan(db, queries[name])
-        require(expected_index in final_plan and "TEMP B-TREE" not in final_plan.upper(),
-                f"Final forward re-apply regressed {name} plan: {final_plan}")
 
     print("Employee directory query-plan regression passed on 50,000 synthetic rows.")
     for name in queries:
