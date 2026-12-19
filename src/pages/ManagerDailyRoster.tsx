@@ -36,7 +36,7 @@ import {
   Users,
 } from "lucide-react";
 import type { Employee } from "@/types";
-import { canSyncDailyRosterEmployees } from "@/lib/dailyRosterSyncSafety";
+import { canSyncDailyRosterEmployees, isActiveDailyRosterEmployee } from "@/lib/dailyRosterSyncSafety";
 import { createSpecialtyOrderIndex, normalizeSpecialtyOrderKey, sortSpecialtiesByConfiguredOrder } from "@/lib/specialtyOrder";
 import { setD1View } from "@/lib/d1View";
 
@@ -332,7 +332,7 @@ export default function ManagerDailyRoster() {
     const configuredOrder = configuredSpecialties
       .map((item) => String(item).trim()).filter((item) => Boolean(item) && !isUnspecifiedSpecialty(item));
     const order = new Map(configuredOrder.map((item, index) => [item, index]));
-    return Array.from(new Set(employees.flatMap((employee) =>
+    return Array.from(new Set(employees.filter(isActiveDailyRosterEmployee).flatMap((employee) =>
       Array.isArray(employee.specialties) ? employee.specialties.map(String).filter((item) => !isUnspecifiedSpecialty(item)) : [],
     ))).sort((left, right) =>
       (order.get(left) ?? Number.MAX_SAFE_INTEGER) - (order.get(right) ?? Number.MAX_SAFE_INTEGER)
@@ -356,7 +356,8 @@ export default function ManagerDailyRoster() {
   const filteredSpecialties = useMemo(() => specialties.filter((item) => item.toLocaleLowerCase("ar").includes(specialtySearch.trim().toLocaleLowerCase("ar"))), [specialties, specialtySearch]);
   const employeesForSpecialties = useMemo(
     () => selectedSpecialties.length
-      ? employees.filter((employee) => Array.isArray(employee.specialties)
+      ? employees.filter((employee) => isActiveDailyRosterEmployee(employee)
+          && Array.isArray(employee.specialties)
           && employee.specialties.map(String).filter((item) => !isUnspecifiedSpecialty(item)).some((item) => selectedSpecialtySet.has(item)))
       : [],
     [employees, selectedSpecialties, selectedSpecialtySet],
@@ -378,6 +379,7 @@ export default function ManagerDailyRoster() {
         const employee = employeeById.get(String(assignment.employeeId));
         return selectedSpecialtySet.has(String(assignment.specialty))
           && !!employee
+          && isActiveDailyRosterEmployee(employee)
           && Array.isArray(employee.specialties)
           && employee.specialties.map(String).includes(String(assignment.specialty))
           && isEmployeeScheduledOnDate(employee, assignment.rosterDate, getSystemTimeZone());
@@ -529,7 +531,8 @@ export default function ManagerDailyRoster() {
         for (const specialty of selectedSpecialties) {
           const savedIds = new Set(template.savedEmployeesBySpecialty[specialty] || []);
           const candidates = employees.filter((employee) =>
-            savedIds.has(String(employee.id))
+            isActiveDailyRosterEmployee(employee)
+            && savedIds.has(String(employee.id))
             && Array.isArray(employee.specialties)
             && employee.specialties.map(String).includes(specialty),
           );
@@ -553,9 +556,12 @@ export default function ManagerDailyRoster() {
             }
           }
         }
-        const staleRows = assignments.filter((assignment) =>
-          selectedSpecialties.includes(String(assignment.specialty))
-          && !targetKeys.has(`${assignment.rosterDate}|${assignment.specialty}|${assignment.employeeId}`),
+        const staleRows = assignments.filter((assignment) => {
+          const employee = employeeById.get(String(assignment.employeeId));
+          return selectedSpecialties.includes(String(assignment.specialty))
+            && isActiveDailyRosterEmployee(employee)
+            && !targetKeys.has(`${assignment.rosterDate}|${assignment.specialty}|${assignment.employeeId}`);
+        },
         );
         try {
           await saveBackendDailyRosterMonth({
@@ -571,7 +577,8 @@ export default function ManagerDailyRoster() {
           setAssignments((current) => {
             const retained = current.filter((assignment) =>
               !selectedSpecialties.includes(String(assignment.specialty))
-              || targetKeys.has(`${assignment.rosterDate}|${assignment.specialty}|${assignment.employeeId}`),
+              || targetKeys.has(`${assignment.rosterDate}|${assignment.specialty}|${assignment.employeeId}`)
+              || !isActiveDailyRosterEmployee(employeeById.get(String(assignment.employeeId))),
             );
             const merged = new Map<string, DailyRosterAssignment>(retained.map((assignment) => [
               `${assignment.rosterDate}|${assignment.specialty}|${assignment.employeeId}`,

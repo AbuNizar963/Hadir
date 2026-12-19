@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { validateDailyRosterEmployee } from "../../src/daily-roster-eligibility";
 import type { ScheduleAssignment } from "../../src/enterprise/types";
+import { isActiveDailyRosterEmployee } from "../../../src/lib/dailyRosterSyncSafety";
 
 const oldSchedule: ScheduleAssignment = {
   id: "old-schedule",
@@ -88,4 +89,28 @@ test("the updated rotation anchor does not rewrite earlier historical dates", ()
     "Asia/Damascus",
   );
   assert.deepEqual(result, { ok: false, reason: "schedule-ineligible" });
+});
+
+
+test("only active employees remain selectable in the daily roster", () => {
+  assert.equal(isActiveDailyRosterEmployee({ status: "active" }), true);
+  assert.equal(isActiveDailyRosterEmployee({ status: " ACTIVE " }), true);
+  assert.equal(isActiveDailyRosterEmployee({ status: "inactive" }), false);
+  assert.equal(isActiveDailyRosterEmployee({ status: "suspended" }), false);
+  assert.equal(isActiveDailyRosterEmployee({ status: "terminated" }), false);
+  assert.equal(isActiveDailyRosterEmployee(undefined), false);
+});
+
+test("archived employees are rejected by daily roster eligibility", () => {
+  const archivedEmployee = { ...employee, status: "inactive" };
+  assert.deepEqual(
+    validateDailyRosterEmployee(
+      archivedEmployee,
+      "مناوب دوريات",
+      "2026-12-22",
+      [],
+      "Asia/Damascus",
+    ),
+    { ok: false, reason: "employee-inactive" },
+  );
 });

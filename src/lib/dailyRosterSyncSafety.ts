@@ -2,7 +2,15 @@ export type DailyRosterEmployeeLoadStatus = "loading" | "loaded" | "error";
 
 type DailyRosterEmployee = {
   id: string | number;
+  status?: string | null;
 };
+
+/** Only currently active employees may be selected for new roster assignments. */
+export function isActiveDailyRosterEmployee(
+  employee: { status?: string | null } | null | undefined,
+): boolean {
+  return String(employee?.status ?? "").trim().toLowerCase() === "active";
+}
 
 type DailyRosterSyncSafetyInput = {
   status: DailyRosterEmployeeLoadStatus;
