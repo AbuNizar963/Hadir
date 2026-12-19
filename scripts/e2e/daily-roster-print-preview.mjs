@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+
+const baseUrl = process.env.BASE_URL || "http://127.0.0.1:4173";
+const browser = await chromium.launch({ headless: true });
+
+try {
+  const page = await browser.newPage();
+  const pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
+
+  await page.evaluate(() => {
+    const button = document.createElement("button");
+    button.id = "run-daily-roster-preview";
+    button.textContent = "اختبار معاينة المناوبين";
+    button.style.position = "fixed";
+    button.style.zIndex = "99999";
+    button.style.top = "8px";
+    button.style.left = "8px";
+    document.body.append(button);
+
+    button.addEventListener("click", async () => {
+      const nativeOpen = window.open.bind(window);
+      window.open = (...args) => {
+        const popup = nativeOpen(...args);
+        if (popup) {
+          popup.print = () => {
+            popup.__dailyRosterPrintInvoked = true;
+          };
+        }
+        return popup;
+      };
+
+      const { openDailyRosterPrintPreview } = await import("/src/lib/dailyRosterDocument.ts");
+      await openDailyRosterPrintPreview({
+        month: "2026-12",
+        specialty: "اختبار شامل",
+        dailyPages: true,
+        documentNumber: "HADIR-E2E-PRINT-001",
+        issuedAt: "2026-12-01T08:00:00.000Z",
+        specialtyOrder: ["ضابط مناوب", "برقيات"],
+        assignments: [{
+          id: "preview-row-1",
+          rosterDate: "2026-12-01",
+          specialty: "ضابط مناوب",
+          employeeId: "preview-employee-1",
+          employeeName: "موظف اختبار المعاينة",
+          jobRole: "مقدم",
+          phone: "0999999999",
+          notes: "ملاحظة اختبار يجب أن تبقى ظاهرة",
+          sortOrder: 0,
+        }],
+        template: {
+          dailyPages: true,
+          watermark: true,
+          watermarkText: "علامة أمنية للاختبار",
+          watermarkOpacity: 12,
+          watermarkScale: 100,
+          showWatermarkText: true,
+          showLogo: false,
+        },
+        branding: {
+          brandName: "Hadir",
+          timezone: "Asia/Damascus",
+        },
+      });
+    });
+  });
+
+  const popupPromise = page.waitForEvent("popup");
+  await page.locator("#run-daily-roster-preview").click();
+  const popup = await popupPromise;
+  await popup.waitForLoadState("domcontentloaded");
+
+  await popup.locator(".document-preview-toolbar").waitFor({
+    state: "visible",
+    timeout: 15000,
+  });
+
+  const result = await popup.evaluate(() => {
+    const pages = document.querySelectorAll(".document-a4-page");
+    const watermarkLayers = document.querySelectorAll(".document-watermark-layer");
+    const watermarkText = document.querySelectorAll(".watermark-text-row span");
+    const bodyText = document.body.innerText;
+    const toolbar = document.querySelector(".document-preview-toolbar");
+    const printButton = [...(toolbar?.querySelectorAll("button") || [])]
+      .find((button) => button.textContent?.includes("طباعة"));
+    return {
+      pageCount: pages.length,
+      watermarkLayerCount: watermarkLayers.length,
+      watermarkTextCount: watermarkText.length,
+      hasSecurityMark: bodyText.includes("علامة أمنية للاختبار"),
+      hasEmployee: bodyText.includes("موظف اختبار المعاينة"),
+      hasNotes: bodyText.includes("ملاحظة اختبار يجب أن تبقى ظاهرة"),
+      hasNotesColumn: bodyText.includes("ملاحظات"),
+      toolbarVisible: Boolean(toolbar && getComputedStyle(toolbar).display !== "none"),
+      printButtonExists: Boolean(printButton),
+    };
+  });
+
+  assert.equal(result.pageCount, 31, "يجب إنشاء صفحة A4 لكل يوم من الشهر");
+  assert.equal(result.watermarkLayerCount, 31, "يجب بقاء طبقة العلامة المائية في كل صفحة");
+  assert.equal(result.watermarkTextCount, 31 * 33 * 13, "يجب بقاء كثافة نص العلامة المائية دون تغيير");
+  assert.equal(result.hasSecurityMark, true, "يجب بقاء نص العلامة الأمنية");
+  assert.equal(result.hasEmployee, true, "يجب بقاء اسم الموظف في المعاينة");
+  assert.equal(result.hasNotes, true, "يجب بقاء ملاحظة الموظف");
+  assert.equal(result.hasNotesColumn, true, "يجب بقاء عمود الملاحظات");
+  assert.equal(result.toolbarVisible, true, "يجب ألا تظهر أدوات الطباعة قبل اكتمال المعاينة");
+  assert.equal(result.printButtonExists, true, "يجب إتاحة زر الطباعة بعد الجاهزية");
+
+  await popup.getByRole("button", { name: "طباعة / حفظ PDF" }).click();
+  assert.equal(
+    await popup.evaluate(() => window.__dailyRosterPrintInvoked === true),
+    true,
+    "يجب أن يستدعي زر الطباعة نافذة الطباعة",
+  );
+
+  assert.deepEqual(pageErrors, [], "يجب ألا تحدث أخطاء JavaScript أثناء اختبار المعاينة");
+  console.log("PASS: daily roster preview readiness, all 31 pages, watermark, security text, notes, and print action.");
+} finally {
+  await browser.close();
+}
