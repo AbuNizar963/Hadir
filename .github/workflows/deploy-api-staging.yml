@@ -54,7 +54,7 @@ jobs:
 
       - name: Validate isolated staging Worker bundle
         working-directory: backend
-        run: npx wrangler deploy --dry-run --config wrangler.stage.jsonc
+        run: npx wrangler deploy --dry-run --config wrangler.stage.jsonc --outdir /tmp/hadir-stage-worker
 
       - name: Require the complete staging D1 migration ledger
         working-directory: backend
