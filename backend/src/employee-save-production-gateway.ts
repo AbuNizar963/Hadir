@@ -518,11 +518,32 @@ async function saveEmployee(
           );
         }
         if (
-          parsedSchedule &&
-          typeof parsedSchedule === "object" &&
-          !Array.isArray(parsedSchedule)
+          !parsedSchedule ||
+          typeof parsedSchedule !== "object" ||
+          Array.isArray(parsedSchedule)
         ) {
+          return json(
+            {
+              error: "تعذر تعديل جدول الموظف لأن بنية إسناد الدوام الساري غير صالحة؛ لم يتم حفظ أي تعديل.",
+              code: "SCHEDULE_HISTORY_INVALID",
+            },
+            409,
+            o,
+          );
+        }
+        {
           const existingSchedule = parsedSchedule as Record<string, unknown>;
+          const scheduleKind = String(existingSchedule.kind || "").toUpperCase();
+          if (!["FIXED", "FLEXIBLE", "ROTATION", "SPLIT", "ON_CALL"].includes(scheduleKind)) {
+            return json(
+              {
+                error: "نوع إسناد الدوام الساري غير معروف؛ لم يتم حفظ أي تعديل.",
+                code: "SCHEDULE_HISTORY_INVALID",
+              },
+              409,
+              o,
+            );
+          }
           previousEffectiveScheduleSnapshot = existingSchedule;
           const segments = Array.isArray(existingSchedule.segments)
             ? existingSchedule.segments
