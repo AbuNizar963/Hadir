@@ -10,7 +10,10 @@ try {
   page.on("pageerror", (error) => pageErrors.push(error.message));
   await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
 
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
+    const { openDailyRosterPrintPreview } = await import("/src/lib/dailyRosterDocument.ts");
+    window.__openDailyRosterPrintPreview = openDailyRosterPrintPreview;
+
     const button = document.createElement("button");
     button.id = "run-daily-roster-preview";
     button.textContent = "اختبار معاينة المناوبين";
@@ -20,7 +23,7 @@ try {
     button.style.left = "8px";
     document.body.append(button);
 
-    button.addEventListener("click", async () => {
+    button.addEventListener("click", () => {
       const nativeOpen = window.open.bind(window);
       window.open = (...args) => {
         const popup = nativeOpen(...args);
@@ -32,8 +35,7 @@ try {
         return popup;
       };
 
-      const { openDailyRosterPrintPreview } = await import("/src/lib/dailyRosterDocument.ts");
-      await openDailyRosterPrintPreview({
+      void window.__openDailyRosterPrintPreview({
         month: "2026-12",
         specialty: "اختبار شامل",
         dailyPages: true,
@@ -46,8 +48,10 @@ try {
           specialty: "ضابط مناوب",
           employeeId: "preview-employee-1",
           employeeName: "موظف اختبار المعاينة",
+          position: "ضابط مناوب",
           jobRole: "مقدم",
           phone: "0999999999",
+          notes: "ملاحظة اختبار يجب أن تبقى ظاهرة",
           notes: "ملاحظة اختبار يجب أن تبقى ظاهرة",
           sortOrder: 0,
         }],
@@ -64,6 +68,8 @@ try {
           brandName: "Hadir",
           timezone: "Asia/Damascus",
         },
+      }).catch((error) => {
+        window.__dailyRosterPreviewError = String(error?.stack || error);
       });
     });
   });
