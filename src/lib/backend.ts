@@ -1121,6 +1121,35 @@ export type DailyRosterIssuedDocument = {
   cancelledBy?: string | null;
 };
 
+export async function getBackendDailyRosterEligibility(
+  month: string,
+  employeeIds: string[],
+): Promise<Record<string, string[]>> {
+  const uniqueIds = Array.from(
+    new Set(employeeIds.map((id) => String(id || "").trim()).filter(Boolean)),
+  );
+  const eligibleDates: Record<string, string[]> = {};
+  const batchSize = 200;
+
+  for (let offset = 0; offset < uniqueIds.length; offset += batchSize) {
+    const employeeIdsBatch = uniqueIds.slice(offset, offset + batchSize);
+    const result = await request<{
+      month: string;
+      eligibleDates: Record<string, string[]>;
+    }>(
+      "/api/enterprise/rosters/daily/eligibility",
+      {
+        method: "POST",
+        body: JSON.stringify({ month, employeeIds: employeeIdsBatch }),
+      },
+      "admin",
+    );
+    Object.assign(eligibleDates, result.eligibleDates);
+  }
+
+  return eligibleDates;
+}
+
 export async function getBackendDailyRoster(month: string, specialty = "") {
   const query = new URLSearchParams({ month });
   if (specialty) query.set("specialty", specialty);

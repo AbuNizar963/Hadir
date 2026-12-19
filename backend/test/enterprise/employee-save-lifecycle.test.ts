@@ -199,8 +199,16 @@ test("employee status updates atomically append suspend and resume lifecycle eve
   const events = await d1.DB.prepare(
     "SELECT event_type AS eventType,reason FROM employee_lifecycle_events WHERE employee_id='emp-1' ORDER BY created_at",
   ).all<any>();
-  assert.deepEqual(events.results.map((row: any) => row.eventType), ["SUSPEND", "RESUME"]);
+  assert.deepEqual(events.results.map((row: any) => row.eventType), ["SUSPEND", "RESUME", "TRANSFER"]);
   assert.ok(events.results.every((row: any) => String(row.reason).trim().length > 0));
+  const roleTransfer = await d1.DB.prepare(
+    "SELECT data_json AS dataJson FROM employee_lifecycle_events WHERE employee_id='emp-1' AND event_type='TRANSFER' LIMIT 1",
+  ).first<any>();
+  const roleTransferData = JSON.parse(String(roleTransfer?.dataJson || "{}"));
+  assert.deepEqual(roleTransferData.transferChanges.job_role, {
+    from: null,
+    to: "مقدم — مسؤول المناوبة",
+  });
 
   const archived = await employeeSaveGateway.fetch(
     new Request("https://hadir.test/api/employees/emp-1", {
@@ -242,7 +250,7 @@ test("employee status updates atomically append suspend and resume lifecycle eve
   ).all<any>();
   assert.deepEqual(
     finalEvents.results.map((row: any) => row.eventType),
-    ["SUSPEND", "RESUME", "TERMINATE", "REHIRE"],
+    ["SUSPEND", "RESUME", "TRANSFER", "TERMINATE", "REHIRE"],
   );
   assert.ok(finalEvents.results.every((row: any) => String(row.reason).trim().length > 0));
 });
@@ -262,17 +270,20 @@ test("employee save clears explicitly removed branch and department assignments"
     );
     CREATE TABLE IF NOT EXISTS organizations (
       id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
       active INTEGER NOT NULL DEFAULT 1
     );
     CREATE TABLE IF NOT EXISTS branches (
       id TEXT PRIMARY KEY,
       organization_id TEXT NOT NULL,
+      name TEXT NOT NULL,
       active INTEGER NOT NULL DEFAULT 1
     );
     CREATE TABLE IF NOT EXISTS departments (
       id TEXT PRIMARY KEY,
       organization_id TEXT NOT NULL,
       branch_id TEXT,
+      name TEXT NOT NULL,
       active INTEGER NOT NULL DEFAULT 1
     );
     CREATE TABLE IF NOT EXISTS employee_checkout_policies (
@@ -285,13 +296,13 @@ test("employee save clears explicitly removed branch and department assignments"
     "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at) VALUES('owner-scope-clear','owner-scope-clear','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z')",
   );
   d1.d1.exec(
-    "INSERT INTO organizations(id,active) VALUES('org-clear',1)",
+    "INSERT INTO organizations(id,name,active) VALUES('org-clear','المؤسسة التجريبية',1)",
   );
   d1.d1.exec(
-    "INSERT INTO branches(id,organization_id,active) VALUES('branch-clear','org-clear',1)",
+    "INSERT INTO branches(id,organization_id,name,active) VALUES('branch-clear','org-clear','الفرع التجريبي',1)",
   );
   d1.d1.exec(
-    "INSERT INTO departments(id,organization_id,branch_id,active) VALUES('department-clear','org-clear','branch-clear',1)",
+    "INSERT INTO departments(id,organization_id,branch_id,name,active) VALUES('department-clear','org-clear','branch-clear','القسم التجريبي',1)",
   );
   d1.d1.exec(
     "INSERT INTO employees(id,job_number,name,status,organization_id,branch_id,department_id) VALUES('emp-scope-clear','903','موظف اختبار النطاق','active','org-clear','branch-clear','department-clear')",
@@ -341,6 +352,9 @@ test("employee save clears explicitly removed branch and department assignments"
   const changes = JSON.parse(transfer.data).transferChanges;
   assert.equal(changes.branch_id.to, null);
   assert.equal(changes.department_id.to, null);
+  const scopeNames = JSON.parse(transfer.data).organizationalScopeNames;
+  assert.equal(scopeNames.branch.from, "الفرع التجريبي");
+  assert.equal(scopeNames.department.from, "القسم التجريبي");
 });
 
 test("employee schedule changes are effective-dated and preserve the previous assignment", async () => {
@@ -369,6 +383,169 @@ test("employee schedule changes are effective-dated and preserve the previous as
   assert.deepEqual(JSON.parse(rows.results[1].schedule).workDays, [0, 2, 4]);
   assert.equal(JSON.parse(rows.results[1].schedule).segments[0].start, "08:00");
   assert.equal(JSON.parse(rows.results[1].schedule).rotation.onDays, 5);
+});
+
+
+test("employee grace-period edits preserve advanced multi-segment schedule history", async () => {
+  const d1 = createTestDb();
+  d1.d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY,user_id TEXT NOT NULL,user_type TEXT NOT NULL,role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL,last_seen_at TEXT NOT NULL,revoked_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS employee_checkout_policies (
+      employee_id TEXT PRIMARY KEY,early_checkout_minutes INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL
+    );
+    INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at)
+      VALUES('owner-advanced-schedule','owner-advanced-schedule','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z');
+    INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes)
+      VALUES('emp-advanced-schedule','781','موظف جدول متقدم','active','ADMIN','08:00','17:00','[0,1,2,3,4]',10);
+  `);
+  const today = dayKey(new Date(), "Asia/Damascus");
+  const originalSchedule = {
+    kind: "SPLIT",
+    workDays: [0, 1, 2, 3, 4],
+    segments: [
+      { start: "08:00", end: "12:00" },
+      { start: "14:00", end: "17:00" },
+    ],
+    graceMinutes: 10,
+  };
+  await d1.DB.prepare(
+    "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason) VALUES(?,?,?,?,?,?,?,?,?)",
+  ).bind(
+    "advanced-current",
+    "emp-advanced-schedule",
+    "2020-01-01",
+    null,
+    JSON.stringify(originalSchedule),
+    "p1",
+    "2026-01-01T00:00:00.000Z",
+    "owner-advanced-schedule",
+    "جدول فترتين",
+  ).run();
+
+  const token = "employee-advanced-schedule-preserve-token";
+  await d1.DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind(
+    "session-advanced-schedule",
+    "owner-advanced-schedule",
+    "admin",
+    "owner",
+    await tokenHash(token),
+    new Date().toISOString(),
+    new Date().toISOString(),
+  ).run();
+
+  const response = await employeeSaveGateway.fetch(
+    new Request("https://hadir.test/api/employees/emp-advanced-schedule", {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ gracePeriodMinutes: 15 }),
+    }),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(response.status, 200, await response.text());
+  const rows = await d1.DB.prepare(
+    "SELECT schedule_json AS schedule FROM schedule_assignments WHERE employee_id='emp-advanced-schedule' AND effective_from<=? AND (effective_to IS NULL OR effective_to>=?)",
+  ).bind(today, today).all<any>();
+  assert.equal(rows.results.length, 1);
+  const savedSchedule = JSON.parse(rows.results[0].schedule);
+  assert.equal(savedSchedule.kind, "SPLIT");
+  assert.deepEqual(savedSchedule.segments, originalSchedule.segments);
+  assert.equal(savedSchedule.graceMinutes, 15);
+  const lifecycle = await d1.DB.prepare(
+    `SELECT data_json AS dataJson
+       FROM employee_lifecycle_events
+      WHERE employee_id='emp-advanced-schedule'
+        AND event_type='TRANSFER'
+        AND data_json LIKE '%"source":"employee-save"%'
+      ORDER BY created_at DESC
+      LIMIT 1`,
+  ).first<any>();
+  assert.ok(lifecycle?.dataJson);
+  const transferChanges = JSON.parse(lifecycle.dataJson).transferChanges;
+  assert.deepEqual(JSON.parse(transferChanges.schedule_json.from).segments, originalSchedule.segments);
+  assert.deepEqual(JSON.parse(transferChanges.schedule_json.to).segments, originalSchedule.segments);
+});
+
+test("employee editor rejects legacy time edits that would flatten an advanced schedule", async () => {
+  const d1 = createTestDb();
+  d1.d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY,user_id TEXT NOT NULL,user_type TEXT NOT NULL,role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL,last_seen_at TEXT NOT NULL,revoked_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS employee_checkout_policies (
+      employee_id TEXT PRIMARY KEY,early_checkout_minutes INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL
+    );
+    INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at)
+      VALUES('owner-advanced-reject','owner-advanced-reject','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z');
+    INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes)
+      VALUES('emp-advanced-reject','782','موظف جدول متقدم','active','ADMIN','08:00','17:00','[0,1,2,3,4]',10);
+  `);
+  const today = dayKey(new Date(), "Asia/Damascus");
+  await d1.DB.prepare(
+    "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason) VALUES(?,?,?,?,?,?,?,?,?)",
+  ).bind(
+    "advanced-reject-current",
+    "emp-advanced-reject",
+    "2020-01-01",
+    null,
+    JSON.stringify({
+      kind: "SPLIT",
+      workDays: [0, 1, 2, 3, 4],
+      segments: [{ start: "08:00", end: "12:00" }, { start: "14:00", end: "17:00" }],
+    }),
+    "p1",
+    "2026-01-01T00:00:00.000Z",
+    "owner-advanced-reject",
+    "جدول فترتين",
+  ).run();
+
+  const token = "employee-advanced-schedule-reject-token";
+  await d1.DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind(
+    "session-advanced-reject",
+    "owner-advanced-reject",
+    "admin",
+    "owner",
+    await tokenHash(token),
+    new Date().toISOString(),
+    new Date().toISOString(),
+  ).run();
+
+  const response = await employeeSaveGateway.fetch(
+    new Request("https://hadir.test/api/employees/emp-advanced-reject", {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ name: "يجب ألا يتغير", workStartTime: "09:00" }),
+    }),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(response.status, 409, await response.text());
+  const employee = await d1.DB.prepare(
+    "SELECT name,work_start_time AS workStartTime FROM employees WHERE id='emp-advanced-reject'",
+  ).first<any>();
+  assert.equal(employee?.name, "موظف جدول متقدم");
+  assert.equal(employee?.workStartTime, "08:00");
+  const schedule = await d1.DB.prepare(
+    "SELECT effective_from AS effectiveFrom,effective_to AS effectiveTo FROM schedule_assignments WHERE id='advanced-reject-current'",
+  ).first<any>();
+  assert.equal(schedule?.effectiveFrom, "2020-01-01");
+  assert.equal(schedule?.effectiveTo, null);
 });
 
 
@@ -953,4 +1130,57 @@ test("employee assignment changes fail closed when immutable lifecycle history i
     "SELECT location_id AS locationId FROM employees WHERE id='emp-no-history'",
   ).first<any>();
   assert.equal(employee?.locationId, null);
+});
+
+
+test("schedule edits fail closed when effective-dated schedule history is unavailable", async () => {
+  const d1 = createTestDb();
+  d1.d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY,user_id TEXT NOT NULL,user_type TEXT NOT NULL,role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL,last_seen_at TEXT NOT NULL,revoked_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS employee_checkout_policies (
+      employee_id TEXT PRIMARY KEY,early_checkout_minutes INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL
+    );
+    INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at)
+      VALUES('owner-no-schedule-history','owner-no-schedule-history','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z');
+    INSERT INTO employees(id,job_number,name,status,work_start_time,work_end_time)
+      VALUES('emp-no-schedule-history','779','موظف بلا سجل دوام','active','08:00','16:00');
+    DROP TABLE schedule_assignments;
+  `);
+
+  const token = "employee-schedule-history-unavailable-test-token";
+  const timestamp = new Date().toISOString();
+  await d1.DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind(
+    "session-no-schedule-history",
+    "owner-no-schedule-history",
+    "admin",
+    "owner",
+    await tokenHash(token),
+    timestamp,
+    timestamp,
+  ).run();
+
+  const response = await employeeSaveGateway.fetch(
+    new Request("https://hadir.test/api/employees/emp-no-schedule-history", {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ workStartTime: "09:00", workEndTime: "17:00" }),
+    }),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(response.status, 503, await response.text());
+  const employee = await d1.DB.prepare(
+    "SELECT work_start_time AS workStartTime,work_end_time AS workEndTime FROM employees WHERE id='emp-no-schedule-history'",
+  ).first<any>();
+  assert.equal(employee?.workStartTime, "08:00");
+  assert.equal(employee?.workEndTime, "16:00");
 });

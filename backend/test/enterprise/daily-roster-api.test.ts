@@ -1005,3 +1005,98 @@ test("roster approval handles more than 100 specialties without exceeding D1 bin
   assert.equal(JSON.parse(snapshot.specialtiesJson).length, 101);
   assert.ok(snapshot.snapshotHash);
 });
+
+
+test("daily roster eligibility endpoint and monthly save share effective-dated schedule history", async () => {
+  const { DB, d1 } = createTestDb();
+  seedEmployee(d1);
+  d1.exec(`
+    UPDATE employees
+       SET schedule_type='ROTATION',
+           rotation_start_date='2026-12-10',
+           rotation_days_on=2,
+           rotation_days_off=2,
+           work_days_json='[]'
+     WHERE id='employee-1';
+
+    INSERT INTO schedule_assignments(
+      id,employee_id,effective_from,effective_to,schedule_json,
+      policy_version,created_at,created_by,reason
+    ) VALUES
+      (
+        'historical-fixed','employee-1','2026-12-01','2026-12-09',
+        '{"kind":"FIXED","timezone":"UTC","workDays":[2],"segments":[{"start":"08:00","end":"16:00"}],"graceMinutes":10}',
+        'p1','2026-12-01T00:00:00.000Z','owner-1','Historical fixed schedule'
+      ),
+      (
+        'current-rotation','employee-1','2026-12-10',NULL,
+        '{
+          "kind": "ROTATION",
+          "timezone": "UTC",
+          "workDays": [],
+          "segments": [{ "start": "08:00", "end": "08:00" }],
+          "rotation": {
+            "anchorDate": "2026-12-10",
+            "onDays": 2,
+            "offDays": 2,
+            "startTime": "08:00",
+            "shiftDurationMinutes": 2880
+          },
+          "graceMinutes": 10
+        }',
+        'p1','2026-12-10T00:00:00.000Z','owner-1','Current rotation schedule'
+      );
+  `);
+
+  const eligibilityResponse = await handleEnterpriseApi(
+    jsonRequest("https://hadir.test/api/enterprise/rosters/daily/eligibility", "POST", {
+      month: "2026-12",
+      employeeIds: ["employee-1"],
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(eligibilityResponse?.status, 200);
+  const eligibilityPayload = (await eligibilityResponse!.json()) as {
+    eligibleDates: Record<string, string[]>;
+  };
+  const eligibleDates = eligibilityPayload.eligibleDates["employee-1"];
+  assert.deepEqual(eligibleDates, [
+    "2026-12-01",
+    "2026-12-08",
+    "2026-12-10",
+    "2026-12-11",
+    "2026-12-14",
+    "2026-12-15",
+    "2026-12-18",
+    "2026-12-19",
+    "2026-12-22",
+    "2026-12-23",
+    "2026-12-26",
+    "2026-12-27",
+    "2026-12-30",
+    "2026-12-31",
+  ]);
+
+  const saveResponse = await handleEnterpriseApi(
+    jsonRequest("https://hadir.test/api/enterprise/rosters/daily", "PUT", {
+      month: "2026-12",
+      specialties: ["تمريض"],
+      assignments: eligibleDates.map((rosterDate) => ({
+        rosterDate,
+        specialty: "تمريض",
+        employeeId: "employee-1",
+      })),
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  assert.equal(saveResponse?.status, 200);
+  assert.equal(((await saveResponse!.json()) as any).count, eligibleDates.length);
+  assert.equal(
+    d1.db.prepare("SELECT COUNT(*) AS count FROM daily_roster_assignments WHERE employee_id='employee-1'").get()?.count,
+    eligibleDates.length,
+  );
+});

@@ -194,6 +194,19 @@ async function buildProfessionalAttendanceDrilldown(
       : "SCHEDULED_OR_DERIVED"
     : null;
 
+  const organizationHistoryIsVerified = [
+    "current-day",
+    "lifecycle-reconstructed",
+  ].includes(String(assignment?.organizationHistoryQuality || "unverified"));
+  const branchHistoryIsVerified = [
+    "current-day",
+    "lifecycle-reconstructed",
+  ].includes(String(assignment?.branchHistoryQuality || "unverified"));
+  const departmentHistoryIsVerified = [
+    "current-day",
+    "lifecycle-reconstructed",
+  ].includes(String(assignment?.departmentHistoryQuality || "unverified"));
+
   return {
     ok: true,
     attendanceDay,
@@ -231,6 +244,38 @@ async function buildProfessionalAttendanceDrilldown(
         assignment?.locationHistoryQuality ?? "unverified",
       specialtyHistoryQuality:
         assignment?.specialtyHistoryQuality ?? "unverified",
+      jobRole:
+        ["current-day", "lifecycle-reconstructed"].includes(
+          String(assignment?.jobRoleHistoryQuality || "unverified"),
+        )
+          ? assignment?.jobRole ?? null
+          : null,
+      jobRoleHistoryQuality:
+        assignment?.jobRoleHistoryQuality ?? "unverified",
+      organizationId: organizationHistoryIsVerified
+        ? assignment?.organizationId ?? null
+        : null,
+      organizationName: organizationHistoryIsVerified
+        ? assignment?.organizationName ?? null
+        : null,
+      organizationHistoryQuality:
+        assignment?.organizationHistoryQuality ?? "unverified",
+      branchId: branchHistoryIsVerified
+        ? assignment?.branchId ?? null
+        : null,
+      branchName: branchHistoryIsVerified
+        ? assignment?.branchName ?? null
+        : null,
+      branchHistoryQuality:
+        assignment?.branchHistoryQuality ?? "unverified",
+      departmentId: departmentHistoryIsVerified
+        ? assignment?.departmentId ?? null
+        : null,
+      departmentName: departmentHistoryIsVerified
+        ? assignment?.departmentName ?? null
+        : null,
+      departmentHistoryQuality:
+        assignment?.departmentHistoryQuality ?? "unverified",
       status: fact.status,
       attendanceSource,
       scheduleType: fact.schedule_type,

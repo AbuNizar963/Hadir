@@ -493,6 +493,140 @@ async function saveEmployee(
     env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
   );
   const systemDay = dayKey(new Date(), timezone);
+  let effectiveScheduleSnapshot: Record<string, unknown> | null = null;
+  let previousEffectiveScheduleSnapshot: Record<string, unknown> | null = null;
+  if (scheduleChanged) {
+    const scheduleTable = await env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='schedule_assignments' LIMIT 1",
+    ).first<{ name: string }>();
+    if (scheduleTable) {
+      const activeSchedule = await env.DB.prepare(
+        `SELECT schedule_json AS scheduleJson
+           FROM schedule_assignments
+          WHERE employee_id=?
+            AND effective_from<=?
+            AND (effective_to IS NULL OR effective_to>=?)
+          ORDER BY effective_from DESC
+          LIMIT 1`,
+      ).bind(id, systemDay, systemDay).first<{ scheduleJson: string }>();
+      if (activeSchedule?.scheduleJson) {
+        let parsedSchedule: unknown;
+        try {
+          parsedSchedule = JSON.parse(String(activeSchedule.scheduleJson));
+        } catch {
+          return json(
+            {
+              error: "تعذر تعديل جدول الموظف لأن إسناد الدوام الساري يحتوي بيانات غير صالحة؛ لم يتم حفظ أي تعديل.",
+              code: "SCHEDULE_HISTORY_INVALID",
+            },
+            409,
+            o,
+          );
+        }
+        if (
+          !parsedSchedule ||
+          typeof parsedSchedule !== "object" ||
+          Array.isArray(parsedSchedule)
+        ) {
+          return json(
+            {
+              error: "تعذر تعديل جدول الموظف لأن بنية إسناد الدوام الساري غير صالحة؛ لم يتم حفظ أي تعديل.",
+              code: "SCHEDULE_HISTORY_INVALID",
+            },
+            409,
+            o,
+          );
+        }
+        {
+          const existingSchedule = parsedSchedule as Record<string, unknown>;
+          const scheduleKind = String(existingSchedule.kind || "").toUpperCase();
+          if (!["FIXED", "FLEXIBLE", "ROTATION", "SPLIT", "ON_CALL"].includes(scheduleKind)) {
+            return json(
+              {
+                error: "نوع إسناد الدوام الساري غير معروف؛ لم يتم حفظ أي تعديل.",
+                code: "SCHEDULE_HISTORY_INVALID",
+              },
+              409,
+              o,
+            );
+          }
+          previousEffectiveScheduleSnapshot = existingSchedule;
+          const segments = Array.isArray(existingSchedule.segments)
+            ? existingSchedule.segments
+            : [];
+          const advancedSchedule =
+            ["FLEXIBLE", "SPLIT", "ON_CALL"].includes(
+              String(existingSchedule.kind || "").toUpperCase(),
+            ) || segments.length > 1;
+          const scheduleShapeChanged =
+            (body.scheduleType !== undefined &&
+              nextScheduleType !== currentScheduleType) ||
+            (rotationScheduleRelevant &&
+              body.rotationStartDate !== undefined &&
+              (String(body.rotationStartDate ?? "").trim() || null) !==
+                (String(current.rotation_start_date ?? "").trim() || null)) ||
+            (body.workStartTime !== undefined &&
+              normalizeClockTime(body.workStartTime) !==
+                normalizeClockTime(current.work_start_time)) ||
+            (body.workEndTime !== undefined &&
+              normalizeClockTime(body.workEndTime) !==
+                normalizeClockTime(current.work_end_time)) ||
+            (rotationScheduleRelevant &&
+              body.rotationDaysOn !== undefined &&
+              (body.rotationDaysOn == null || body.rotationDaysOn === ""
+                ? null
+                : Number(body.rotationDaysOn)) !==
+                (current.rotation_days_on == null
+                  ? null
+                  : Number(current.rotation_days_on))) ||
+            (rotationScheduleRelevant &&
+              body.rotationDaysOff !== undefined &&
+              (body.rotationDaysOff == null || body.rotationDaysOff === ""
+                ? null
+                : Number(body.rotationDaysOff)) !==
+                (current.rotation_days_off == null
+                  ? null
+                  : Number(current.rotation_days_off))) ||
+            (fixedScheduleRelevant &&
+              body.workDays !== undefined &&
+              JSON.stringify(
+                (Array.isArray(body.workDays) ? body.workDays : [])
+                  .map(Number)
+                  .filter((day) => Number.isInteger(day) && day >= 0 && day <= 6)
+                  .sort((left, right) => left - right),
+              ) !==
+                JSON.stringify(
+                  jsonArray(current.work_days_json)
+                    .map(Number)
+                    .filter((day) => Number.isInteger(day) && day >= 0 && day <= 6)
+                    .sort((left, right) => left - right),
+                ));
+          if (advancedSchedule && scheduleShapeChanged) {
+            return json(
+              {
+                error: "جدول الموظف الحالي يحتوي فترات أو نوع دوام متقدماً؛ عدّله من شاشة إسناد الجداول حتى لا تُفقد تفاصيله.",
+                code: "ADVANCED_SCHEDULE_REQUIRES_SCHEDULE_EDITOR",
+              },
+              409,
+              o,
+            );
+          }
+          if (advancedSchedule) {
+            effectiveScheduleSnapshot = {
+              ...existingSchedule,
+              graceMinutes: Number(
+                body.gracePeriodMinutes ??
+                  existingSchedule.graceMinutes ??
+                  current.grace_period_minutes ??
+                  10,
+              ),
+            };
+          }
+        }
+      }
+    }
+    effectiveScheduleSnapshot ||= scheduleSnapshot(current, body);
+  }
   const lifecycleTable = await env.DB.prepare(
     "SELECT name FROM sqlite_master WHERE type='table' AND name='employee_lifecycle_events' LIMIT 1",
   ).first<{ name: string }>();
@@ -559,6 +693,18 @@ async function saveEmployee(
       transferChanges[column] = { from: current[column] ?? null, to: nextValue };
     }
   }
+  if (body.jobRole !== undefined) {
+    const nextJobRole = body.jobRole == null || String(body.jobRole).trim() === ""
+      ? null
+      : String(body.jobRole).normalize("NFC").trim();
+    const previousJobRole = current.job_role == null || String(current.job_role).trim() === ""
+      ? null
+      : String(current.job_role).normalize("NFC").trim();
+    body.jobRole = nextJobRole;
+    if (previousJobRole !== nextJobRole) {
+      transferChanges.job_role = { from: previousJobRole, to: nextJobRole };
+    }
+  }
   if (body.specialties !== undefined) {
     let previousSpecialties: unknown;
     try {
@@ -611,6 +757,44 @@ async function saveEmployee(
     locationNames = {
       from: locationChange.from == null ? null : locationNameById.get(String(locationChange.from)) || null,
       to: locationChange.to == null ? null : locationNameById.get(String(locationChange.to)) || null,
+    };
+  }
+  const organizationalScopeNames: Record<string, { from: string | null; to: string | null }> = {};
+  for (const [changeKey, table] of [
+    ["organization_id", "organizations"],
+    ["branch_id", "branches"],
+    ["department_id", "departments"],
+  ] as const) {
+    const change = transferChanges[changeKey];
+    if (!change) continue;
+    const ids = [change.from, change.to]
+      .map((value) => String(value ?? "").trim())
+      .filter(Boolean);
+    const names = new Map<string, string>();
+    if (ids.length) {
+      const placeholders = ids.map(() => "?").join(",");
+      const rows = await env.DB.prepare(
+        `SELECT id,name FROM ${table} WHERE id IN (${placeholders})`,
+      ).bind(...ids).all<{ id: string; name: string }>();
+      for (const row of rows.results || []) names.set(String(row.id), String(row.name));
+    }
+    const fromId = change.from == null ? null : String(change.from);
+    const toId = change.to == null ? null : String(change.to);
+    if (toId && !names.has(toId)) {
+      return json({ error: "تعذر توثيق اسم المؤسسة أو الفرع أو القسم المحدد" }, 409, o);
+    }
+    organizationalScopeNames[
+      changeKey === "organization_id" ? "organization" :
+        changeKey === "branch_id" ? "branch" : "department"
+    ] = {
+      from: fromId == null ? null : names.get(fromId) || null,
+      to: toId == null ? null : names.get(toId) || null,
+    };
+  }
+  if (scheduleChanged) {
+    transferChanges.schedule_json = {
+      from: JSON.stringify(previousEffectiveScheduleSnapshot || scheduleSnapshot(current, {})),
+      to: JSON.stringify(effectiveScheduleSnapshot),
     };
   }
   if (Object.keys(transferChanges).length) lifecycleEventTypes.push("TRANSFER");
@@ -784,7 +968,17 @@ async function saveEmployee(
       const scheduleTable = await env.DB.prepare(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='schedule_assignments' LIMIT 1",
       ).first<{ name: string }>();
-      if (scheduleTable) {
+      if (!scheduleTable) {
+        return json(
+          {
+            error: "يلزم تطبيق ترحيل سجل جداول الدوام قبل تعديل جدول الموظف؛ لم يتم حفظ أي تعديل.",
+            code: "SCHEDULE_HISTORY_UNAVAILABLE",
+          },
+          503,
+          o,
+        );
+      }
+      {
         const previous = await env.DB.prepare(
           "SELECT id,effective_from AS effectiveFrom,effective_to AS effectiveTo FROM schedule_assignments WHERE employee_id=? AND effective_from<=? AND (effective_to IS NULL OR effective_to>=?) ORDER BY effective_from DESC LIMIT 1",
         ).bind(id, systemDay, systemDay).first<any>();
@@ -794,7 +988,7 @@ async function saveEmployee(
         const nextEffectiveTo = next?.effectiveFrom
           ? addDays(String(next.effectiveFrom), -1)
           : null;
-        const snapshot = JSON.stringify(scheduleSnapshot(current, body));
+        const snapshot = JSON.stringify(effectiveScheduleSnapshot || scheduleSnapshot(current, body));
         const reason =
           String(body.scheduleReason || body.reason || "تغيير جدول الموظف").trim() ||
           "تغيير جدول الموظف";
@@ -903,6 +1097,7 @@ async function saveEmployee(
           nextStatus: requestedStatus,
           transferChanges,
           locationNames,
+          organizationalScopeNames,
           source: "employee-save",
         };
         statements.push(
