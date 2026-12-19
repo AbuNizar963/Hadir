@@ -797,9 +797,9 @@ export default function ManagerDailyRoster() {
           </div>
         )}
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex flex-wrap items-center justify-between gap-3">
+        <Card className="min-w-0">
+          <CardHeader className="min-w-0">
+            <CardTitle className="flex min-w-0 flex-wrap items-center justify-between gap-3">
               <span className="flex items-center gap-2">
                 <Check className="h-5 w-5 text-primary" />
                 اعتماد جدول المناوبات
@@ -812,8 +812,8 @@ export default function ManagerDailyRoster() {
               الإرسال للاعتماد يحفظ بصمة التكليفات المختارة. أي تعديل لاحق على هذه التكليفات يجعل الاعتماد السابق غير صالح تلقائياً.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2">
+          <CardContent className="min-w-0 space-y-4">
+            <div className="grid min-w-0 gap-3 sm:grid-cols-2">
               <div className="rounded-xl border border-border/70 bg-muted/20 p-3">
                 <div className="text-xs text-muted-foreground">موعد الاعتماد</div>
                 <div className="mt-1 text-sm font-bold" dir="ltr">
@@ -867,15 +867,15 @@ export default function ManagerDailyRoster() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2"><Users className="h-5 w-5 text-primary" />الموظفون المجدولون خلال الشهر</CardTitle>
+        <Card className="min-w-0">
+          <CardHeader className="min-w-0">
+            <CardTitle className="flex min-w-0 flex-wrap items-center gap-2"><Users className="h-5 w-5 text-primary" />الموظفون المجدولون خلال الشهر</CardTitle>
             <CardDescription>
               يعرض Hadir الموظفين الذين يتقاطع اختصاصهم مع الاختيارات ويشملهم جدول الدوام في يوم واحد على الأقل من الشهر. اختر الموظف مرة واحدة ليُدرج تلقائياً في جميع أيام مناوباته.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <input type="search" className="input w-full" value={employeeSearch} onChange={(event) => setEmployeeSearch(event.target.value)} placeholder="ابحث باسم الموظف أو رقم الهاتف..." aria-label="البحث عن موظف" disabled={!selectedSpecialties.length || employeeLoadStatus !== "loaded"} />
+          <CardContent className="min-w-0 space-y-4">
+            <input type="search" className="input w-full min-w-0" value={employeeSearch} onChange={(event) => setEmployeeSearch(event.target.value)} placeholder="ابحث باسم الموظف أو رقم الهاتف..." aria-label="البحث عن موظف" disabled={!selectedSpecialties.length || employeeLoadStatus !== "loaded"} />
             {employeeLoadStatus === "loading" ? (
               <p role="status" className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">جارٍ تحميل قائمة الموظفين؛ لن تُزامن التعيينات قبل اكتمال التحميل.</p>
             ) : employeeLoadStatus === "error" ? (
@@ -912,7 +912,7 @@ export default function ManagerDailyRoster() {
                           const days = scheduledDayCount(employee);
                           const key = specialty + "|" + employeeId;
                           return (
-                            <label key={key} className={`flex min-w-0 cursor-pointer items-center gap-3 p-3 transition-colors hover:bg-muted/30 ${selected ? "bg-primary/[0.03]" : ""}`}>
+                            <label key={key} className={`flex min-w-0 flex-wrap items-center gap-3 p-3 transition-colors hover:bg-muted/30 ${selected ? "bg-primary/[0.03]" : ""}`}>
                               <input type="checkbox" className="h-5 w-5 shrink-0 accent-primary" checked={selected} disabled={loading || employeeLoadStatus !== "loaded" || !employeeDirectoryReady} onChange={(event) => toggleAssignment(employee, specialty, event.target.checked)} aria-label={`اختيار ${employee.name} لاختصاص ${specialty}`} />
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate font-semibold">{employee.name}</span>
@@ -921,7 +921,7 @@ export default function ManagerDailyRoster() {
                                 </span>
                                 <span className="mt-0.5 block text-xs text-muted-foreground">{shiftLabel}{startTime && endTime ? ` · ${startTime} – ${endTime}` : ""}</span>
                               </span>
-                              <span className="shrink-0 text-left text-xs text-muted-foreground" dir="ltr">{employee.phone || "—"}</span>
+                              <span className="min-w-0 max-w-full break-all text-left text-xs text-muted-foreground" dir="ltr">{employee.phone || "—"}</span>
                               <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground">{days} يوم</span>
                             </label>
                           );
@@ -936,11 +936,11 @@ export default function ManagerDailyRoster() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardContent className="pt-6">
+        <Card className="min-w-0">
+          <CardContent className="min-w-0 pt-6">
             <details className="rounded-xl border p-4">
               <summary className="flex cursor-pointer list-none items-center gap-2 font-semibold"><Settings2 className="h-4 w-4" />إعدادات مظهر الوثيقة</summary>
-              <div className="mt-4 space-y-4">
+              <div className="mt-4 min-w-0 space-y-4">
                 <label className="block space-y-1.5 text-sm font-semibold">الجهة المخاطبة<textarea className="input min-h-14 w-full" rows={2} value={template.recipient} onChange={(event) => setTemplate((current) => ({ ...current, recipient: event.target.value }))} maxLength={300} placeholder="مثال: إلى السيد/ة …" /></label>
                 <label className="block space-y-1.5 text-sm font-semibold">عنوان الوثيقة<textarea className="input min-h-14 w-full" rows={2} value={template.title} maxLength={160} onChange={(event) => setTemplate((current) => ({ ...current, title: event.target.value }))} /></label>
                 <div className="grid gap-3 sm:grid-cols-2">
