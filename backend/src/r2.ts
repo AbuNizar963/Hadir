@@ -278,7 +278,8 @@ export async function processProfileImageCleanupQueue(
   at = new Date(),
   random: () => number = Math.random,
 ) {
-  if (!env.PROFILE_IMAGES) {
+  const bucket = env.PROFILE_IMAGES;
+  if (!bucket) {
     return {
       available: false, processed: 0, deleted: 0, skipped: 0,
       failed: 0, deadLettered: 0, reclaimed: 0,
@@ -360,8 +361,8 @@ export async function processProfileImageCleanupQueue(
         continue;
       }
 
-      await env.PROFILE_IMAGES.delete(row.object_key);
-      const remaining = await env.PROFILE_IMAGES.head(row.object_key);
+      await bucket.delete(row.object_key);
+      const remaining = await bucket.head(row.object_key);
       if (remaining) throw new Error("R2_OBJECT_STILL_EXISTS");
       const result = await env.DB.prepare(
         "DELETE FROM profile_image_cleanup_queue WHERE id=? AND lease_token=?",
