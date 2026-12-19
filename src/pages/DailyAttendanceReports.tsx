@@ -1898,6 +1898,12 @@ export default function DailyAttendanceReports() {
                     <div className="text-xs text-muted-foreground">
                       {detail.fact.jobNumber || "—"}
                     </div>
+                    <div className="mt-1 text-xs text-muted-foreground">
+                      المسمى الوظيفي:{" "}
+                      {detail.fact.jobRoleHistoryQuality === "unverified"
+                        ? "غير موثق للفترة"
+                        : detail.fact.jobRole || "—"}
+                    </div>
                   </CardContent>
                 </Card>
                 <Card>
