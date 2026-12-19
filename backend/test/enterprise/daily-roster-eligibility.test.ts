@@ -282,3 +282,42 @@ test("monthly simple fixed schedules use the same effective workdays as single-d
     "2026-12-30",
   ]);
 });
+
+
+test("monthly eligibility preserves roster-day overlap for schedules in another time zone", () => {
+  const zonedEmployee = {
+    ...employee,
+    scheduleType: "ADMIN",
+    rotationStartDate: null,
+    workStartTime: "23:00",
+    workEndTime: "23:59",
+    workDaysJson: "[1]",
+  };
+  const zonedSchedule: ScheduleAssignment = {
+    ...oldSchedule,
+    id: "cross-zone-schedule",
+    effectiveFrom: "2026-12-01",
+    effectiveTo: null,
+    schedule: {
+      kind: "FIXED",
+      timezone: "America/Los_Angeles",
+      workDays: [1],
+      segments: [{ start: "23:00", end: "23:59" }],
+      graceMinutes: 10,
+    },
+  };
+  const monthly = getDailyRosterScheduleEligibleDates(
+    zonedEmployee,
+    "2026-12-01",
+    "2026-12-31",
+    [zonedSchedule],
+    "Asia/Damascus",
+  );
+
+  assert.deepEqual([...monthly].sort(), [
+    "2026-12-08",
+    "2026-12-15",
+    "2026-12-22",
+    "2026-12-29",
+  ]);
+});
