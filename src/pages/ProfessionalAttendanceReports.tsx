@@ -29,40 +29,64 @@ import {
   Share2,
 } from "lucide-react";
 const ResponsiveContainer = lazy(() =>
-  import("recharts").then(({ ResponsiveContainer }) => ({ default: ResponsiveContainer })),
+  import("recharts").then(({ ResponsiveContainer }) => ({
+    default: ResponsiveContainer,
+  })),
 );
 const AreaChart = lazy(() =>
-  import("recharts").then(({ AreaChart }) => ({ default: AreaChart })),
+  import("recharts").then(({ AreaChart }) => ({
+    default: AreaChart,
+  })),
 );
 const Area = lazy(() =>
-  import("recharts").then(({ Area }) => ({ default: Area })),
+  import("recharts").then(({ Area }) => ({
+    default: Area,
+  })),
 );
 const CartesianGrid = lazy(() =>
-  import("recharts").then(({ CartesianGrid }) => ({ default: CartesianGrid })),
+  import("recharts").then(({ CartesianGrid }) => ({
+    default: CartesianGrid,
+  })),
 );
 const XAxis = lazy(() =>
-  import("recharts").then(({ XAxis }) => ({ default: XAxis })),
+  import("recharts").then(({ XAxis }) => ({
+    default: XAxis,
+  })),
 );
 const YAxis = lazy(() =>
-  import("recharts").then(({ YAxis }) => ({ default: YAxis })),
+  import("recharts").then(({ YAxis }) => ({
+    default: YAxis,
+  })),
 );
 const Tooltip = lazy(() =>
-  import("recharts").then(({ Tooltip }) => ({ default: Tooltip })),
+  import("recharts").then(({ Tooltip }) => ({
+    default: Tooltip,
+  })),
 );
 const BarChart = lazy(() =>
-  import("recharts").then(({ BarChart }) => ({ default: BarChart })),
+  import("recharts").then(({ BarChart }) => ({
+    default: BarChart,
+  })),
 );
 const Bar = lazy(() =>
-  import("recharts").then(({ Bar }) => ({ default: Bar })),
+  import("recharts").then(({ Bar }) => ({
+    default: Bar,
+  })),
 );
 const PieChart = lazy(() =>
-  import("recharts").then(({ PieChart }) => ({ default: PieChart })),
+  import("recharts").then(({ PieChart }) => ({
+    default: PieChart,
+  })),
 );
 const Pie = lazy(() =>
-  import("recharts").then(({ Pie }) => ({ default: Pie })),
+  import("recharts").then(({ Pie }) => ({
+    default: Pie,
+  })),
 );
 const Cell = lazy(() =>
-  import("recharts").then(({ Cell }) => ({ default: Cell })),
+  import("recharts").then(({ Cell }) => ({
+    default: Cell,
+  })),
 );
 import type { Employee } from "@/types";
 
