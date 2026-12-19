@@ -23,7 +23,10 @@ import {
   DEFAULT_SYSTEM_TIME_ZONE,
   getConfiguredSystemTimeZone,
 } from "./system-timezone";
-import { runNotificationOutbox } from "./notification-outbox";
+import {
+  getNotificationOutboxStatus,
+  runNotificationOutbox,
+} from "./notification-outbox";
 import {
   runSecondaryAttendanceNotifications,
   runShiftNotifications,
@@ -431,9 +434,13 @@ export default {
     // Durable push delivery is polled on every five-minute cron tick.
     ctx.waitUntil(
       runNotificationOutbox(env)
-        .then((result) => {
-          if (result.claimed > 0)
-            console.log("[notification-outbox]", JSON.stringify(result));
+        .then(async (result) => {
+          const queue = await getNotificationOutboxStatus(env);
+          if (
+            result.claimed > 0 || !queue.available || queue.outstanding > 0 ||
+            queue.deadLettered > 0 || queue.expiredLeases > 0
+          )
+            console.log("[notification-outbox]", JSON.stringify({ ...result, queue }));
         })
         .catch((error) =>
           console.error("[notification-outbox] failed", error),

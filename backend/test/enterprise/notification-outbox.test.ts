@@ -4,6 +4,7 @@ import { createTestDb } from "./d1";
 import { sendUserPush } from "../../src/push";
 import {
   enqueueNotification,
+  getNotificationOutboxStatus,
   retryNotificationDeadLetter,
   runNotificationOutbox,
 } from "../../src/notification-outbox";
@@ -470,4 +471,61 @@ test("concurrent cron invocations cannot claim the same active lease", async () 
   ]);
   assert.equal(first.delivered + second.delivered, 1);
   assert.equal(sends, 1);
+});
+
+test("outbox health reports queue depth, oldest age, retry and expired-lease metrics", async () => {
+  const { DB } = createTestDb();
+  for (let index = 1; index <= 5; index += 1) {
+    await addSubscription(DB as any, `sub-metrics-${index}`);
+  }
+  const queued = await enqueueNotification(
+    DB as any,
+    "employee-1",
+    { title: "Queue metrics", body: "Synthetic metrics fixture." },
+    "outbox-metrics:synthetic",
+  );
+  assert.equal(queued.queued, 5);
+
+  const rows = await DB.prepare(
+    "SELECT id,subscription_id FROM notification_outbox ORDER BY subscription_id",
+  ).all<any>();
+  const ids = (rows.results || []).map((row: any) => String(row.id));
+  assert.equal(ids.length, 5);
+
+  const now = new Date("2026-12-19T00:00:00.000Z");
+  const iso = (minutesAgo: number) =>
+    new Date(now.getTime() - minutesAgo * 60_000).toISOString();
+  const isoAhead = (minutesAhead: number) =>
+    new Date(now.getTime() + minutesAhead * 60_000).toISOString();
+
+  await DB.prepare(
+    "UPDATE notification_outbox SET status='pending',attempts=0,available_at=?,created_at=?,updated_at=? WHERE id=?",
+  ).bind(iso(1), iso(12), iso(12), ids[0]).run();
+  await DB.prepare(
+    "UPDATE notification_outbox SET status='pending',attempts=2,available_at=?,created_at=?,updated_at=? WHERE id=?",
+  ).bind(isoAhead(5), iso(6), iso(6), ids[1]).run();
+  await DB.prepare(
+    "UPDATE notification_outbox SET status='processing',attempts=1,lease_token='synthetic-lease',lease_until=?,created_at=?,updated_at=? WHERE id=?",
+  ).bind(iso(1), iso(8), iso(8), ids[2]).run();
+  await DB.prepare(
+    "UPDATE notification_outbox SET status='delivered',delivered_at=?,created_at=?,updated_at=? WHERE id=?",
+  ).bind(iso(1), iso(3), iso(1), ids[3]).run();
+  await DB.prepare(
+    "UPDATE notification_outbox SET status='dead_letter',dead_lettered_at=?,created_at=?,updated_at=? WHERE id=?",
+  ).bind(iso(1), iso(15), iso(1), ids[4]).run();
+
+  const status = await getNotificationOutboxStatus({ DB: DB as any }, now);
+  assert.equal(status.available, true);
+  assert.equal(status.pending, 2);
+  assert.equal(status.ready, 1);
+  assert.equal(status.retrying, 1);
+  assert.equal(status.processing, 1);
+  assert.equal(status.expiredLeases, 1);
+  assert.equal(status.deadLettered, 1);
+  assert.equal(status.outstanding, 3);
+  assert.equal(status.oldestPendingAt, iso(12));
+  assert.equal(status.oldestPendingAgeMs, 12 * 60_000);
+  assert.equal(status.oldestProcessingAt, iso(8));
+  assert.equal(status.oldestOutstandingAt, iso(12));
+  assert.equal(status.oldestOutstandingAgeMs, 12 * 60_000);
 });
