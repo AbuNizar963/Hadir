@@ -206,7 +206,6 @@ jobs:
               "0059_approved_device_target.sql",
               "0060_remove_reintroduced_device_fingerprint_index.sql",
               "0061_employee_directory_order_indexes.sql",
-              "0062_remove_redundant_employee_scope_index.sql",
           ]
           missing = [name for name in expected if name not in applied]
           if missing:
