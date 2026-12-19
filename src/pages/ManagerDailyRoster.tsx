@@ -250,6 +250,10 @@ export default function ManagerDailyRoster() {
   const [month, setMonth] = useState(() => getCurrentMonthKey());
   const [selectedSpecialties, setSelectedSpecialties] = useState<string[]>([]);
   const [employees, setEmployees] = useState<Employee[]>(getEmployees());
+  const [configuredSpecialties, setConfiguredSpecialties] = useState<string[]>(() => {
+    const value = getSettings().specialties;
+    return Array.isArray(value) ? value.map((item) => String(item)) : [];
+  });
   const [employeeLoadStatus, setEmployeeLoadStatus] = useState<"loading" | "loaded" | "error">("loading");
   const [employeeLoadError, setEmployeeLoadError] = useState("");
   const [assignments, setAssignments] = useState<DailyRosterAssignment[]>([]);
@@ -269,6 +273,16 @@ export default function ManagerDailyRoster() {
   const templateLoaded = useRef(false);
 
   useEffect(() => {
+    const refreshConfiguredSpecialties = () => {
+      const value = getSettings().specialties;
+      setConfiguredSpecialties(Array.isArray(value) ? value.map((item) => String(item)) : []);
+    };
+    window.addEventListener("hadir:settings-changed", refreshConfiguredSpecialties);
+    refreshConfiguredSpecialties();
+    return () => window.removeEventListener("hadir:settings-changed", refreshConfiguredSpecialties);
+  }, []);
+
+  useEffect(() => {
     const handleTimeZoneChange = () => {
       setMonth(getCurrentMonthKey());
     };
@@ -282,10 +296,8 @@ export default function ManagerDailyRoster() {
     String(value || "").trim().toLocaleLowerCase() === "general";
 
   const specialties = useMemo(() => {
-    const configured = getSettings().specialties;
-    const configuredOrder = Array.isArray(configured)
-      ? configured.map((item) => String(item).trim()).filter((item) => Boolean(item) && !isUnspecifiedSpecialty(item))
-      : [];
+    const configuredOrder = configuredSpecialties
+      .map((item) => String(item).trim()).filter((item) => Boolean(item) && !isUnspecifiedSpecialty(item));
     const order = new Map(configuredOrder.map((item, index) => [item, index]));
     return Array.from(new Set(employees.flatMap((employee) =>
       Array.isArray(employee.specialties) ? employee.specialties.map(String).filter((item) => !isUnspecifiedSpecialty(item)) : [],
@@ -293,14 +305,12 @@ export default function ManagerDailyRoster() {
       (order.get(left) ?? Number.MAX_SAFE_INTEGER) - (order.get(right) ?? Number.MAX_SAFE_INTEGER)
       || left.localeCompare(right, "ar"),
     );
-  }, [employees]);
+  }, [employees, configuredSpecialties]);
   const specialtyOrder = useMemo(() => {
-    const configured = getSettings().specialties;
-    const configuredOrder = Array.isArray(configured)
-      ? configured.map((item) => String(item).trim()).filter((item) => Boolean(item) && !isUnspecifiedSpecialty(item))
-      : [];
+    const configuredOrder = configuredSpecialties
+      .map((item) => String(item).trim()).filter((item) => Boolean(item) && !isUnspecifiedSpecialty(item));
     return Array.from(new Set([...configuredOrder, ...specialties]));
-  }, [specialties]);
+  }, [configuredSpecialties, specialties]);
   const specialtyOrderIndex = useMemo(
     () => new Map(specialtyOrder.map((item, index) => [item, index])),
     [specialtyOrder],
