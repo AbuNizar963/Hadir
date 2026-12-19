@@ -214,17 +214,20 @@ test("event derivative rebuild uses the canonical raw-event projection and mater
   );
 
   const result = await processAttendanceDerivativeRebuildQueue({ DB: DB as any }, 1);
-  assert.deepEqual(result, {
-    processed: 1,
-    succeeded: 1,
-    failed: 0,
-    deadLettered: 0,
-    reclaimed: 0,
-  });
-
   const queue = d1.db.prepare(
     "SELECT status,last_error FROM attendance_derivative_rebuild_queue WHERE id='queue-event-rebuild-1'",
   ).get() as any;
+  assert.deepEqual(
+    result,
+    {
+      processed: 1,
+      succeeded: 1,
+      failed: 0,
+      deadLettered: 0,
+      reclaimed: 0,
+    },
+    `event rebuild queue result: ${queue?.status} / ${queue?.last_error}`,
+  );
   assert.equal(queue.status, "SUCCEEDED");
   assert.equal(queue.last_error, null);
 
