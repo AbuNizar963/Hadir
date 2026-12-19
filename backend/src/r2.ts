@@ -333,7 +333,7 @@ export async function processProfileImageCleanupQueue(
     const attempts = Number(row.attempts || 0) + 1;
 
     if (!isProfileImageKeyForEmployee(row.employee_id, row.object_key)) {
-      await env.DB.prepare(
+      const invalidKey = await env.DB.prepare(
         `UPDATE profile_image_cleanup_queue
             SET status='dead_letter',attempts=?,last_error='INVALID_PROFILE_IMAGE_KEY',
                 lease_token=NULL,lease_until=NULL,updated_at=?
@@ -341,7 +341,7 @@ export async function processProfileImageCleanupQueue(
       )
         .bind(attempts, nowIso, row.id, leaseToken)
         .run();
-      deadLettered += 1;
+      if (Number(invalidKey.meta?.changes || 0) === 1) deadLettered += 1;
       continue;
     }
 
