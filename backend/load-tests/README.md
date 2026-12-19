@@ -27,7 +27,7 @@ Set these values in a protected shell/CI secret context. Do not commit credentia
 - Optional HTTP budgets: `HADIR_P95_BUDGET_MS` (default 2500) and `HADIR_P99_BUDGET_MS` (default 5000).
 - Optional WebSocket hold: `HADIR_WS_HOLD_MS` (default 60000).
 
-The guard accepts only the exact expected staging Worker hostname and rejects HTTP, credentials/query/path-bearing URLs, non-standard ports, missing confirmation, invalid dates, and the known production Pages/Worker hostnames.
+The guard accepts only the exact expected staging Worker hostname and rejects HTTP, credentials/query/path-bearing URLs, non-standard ports, missing confirmation, invalid dates, the production Worker, and both the production Pages hostname and its per-deployment `*.hadir-9rq.pages.dev` aliases.
 
 ## Read-only HTTP workload
 

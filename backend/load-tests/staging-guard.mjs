@@ -3,6 +3,16 @@ const PRODUCTION_HOSTS = new Set([
   "hadir-api.abunizar963.workers.dev",
 ]);
 
+const PRODUCTION_HOST_SUFFIXES = [
+  ".hadir-9rq.pages.dev",
+];
+
+function isProductionHost(hostname) {
+  const host = String(hostname || "").toLowerCase();
+  return PRODUCTION_HOSTS.has(host) ||
+    PRODUCTION_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix));
+}
+
 // Pin the API target to the dedicated Worker declared by wrangler.stage.jsonc.
 // A generic hostname containing "stage" is not a sufficient safety boundary.
 const STAGING_API_HOST = "hadir-api-rollout-stage.abunizar963.workers.dev";
@@ -44,8 +54,7 @@ export function resolveStagingLoadTarget({
   const api = parseHttpsOrigin(baseUrl, "HADIR_STAGING_URL");
   const app = parseHttpsOrigin(origin, "HADIR_STAGING_ORIGIN");
 
-  if (PRODUCTION_HOSTS.has(api.hostname.toLowerCase()) ||
-      PRODUCTION_HOSTS.has(app.hostname.toLowerCase()))
+  if (isProductionHost(api.hostname) || isProductionHost(app.hostname))
     throw new Error("Production hosts are forbidden for load testing");
 
   if (api.hostname.toLowerCase() !== STAGING_API_HOST)

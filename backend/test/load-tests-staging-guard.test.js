@@ -31,6 +31,17 @@ test("staging load guard rejects another hostname even when it contains staging"
   );
 });
 
+test("staging load guard rejects per-deployment production Pages aliases", () => {
+  assert.throws(
+    () => target({ origin: "https://fa38fa98.hadir-9rq.pages.dev" }),
+    /Production hosts are forbidden/,
+  );
+  assert.throws(
+    () => target({ origin: "https://another-deployment.hadir-9rq.pages.dev" }),
+    /Production hosts are forbidden/,
+  );
+});
+
 test("staging load guard rejects the production Worker", () => {
   assert.throws(
     () => target({ baseUrl: "https://hadir-api.abunizar963.workers.dev" }),
