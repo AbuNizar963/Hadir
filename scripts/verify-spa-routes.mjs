@@ -60,10 +60,14 @@ for (const modulePath of lazyModules) {
   assert.ok(found, "Lazy route module does not exist: @/" + modulePath);
 }
 
-const redirectSource = await readFile(join(root, "public/_redirects"), "utf8");
-assert.ok(
-  redirectSource.split(/\r?\n/).some((line) => line.trim() === "/* /index.html 200"),
-  "Cloudflare Pages must rewrite deep links to /index.html.",
+// This project deploys a React Router Pages Function. Cloudflare does not
+// apply _redirects rules to requests handled by Pages Functions, and the
+// catch-all 200 rewrite loops back to /index.html. Keep the static redirect
+// file absent and let the framework Worker resolve application routes.
+await assert.rejects(
+  access(join(root, "public/_redirects")),
+  (error) => error?.code === "ENOENT",
+  "Remove the ineffective Cloudflare _redirects catch-all; React Router handles application routing.",
 );
 
 function routeMatches(route, target) {
