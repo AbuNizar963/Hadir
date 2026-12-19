@@ -1,0 +1,191 @@
+export type DiagnosticLevel = "error" | "warning" | "info";
+export type DiagnosticEntry = {
+  schemaVersion: 1;
+  service: "frontend";
+  phase: string;
+  actorRole?: "owner" | "manager" | "employee" | "unknown";
+  durationMs?: number;
+  outcome: "success" | "failed" | "partial" | "rolled_back";
+  errorName?: string;
+  id: string;
+  timestamp: string;
+  level: DiagnosticLevel;
+  code: string;
+  message: string;
+  errorMessage?: string;
+  name?: string;
+  route?: string;
+  page?: string;
+  operation?: string;
+  requestId?: string;
+  count?: number;
+  firstSeen?: string;
+  lastSeen?: string;
+  lastRequestId?: string;
+  context?: Record<string, unknown>;
+};
+
+type DiagnosticContext = Record<string, unknown>;
+type NormalizedError = { name?: string; message: string };
+const KEY = "hadir_diagnostics_v1";
+const MAX_ENTRIES = 300;
+const MAX_TEXT = 4000;
+const DEDUPE_WINDOW_MS = 60_000;
+const SENSITIVE_KEY = /(authorization|bearer|cookie|password|passwd|token|secret|api[-_]?key|session|credential|private[-_]?key)/i;
+const SENSITIVE_VALUE = /(?:bearer\s+|token\s*[=:]\s*|password\s*[=:]\s*|passwd\s*[=:]\s*|secret\s*[=:]\s*|api[-_]?key\s*[=:]\s*|cookie\s*:\s*|x-api-key\s*:\s*|client_secret\s*[=:]\s*|private_key\s*[=:]\s*)[^\s,;]+/gi;
+let installed = false;
+
+function clip(value: string): string {
+  return value.length > MAX_TEXT ? `${value.slice(0, MAX_TEXT)}…` : value;
+}
+
+function safeText(value: string): string {
+  return clip(value.replace(SENSITIVE_VALUE, "[REDACTED]"));
+}
+
+function redact(value: unknown, seen = new WeakSet<object>()): unknown {
+  if (value == null || typeof value === "number" || typeof value === "boolean") return value;
+  if (typeof value === "string") return clip(value.replace(SENSITIVE_VALUE, "[REDACTED]"));
+  if (typeof value === "bigint") return String(value);
+  if (typeof value === "function") return "[function]";
+  if (typeof value !== "object") return String(value);
+  if (seen.has(value)) return "[circular]";
+  seen.add(value);
+  if (Array.isArray(value)) return value.slice(0, 50).map((item) => redact(item, seen));
+  const output: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value as Record<string, unknown>).slice(0, 50))
+    output[key] = SENSITIVE_KEY.test(key) ? "[REDACTED]" : redact(item, seen);
+  return output;
+}
+
+function normalizeError(error: unknown): NormalizedError {
+  if (error instanceof Error) return { name: error.name, message: safeText(error.message || error.name || "Unknown error") };
+  if (typeof error === "string") return { message: safeText(error) };
+  if (error == null) return { message: "Unknown error" };
+  try {
+    const serialized = JSON.stringify(redact(error));
+    return { message: clip(serialized === undefined ? String(error) : serialized) };
+  } catch {
+    return { message: "Unserializable thrown value" };
+  }
+}
+
+function read(): DiagnosticEntry[] {
+  try {
+    if (typeof localStorage === "undefined") return [];
+    const parsed: unknown = JSON.parse(localStorage.getItem(KEY) || "[]");
+    if (!Array.isArray(parsed)) return [];
+    // Drop legacy stack traces and component paths from previously persisted diagnostics.
+    const safeEntries = parsed.slice(0, MAX_ENTRIES).map((entry) => {
+      if (!entry || typeof entry !== "object") return entry;
+      const { stack: _stack, componentStack: _componentStack, ...safeEntry } = entry as Record<string, unknown>;
+      if (safeEntry.context && typeof safeEntry.context === "object") {
+        const { stack: _contextStack, componentStack: _contextComponentStack, ...safeContext } =
+          safeEntry.context as Record<string, unknown>;
+        safeEntry.context = safeContext;
+      }
+      return safeEntry as DiagnosticEntry;
+    });
+    // Rewrite old records immediately so stack traces are not left at rest.
+    if (JSON.stringify(safeEntries) !== JSON.stringify(parsed)) {
+      try {
+        localStorage.setItem(KEY, JSON.stringify(safeEntries));
+      } catch {
+        // Sanitized records remain available in memory when storage is blocked.
+      }
+    }
+    return safeEntries;
+  } catch {
+    return [];
+  }
+}
+
+function createId(): string {
+  try { return crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`; }
+  catch { return String(Date.now()); }
+}
+
+export function recordDiagnostic(
+  level: DiagnosticLevel,
+  code: string,
+  message: string,
+  error?: unknown,
+  context?: DiagnosticContext,
+): DiagnosticEntry {
+  const normalized = normalizeError(error);
+  const redactedContext = context ? (redact(context) as DiagnosticContext) : undefined;
+  const safeContext = redactedContext
+    ? Object.fromEntries(
+        Object.entries(redactedContext).filter(
+          ([key]) => key !== "stack" && key !== "componentStack",
+        ),
+      )
+    : undefined;
+  const entry: DiagnosticEntry = {
+    schemaVersion: 1,
+    service: "frontend",
+    phase: typeof safeContext?.phase === "string" ? safeContext.phase : typeof safeContext?.operation === "string" ? safeContext.operation : "ui",
+    actorRole: ["owner", "manager", "employee", "unknown"].includes(String(safeContext?.actorRole)) ? safeContext?.actorRole as DiagnosticEntry["actorRole"] : undefined,
+    durationMs: typeof safeContext?.durationMs === "number" ? safeContext.durationMs : undefined,
+    outcome: level === "error" ? "failed" : level === "warning" ? "partial" : "success",
+    errorName: normalized.name,
+    id: createId(), timestamp: new Date().toISOString(), level,
+    code: clip(String(code || "UNKNOWN_ERROR")), message: clip(String(message || normalized.message)),
+    errorMessage: normalized.message,
+    name: normalized.name,
+    route: typeof safeContext?.route === "string" ? safeContext.route : undefined,
+    page: typeof safeContext?.page === "string" ? safeContext.page : undefined,
+    operation: typeof safeContext?.operation === "string" ? safeContext.operation : undefined,
+    requestId: typeof safeContext?.requestId === "string" ? safeContext.requestId : normalized.message.match(/\breq_[a-zA-Z0-9_-]{8,64}\b/)?.[0],
+    context: safeContext,
+  };
+  try {
+    if (typeof localStorage !== "undefined") {
+      const existing = read();
+      const duplicateIndex = existing.findIndex((item) =>
+        item.code === entry.code &&
+        item.message === entry.message &&
+        item.operation === entry.operation &&
+        Date.now() - new Date(item.lastSeen || item.timestamp).getTime() <= DEDUPE_WINDOW_MS
+      );
+      if (duplicateIndex >= 0) {
+        const previous = existing[duplicateIndex];
+        const aggregated: DiagnosticEntry = {
+          ...previous,
+          count: (previous.count || 1) + 1,
+          firstSeen: previous.firstSeen || previous.timestamp,
+          lastSeen: entry.timestamp,
+          lastRequestId: entry.requestId || previous.lastRequestId,
+        };
+        existing.splice(duplicateIndex, 1);
+        localStorage.setItem(KEY, JSON.stringify([aggregated, ...existing].slice(0, MAX_ENTRIES)));
+        return aggregated;
+      }
+      entry.count = 1;
+      entry.firstSeen = entry.timestamp;
+      entry.lastSeen = entry.timestamp;
+      entry.lastRequestId = entry.requestId;
+      localStorage.setItem(KEY, JSON.stringify([entry, ...existing].slice(0, MAX_ENTRIES)));
+    }
+  } catch {
+    // Diagnostics must never become a second application failure.
+  }
+  return entry;
+}
+
+export function getDiagnostics(): DiagnosticEntry[] { return read(); }
+export function clearDiagnostics(): void {
+  try { localStorage.removeItem(KEY); } catch { /* Storage may be unavailable. */ }
+}
+
+export function installGlobalDiagnostics(): void {
+  if (installed || typeof window === "undefined") return;
+  installed = true;
+  window.addEventListener("error", (event) => recordDiagnostic("error", "JS_RUNTIME_ERROR", event.message || "حدث خطأ في JavaScript.", event.error, {
+    source: event.filename, line: event.lineno, column: event.colno,
+    route: window.location.pathname, page: document.title, operation: "window.error",
+  }));
+  window.addEventListener("unhandledrejection", (event) => recordDiagnostic("error", "UNHANDLED_PROMISE", "حدث خطأ غير معالج في Promise.", event.reason, {
+    route: window.location.pathname, page: document.title, operation: "window.unhandledrejection",
+  }));
+}
