@@ -81,8 +81,10 @@ function legacyScheduleEmployee(
 
 function requiresScheduleOccurrenceExpansion(
   schedule: ScheduleAssignment["schedule"],
+  defaultTimeZone: string,
 ): boolean {
   if (schedule.kind === "ROTATION") return false;
+  if (schedule.timezone && schedule.timezone !== defaultTimeZone) return true;
   if (!Array.isArray(schedule.segments) || schedule.segments.length === 0) {
     return true;
   }
@@ -149,7 +151,8 @@ export function getDailyRosterScheduleEligibleDates(
     : [getLegacyAssignment()];
 
   const requiresOccurrenceExpansion = effectiveAssignments.some(
-    (assignment) => requiresScheduleOccurrenceExpansion(assignment.schedule),
+    (assignment) =>
+      requiresScheduleOccurrenceExpansion(assignment.schedule, timeZone),
   );
   const occurrences = requiresOccurrenceExpansion
     ? expandScheduleOccurrences(
