@@ -243,20 +243,28 @@ export default {
               413,
               o,
             );
-          const employees = await env.DB.prepare(
-            "SELECT id,avatar FROM employees ORDER BY id",
-          ).all<any>();
           let updated = 0;
+          let cursor = "";
           const bytes = await file.arrayBuffer();
-          for (const employee of (employees.results || []) as any[]) {
-            await replaceEmployeeProfileImage(
-              env,
-              String(employee.id),
-              bytes,
-              { id: String(a.id), role: String(a.role) },
-              String(employee.avatar || ""),
-            );
-            updated++;
+          while (true) {
+            const employees = await env.DB.prepare(
+              "SELECT id,avatar FROM employees WHERE id>? ORDER BY id LIMIT 50",
+            )
+              .bind(cursor)
+              .all<any>();
+            const page = (employees.results || []) as any[];
+            if (page.length === 0) break;
+            for (const employee of page) {
+              await replaceEmployeeProfileImage(
+                env,
+                String(employee.id),
+                bytes,
+                { id: String(a.id), role: String(a.role) },
+                String(employee.avatar || ""),
+              );
+              updated++;
+            }
+            cursor = String(page[page.length - 1].id);
           }
           return json(
             { ok: true, updated, message: `تم تحديث صورة ${updated} موظفًا.` },
