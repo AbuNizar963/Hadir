@@ -38,6 +38,7 @@ type PushSender = (
 
 const MAX_ATTEMPTS = 8;
 const MAX_BATCH_SIZE = 50;
+const OUTBOX_SEND_CONCURRENCY = 5;
 const LEASE_MINUTES = 10;
 const CONFIG_RETRY_MINUTES = 15;
 
@@ -47,6 +48,27 @@ function isoAfter(value: Date, minutes: number): string {
 
 function changed(result: { meta?: { changes?: number } } | undefined): number {
   return Number(result?.meta?.changes || 0);
+}
+
+async function mapLimit<T>(
+  items: T[],
+  limit: number,
+  mapper: (item: T) => Promise<void>,
+): Promise<void> {
+  let cursor = 0;
+  const workerCount = Math.min(limit, items.length);
+
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (cursor < items.length) {
+        const index = cursor;
+        cursor += 1;
+        const item = items[index];
+        if (item === undefined) return;
+        await mapper(item);
+      }
+    }),
+  );
 }
 
 /**
@@ -148,6 +170,7 @@ export async function runNotificationOutbox(
     now?: Date;
     limit?: number;
     send?: PushSender;
+    random?: () => number;
   } = {},
 ): Promise<{
   claimed: number;
@@ -210,19 +233,20 @@ export async function runNotificationOutbox(
     deferred: 0,
   };
   const sender = options.send || sendUserPush;
+  const random = options.random || Math.random;
 
-  for (const row of claimed.results || []) {
+  await mapLimit(claimed.results || [], OUTBOX_SEND_CONCURRENCY, async (row) => {
     if (!row.endpoint || !row.p256dh || !row.auth) {
       if (await markDeadLetter(env, row, leaseToken, atIso, "PUSH_SUBSCRIPTION_MISSING"))
         result.deadLettered += 1;
-      continue;
+      return;
     }
 
     const payload = parsePayload(row.payload_json);
     if (!payload) {
       if (await markDeadLetter(env, row, leaseToken, atIso, "PUSH_PAYLOAD_INVALID"))
         result.deadLettered += 1;
-      continue;
+      return;
     }
 
     let delivery: PushResult;
@@ -233,7 +257,12 @@ export async function runNotificationOutbox(
         payload,
       );
     } catch {
-      delivery = { ok: false, configured: true, status: 0 };
+      delivery = {
+        ok: false,
+        configured: true,
+        status: 0,
+        error: "PUSH_DELIVERY_FAILED",
+      };
     }
 
     if (delivery.ok) {
@@ -246,7 +275,7 @@ export async function runNotificationOutbox(
         .bind(atIso, atIso, row.id, leaseToken)
         .run();
       if (changed(updated) === 1) result.delivered += 1;
-      continue;
+      return;
     }
 
     if (!delivery.configured) {
@@ -260,7 +289,7 @@ export async function runNotificationOutbox(
         .bind(deferredUntil, atIso, row.id, leaseToken)
         .run();
       if (changed(updated) === 1) result.deferred += 1;
-      continue;
+      return;
     }
 
     const status = Number(delivery.status || 0);
@@ -287,11 +316,19 @@ export async function runNotificationOutbox(
             .bind(row.subscription_id)
             .run();
       }
-      continue;
+      return;
     }
 
-    const backoffMinutes = Math.min(360, 2 ** Math.max(0, attempts - 1));
-    const retryAt = isoAfter(at, backoffMinutes);
+    const baseBackoffMs =
+      Math.min(360, 2 ** Math.max(0, attempts - 1)) * 60_000;
+    const jitterLimitMs = Math.min(60_000, Math.floor(baseBackoffMs * 0.25));
+    const randomValue = Number(random());
+    const boundedRandom = Number.isFinite(randomValue)
+      ? Math.min(0.999999, Math.max(0, randomValue))
+      : 0.5;
+    const jitterMs = Math.floor(boundedRandom * (jitterLimitMs + 1));
+    const retryDelayMs = Math.min(360 * 60_000, baseBackoffMs + jitterMs);
+    const retryAt = new Date(at.getTime() + retryDelayMs).toISOString();
     const updated = await env.DB.prepare(
       `UPDATE notification_outbox
           SET status='pending', attempts=?, available_at=?, last_error=?,
@@ -301,7 +338,7 @@ export async function runNotificationOutbox(
       .bind(attempts, retryAt, errorCode, atIso, row.id, leaseToken)
       .run();
     if (changed(updated) === 1) result.retried += 1;
-  }
+  });
 
   return result;
 }

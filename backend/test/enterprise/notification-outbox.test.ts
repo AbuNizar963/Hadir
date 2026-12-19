@@ -1,20 +1,26 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createTestDb } from "./d1";
+import { sendUserPush } from "../../src/push";
 import {
   enqueueNotification,
   retryNotificationDeadLetter,
   runNotificationOutbox,
 } from "../../src/notification-outbox";
 
-async function addSubscription(DB: any, id: string, userId = "employee-1") {
+async function addSubscription(
+  DB: any,
+  id: string,
+  userId = "employee-1",
+  endpoint = `https://push.example.test/${id}`,
+) {
   await DB.prepare(
     "INSERT INTO push_subscriptions(id,user_id,endpoint,p256dh,auth,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
   )
     .bind(
       id,
       userId,
-      `https://push.example.test/${id}`,
+      endpoint,
       "p256dh",
       "auth",
       new Date().toISOString(),
@@ -109,6 +115,28 @@ test("transient push failures are retried with backoff and eventually delivered"
   assert.equal(delivered?.lease_token, null);
 });
 
+test("retry backoff adds bounded deterministic jitter", async () => {
+  const { DB } = createTestDb();
+  await addSubscription(DB, "sub-jitter");
+  await enqueueNotification(DB as any, "employee-1", { title: "Jitter", body: "Retry." });
+
+  const at = new Date(Date.now() + 1_000);
+  const result = await runNotificationOutbox(
+    { DB: DB as any },
+    {
+      now: at,
+      random: () => 0.5,
+      send: async () => ({ ok: false, configured: true, status: 503 }),
+    },
+  );
+
+  assert.equal(result.retried, 1);
+  const pending = await DB.prepare(
+    "SELECT available_at FROM notification_outbox LIMIT 1",
+  ).first<any>();
+  assert.equal(Date.parse(String(pending?.available_at)) - at.getTime(), 67_500);
+});
+
 test("missing VAPID configuration defers delivery without consuming retry attempts", async () => {
   const { DB } = createTestDb();
   await addSubscription(DB, "sub-unconfigured");
@@ -129,14 +157,29 @@ test("missing VAPID configuration defers delivery without consuming retry attemp
 
 test("expired push subscriptions enter dead-letter and can be replayed after resubscription", async () => {
   const { DB } = createTestDb();
-  await addSubscription(DB, "sub-gone");
+  await addSubscription(
+    DB,
+    "sub-gone",
+    "employee-1",
+    "https://fcm.googleapis.com/fcm/send/sub-gone",
+  );
   await enqueueNotification(DB as any, "employee-1", { title: "Device notice", body: "Notice." });
 
   const delivered = await runNotificationOutbox(
     { DB: DB as any },
     {
       now: new Date(Date.now() + 1_000),
-      send: async () => ({ ok: false, configured: true, status: 410 }),
+      send: async (_env, currentSubscription, currentPayload) =>
+        sendUserPush(
+          {
+            VAPID_PUBLIC_KEY: "public-key",
+            VAPID_PRIVATE_KEY: "private-key",
+            VAPID_SUBJECT: "mailto:ops@example.test",
+          },
+          currentSubscription,
+          currentPayload,
+          async () => false,
+        ),
     },
   );
   assert.equal(delivered.deadLettered, 1);
@@ -166,6 +209,39 @@ test("expired push subscriptions enter dead-letter and can be replayed after res
   assert.equal(replay?.last_error, null);
   assert.equal(replay?.dead_lettered_at, null);
   assert.equal(replay?.subscription_id, "sub-replacement");
+});
+
+test("push delivery concurrency stays within the configured batch bound", async () => {
+  const { DB } = createTestDb();
+  for (let index = 0; index < 12; index += 1) {
+    await addSubscription(DB, `sub-concurrent-${index}`);
+  }
+  await enqueueNotification(
+    DB as any,
+    "employee-1",
+    { title: "Batch", body: "Bounded delivery." },
+  );
+
+  let active = 0;
+  let peak = 0;
+  const result = await runNotificationOutbox(
+    { DB: DB as any },
+    {
+      now: new Date(Date.now() + 1_000),
+      send: async () => {
+        active += 1;
+        peak = Math.max(peak, active);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        active -= 1;
+        return { ok: true, configured: true };
+      },
+    },
+  );
+
+  assert.equal(result.claimed, 12);
+  assert.equal(result.delivered, 12);
+  assert.ok(peak > 1);
+  assert.ok(peak <= 5);
 });
 
 test("concurrent cron invocations cannot claim the same active lease", async () => {

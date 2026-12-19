@@ -4,7 +4,7 @@
 
 All notification producers persist the in-app notification and one `notification_outbox` row per currently registered `push_subscriptions` entry in one D1 batch. The in-app notification is therefore retained even when the recipient has no push subscription or VAPID delivery is not configured.
 
-The Worker polls the outbox on its existing five-minute cron. Each invocation claims at most 25 rows by default (hard limit 50) and assigns a ten-minute lease token. A second scheduled invocation cannot claim a row while its lease is active. Expired processing leases become eligible again.
+The Worker polls the outbox on its existing five-minute cron. Each invocation claims at most 25 rows by default (hard limit 50), sends at most five pushes concurrently, and assigns a ten-minute lease token. Each provider request has a 15-second timeout, so the full 50-row batch has a bounded network wait well below the lease window. A second scheduled invocation cannot claim a row while its lease is active. Expired processing leases become eligible again.
 
 ## Browser subscription registration
 
@@ -22,7 +22,7 @@ The Flutter app continues to read in-app notifications through the existing API.
 - `delivered`: push provider accepted the delivery.
 - `dead_letter`: permanent failure or eight unsuccessful delivery attempts.
 
-Network failures, HTTP 408/429, and HTTP 5xx are retried with exponential backoff beginning at one minute and capped at six hours. The current eight-attempt limit means the last scheduled retry delay is 64 minutes. Missing VAPID configuration defers for 15 minutes without consuming an attempt. HTTP 404/410 marks the delivery dead-lettered and removes the expired subscription; the notification and delivery record remain.
+Network failures, request timeouts, HTTP 408/429, and HTTP 5xx are retried with exponential backoff beginning at one minute, up to 25% jitter (at most one minute), and a six-hour cap. The eight-attempt limit makes the last retry's base delay 64 minutes before jitter. Missing VAPID configuration defers for 15 minutes without consuming an attempt. The push provider's `false` result (HTTP 404/410) is normalized to the expired-subscription path: the delivery is dead-lettered and the expired subscription is removed; the notification and delivery record remain.
 
 Delivery is **at-least-once**, not exactly-once. A Worker crash after the push provider accepts a message but before D1 records `delivered` can cause a duplicate on lease recovery. The lease token prevents concurrent active claims but cannot make the external push provider and D1 one distributed transaction.
 
