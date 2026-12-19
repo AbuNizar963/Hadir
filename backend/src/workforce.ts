@@ -85,6 +85,7 @@ async function notify(
   recipientId: string,
   title: string,
   body: string,
+  eventKey: string,
   severity = "info",
   type = "system",
 ) {
@@ -98,6 +99,7 @@ async function notify(
     env.DB,
     recipientId,
     { title, body, url, type, tag: `hadir-${type}` },
+    eventKey,
     severity,
   );
 }
@@ -218,6 +220,7 @@ export async function handleWorkforce(
         m.id,
         "طلب إعادة ربط هاتف",
         `الموظف ${employee.name} (${employee.jobNumber}) يريد إعادة ربط حسابه بهاتف جديد.`,
+        `device-rebind-request:${requestId}`,
         "warning",
         "device-rebind",
       );
@@ -589,6 +592,7 @@ export async function handleWorkforce(
       status === "approved"
         ? "يمكنك الآن تسجيل الدخول من هاتفك الجديد."
         : "لم تتم الموافقة على طلب إعادة الربط.",
+      `device-rebind-decision:${requestId}:${status}`,
       status === "approved" ? "success" : "warning",
       "device-rebind",
     );
@@ -641,6 +645,7 @@ export async function handleWorkforce(
       r.employeeId,
       "مخالفة حضور جديدة",
       `تم تسجيل مخالفة: ${r.type}`,
+      `violation-created:${r.id}`,
       "warning",
       "violation",
     );
@@ -807,6 +812,7 @@ export async function handleWorkforce(
       eid,
       s === "escaped" ? "تم تسجيل الهروب" : "تم تسجيل العودة",
       s === "escaped" ? "تم تسجيل حالة هروب" : "تم تسجيل عودتك للعمل",
+      `escape-event:${r.id}`,
       s === "escaped" ? "danger" : "success",
       "escape",
     );

@@ -51,6 +51,16 @@ function changed(result: { meta?: { changes?: number } } | undefined): number {
   return Number(result?.meta?.changes || 0);
 }
 
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(value),
+  );
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
 async function mapLimit<T>(
   items: T[],
   limit: number,
@@ -80,15 +90,19 @@ export async function enqueueNotification(
   db: D1Database,
   recipientId: string,
   payload: NotificationPushPayload,
+  idempotencyKey: string,
   severity = "info",
 ): Promise<{ notificationId: string; queued: number }> {
   const recipient = String(recipientId || "").trim();
+  const eventKey = String(idempotencyKey || "").trim();
   const title = String(payload.title || "").trim();
   const body = String(payload.body || "");
   if (!recipient) throw new Error("NOTIFICATION_RECIPIENT_REQUIRED");
   if (!title) throw new Error("NOTIFICATION_TITLE_REQUIRED");
+  if (!eventKey) throw new Error("NOTIFICATION_IDEMPOTENCY_KEY_REQUIRED");
+  if (eventKey.length > 200)
+    throw new Error("NOTIFICATION_IDEMPOTENCY_KEY_TOO_LONG");
 
-  const notificationId = crypto.randomUUID();
   const createdAt = new Date().toISOString();
   const type = String(payload.type || severity || "info");
   const persistedPayload: NotificationPushPayload = {
@@ -99,13 +113,34 @@ export async function enqueueNotification(
     type,
   };
   const payloadJson = JSON.stringify(persistedPayload);
+  const dedupeKey = `push:${eventKey}`;
+  const idempotencyPayload = JSON.stringify({
+    severity,
+    payload: persistedPayload,
+  });
+  const idempotencyFingerprint = await sha256Hex(
+    JSON.stringify({
+      recipient,
+      eventKey: dedupeKey,
+      payload: idempotencyPayload,
+    }),
+  );
+  const notificationId = `push_${idempotencyFingerprint}`;
 
   const results = await db.batch([
     db
       .prepare(
+        `INSERT INTO notification_event_dedup
+          (event_key,recipient_id,notification_id,created_at)
+         VALUES (?,?,?,?)
+         ON CONFLICT(event_key,recipient_id) DO NOTHING`,
+      )
+      .bind(dedupeKey, recipient, notificationId, createdAt),
+    db
+      .prepare(
         `INSERT INTO notifications
           (id,recipient_id,user_id,title,body,message,severity,type,created_at)
-         VALUES (?,?,?,?,?,?,?,?,?)`,
+         SELECT ?,?,?,?,?,?,?,?,? WHERE changes()=1`,
       )
       .bind(notificationId, recipient, recipient, title, body, body, severity, type, createdAt),
     db
@@ -115,12 +150,27 @@ export async function enqueueNotification(
            available_at,created_at,updated_at)
          SELECT lower(hex(randomblob(16))), ?, id, ?, 'pending', 0, ?, ?, ?
          FROM push_subscriptions
-         WHERE user_id = ?`,
+         WHERE user_id = ? AND changes()=1`,
       )
       .bind(notificationId, payloadJson, createdAt, createdAt, createdAt, recipient),
   ]);
 
-  return { notificationId, queued: changed(results[1]) };
+  const existing = await db
+    .prepare(
+      `SELECT notification_id
+         FROM notification_event_dedup
+        WHERE event_key=? AND recipient_id=? LIMIT 1`,
+    )
+    .bind(dedupeKey, recipient)
+    .first<{ notification_id: string }>();
+  if (!existing) throw new Error("NOTIFICATION_IDEMPOTENCY_RECORD_MISSING");
+  if (existing.notification_id !== notificationId)
+    throw new Error("NOTIFICATION_IDEMPOTENCY_CONFLICT");
+
+  return {
+    notificationId: existing.notification_id,
+    queued: changed(results[2]),
+  };
 }
 
 function parsePayload(raw: string): NotificationPushPayload | null {

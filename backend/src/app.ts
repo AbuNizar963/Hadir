@@ -102,12 +102,14 @@ async function notify(
   recipientId: string,
   title: string,
   message: string,
+  eventKey: string,
   type = "info",
 ) {
   await enqueueNotification(
     env.DB,
     recipientId,
     { title, body: message, url: "/", tag: `hadir-${type}`, type },
+    eventKey,
     type,
   );
 }
@@ -1279,6 +1281,7 @@ export default {
           employee.id,
           "تسجيل طلب إداري",
           `${actor.name || "الإدارة"} سجّل ${type === "permission" ? "استئذان" : type === "leave" ? "إجازة" : "طلب انصراف"} في حسابك.`,
+          `request-created:${id}`,
           "success",
         ).catch(() => undefined);
       } else {
@@ -1291,6 +1294,7 @@ export default {
             a.id,
             "طلب موظف جديد",
             `${employee.name} أرسل طلب ${type === "permission" ? "استئذان" : type === "leave" ? "إجازة" : "انصراف"}.`,
+            `request-created:${id}`,
             "info",
           );
       }
@@ -1335,6 +1339,7 @@ export default {
         status === "approved"
           ? "تمت الموافقة من قبل المدير أو المالك، يمكنك الآن تأكيد العملية."
           : "تم رفض طلبك من قبل المدير أو المالك.",
+        `request-decision:${id}:${status}`,
         status === "approved" ? "success" : "warning",
       );
       return json({ ok: true, status }, 200, origin);

@@ -43,6 +43,7 @@ test("notification and per-subscription outbox rows are committed together", asy
       url: "/employee",
       type: "info",
     },
+    "request-created:test-shift-1",
     "info",
   );
 
@@ -66,6 +67,124 @@ test("notification and per-subscription outbox rows are committed together", asy
   );
 });
 
+test("duplicate event keys reuse one notification and do not queue again", async () => {
+  const { DB } = createTestDb();
+  await addSubscription(DB, "sub-idempotent");
+  const payload = { title: "Request received", body: "We received your request." };
+
+  const first = await enqueueNotification(
+    DB as any,
+    "employee-1",
+    payload,
+    "request-created:req-1",
+  );
+  const retry = await enqueueNotification(
+    DB as any,
+    "employee-1",
+    payload,
+    "request-created:req-1",
+  );
+
+  assert.equal(retry.notificationId, first.notificationId);
+  assert.equal(first.queued, 1);
+  assert.equal(retry.queued, 0);
+
+  await addSubscription(DB, "sub-added-after-event");
+  const laterRetry = await enqueueNotification(
+    DB as any,
+    "employee-1",
+    payload,
+    "request-created:req-1",
+  );
+  assert.equal(laterRetry.queued, 0);
+  assert.equal(
+    Number((await DB.prepare("SELECT COUNT(*) AS count FROM notifications").first<any>())?.count),
+    1,
+  );
+  assert.equal(
+    Number((await DB.prepare("SELECT COUNT(*) AS count FROM notification_outbox").first<any>())?.count),
+    1,
+  );
+});
+
+test("concurrent enqueue calls for one event create only one notification and delivery", async () => {
+  const { DB } = createTestDb();
+  await addSubscription(DB, "sub-concurrent-event");
+  const payload = { title: "Decision recorded", body: "The request was approved." };
+  const [first, second] = await Promise.all([
+    enqueueNotification(DB as any, "employee-1", payload, "request-decision:req-2"),
+    enqueueNotification(DB as any, "employee-1", payload, "request-decision:req-2"),
+  ]);
+
+  assert.equal(first.notificationId, second.notificationId);
+  assert.equal(first.queued + second.queued, 1);
+  assert.equal(
+    Number((await DB.prepare("SELECT COUNT(*) AS count FROM notifications").first<any>())?.count),
+    1,
+  );
+  assert.equal(
+    Number((await DB.prepare("SELECT COUNT(*) AS count FROM notification_outbox").first<any>())?.count),
+    1,
+  );
+});
+
+test("the same event key cannot be reused with different notification content", async () => {
+  const { DB } = createTestDb();
+  await addSubscription(DB, "sub-payload-conflict");
+  await enqueueNotification(
+    DB as any,
+    "employee-1",
+    { title: "Request received", body: "Original event payload." },
+    "request-created:req-3",
+  );
+
+  await assert.rejects(
+    enqueueNotification(
+      DB as any,
+      "employee-1",
+      { title: "Request changed", body: "Different event payload." },
+      "request-created:req-3",
+    ),
+    /NOTIFICATION_IDEMPOTENCY_CONFLICT/,
+  );
+  assert.equal(
+    Number((await DB.prepare("SELECT COUNT(*) AS count FROM notifications").first<any>())?.count),
+    1,
+  );
+  assert.equal(
+    Number((await DB.prepare("SELECT COUNT(*) AS count FROM notification_outbox").first<any>())?.count),
+    1,
+  );
+});
+
+test("an event key is independently deduplicated for each recipient", async () => {
+  const { DB } = createTestDb();
+  await addSubscription(DB, "sub-employee", "employee-1");
+  await addSubscription(DB, "sub-manager", "manager-1");
+  const payload = { title: "Request received", body: "A request was created." };
+
+  const employee = await enqueueNotification(
+    DB as any,
+    "employee-1",
+    payload,
+    "request-created:req-4",
+  );
+  const manager = await enqueueNotification(
+    DB as any,
+    "manager-1",
+    payload,
+    "request-created:req-4",
+  );
+
+  assert.notEqual(employee.notificationId, manager.notificationId);
+  assert.equal(employee.queued, 1);
+  assert.equal(manager.queued, 1);
+  assert.equal(
+    Number((await DB.prepare("SELECT COUNT(*) AS count FROM notifications").first<any>())?.count),
+    2,
+  );
+});
+
 test("transient push failures are retried with backoff and eventually delivered", async () => {
   const { DB } = createTestDb();
   await addSubscription(DB, "sub-retry");
@@ -73,6 +192,7 @@ test("transient push failures are retried with backoff and eventually delivered"
     DB as any,
     "employee-1",
     { title: "Approval", body: "Approved." },
+    "request-decision:test-1",
     "success",
   );
 
@@ -118,7 +238,12 @@ test("transient push failures are retried with backoff and eventually delivered"
 test("retry backoff adds bounded deterministic jitter", async () => {
   const { DB } = createTestDb();
   await addSubscription(DB, "sub-jitter");
-  await enqueueNotification(DB as any, "employee-1", { title: "Jitter", body: "Retry." });
+  await enqueueNotification(
+    DB as any,
+    "employee-1",
+    { title: "Jitter", body: "Retry." },
+    "test:jitter-1",
+  );
 
   const at = new Date(Date.now() + 1_000);
   const result = await runNotificationOutbox(
@@ -144,6 +269,7 @@ test("429 Retry-After takes precedence over shorter exponential backoff", async 
     DB as any,
     "employee-1",
     { title: "Rate limit", body: "Retry later." },
+    "test:retry-after-1",
   );
 
   const at = new Date(Date.now() + 1_000);
@@ -176,6 +302,7 @@ test("provider Retry-After is capped to a safe 24-hour maximum", async () => {
     DB as any,
     "employee-1",
     { title: "Rate limit cap", body: "Retry later." },
+    "test:retry-after-cap-1",
   );
 
   const at = new Date(Date.now() + 1_000);
@@ -204,7 +331,12 @@ test("provider Retry-After is capped to a safe 24-hour maximum", async () => {
 test("missing VAPID configuration defers delivery without consuming retry attempts", async () => {
   const { DB } = createTestDb();
   await addSubscription(DB, "sub-unconfigured");
-  await enqueueNotification(DB as any, "employee-1", { title: "Notice", body: "Body." });
+  await enqueueNotification(
+    DB as any,
+    "employee-1",
+    { title: "Notice", body: "Body." },
+    "test:unconfigured-1",
+  );
 
   const at = new Date(Date.now() + 1_000);
   const result = await runNotificationOutbox({ DB: DB as any }, { now: at });
@@ -227,7 +359,12 @@ test("expired push subscriptions enter dead-letter and can be replayed after res
     "employee-1",
     "https://fcm.googleapis.com/fcm/send/sub-gone",
   );
-  await enqueueNotification(DB as any, "employee-1", { title: "Device notice", body: "Notice." });
+  await enqueueNotification(
+    DB as any,
+    "employee-1",
+    { title: "Device notice", body: "Notice." },
+    "test:device-notice-1",
+  );
 
   const delivered = await runNotificationOutbox(
     { DB: DB as any },
@@ -284,6 +421,7 @@ test("push delivery concurrency stays within the configured batch bound", async 
     DB as any,
     "employee-1",
     { title: "Batch", body: "Bounded delivery." },
+    "test:batch-1",
   );
 
   let active = 0;
@@ -311,7 +449,12 @@ test("push delivery concurrency stays within the configured batch bound", async 
 test("concurrent cron invocations cannot claim the same active lease", async () => {
   const { DB } = createTestDb();
   await addSubscription(DB, "sub-race");
-  await enqueueNotification(DB as any, "employee-1", { title: "Race", body: "One delivery." });
+  await enqueueNotification(
+    DB as any,
+    "employee-1",
+    { title: "Race", body: "One delivery." },
+    "test:race-1",
+  );
 
   let sends = 0;
   const options = {
