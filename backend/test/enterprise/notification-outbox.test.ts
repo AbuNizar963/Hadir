@@ -529,3 +529,53 @@ test("outbox health reports queue depth, oldest age, retry and expired-lease met
   assert.equal(status.oldestOutstandingAt, iso(12));
   assert.equal(status.oldestOutstandingAgeMs, 12 * 60_000);
 });
+
+test("default outbox batch drains at most 50 rows per tick and preserves bounded send concurrency", async () => {
+  const { DB } = createTestDb();
+  for (let index = 0; index < 60; index += 1) {
+    await addSubscription(DB, `sub-capacity-${index}`);
+  }
+  const queued = await enqueueNotification(
+    DB as any,
+    "employee-1",
+    { title: "Capacity test", body: "Synthetic bounded batch." },
+    "test:capacity-60",
+  );
+  assert.equal(queued.queued, 60);
+
+  const now = new Date(Date.now() + 1_000);
+  let active = 0;
+  let peak = 0;
+  const send = async () => {
+    active += 1;
+    peak = Math.max(peak, active);
+    await Promise.resolve();
+    active -= 1;
+    return { ok: true as const, configured: true as const };
+  };
+
+  const first = await runNotificationOutbox({ DB: DB as any }, { now, send });
+  assert.deepEqual(first, {
+    claimed: 50,
+    delivered: 50,
+    retried: 0,
+    deadLettered: 0,
+    deferred: 0,
+  });
+  assert.ok(peak > 1);
+  assert.ok(peak <= 5);
+
+  const second = await runNotificationOutbox({ DB: DB as any }, { now, send });
+  assert.deepEqual(second, {
+    claimed: 10,
+    delivered: 10,
+    retried: 0,
+    deadLettered: 0,
+    deferred: 0,
+  });
+
+  const status = await getNotificationOutboxStatus({ DB: DB as any }, now);
+  assert.equal(status.pending, 0);
+  assert.equal(status.processing, 0);
+  assert.equal(status.outstanding, 0);
+});
