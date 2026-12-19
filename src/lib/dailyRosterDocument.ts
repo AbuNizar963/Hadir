@@ -158,11 +158,8 @@ export function buildDailyRosterDocument(
       || String(left.employeeName || "").localeCompare(String(right.employeeName || ""), "ar"),
   );
   const allColumns = defaultColumns(template.columns);
-  const hasMeaningfulNotes = rows.some((row) => {
-    const notes = String(row.notes ?? "").trim();
-    return notes !== "" && notes !== "—";
-  });
-  const columns = allColumns.filter((column) => column !== "notes" || hasMeaningfulNotes);
+  // Keep the Notes column visible even when every note cell is empty.
+  const columns = allColumns;
   const title = String(template.title || "جدول المناوبات اليومية").trim() || "جدول المناوبات اليومية";
   const recipient = String(template.recipient || "").trim();
   const signerRank = String(template.signerRank || "").trim();
