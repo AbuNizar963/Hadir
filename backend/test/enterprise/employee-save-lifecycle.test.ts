@@ -380,6 +380,156 @@ test("employee schedule changes are effective-dated and preserve the previous as
 });
 
 
+test("employee grace-period edits preserve advanced multi-segment schedule history", async () => {
+  const d1 = createTestDb();
+  d1.d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY,user_id TEXT NOT NULL,user_type TEXT NOT NULL,role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL,last_seen_at TEXT NOT NULL,revoked_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS employee_checkout_policies (
+      employee_id TEXT PRIMARY KEY,early_checkout_minutes INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL
+    );
+    INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at)
+      VALUES('owner-advanced-schedule','owner-advanced-schedule','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z');
+    INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes)
+      VALUES('emp-advanced-schedule','781','موظف جدول متقدم','active','ADMIN','08:00','17:00','[0,1,2,3,4]',10);
+  `);
+  const today = dayKey(new Date(), "Asia/Damascus");
+  const originalSchedule = {
+    kind: "SPLIT",
+    workDays: [0, 1, 2, 3, 4],
+    segments: [
+      { start: "08:00", end: "12:00" },
+      { start: "14:00", end: "17:00" },
+    ],
+    graceMinutes: 10,
+  };
+  await d1.DB.prepare(
+    "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason) VALUES(?,?,?,?,?,?,?,?,?)",
+  ).bind(
+    "advanced-current",
+    "emp-advanced-schedule",
+    "2020-01-01",
+    null,
+    JSON.stringify(originalSchedule),
+    "p1",
+    "2026-01-01T00:00:00.000Z",
+    "owner-advanced-schedule",
+    "جدول فترتين",
+  ).run();
+
+  const token = "employee-advanced-schedule-preserve-token";
+  await d1.DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind(
+    "session-advanced-schedule",
+    "owner-advanced-schedule",
+    "admin",
+    "owner",
+    await tokenHash(token),
+    new Date().toISOString(),
+    new Date().toISOString(),
+  ).run();
+
+  const response = await employeeSaveGateway.fetch(
+    new Request("https://hadir.test/api/employees/emp-advanced-schedule", {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ gracePeriodMinutes: 15 }),
+    }),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(response.status, 200, await response.text());
+  const rows = await d1.DB.prepare(
+    "SELECT schedule_json AS schedule FROM schedule_assignments WHERE employee_id='emp-advanced-schedule' AND effective_from<=? AND (effective_to IS NULL OR effective_to>=?)",
+  ).bind(today, today).all<any>();
+  assert.equal(rows.results.length, 1);
+  const savedSchedule = JSON.parse(rows.results[0].schedule);
+  assert.equal(savedSchedule.kind, "SPLIT");
+  assert.deepEqual(savedSchedule.segments, originalSchedule.segments);
+  assert.equal(savedSchedule.graceMinutes, 15);
+});
+
+test("employee editor rejects legacy time edits that would flatten an advanced schedule", async () => {
+  const d1 = createTestDb();
+  d1.d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY,user_id TEXT NOT NULL,user_type TEXT NOT NULL,role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL,last_seen_at TEXT NOT NULL,revoked_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS employee_checkout_policies (
+      employee_id TEXT PRIMARY KEY,early_checkout_minutes INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL
+    );
+    INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at)
+      VALUES('owner-advanced-reject','owner-advanced-reject','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z');
+    INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes)
+      VALUES('emp-advanced-reject','782','موظف جدول متقدم','active','ADMIN','08:00','17:00','[0,1,2,3,4]',10);
+  `);
+  const today = dayKey(new Date(), "Asia/Damascus");
+  await d1.DB.prepare(
+    "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason) VALUES(?,?,?,?,?,?,?,?,?)",
+  ).bind(
+    "advanced-reject-current",
+    "emp-advanced-reject",
+    "2020-01-01",
+    null,
+    JSON.stringify({
+      kind: "SPLIT",
+      workDays: [0, 1, 2, 3, 4],
+      segments: [{ start: "08:00", end: "12:00" }, { start: "14:00", end: "17:00" }],
+    }),
+    "p1",
+    "2026-01-01T00:00:00.000Z",
+    "owner-advanced-reject",
+    "جدول فترتين",
+  ).run();
+
+  const token = "employee-advanced-schedule-reject-token";
+  await d1.DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind(
+    "session-advanced-reject",
+    "owner-advanced-reject",
+    "admin",
+    "owner",
+    await tokenHash(token),
+    new Date().toISOString(),
+    new Date().toISOString(),
+  ).run();
+
+  const response = await employeeSaveGateway.fetch(
+    new Request("https://hadir.test/api/employees/emp-advanced-reject", {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ name: "يجب ألا يتغير", workStartTime: "09:00" }),
+    }),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(response.status, 409, await response.text());
+  const employee = await d1.DB.prepare(
+    "SELECT name,work_start_time AS workStartTime FROM employees WHERE id='emp-advanced-reject'",
+  ).first<any>();
+  assert.equal(employee?.name, "موظف جدول متقدم");
+  assert.equal(employee?.workStartTime, "08:00");
+  const schedule = await d1.DB.prepare(
+    "SELECT effective_from AS effectiveFrom,effective_to AS effectiveTo FROM schedule_assignments WHERE id='advanced-reject-current'",
+  ).first<any>();
+  assert.equal(schedule?.effectiveFrom, "2020-01-01");
+  assert.equal(schedule?.effectiveTo, null);
+});
+
+
 test("editing employee details does not rewrite an unchanged schedule or collide with a future assignment", async () => {
   const d1 = createTestDb();
   d1.d1.exec("ALTER TABLE employees ADD COLUMN phone TEXT;");
