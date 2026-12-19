@@ -270,20 +270,6 @@ test("monthly simple fixed schedules use the same effective workdays as single-d
     [fixedSchedule],
     "Asia/Damascus",
   );
-  const expected: string[] = [];
-
-  for (let day = 1; day <= 31; day += 1) {
-    const rosterDate = `2026-12-${String(day).padStart(2, "0")}`;
-    const result = validateDailyRosterEmployee(
-      fixedEmployee,
-      "مناوب دوريات",
-      rosterDate,
-      [fixedSchedule],
-      "Asia/Damascus",
-    );
-    if (result.ok) expected.push(rosterDate);
-  }
-
   assert.deepEqual([...monthly].sort(), [
     "2026-12-02",
     "2026-12-07",
