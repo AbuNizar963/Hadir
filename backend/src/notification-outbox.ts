@@ -232,7 +232,10 @@ export async function runNotificationOutbox(
 }> {
   const at = options.now || new Date();
   const atIso = at.toISOString();
-  const limit = Math.max(1, Math.min(MAX_BATCH_SIZE, Math.floor(options.limit || 25)));
+  const requestedLimit = Number.isFinite(options.limit)
+    ? Math.floor(Number(options.limit))
+    : MAX_BATCH_SIZE;
+  const limit = Math.max(1, Math.min(MAX_BATCH_SIZE, requestedLimit));
   const leaseToken = crypto.randomUUID();
   const leaseUntil = isoAfter(at, LEASE_MINUTES);
 
