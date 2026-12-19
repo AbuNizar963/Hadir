@@ -28,7 +28,7 @@ Delivery is **at-least-once**, not exactly-once. A Worker crash after the push p
 
 ## Queue health metrics
 
-The existing five-minute Worker poll logs both the per-run delivery counters and an aggregate queue-health snapshot when work is pending or a failure state exists. The snapshot contains pending/ready/retrying counts, active processing rows, expired leases, dead letters, and the age of the oldest pending/outstanding delivery. It contains no push endpoints or notification payloads. These measurements are intended to establish actual arrival/backlog and drain behavior before changing the 25-row default batch or five-worker concurrency; no throughput limit is raised by this instrumentation.
+The existing five-minute Worker poll logs both the per-run delivery counters and an aggregate queue-health snapshot when work is pending or a failure state exists. The snapshot contains pending/ready/retrying counts, active processing rows, expired leases, dead letters, and the age of the oldest pending/outstanding delivery. It contains no push endpoints or notification payloads. Comparing successive snapshots with the per-run delivered/retried counters allows arrival, backlog, and drain trends to be estimated before changing the 25-row default batch or five-worker concurrency; no throughput limit is raised by this instrumentation.
 
 ## Owner operations
 
