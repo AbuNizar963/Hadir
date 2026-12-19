@@ -5,7 +5,10 @@ import {
   runAutomaticAttendance,
 } from "./automaticAttendance";
 import { resetSystemData } from "./test-data-reset";
-import { handleProfileImageRequest } from "./r2";
+import {
+  handleProfileImageRequest,
+  replaceEmployeeProfileImage,
+} from "./r2";
 import { clearEmployeeDevice } from "./deviceSecurity";
 import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
 import { isSessionExpired } from "./session-expiry";
@@ -240,28 +243,28 @@ export default {
               413,
               o,
             );
-          const employees = await env.DB.prepare(
-            "SELECT id FROM employees",
-          ).all<any>();
           let updated = 0;
+          let cursor = "";
           const bytes = await file.arrayBuffer();
-          for (const employee of (employees.results || []) as any[]) {
-            const key = `employees/${employee.id}/avatar.webp`;
-            await env.PROFILE_IMAGES.put(key, bytes, {
-              httpMetadata: {
-                contentType: "image/webp",
-                cacheControl: "private, max-age=31536000, immutable",
-              },
-              customMetadata: {
-                employeeId: String(employee.id),
-                uploadedBy: String(a.id),
-                bulkUpdate: "true",
-              },
-            });
-            await env.DB.prepare("UPDATE employees SET avatar=? WHERE id=?")
-              .bind(key, employee.id)
-              .run();
-            updated++;
+          while (true) {
+            const employees = await env.DB.prepare(
+              "SELECT id,avatar FROM employees WHERE id>? ORDER BY id LIMIT 50",
+            )
+              .bind(cursor)
+              .all<any>();
+            const page = (employees.results || []) as any[];
+            if (page.length === 0) break;
+            for (const employee of page) {
+              await replaceEmployeeProfileImage(
+                env,
+                String(employee.id),
+                bytes,
+                { id: String(a.id), role: String(a.role) },
+                String(employee.avatar || ""),
+              );
+              updated++;
+            }
+            cursor = String(page[page.length - 1].id);
           }
           return json(
             { ok: true, updated, message: `تم تحديث صورة ${updated} موظفًا.` },
@@ -588,7 +591,7 @@ export default {
         let phone: string | null = null;
         if (hasPhone) {
           const validation = validateEmployeePhone(b.phone);
-          if (!validation.ok)
+          if ("error" in validation)
             return json({ error: validation.error }, 400, o);
           phone = validation.phone;
         }
