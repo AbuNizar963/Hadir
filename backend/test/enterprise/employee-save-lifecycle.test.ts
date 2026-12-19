@@ -250,7 +250,7 @@ test("employee status updates atomically append suspend and resume lifecycle eve
   ).all<any>();
   assert.deepEqual(
     finalEvents.results.map((row: any) => row.eventType),
-    ["SUSPEND", "RESUME", "TERMINATE", "REHIRE"],
+    ["SUSPEND", "RESUME", "TRANSFER", "TERMINATE", "REHIRE"],
   );
   assert.ok(finalEvents.results.every((row: any) => String(row.reason).trim().length > 0));
 });
