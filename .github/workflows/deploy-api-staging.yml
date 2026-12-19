@@ -1,0 +1,119 @@
+name: Deploy Hadir API Staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Type DEPLOY_STAGING to deploy only the isolated staging Worker
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hadir-api-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'DEPLOY_STAGING'
+    runs-on: ubuntu-latest
+    environment: staging
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_STAGE_WORKER_DEPLOY_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      JWT_SECRET: ${{ secrets.HADIR_STAGE_JWT_SECRET }}
+      OWNER_RECOVERY_CODE: ${{ secrets.HADIR_STAGE_OWNER_RECOVERY_CODE }}
+      VAPID_PUBLIC_KEY: ${{ secrets.HADIR_STAGE_VAPID_PUBLIC_KEY }}
+      VAPID_PRIVATE_KEY: ${{ secrets.HADIR_STAGE_VAPID_PRIVATE_KEY }}
+      VAPID_SUBJECT: ${{ secrets.HADIR_STAGE_VAPID_SUBJECT }}
+    steps:
+      - name: Require explicit staging-only confirmation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/main"
+          test "${{ inputs.confirmation }}" = "DEPLOY_STAGING"
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test -n "$JWT_SECRET"
+          test -n "$OWNER_RECOVERY_CODE"
+          test -n "$VAPID_PUBLIC_KEY"
+          test -n "$VAPID_PRIVATE_KEY"
+          test -n "$VAPID_SUBJECT"
+          test "${#JWT_SECRET}" -ge 32
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci --no-audit --no-fund
+
+      - name: Validate isolated staging Worker bundle
+        working-directory: backend
+        run: npx wrangler deploy --dry-run --config wrangler.stage.jsonc
+
+      - name: Require the complete staging D1 migration ledger
+        working-directory: backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          raw="$(npx wrangler d1 execute hadir-rollout-stage-20261203 --remote --json --command 'SELECT COUNT(*) AS applied FROM d1_migrations' --config wrangler.stage.jsonc)"
+          python - "$raw" <<'PY'
+          import json,sys
+          payload=json.loads(sys.argv[1])
+          rows=[]
+          for item in payload if isinstance(payload,list) else [payload]:
+              rows.extend(item.get("results") or [])
+          if not rows or int(rows[0].get("applied", -1)) != 39:
+              actual=rows[0].get("applied") if rows else "unavailable"
+              raise SystemExit(f"Staging Worker deployment blocked: expected 39 applied staging migrations, found {actual}.")
+          print("Staging D1 migration ledger is complete (39 entries).")
+          PY
+
+      - name: Prepare isolated staging Worker secrets
+        working-directory: backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python - <<'PY'
+          import json,os
+          values={
+            "JWT_SECRET":os.environ["JWT_SECRET"],
+            "OWNER_RECOVERY_CODE":os.environ["OWNER_RECOVERY_CODE"],
+            "VAPID_PUBLIC_KEY":os.environ["VAPID_PUBLIC_KEY"],
+            "VAPID_PRIVATE_KEY":os.environ["VAPID_PRIVATE_KEY"],
+            "VAPID_SUBJECT":os.environ["VAPID_SUBJECT"],
+          }
+          with open(".stage-secrets.json","w",encoding="utf-8") as f:
+              json.dump(values,f)
+          PY
+
+      - name: Deploy isolated staging Worker
+        working-directory: backend
+        run: npx wrangler deploy --config wrangler.stage.jsonc --secrets-file .stage-secrets.json
+
+      - name: Verify staging Worker health and D1 binding
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="https://hadir-api-rollout-stage.abunizar963.workers.dev"
+          curl -fsS --retry 8 --retry-delay 3 --retry-all-errors "$url/api/health" -o /tmp/hadir-stage-health.json
+          cat /tmp/hadir-stage-health.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          data=json.loads(Path("/tmp/hadir-stage-health.json").read_text(encoding="utf-8"))
+          if data.get("ok") is not True or data.get("d1") is not True:
+              raise SystemExit(f"Staging Worker health/D1 check failed: {data}")
+          print("Isolated staging Worker and D1 health check passed.")
+          PY
+
+      - name: Remove temporary staging secrets file
+        if: always()
+        working-directory: backend
+        run: rm -f .stage-secrets.json
