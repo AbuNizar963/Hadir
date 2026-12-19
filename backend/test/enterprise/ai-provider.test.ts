@@ -257,19 +257,22 @@ test("Workers AI deadline returns 504 for a binding call that never resolves", a
   const started = new Promise<void>((resolve) => {
     markStarted = resolve;
   });
-  const responsePromise = handleAI(aiRequest("cloudflare-workers-ai"), {
-    AI: {
-      async run() {
-        markStarted();
-        return await new Promise<never>(() => undefined);
+  try {
+    const responsePromise = handleAI(aiRequest("cloudflare-workers-ai"), {
+      AI: {
+        async run() {
+          markStarted();
+          return await new Promise<never>(() => undefined);
+        },
       },
-    },
-  });
-  await started;
-  t.mock.timers.tick(10_000);
-  const response = await responsePromise;
-  assert.equal(response.status, 504);
-  t.mock.timers.reset();
+    });
+    await started;
+    t.mock.timers.tick(10_000);
+    const response = await responsePromise;
+    assert.equal(response.status, 504);
+  } finally {
+    t.mock.timers.reset();
+  }
 });
 
 test("Workers AI request cancellation returns 499 without invoking another provider", async () => {
