@@ -2,16 +2,23 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "hadir-api-rollout-stage",
   "main": "src/attendance-challenge-gateway.ts",
-  "compatibility_date": "2026-08-18",
-  "compatibility_flags": ["nodejs_compat", "enable_request_signal"],
+  "compatibility_date": "2026-08-28",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "enable_request_signal"
+  ],
   "account_id": "7c2f371786ada855f514d223e48daa72",
   "workers_dev": true,
   "preview_urls": false,
   "vars": {
     "APP_TIMEZONE": "Asia/Damascus"
   },
-  "ai": { "binding": "AI" },
-  "browser": { "binding": "BROWSER" },
+  "ai": {
+    "binding": "AI"
+  },
+  "browser": {
+    "binding": "BROWSER"
+  },
   "d1_databases": [
     {
       "binding": "DB",
@@ -21,18 +28,53 @@
     }
   ],
   "r2_buckets": [
-    { "binding": "PROFILE_IMAGES", "bucket_name": "hadir-stage-profile-images" },
-    { "binding": "REPORT_ARCHIVES", "bucket_name": "hadir-stage-report-archives" },
-    { "binding": "LEAVE_ATTACHMENTS", "bucket_name": "hadir-stage-leave-attachments" }
+    {
+      "binding": "PROFILE_IMAGES",
+      "bucket_name": "hadir-stage-profile-images"
+    },
+    {
+      "binding": "REPORT_ARCHIVES",
+      "bucket_name": "hadir-stage-report-archives"
+    },
+    {
+      "binding": "LEAVE_ATTACHMENTS",
+      "bucket_name": "hadir-stage-leave-attachments"
+    }
   ],
   "durable_objects": {
-    "bindings": [{ "name": "REALTIME", "class_name": "HadirRealtime" }]
+    "bindings": [
+      {
+        "name": "REALTIME",
+        "class_name": "HadirRealtime"
+      }
+    ]
   },
   "migrations": [
-    { "tag": "v1-realtime", "new_sqlite_classes": ["HadirRealtime"] }
+    {
+      "tag": "v1-realtime",
+      "new_sqlite_classes": [
+        "HadirRealtime"
+      ]
+    }
   ],
+  "triggers": {
+    "crons": [
+      "* * * * *",
+      "*/5 * * * *",
+      "0 12 1 * *"
+    ]
+  },
   "observability": {
     "enabled": true,
-    "redact_query_string": true
+    "redact_query_string": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.05
+    }
   }
 }
