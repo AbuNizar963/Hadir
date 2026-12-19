@@ -306,6 +306,13 @@ export default function ManagerDailyRoster() {
     [specialtyOrder],
   );
   const selectedSpecialtySet = useMemo(() => new Set(selectedSpecialties), [selectedSpecialties]);
+  const orderedSelectedSpecialties = useMemo(
+    () => [...selectedSpecialties].sort((left, right) =>
+      (specialtyOrderIndex.get(left) ?? Number.MAX_SAFE_INTEGER)
+        - (specialtyOrderIndex.get(right) ?? Number.MAX_SAFE_INTEGER)
+      || left.localeCompare(right, "ar")),
+    [selectedSpecialties, specialtyOrderIndex],
+  );
   const filteredSpecialties = useMemo(() => specialties.filter((item) => item.toLocaleLowerCase("ar").includes(specialtySearch.trim().toLocaleLowerCase("ar"))), [specialties, specialtySearch]);
   const employeesForSpecialties = useMemo(
     () => selectedSpecialties.length
@@ -869,7 +876,7 @@ export default function ManagerDailyRoster() {
               <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">لا يوجد موظفون مطابقون لبحثك ومجدولون خلال هذا الشهر.</p>
             ) : (
               <div className="space-y-3">
-                {selectedSpecialties.map((specialty) => {
+                {orderedSelectedSpecialties.map((specialty) => {
                   const candidates = filteredScheduledEmployees.filter((employee) => (employee.specialties || []).map(String).includes(specialty));
                   if (!candidates.length) return null;
                   return (
