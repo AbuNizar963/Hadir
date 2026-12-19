@@ -202,6 +202,21 @@ def verify_worker_deployment_migration_gate() -> None:
         "production API deployment must be restricted to the main branch",
     )
 
+    for workflow_name in ("deploy-api.yml", "deploy-frontend.yml"):
+        deployment_path = (
+            Path(__file__).resolve().parents[2]
+            / ".github"
+            / "workflows"
+            / workflow_name
+        )
+        deployment = deployment_path.read_text(encoding="utf-8")
+        require(
+            "confirm_production_deploy:" in deployment
+            and "default: NO" in deployment
+            and "inputs.confirm_production_deploy == 'YES'" in deployment,
+            f"{workflow_name} must require an explicit YES confirmation before a manual production deploy",
+        )
+
 
 def table_columns(db: sqlite3.Connection, table: str) -> list[str]:
     return [str(row[1]) for row in db.execute(f'PRAGMA table_info("{table}")')]
