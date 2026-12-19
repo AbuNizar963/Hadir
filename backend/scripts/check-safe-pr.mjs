@@ -396,7 +396,7 @@ const safeReadOnlyD1Commands = [
 ];
 const safeStageDryRunCommand = /^\s*(?:run:\s*)?npx\s+wrangler\s+deploy\s+--dry-run\s+--config\s+wrangler\.stage\.jsonc\s+--outdir\s+\/tmp\/hadir-stage-worker\s*$/i;
 const safeStageDeployCommand = /^\s*(?:run:\s*)?npx\s+wrangler\s+deploy\s+--config\s+wrangler\.stage\.jsonc\s+--secrets-file\s+\.stage-secrets\.json\s*$/i;
-const safeStageMigrationLedgerRead = /^\s*raw="\$\(npx\s+wrangler\s+d1\s+execute\s+hadir-rollout-stage-20261203\s+--remote\s+--json\s+--command\s+'SELECT\s+COUNT\(\*\)\s+AS\s+applied\s+FROM\s+d1_migrations'\s+--config\s+wrangler\.stage\.jsonc\)"\s*$/i;
+const safeStageMigrationLedgerRead = /^\s*raw="\$\(npx\s+wrangler\s+d1\s+execute\s+hadir-rollout-stage-20261203\s+--remote\s+--json\s+--command\s+'SELECT\s+name\s+FROM\s+d1_migrations\s+ORDER\s+BY\s+name'\s+--config\s+wrangler\.stage\.jsonc\)"\s*$/i;
 const productionReportingPreflightPath = "backend/scripts/verify_production_reporting_schema.py";
 const expectedReportingPreflightSql = [
   "SELECT",

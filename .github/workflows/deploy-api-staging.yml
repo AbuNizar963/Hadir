@@ -61,18 +61,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          raw="$(npx wrangler d1 execute hadir-rollout-stage-20261203 --remote --json --command 'SELECT COUNT(*) AS applied FROM d1_migrations' --config wrangler.stage.jsonc)"
-          python - "$raw" <<'PY'
-          import json,sys
-          payload=json.loads(sys.argv[1])
-          rows=[]
-          for item in payload if isinstance(payload,list) else [payload]:
-              rows.extend(item.get("results") or [])
-          if not rows or int(rows[0].get("applied", -1)) != 39:
-              actual=rows[0].get("applied") if rows else "unavailable"
-              raise SystemExit(f"Staging Worker deployment blocked: expected 39 applied staging migrations, found {actual}.")
-          print("Staging D1 migration ledger is complete (39 entries).")
-          PY
+          raw="$(npx wrangler d1 execute hadir-rollout-stage-20261203 --remote --json --command 'SELECT name FROM d1_migrations ORDER BY name' --config wrangler.stage.jsonc)"
+          python scripts/verify_stage_migration_ledger.py "$raw"
 
       - name: Prepare isolated staging Worker secrets
         working-directory: backend
