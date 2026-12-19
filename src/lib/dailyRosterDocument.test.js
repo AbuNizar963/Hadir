@@ -85,6 +85,22 @@ test("daily roster specialty rows follow the configured settings order", () => {
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
 });
 
+test("daily roster specialty ordering normalizes saved labels before applying settings order", () => {
+  const built = buildDailyRosterDocument({
+    ...emptyRoster,
+    specialtyOrder: ["ضابط مناوب", "برقيات"],
+    assignments: [
+      { id: "telegram", rosterDate: "2026-12-01", specialty: "برقيات  ", employeeId: "2", employeeName: "الموظف الثاني", sortOrder: 0 },
+      { id: "duty", rosterDate: "2026-12-01", specialty: "ضابط   مناوب", employeeId: "1", employeeName: "الموظف الأول", sortOrder: 0 },
+    ],
+  });
+  const dutyIndex = built.html.indexOf("ضابط   مناوب");
+  const telegramIndex = built.html.indexOf("برقيات  ");
+  assert.ok(dutyIndex >= 0);
+  assert.ok(telegramIndex >= 0);
+  assert.ok(dutyIndex < telegramIndex);
+});
+
 test("daily roster prints employee, specialty, phone, and notes", () => {
   const built = buildDailyRosterDocument({
     ...emptyRoster,
