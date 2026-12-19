@@ -156,6 +156,7 @@ async function notify(
   recipientId: string,
   title: string,
   body: string,
+  eventKey: string,
   type = "warning",
 ) {
   await enqueueNotification(
@@ -168,6 +169,7 @@ async function notify(
       type,
       tag: "hadir-device-rebind",
     },
+    eventKey,
     type,
   );
 }
@@ -276,6 +278,7 @@ export async function handleDeviceRebind(
       String(manager.id),
       "طلب إعادة ربط هاتف",
       `الموظف ${employee.name} (${employee.jobNumber}) يريد إعادة ربط حسابه بهاتف جديد.`,
+      `device-rebind-request:${requestId}`,
     );
   return json(
     {
