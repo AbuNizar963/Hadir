@@ -97,18 +97,24 @@ function requiresScheduleOccurrenceExpansion(
       String(segment.start || ""),
     );
     if (!startMatch) return true;
-    const startMinutes = Number(startMatch[1]) * 60 + Number(startMatch[2]);
+    const startHour = Number(startMatch[1]);
+    const startMinute = Number(startMatch[2]);
+    if (startHour > 23 || startMinute > 59) return true;
+    const startMinutes = startHour * 60 + startMinute;
 
+    // Duration-based segments can cross a local-day boundary during daylight
+    // saving transitions, so keep them on the full occurrence-expansion path.
     const duration = Number(segment.durationMinutes);
-    if (Number.isFinite(duration) && duration > 0) {
-      return startMinutes + duration > 24 * 60;
-    }
+    if (Number.isFinite(duration) && duration > 0) return true;
 
     const endMatch = /^(\d{1,2}):(\d{2})$/.exec(
       String(segment.end || segment.start || ""),
     );
     if (!endMatch) return true;
-    const endMinutes = Number(endMatch[1]) * 60 + Number(endMatch[2]);
+    const endHour = Number(endMatch[1]);
+    const endMinute = Number(endMatch[2]);
+    if (endHour > 23 || endMinute > 59) return true;
+    const endMinutes = endHour * 60 + endMinute;
     return endMinutes <= startMinutes;
   });
 }
