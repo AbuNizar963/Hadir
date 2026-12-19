@@ -3,6 +3,15 @@ name: Deploy Hadir Frontend
 # Cloudflare Pages auto-deploys main through its GitHub integration. This manual workflow provides a controlled alternate deploy and post-deploy verification.
 on:
   workflow_dispatch:
+    inputs:
+      confirm_production_deploy:
+        description: "Choose YES to authorize this production deployment."
+        required: true
+        type: choice
+        options:
+          - NO
+          - YES
+        default: NO
 
 permissions:
   contents: read
@@ -20,7 +29,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.confirm_production_deploy == 'YES'
     runs-on: ubuntu-latest
     environment: production
     steps:
