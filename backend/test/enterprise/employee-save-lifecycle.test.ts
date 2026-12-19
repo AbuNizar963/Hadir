@@ -461,7 +461,7 @@ test("employee grace-period edits preserve advanced multi-segment schedule histo
   assert.deepEqual(savedSchedule.segments, originalSchedule.segments);
   assert.equal(savedSchedule.graceMinutes, 15);
   const lifecycle = await d1.DB.prepare(
-    "SELECT data_json AS dataJson FROM employee_lifecycle_events WHERE employee_id='emp-advanced-schedule' AND event_type='TRANSFER' ORDER BY created_at DESC LIMIT 1",
+    "SELECT data_json AS dataJson FROM employee_lifecycle_events WHERE employee_id='emp-advanced-schedule' AND event_type='TRANSFER' AND data_json LIKE '%\\"source\\":\\"employee-save\\"%' ORDER BY created_at DESC LIMIT 1",
   ).first<any>();
   assert.ok(lifecycle?.dataJson);
   const transferChanges = JSON.parse(lifecycle.dataJson).transferChanges;
