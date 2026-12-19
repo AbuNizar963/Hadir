@@ -20,6 +20,16 @@ assert.equal(
   "same-origin browser request must pass",
 );
 assert.equal(
+  isCrossOriginProxyRequest(
+    new Request(`${HADIR_STAGING_APP_ORIGIN}/api/auth/login`, {
+      method: "POST",
+      headers: { origin: HADIR_STAGING_APP_ORIGIN },
+    }),
+  ),
+  false,
+  "same-origin browser request from the dedicated staging Pages origin must pass",
+);
+assert.equal(
   isCrossOriginProxyRequest(request({ origin: "https://evil.example" })),
   true,
   "cross-origin Origin must be rejected",
