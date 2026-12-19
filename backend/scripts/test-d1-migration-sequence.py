@@ -165,6 +165,8 @@ def verify_worker_deployment_migration_gate() -> None:
         "0058_device_rebind_hardening.sql",
         "0059_approved_device_target.sql",
         "0060_remove_reintroduced_device_fingerprint_index.sql",
+        "0061_employee_directory_order_indexes.sql",
+        "0062_remove_redundant_employee_scope_index.sql",
     ]
     require(
         configured == required,
@@ -183,6 +185,8 @@ def verify_worker_deployment_migration_gate() -> None:
         "0058_device_rebind_hardening.sql",
         "0059_approved_device_target.sql",
         "0060_remove_reintroduced_device_fingerprint_index.sql",
+        "0061_employee_directory_order_indexes.sql",
+        "0062_remove_redundant_employee_scope_index.sql",
     ):
         require(
             production_migration_workflow.count(f'"{migration}"') == 2,
