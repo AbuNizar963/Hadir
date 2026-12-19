@@ -103,7 +103,6 @@ export async function enqueueNotification(
   if (eventKey.length > 200)
     throw new Error("NOTIFICATION_IDEMPOTENCY_KEY_TOO_LONG");
 
-  const notificationId = crypto.randomUUID();
   const createdAt = new Date().toISOString();
   const type = String(payload.type || severity || "info");
   const persistedPayload: NotificationPushPayload = {
@@ -119,23 +118,24 @@ export async function enqueueNotification(
     severity,
     payload: persistedPayload,
   });
-  const idempotencyFingerprint = await sha256Hex(idempotencyPayload);
+  const idempotencyFingerprint = await sha256Hex(
+    JSON.stringify({
+      recipient,
+      eventKey: dedupeKey,
+      payload: idempotencyPayload,
+    }),
+  );
+  const notificationId = `push_${idempotencyFingerprint}`;
 
   const results = await db.batch([
     db
       .prepare(
         `INSERT INTO notification_event_dedup
-          (event_key,recipient_id,notification_id,created_at,idempotency_fingerprint)
-         VALUES (?,?,?,?,?)
+          (event_key,recipient_id,notification_id,created_at)
+         VALUES (?,?,?,?)
          ON CONFLICT(event_key,recipient_id) DO NOTHING`,
       )
-      .bind(
-        dedupeKey,
-        recipient,
-        notificationId,
-        createdAt,
-        idempotencyFingerprint,
-      ),
+      .bind(dedupeKey, recipient, notificationId, createdAt),
     db
       .prepare(
         `INSERT INTO notifications
@@ -157,14 +157,14 @@ export async function enqueueNotification(
 
   const existing = await db
     .prepare(
-      `SELECT notification_id,idempotency_fingerprint
+      `SELECT notification_id
          FROM notification_event_dedup
         WHERE event_key=? AND recipient_id=? LIMIT 1`,
     )
     .bind(dedupeKey, recipient)
-    .first<{ notification_id: string; idempotency_fingerprint: string | null }>();
+    .first<{ notification_id: string }>();
   if (!existing) throw new Error("NOTIFICATION_IDEMPOTENCY_RECORD_MISSING");
-  if (existing.idempotency_fingerprint !== idempotencyFingerprint)
+  if (existing.notification_id !== notificationId)
     throw new Error("NOTIFICATION_IDEMPOTENCY_CONFLICT");
 
   return {

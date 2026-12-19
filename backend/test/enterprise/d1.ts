@@ -280,12 +280,6 @@ export class TestD1 {
         "utf8",
       ),
     );
-    this.exec(
-      readFileSync(
-        resolve(process.cwd(), "migrations/0060_notification_outbox_idempotency.sql"),
-        "utf8",
-      ),
-    );
   }
 
   exec(sql: string): void {
