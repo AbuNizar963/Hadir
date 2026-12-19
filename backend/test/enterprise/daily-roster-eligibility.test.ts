@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { validateDailyRosterEmployee } from "../src/daily-roster-eligibility";
-import type { ScheduleAssignment } from "../src/enterprise/types";
+import { validateDailyRosterEmployee } from "../../src/daily-roster-eligibility";
+import type { ScheduleAssignment } from "../../src/enterprise/types";
 
 const oldSchedule: ScheduleAssignment = {
   id: "old-schedule",
