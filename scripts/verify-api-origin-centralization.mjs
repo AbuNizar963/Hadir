@@ -23,10 +23,14 @@ assert.ok(frontendResolver.includes("resolveHadirApiOrigin"));
 assert.ok(frontendResolver.includes("window.location.origin"));
 assert.ok(frontendResolver.includes("VITE_API_URL"));
 const pagesProxy = readFileSync(join(root, "functions/api/[[path]].ts"), "utf8");
-assert.ok(pagesProxy.includes("HADIR_PRODUCTION_API_ORIGIN"));
-assert.ok(pagesProxy.includes("HADIR_PRODUCTION_APP_ORIGIN"));
+assert.ok(pagesProxy.includes("resolveProxyApiOrigin"));
 assert.ok(pagesProxy.includes("isCrossOriginProxyRequest"));
+assert.ok(pagesProxy.includes('headers.set("origin", requestOrigin)'));
 assert.ok(pagesProxy.includes("response.status === 101"), "Pages proxy must preserve realtime WebSocket upgrades");
+const proxyOriginGuard = readFileSync(join(root, "shared/proxy-origin-guard.mjs"), "utf8");
+assert.ok(proxyOriginGuard.includes("HADIR_PRODUCTION_API_ORIGIN"));
+assert.ok(proxyOriginGuard.includes("HADIR_PRODUCTION_APP_ORIGIN"));
+assert.ok(proxyOriginGuard.includes("HADIR_STAGING_API_ORIGIN"));
 for (const workflow of [".github/workflows/deploy-api.yml", ".github/workflows/deploy-frontend.yml", ".github/workflows/production-monitoring.yml"]) {
   assert.ok(readFileSync(join(root, workflow), "utf8").includes("shared/deployment-origins.mjs"), workflow + " must load canonical origins");
 }

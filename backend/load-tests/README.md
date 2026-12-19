@@ -6,7 +6,7 @@ These k6 scripts are intentionally fail-closed. They are not production smoke te
 
 1. Deploy the candidate Worker to a dedicated staging environment using `backend/wrangler.stage.jsonc`. Its D1 binding must point to `hadir-rollout-stage-20261203`, not `hadir`.
 2. The expected Worker hostname from the stage config name and the account's Workers subdomain is `https://hadir-api-rollout-stage.abunizar963.workers.dev`. A read-only Cloudflare inspection could not find `hadir-api-rollout-stage`; the staging Worker is **not deployed or verified**. Do not run either script until that dedicated Worker is deployed and its URL and D1 binding are confirmed.
-3. Confirm the actual staging Pages/preview origin from Cloudflare and explicitly allow it in the staging Worker CORS configuration. No staging Pages origin has been verified yet.
+3. Set `APP_ORIGIN` or `APP_ORIGINS` on the staging Worker to the exact staging request origin; the current `wrangler.stage.jsonc` does not yet define this allowlist. No staging Pages origin has been verified yet. If a Pages preview app is used, configure its **Preview** environment variable `HADIR_API_ORIGIN` to the dedicated staging Worker origin before opening it. The Pages API proxy now fails closed with HTTP 503 when a preview has no isolated API configured, and it rejects the production API as a preview target. Never use a Pages preview as a staging app while it is pointed at production.
 4. Seed synthetic employees and, for the Realtime workload, one distinct synthetic **manager** account per VU (up to 1000). Each manager must be scoped to the synthetic organization. A shared account is invalid for socket-concurrency testing because Realtime enforces a per-user connection limit.
 5. Use no production usernames, passwords, tokens, employee records, or personal data.
 6. Confirm that the selected `HADIR_LOAD_TEST_DATE` is the current date in the staging organization's configured timezone. The HTTP script checks this against `GET /api/system/timezone` before starting the VU workload. This keeps the attendance-center request on its read-only current-day path; historical report requests may materialize reporting facts.
@@ -27,7 +27,7 @@ Set these values in a protected shell/CI secret context. Do not commit credentia
 - Optional HTTP budgets: `HADIR_P95_BUDGET_MS` (default 2500) and `HADIR_P99_BUDGET_MS` (default 5000).
 - Optional WebSocket hold: `HADIR_WS_HOLD_MS` (default 60000).
 
-The guard accepts only the exact expected staging Worker hostname and rejects HTTP, credentials/query/path-bearing URLs, non-standard ports, missing confirmation, invalid dates, the production Worker, and both the production Pages hostname and its per-deployment `*.hadir-9rq.pages.dev` aliases.
+The guard accepts only the exact expected staging Worker hostname and rejects HTTP, credentials/query/path-bearing URLs, non-standard ports, missing confirmation, invalid dates, the production Worker, and both the production Pages hostname and its per-deployment `*.hadir-9rq.pages.dev` aliases. The k6 scripts call the staging Worker directly; `HADIR_STAGING_ORIGIN` is the request Origin header and does not route traffic through a Pages preview.
 
 ## Read-only HTTP workload
 
@@ -70,7 +70,7 @@ Capture P50/P95/P99, request failure rate, status-code distribution, WebSocket c
 
 ## Important limitations
 
-- The scripts have **not** been run: Cloudflare did not find the staging Worker, the staging Pages/CORS origin is unverified, and no synthetic account pool has been verified. Do not infer capacity from source-level tests.
+- The scripts have **not** been run: Cloudflare did not find the staging Worker, the staging Pages/CORS origin is unverified, and no synthetic account pool has been verified. The remote staging D1 ledger is behind the repository staging migrations and must be brought forward only after reviewing the pending migrations. The stage config also lacks isolated R2 bindings and AI/Browser parity; the selected read-only and Realtime scripts do not exercise those features, so this is not full production parity. Do not infer capacity from source-level tests.
 - The HTTP scenario deliberately uses the current local day to avoid historical fact materialization; it is not a full write-path attendance simulation.
 - The HTTP scenario still uses a shared manager session to isolate API concurrency from authentication hashing/session-creation load. Login capacity needs a separately approved synthetic-account test.
 - The WebSocket script assigns a different manager to each VU to model independent active sockets. It does not itself prove 1000-user capacity; record per-shard connection counts and Worker/D1 metrics during an approved Staging run.
