@@ -300,14 +300,24 @@ export async function openDailyRosterPrintPreview(
   popup.document.write(previewHtml);
   popup.document.close();
 
-  // Wait until the browser has finished laying out the document before
-  // exposing print controls. This does not alter the document markup or CSS.
-  await popup.document.fonts.ready;
-  await Promise.all(
-    Array.from(popup.document.images, (image) =>
+  // Wait for document assets before exposing print controls. Font loading can
+  // remain pending indefinitely on mobile browsers or when a font request is
+  // stalled, so use a bounded wait and let the declared CSS fallback fonts render.
+  const assetReadiness = Promise.all([
+    popup.document.fonts.ready,
+    ...Array.from(popup.document.images, (image) =>
       image.decode().catch(() => undefined),
     ),
-  );
+  ]);
+  let readinessTimeout: number | undefined;
+  await Promise.race([
+    assetReadiness,
+    new Promise<void>((resolve) => {
+      readinessTimeout = popup.setTimeout(resolve, 10_000);
+    }),
+  ]);
+  if (readinessTimeout !== undefined) popup.clearTimeout(readinessTimeout);
+
   await new Promise<void>((resolve) => {
     popup.requestAnimationFrame(() => {
       popup.requestAnimationFrame(() => resolve());
