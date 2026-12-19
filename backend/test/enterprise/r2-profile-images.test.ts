@@ -322,6 +322,12 @@ test("profile image cleanup retries R2 failures and removes the queue row after 
   await DB.prepare(
     "INSERT INTO profile_image_cleanup_queue (id,employee_id,object_key,status,attempts,available_at,created_at,updated_at) VALUES (?,?,?,'pending',0,?,?,?)",
   ).bind("cleanup-1", "emp-1", objectKey, now.toISOString(), now.toISOString(), now.toISOString()).run();
+  const queuePlan = d1.db.prepare(
+    "EXPLAIN QUERY PLAN SELECT id FROM profile_image_cleanup_queue WHERE status='pending' AND available_at<=? ORDER BY created_at ASC LIMIT 1",
+  ).all(now.toISOString()) as any[];
+  assert.ok(
+    queuePlan.map((item) => String(item.detail || "")).join(" ").includes("idx_profile_image_cleanup_ready"),
+  );
 
   let deleteAttempts = 0;
   let objectExists = true;
