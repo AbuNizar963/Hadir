@@ -10,7 +10,6 @@ const requiredFiles = [
   "manifest.webmanifest",
   "sw.js",
   "build-version.json",
-  "_redirects",
 ];
 
 for (const fileName of requiredFiles) {
@@ -19,9 +18,10 @@ for (const fileName of requiredFiles) {
   }
 }
 
-const redirects = readFileSync(new URL("_redirects", dist), "utf8");
-if (!redirects.split(/\r?\n/).some((line) => line.trim() === "/* /index.html 200")) {
-  throw new Error("Production build validation failed: Cloudflare Pages SPA deep-link fallback is missing.");
+if (existsSync(new URL("_redirects", dist))) {
+  throw new Error(
+    "Production build validation failed: the ineffective Cloudflare Pages Function catch-all redirect must not be emitted.",
+  );
 }
 
 const indexHtml = readFileSync(new URL("index.html", dist), "utf8");
