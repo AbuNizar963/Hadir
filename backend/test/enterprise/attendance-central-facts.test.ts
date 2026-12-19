@@ -173,6 +173,16 @@ test("event derivative rebuild uses the canonical raw-event projection and mater
   d1.db.exec(
     "INSERT INTO employees (id,job_number,name,status,location_id,schedule_type,work_start_time,work_end_time,work_days_json,created_at) VALUES ('emp-event-rebuild','902','Event rebuild employee','active','main','ADMIN','08:00','17:00','[0,1,2,3,4]','2026-01-01T00:00:00.000Z')",
   );
+  d1.db.exec(
+    `INSERT INTO attendance
+      (id,employee_id,job_number,employee_name,type,timestamp,lat,lng,distance_meters,device_id,ip,qr_code,location_id,challenge_id)
+     VALUES ('attendance-event-rebuild','emp-event-rebuild','902','Event rebuild employee','check-in','${occurredAt}',0,0,0,'test-device','127.0.0.1','test','main',NULL)`,
+  );
+  d1.db.exec(
+    `INSERT INTO daily_attendance_status
+      (attendance_day,employee_id,status,check_in_at,check_out_at,schedule_type,computed_at)
+     VALUES ('2026-12-10','emp-event-rebuild','PRESENT','${occurredAt}',NULL,'ADMIN','${occurredAt}')`,
+  );
   d1.db.prepare(
     `INSERT INTO raw_time_events
       (event_id,employee_id,event_type,occurred_at,server_received_at,timezone,source,provenance_json,idempotency_key,schedule_assignment_id,policy_version,engine_version,sequence,created_at)
