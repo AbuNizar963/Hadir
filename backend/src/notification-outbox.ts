@@ -444,3 +444,77 @@ export async function retryNotificationDeadLetter(
     .run();
   return changed(result) === 1;
 }
+
+/** Read bounded queue-health metrics without returning delivery payloads or endpoints. */
+export async function getNotificationOutboxStatus(
+  env: NotificationOutboxEnv,
+  now = new Date(),
+) {
+  try {
+    const nowIso = now.toISOString();
+    const result = await env.DB.prepare(
+      `SELECT status, COUNT(*) AS count,
+              MIN(created_at) AS oldestCreatedAt,
+              SUM(CASE WHEN status='pending' AND available_at<=? THEN 1 ELSE 0 END) AS ready,
+              SUM(CASE WHEN status='pending' AND attempts>0 THEN 1 ELSE 0 END) AS retrying,
+              SUM(CASE WHEN status='processing'
+                AND (lease_until IS NULL OR lease_until<=?) THEN 1 ELSE 0 END) AS expiredLeases
+         FROM notification_outbox
+        WHERE status IN ('pending','processing','dead_letter')
+        GROUP BY status`,
+    )
+      .bind(nowIso, nowIso)
+      .all<any>();
+    const byStatus = new Map<string, any>();
+    for (const row of result.results || []) byStatus.set(String(row.status), row);
+
+    const pending = byStatus.get("pending") || {};
+    const processing = byStatus.get("processing") || {};
+    const deadLetter = byStatus.get("dead_letter") || {};
+    const oldestPendingAt = pending.oldestCreatedAt || null;
+    const oldestProcessingAt = processing.oldestCreatedAt || null;
+    const oldestOutstandingAt = [oldestPendingAt, oldestProcessingAt]
+      .filter((value): value is string => Boolean(value))
+      .sort()[0] || null;
+    const ageMs = (value: string | null) => {
+      if (!value) return 0;
+      const timestamp = Date.parse(value);
+      return Number.isFinite(timestamp) ? Math.max(0, now.getTime() - timestamp) : 0;
+    };
+    const pendingCount = Number(pending.count || 0);
+    const processingCount = Number(processing.count || 0);
+    const deadLetteredCount = Number(deadLetter.count || 0);
+
+    return {
+      available: true,
+      pending: pendingCount,
+      ready: Number(pending.ready || 0),
+      retrying: Number(pending.retrying || 0),
+      processing: processingCount,
+      expiredLeases: Number(processing.expiredLeases || 0),
+      deadLettered: deadLetteredCount,
+      outstanding: pendingCount + processingCount,
+      oldestPendingAt,
+      oldestPendingAgeMs: ageMs(oldestPendingAt),
+      oldestProcessingAt,
+      oldestOutstandingAt,
+      oldestOutstandingAgeMs: ageMs(oldestOutstandingAt),
+    };
+  } catch {
+    return {
+      available: false,
+      pending: 0,
+      ready: 0,
+      retrying: 0,
+      processing: 0,
+      expiredLeases: 0,
+      deadLettered: 0,
+      outstanding: 0,
+      oldestPendingAt: null,
+      oldestPendingAgeMs: 0,
+      oldestProcessingAt: null,
+      oldestOutstandingAt: null,
+      oldestOutstandingAgeMs: 0,
+    };
+  }
+}
