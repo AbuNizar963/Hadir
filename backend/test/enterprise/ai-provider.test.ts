@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { handleAI } from "../../src/ai";
+import { handleAI, runGemini } from "../../src/ai";
 
-function aiRequest(provider?: string): Request {
+function aiRequest(provider?: string, signal?: AbortSignal): Request {
   return new Request("https://hadir.local/api/ai", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -12,6 +12,7 @@ function aiRequest(provider?: string): Request {
       data: { employees: [], attendance: [], attendanceFacts: [] },
       ...(provider ? { provider } : {}),
     }),
+    ...(signal ? { signal } : {}),
   });
 }
 
@@ -114,6 +115,134 @@ test("explicit Gemini failure does not silently send the same context to Workers
 
     assert.equal(response.status, 503);
     assert.equal(workersCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Gemini network failure on the primary model proceeds to the fallback", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls += 1;
+    if (calls === 1) throw new Error("temporary network failure");
+    return new Response(
+      JSON.stringify({
+        candidates: [
+          {
+            content: { parts: [{ text: "تم التحليل عبر النموذج الاحتياطي" }] },
+          },
+        ],
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  }) as typeof fetch;
+
+  try {
+    const response = await handleAI(aiRequest("google-gemini"), {
+      GEMINI_API_KEY: "test-secret",
+    });
+    const body = (await response.json()) as { ok: boolean; text: string };
+
+    assert.equal(response.status, 200);
+    assert.equal(body.ok, true);
+    assert.equal(body.text, "تم التحليل عبر النموذج الاحتياطي");
+    assert.equal(calls, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Gemini request deadline aborts the in-flight fetch and stops fallback", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  let requestSignal: AbortSignal | undefined;
+  globalThis.fetch = (async (_input, init) => {
+    calls += 1;
+    requestSignal = init?.signal as AbortSignal;
+    return await new Promise<Response>((_resolve, reject) => {
+      requestSignal!.addEventListener(
+        "abort",
+        () => reject(new Error("aborted")),
+        { once: true },
+      );
+    });
+  }) as typeof fetch;
+
+  try {
+    await assert.rejects(
+      runGemini("bounded test prompt", "test-secret", { timeoutMs: 5 }),
+      { name: "GeminiRequestTimeoutError" },
+    );
+    assert.equal(calls, 1);
+    assert.equal(requestSignal?.aborted, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Gemini timeout is returned as 504 by the AI route", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let markFetchStarted!: () => void;
+  const fetchStarted = new Promise<void>((resolve) => {
+    markFetchStarted = resolve;
+  });
+  globalThis.fetch = (async (_input, init) => {
+    markFetchStarted();
+    const signal = init?.signal as AbortSignal;
+    return await new Promise<Response>((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(new Error("aborted")), {
+        once: true,
+      });
+    });
+  }) as typeof fetch;
+
+  try {
+    const responsePromise = handleAI(aiRequest("google-gemini"), {
+      GEMINI_API_KEY: "test-secret",
+    });
+    await fetchStarted;
+    t.mock.timers.tick(15_000);
+    const response = await responsePromise;
+
+    assert.equal(response.status, 504);
+  } finally {
+    t.mock.timers.reset();
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Gemini receives client cancellation and does not retry an aborted request", async () => {
+  const originalFetch = globalThis.fetch;
+  const clientController = new AbortController();
+  let calls = 0;
+  let requestSignal: AbortSignal | undefined;
+  globalThis.fetch = (async (_input, init) => {
+    calls += 1;
+    requestSignal = init?.signal as AbortSignal;
+    clientController.abort();
+    return await new Promise<Response>((_resolve, reject) => {
+      if (requestSignal!.aborted) reject(new Error("aborted"));
+      else {
+        requestSignal!.addEventListener(
+          "abort",
+          () => reject(new Error("aborted")),
+          { once: true },
+        );
+      }
+    });
+  }) as typeof fetch;
+
+  try {
+    const response = await handleAI(
+      aiRequest("google-gemini", clientController.signal),
+      { GEMINI_API_KEY: "test-secret" },
+    );
+
+    assert.equal(response.status, 499);
+    assert.equal(calls, 1);
+    assert.equal(requestSignal?.aborted, true);
   } finally {
     globalThis.fetch = originalFetch;
   }
