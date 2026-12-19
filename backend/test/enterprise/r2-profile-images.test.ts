@@ -311,7 +311,7 @@ test("replacing a valid previous avatar queues it only after the new D1 pointer 
     "EXPLAIN QUERY PLAN SELECT 1 FROM employees WHERE avatar=? LIMIT 1",
   ).all(previousKey) as any[];
   assert.ok(
-    plan.map((item) => String(item.detail || "")).join(" ").includes("idx_employees_avatar_key"),
+    plan.map((item) => String(item.detail || "")).join(" ").includes("idx_employees_avatar_object_key"),
   );
 });
 
