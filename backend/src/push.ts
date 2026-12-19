@@ -6,8 +6,20 @@ import {
 export type { PushSubscriptionData };
 
 export type PushDeliveryResult =
-  | { ok: true; configured: true }
-  | { ok: false; configured: false }
+  | {
+      ok: true;
+      configured: true;
+      status?: never;
+      error?: never;
+      retryAfterMs?: never;
+    }
+  | {
+      ok: false;
+      configured: false;
+      status?: never;
+      error?: never;
+      retryAfterMs?: never;
+    }
   | {
       ok: false;
       configured: true;
