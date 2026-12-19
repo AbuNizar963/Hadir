@@ -77,3 +77,50 @@ test("workforce live rejects unsafe pagination values", async () => {
   );
   assert.equal(response.status, 400);
 });
+
+test("workforce live defaults to 20 employees when pagination is omitted", async () => {
+  let employeeBindings: unknown[] = [];
+  const db = {
+    prepare(sql: string) {
+      return {
+        bind(...args: unknown[]) {
+          if (sql.includes("FROM employees ORDER BY name,id")) {
+            employeeBindings = args;
+          }
+          return {
+            async all() {
+              return { results: [] };
+            },
+            async first() {
+              return null;
+            },
+          };
+        },
+        async all() {
+          return { results: [] };
+        },
+        async first() {
+          if (sql.includes("COUNT(*) AS total")) return { total: 45, active: 40 };
+          return null;
+        },
+      };
+    },
+  } as any;
+
+  const response = await handleWorkforce(
+    new Request("https://hadir.local/api/workforce/live"),
+    { DB: db },
+    { id: "manager-1", role: "manager" },
+    "/api/workforce/live",
+  );
+
+  assert.equal(response.status, 200);
+  const payload = await response.json() as any;
+  assert.deepEqual(payload.pagination, {
+    page: 1,
+    pageSize: 20,
+    total: 45,
+    totalPages: 3,
+  });
+  assert.deepEqual(employeeBindings, [20, 0]);
+});

@@ -114,7 +114,7 @@ async function rows(db: D1Database, sql: string, ...b: any[]) {
 
 function readLivePagination(url: URL) {
   const page = Number(url.searchParams.get("page") || 1);
-  const pageSize = Number(url.searchParams.get("pageSize") || 100);
+  const pageSize = Number(url.searchParams.get("pageSize") || 20);
   if (
     !Number.isSafeInteger(page) ||
     page < 1 ||
