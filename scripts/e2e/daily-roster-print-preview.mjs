@@ -110,7 +110,23 @@ try {
   ).then(async () => {
     throw new Error(`Daily roster preview function failed: ${await page.evaluate(() => window.__dailyRosterPreviewError)}`);
   });
-  await Promise.race([previewReady, previewFailed]);
+  try {
+    await Promise.race([previewReady, previewFailed]);
+  } catch (error) {
+    const diagnostics = await popup.evaluate(() => ({
+      readyState: document.readyState,
+      fontStatus: document.fonts?.status ?? "unavailable",
+      imageCount: document.images.length,
+      images: Array.from(document.images, (image) => ({
+        src: image.currentSrc || image.src,
+        complete: image.complete,
+        naturalWidth: image.naturalWidth,
+      })),
+      pageCount: document.querySelectorAll(".document-a4-page").length,
+      watermarkCount: document.querySelectorAll(".watermark-text-row span").length,
+    }));
+    throw new Error(`Daily roster preview did not become ready: ${error.message}. Diagnostics: ${JSON.stringify(diagnostics)}`);
+  }
 
   const result = await popup.evaluate(() => {
     const pages = document.querySelectorAll(".document-a4-page");
