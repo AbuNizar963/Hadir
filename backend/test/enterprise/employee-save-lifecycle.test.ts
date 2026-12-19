@@ -270,17 +270,20 @@ test("employee save clears explicitly removed branch and department assignments"
     );
     CREATE TABLE IF NOT EXISTS organizations (
       id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
       active INTEGER NOT NULL DEFAULT 1
     );
     CREATE TABLE IF NOT EXISTS branches (
       id TEXT PRIMARY KEY,
       organization_id TEXT NOT NULL,
+      name TEXT NOT NULL,
       active INTEGER NOT NULL DEFAULT 1
     );
     CREATE TABLE IF NOT EXISTS departments (
       id TEXT PRIMARY KEY,
       organization_id TEXT NOT NULL,
       branch_id TEXT,
+      name TEXT NOT NULL,
       active INTEGER NOT NULL DEFAULT 1
     );
     CREATE TABLE IF NOT EXISTS employee_checkout_policies (
@@ -293,13 +296,13 @@ test("employee save clears explicitly removed branch and department assignments"
     "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at) VALUES('owner-scope-clear','owner-scope-clear','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z')",
   );
   d1.d1.exec(
-    "INSERT INTO organizations(id,active) VALUES('org-clear',1)",
+    "INSERT INTO organizations(id,name,active) VALUES('org-clear','المؤسسة التجريبية',1)",
   );
   d1.d1.exec(
-    "INSERT INTO branches(id,organization_id,active) VALUES('branch-clear','org-clear',1)",
+    "INSERT INTO branches(id,organization_id,name,active) VALUES('branch-clear','org-clear','الفرع التجريبي',1)",
   );
   d1.d1.exec(
-    "INSERT INTO departments(id,organization_id,branch_id,active) VALUES('department-clear','org-clear','branch-clear',1)",
+    "INSERT INTO departments(id,organization_id,branch_id,name,active) VALUES('department-clear','org-clear','branch-clear','القسم التجريبي',1)",
   );
   d1.d1.exec(
     "INSERT INTO employees(id,job_number,name,status,organization_id,branch_id,department_id) VALUES('emp-scope-clear','903','موظف اختبار النطاق','active','org-clear','branch-clear','department-clear')",
@@ -349,6 +352,9 @@ test("employee save clears explicitly removed branch and department assignments"
   const changes = JSON.parse(transfer.data).transferChanges;
   assert.equal(changes.branch_id.to, null);
   assert.equal(changes.department_id.to, null);
+  const scopeNames = JSON.parse(transfer.data).organizationalScopeNames;
+  assert.equal(scopeNames.branch.from, "الفرع التجريبي");
+  assert.equal(scopeNames.department.from, "القسم التجريبي");
 });
 
 test("employee schedule changes are effective-dated and preserve the previous assignment", async () => {
