@@ -12,6 +12,7 @@ import {
   approveBackendDailyRoster,
   rejectBackendDailyRoster,
   getBackendEmployees,
+  getBackendSettings,
   saveBackendDailyRosterAssignment,
   saveBackendDailyRosterMonth,
   deleteBackendDailyRosterAssignment,
@@ -37,6 +38,7 @@ import {
 import type { Employee } from "@/types";
 import { canSyncDailyRosterEmployees } from "@/lib/dailyRosterSyncSafety";
 import { createSpecialtyOrderIndex, normalizeSpecialtyOrderKey, sortSpecialtiesByConfiguredOrder } from "@/lib/specialtyOrder";
+import { setD1View } from "@/lib/d1View";
 
 type ColumnKey = "name" | "jobRole" | "position" | "phone" | "notes";
 type TypographySection = "header" | "table" | "text" | "date" | "watermark";
@@ -274,19 +276,40 @@ export default function ManagerDailyRoster() {
   const templateLoaded = useRef(false);
 
   useEffect(() => {
+    let active = true;
+
     const refreshConfiguredSpecialties = () => {
-      // Central settings hydration updates the D1 view independently of the
-      // settings editor's custom event. Subscribe to both sources so the
-      // roster never keeps an outdated specialty order after a remote refresh.
       const value = getSettings().specialties;
       setConfiguredSpecialties(Array.isArray(value) ? value.map((item) => String(item)) : []);
+    };
+
+    // A fresh route load can start before the shared D1 settings view has been
+    // hydrated. Fetch the authoritative ordered list instead of silently
+    // falling back to alphabetical specialty ordering after a reload.
+    const hydrateConfiguredSpecialties = async () => {
+      try {
+        const remote = await getBackendSettings();
+        if (!active) return;
+        setD1View({
+          settings: remote,
+          locations: remote.locations || [],
+          admins: remote.adminAccounts || [],
+        });
+        const value = remote.specialties;
+        setConfiguredSpecialties(Array.isArray(value) ? value.map((item) => String(item)) : []);
+      } catch {
+        // Keep the last known D1 view when the network is temporarily unavailable.
+        // The roster's existing local ordering remains usable until the next refresh.
+      }
     };
 
     window.addEventListener("hadir:settings-changed", refreshConfiguredSpecialties);
     window.addEventListener("hadir:d1-view-changed", refreshConfiguredSpecialties);
     refreshConfiguredSpecialties();
+    void hydrateConfiguredSpecialties();
 
     return () => {
+      active = false;
       window.removeEventListener("hadir:settings-changed", refreshConfiguredSpecialties);
       window.removeEventListener("hadir:d1-view-changed", refreshConfiguredSpecialties);
     };
