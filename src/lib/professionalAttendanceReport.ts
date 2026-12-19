@@ -22,6 +22,8 @@ export type ProfessionalAttendanceRow = {
   assignmentHistoryQuality?: "current-day" | "lifecycle-reconstructed" | "unverified" | string;
   locationHistoryQuality?: "current-day" | "lifecycle-reconstructed" | "unverified" | string;
   specialtyHistoryQuality?: "current-day" | "lifecycle-reconstructed" | "unverified" | string;
+  jobRole?: string | null;
+  jobRoleHistoryQuality?: "current-day" | "lifecycle-reconstructed" | "unverified" | string;
   status: ProfessionalAttendanceStatus;
   attendanceSource:
     | "AUTOMATIC_VIP"
@@ -178,6 +180,8 @@ export type ProfessionalAttendanceDrilldown = {
     employeeName: string;
     jobNumber: string | null;
     locationId: string | null;
+    jobRole?: string | null;
+    jobRoleHistoryQuality?: "current-day" | "lifecycle-reconstructed" | "unverified" | string;
     status: ProfessionalAttendanceStatus;
     attendanceSource: ProfessionalAttendanceRow["attendanceSource"];
     scheduleType: string;
