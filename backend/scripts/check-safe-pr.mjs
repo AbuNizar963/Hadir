@@ -386,7 +386,13 @@ const forbiddenCommand = /\bwrangler\s+(?:deploy|d1\s+[^\n]*--remote)|\bwrangler
 // Permit only explicitly allowlisted read-only D1 schema checks and backup
 // operations required by the manual workflow. Keep every other remote D1
 // command blocked, including arbitrary SQL passed to "d1 execute".
-const safeReadOnlyD1Command = /^\s*npx\s+wrangler\s+d1\s+(?:execute\s+["']?\$D1_DATABASE_NAME["']?\s+--remote\s+--command\s+["']SELECT\s+1\s+AS\s+ok;?["']|execute\s+["']?\$D1_DATABASE_NAME["']?\s+--remote\s+--json\s+--command\s+["']PRAGMA\s+table_info\((?:attendance_reporting_facts|employees)\)["']\s*>\s*\/tmp\/hadir-(?:attendance-reporting|employees)-columns\.json|execute\s+["']?\$D1_DATABASE_NAME["']?\s+--remote\s+--json\s+--command\s+["']SELECT\s+name\s+FROM\s+sqlite_master\s+WHERE\s+name\s+IN\s*\('employee_passkeys',\s*'webauthn_challenges',\s*'idx_employees_device_fingerprint',\s*'idx_employee_passkeys_employee',\s*'idx_webauthn_challenges_employee_kind',\s*'idx_attendance_reporting_facts_source',\s*'trg_attendance_reporting_source_after_insert',\s*'trg_attendance_reporting_source_after_events_update'\)\s+ORDER\s+BY\s+name["']\s*>\s*\/tmp\/hadir-attendance-source-objects-post\.json|export\s+hadir\s+--remote\s+--output\s+["']?\$backup_file["']?)\s*$/i;
+const safeReadOnlyD1Commands = [
+  /^\s*npx\s+wrangler\s+d1\s+execute\s+["']?\$D1_DATABASE_NAME["']?\s+--remote\s+--command\s+["']SELECT\s+1\s+AS\s+ok;?["']\s*$/i,
+  /^\s*npx\s+wrangler\s+d1\s+execute\s+["']?\$D1_DATABASE_NAME["']?\s+--remote\s+--json\s+--command\s+["']PRAGMA\s+table_info\((?:attendance_reporting_facts|employees)\)["']\s*>\s*\/tmp\/hadir-(?:attendance-reporting|employees)-columns\.json\s*$/i,
+  /^\s*npx\s+wrangler\s+d1\s+execute\s+["']?\$D1_DATABASE_NAME["']?\s+--remote\s+--json\s+--command\s+["']SELECT\s+name\s+FROM\s+sqlite_master\s+WHERE\s+name\s+IN\s*\('employee_passkeys',\s*'webauthn_challenges',\s*'idx_employees_device_fingerprint',\s*'idx_employee_passkeys_employee',\s*'idx_webauthn_challenges_employee_kind',\s*'idx_attendance_reporting_facts_source',\s*'trg_attendance_reporting_source_after_insert',\s*'trg_attendance_reporting_source_after_events_update'\)\s+ORDER\s+BY\s+name["']\s*>\s*\/tmp\/hadir-attendance-source-objects-post\.json\s*$/i,
+  /^\s*npx\s+wrangler\s+d1\s+execute\s+["']?\$D1_DATABASE_NAME["']?\s+--remote\s+--json\s+--command\s+["']SELECT\s+name\s+FROM\s+sqlite_master\s+WHERE\s+name\s+IN\s*\('employee_passkeys',\s*'webauthn_challenges',\s*'idx_employee_device_fingerprint',\s*'idx_employees_device_fingerprint',\s*'idx_employee_passkeys_employee',\s*'idx_webauthn_challenges_employee_kind',\s*'idx_attendance_reporting_facts_source',\s*'trg_attendance_reporting_source_after_insert',\s*'trg_attendance_reporting_source_after_events_update'\)\s+ORDER\s+BY\s+name["']\s*>\s*\/tmp\/hadir-attendance-source-objects-post\.json\s*$/i,
+  /^\s*npx\s+wrangler\s+d1\s+export\s+hadir\s+--remote\s+--output\s+["']?\$backup_file["']?\s*$/i,
+];
 const safeStageDryRunCommand = /^\s*(?:run:\s*)?npx\s+wrangler\s+deploy\s+--dry-run\s+--config\s+wrangler\.stage\.jsonc\s+--outdir\s+\/tmp\/hadir-stage-worker\s*$/i;
 const productionReportingPreflightPath = "backend/scripts/verify_production_reporting_schema.py";
 const expectedReportingPreflightSql = [
@@ -457,7 +463,13 @@ for (const path of changed) {
   }
 
   for (const [index, line] of addedLines.entries()) {
-    if (forbiddenCommand.test(line) && !safeReadOnlyD1Command.test(line) && !safeStageDryRunCommand.test(line)) findings.push(path + ":added-line-" + (index + 1) + ": remote deploy/migration command");
+    if (
+      forbiddenCommand.test(line)
+      && !safeReadOnlyD1Commands.some((pattern) => pattern.test(line))
+      && !safeStageDryRunCommand.test(line)
+    ) {
+      findings.push(path + ":added-line-" + (index + 1) + ": remote deploy/migration command");
+    }
     if (secretPatterns.some((pattern) => pattern.test(line))) findings.push(path + ":added-line-" + (index + 1) + ": possible secret pattern");
   }
 }
