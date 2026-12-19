@@ -3,26 +3,24 @@
   "name": "hadir-api-rollout-stage",
   "main": "src/attendance-challenge-gateway.ts",
   "compatibility_date": "2026-08-18",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ["nodejs_compat", "enable_request_signal"],
   "account_id": "7c2f371786ada855f514d223e48daa72",
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "hadir-rollout-stage-20261203",
       "database_id": "6a7af98f-96de-4300-8401-3876626c8fcf",
-      "migrations_dir": "migrations-stage"
-    }
+      "migrations_dir": "migrations-stage",
+    },
   ],
   "durable_objects": {
-    "bindings": [
-      { "name": "REALTIME", "class_name": "HadirRealtime" }
-    ]
+    "bindings": [{ "name": "REALTIME", "class_name": "HadirRealtime" }],
   },
   "migrations": [
-    { "tag": "v1-realtime", "new_sqlite_classes": ["HadirRealtime"] }
+    { "tag": "v1-realtime", "new_sqlite_classes": ["HadirRealtime"] },
   ],
   "observability": {
     "enabled": true,
-    "redact_query_string": true
-  }
+    "redact_query_string": true,
+  },
 }
