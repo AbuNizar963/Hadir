@@ -497,6 +497,9 @@ export default function ManagerDailyRoster() {
 
   const loadEmployees = useCallback(async () => {
     const sequence = ++employeeLoadSequence.current;
+    eligibilityMonth.current = "";
+    setScheduleEligibilityStatus("loading");
+    setEligibleDatesByEmployee({});
     setEmployeeLoadStatus("loading");
     setEmployeeLoadError("");
     try {
