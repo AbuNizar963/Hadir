@@ -458,7 +458,7 @@ export default {
           const queue = await getProfileImageCleanupQueueStatus(env);
           if (
             result.processed > 0 || !queue.available || queue.pending > 0 ||
-            queue.deadLettered > 0 || queue.expiredLeases > 0
+            queue.processing > 0 || queue.deadLettered > 0 || queue.expiredLeases > 0
           )
             console.log("[profile-image-cleanup]", JSON.stringify({ ...result, queue }));
         })
