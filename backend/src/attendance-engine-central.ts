@@ -35,6 +35,54 @@ const ATTENDANCE_REBUILD_LEASE_MS = 10 * 60 * 1000;
 const ATTENDANCE_REBUILD_MAX_BACKOFF_MS = 60 * 60 * 1000;
 
 type RebuildActor = { id: string; name: string; role: string };
+
+type RawTimeEventRow = {
+  event_id: string;
+  employee_id: string;
+  event_type: RawTimeEvent["type"];
+  occurred_at: string;
+  server_received_at: string;
+  timezone: string;
+  source: RawTimeEvent["source"];
+  idempotency_key: string;
+  schedule_assignment_id: string | null;
+  policy_version: string;
+  engine_version: string;
+  sequence: number;
+  created_at: string;
+};
+
+const RAW_TIME_EVENT_SELECT = `
+  SELECT event_id,employee_id,event_type,occurred_at,server_received_at,
+         timezone,source,idempotency_key,schedule_assignment_id,
+         policy_version,engine_version,sequence,created_at
+  FROM raw_time_events
+  WHERE event_id=?
+  LIMIT 1
+`;
+
+function rawTimeEventFromRow(
+  row: RawTimeEventRow,
+  provenance: EventProvenance = {},
+): RawTimeEvent {
+  return {
+    eventId: row.event_id,
+    employeeId: row.employee_id,
+    type: row.event_type,
+    occurredAt: row.occurred_at,
+    serverReceivedAt: row.server_received_at,
+    timezone: row.timezone,
+    source: row.source,
+    provenance,
+    idempotencyKey: row.idempotency_key,
+    scheduleAssignmentId: row.schedule_assignment_id,
+    policyVersion: row.policy_version,
+    engineVersion: row.engine_version,
+    sequence: Number(row.sequence || 0),
+    createdAt: row.created_at,
+  };
+}
+
 type RebuildRow = {
   id: string;
   event_id: string;
@@ -286,36 +334,19 @@ export async function processAttendanceDerivativeRebuildQueue(
           .first<{ present: number }>();
         if (!fact) throw new Error("ATTENDANCE_FACT_NOT_MATERIALIZED");
       } else {
-        const event = await env.DB.prepare(
-          "SELECT * FROM raw_time_events WHERE event_id=? LIMIT 1",
-        )
+        const eventRow = await env.DB.prepare(RAW_TIME_EVENT_SELECT)
           .bind(row.event_id)
-          .first<any>();
-        if (!event) throw new Error("RAW_EVENT_NOT_FOUND");
-        const provenance = JSON.parse(row.provenance_json || "{}");
+          .first<RawTimeEventRow>();
+        if (!eventRow) throw new Error("RAW_EVENT_NOT_FOUND");
+        const provenance = JSON.parse(row.provenance_json || "{}") as EventProvenance;
         const actor: RebuildActor = {
-          id: row.actor_id || event.employee_id,
-          name: row.actor_name || row.actor_id || event.employee_id,
+          id: row.actor_id || eventRow.employee_id,
+          name: row.actor_name || row.actor_id || eventRow.employee_id,
           role: row.actor_role || "staff",
         };
         await refreshCentralDerivatives(
           env,
-          {
-            eventId: event.event_id,
-            employeeId: event.employee_id,
-            type: event.event_type,
-            occurredAt: event.occurred_at,
-            serverReceivedAt: event.server_received_at,
-            timezone: event.timezone,
-            source: event.source,
-            provenance,
-            idempotencyKey: event.idempotency_key,
-            scheduleAssignmentId: event.schedule_assignment_id,
-            policyVersion: event.policy_version,
-            engineVersion: event.engine_version,
-            sequence: Number(event.sequence || 0),
-            createdAt: event.created_at,
-          },
+          rawTimeEventFromRow(eventRow, provenance),
           actor,
         );
       }
@@ -701,44 +732,25 @@ export async function correctAttendanceThroughCentralEngine(
 ) {
   const result = await appendCorrection(env.DB, input);
   if ("ok" in result && result.ok === false) return result;
+  let rawEvent: RawTimeEventRow | null = null;
   try {
-    const event = await env.DB
-      .prepare(
-        "SELECT employee_id,occurred_at,timezone FROM raw_time_events WHERE event_id=? LIMIT 1",
-      )
+    rawEvent = await env.DB.prepare(RAW_TIME_EVENT_SELECT)
       .bind(input.eventId)
-      .first<{ employee_id: string; occurred_at: string; timezone: string }>();
-    if (event) {
+      .first<RawTimeEventRow>();
+    if (rawEvent) {
       const actor: RebuildActor = {
         id: input.actorId,
         role: input.actorRole || "staff",
         name: input.actorName,
       };
-      const rawEvent = await env.DB.prepare(
-        "SELECT * FROM raw_time_events WHERE event_id=? LIMIT 1",
-      )
-        .bind(input.eventId)
-        .first<any>();
-      if (!rawEvent) throw new Error("RAW_EVENT_NOT_FOUND");
-      await refreshCentralDerivatives(env, {
-        eventId: rawEvent.event_id,
-        employeeId: rawEvent.employee_id,
-        type: rawEvent.event_type,
-        occurredAt: rawEvent.occurred_at,
-        serverReceivedAt: rawEvent.server_received_at,
-        timezone: rawEvent.timezone,
-        source: rawEvent.source,
-        provenance: {},
-        idempotencyKey: rawEvent.idempotency_key,
-        scheduleAssignmentId: rawEvent.schedule_assignment_id,
-        policyVersion: rawEvent.policy_version,
-        engineVersion: rawEvent.engine_version,
-        sequence: Number(rawEvent.sequence || 0),
-        createdAt: rawEvent.created_at,
-      }, actor);
+      await refreshCentralDerivatives(
+        env,
+        rawTimeEventFromRow(rawEvent),
+        actor,
+      );
     }
   } catch (error) {
-    const event = await env.DB.prepare(
+    const event = rawEvent ?? await env.DB.prepare(
       "SELECT employee_id,occurred_at,timezone FROM raw_time_events WHERE event_id=? LIMIT 1",
     )
       .bind(input.eventId)
