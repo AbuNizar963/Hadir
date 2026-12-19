@@ -131,7 +131,8 @@ test("daily roster sizes columns to content and omits an empty notes column", ()
   assert.doesNotMatch(colgroup, /style="width:/);
   assert.match(built.html, /<th class="jobRole-cell">الرتبة<\/th>/);
   assert.match(built.css, /\.daily-page table\{font-size:10\.5pt;table-layout:auto\}/);
-  assert.match(built.css, /\.daily-page th,\.daily-page td\{width:auto!important;white-space:nowrap;overflow-wrap:normal;word-break:keep-all\}/);\n  assert.match(built.css, /\.daily-page td\.phone-cell\{white-space:nowrap;direction:ltr;unicode-bidi:isolate;overflow-wrap:normal;word-break:keep-all\}/);
+  assert.match(built.css, /\.daily-page th,\.daily-page td\{width:auto!important;white-space:nowrap;overflow-wrap:normal;word-break:keep-all\}/);
+  assert.match(built.css, /\.daily-page td\.phone-cell\{white-space:nowrap;direction:ltr;unicode-bidi:isolate;overflow-wrap:normal;word-break:keep-all\}/);
   assert.match(built.css, /\.daily-page td\.position-cell\{white-space:nowrap;overflow-wrap:normal;word-break:keep-all\}/);
 });
 
