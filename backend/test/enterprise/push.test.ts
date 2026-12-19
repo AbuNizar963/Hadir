@@ -62,6 +62,28 @@ test("successful provider acceptance is returned as delivered", async () => {
   assert.deepEqual(result, { ok: true, configured: true });
 });
 
+test("provider Retry-After metadata is preserved for the outbox", async () => {
+  const result = await sendUserPush(
+    env,
+    subscription,
+    payload,
+    async () => {
+      throw Object.assign(new Error("Rate limited"), {
+        statusCode: 429,
+        retryAfterMs: 180_000,
+      });
+    },
+  );
+
+  assert.deepEqual(result, {
+    ok: false,
+    configured: true,
+    status: 429,
+    error: "PUSH_PROVIDER_FAILED",
+    retryAfterMs: 180_000,
+  });
+});
+
 test("missing VAPID configuration defers without calling the provider", async () => {
   let called = false;
   const result = await sendUserPush(
