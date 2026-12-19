@@ -22,7 +22,7 @@ The Flutter app continues to read in-app notifications through the existing API.
 - `delivered`: push provider accepted the delivery.
 - `dead_letter`: permanent failure or eight unsuccessful delivery attempts.
 
-Network failures, request timeouts, HTTP 408/429, and HTTP 5xx are retried with exponential backoff beginning at one minute, up to 25% jitter (at most one minute), and a six-hour cap. The eight-attempt limit makes the last retry's base delay 64 minutes before jitter. Missing VAPID configuration defers for 15 minutes without consuming an attempt. The push provider's `false` result (HTTP 404/410) is normalized to the expired-subscription path: the delivery is dead-lettered and the expired subscription is removed; the notification and delivery record remain.
+Network failures, request timeouts, HTTP 408/429, and HTTP 5xx are retried with exponential backoff beginning at one minute, up to 25% jitter (at most one minute), and a six-hour cap. When the push provider supplies `Retry-After`, the outbox waits at least that long, bounded to a maximum 24-hour delay. The eight-attempt limit makes the last retry's base delay 64 minutes before jitter. Missing VAPID configuration defers for 15 minutes without consuming an attempt. The push provider's `false` result (HTTP 404/410) is normalized to the expired-subscription path: the delivery is dead-lettered and the expired subscription is removed; the notification and delivery record remain.
 
 Delivery is **at-least-once**, not exactly-once. A Worker crash after the push provider accepts a message but before D1 records `delivered` can cause a duplicate on lease recovery. The lease token prevents concurrent active claims but cannot make the external push provider and D1 one distributed transaction.
 

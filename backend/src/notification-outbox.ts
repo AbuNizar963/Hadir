@@ -41,6 +41,7 @@ const MAX_BATCH_SIZE = 50;
 const OUTBOX_SEND_CONCURRENCY = 5;
 const LEASE_MINUTES = 10;
 const CONFIG_RETRY_MINUTES = 15;
+const MAX_PROVIDER_RETRY_AFTER_MS = 24 * 60 * 60_000;
 
 function isoAfter(value: Date, minutes: number): string {
   return new Date(value.getTime() + minutes * 60_000).toISOString();
@@ -327,7 +328,13 @@ export async function runNotificationOutbox(
       ? Math.min(0.999999, Math.max(0, randomValue))
       : 0.5;
     const jitterMs = Math.floor(boundedRandom * (jitterLimitMs + 1));
-    const retryDelayMs = Math.min(360 * 60_000, baseBackoffMs + jitterMs);
+    const exponentialDelayMs = Math.min(360 * 60_000, baseBackoffMs + jitterMs);
+    const providerRetryAfterValue = Number(delivery.retryAfterMs);
+    const providerRetryAfterMs =
+      Number.isFinite(providerRetryAfterValue) && providerRetryAfterValue > 0
+        ? Math.min(MAX_PROVIDER_RETRY_AFTER_MS, Math.floor(providerRetryAfterValue))
+        : 0;
+    const retryDelayMs = Math.max(exponentialDelayMs, providerRetryAfterMs);
     const retryAt = new Date(at.getTime() + retryDelayMs).toISOString();
     const updated = await env.DB.prepare(
       `UPDATE notification_outbox

@@ -137,6 +137,70 @@ test("retry backoff adds bounded deterministic jitter", async () => {
   assert.equal(Date.parse(String(pending?.available_at)) - at.getTime(), 67_500);
 });
 
+test("429 Retry-After takes precedence over shorter exponential backoff", async () => {
+  const { DB } = createTestDb();
+  await addSubscription(DB, "sub-retry-after");
+  await enqueueNotification(
+    DB as any,
+    "employee-1",
+    { title: "Rate limit", body: "Retry later." },
+  );
+
+  const at = new Date(Date.now() + 1_000);
+  const result = await runNotificationOutbox(
+    { DB: DB as any },
+    {
+      now: at,
+      random: () => 0,
+      send: async () => ({
+        ok: false,
+        configured: true,
+        status: 429,
+        error: "PUSH_PROVIDER_FAILED",
+        retryAfterMs: 180_000,
+      }),
+    },
+  );
+
+  assert.equal(result.retried, 1);
+  const pending = await DB.prepare(
+    "SELECT available_at FROM notification_outbox LIMIT 1",
+  ).first<any>();
+  assert.equal(Date.parse(String(pending?.available_at)) - at.getTime(), 180_000);
+});
+
+test("provider Retry-After is capped to a safe 24-hour maximum", async () => {
+  const { DB } = createTestDb();
+  await addSubscription(DB, "sub-retry-after-cap");
+  await enqueueNotification(
+    DB as any,
+    "employee-1",
+    { title: "Rate limit cap", body: "Retry later." },
+  );
+
+  const at = new Date(Date.now() + 1_000);
+  const result = await runNotificationOutbox(
+    { DB: DB as any },
+    {
+      now: at,
+      random: () => 0,
+      send: async () => ({
+        ok: false,
+        configured: true,
+        status: 429,
+        error: "PUSH_PROVIDER_FAILED",
+        retryAfterMs: 7 * 24 * 60 * 60_000,
+      }),
+    },
+  );
+
+  assert.equal(result.retried, 1);
+  const pending = await DB.prepare(
+    "SELECT available_at FROM notification_outbox LIMIT 1",
+  ).first<any>();
+  assert.equal(Date.parse(String(pending?.available_at)) - at.getTime(), 24 * 60 * 60_000);
+});
+
 test("missing VAPID configuration defers delivery without consuming retry attempts", async () => {
   const { DB } = createTestDb();
   await addSubscription(DB, "sub-unconfigured");
