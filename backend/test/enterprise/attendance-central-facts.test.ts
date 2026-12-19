@@ -166,6 +166,9 @@ test("event derivative rebuild uses the canonical raw-event projection and mater
   const { DB, d1 } = createTestDb();
   const occurredAt = "2026-12-10T06:00:00.000Z";
   const now = new Date().toISOString();
+  d1.db.exec(
+    "CREATE TABLE audit (id TEXT PRIMARY KEY, employee_id TEXT, timestamp TEXT)",
+  );
 
   d1.db.exec(
     "INSERT INTO employees (id,job_number,name,status,location_id,schedule_type,work_start_time,work_end_time,work_days_json,created_at) VALUES ('emp-event-rebuild','902','Event rebuild employee','active','main','ADMIN','08:00','17:00','[0,1,2,3,4]','2026-01-01T00:00:00.000Z')",
