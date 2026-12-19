@@ -3,7 +3,7 @@ import {
   expandScheduleOccurrences,
   resolveScheduleAssignment,
 } from "./enterprise/schedules";
-import { addDays, dayKey, daysBetween, isDateKey, weekdayOf } from "./enterprise/time";
+import { addDays, dayKey, daysBetween, isDateKey } from "./enterprise/time";
 import type { ScheduleAssignment } from "./enterprise/types";
 
 export type DailyRosterEmployee = {
@@ -79,48 +79,6 @@ function legacyScheduleEmployee(
   };
 }
 
-function requiresScheduleOccurrenceExpansion(
-  schedule: ScheduleAssignment["schedule"],
-  defaultTimeZone: string,
-): boolean {
-  if (schedule.kind === "ROTATION") return false;
-  if (schedule.timezone && schedule.timezone !== defaultTimeZone) return true;
-  if (!Array.isArray(schedule.segments) || schedule.segments.length === 0) {
-    return true;
-  }
-
-  return schedule.segments.some((segment) => {
-    const rawDayOffset = Number(segment.dayOffset ?? 0);
-    if (!Number.isFinite(rawDayOffset) || Math.floor(rawDayOffset) > 0) {
-      return true;
-    }
-
-    const startMatch = /^(\d{1,2}):(\d{2})$/.exec(
-      String(segment.start || ""),
-    );
-    if (!startMatch) return true;
-    const startHour = Number(startMatch[1]);
-    const startMinute = Number(startMatch[2]);
-    if (startHour > 23 || startMinute > 59) return true;
-    const startMinutes = startHour * 60 + startMinute;
-
-    // Duration-based segments can cross a local-day boundary during daylight
-    // saving transitions, so keep them on the full occurrence-expansion path.
-    const duration = Number(segment.durationMinutes);
-    if (Number.isFinite(duration) && duration > 0) return true;
-
-    const endMatch = /^(\d{1,2}):(\d{2})$/.exec(
-      String(segment.end || segment.start || ""),
-    );
-    if (!endMatch) return true;
-    const endHour = Number(endMatch[1]);
-    const endMinute = Number(endMatch[2]);
-    if (endHour > 23 || endMinute > 59) return true;
-    const endMinutes = endHour * 60 + endMinute;
-    return endMinutes <= startMinutes;
-  });
-}
-
 /**
  * Resolve schedule eligibility for a complete date range in one expansion.
  *
@@ -150,9 +108,11 @@ export function getDailyRosterScheduleEligibleDates(
     ? scheduleAssignments
     : [getLegacyAssignment()];
 
+  // Rotation eligibility is evaluated arithmetically below. All other
+  // schedule kinds need occurrence expansion to preserve overnight,
+  // duration-based, day-offset and cross-time-zone overlap semantics.
   const requiresOccurrenceExpansion = effectiveAssignments.some(
-    (assignment) =>
-      requiresScheduleOccurrenceExpansion(assignment.schedule, timeZone),
+    (assignment) => assignment.schedule.kind !== "ROTATION",
   );
   const occurrences = requiresOccurrenceExpansion
     ? expandScheduleOccurrences(
@@ -222,13 +182,8 @@ export function getDailyRosterScheduleEligibleDates(
       }
     } else if (
       assignment &&
-      (requiresOccurrenceExpansion
-        ? occurrenceDates.has(rosterDate)
-        : Boolean(
-            resolved.assignment &&
-              (resolved.assignment.schedule.workDays.length === 0 ||
-                resolved.assignment.schedule.workDays.includes(weekdayOf(rosterDate))),
-          ))
+      requiresOccurrenceExpansion &&
+      occurrenceDates.has(rosterDate)
     ) {
       eligibleDates.add(rosterDate);
     }
