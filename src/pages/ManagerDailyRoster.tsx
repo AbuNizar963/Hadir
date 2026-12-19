@@ -7,6 +7,7 @@ import { getEmployees, getSettings } from "@/lib/storage";
 import {
   getBackendCompanyLogoUrl,
   getBackendDailyRoster,
+  getBackendDailyRosterEligibility,
   getBackendDailyRosterApproval,
   submitBackendDailyRosterForApproval,
   approveBackendDailyRoster,
@@ -259,6 +260,9 @@ export default function ManagerDailyRoster() {
   });
   const [employeeLoadStatus, setEmployeeLoadStatus] = useState<"loading" | "loaded" | "error">("loading");
   const [employeeLoadError, setEmployeeLoadError] = useState("");
+  const [eligibleDatesByEmployee, setEligibleDatesByEmployee] = useState<Record<string, string[]>>({});
+  const [scheduleEligibilityStatus, setScheduleEligibilityStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [scheduleEligibilityError, setScheduleEligibilityError] = useState("");
   const [assignments, setAssignments] = useState<DailyRosterAssignment[]>([]);
   const [template, setTemplate] = useState<RosterTemplate>(defaultTemplate);
   const [selectedTypographySection, setSelectedTypographySection] = useState<TypographySection>("header");
@@ -273,6 +277,7 @@ export default function ManagerDailyRoster() {
   const [employeeSearch, setEmployeeSearch] = useState("");
   const loadSequence = useRef(0);
   const employeeLoadSequence = useRef(0);
+  const eligibilityLoadSequence = useRef(0);
   const templateLoaded = useRef(false);
 
   useEffect(() => {
@@ -382,7 +387,7 @@ export default function ManagerDailyRoster() {
           && isActiveDailyRosterEmployee(employee)
           && Array.isArray(employee.specialties)
           && employee.specialties.map(String).includes(String(assignment.specialty))
-          && isEmployeeScheduledOnDate(employee, assignment.rosterDate, getSystemTimeZone());
+          && isEmployeeEligibleOnRosterDate(employee, assignment.rosterDate);
       })
       .map((assignment) => {
         const employee = employeeById.get(String(assignment.employeeId));
@@ -399,13 +404,25 @@ export default function ManagerDailyRoster() {
           - (specialtyOrderIndex.get(normalizeSpecialtyOrderKey(right.specialty)) ?? Number.MAX_SAFE_INTEGER)
         || left.sortOrder - right.sortOrder
         || String(left.employeeName || "").localeCompare(String(right.employeeName || ""), "ar"));
-  }, [assignments, employeeById, monthDateKeys, selectedSpecialtySet, selectedSpecialties.length, specialtyOrderIndex]);
+  }, [assignments, employeeById, monthDateKeys, selectedSpecialtySet, selectedSpecialties.length, specialtyOrderIndex, isEmployeeEligibleOnRosterDate]);
+  const isEmployeeEligibleOnRosterDate = useCallback(
+    (employee: Employee | null | undefined, rosterDate: string) =>
+      !!employee &&
+      (eligibleDatesByEmployee[String(employee.id)] || []).includes(rosterDate),
+    [eligibleDatesByEmployee],
+  );
   const scheduledEmployees = useMemo(
-    () => employeesForSpecialties.filter((employee) => monthDateKeys.some((rosterDate) => isEmployeeScheduledOnDate(employee, rosterDate, getSystemTimeZone()))),
-    [employeesForSpecialties, monthDateKeys],
+    () => employeesForSpecialties.filter((employee) =>
+      monthDateKeys.some((rosterDate) => isEmployeeEligibleOnRosterDate(employee, rosterDate)),
+    ),
+    [employeesForSpecialties, monthDateKeys, isEmployeeEligibleOnRosterDate],
   );
   const filteredScheduledEmployees = useMemo(() => scheduledEmployees.filter((employee) => `${employee.name} ${employee.phone || ""}`.toLocaleLowerCase("ar").includes(employeeSearch.trim().toLocaleLowerCase("ar"))), [scheduledEmployees, employeeSearch]);
-  const scheduledDayCount = useCallback((employee: Employee) => monthDateKeys.filter((rosterDate) => isEmployeeScheduledOnDate(employee, rosterDate, getSystemTimeZone())).length, [monthDateKeys]);
+  const scheduledDayCount = useCallback(
+    (employee: Employee) =>
+      monthDateKeys.filter((rosterDate) => isEmployeeEligibleOnRosterDate(employee, rosterDate)).length,
+    [monthDateKeys, isEmployeeEligibleOnRosterDate],
+  );
   const assignmentsForDocument = calculatedAssignments;
 
   const load = useCallback(async () => {
@@ -498,6 +515,37 @@ export default function ManagerDailyRoster() {
     return () => { employeeLoadSequence.current += 1; };
   }, [loadEmployees]);
 
+  useEffect(() => {
+    if (employeeLoadStatus !== "loaded" || !monthDateKeys.length) return;
+    const sequence = ++eligibilityLoadSequence.current;
+    const employeeIds = employees.map((employee) => String(employee.id || "").trim()).filter(Boolean);
+    setScheduleEligibilityStatus("loading");
+    setScheduleEligibilityError("");
+    setEligibleDatesByEmployee({});
+    if (!employeeIds.length) {
+      setScheduleEligibilityStatus("ready");
+      return () => { eligibilityLoadSequence.current += 1; };
+    }
+
+    void getBackendDailyRosterEligibility(month, employeeIds)
+      .then((eligibleDates) => {
+        if (sequence !== eligibilityLoadSequence.current) return;
+        setEligibleDatesByEmployee(eligibleDates);
+        setScheduleEligibilityStatus("ready");
+      })
+      .catch((cause) => {
+        if (sequence !== eligibilityLoadSequence.current) return;
+        setScheduleEligibilityError(
+          cause instanceof Error
+            ? cause.message
+            : "تعذر تحميل أهلية الموظفين وفق جداول الدوام السارية.",
+        );
+        setScheduleEligibilityStatus("error");
+      });
+
+    return () => { eligibilityLoadSequence.current += 1; };
+  }, [month, monthDateKeys.length, employeeLoadStatus, employees]);
+
   const employeeDirectoryReady = canSyncDailyRosterEmployees({
     status: employeeLoadStatus,
     selectedSpecialties,
@@ -508,7 +556,7 @@ export default function ManagerDailyRoster() {
   const savedSelectionSync = useRef("");
 
   useEffect(() => {
-    if (!templateLoaded.current || loading || !monthDateKeys.length || !selectedSpecialties.length || !employeeDirectoryReady) return;
+    if (!templateLoaded.current || loading || !monthDateKeys.length || !selectedSpecialties.length || !employeeDirectoryReady || scheduleEligibilityStatus !== "ready") return;
     const signature = JSON.stringify({
       month,
       selectedSpecialties,
@@ -538,7 +586,7 @@ export default function ManagerDailyRoster() {
           );
           for (const employee of candidates) {
             for (const rosterDate of monthDateKeys) {
-              if (!isEmployeeScheduledOnDate(employee, rosterDate, getSystemTimeZone())) continue;
+              if (!isEmployeeEligibleOnRosterDate(employee, rosterDate)) continue;
               const employeeId = String(employee.id);
               const key = `${rosterDate}|${specialty}|${employeeId}`;
               const existing = assignments.find((item) =>
@@ -611,7 +659,7 @@ export default function ManagerDailyRoster() {
       })();
     }, 350);
     return () => window.clearTimeout(timeout);
-  }, [month, monthDateKeys, selectedSpecialties, template.savedEmployeesBySpecialty, employees, assignments, employeeById, loading, employeeDirectoryReady]);
+  }, [month, monthDateKeys, selectedSpecialties, template.savedEmployeesBySpecialty, employees, assignments, employeeById, loading, employeeDirectoryReady, scheduleEligibilityStatus, isEmployeeEligibleOnRosterDate]);
 
   const toggleAssignment = (employee: Employee, specialty: string, checked: boolean) => {
     const employeeId = String(employee.id);
