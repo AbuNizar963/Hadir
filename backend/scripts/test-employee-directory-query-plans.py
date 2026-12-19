@@ -110,6 +110,33 @@ def main() -> None:
         "idx_employees_directory_org_branch_name_id": ["organization_id", "branch_id", "name", "id"],
         "idx_employees_directory_org_branch_department_name_id": ["organization_id", "branch_id", "department_id", "name", "id"],
     }
+
+    # The guarded production migration workflow must verify every 0061 index
+    # after applying migrations, not merely rely on the synthetic SQLite test.
+    workflow_path = ROOT.parent / ".github" / "workflows" / "migrate-production-d1.yml"
+    workflow = workflow_path.read_text(encoding="utf-8")
+    postflight_start = workflow.find(
+        "name: Verify attendance-source schema and refresh triggers after migration"
+    )
+    postflight_end = workflow.find(
+        "name: Verify Production D1 quick and foreign-key checks",
+        postflight_start,
+    )
+    require(
+        postflight_start >= 0 and postflight_end > postflight_start,
+        "Production migration workflow postflight section is missing",
+    )
+    postflight = workflow[postflight_start:postflight_end]
+    for name in expected:
+        require(
+            f"'{name}'" in postflight,
+            f"Production postflight query does not inspect {name}",
+        )
+        require(
+            f'"{name}",' in postflight,
+            f"Production postflight does not require {name}",
+        )
+
     for name, columns in expected.items():
         require(index_columns(db, name) == columns,
                 f"{name} has unexpected columns: {index_columns(db, name)}")
