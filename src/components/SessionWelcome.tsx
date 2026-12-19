@@ -36,9 +36,14 @@ export default function SessionWelcome() {
     if (sessionStorage.getItem(key)) return;
 
     setShow(true);
-    sessionStorage.setItem(key, "1");
 
-    const id = window.setTimeout(() => setShow(false), 3000);
+    // Mark the greeting as shown only after its timer completes. React StrictMode
+    // replays effects in development; writing the key before cleanup would make
+    // the replay skip its timer and leave the welcome overlay visible forever.
+    const id = window.setTimeout(() => {
+      setShow(false);
+      sessionStorage.setItem(key, "1");
+    }, 3000);
     return () => window.clearTimeout(id);
   }, [sessionLoginAt]);
 
