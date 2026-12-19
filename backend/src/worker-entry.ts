@@ -31,6 +31,7 @@ import {
 } from "./notification-automation";
 import {
   enqueueMissingAttendanceFactRebuilds,
+  getAttendanceDerivativeRebuildStatus,
   processAttendanceDerivativeRebuildQueue,
 } from "./attendance-engine-central";
 export { HadirRealtime };
@@ -469,10 +470,14 @@ export default {
       enqueueMissingAttendanceFactRebuilds(env, 50)
         .then(async (recovery) => {
           const result = await processAttendanceDerivativeRebuildQueue(env, 10);
-          if (recovery.scanned > 0 || result.processed > 0)
+          const queue = await getAttendanceDerivativeRebuildStatus(env);
+          if (
+            recovery.scanned > 0 || result.processed > 0 ||
+            !queue.available || queue.outstanding > 0 || queue.deadLettered > 0
+          )
             console.log(
               "[attendance-derivative-rebuild]",
-              JSON.stringify({ recovery, ...result }),
+              JSON.stringify({ recovery, ...result, queue }),
             );
         })
         .catch((error) =>
