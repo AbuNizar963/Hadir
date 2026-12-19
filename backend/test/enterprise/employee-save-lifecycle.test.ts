@@ -199,8 +199,16 @@ test("employee status updates atomically append suspend and resume lifecycle eve
   const events = await d1.DB.prepare(
     "SELECT event_type AS eventType,reason FROM employee_lifecycle_events WHERE employee_id='emp-1' ORDER BY created_at",
   ).all<any>();
-  assert.deepEqual(events.results.map((row: any) => row.eventType), ["SUSPEND", "RESUME"]);
+  assert.deepEqual(events.results.map((row: any) => row.eventType), ["SUSPEND", "RESUME", "TRANSFER"]);
   assert.ok(events.results.every((row: any) => String(row.reason).trim().length > 0));
+  const roleTransfer = await d1.DB.prepare(
+    "SELECT data_json AS dataJson FROM employee_lifecycle_events WHERE employee_id='emp-1' AND event_type='TRANSFER' LIMIT 1",
+  ).first<any>();
+  const roleTransferData = JSON.parse(String(roleTransfer?.dataJson || "{}"));
+  assert.deepEqual(roleTransferData.transferChanges.job_role, {
+    from: null,
+    to: "مقدم — مسؤول المناوبة",
+  });
 
   const archived = await employeeSaveGateway.fetch(
     new Request("https://hadir.test/api/employees/emp-1", {
