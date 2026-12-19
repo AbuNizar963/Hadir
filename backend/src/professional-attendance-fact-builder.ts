@@ -112,7 +112,12 @@ function reconstructOrganizationalScope(
     { key: "branch" as const, changeKey: "branch_id", idKey: "branchId", nameKey: "branchName" },
     { key: "department" as const, changeKey: "department_id", idKey: "departmentId", nameKey: "departmentName" },
   ];
-  const result: Record<string, unknown> = {};
+  const result = {} as Pick<
+    EmployeeAssignmentSnapshot,
+    | "organizationId" | "organizationName" | "organizationHistoryQuality"
+    | "branchId" | "branchName" | "branchHistoryQuality"
+    | "departmentId" | "departmentName" | "departmentHistoryQuality"
+  >;
   const ordered = [...events].sort(
     (a, b) => String(b.effectiveDate).localeCompare(String(a.effectiveDate)) ||
       String(b.createdAt || "").localeCompare(String(a.createdAt || "")),
@@ -173,9 +178,21 @@ function reconstructOrganizationalScope(
       ? "current-day"
       : baselineDay && day >= baselineDay && complete && completeNames
         ? "lifecycle-reconstructed" : "unverified";
-    result[dimension.idKey] = quality === "unverified" ? null : id;
-    result[dimension.nameKey] = quality === "unverified" ? null : name;
-    result[dimension.key + "HistoryQuality"] = quality;
+    const verifiedId = quality === "unverified" ? null : id;
+    const verifiedName = quality === "unverified" ? null : name;
+    if (dimension.key === "organization") {
+      result.organizationId = verifiedId;
+      result.organizationName = verifiedName;
+      result.organizationHistoryQuality = quality;
+    } else if (dimension.key === "branch") {
+      result.branchId = verifiedId;
+      result.branchName = verifiedName;
+      result.branchHistoryQuality = quality;
+    } else {
+      result.departmentId = verifiedId;
+      result.departmentName = verifiedName;
+      result.departmentHistoryQuality = quality;
+    }
   }
   return result;
 }
