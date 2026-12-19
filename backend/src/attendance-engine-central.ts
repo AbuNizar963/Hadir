@@ -231,16 +231,16 @@ export async function processAttendanceDerivativeRebuildQueue(
     const now = new Date();
     const nowIso = now.toISOString();
     const staleBefore = new Date(now.getTime() - ATTENDANCE_REBUILD_LEASE_MS).toISOString();
-    const eligible = "id=? AND ((status IN ('PENDING','FAILED') AND (available_at<=? OR attempts>=?) ) OR (status='RUNNING' AND (claimed_at IS NULL OR claimed_at<=?)))";
+    const eligible = "id=? AND ((status IN ('PENDING','FAILED') AND attempts<? AND available_at<=?) OR (status='RUNNING' AND (claimed_at IS NULL OR claimed_at<=?)))";
     const row = await env.DB.prepare(
       `SELECT id,event_id,employee_id,attendance_day,reason,actor_id,actor_name,actor_role,
               provenance_json,attempts,status,claimed_at
        FROM attendance_derivative_rebuild_queue
-       WHERE (status IN ('PENDING','FAILED') AND (available_at<=? OR attempts>=?))
+       WHERE (status IN ('PENDING','FAILED') AND attempts<? AND available_at<=?)
          OR (status='RUNNING' AND (claimed_at IS NULL OR claimed_at<=?))
        ORDER BY created_at ASC LIMIT 1`,
     )
-      .bind(nowIso, ATTENDANCE_REBUILD_MAX_ATTEMPTS, staleBefore)
+      .bind(ATTENDANCE_REBUILD_MAX_ATTEMPTS, nowIso, staleBefore)
       .first<RebuildRow>();
     if (!row) break;
 
@@ -252,7 +252,7 @@ export async function processAttendanceDerivativeRebuildQueue(
              updated_at=?
          WHERE ${eligible}`,
       )
-        .bind(nowIso, nowIso, row.id, nowIso, ATTENDANCE_REBUILD_MAX_ATTEMPTS, staleBefore)
+        .bind(nowIso, nowIso, row.id, ATTENDANCE_REBUILD_MAX_ATTEMPTS, nowIso, staleBefore)
         .run();
       if (Number(exhausted.meta?.changes || 0) === 1) deadLettered += 1;
       continue;
@@ -264,7 +264,7 @@ export async function processAttendanceDerivativeRebuildQueue(
        SET status='RUNNING', attempts=attempts+1, claimed_at=?, updated_at=?
        WHERE ${eligible}`,
     )
-      .bind(claimedAt, claimedAt, row.id, nowIso, ATTENDANCE_REBUILD_MAX_ATTEMPTS, staleBefore)
+      .bind(claimedAt, claimedAt, row.id, ATTENDANCE_REBUILD_MAX_ATTEMPTS, nowIso, staleBefore)
       .run();
     if (Number(claim.meta?.changes || 0) !== 1) continue;
     if (row.status === 'RUNNING') reclaimed += 1;
@@ -368,12 +368,12 @@ export async function getAttendanceDerivativeRebuildStatus(
     const staleBefore = new Date(now.getTime() - ATTENDANCE_REBUILD_LEASE_MS).toISOString();
     const row = await env.DB.prepare(
       `SELECT COUNT(*) AS total,
-        SUM(CASE WHEN status IN ('PENDING','RUNNING') OR (status='FAILED' AND attempts<${ATTENDANCE_REBUILD_MAX_ATTEMPTS}) THEN 1 ELSE 0 END) AS outstanding,
+        SUM(CASE WHEN status='RUNNING' OR (status IN ('PENDING','FAILED') AND attempts<${ATTENDANCE_REBUILD_MAX_ATTEMPTS}) THEN 1 ELSE 0 END) AS outstanding,
         SUM(CASE WHEN status='FAILED' AND attempts<${ATTENDANCE_REBUILD_MAX_ATTEMPTS} THEN 1 ELSE 0 END) AS failed,
         SUM(CASE WHEN status='RUNNING' THEN 1 ELSE 0 END) AS running,
         SUM(CASE WHEN status='RUNNING' AND (claimed_at IS NULL OR claimed_at<=?) THEN 1 ELSE 0 END) AS staleRunning,
-        SUM(CASE WHEN status='FAILED' AND attempts>=${ATTENDANCE_REBUILD_MAX_ATTEMPTS} THEN 1 ELSE 0 END) AS deadLettered,
-        MIN(CASE WHEN status IN ('PENDING','RUNNING') OR (status='FAILED' AND attempts<${ATTENDANCE_REBUILD_MAX_ATTEMPTS})
+        SUM(CASE WHEN status IN ('PENDING','FAILED') AND attempts>=${ATTENDANCE_REBUILD_MAX_ATTEMPTS} THEN 1 ELSE 0 END) AS deadLettered,
+        MIN(CASE WHEN status='RUNNING' OR (status IN ('PENDING','FAILED') AND attempts<${ATTENDANCE_REBUILD_MAX_ATTEMPTS})
           THEN created_at END) AS oldestOutstandingAt,
         MIN(CASE WHEN status='RUNNING' THEN claimed_at END) AS oldestRunningAt,
         MAX(updated_at) AS lastUpdated
