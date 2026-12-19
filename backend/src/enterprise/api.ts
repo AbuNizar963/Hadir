@@ -154,6 +154,7 @@ function dailyRosterEligibility(
   scheduleAssignments: any[] = [],
   timeZone = "UTC",
   precomputedScheduleEligibleDates?: ReadonlySet<string>,
+  precomputedSpecialties?: readonly string[],
 ) {
   const employeeId = Object.prototype.hasOwnProperty.call(
     employee || {},
@@ -179,6 +180,7 @@ function dailyRosterEligibility(
     scheduleAssignments,
     timeZone,
     precomputedScheduleEligibleDates,
+    precomputedSpecialties,
   );
 }
 
@@ -783,6 +785,7 @@ export async function handleEnterpriseApi(
           employeeScheduleAssignments,
           rosterTimeZone,
           scheduleEligibleDates,
+          specialties,
         );
         if (eligibility.ok) dates.push(rosterDate);
       }
