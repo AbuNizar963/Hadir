@@ -263,6 +263,7 @@ export default function ManagerDailyRoster() {
   const [eligibleDatesByEmployee, setEligibleDatesByEmployee] = useState<Record<string, string[]>>({});
   const [scheduleEligibilityStatus, setScheduleEligibilityStatus] = useState<"loading" | "ready" | "error">("loading");
   const [scheduleEligibilityError, setScheduleEligibilityError] = useState("");
+  const [eligibilityRevision, setEligibilityRevision] = useState(0);
   const [assignments, setAssignments] = useState<DailyRosterAssignment[]>([]);
   const [template, setTemplate] = useState<RosterTemplate>(defaultTemplate);
   const [selectedTypographySection, setSelectedTypographySection] = useState<TypographySection>("header");
@@ -532,6 +533,7 @@ export default function ManagerDailyRoster() {
     setEligibleDatesByEmployee({});
     if (!employeeIds.length) {
       eligibilityMonth.current = month;
+      setEligibilityRevision((current) => current + 1);
       setScheduleEligibilityStatus("ready");
       return () => { eligibilityLoadSequence.current += 1; };
     }
@@ -541,6 +543,7 @@ export default function ManagerDailyRoster() {
         if (sequence !== eligibilityLoadSequence.current) return;
         eligibilityMonth.current = month;
         setEligibleDatesByEmployee(eligibleDates);
+        setEligibilityRevision((current) => current + 1);
         setScheduleEligibilityStatus("ready");
       })
       .catch((cause) => {
@@ -580,6 +583,7 @@ export default function ManagerDailyRoster() {
       selectedSpecialties,
       savedEmployeesBySpecialty: template.savedEmployeesBySpecialty,
       employeeIds: employees.map((employee) => String(employee.id)),
+      eligibilityRevision,
     });
     if (savedSelectionSync.current === signature) return;
     const timeout = window.setTimeout(() => {
@@ -689,6 +693,7 @@ export default function ManagerDailyRoster() {
     employeeDirectoryReady,
     scheduleEligibilityReady,
     isEmployeeEligibleOnRosterDate,
+    eligibilityRevision,
   ]);
 
   const toggleAssignment = (employee: Employee, specialty: string, checked: boolean) => {
