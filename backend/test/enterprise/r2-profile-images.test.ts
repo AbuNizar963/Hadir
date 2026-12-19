@@ -385,6 +385,9 @@ test("profile image cleanup never deletes an object still referenced by an emplo
   d1.exec(
     "INSERT INTO employees(id,job_number,name,status,avatar) VALUES('emp-1','100','أحمد','active','" + objectKey + "')",
   );
+  d1.exec(
+    "INSERT INTO employees(id,job_number,name,status,avatar) VALUES('emp-2','101','محمد','active','" + objectKey + "')",
+  );
   const now = new Date("2026-12-19T00:00:00.000Z");
   await DB.prepare(
     "INSERT INTO profile_image_cleanup_queue (id,employee_id,object_key,status,attempts,available_at,created_at,updated_at) VALUES (?,?,?,'pending',0,?,?,?)",
