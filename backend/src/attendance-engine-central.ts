@@ -622,7 +622,7 @@ export async function ingestAttendanceEventThroughCentralEngine(
   input: IngestEventInput,
 ): Promise<CentralEventResult | { error: string; code?: string }> {
   const result = await ingestTimeEvent(env.DB, input);
-  if ("ok" in result && result.ok === false)
+  if ("error" in result)
     return { error: result.error, code: result.code };
 
   const event = result.event;
