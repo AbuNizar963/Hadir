@@ -569,7 +569,8 @@ export default function ManagerDailyRoster() {
       !monthDateKeys.length ||
       !selectedSpecialties.length ||
       !employeeDirectoryReady ||
-      !scheduleEligibilityReady
+      !scheduleEligibilityReady ||
+      eligibilityMonth.current !== month
     ) return;
     const signature = JSON.stringify({
       month,
@@ -731,7 +732,7 @@ export default function ManagerDailyRoster() {
   });
 
   const previewDocument = async () => {
-    if (!scheduleEligibilityReady) {
+    if (!scheduleEligibilityReady || eligibilityMonth.current !== month) {
       setError("انتظر اكتمال التحقق من جداول الدوام قبل إخراج الوثيقة.");
       return;
     }
@@ -817,6 +818,10 @@ export default function ManagerDailyRoster() {
               </button>
               <button type="button" className="rounded-lg px-3 py-2 text-right text-sm hover:bg-muted disabled:opacity-50" disabled={!selectedSpecialties.length || loading || !scheduleEligibilityReady} onClick={() => void (async () => {
                 setError("");
+                if (!scheduleEligibilityReady || eligibilityMonth.current !== month) {
+                  setError("انتظر اكتمال التحقق من جداول الدوام قبل إخراج الوثيقة.");
+                  return;
+                }
                 try { await downloadDailyRosterPdf(buildPreviewContent()); }
                 catch (cause) { setError(cause instanceof Error ? cause.message : "تعذر تنزيل ملف PDF."); }
               })()}>
