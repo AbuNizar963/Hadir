@@ -130,6 +130,7 @@ export function reconstructEmployeeAssignment(
       if (eventType === "TRANSFER" && effectiveDate > day) {
         completeLocationHistory = false;
         completeSpecialtyHistory = false;
+        completeJobRoleHistory = false;
       }
       continue;
     }
@@ -206,6 +207,7 @@ export function reconstructEmployeeAssignment(
       if (effectiveDate > day) {
         completeLocationHistory = false;
         completeSpecialtyHistory = false;
+        completeJobRoleHistory = false;
       }
       continue;
     }
@@ -322,12 +324,10 @@ export function reconstructEmployeeAssignment(
         : "unverified";
   const historyQuality: AssignmentHistoryQuality =
     locationHistoryQuality === "current-day" &&
-    specialtyHistoryQuality === "current-day" &&
-    jobRoleHistoryQuality === "current-day"
+    specialtyHistoryQuality === "current-day"
       ? "current-day"
       : locationHistoryQuality === "lifecycle-reconstructed" &&
-          specialtyHistoryQuality === "lifecycle-reconstructed" &&
-          jobRoleHistoryQuality === "lifecycle-reconstructed"
+          specialtyHistoryQuality === "lifecycle-reconstructed"
         ? "lifecycle-reconstructed"
         : "unverified";
 
