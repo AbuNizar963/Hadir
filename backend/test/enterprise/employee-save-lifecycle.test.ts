@@ -962,3 +962,56 @@ test("employee assignment changes fail closed when immutable lifecycle history i
   ).first<any>();
   assert.equal(employee?.locationId, null);
 });
+
+
+test("schedule edits fail closed when effective-dated schedule history is unavailable", async () => {
+  const d1 = createTestDb();
+  d1.d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY,user_id TEXT NOT NULL,user_type TEXT NOT NULL,role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL,last_seen_at TEXT NOT NULL,revoked_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS employee_checkout_policies (
+      employee_id TEXT PRIMARY KEY,early_checkout_minutes INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL
+    );
+    INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at)
+      VALUES('owner-no-schedule-history','owner-no-schedule-history','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z');
+    INSERT INTO employees(id,job_number,name,status,work_start_time,work_end_time)
+      VALUES('emp-no-schedule-history','779','موظف بلا سجل دوام','active','08:00','16:00');
+    DROP TABLE schedule_assignments;
+  `);
+
+  const token = "employee-schedule-history-unavailable-test-token";
+  const timestamp = new Date().toISOString();
+  await d1.DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind(
+    "session-no-schedule-history",
+    "owner-no-schedule-history",
+    "admin",
+    "owner",
+    await tokenHash(token),
+    timestamp,
+    timestamp,
+  ).run();
+
+  const response = await employeeSaveGateway.fetch(
+    new Request("https://hadir.test/api/employees/emp-no-schedule-history", {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ workStartTime: "09:00", workEndTime: "17:00" }),
+    }),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(response.status, 503, await response.text());
+  const employee = await d1.DB.prepare(
+    "SELECT work_start_time AS workStartTime,work_end_time AS workEndTime FROM employees WHERE id='emp-no-schedule-history'",
+  ).first<any>();
+  assert.equal(employee?.workStartTime, "08:00");
+  assert.equal(employee?.workEndTime, "16:00");
+});
