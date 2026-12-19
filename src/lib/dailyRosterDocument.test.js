@@ -112,7 +112,7 @@ test("daily roster prints employee, specialty, phone, and notes", () => {
   assert.match(built.html, /ملاحظة داخلية/);
 });
 
-test("daily roster uses content-sized columns and reserves remaining width for notes", () => {
+test("daily roster sizes columns to content and omits an empty notes column", () => {
   const built = buildDailyRosterDocument({
     ...emptyRoster,
     assignments: [{
@@ -127,16 +127,12 @@ test("daily roster uses content-sized columns and reserves remaining width for n
     }],
   });
   const colgroup = built.html.match(/<colgroup>(.*?)<\/colgroup>/)?.[1] || "";
-  assert.match(colgroup, /^<col><col><col><col><col><col>$/);
+  assert.match(colgroup, /^<col><col><col><col><col>$/);
   assert.doesNotMatch(colgroup, /style="width:/);
   assert.match(built.html, /<th class="jobRole-cell">الرتبة - الدور<\/th>/);
   assert.match(built.css, /\.daily-page table\{font-size:10\.5pt;table-layout:auto\}/);
-  assert.match(
-    built.css,
-    /\.daily-page th:not\(:last-child\),\.daily-page td:not\(:last-child\)\{width:1%!important;white-space:nowrap;overflow-wrap:normal;word-break:normal\}/,
-  );
-  assert.match(built.css, /\.daily-page td\.phone-cell\{white-space:nowrap;direction:ltr;unicode-bidi:isolate;overflow-wrap:normal;word-break:keep-all\}/);
-  assert.match(built.css, /\.daily-page td\.position-cell\{width:1%!important;max-width:24mm;white-space:normal;overflow-wrap:anywhere;word-break:normal\}/);
+  assert.match(built.css, /\.daily-page th,\.daily-page td\{width:auto!important;white-space:nowrap;overflow-wrap:normal;word-break:keep-all\}/);  assert.match(built.css, /\.daily-page td\.phone-cell\{white-space:nowrap;direction:ltr;unicode-bidi:isolate;overflow-wrap:normal;word-break:keep-all\}/);
+  assert.match(built.css, /\.daily-page td\.position-cell\{white-space:nowrap;overflow-wrap:normal;word-break:keep-all\}/);
 });
 
 test("daily roster signature matches Wathaeqi two-line order, placement, and typography", () => {
