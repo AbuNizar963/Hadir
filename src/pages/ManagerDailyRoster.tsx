@@ -36,6 +36,7 @@ import {
 } from "lucide-react";
 import type { Employee } from "@/types";
 import { canSyncDailyRosterEmployees } from "@/lib/dailyRosterSyncSafety";
+import { createSpecialtyOrderIndex, normalizeSpecialtyOrderKey, sortSpecialtiesByConfiguredOrder } from "@/lib/specialtyOrder";
 
 type ColumnKey = "name" | "jobRole" | "position" | "phone" | "notes";
 type TypographySection = "header" | "table" | "text" | "date" | "watermark";
@@ -312,16 +313,13 @@ export default function ManagerDailyRoster() {
     return Array.from(new Set([...configuredOrder, ...specialties]));
   }, [configuredSpecialties, specialties]);
   const specialtyOrderIndex = useMemo(
-    () => new Map(specialtyOrder.map((item, index) => [item, index])),
+    () => createSpecialtyOrderIndex(specialtyOrder),
     [specialtyOrder],
   );
   const selectedSpecialtySet = useMemo(() => new Set(selectedSpecialties), [selectedSpecialties]);
   const orderedSelectedSpecialties = useMemo(
-    () => [...selectedSpecialties].sort((left, right) =>
-      (specialtyOrderIndex.get(left) ?? Number.MAX_SAFE_INTEGER)
-        - (specialtyOrderIndex.get(right) ?? Number.MAX_SAFE_INTEGER)
-      || left.localeCompare(right, "ar")),
-    [selectedSpecialties, specialtyOrderIndex],
+    () => sortSpecialtiesByConfiguredOrder(selectedSpecialties, configuredSpecialties),
+    [selectedSpecialties, configuredSpecialties],
   );
   const filteredSpecialties = useMemo(() => specialties.filter((item) => item.toLocaleLowerCase("ar").includes(specialtySearch.trim().toLocaleLowerCase("ar"))), [specialties, specialtySearch]);
   const employeesForSpecialties = useMemo(
@@ -363,8 +361,8 @@ export default function ManagerDailyRoster() {
         };
       })
       .sort((left, right) => left.rosterDate.localeCompare(right.rosterDate)
-        || (specialtyOrderIndex.get(String(left.specialty)) ?? Number.MAX_SAFE_INTEGER)
-          - (specialtyOrderIndex.get(String(right.specialty)) ?? Number.MAX_SAFE_INTEGER)
+        || (specialtyOrderIndex.get(normalizeSpecialtyOrderKey(left.specialty)) ?? Number.MAX_SAFE_INTEGER)
+          - (specialtyOrderIndex.get(normalizeSpecialtyOrderKey(right.specialty)) ?? Number.MAX_SAFE_INTEGER)
         || left.sortOrder - right.sortOrder
         || String(left.employeeName || "").localeCompare(String(right.employeeName || ""), "ar"));
   }, [assignments, employeeById, monthDateKeys, selectedSpecialtySet, selectedSpecialties.length, specialtyOrderIndex]);
