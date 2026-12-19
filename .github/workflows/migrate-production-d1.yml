@@ -344,7 +344,7 @@ jobs:
         run: |
           set -euo pipefail
           npx wrangler d1 execute "$D1_DATABASE_NAME" --remote --json --command 'PRAGMA table_info(attendance_reporting_facts)' > /tmp/hadir-attendance-reporting-columns.json
-          npx wrangler d1 execute "$D1_DATABASE_NAME" --remote --json --command "SELECT name FROM sqlite_master WHERE name IN ('employee_passkeys', 'webauthn_challenges', 'idx_employees_device_fingerprint', 'idx_employee_passkeys_employee', 'idx_webauthn_challenges_employee_kind', 'idx_attendance_reporting_facts_source', 'trg_attendance_reporting_source_after_insert', 'trg_attendance_reporting_source_after_events_update') ORDER BY name" > /tmp/hadir-attendance-source-objects-post.json
+          npx wrangler d1 execute "$D1_DATABASE_NAME" --remote --json --command "SELECT name FROM sqlite_master WHERE name IN ('employee_passkeys', 'webauthn_challenges', 'idx_employee_device_fingerprint', 'idx_employees_device_fingerprint', 'idx_employee_passkeys_employee', 'idx_webauthn_challenges_employee_kind', 'idx_attendance_reporting_facts_source', 'trg_attendance_reporting_source_after_insert', 'trg_attendance_reporting_source_after_events_update') ORDER BY name" > /tmp/hadir-attendance-source-objects-post.json
           python - <<'PY'
           import json
           from pathlib import Path
@@ -364,7 +364,7 @@ jobs:
           expected = {
               "employee_passkeys",
               "webauthn_challenges",
-              "idx_employees_device_fingerprint",
+              "idx_employee_device_fingerprint",
               "idx_employee_passkeys_employee",
               "idx_webauthn_challenges_employee_kind",
               "idx_attendance_reporting_facts_source",
@@ -374,7 +374,11 @@ jobs:
           missing = sorted(expected - objects)
           if missing:
               raise SystemExit(f"Postflight failed: attendance-source index/triggers are missing: {missing}")
-          print("Attendance-source column, index, and both refresh triggers verified.")
+          if "idx_employees_device_fingerprint" in objects:
+              raise SystemExit(
+                  "Postflight failed: redundant idx_employees_device_fingerprint remains after migration 0060."
+              )
+          print("Attendance-source schema verified; canonical device-fingerprint index remains and duplicate is absent.")
           PY
           rm -f /tmp/hadir-attendance-reporting-columns.json /tmp/hadir-attendance-source-objects-post.json
 
