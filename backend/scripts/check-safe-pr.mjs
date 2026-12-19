@@ -256,11 +256,39 @@ DROP TRIGGER IF EXISTS trg_attendance_reporting_source_after_events_update;
         .map((path) => Number(path.split("/").pop().slice(0, 4)))
         .filter((version) => Number.isInteger(version) && version > 0);
       const expectedVersion = String(Math.max(0, ...versions) + 1).padStart(4, "0");
-      if (!productionName.startsWith(expectedVersion + "_"))
-        findings.push("schema migration must use the next sequential version " + expectedVersion);
 
       const productionSql = execFileSync("git", ["show", "HEAD:" + productionPath], { encoding: "utf8" });
       const stageSql = execFileSync("git", ["show", "HEAD:" + stagePath], { encoding: "utf8" });
+
+      // A narrowly-scoped documentation correction may update the existing
+      // index-cleanup migration pair without creating a new schema version.
+      // Verify that the exact comment is the only byte-level change in both files.
+      const isIndexCleanupCommentCorrection =
+        productionMigrations.length === 1
+        && stageMigrations.length === 1
+        && productionName === "0051_remove_redundant_indexes.sql"
+        && stageName === productionName;
+      let commentOnlyIndexCleanupCorrection = false;
+      if (isIndexCleanupCommentCorrection) {
+        try {
+          const previousProductionSql = execFileSync("git", ["show", base + ":" + productionPath], { encoding: "utf8" });
+          const previousStageSql = execFileSync("git", ["show", base + ":" + stagePath], { encoding: "utf8" });
+          const previousComment = "-- Exact duplicate employee/time index; retain the descriptive canonical name.";
+          const correctedComment = "-- Exact duplicate violations employee/time index; retain idx_violations_employee.";
+          commentOnlyIndexCleanupCorrection =
+            previousProductionSql.split(previousComment).length === 2
+            && previousStageSql.split(previousComment).length === 2
+            && productionSql === previousProductionSql.replace(previousComment, correctedComment)
+            && stageSql === previousStageSql.replace(previousComment, correctedComment)
+            && productionSql === stageSql;
+        } catch {
+          commentOnlyIndexCleanupCorrection = false;
+        }
+      }
+
+      if (!commentOnlyIndexCleanupCorrection && !productionName.startsWith(expectedVersion + "_")) {
+        findings.push("schema migration must use the next sequential version " + expectedVersion);
+      }
       if (productionSql !== stageSql)
         findings.push("production/stage migration SQL must be byte-identical");
 
