@@ -130,6 +130,12 @@ test("missing daily-status facts are queued and rebuilt idempotently", async () 
   const staleStatus = await getAttendanceDerivativeRebuildStatus({ DB: DB as any });
   assert.equal(staleStatus.running, 1);
   assert.equal(staleStatus.staleRunning, 1);
+  const stalePlan = d1.db.prepare(
+    "EXPLAIN QUERY PLAN SELECT id FROM attendance_derivative_rebuild_queue WHERE status='RUNNING' AND (claimed_at IS NULL OR claimed_at<=?) ORDER BY created_at ASC LIMIT 1",
+  ).all("2026-12-10T06:00:00.000Z") as any[];
+  const stalePlanText = stalePlan.map((item) => String(item.detail || "")).join(" ");
+  assert.ok(stalePlanText.includes("idx_attendance_derivative_queue_running_lease"), stalePlanText);
+  assert.ok(!stalePlanText.includes("TEMP B-TREE"), stalePlanText);
 
   const processed = await processAttendanceDerivativeRebuildQueue(
     { DB: DB as any },
