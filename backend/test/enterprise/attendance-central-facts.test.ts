@@ -8,7 +8,69 @@ import {
   listCentralAttendanceFactsForManagement,
   processAttendanceDerivativeRebuildQueue,
   ingestAttendanceEventThroughCentralEngine,
+  RAW_TIME_EVENT_SELECT,
+  rawTimeEventFromRow,
 } from "../../src/attendance-engine-central";
+
+test("raw event projection maps only required fields and uses the primary-key index", async () => {
+  const { DB, d1 } = createTestDb();
+  const occurredAt = "2026-12-10T06:00:00.000Z";
+  const receivedAt = "2026-12-10T06:00:01.000Z";
+  const createdAt = "2026-12-10T06:00:01.000Z";
+
+  d1.db.prepare(
+    `INSERT INTO raw_time_events
+      (event_id,employee_id,event_type,occurred_at,server_received_at,timezone,source,provenance_json,idempotency_key,schedule_assignment_id,policy_version,engine_version,sequence,created_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+  ).run(
+    "event-projection-1",
+    "emp-projection-1",
+    "CHECK_IN",
+    occurredAt,
+    receivedAt,
+    "Asia/Damascus",
+    "WEB",
+    '{"device":"synthetic"}',
+    "event-projection-key-1",
+    null,
+    "test-policy",
+    "test-engine",
+    7,
+    createdAt,
+  );
+
+  const row = await DB.prepare(RAW_TIME_EVENT_SELECT)
+    .bind("event-projection-1")
+    .first<any>();
+  assert.ok(row);
+  assert.deepEqual(rawTimeEventFromRow(row), {
+    eventId: "event-projection-1",
+    employeeId: "emp-projection-1",
+    type: "CHECK_IN",
+    occurredAt,
+    serverReceivedAt: receivedAt,
+    timezone: "Asia/Damascus",
+    source: "WEB",
+    provenance: {},
+    idempotencyKey: "event-projection-key-1",
+    scheduleAssignmentId: null,
+    policyVersion: "test-policy",
+    engineVersion: "test-engine",
+    sequence: 7,
+    createdAt,
+  });
+
+  const plan = await DB.prepare(
+    `EXPLAIN QUERY PLAN ${RAW_TIME_EVENT_SELECT}`,
+  )
+    .bind("event-projection-1")
+    .all<any>();
+  const planText = (plan.results || [])
+    .map((item) => String(item.detail || ""))
+    .join(" ");
+  assert.ok(planText.includes("sqlite_autoindex_raw_time_events_1"), planText);
+  assert.ok(!planText.includes("SCAN raw_time_events"), planText);
+});
 
 function insertFact(d1: ReturnType<typeof createTestDb>["d1"], day: string, employeeId: string, status = "PRESENT") {
   d1.db.prepare(
