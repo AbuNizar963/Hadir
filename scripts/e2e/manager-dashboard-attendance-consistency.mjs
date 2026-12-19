@@ -157,6 +157,12 @@ try {
     timeout: 15000,
   });
 
+  // SessionWelcome intentionally covers the manager page briefly after login.
+  // Wait for that real UI transition before interacting with dashboard controls.
+  const welcomeMessage = page.getByText("HADIR · LOGIN SUCCESS");
+  await welcomeMessage.waitFor({ state: "visible", timeout: 5000 });
+  await welcomeMessage.waitFor({ state: "hidden", timeout: 10000 });
+
   const cards = page.locator("button").filter({ hasText: "عرض القائمة" });
   const cardTexts = await cards.allTextContents();
   if (cardTexts.length !== Object.keys(expected).length) {
