@@ -24,6 +24,15 @@ type FactRow = {
   specialtyHistoryQuality?: string;
   jobRole?: string | null;
   jobRoleHistoryQuality?: string;
+  organizationId?: string | null;
+  organizationName?: string | null;
+  organizationHistoryQuality?: string;
+  branchId?: string | null;
+  branchName?: string | null;
+  branchHistoryQuality?: string;
+  departmentId?: string | null;
+  departmentName?: string | null;
+  departmentHistoryQuality?: string;
   status: string;
   scheduleType: string;
   scheduledStart: string | null;
@@ -574,6 +583,15 @@ export function resolvePublicAssignmentFields(
     | "specialtyHistoryQuality"
     | "jobRole"
     | "jobRoleHistoryQuality"
+    | "organizationId"
+    | "organizationName"
+    | "organizationHistoryQuality"
+    | "branchId"
+    | "branchName"
+    | "branchHistoryQuality"
+    | "departmentId"
+    | "departmentName"
+    | "departmentHistoryQuality"
   >,
 ) {
   let assignmentSnapshot: Record<string, unknown> = {};
@@ -613,6 +631,9 @@ export function resolvePublicAssignmentFields(
   const jobRoleHistoryQuality = String(
     assignmentSnapshot.jobRoleHistoryQuality || row.jobRoleHistoryQuality || "unverified",
   );
+  const organizationHistoryQuality = String(assignmentSnapshot.organizationHistoryQuality || row.organizationHistoryQuality || "unverified");
+  const branchHistoryQuality = String(assignmentSnapshot.branchHistoryQuality || row.branchHistoryQuality || "unverified");
+  const departmentHistoryQuality = String(assignmentSnapshot.departmentHistoryQuality || row.departmentHistoryQuality || "unverified");
   const locationIsVerified = [
     "current-day",
     "lifecycle-reconstructed",
@@ -625,6 +646,9 @@ export function resolvePublicAssignmentFields(
     "current-day",
     "lifecycle-reconstructed",
   ].includes(jobRoleHistoryQuality);
+  const organizationIsVerified = ["current-day", "lifecycle-reconstructed"].includes(organizationHistoryQuality);
+  const branchIsVerified = ["current-day", "lifecycle-reconstructed"].includes(branchHistoryQuality);
+  const departmentIsVerified = ["current-day", "lifecycle-reconstructed"].includes(departmentHistoryQuality);
 
   return {
     locationId: locationIsVerified
@@ -660,6 +684,15 @@ export function resolvePublicAssignmentFields(
         : row.jobRole == null ? null : String(row.jobRole)
       : null,
     jobRoleHistoryQuality,
+    organizationId: organizationIsVerified && hasSnapshotField("organizationId") ? assignmentSnapshot.organizationId == null ? null : String(assignmentSnapshot.organizationId) : null,
+    organizationName: organizationIsVerified && hasSnapshotField("organizationName") ? assignmentSnapshot.organizationName == null ? null : String(assignmentSnapshot.organizationName) : null,
+    organizationHistoryQuality,
+    branchId: branchIsVerified && hasSnapshotField("branchId") ? assignmentSnapshot.branchId == null ? null : String(assignmentSnapshot.branchId) : null,
+    branchName: branchIsVerified && hasSnapshotField("branchName") ? assignmentSnapshot.branchName == null ? null : String(assignmentSnapshot.branchName) : null,
+    branchHistoryQuality,
+    departmentId: departmentIsVerified && hasSnapshotField("departmentId") ? assignmentSnapshot.departmentId == null ? null : String(assignmentSnapshot.departmentId) : null,
+    departmentName: departmentIsVerified && hasSnapshotField("departmentName") ? assignmentSnapshot.departmentName == null ? null : String(assignmentSnapshot.departmentName) : null,
+    departmentHistoryQuality,
     assignmentHistoryQuality,
     locationHistoryQuality,
     specialtyHistoryQuality,
