@@ -559,6 +559,18 @@ async function saveEmployee(
       transferChanges[column] = { from: current[column] ?? null, to: nextValue };
     }
   }
+  if (body.jobRole !== undefined) {
+    const nextJobRole = body.jobRole == null || String(body.jobRole).trim() === ""
+      ? null
+      : String(body.jobRole).normalize("NFC").trim();
+    const previousJobRole = current.job_role == null || String(current.job_role).trim() === ""
+      ? null
+      : String(current.job_role).normalize("NFC").trim();
+    body.jobRole = nextJobRole;
+    if (previousJobRole !== nextJobRole) {
+      transferChanges.job_role = { from: previousJobRole, to: nextJobRole };
+    }
+  }
   if (body.specialties !== undefined) {
     let previousSpecialties: unknown;
     try {
@@ -611,6 +623,12 @@ async function saveEmployee(
     locationNames = {
       from: locationChange.from == null ? null : locationNameById.get(String(locationChange.from)) || null,
       to: locationChange.to == null ? null : locationNameById.get(String(locationChange.to)) || null,
+    };
+  }
+  if (scheduleChanged) {
+    transferChanges.schedule_json = {
+      from: JSON.stringify(scheduleSnapshot(current, {})),
+      to: JSON.stringify(scheduleSnapshot(current, body)),
     };
   }
   if (Object.keys(transferChanges).length) lifecycleEventTypes.push("TRANSFER");
@@ -784,7 +802,17 @@ async function saveEmployee(
       const scheduleTable = await env.DB.prepare(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='schedule_assignments' LIMIT 1",
       ).first<{ name: string }>();
-      if (scheduleTable) {
+      if (!scheduleTable) {
+        return json(
+          {
+            error: "يلزم تطبيق ترحيل سجل جداول الدوام قبل تعديل جدول الموظف؛ لم يتم حفظ أي تعديل.",
+            code: "SCHEDULE_HISTORY_UNAVAILABLE",
+          },
+          503,
+          o,
+        );
+      }
+      {
         const previous = await env.DB.prepare(
           "SELECT id,effective_from AS effectiveFrom,effective_to AS effectiveTo FROM schedule_assignments WHERE employee_id=? AND effective_from<=? AND (effective_to IS NULL OR effective_to>=?) ORDER BY effective_from DESC LIMIT 1",
         ).bind(id, systemDay, systemDay).first<any>();
