@@ -1132,7 +1132,7 @@ export async function getBackendDailyRosterEligibility(
   // Keep each CPU-intensive monthly schedule calculation bounded. The
   // backend performs the month expansion once per employee, and small batches
   // prevent a large directory from exceeding the Worker invocation CPU limit.
-  const batchSize = 6;
+  const batchSize = 4;
   const batchConcurrency = 2;
 
   for (
