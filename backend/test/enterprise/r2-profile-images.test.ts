@@ -4,13 +4,13 @@ import {
   handleProfileImageRequest,
   isProfileImageKeyForEmployee,
   hasValidWebpContainer,
+  processProfileImageCleanupQueue,
+  getProfileImageCleanupQueueStatus,
 } from "../../src/r2";
 import { createTestDb } from "./d1";
 
 function createProfileImageTestDb() {
-  const database = createTestDb();
-  database.d1.exec("ALTER TABLE employees ADD COLUMN avatar TEXT");
-  return database;
+  return createTestDb();
 }
 
 function webpContainerFixture(): ArrayBuffer {
@@ -210,7 +210,7 @@ test("supervisors cannot read another employee's profile image", async () => {
   assert.equal(reads, 0);
 });
 
-test("profile image deletion clears the database reference before R2 cleanup", async () => {
+test("profile image deletion clears the database reference and durably queues R2 cleanup", async () => {
   const { DB } = createProfileImageTestDb();
   const storedKey = "employees/emp-1/avatar.webp";
   await DB.prepare(
@@ -235,7 +235,12 @@ test("profile image deletion clears the database reference before R2 cleanup", a
   );
 
   assert.equal(response?.status, 200);
-  assert.deepEqual(deletedKeys, [storedKey]);
+  assert.deepEqual(deletedKeys, []);
+  const cleanup = await DB.prepare(
+    "SELECT status,employee_id,object_key FROM profile_image_cleanup_queue WHERE object_key=?",
+  ).bind(storedKey).first<any>();
+  assert.equal(cleanup?.status, "pending");
+  assert.equal(cleanup?.employee_id, "emp-1");
   const employee = await DB.prepare(
     "SELECT avatar FROM employees WHERE id='emp-1'",
   ).first<{ avatar: string | null }>();
@@ -268,4 +273,129 @@ test("managers cannot read profile images outside their assigned organization", 
 
   assert.equal(response?.status, 403);
   assert.equal(reads, 0);
+});
+
+test("replacing a valid previous avatar queues it only after the new D1 pointer commits", async () => {
+  const { DB, d1 } = createProfileImageTestDb();
+  const previousKey = "employees/emp-1/avatar-123e4567-e89b-42d3-a456-426614174000.webp";
+  d1.exec(
+    "INSERT INTO employees(id,job_number,name,status,avatar) VALUES('emp-1','100','أحمد','active','" + previousKey + "')",
+  );
+  const bucket = {
+    put: async () => undefined,
+    delete: async () => { throw new Error("unexpected synchronous delete"); },
+    head: async () => null,
+  };
+  const form = new FormData();
+  form.set("file", new File([webpContainerFixture()], "avatar.webp", { type: "image/webp" }));
+
+  const response = await handleProfileImageRequest(
+    profileRequest("POST", "emp-1", form),
+    { DB: DB as any, PROFILE_IMAGES: bucket as any },
+    owner,
+    "*",
+  );
+  assert.equal(response?.status, 200);
+  const employee = await DB.prepare(
+    "SELECT avatar FROM employees WHERE id='emp-1'",
+  ).first<{ avatar: string | null }>();
+  assert.ok(employee?.avatar);
+  assert.notEqual(employee?.avatar, previousKey);
+  const queued = await DB.prepare(
+    "SELECT status,employee_id FROM profile_image_cleanup_queue WHERE object_key=?",
+  ).bind(previousKey).first<any>();
+  assert.equal(queued?.status, "pending");
+  assert.equal(queued?.employee_id, "emp-1");
+  const plan = d1.db.prepare(
+    "EXPLAIN QUERY PLAN SELECT 1 FROM employees WHERE avatar=? LIMIT 1",
+  ).all(previousKey) as any[];
+  assert.ok(
+    plan.map((item) => String(item.detail || "")).join(" ").includes("idx_employees_avatar_key"),
+  );
+});
+
+test("profile image cleanup retries R2 failures and removes the queue row after verified deletion", async () => {
+  const { DB } = createProfileImageTestDb();
+  const objectKey = "employees/emp-1/avatar-123e4567-e89b-42d3-a456-426614174000.webp";
+  const now = new Date("2026-12-19T00:00:00.000Z");
+  await DB.prepare(
+    "INSERT INTO profile_image_cleanup_queue (id,employee_id,object_key,status,attempts,available_at,created_at,updated_at) VALUES (?,?,?,'pending',0,?,?,?)",
+  ).bind("cleanup-1", "emp-1", objectKey, now.toISOString(), now.toISOString(), now.toISOString()).run();
+
+  let deleteAttempts = 0;
+  let objectExists = true;
+  const bucket = {
+    delete: async () => {
+      deleteAttempts += 1;
+      if (deleteAttempts === 1) throw new Error("R2Unavailable");
+      objectExists = false;
+    },
+    head: async () => objectExists ? ({ key: objectKey } as any) : null,
+  };
+
+  const first = await processProfileImageCleanupQueue(
+    { DB: DB as any, PROFILE_IMAGES: bucket as any },
+    1,
+    now,
+    () => 0,
+  );
+  assert.deepEqual(first, {
+    available: true, processed: 1, deleted: 0, skipped: 0,
+    failed: 1, deadLettered: 0, reclaimed: 0,
+  });
+  const retry = await DB.prepare(
+    "SELECT status,attempts,available_at,last_error FROM profile_image_cleanup_queue WHERE id='cleanup-1'",
+  ).first<any>();
+  assert.equal(retry?.status, "pending");
+  assert.equal(retry?.attempts, 1);
+  assert.equal(retry?.last_error, "Error");
+  assert.ok(Date.parse(retry.available_at) > now.getTime());
+
+  const retryAt = new Date(Date.parse(retry.available_at) + 1_000);
+  const second = await processProfileImageCleanupQueue(
+    { DB: DB as any, PROFILE_IMAGES: bucket as any },
+    1,
+    retryAt,
+    () => 0,
+  );
+  assert.equal(second.deleted, 1);
+  assert.equal(deleteAttempts, 2);
+  const remaining = await DB.prepare(
+    "SELECT id FROM profile_image_cleanup_queue WHERE id='cleanup-1'",
+  ).first<any>();
+  assert.equal(remaining, null);
+});
+
+test("profile image cleanup never deletes an object still referenced by an employee", async () => {
+  const { DB, d1 } = createProfileImageTestDb();
+  const objectKey = "employees/emp-1/avatar-123e4567-e89b-42d3-a456-426614174000.webp";
+  d1.exec(
+    "INSERT INTO employees(id,job_number,name,status,avatar) VALUES('emp-1','100','أحمد','active','" + objectKey + "')",
+  );
+  const now = new Date("2026-12-19T00:00:00.000Z");
+  await DB.prepare(
+    "INSERT INTO profile_image_cleanup_queue (id,employee_id,object_key,status,attempts,available_at,created_at,updated_at) VALUES (?,?,?,'pending',0,?,?,?)",
+  ).bind("cleanup-referenced", "emp-1", objectKey, now.toISOString(), now.toISOString(), now.toISOString()).run();
+
+  let deleteAttempts = 0;
+  const bucket = {
+    delete: async () => { deleteAttempts += 1; },
+    head: async () => null,
+  };
+  const result = await processProfileImageCleanupQueue(
+    { DB: DB as any, PROFILE_IMAGES: bucket as any },
+    1,
+    now,
+    () => 0,
+  );
+  assert.equal(result.skipped, 1);
+  assert.equal(deleteAttempts, 0);
+  const employee = await DB.prepare(
+    "SELECT avatar FROM employees WHERE id='emp-1'",
+  ).first<any>();
+  assert.equal(employee.avatar, objectKey);
+  const queue = await DB.prepare(
+    "SELECT id FROM profile_image_cleanup_queue WHERE id='cleanup-referenced'",
+  ).first<any>();
+  assert.equal(queue, null);
 });
