@@ -46,7 +46,10 @@ import { evaluateEmployee, systemTimeZone, timeZoneResolver } from "./service";
 import { applyCorrections } from "./corrections";
 import { validateAttendancePolicy } from "./policies";
 import { DEFAULT_SYSTEM_TIME_ZONE } from "../system-timezone";
-import { validateDailyRosterEmployee } from "../daily-roster-eligibility";
+import {
+  getDailyRosterScheduleEligibleDates,
+  validateDailyRosterEmployee,
+} from "../daily-roster-eligibility";
 import { listCorrections } from "./repository";
 import { safeJsonStringify } from "./safe-json";
 import {
@@ -150,6 +153,7 @@ function dailyRosterEligibility(
   specialty: string,
   scheduleAssignments: any[] = [],
   timeZone = "UTC",
+  precomputedScheduleEligibleDates?: ReadonlySet<string>,
 ) {
   const employeeId = Object.prototype.hasOwnProperty.call(
     employee || {},
@@ -174,6 +178,7 @@ function dailyRosterEligibility(
     rosterDate,
     scheduleAssignments,
     timeZone,
+    precomputedScheduleEligibleDates,
   );
 }
 
@@ -757,15 +762,27 @@ export async function handleEnterpriseApi(
       })();
       if (!employeeId || !specialties.length) continue;
       const dates: string[] = [];
+      const employeeScheduleAssignments =
+        schedulesByEmployee[employeeId] || [];
+      const scheduleEligibleDates = getDailyRosterScheduleEligibleDates(
+        employee,
+        `${month}-01`,
+        `${month}-${String(daysInMonth).padStart(2, "0")}`,
+        employeeScheduleAssignments,
+        rosterTimeZone,
+      );
+      const employeeLifecycleEvents = lifecycleByEmployee[employeeId] || [];
+
       for (let day = 1; day <= daysInMonth; day += 1) {
         const rosterDate = `${month}-${String(day).padStart(2, "0")}`;
         const eligibility = dailyRosterEligibility(
           employee,
-          lifecycleByEmployee[employeeId] || [],
+          employeeLifecycleEvents,
           rosterDate,
           specialties[0],
-          schedulesByEmployee[employeeId] || [],
+          employeeScheduleAssignments,
           rosterTimeZone,
+          scheduleEligibleDates,
         );
         if (eligibility.ok) dates.push(rosterDate);
       }
