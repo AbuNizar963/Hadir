@@ -84,14 +84,14 @@ async function enqueueDerivativeRebuild(
          status=CASE
            WHEN attendance_derivative_rebuild_queue.status IN ('SUCCEEDED','RUNNING') THEN attendance_derivative_rebuild_queue.status
            WHEN attendance_derivative_rebuild_queue.status='FAILED'
-             AND (attendance_derivative_rebuild_queue.attempts>=ATTENDANCE_REBUILD_MAX_ATTEMPTS
+             AND (attendance_derivative_rebuild_queue.attempts>=${ATTENDANCE_REBUILD_MAX_ATTEMPTS}
                OR attendance_derivative_rebuild_queue.available_at>excluded.available_at) THEN 'FAILED'
            ELSE 'PENDING'
          END,
          available_at=CASE
            WHEN attendance_derivative_rebuild_queue.status IN ('SUCCEEDED','RUNNING')
              OR (attendance_derivative_rebuild_queue.status='FAILED'
-               AND (attendance_derivative_rebuild_queue.attempts>=ATTENDANCE_REBUILD_MAX_ATTEMPTS
+               AND (attendance_derivative_rebuild_queue.attempts>=${ATTENDANCE_REBUILD_MAX_ATTEMPTS}
                  OR attendance_derivative_rebuild_queue.available_at>excluded.available_at))
            THEN attendance_derivative_rebuild_queue.available_at
            ELSE excluded.available_at
@@ -99,7 +99,7 @@ async function enqueueDerivativeRebuild(
          last_error=CASE
            WHEN attendance_derivative_rebuild_queue.status IN ('SUCCEEDED','RUNNING')
              OR (attendance_derivative_rebuild_queue.status='FAILED'
-               AND (attendance_derivative_rebuild_queue.attempts>=ATTENDANCE_REBUILD_MAX_ATTEMPTS
+               AND (attendance_derivative_rebuild_queue.attempts>=${ATTENDANCE_REBUILD_MAX_ATTEMPTS}
                  OR attendance_derivative_rebuild_queue.available_at>excluded.available_at))
            THEN attendance_derivative_rebuild_queue.last_error
            ELSE excluded.last_error
@@ -185,14 +185,14 @@ export async function enqueueMissingAttendanceFactRebuilds(
          status=CASE
            WHEN attendance_derivative_rebuild_queue.status='RUNNING' THEN 'RUNNING'
            WHEN attendance_derivative_rebuild_queue.status='FAILED'
-             AND (attendance_derivative_rebuild_queue.attempts>=ATTENDANCE_REBUILD_MAX_ATTEMPTS
+             AND (attendance_derivative_rebuild_queue.attempts>=${ATTENDANCE_REBUILD_MAX_ATTEMPTS}
                OR attendance_derivative_rebuild_queue.available_at>excluded.available_at) THEN 'FAILED'
            ELSE 'PENDING'
          END,
          available_at=CASE
            WHEN attendance_derivative_rebuild_queue.status='RUNNING'
              OR (attendance_derivative_rebuild_queue.status='FAILED'
-               AND (attendance_derivative_rebuild_queue.attempts>=ATTENDANCE_REBUILD_MAX_ATTEMPTS
+               AND (attendance_derivative_rebuild_queue.attempts>=${ATTENDANCE_REBUILD_MAX_ATTEMPTS}
                  OR attendance_derivative_rebuild_queue.available_at>excluded.available_at))
            THEN attendance_derivative_rebuild_queue.available_at
            ELSE excluded.available_at
