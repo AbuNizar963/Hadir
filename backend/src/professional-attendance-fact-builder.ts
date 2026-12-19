@@ -61,6 +61,12 @@ type EmployeeAssignmentState = {
   locationName: string | null;
   specialties: string[];
   jobRole?: string | null;
+  organizationId?: string | null;
+  organizationName?: string | null;
+  branchId?: string | null;
+  branchName?: string | null;
+  departmentId?: string | null;
+  departmentName?: string | null;
 };
 
 type EmployeeAssignmentEvent = {
@@ -76,6 +82,15 @@ type EmployeeAssignmentSnapshot = EmployeeAssignmentState & {
   specialtyHistoryQuality: AssignmentHistoryQuality;
   jobRole: string | null;
   jobRoleHistoryQuality: AssignmentHistoryQuality;
+  organizationId: string | null;
+  organizationName: string | null;
+  organizationHistoryQuality: AssignmentHistoryQuality;
+  branchId: string | null;
+  branchName: string | null;
+  branchHistoryQuality: AssignmentHistoryQuality;
+  departmentId: string | null;
+  departmentName: string | null;
+  departmentHistoryQuality: AssignmentHistoryQuality;
 };
 
 function isRecord(value: unknown): value is Record<string, any> {
@@ -84,6 +99,85 @@ function isRecord(value: unknown): value is Record<string, any> {
 
 function earlierDate(current: string | null, candidate: string): string {
   return !current || candidate < current ? candidate : current;
+}
+
+function reconstructOrganizationalScope(
+  current: EmployeeAssignmentState,
+  events: EmployeeAssignmentEvent[],
+  day: string,
+  currentDay: string,
+) {
+  const dimensions = [
+    { key: "organization" as const, changeKey: "organization_id", idKey: "organizationId", nameKey: "organizationName" },
+    { key: "branch" as const, changeKey: "branch_id", idKey: "branchId", nameKey: "branchName" },
+    { key: "department" as const, changeKey: "department_id", idKey: "departmentId", nameKey: "departmentName" },
+  ];
+  const result: Record<string, unknown> = {};
+  const ordered = [...events].sort(
+    (a, b) => String(b.effectiveDate).localeCompare(String(a.effectiveDate)) ||
+      String(b.createdAt || "").localeCompare(String(a.createdAt || "")),
+  );
+  for (const dimension of dimensions) {
+    let id = current[dimension.idKey] ?? null;
+    let name = current[dimension.nameKey] ?? null;
+    let baselineDay: string | null = null;
+    let complete = true;
+    let completeNames = true;
+    for (const event of ordered) {
+      const effectiveDate = String(event.effectiveDate || "");
+      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(effectiveDate)) continue;
+      const eventType = String(event.eventType || "").toUpperCase();
+      if (eventType !== "HIRE" && eventType !== "TRANSFER") continue;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(String(event.dataJson || "{}"));
+      } catch {
+        if (effectiveDate > day && eventType === "TRANSFER") complete = false;
+        continue;
+      }
+      if (!isRecord(parsed)) {
+        if (effectiveDate > day && eventType === "TRANSFER") complete = false;
+        continue;
+      }
+      const baseline = eventType === "HIRE"
+        ? (isRecord(parsed.assignment) ? parsed.assignment : null)
+        : (isRecord(parsed.assignmentBaseline) ? parsed.assignmentBaseline : null);
+      if (baseline && Object.prototype.hasOwnProperty.call(baseline, dimension.idKey)) {
+        baselineDay = earlierDate(baselineDay, effectiveDate);
+        if (baseline[dimension.idKey] != null &&
+            (!Object.prototype.hasOwnProperty.call(baseline, dimension.nameKey) || baseline[dimension.nameKey] == null)) {
+          completeNames = false;
+        }
+      }
+      if (eventType !== "TRANSFER" || !isRecord(parsed.transferChanges) ||
+          !Object.prototype.hasOwnProperty.call(parsed.transferChanges, dimension.changeKey)) continue;
+      baselineDay = earlierDate(baselineDay, effectiveDate);
+      if (effectiveDate <= day) continue;
+      const change = isRecord(parsed.transferChanges[dimension.changeKey])
+        ? parsed.transferChanges[dimension.changeKey] : null;
+      if (!change || !Object.prototype.hasOwnProperty.call(change, "from") ||
+          !Object.prototype.hasOwnProperty.call(change, "to")) {
+        complete = false;
+        continue;
+      }
+      const names = isRecord(parsed.organizationalScopeNames) &&
+        isRecord(parsed.organizationalScopeNames[dimension.key])
+        ? parsed.organizationalScopeNames[dimension.key] : null;
+      const priorName = names && Object.prototype.hasOwnProperty.call(names, "from")
+        ? names.from : null;
+      if (change.from != null && priorName == null) completeNames = false;
+      id = change.from == null ? null : String(change.from);
+      name = priorName == null ? null : String(priorName);
+    }
+    const quality: AssignmentHistoryQuality = day === currentDay
+      ? "current-day"
+      : baselineDay && day >= baselineDay && complete && completeNames
+        ? "lifecycle-reconstructed" : "unverified";
+    result[dimension.idKey] = quality === "unverified" ? null : id;
+    result[dimension.nameKey] = quality === "unverified" ? null : name;
+    result[dimension.key + "HistoryQuality"] = quality;
+  }
+  return result;
 }
 
 /**
@@ -343,6 +437,7 @@ export function reconstructEmployeeAssignment(
     specialtyHistoryQuality,
     jobRole: jobRoleHistoryQuality === "unverified" ? null : jobRole,
     jobRoleHistoryQuality,
+    ...reconstructOrganizationalScope(current, events, day, currentDay),
   };
 }
 export async function materializeDay(
@@ -410,7 +505,7 @@ export async function materializeDay(
       );
     }
   }
-  const currentAssignments = new Map<string, { locationId: string | null; locationName: string | null; specialties: string[]; jobRole: string | null }>();
+  const currentAssignments = new Map<string, EmployeeAssignmentState>();
   const specialtyBaselineAvailable = new Set<string>();
   const jobRoleBaselineAvailable = new Set<string>();
   const employeeColumns = await env.DB.prepare("PRAGMA table_info(employees)").all<{ name: string }>();
@@ -418,13 +513,25 @@ export async function materializeDay(
   const locationsTable = await env.DB.prepare(
     "SELECT name FROM sqlite_master WHERE type='table' AND name='locations' LIMIT 1",
   ).first<{ name: string }>();
+  const organizationsTable = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='organizations' LIMIT 1").first<{ name: string }>();
+  const branchesTable = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='branches' LIMIT 1").first<{ name: string }>();
+  const departmentsTable = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='departments' LIMIT 1").first<{ name: string }>();
   for (let offset = 0; offset < ids.length; offset += chunkSize) {
     const chunk = ids.slice(offset, offset + chunkSize);
     const placeholders = chunk.map(() => "?").join(",");
     const rows = await env.DB.prepare(
-      `SELECT employee.id,employee.location_id AS locationId,employee.job_role AS jobRole,${locationsTable ? "location.name" : "NULL"} AS locationName,${hasSpecialtiesColumn ? "employee.specialties_json" : "'[]'"} AS specialtiesJson
+      `SELECT employee.id,employee.location_id AS locationId,employee.job_role AS jobRole,
+              employee.organization_id AS organizationId,employee.branch_id AS branchId,employee.department_id AS departmentId,
+              ${locationsTable ? "location.name" : "NULL"} AS locationName,
+              ${organizationsTable ? "organization.name" : "NULL"} AS organizationName,
+              ${branchesTable ? "branch.name" : "NULL"} AS branchName,
+              ${departmentsTable ? "department.name" : "NULL"} AS departmentName,
+              ${hasSpecialtiesColumn ? "employee.specialties_json" : "'[]'"} AS specialtiesJson
          FROM employees employee
          ${locationsTable ? "LEFT JOIN locations location ON location.id=employee.location_id" : ""}
+         ${organizationsTable ? "LEFT JOIN organizations organization ON organization.id=employee.organization_id" : ""}
+         ${branchesTable ? "LEFT JOIN branches branch ON branch.id=employee.branch_id" : ""}
+         ${departmentsTable ? "LEFT JOIN departments department ON department.id=employee.department_id" : ""}
         WHERE employee.id IN (${placeholders})`,
     ).bind(...chunk).all<any>();
     for (const row of rows.results || []) {
@@ -443,6 +550,12 @@ export async function materializeDay(
         locationName: row.locationName == null ? null : String(row.locationName),
         specialties,
         jobRole: row.jobRole == null ? null : String(row.jobRole),
+        organizationId: row.organizationId == null ? null : String(row.organizationId),
+        organizationName: row.organizationName == null ? null : String(row.organizationName),
+        branchId: row.branchId == null ? null : String(row.branchId),
+        branchName: row.branchName == null ? null : String(row.branchName),
+        departmentId: row.departmentId == null ? null : String(row.departmentId),
+        departmentName: row.departmentName == null ? null : String(row.departmentName),
       });
       jobRoleBaselineAvailable.add(String(row.id));
     }
