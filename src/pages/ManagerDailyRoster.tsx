@@ -425,6 +425,8 @@ export default function ManagerDailyRoster() {
       monthDateKeys.filter((rosterDate) => isEmployeeEligibleOnRosterDate(employee, rosterDate)).length,
     [monthDateKeys, isEmployeeEligibleOnRosterDate],
   );
+  const scheduleEligibilityReady =
+    scheduleEligibilityStatus === "ready" && eligibilityMonth.current === month;
   const assignmentsForDocument = calculatedAssignments;
 
   const load = useCallback(async () => {
@@ -561,7 +563,14 @@ export default function ManagerDailyRoster() {
   const savedSelectionSync = useRef("");
 
   useEffect(() => {
-    if (!templateLoaded.current || loading || !monthDateKeys.length || !selectedSpecialties.length || !employeeDirectoryReady || scheduleEligibilityStatus !== "ready" || eligibilityMonth.current !== month) return;
+    if (
+      !templateLoaded.current ||
+      loading ||
+      !monthDateKeys.length ||
+      !selectedSpecialties.length ||
+      !employeeDirectoryReady ||
+      !scheduleEligibilityReady
+    ) return;
     const signature = JSON.stringify({
       month,
       selectedSpecialties,
@@ -664,7 +673,19 @@ export default function ManagerDailyRoster() {
       })();
     }, 350);
     return () => window.clearTimeout(timeout);
-  }, [month, monthDateKeys, selectedSpecialties, template.savedEmployeesBySpecialty, employees, assignments, employeeById, loading, employeeDirectoryReady, scheduleEligibilityStatus, isEmployeeEligibleOnRosterDate]);
+  }, [
+    month,
+    monthDateKeys,
+    selectedSpecialties,
+    template.savedEmployeesBySpecialty,
+    employees,
+    assignments,
+    employeeById,
+    loading,
+    employeeDirectoryReady,
+    scheduleEligibilityReady,
+    isEmployeeEligibleOnRosterDate,
+  ]);
 
   const toggleAssignment = (employee: Employee, specialty: string, checked: boolean) => {
     const employeeId = String(employee.id);
@@ -710,6 +731,10 @@ export default function ManagerDailyRoster() {
   });
 
   const previewDocument = async () => {
+    if (!scheduleEligibilityReady) {
+      setError("انتظر اكتمال التحقق من جداول الدوام قبل إخراج الوثيقة.");
+      return;
+    }
     try {
       await openDailyRosterPrintPreview(buildPreviewContent());
     } catch (cause) {
@@ -787,10 +812,10 @@ export default function ManagerDailyRoster() {
               <span aria-hidden="true">⌄</span>
             </summary>
             <div className="absolute right-0 z-30 mt-2 grid w-56 max-w-[calc(100vw-2rem)] gap-1 rounded-xl border bg-popover p-2 text-popover-foreground shadow-xl">
-              <button type="button" className="min-w-0 whitespace-normal break-words rounded-lg px-3 py-2 text-right text-sm leading-6 hover:bg-muted disabled:opacity-50" disabled={!selectedSpecialties.length || loading} onClick={() => void previewDocument()}>
+              <button type="button" className="min-w-0 whitespace-normal break-words rounded-lg px-3 py-2 text-right text-sm leading-6 hover:bg-muted disabled:opacity-50" disabled={!selectedSpecialties.length || loading || !scheduleEligibilityReady} onClick={() => void previewDocument()}>
                 معاينة وطباعة
               </button>
-              <button type="button" className="rounded-lg px-3 py-2 text-right text-sm hover:bg-muted disabled:opacity-50" disabled={!selectedSpecialties.length || loading} onClick={() => void (async () => {
+              <button type="button" className="rounded-lg px-3 py-2 text-right text-sm hover:bg-muted disabled:opacity-50" disabled={!selectedSpecialties.length || loading || !scheduleEligibilityReady} onClick={() => void (async () => {
                 setError("");
                 try { await downloadDailyRosterPdf(buildPreviewContent()); }
                 catch (cause) { setError(cause instanceof Error ? cause.message : "تعذر تنزيل ملف PDF."); }
@@ -924,7 +949,7 @@ export default function ManagerDailyRoster() {
             )}
             <div className="flex flex-wrap gap-2">
               {(approval?.status === "draft" || approval?.status === "rejected" || !approval) && (
-                <Button onClick={() => void submitForApproval()} disabled={approvalBusy || loading || !selectedSpecialties.length || !calculatedAssignments.length}>
+                <Button onClick={() => void submitForApproval()} disabled={approvalBusy || loading || !scheduleEligibilityReady || !selectedSpecialties.length || !calculatedAssignments.length}>
                   {approvalBusy ? "جارٍ الإرسال…" : "إرسال للاعتماد"}
                 </Button>
               )}
@@ -958,7 +983,7 @@ export default function ManagerDailyRoster() {
             </CardDescription>
           </CardHeader>
           <CardContent className="min-w-0 space-y-4">
-            <input type="search" className="input w-full min-w-0" value={employeeSearch} onChange={(event) => setEmployeeSearch(event.target.value)} placeholder="ابحث باسم الموظف أو رقم الهاتف..." aria-label="البحث عن موظف" disabled={!selectedSpecialties.length || employeeLoadStatus !== "loaded" || scheduleEligibilityStatus !== "ready"} />
+            <input type="search" className="input w-full min-w-0" value={employeeSearch} onChange={(event) => setEmployeeSearch(event.target.value)} placeholder="ابحث باسم الموظف أو رقم الهاتف..." aria-label="البحث عن موظف" disabled={!selectedSpecialties.length || employeeLoadStatus !== "loaded" || !scheduleEligibilityReady} />
             {employeeLoadStatus === "loading" ? (
               <p role="status" className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">جارٍ تحميل قائمة الموظفين؛ لن تُزامن التعيينات قبل اكتمال التحميل.</p>
             ) : employeeLoadStatus === "error" ? (
@@ -1005,7 +1030,7 @@ export default function ManagerDailyRoster() {
                           const key = specialty + "|" + employeeId;
                           return (
                             <label key={key} className={`flex min-w-0 flex-wrap items-center gap-3 p-3 transition-colors hover:bg-muted/30 ${selected ? "bg-primary/[0.03]" : ""}`}>
-                              <input type="checkbox" className="h-5 w-5 shrink-0 accent-primary" checked={selected} disabled={loading || employeeLoadStatus !== "loaded" || !employeeDirectoryReady || scheduleEligibilityStatus !== "ready"} onChange={(event) => toggleAssignment(employee, specialty, event.target.checked)} aria-label={`اختيار ${employee.name} لاختصاص ${specialty}`} />
+                              <input type="checkbox" className="h-5 w-5 shrink-0 accent-primary" checked={selected} disabled={loading || employeeLoadStatus !== "loaded" || !employeeDirectoryReady || !scheduleEligibilityReady} onChange={(event) => toggleAssignment(employee, specialty, event.target.checked)} aria-label={`اختيار ${employee.name} لاختصاص ${specialty}`} />
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate font-semibold">{employee.name}</span>
                                 <span className="mt-0.5 block truncate text-xs text-muted-foreground">
