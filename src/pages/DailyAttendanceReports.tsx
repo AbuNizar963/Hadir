@@ -1,6 +1,6 @@
 import AttendanceDataQualityNotice from "@/components/reports/AttendanceDataQualityNotice";
 import { getAttendanceDataQualityLabel } from "@/lib/attendanceDataQuality";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import ManagerLayout from "@/components/layout/ManagerLayout";
 import {
@@ -52,20 +52,42 @@ import {
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 
-import {
-  ResponsiveContainer,
-  ComposedChart,
-  CartesianGrid,
-  XAxis,
-  YAxis,
-  Tooltip,
-  BarChart,
-  Bar,
-  Line,
-  Cell,
-  LabelList,
-  Legend,
-} from "recharts";
+const ResponsiveContainer = lazy(() =>
+  import("recharts").then(({ ResponsiveContainer }) => ({ default: ResponsiveContainer })),
+);
+const ComposedChart = lazy(() =>
+  import("recharts").then(({ ComposedChart }) => ({ default: ComposedChart })),
+);
+const CartesianGrid = lazy(() =>
+  import("recharts").then(({ CartesianGrid }) => ({ default: CartesianGrid })),
+);
+const XAxis = lazy(() =>
+  import("recharts").then(({ XAxis }) => ({ default: XAxis })),
+);
+const YAxis = lazy(() =>
+  import("recharts").then(({ YAxis }) => ({ default: YAxis })),
+);
+const Tooltip = lazy(() =>
+  import("recharts").then(({ Tooltip }) => ({ default: Tooltip })),
+);
+const BarChart = lazy(() =>
+  import("recharts").then(({ BarChart }) => ({ default: BarChart })),
+);
+const Bar = lazy(() =>
+  import("recharts").then(({ Bar }) => ({ default: Bar })),
+);
+const Line = lazy(() =>
+  import("recharts").then(({ Line }) => ({ default: Line })),
+);
+const Cell = lazy(() =>
+  import("recharts").then(({ Cell }) => ({ default: Cell })),
+);
+const LabelList = lazy(() =>
+  import("recharts").then(({ LabelList }) => ({ default: LabelList })),
+);
+const Legend = lazy(() =>
+  import("recharts").then(({ Legend }) => ({ default: Legend })),
+);
 import type { Employee } from "@/types";
 
 import { getSystemTimeZone } from "@/lib/systemTimezone";
