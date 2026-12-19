@@ -9,6 +9,21 @@ try {
   const page = await context.newPage();
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
+
+  // The preview test exercises the document module, not application routing or
+  // authentication. Keep the harness document stable so app redirects cannot
+  // destroy its execution context while Vite transforms the imported module.
+  await page.route("**/*", async (route) => {
+    if (route.request().isNavigationRequest()) {
+      await route.fulfill({
+        status: 200,
+        contentType: "text/html; charset=utf-8",
+        body: "<!doctype html><html lang=\"ar\" dir=\"rtl\"><head><meta charset=\"utf-8\"></head><body></body></html>",
+      });
+      return;
+    }
+    await route.continue();
+  });
   await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
 
   await page.evaluate(async () => {
