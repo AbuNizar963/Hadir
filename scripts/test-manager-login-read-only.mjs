@@ -58,8 +58,13 @@ const employeeReader = backend.slice(
 );
 assert.match(
   employeeReader,
-  /const EMPLOYEE_DIRECTORY_PAGE_SIZE = 96;/,
+  /const EMPLOYEE_DIRECTORY_PAGE_SIZE = 20;/,
   "employee hydration must use a bounded page size",
+);
+assert.match(
+  employeeReader,
+  /const EMPLOYEE_DIRECTORY_PAGE_CONCURRENCY = 2;/,
+  "employee hydration must keep concurrent directory reads bounded",
 );
 assert.match(
   employeeReader,
