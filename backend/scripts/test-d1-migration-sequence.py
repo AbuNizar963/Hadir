@@ -188,6 +188,7 @@ def verify_worker_deployment_migration_gate() -> None:
         "0060_remove_reintroduced_device_fingerprint_index.sql",
         "0061_employee_directory_order_indexes.sql",
         "0062_attendance_derivative_queue_recovery.sql",
+        "0063_profile_image_cleanup_queue.sql",
     ):
         require(
             production_migration_workflow.count(f'"{migration}"') == 2,
