@@ -5,7 +5,8 @@ const baseUrl = process.env.BASE_URL || "http://127.0.0.1:4173";
 const browser = await chromium.launch({ headless: true });
 
 try {
-  const page = await browser.newPage();
+  const context = await browser.newContext();
+  const page = await context.newPage();
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
@@ -73,7 +74,9 @@ try {
     });
   });
 
-  const popupPromise = page.waitForEvent("popup");
+  // The production function deliberately clears popup.opener for isolation,
+  // so observe the new page at BrowserContext level rather than the opener event.
+  const popupPromise = context.waitForEvent("page", { timeout: 15000 });
   await page.locator("#run-daily-roster-preview").click();
   const popup = await popupPromise;
   await popup.waitForLoadState("domcontentloaded");
