@@ -425,6 +425,8 @@ const safeReadOnlyD1Commands = [
 const safeStageDryRunCommand = /^\s*(?:run:\s*)?npx\s+wrangler\s+deploy\s+--dry-run\s+--config\s+wrangler\.stage\.jsonc\s+--outdir\s+\/tmp\/hadir-stage-worker\s*$/i;
 const safeStageDeployCommand = /^\s*(?:run:\s*)?npx\s+wrangler\s+deploy\s+--config\s+wrangler\.stage\.jsonc\s+--secrets-file\s+\.stage-secrets\.json\s*$/i;
 const safeStageMigrationLedgerRead = /^\s*raw="\$\(npx\s+wrangler\s+d1\s+execute\s+hadir-rollout-stage-20261203\s+--remote\s+--json\s+--command\s+'SELECT\s+name\s+FROM\s+d1_migrations\s+ORDER\s+BY\s+name'\s+--config\s+wrangler\.stage\.jsonc\)"\s*$/i;
+const safeStageMigrationBackup = /^\s*npx\s+wrangler\s+d1\s+export\s+hadir-rollout-stage-20261203\s+--remote\s+--output\s+\/tmp\/hadir-stage-before-migrations\.sql\s+--config\s+wrangler\.stage\.jsonc\s*$/i;
+const safeStageMigrationsApply = /^\s*npx\s+wrangler\s+d1\s+migrations\s+apply\s+hadir-rollout-stage-20261203\s+--remote\s+--config\s+wrangler\.stage\.jsonc\s*$/i;
 const productionReportingPreflightPath = "backend/scripts/verify_production_reporting_schema.py";
 const expectedReportingPreflightSql = [
   "SELECT",
@@ -500,6 +502,8 @@ for (const path of changed) {
       && !safeStageDryRunCommand.test(line)
       && !safeStageDeployCommand.test(line)
       && !safeStageMigrationLedgerRead.test(line)
+      && !safeStageMigrationBackup.test(line)
+      && !safeStageMigrationsApply.test(line)
     ) {
       findings.push(path + ":added-line-" + (index + 1) + ": remote deploy/migration command");
     }
@@ -512,4 +516,4 @@ if (findings.length) {
   process.exit(1);
 }
 
-console.log("Safe-PR guard passed: " + changed.length + " changed files; schema changes are absent or limited to one byte-identical next-sequence production/stage pair, the exact idempotent device-security migration relocation, the exact clean-bootstrap request-date schema correction, the exact guarded attendance-source repair, the exact stage snapshot system-table cleanup, or a checked-in index-only rollback; only the exact guarded staging dry-run, migration-ledger read, and staging Worker deploy commands are permitted; no production remote operations or recognized secret patterns.");
+console.log("Safe-PR guard passed: " + changed.length + " changed files; schema changes are absent or limited to one byte-identical next-sequence production/stage pair, the exact idempotent device-security migration relocation, the exact clean-bootstrap request-date schema correction, the exact guarded attendance-source repair, the exact stage snapshot system-table cleanup, or a checked-in index-only rollback; only the exact guarded staging dry-run, migration backup, migration apply, migration-ledger read, and staging Worker deploy commands are permitted; no production remote operations or recognized secret patterns.");
