@@ -101,7 +101,7 @@ test("daily roster prints employee, specialty, phone, and notes", () => {
     }],
     template: { ...emptyRoster.template, columns: undefined },
   });
-  assert.match(built.html, /اسم الموظف/);
+  assert.match(built.html, /الاسم الثلاثي/);
   assert.match(built.html, /الاختصاص/);
   assert.match(built.html, /أحمد محمد/);
   assert.match(built.html, /مقدم/);
@@ -129,7 +129,7 @@ test("daily roster sizes columns to content and omits an empty notes column", ()
   const colgroup = built.html.match(/<colgroup>(.*?)<\/colgroup>/)?.[1] || "";
   assert.match(colgroup, /^<col><col><col><col><col>$/);
   assert.doesNotMatch(colgroup, /style="width:/);
-  assert.match(built.html, /<th class="jobRole-cell">الرتبة - الدور<\/th>/);
+  assert.match(built.html, /<th class="jobRole-cell">الرتبة<\/th>/);
   assert.match(built.css, /\.daily-page table\{font-size:10\.5pt;table-layout:auto\}/);
   assert.match(built.css, /\.daily-page th,\.daily-page td\{width:auto!important;white-space:nowrap;overflow-wrap:normal;word-break:keep-all\}/);\n  assert.match(built.css, /\.daily-page td\.phone-cell\{white-space:nowrap;direction:ltr;unicode-bidi:isolate;overflow-wrap:normal;word-break:keep-all\}/);
   assert.match(built.css, /\.daily-page td\.position-cell\{white-space:nowrap;overflow-wrap:normal;word-break:keep-all\}/);
@@ -184,7 +184,7 @@ test("legacy specialty filters and column selections no longer hide document con
   });
   assert.match(built.html, /الموظف الأول/);
   assert.match(built.html, /الموظف الثاني/);
-  assert.match(built.html, /اسم الموظف/);
+  assert.match(built.html, /الاسم الثلاثي/);
   assert.match(built.html, /الاختصاص/);
   assert.match(built.html, /رقم الهاتف/);
   assert.match(built.html, /ملاحظات/);
@@ -233,8 +233,8 @@ test("daily roster header cells use matching column widths and remain on one lin
       notes: "—",
     }],
   });
-  assert.match(built.html, /<th class="name-cell">اسم الموظف<\/th>/);
-  assert.match(built.html, /<th class="jobRole-cell">الرتبة - الدور<\/th>/);
+  assert.match(built.html, /<th class="name-cell">الاسم الثلاثي<\/th>/);
+  assert.match(built.html, /<th class="jobRole-cell">الرتبة<\/th>/);
   assert.match(built.html, /<th class="position-cell">الاختصاص<\/th>/);
   assert.match(built.html, /<th class="phone-cell">رقم الهاتف<\/th>/);
   assert.match(built.html, /<th class="notes-cell">ملاحظات<\/th>/);
