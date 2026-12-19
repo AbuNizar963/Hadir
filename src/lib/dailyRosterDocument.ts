@@ -64,8 +64,8 @@ export type BuiltDailyRosterDocument = {
 };
 
 const COLUMN_LABELS = {
-  name: "اسم الموظف",
-  jobRole: "الرتبة - الدور",
+  name: "الاسم الثلاثي",
+  jobRole: "الرتبة",
   position: "الاختصاص",
   phone: "رقم الهاتف",
   notes: "ملاحظات",
