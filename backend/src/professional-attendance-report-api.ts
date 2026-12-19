@@ -194,6 +194,19 @@ async function buildProfessionalAttendanceDrilldown(
       : "SCHEDULED_OR_DERIVED"
     : null;
 
+  const organizationHistoryIsVerified = [
+    "current-day",
+    "lifecycle-reconstructed",
+  ].includes(String(assignment?.organizationHistoryQuality || "unverified"));
+  const branchHistoryIsVerified = [
+    "current-day",
+    "lifecycle-reconstructed",
+  ].includes(String(assignment?.branchHistoryQuality || "unverified"));
+  const departmentHistoryIsVerified = [
+    "current-day",
+    "lifecycle-reconstructed",
+  ].includes(String(assignment?.departmentHistoryQuality || "unverified"));
+
   return {
     ok: true,
     attendanceDay,
@@ -239,15 +252,30 @@ async function buildProfessionalAttendanceDrilldown(
           : null,
       jobRoleHistoryQuality:
         assignment?.jobRoleHistoryQuality ?? "unverified",
-      organizationId: ["current-day", "lifecycle-reconstructed"].includes(String(assignment?.organizationHistoryQuality || "unverified")) ? assignment?.organizationId ?? null : null,
-      organizationName: ["current-day", "lifecycle-reconstructed"].includes(String(assignment?.organizationHistoryQuality || "unverified")) ? assignment?.organizationName ?? null : null,
-      organizationHistoryQuality: assignment?.organizationHistoryQuality ?? "unverified",
-      branchId: ["current-day", "lifecycle-reconstructed"].includes(String(assignment?.branchHistoryQuality || "unverified")) ? assignment?.branchId ?? null : null,
-      branchName: ["current-day", "lifecycle-reconstructed"].includes(String(assignment?.branchHistoryQuality || "unverified")) ? assignment?.branchName ?? null : null,
-      branchHistoryQuality: assignment?.branchHistoryQuality ?? "unverified",
-      departmentId: ["current-day", "lifecycle-reconstructed"].includes(String(assignment?.departmentHistoryQuality || "unverified")) ? assignment?.departmentId ?? null : null,
-      departmentName: ["current-day", "lifecycle-reconstructed"].includes(String(assignment?.departmentHistoryQuality || "unverified")) ? assignment?.departmentName ?? null : null,
-      departmentHistoryQuality: assignment?.departmentHistoryQuality ?? "unverified",
+      organizationId: organizationHistoryIsVerified
+        ? assignment?.organizationId ?? null
+        : null,
+      organizationName: organizationHistoryIsVerified
+        ? assignment?.organizationName ?? null
+        : null,
+      organizationHistoryQuality:
+        assignment?.organizationHistoryQuality ?? "unverified",
+      branchId: branchHistoryIsVerified
+        ? assignment?.branchId ?? null
+        : null,
+      branchName: branchHistoryIsVerified
+        ? assignment?.branchName ?? null
+        : null,
+      branchHistoryQuality:
+        assignment?.branchHistoryQuality ?? "unverified",
+      departmentId: departmentHistoryIsVerified
+        ? assignment?.departmentId ?? null
+        : null,
+      departmentName: departmentHistoryIsVerified
+        ? assignment?.departmentName ?? null
+        : null,
+      departmentHistoryQuality:
+        assignment?.departmentHistoryQuality ?? "unverified",
       status: fact.status,
       attendanceSource,
       scheduleType: fact.schedule_type,
