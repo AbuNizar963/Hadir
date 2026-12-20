@@ -278,7 +278,13 @@ export function pairEvents(
       }
 
       if (event.effectiveType === "CHECK_IN") {
-        const earlyArrivalWindowMs = Math.max(0, policy.graceMinutes) * 60_000;
+        const policyEarlyGrace = Math.max(0, policy.graceMinutes);
+        const scheduleEarlyWindow =
+          gap.next.schedule.earlyCheckInWindowMinutes == null
+            ? policyEarlyGrace
+            : Math.max(0, gap.next.schedule.earlyCheckInWindowMinutes);
+        const earlyArrivalWindowMs =
+          Math.min(policyEarlyGrace, scheduleEarlyWindow) * 60_000;
         if (at >= gap.end - earlyArrivalWindowMs) {
           occurrence = gap.next;
         } else {
@@ -295,7 +301,8 @@ export function pairEvents(
             (item) =>
               item.employeeId === event.employeeId &&
               item.end.getTime() <= gap.start &&
-              openCheckInByOccurrence.has(item.occurrenceId),
+              openCheckInByOccurrence.has(item.occurrenceId) &&
+              assignEventToOccurrence(event, [item], policy) === item,
           )
           .sort(
             (a, b) =>
