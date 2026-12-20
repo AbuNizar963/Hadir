@@ -140,7 +140,7 @@ test("GET settings uses the canonical main location instead of stale legacy sett
   ]);
 });
 
-test("settings writes append immutable audit history and redact secret values", async () => {
+test("settings writes append immutable audit history, redact secrets, and reject timezone changes", async () => {
   const { DB, d1 } = createTestDb();
   d1.exec(`
     CREATE TABLE IF NOT EXISTS auth_sessions (
@@ -169,7 +169,6 @@ test("settings writes append immutable audit history and redact secret values", 
       method: "PUT",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify({
-        timezone: "Europe/Paris",
         weatherApiKey: "must-not-be-recorded",
         reason: "تحديث إعدادات الاختبار",
       }),
@@ -181,24 +180,37 @@ test("settings writes append immutable audit history and redact secret values", 
   const auditRows = await DB.prepare(
     "SELECT setting_key,previous_value,new_value,redacted,actor_id,reason FROM settings_audit_log ORDER BY setting_key",
   ).all<any>();
-  assert.equal(auditRows.results.length, 2);
+  assert.equal(auditRows.results.length, 1);
   const secret = auditRows.results.find((row: any) => row.setting_key === "weatherApiKey");
   assert.equal(secret.redacted, 1);
   assert.equal(secret.previous_value, null);
   assert.equal(secret.new_value, null);
-  const timezone = auditRows.results.find((row: any) => row.setting_key === "timezone");
-  assert.equal(timezone.new_value, JSON.stringify("Europe/Paris"));
-  assert.equal(timezone.actor_id, "settings-owner");
-  assert.equal(timezone.reason, "تحديث إعدادات الاختبار");
+  assert.equal(secret.actor_id, "settings-owner");
+  assert.equal(secret.reason, "تحديث إعدادات الاختبار");
 
+  const timezonePut = await app.fetch(
+    new Request("https://hadir.local/api/settings", {
+      method: "PUT",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        timezone: "Europe/Paris",
+        reason: "تغيير غير مسموح عبر المسار العام",
+      }),
+    }),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(timezonePut.status, 400);
+  const timezoneError = await timezonePut.json() as { code?: string };
+  assert.equal(timezoneError.code, "TIMEZONE_CHANGE_REQUIRES_HISTORY_ROUTE");
+  const timezoneSetting = await DB.prepare(
+    "SELECT value FROM settings WHERE key='timezone' LIMIT 1",
+  ).first<any>();
+  assert.equal(timezoneSetting, null);
   const timezoneHistory = await DB.prepare(
-    "SELECT timezone,effective_from AS effectiveFrom,effective_to AS effectiveTo FROM timezone_history ORDER BY effective_from",
-  ).all<any>();
-  assert.equal(timezoneHistory.results.length, 2);
-  assert.equal(timezoneHistory.results[0].timezone, "Asia/Damascus");
-  assert.equal(timezoneHistory.results[0].effectiveFrom, "2000-01-01T00:00:00.000Z");
-  assert.equal(timezoneHistory.results[0].effectiveTo, timezoneHistory.results[1].effectiveFrom);
-  assert.equal(timezoneHistory.results[1].timezone, "Europe/Paris");
+    "SELECT COUNT(*) AS count FROM timezone_history",
+  ).first<any>();
+  assert.equal(Number(timezoneHistory?.count || 0), 0);
 
   const history = await app.fetch(
     new Request("https://hadir.local/api/settings/history?key=weatherApiKey", {

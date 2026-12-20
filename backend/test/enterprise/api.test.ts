@@ -104,6 +104,16 @@ test("timezone change API commits its audit record with the history row", async 
   assert.equal(history?.reason, "توحيد المنطقة الزمنية");
   assert.equal(audit?.action, "timezone:change");
   assert.equal(audit?.subject, "Europe/Berlin");
+  const setting = await d1.DB.prepare(
+    "SELECT value FROM settings WHERE key='timezone' LIMIT 1",
+  ).first<any>();
+  assert.equal(JSON.parse(setting?.value || "null"), "Europe/Berlin");
+  const settingsAudit = await d1.DB.prepare(
+    "SELECT previous_value,new_value,actor_id,actor_role,reason FROM settings_audit_log WHERE setting_key='timezone' ORDER BY changed_at DESC LIMIT 1",
+  ).first<any>();
+  assert.equal(settingsAudit?.new_value, JSON.stringify("Europe/Berlin"));
+  assert.equal(settingsAudit?.actor_id, owner.id);
+  assert.equal(settingsAudit?.actor_role, "owner");
 });
 
 test("daily attendance uses the schedule assignment effective on the report date", async () => {
@@ -522,8 +532,11 @@ test("time-zone changes are owner-only and append history", async () => {
   assert.equal(ownerAttempt?.status, 201);
   const list = await handleEnterpriseApi(request("/api/enterprise/timezones"), { DB: d1.DB as any }, manager, "*");
   const data = await list!.json();
-  assert.equal(data.history.length, 1);
-  assert.equal(data.history[0].timezone, "Europe/Istanbul");
+  assert.equal(data.history.length, 2);
+  assert.equal(data.history[0].timezone, "Asia/Damascus");
+  assert.equal(data.history[0].effectiveTo, "2026-06-01T00:00:00.000Z");
+  assert.equal(data.history[1].timezone, "Europe/Istanbul");
+  assert.equal(data.history[1].effectiveFrom, "2026-06-01T00:00:00.000Z");
 });
 
 test("recompute requires a reason and persists a new evaluation version", async () => {
