@@ -514,7 +514,6 @@ test("deleting a specialty clears it from every linked employee and preserves ot
       revoked_at TEXT
     );
   `);
-  d1.exec("ALTER TABLE employees ADD COLUMN specialties_json TEXT NOT NULL DEFAULT '[]'");
   d1.exec(
     "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at) VALUES('specialty-owner','specialty-owner','hash','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z')",
   );

@@ -548,7 +548,6 @@ test("employee editor rejects legacy time edits that would flatten an advanced s
 
 test("editing employee details does not rewrite an unchanged schedule or collide with a future assignment", async () => {
   const d1 = createTestDb();
-  d1.d1.exec("ALTER TABLE employees ADD COLUMN phone TEXT;");
   d1.d1.exec(`
     CREATE TABLE IF NOT EXISTS auth_sessions (id TEXT PRIMARY KEY,user_id TEXT NOT NULL,user_type TEXT NOT NULL,role TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL,last_seen_at TEXT NOT NULL,revoked_at TEXT);
     CREATE TABLE IF NOT EXISTS employee_checkout_policies (employee_id TEXT PRIMARY KEY,early_checkout_minutes INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL);
