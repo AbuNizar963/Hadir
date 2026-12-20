@@ -31,7 +31,6 @@ test("manager form can edit an employee without an organization assignment", asy
       updated_at TEXT NOT NULL
     );
 
-
   `);
   d1.d1.exec(
     "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at) VALUES('owner-unassigned','owner-unassigned','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z')",
@@ -385,7 +384,6 @@ test("employee schedule changes are effective-dated and preserve the previous as
   assert.equal(JSON.parse(rows.results[1].schedule).rotation.onDays, 5);
 });
 
-
 test("employee grace-period edits preserve advanced multi-segment schedule history", async () => {
   const d1 = createTestDb();
   d1.d1.exec(`
@@ -547,7 +545,6 @@ test("employee editor rejects legacy time edits that would flatten an advanced s
   assert.equal(schedule?.effectiveFrom, "2020-01-01");
   assert.equal(schedule?.effectiveTo, null);
 });
-
 
 test("editing employee details does not rewrite an unchanged schedule or collide with a future assignment", async () => {
   const d1 = createTestDb();
@@ -881,7 +878,6 @@ test("production employee save rejects device binding changes outside the approv
       revoked_at TEXT
     );
 
-
     ALTER TABLE employees ADD COLUMN device_fingerprint TEXT;
     ALTER TABLE employees ADD COLUMN device_bound_at TEXT;
     ALTER TABLE employees ADD COLUMN device_last_seen_at TEXT;
@@ -941,7 +937,6 @@ test("production employee save rejects device binding changes outside the approv
   assert.equal(employee?.fingerprint, "trusted-fingerprint-905");
 });
 
-
 test("employee location and specialty changes are captured together in immutable lifecycle history", async () => {
   const d1 = createTestDb();
   d1.d1.exec(`
@@ -955,7 +950,6 @@ test("employee location and specialty changes are captured together in immutable
     CREATE TABLE IF NOT EXISTS locations (
       id TEXT PRIMARY KEY,name TEXT NOT NULL,lat REAL NOT NULL,lng REAL NOT NULL,radius_meters REAL NOT NULL
     );
-
 
     INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at)
       VALUES('owner-assignment-history','owner-assignment-history','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z');
@@ -1108,7 +1102,6 @@ test("employee location and specialty changes are captured together in immutable
   assert.equal(unchangedEmployee?.locationId, "main");
 });
 
-
 test("employee assignment changes fail closed when immutable lifecycle history is unavailable", async () => {
   const d1 = createTestDb();
   d1.d1.exec(`
@@ -1166,7 +1159,6 @@ test("employee assignment changes fail closed when immutable lifecycle history i
   assert.equal(employee?.locationId, null);
 });
 
-
 test("schedule edits fail closed when effective-dated schedule history is unavailable", async () => {
   const d1 = createTestDb();
   d1.d1.exec(`
@@ -1218,7 +1210,6 @@ test("schedule edits fail closed when effective-dated schedule history is unavai
   assert.equal(employee?.workStartTime, "08:00");
   assert.equal(employee?.workEndTime, "16:00");
 });
-
 
 test("employee save reports a job-number conflict when a concurrent save wins after preflight", async () => {
   const d1 = createTestDb();
@@ -1321,7 +1312,6 @@ test("employee save reports a job-number conflict when a concurrent save wins af
   ).first<any>();
   assert.equal(checkoutPolicy, null);
 });
-
 
 test("employee save rejects a stale profile version and leaves all dependent writes untouched", async () => {
   const d1 = createTestDb();
@@ -1578,6 +1568,13 @@ test("employee profile versions advance for profile edits but not technical devi
     "SELECT profile_version AS profileVersion FROM employees WHERE id='emp-profile-version'",
   ).first<any>();
   assert.notEqual(afterProfile?.profileVersion, initial?.profileVersion);
+  await d1.DB.prepare(
+    "INSERT INTO employee_checkout_policies(employee_id,early_checkout_minutes,updated_at) VALUES(?,?,?)",
+  ).bind("emp-profile-version", 20, new Date().toISOString()).run();
+  const afterPolicy = await d1.DB.prepare(
+    "SELECT profile_version AS profileVersion FROM employees WHERE id='emp-profile-version'",
+  ).first<any>();
+  assert.notEqual(afterPolicy?.profileVersion, afterProfile?.profileVersion);
 });
 
 test("employee save accepts the current profile version and returns the advanced version", async () => {

@@ -449,7 +449,6 @@ test("generic employee update cannot bypass the approved device rebind flow", as
       revoked_at TEXT
     );
 
-
     ALTER TABLE employees ADD COLUMN device_fingerprint TEXT;
     ALTER TABLE employees ADD COLUMN device_binding_reset_at TEXT;
     ALTER TABLE employees ADD COLUMN device_bound_at TEXT;
@@ -500,7 +499,6 @@ test("generic employee update cannot bypass the approved device rebind flow", as
   assert.equal(employee.deviceLabel, "الهاتف الموثوق");
   assert.equal(employee.fingerprint, "trusted-fingerprint");
 });
-
 
 test("deleting a specialty clears it from every linked employee and preserves other specialties", async () => {
   const { DB, d1 } = createTestDb();

@@ -54,6 +54,41 @@ def main() -> int:
             db.close()
             return 1
 
+    if "0064_employee_edit_concurrency.sql" in applied:
+        employee_columns = {
+            str(row[1]) for row in db.execute("PRAGMA table_info(employees)")
+        }
+        required_columns = {"profile_version", "schedule_version"}
+        if not required_columns <= employee_columns:
+            report(
+                "::error::0064 employee concurrency columns are missing: "
+                + str(sorted(required_columns - employee_columns))
+            )
+            db.close()
+            return 1
+        trigger_names = {
+            str(row[0])
+            for row in db.execute(
+                "SELECT name FROM sqlite_master WHERE type='trigger'"
+            )
+        }
+        required_triggers = {
+            "employee_profile_version_after_update",
+            "schedule_assignments_version_after_insert",
+            "schedule_assignments_version_after_update",
+            "schedule_assignments_version_after_delete",
+            "employee_checkout_policy_version_after_insert",
+            "employee_checkout_policy_version_after_update",
+            "employee_checkout_policy_version_after_delete",
+        }
+        if not required_triggers <= trigger_names:
+            report(
+                "::error::0064 employee concurrency triggers are missing: "
+                + str(sorted(required_triggers - trigger_names))
+            )
+            db.close()
+            return 1
+
     integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
     foreign_key_violations = db.execute("PRAGMA foreign_key_check").fetchall()
     if integrity != "ok" or foreign_key_violations:

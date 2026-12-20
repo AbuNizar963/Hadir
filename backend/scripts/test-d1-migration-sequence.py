@@ -1134,23 +1134,6 @@ def main() -> None:
     )
 
     require("phone" in table_columns(db, "employees"), "0050 did not add employees.phone")
-    require("profile_version" in table_columns(db, "employees"), "0064 did not add employees.profile_version")
-    require("schedule_version" in table_columns(db, "employees"), "0064 did not add employees.schedule_version")
-    employee_version_triggers = {
-        str(row[0])
-        for row in db.execute("SELECT name FROM sqlite_master WHERE type='trigger'")
-    }
-    expected_employee_version_triggers = {
-        "employee_profile_version_after_update",
-        "schedule_assignments_version_after_insert",
-        "schedule_assignments_version_after_update",
-        "schedule_assignments_version_after_delete",
-    }
-    require(
-        expected_employee_version_triggers <= employee_version_triggers,
-        "0064 employee concurrency triggers are missing: "
-        + str(sorted(expected_employee_version_triggers - employee_version_triggers)),
-    )
     stage_concurrency = stage_dir / "0064_employee_edit_concurrency.sql"
     require(stage_concurrency.is_file(), "Missing staged 0064 employee concurrency migration")
     require(

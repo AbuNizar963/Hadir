@@ -340,14 +340,14 @@ jobs:
           print("Production D1 migration ledger postflight passed.")
           PY
 
-      - name: Verify attendance-source schema and refresh triggers after migration
+      - name: Verify attendance and employee concurrency schema after migration
         working-directory: backend
         shell: bash
         run: |
           set -euo pipefail
           npx wrangler d1 execute "$D1_DATABASE_NAME" --remote --json --command 'PRAGMA table_info(attendance_reporting_facts)' > /tmp/hadir-attendance-reporting-columns.json
           npx wrangler d1 execute "$D1_DATABASE_NAME" --remote --json --command 'PRAGMA table_info(employees)' > /tmp/hadir-employees-columns.json
-          npx wrangler d1 execute "$D1_DATABASE_NAME" --remote --json --command "SELECT name FROM sqlite_master WHERE name IN ('employee_passkeys', 'webauthn_challenges', 'idx_employee_device_fingerprint', 'idx_employees_device_fingerprint', 'idx_employee_passkeys_employee', 'idx_webauthn_challenges_employee_kind', 'idx_attendance_reporting_facts_source', 'idx_employees_directory_name_id', 'idx_employees_directory_org_name_id', 'idx_employees_directory_org_branch_name_id', 'idx_employees_directory_org_branch_department_name_id', 'trg_attendance_reporting_source_after_insert', 'trg_attendance_reporting_source_after_events_update', 'employee_profile_version_after_update', 'schedule_assignments_version_after_insert', 'schedule_assignments_version_after_update', 'schedule_assignments_version_after_delete') ORDER BY name" > /tmp/hadir-attendance-source-objects-post.json
+          npx wrangler d1 execute "$D1_DATABASE_NAME" --remote --json --command "SELECT name FROM sqlite_master WHERE name IN ('employee_passkeys', 'webauthn_challenges', 'idx_employee_device_fingerprint', 'idx_employees_device_fingerprint', 'idx_employee_passkeys_employee', 'idx_webauthn_challenges_employee_kind', 'idx_attendance_reporting_facts_source', 'idx_employees_directory_name_id', 'idx_employees_directory_org_name_id', 'idx_employees_directory_org_branch_name_id', 'idx_employees_directory_org_branch_department_name_id', 'trg_attendance_reporting_source_after_insert', 'trg_attendance_reporting_source_after_events_update', 'employee_profile_version_after_update', 'schedule_assignments_version_after_insert', 'schedule_assignments_version_after_update', 'schedule_assignments_version_after_delete', 'employee_checkout_policy_version_after_insert', 'employee_checkout_policy_version_after_update', 'employee_checkout_policy_version_after_delete') ORDER BY name" > /tmp/hadir-attendance-source-objects-post.json
           python - <<'PY'
           import json
           from pathlib import Path
@@ -386,6 +386,9 @@ jobs:
               "schedule_assignments_version_after_insert",
               "schedule_assignments_version_after_update",
               "schedule_assignments_version_after_delete",
+              "employee_checkout_policy_version_after_insert",
+              "employee_checkout_policy_version_after_update",
+              "employee_checkout_policy_version_after_delete",
           }
           missing = sorted(expected - objects)
           if missing:
@@ -394,7 +397,7 @@ jobs:
               raise SystemExit(
                   "Postflight failed: redundant idx_employees_device_fingerprint remains after migration 0060."
               )
-          print("Attendance-source schema and employee-directory indexes verified; canonical device-fingerprint index remains and duplicate is absent.")
+          print("Attendance-source, employee-directory, and employee concurrency schemas verified; canonical device-fingerprint index remains and duplicate is absent.")
           PY
           rm -f /tmp/hadir-attendance-reporting-columns.json /tmp/hadir-employees-columns.json /tmp/hadir-attendance-source-objects-post.json
 

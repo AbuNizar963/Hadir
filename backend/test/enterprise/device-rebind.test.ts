@@ -48,7 +48,6 @@ async function employeePinHash(pin: string) {
 function prepareDeviceSchema(d1: ReturnType<typeof createTestDb>["d1"]) {
 
 
-
   d1.exec("ALTER TABLE employees ADD COLUMN device_fingerprint TEXT");
   d1.exec("ALTER TABLE employees ADD COLUMN device_bound_at TEXT");
   d1.exec("ALTER TABLE employees ADD COLUMN device_last_seen_at TEXT");

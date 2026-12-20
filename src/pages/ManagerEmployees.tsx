@@ -560,8 +560,10 @@ export default function ManagerEmployees() {
   const [escapeEvents, setEscapeEvents] = useState<EscapeEvent[]>([]);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editingProfileVersion, setEditingProfileVersion] = useState<string | null>(null);
-  const [editingScheduleVersion, setEditingScheduleVersion] = useState<string | null>(null);
+  const [editingProfileVersion, setEditingProfileVersion] =
+    useState<string | null>(null);
+  const [editingScheduleVersion, setEditingScheduleVersion] =
+    useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);

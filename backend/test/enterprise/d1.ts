@@ -250,6 +250,13 @@ export class TestD1 {
         updated_at TEXT NOT NULL
       );
     `);
+    this.exec(`
+      CREATE TABLE IF NOT EXISTS employee_checkout_policies (
+        employee_id TEXT PRIMARY KEY,
+        early_checkout_minutes INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      );
+    `);
     this.exec(
       readFileSync(
         resolve(process.cwd(), "migrations/0047_durable_notification_outbox.sql"),

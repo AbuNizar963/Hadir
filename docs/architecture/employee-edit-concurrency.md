@@ -2,7 +2,7 @@
 
 The employee directory returns two opaque concurrency tokens with each employee:
 
-- `profileVersion` changes when manager-editable employee fields change. A SQLite trigger maintains it for writes that do not use the employee-save gateway; device binding, device labels, and other technical activity fields are deliberately excluded.
+- `profileVersion` changes when manager-editable employee fields or the separate early-checkout policy change. SQLite triggers maintain it for writes that do not use the employee-save gateway; device binding, device labels, and other technical activity fields are deliberately excluded.
 - `scheduleVersion` changes whenever an effective-dated `schedule_assignments` row is inserted, changed, or deleted.
 
 The manager edit form captures both tokens when opened. The employee-save API uses a compare-and-swap update against `profile_version`; when the submitted form changes schedule fields, it also compares `schedule_version`. A stale token returns HTTP 409 with `EMPLOYEE_EDIT_CONFLICT`.
