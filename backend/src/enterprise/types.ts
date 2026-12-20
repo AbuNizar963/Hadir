@@ -244,7 +244,7 @@ export type ShiftOccurrence = {
   employeeId: string;
   scheduleAssignmentId: string;
   occurrenceIndex: number;
-  /** Local date the shift starts. */
+  /** Base attendance date for the occurrence; a segment may start later via dayOffset. */
   date: string;
   start: Date;
   end: Date;
