@@ -81,20 +81,81 @@ export function validateSchedule(schedule: WorkSchedule): ScheduleIssue[] {
     if (!Array.isArray(schedule.segments) || schedule.segments.length === 0) {
       issues.push({ code: "SEGMENTS_MISSING", message: "يجب تعريف فترة دوام واحدة على الأقل", severity: "ERROR" });
     }
-    for (const segment of schedule.segments || []) {
+    const segmentRanges: Array<{ start: number; end: number; index: number }> = [];
+    for (const [index, segment] of (schedule.segments || []).entries()) {
       if (!isTime(segment.start)) {
         issues.push({ code: "SEGMENT_START_INVALID", message: "وقت بداية الفترة غير صالح", severity: "ERROR" });
+        continue;
       }
+
+      const rawDayOffset = segment.dayOffset == null ? 0 : Number(segment.dayOffset);
+      if (!Number.isInteger(rawDayOffset) || rawDayOffset < 0 || rawDayOffset > 31) {
+        issues.push({
+          code: "SEGMENT_DAY_OFFSET_INVALID",
+          message: "إزاحة يوم بداية الفترة يجب أن تكون عدداً صحيحاً بين 0 و31",
+          severity: "ERROR",
+        });
+        continue;
+      }
+
+      const startParts = segment.start.split(":").map(Number);
+      const startClockMinutes = startParts[0] * 60 + startParts[1];
+      const start = rawDayOffset * 24 * 60 + startClockMinutes;
+      const durationProvided = segment.durationMinutes != null;
       const duration = Number(segment.durationMinutes);
-      const hasDuration = Number.isFinite(duration) && duration > 0;
+      const hasDuration = durationProvided &&
+        Number.isInteger(duration) &&
+        duration > 0 &&
+        duration <= MAX_SHIFT_MINUTES;
+
+      if (durationProvided && !hasDuration) {
+        issues.push({
+          code: "SEGMENT_DURATION_INVALID",
+          message: "مدة الفترة يجب أن تكون عدداً صحيحاً موجباً ولا تتجاوز الحد الأقصى",
+          severity: "ERROR",
+        });
+      }
       if (!hasDuration && !isTime(segment.end)) {
         issues.push({ code: "SEGMENT_END_INVALID", message: "وقت نهاية الفترة أو مدتها مطلوب", severity: "ERROR" });
       }
-      if (hasDuration && duration > MAX_SHIFT_MINUTES) {
-        issues.push({ code: "SEGMENT_DURATION_INVALID", message: "مدة الفترة تتجاوز الحد الأقصى", severity: "ERROR" });
+
+      let end: number | null = null;
+      if (hasDuration) {
+        end = start + duration;
+      } else if (isTime(segment.end)) {
+        const endParts = segment.end.split(":").map(Number);
+        const endClockMinutes = endParts[0] * 60 + endParts[1];
+        const endDayOffset = rawDayOffset + (endClockMinutes <= startClockMinutes ? 1 : 0);
+        end = endDayOffset * 24 * 60 + endClockMinutes;
       }
-      if (positiveInteger(segment.breakMinutes, 0) > (hasDuration ? duration : 24 * 60)) {
-        issues.push({ code: "SEGMENT_BREAK_INVALID", message: "الاستراحة أكبر من مدة الفترة", severity: "ERROR" });
+
+      if (end != null && end > start) {
+        segmentRanges.push({ start, end, index });
+      }
+
+      const breakMinutes = Number(segment.breakMinutes ?? 0);
+      if (
+        !Number.isInteger(breakMinutes) ||
+        breakMinutes < 0 ||
+        breakMinutes > (end != null ? end - start : 24 * 60)
+      ) {
+        issues.push({ code: "SEGMENT_BREAK_INVALID", message: "مدة الاستراحة غير صالحة أو أكبر من مدة الفترة", severity: "ERROR" });
+      }
+      if (segment.paidBreak != null && typeof segment.paidBreak !== "boolean") {
+        issues.push({ code: "SEGMENT_PAID_BREAK_INVALID", message: "إعداد الاستراحة المدفوعة غير صالح", severity: "ERROR" });
+      }
+    }
+
+    segmentRanges.sort((a, b) => a.start - b.start || a.end - b.end);
+    for (let index = 1; index < segmentRanges.length; index += 1) {
+      const previous = segmentRanges[index - 1];
+      const current = segmentRanges[index];
+      if (current.start < previous.end) {
+        issues.push({
+          code: "SEGMENTS_OVERLAP",
+          message: `تتداخل فترة الدوام رقم ${previous.index + 1} مع الفترة رقم ${current.index + 1}`,
+          severity: "ERROR",
+        });
       }
     }
   }
