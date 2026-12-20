@@ -165,6 +165,55 @@ test("effective-dated schedules reject overlaps at validation and in SQL", async
   assert.ok("assignment" in second);
 });
 
+test("schedule assignment and audit entry roll back together when audit persistence fails", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.d1.db.exec(`
+    CREATE TRIGGER reject_schedule_assignment_audit
+    BEFORE INSERT ON enterprise_audit_log
+    WHEN NEW.action='schedule:assign'
+    BEGIN
+      SELECT RAISE(ABORT, 'forced schedule audit failure');
+    END;
+  `);
+
+  const result = await createScheduleAssignment(d1.DB as any, {
+    id: "A-audit-atomic",
+    employeeId: "emp-1",
+    effectiveFrom: "2026-03-01",
+    effectiveTo: null,
+    schedule: {
+      kind: "FIXED" as const,
+      workDays: [0, 1, 2, 3, 4],
+      segments: [{ start: "09:00", end: "17:00" }],
+    },
+    policyVersion: "p1",
+    createdBy: "owner",
+    reason: "اختبار ذرية سجل التدقيق",
+    audit: {
+      actorId: "owner",
+      actorName: "المالك",
+      action: "schedule:assign",
+      subject: "emp-1",
+      detail: JSON.stringify({ effectiveFrom: "2026-03-01" }),
+    },
+  });
+
+  assert.ok("ok" in result && result.ok === false);
+  if ("ok" in result && !result.ok) {
+    assert.equal(result.code, "SCHEDULE_INSERT_FAILED");
+    assert.equal(result.error, "تعذر حفظ إسناد الجدول");
+  }
+  const assignmentCount = d1.d1.db.prepare(
+    "SELECT COUNT(*) AS count FROM schedule_assignments WHERE id='A-audit-atomic'",
+  ).get() as { count: number };
+  const auditCount = d1.d1.db.prepare(
+    "SELECT COUNT(*) AS count FROM enterprise_audit_log WHERE action='schedule:assign' AND subject='emp-1'",
+  ).get() as { count: number };
+  assert.equal(Number(assignmentCount.count), 0);
+  assert.equal(Number(auditCount.count), 0);
+});
+
 test("timezone history resolves the zone effective at each instant", async () => {
   const d1 = createTestDb();
   seed(d1);

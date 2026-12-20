@@ -499,13 +499,26 @@ export async function listScheduleAssignmentsForEmployees(
   return grouped;
 }
 
+type EnterpriseAuditInput = {
+  actorId: string;
+  actorName: string;
+  action: string;
+  subject: string;
+  detail: string;
+  timestamp?: string;
+};
+
 export async function createScheduleAssignment(
   db: D1Database,
-  input: Omit<ScheduleAssignment, "createdAt"> & { createdAt?: string },
+  input: Omit<ScheduleAssignment, "createdAt"> & {
+    createdAt?: string;
+    audit?: EnterpriseAuditInput;
+  },
 ): Promise<{ assignment: ScheduleAssignment } | ValidationFailure> {
-  const existing = await listScheduleAssignments(db, input.employeeId);
+  const { audit, ...scheduleInput } = input;
+  const existing = await listScheduleAssignments(db, scheduleInput.employeeId);
   const assignment: ScheduleAssignment = {
-    ...input,
+    ...scheduleInput,
     effectiveTo: input.effectiveTo || null,
     createdAt: input.createdAt || new Date().toISOString(),
     reason: String(input.reason || "").trim(),
@@ -516,23 +529,26 @@ export async function createScheduleAssignment(
   if (!assignment.reason)
     return fail("SCHEDULE_REASON_REQUIRED", "سبب إسناد الجدول مطلوب");
   try {
-    await db
-      .prepare(
-        "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason,supersedes_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
-      )
-      .bind(
-        assignment.id,
-        assignment.employeeId,
-        assignment.effectiveFrom,
-        assignment.effectiveTo,
-        JSON.stringify(assignment.schedule),
-        assignment.policyVersion,
-        assignment.createdAt,
-        assignment.createdBy,
-        assignment.reason,
-        assignment.supersedesId || null,
-      )
-      .run();
+    const statements = [
+      db
+        .prepare(
+          "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason,supersedes_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
+        )
+        .bind(
+          assignment.id,
+          assignment.employeeId,
+          assignment.effectiveFrom,
+          assignment.effectiveTo,
+          JSON.stringify(assignment.schedule),
+          assignment.policyVersion,
+          assignment.createdAt,
+          assignment.createdBy,
+          assignment.reason,
+          assignment.supersedesId || null,
+        ),
+    ];
+    if (audit) statements.push(enterpriseAuditStatement(db, audit));
+    await db.batch(statements);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (/SCHEDULE_OVERLAP/.test(message)) {
@@ -777,28 +793,14 @@ export async function listEvaluations(
 
 export async function logEnterpriseAudit(
   db: D1Database,
-  input: {
-    actorId: string;
-    actorName: string;
-    action: string;
-    subject: string;
-    detail: string;
-    timestamp?: string;
-  },
+  input: EnterpriseAuditInput,
 ): Promise<void> {
   await enterpriseAuditStatement(db, input).run();
 }
 
 function enterpriseAuditStatement(
   db: D1Database,
-  input: {
-    actorId: string;
-    actorName: string;
-    action: string;
-    subject: string;
-    detail: string;
-    timestamp?: string;
-  },
+  input: EnterpriseAuditInput,
 ): D1PreparedStatement {
   return db
     .prepare(
