@@ -1048,6 +1048,13 @@ test("employee location and specialty changes are captured together in immutable
     from: "",
     to: "0991234567",
   });
+  const identityAudit = await d1.DB.prepare(
+    "SELECT detail FROM enterprise_audit_log WHERE action='employee:lifecycle:transfer' AND subject='emp-assignment-history' ORDER BY timestamp DESC LIMIT 1",
+  ).first<{ detail: string }>();
+  assert.deepEqual(
+    JSON.parse(identityAudit?.detail || "{}").identityChanges,
+    data.identityChanges,
+  );
 
   // Verify the persisted employee-save event can be consumed by the same
   // reconstruction path used by attendance reporting.
