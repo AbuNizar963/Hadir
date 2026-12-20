@@ -942,6 +942,9 @@ export async function handleEnterpriseApi(
       const allowedSpecialties = hasSpecialties ? new Set<string>(specialties) : null;
       const allowedEmployeeIds = await scopedEmployeeIds(env, currentActor);
       const rows = input.assignments as Array<Record<string, unknown>>;
+      const requestedDeleteRows = input.deleteAssignments;
+      if (requestedDeleteRows !== undefined && !Array.isArray(requestedDeleteRows))
+        return json({ error: "قائمة إلغاءات المناوبات غير صالحة" }, 400, origin);
       const preparedRows: Array<{ row: Record<string, unknown>; date: string; employeeId: string; specialty: string; employee?: any }> = [];
       const seen = new Set<string>();
       for (const row of rows) {
@@ -959,6 +962,27 @@ export async function handleEnterpriseApi(
           return json({ error: "يوجد تكرار لأحد صفوف المناوبة" }, 409, origin);
         seen.add(key);
         preparedRows.push({ row, date: rowDate, employeeId: rowEmployeeId, specialty: rowSpecialty });
+      }
+
+      const preparedDeleteRows: Array<{ date: string; specialty: string; employeeId: string }> = [];
+      const deleteKeys = new Set<string>();
+      for (const row of (requestedDeleteRows || []) as Array<Record<string, unknown>>) {
+        const rowDate = String(row?.rosterDate || "").trim();
+        const rowEmployeeId = String(row?.employeeId || "").trim();
+        const rowSpecialty = String(row?.specialty || (hasSpecialties ? "" : specialty)).trim();
+        if (!isDateKey(rowDate) || rowDate.slice(0, 7) !== month || !rowEmployeeId || !rowSpecialty || rowSpecialty.length > 200)
+          return json({ error: "أحد صفوف الإلغاء غير صالح أو خارج الشهر المحدد" }, 400, origin);
+        if (!hasSpecialties && rowSpecialty !== specialty)
+          return json({ error: "اختصاص صف الإلغاء لا يطابق الاختصاص المحدد" }, 400, origin);
+        if (allowedSpecialties && !allowedSpecialties.has(rowSpecialty))
+          return json({ error: "اختصاص أحد صفوف الإلغاء خارج الاختصاصات المحددة" }, 400, origin);
+        const key = `${rowDate}\u0000${rowSpecialty}\u0000${rowEmployeeId}`;
+        if (seen.has(key) || deleteKeys.has(key))
+          return json({ error: "يوجد تعارض أو تكرار بين صفوف الحفظ والإلغاء" }, 409, origin);
+        if (allowedEmployeeIds && !allowedEmployeeIds.has(rowEmployeeId))
+          return json({ error: "لا يمكنك إلغاء تكليف موظف خارج نطاقك الإداري" }, 403, origin);
+        deleteKeys.add(key);
+        preparedDeleteRows.push({ date: rowDate, specialty: rowSpecialty, employeeId: rowEmployeeId });
       }
 
       const uniqueEmployeeIds = [...new Set(preparedRows.map((item) => item.employeeId))];
@@ -988,47 +1012,91 @@ export async function handleEnterpriseApi(
         }
       }
 
-      let count = 0;
-      for (const item of preparedRows) {
+      const statements = preparedDeleteRows.map((item) =>
+        env.DB.prepare(
+          `DELETE FROM daily_roster_assignments
+            WHERE roster_date=? AND specialty=? AND employee_id=?
+              AND (
+                ?='owner' OR EXISTS (
+                  SELECT 1
+                    FROM employees e
+                   WHERE e.id=?
+                     AND EXISTS (
+                       SELECT 1
+                         FROM admin_accounts a
+                        WHERE a.id=?
+                          AND a.active=1
+                          AND a.organization_id=e.organization_id
+                          AND (a.branch_id IS NULL OR a.branch_id=e.branch_id)
+                          AND (a.department_id IS NULL OR a.department_id=e.department_id)
+                     )
+                )
+              )`,
+        ).bind(
+          item.date,
+          item.specialty,
+          item.employeeId,
+          currentActor.role,
+          item.employeeId,
+          currentActor.id,
+        ),
+      );
+      statements.push(...preparedRows.map((item) => {
         const now = new Date().toISOString();
-        await env.DB.prepare(
+        return env.DB.prepare(
           `INSERT INTO daily_roster_assignments
            (id,roster_date,specialty,employee_id,position,phone,notes,sort_order,created_at,created_by,updated_at)
            VALUES(?,?,?,?,?,?,?,?,?,?,?)
            ON CONFLICT(roster_date,specialty,employee_id) DO UPDATE SET
              position=excluded.position,phone=excluded.phone,notes=excluded.notes,
              sort_order=excluded.sort_order,updated_at=excluded.updated_at`,
-        )
-          .bind(
-            `${item.date}:${item.specialty}:${item.employeeId}`,
-            item.date,
-            item.specialty,
-            item.employeeId,
-            String(item.row.position || item.specialty),
-            String(item.employee.phone || "").trim().slice(0, 32),
-            String(item.row.notes || ""),
-            Number(item.row.sortOrder || 0),
-            now,
-            currentActor.id,
-            now,
-          )
-          .run();
-        count += 1;
-      }
+        ).bind(
+          `${item.date}:${item.specialty}:${item.employeeId}`,
+          item.date,
+          item.specialty,
+          item.employeeId,
+          String(item.row.position || item.specialty),
+          String(item.employee.phone || "").trim().slice(0, 32),
+          String(item.row.notes || ""),
+          Number(item.row.sortOrder || 0),
+          now,
+          currentActor.id,
+          now,
+        );
+      }));
       if (input.template && typeof input.template === "object" && !Array.isArray(input.template)) {
         const templateTargets = hasSpecialties
           ? specialties
           : [specialty];
         const now = new Date().toISOString();
         for (const templateSpecialty of templateTargets) {
-          await env.DB.prepare(
-            `INSERT INTO daily_roster_templates(id,specialty,config_json,updated_at,updated_by)
-             VALUES(?,?,?,?,?) ON CONFLICT(specialty) DO UPDATE SET config_json=excluded.config_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by`,
-          )
-            .bind(`template:${templateSpecialty}`, templateSpecialty, JSON.stringify(input.template), now, currentActor.id)
-            .run();
+          statements.push(
+            env.DB.prepare(
+              `INSERT INTO daily_roster_templates(id,specialty,config_json,updated_at,updated_by)
+               VALUES(?,?,?,?,?) ON CONFLICT(specialty) DO UPDATE SET config_json=excluded.config_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by`,
+            ).bind(
+              `template:${templateSpecialty}`,
+              templateSpecialty,
+              JSON.stringify(input.template),
+              now,
+              currentActor.id,
+            ),
+          );
         }
       }
+      if (statements.length) {
+        try {
+          await env.DB.batch(statements);
+        } catch (error) {
+          console.error("[daily-roster] monthly save batch failed", error);
+          return json(
+            { error: "تعذر حفظ جدول المناوبات بالكامل؛ لم تُعتمد التغييرات." },
+            500,
+            origin,
+          );
+        }
+      }
+      const count = preparedRows.length;
       return json({ ok: true, month, specialty, specialties: hasSpecialties ? specialties : [specialty], count }, 200, origin);
     }
     if (!employeeId && input.template && typeof input.template === "object") {
@@ -1410,21 +1478,21 @@ export async function handleEnterpriseApi(
       policyVersion: String(input.policyVersion || DEFAULT_POLICY.version),
       createdBy: currentActor.id,
       reason: String(input.reason || ""),
+      audit: {
+        actorId: currentActor.id,
+        actorName: currentActor.name,
+        action: "schedule:assign",
+        subject: employeeId,
+        detail: JSON.stringify({
+          from: input.effectiveFrom,
+          to: input.effectiveTo || null,
+          reason: input.reason,
+        }),
+      },
     });
     if ("ok" in result && result.ok === false) {
       return json({ error: result.error, code: result.code }, 400, origin);
     }
-    await logEnterpriseAudit(env.DB, {
-      actorId: currentActor.id,
-      actorName: currentActor.name,
-      action: "schedule:assign",
-      subject: employeeId,
-      detail: JSON.stringify({
-        from: input.effectiveFrom,
-        to: input.effectiveTo || null,
-        reason: input.reason,
-      }),
-    });
     return json(result, 201, origin);
   }
 
@@ -1449,16 +1517,16 @@ export async function handleEnterpriseApi(
       effectiveTo: null,
       reason: input.reason,
       changedBy: currentActor.id,
+      audit: {
+        actorId: currentActor.id,
+        actorName: currentActor.name,
+        action: "timezone:change",
+        subject: input.timezone,
+        detail: String(input.reason || ""),
+      },
     });
     if ("ok" in result && result.ok === false)
       return json({ error: result.error, code: result.code }, 400, origin);
-    await logEnterpriseAudit(env.DB, {
-      actorId: currentActor.id,
-      actorName: currentActor.name,
-      action: "timezone:change",
-      subject: input.timezone,
-      detail: String(input.reason || ""),
-    });
     return json(result, 201, origin);
   }
 

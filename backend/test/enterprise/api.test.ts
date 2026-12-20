@@ -39,6 +39,73 @@ function request(path: string, init: RequestInit = {}) {
   });
 }
 
+test("schedule assignment API commits its audit record with the schedule", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  const response = await handleEnterpriseApi(
+    request("/api/enterprise/schedules", {
+      method: "PUT",
+      body: JSON.stringify({
+        employeeId: "emp-1",
+        effectiveFrom: "2026-03-01",
+        effectiveTo: null,
+        schedule: {
+          kind: "FIXED",
+          workDays: [0, 1, 2, 3, 4, 5, 6],
+          segments: [{ start: "09:00", end: "17:00" }],
+        },
+        policyVersion: "p1",
+        reason: "إسناد جدول اختباري",
+      }),
+    }),
+    { DB: d1.DB as any },
+    manager,
+    "*",
+  );
+
+  assert.equal(response?.status, 201);
+  const assignment = await d1.DB.prepare(
+    "SELECT id,employee_id AS employeeId FROM schedule_assignments WHERE employee_id='emp-1'",
+  ).first<any>();
+  const audit = await d1.DB.prepare(
+    "SELECT action,subject,detail FROM enterprise_audit_log WHERE action='schedule:assign' AND subject='emp-1'",
+  ).first<any>();
+  assert.ok(assignment);
+  assert.equal(audit?.action, "schedule:assign");
+  assert.equal(audit?.subject, "emp-1");
+  assert.match(audit?.detail || "", /2026-03-01/);
+});
+
+test("timezone change API commits its audit record with the history row", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  const response = await handleEnterpriseApi(
+    request("/api/enterprise/timezones", {
+      method: "POST",
+      body: JSON.stringify({
+        timezone: "Europe/Berlin",
+        effectiveFrom: "2026-03-01T00:00:00.000Z",
+        reason: "توحيد المنطقة الزمنية",
+      }),
+    }),
+    { DB: d1.DB as any },
+    owner,
+    "*",
+  );
+
+  assert.equal(response?.status, 201);
+  const history = await d1.DB.prepare(
+    "SELECT timezone,reason FROM timezone_history WHERE timezone='Europe/Berlin'",
+  ).first<any>();
+  const audit = await d1.DB.prepare(
+    "SELECT action,subject,detail FROM enterprise_audit_log WHERE action='timezone:change' AND subject='Europe/Berlin'",
+  ).first<any>();
+  assert.equal(history?.timezone, "Europe/Berlin");
+  assert.equal(history?.reason, "توحيد المنطقة الزمنية");
+  assert.equal(audit?.action, "timezone:change");
+  assert.equal(audit?.subject, "Europe/Berlin");
+});
+
 test("daily attendance uses the schedule assignment effective on the report date", async () => {
   const d1 = createTestDb();
   seed(d1);

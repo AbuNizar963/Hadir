@@ -1321,6 +1321,11 @@ export async function saveBackendDailyRosterMonth(input: {
     notes?: string;
     sortOrder?: number;
   }>;
+  deleteAssignments?: Array<{
+    rosterDate: string;
+    specialty: string;
+    employeeId: string;
+  }>;
   template?: Record<string, unknown>;
 }) {
   return request<{ ok: true; month: string; specialty: string; count: number }>(

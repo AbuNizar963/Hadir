@@ -114,6 +114,59 @@ function prepareDeviceSchema(d1: ReturnType<typeof createTestDb>["d1"]) {
       updated_at TEXT NOT NULL
     );
   `);
+  d1.exec(`
+    CREATE TABLE IF NOT EXISTS organizations (
+      id TEXT PRIMARY KEY,
+      code TEXT NOT NULL,
+      name TEXT NOT NULL,
+      timezone TEXT NOT NULL DEFAULT 'Asia/Damascus',
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS branches (
+      id TEXT PRIMARY KEY,
+      organization_id TEXT NOT NULL,
+      code TEXT NOT NULL,
+      name TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS departments (
+      id TEXT PRIMARY KEY,
+      organization_id TEXT NOT NULL,
+      branch_id TEXT,
+      code TEXT NOT NULL,
+      name TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    INSERT INTO organizations(id,code,name,created_at,updated_at)
+    VALUES
+      ('org-device-test','device-test','مؤسسة اختبار الأجهزة',datetime('now'),datetime('now')),
+      ('org-device-other','device-other','مؤسسة أخرى',datetime('now'),datetime('now'));
+    INSERT INTO branches(id,organization_id,code,name,created_at,updated_at)
+    VALUES ('branch-device-test','org-device-test','device-test','فرع اختبار الأجهزة',datetime('now'),datetime('now'));
+    INSERT INTO departments(id,organization_id,branch_id,code,name,created_at,updated_at)
+    VALUES ('dept-device-test','org-device-test','branch-device-test','device-test','قسم اختبار الأجهزة',datetime('now'),datetime('now'));
+    INSERT INTO admin_accounts(
+      id,username,password_hash,name,role,active,organization_id,branch_id,department_id,created_at
+    ) VALUES
+      ('manager-1','manager-1','test-hash','مدير الاختبار','manager',1,'org-device-test','branch-device-test','dept-device-test',datetime('now')),
+      ('unscoped-manager','unscoped-manager','test-hash','مدير بلا نطاق','manager',1,NULL,NULL,NULL,datetime('now'));
+    CREATE TRIGGER test_device_employee_default_scope
+    AFTER INSERT ON employees
+    WHEN NEW.organization_id IS NULL
+    BEGIN
+      UPDATE employees
+         SET organization_id='org-device-test',
+             branch_id='branch-device-test',
+             department_id='dept-device-test'
+       WHERE id=NEW.id;
+    END;
+  `);
 }
 
 test("device rebind notifications are delivered only to owners and administrators in the employee scope", async () => {
@@ -307,6 +360,90 @@ test("untrusted origins cannot reach the production device rebind gateway", asyn
   );
 
   assert.equal(response.status, 403);
+});
+
+test("device rebind request listing is restricted to the administrator's persisted scope", async () => {
+  const { d1 } = createTestDb();
+  prepareDeviceSchema(d1);
+  d1.exec(`
+    INSERT INTO employees(id,job_number,name,status,device_id,device_label)
+    VALUES ('visible-device-employee','9020','موظف ضمن النطاق','active','visible-device-001','هاتف موثوق');
+    INSERT INTO employees(id,job_number,name,status,organization_id,device_id,device_label)
+    VALUES ('outside-device-employee','9021','موظف خارج النطاق','active','org-device-other','outside-device-001','هاتف آخر');
+    INSERT INTO device_rebind_requests(id,employee_id,job_number,employee_name,device_label,device_id,reason,status,created_at)
+    VALUES
+      ('visible-device-request','visible-device-employee','9020','موظف ضمن النطاق','هاتف جديد','visible-replacement-001','تغيير الهاتف','pending','2026-12-20T00:00:00.000Z'),
+      ('outside-device-request','outside-device-employee','9021','موظف خارج النطاق','هاتف جديد','outside-replacement-001','تغيير الهاتف','pending','2026-12-20T00:00:00.000Z');
+  `);
+
+  const managerResponse = await handleWorkforce(
+    new Request("https://hadir.local/api/device-rebind-requests", { method: "GET" }),
+    { DB: d1 as any },
+    manager,
+    "/api/device-rebind-requests",
+  );
+  assert.equal(managerResponse.status, 200);
+  const managerRows = (await managerResponse.json()) as Array<{ id: string }>;
+  assert.deepEqual(managerRows.map((row) => row.id), ["visible-device-request"]);
+
+  const ownerResponse = await handleWorkforce(
+    new Request("https://hadir.local/api/device-rebind-requests", { method: "GET" }),
+    { DB: d1 as any },
+    { id: "owner-1", role: "owner", name: "المالك" },
+    "/api/device-rebind-requests",
+  );
+  assert.equal(ownerResponse.status, 200);
+  const ownerRows = (await ownerResponse.json()) as Array<{ id: string }>;
+  assert.equal(ownerRows.length, 2);
+});
+
+test("unscoped managers cannot list device rebind requests", async () => {
+  const { d1 } = createTestDb();
+  prepareDeviceSchema(d1);
+  d1.exec(`
+    INSERT INTO employees(id,job_number,name,status,device_id,device_label)
+    VALUES ('scoped-device-employee','9022','موظف','active','scoped-device-001','هاتف موثوق');
+    INSERT INTO device_rebind_requests(id,employee_id,job_number,employee_name,device_label,device_id,reason,status,created_at)
+    VALUES ('scoped-device-request','scoped-device-employee','9022','موظف','هاتف جديد','scoped-replacement-001','تغيير الهاتف','pending','2026-12-20T00:00:00.000Z');
+  `);
+  const response = await handleWorkforce(
+    new Request("https://hadir.local/api/device-rebind-requests", { method: "GET" }),
+    { DB: d1 as any },
+    { id: "unscoped-manager", role: "manager", name: "مدير بلا نطاق" },
+    "/api/device-rebind-requests",
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), []);
+});
+
+test("manager cannot approve or reject a device request outside the assigned scope", async () => {
+  const { d1 } = createTestDb();
+  prepareDeviceSchema(d1);
+  d1.exec(`
+    INSERT INTO employees(id,job_number,name,status,organization_id,device_id,device_label)
+    VALUES ('outside-device-employee','9023','موظف خارج النطاق','active','org-device-other','trusted-outside-device','هاتف موثوق');
+    INSERT INTO device_rebind_requests(id,employee_id,job_number,employee_name,device_label,device_id,reason,status,created_at)
+    VALUES ('outside-device-request','outside-device-employee','9023','موظف خارج النطاق','هاتف جديد','outside-replacement-002','تغيير الهاتف','pending','2026-12-20T00:00:00.000Z');
+  `);
+
+  const response = await handleWorkforce(
+    request("/api/device-rebind-requests", "PATCH", {
+      id: "outside-device-request",
+      status: "approved",
+    }),
+    { DB: d1 as any },
+    manager,
+    "/api/device-rebind-requests",
+  );
+  assert.equal(response.status, 403);
+  const requestRow = d1.db.prepare(
+    "SELECT status FROM device_rebind_requests WHERE id='outside-device-request'",
+  ).get() as { status: string };
+  const employee = d1.db.prepare(
+    "SELECT device_id AS deviceId FROM employees WHERE id='outside-device-employee'",
+  ).get() as { deviceId: string | null };
+  assert.equal(requestRow.status, "pending");
+  assert.equal(employee.deviceId, "trusted-outside-device");
 });
 
 test("supervisors cannot approve or reject employee device rebind requests", async () => {

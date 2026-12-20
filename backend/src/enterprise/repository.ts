@@ -499,13 +499,26 @@ export async function listScheduleAssignmentsForEmployees(
   return grouped;
 }
 
+type EnterpriseAuditInput = {
+  actorId: string;
+  actorName: string;
+  action: string;
+  subject: string;
+  detail: string;
+  timestamp?: string;
+};
+
 export async function createScheduleAssignment(
   db: D1Database,
-  input: Omit<ScheduleAssignment, "createdAt"> & { createdAt?: string },
+  input: Omit<ScheduleAssignment, "createdAt"> & {
+    createdAt?: string;
+    audit?: EnterpriseAuditInput;
+  },
 ): Promise<{ assignment: ScheduleAssignment } | ValidationFailure> {
-  const existing = await listScheduleAssignments(db, input.employeeId);
+  const { audit, ...scheduleInput } = input;
+  const existing = await listScheduleAssignments(db, scheduleInput.employeeId);
   const assignment: ScheduleAssignment = {
-    ...input,
+    ...scheduleInput,
     effectiveTo: input.effectiveTo || null,
     createdAt: input.createdAt || new Date().toISOString(),
     reason: String(input.reason || "").trim(),
@@ -516,23 +529,26 @@ export async function createScheduleAssignment(
   if (!assignment.reason)
     return fail("SCHEDULE_REASON_REQUIRED", "سبب إسناد الجدول مطلوب");
   try {
-    await db
-      .prepare(
-        "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason,supersedes_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
-      )
-      .bind(
-        assignment.id,
-        assignment.employeeId,
-        assignment.effectiveFrom,
-        assignment.effectiveTo,
-        JSON.stringify(assignment.schedule),
-        assignment.policyVersion,
-        assignment.createdAt,
-        assignment.createdBy,
-        assignment.reason,
-        assignment.supersedesId || null,
-      )
-      .run();
+    const statements = [
+      db
+        .prepare(
+          "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason,supersedes_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
+        )
+        .bind(
+          assignment.id,
+          assignment.employeeId,
+          assignment.effectiveFrom,
+          assignment.effectiveTo,
+          JSON.stringify(assignment.schedule),
+          assignment.policyVersion,
+          assignment.createdAt,
+          assignment.createdBy,
+          assignment.reason,
+          assignment.supersedesId || null,
+        ),
+    ];
+    if (audit) statements.push(enterpriseAuditStatement(db, audit));
+    await db.batch(statements);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (/SCHEDULE_OVERLAP/.test(message)) {
@@ -591,38 +607,47 @@ export async function appendTimeZoneChange(
   input: Omit<TimeZoneChange, "createdAt" | "id"> & {
     id?: string;
     createdAt?: string;
+    audit?: EnterpriseAuditInput;
   },
 ): Promise<{ change: TimeZoneChange } | ValidationFailure> {
-  if (!isValidTimeZone(input.timezone))
+  const { audit, ...changeInput } = input;
+  if (!isValidTimeZone(changeInput.timezone))
     return fail("TIMEZONE_INVALID", "المنطقة الزمنية غير صالحة");
-  const effectiveFrom = new Date(input.effectiveFrom);
+  const effectiveFrom = new Date(changeInput.effectiveFrom);
   if (!Number.isFinite(effectiveFrom.getTime()))
     return fail("TIMEZONE_EFFECTIVE_INVALID", "تاريخ سريان المنطقة غير صالح");
-  if (!String(input.reason || "").trim())
+  if (!String(changeInput.reason || "").trim())
     return fail("TIMEZONE_REASON_REQUIRED", "سبب تغيير المنطقة الزمنية مطلوب");
   const change: TimeZoneChange = {
-    id: input.id || crypto.randomUUID(),
-    timezone: input.timezone,
+    id: changeInput.id || crypto.randomUUID(),
+    timezone: changeInput.timezone,
     effectiveFrom: effectiveFrom.toISOString(),
-    effectiveTo: input.effectiveTo || null,
-    reason: String(input.reason).trim(),
-    changedBy: input.changedBy,
-    createdAt: input.createdAt || new Date().toISOString(),
+    effectiveTo: changeInput.effectiveTo || null,
+    reason: String(changeInput.reason).trim(),
+    changedBy: changeInput.changedBy,
+    createdAt: changeInput.createdAt || new Date().toISOString(),
   };
-  await db
-    .prepare(
-      "INSERT INTO timezone_history(id,timezone,effective_from,effective_to,reason,changed_by,created_at) VALUES(?,?,?,?,?,?,?)",
-    )
-    .bind(
-      change.id,
-      change.timezone,
-      change.effectiveFrom,
-      change.effectiveTo,
-      change.reason,
-      change.changedBy,
-      change.createdAt,
-    )
-    .run();
+  const statements = [
+    db
+      .prepare(
+        "INSERT INTO timezone_history(id,timezone,effective_from,effective_to,reason,changed_by,created_at) VALUES(?,?,?,?,?,?,?)",
+      )
+      .bind(
+        change.id,
+        change.timezone,
+        change.effectiveFrom,
+        change.effectiveTo,
+        change.reason,
+        change.changedBy,
+        change.createdAt,
+      ),
+  ];
+  if (audit) statements.push(enterpriseAuditStatement(db, audit));
+  try {
+    await db.batch(statements);
+  } catch {
+    return fail("TIMEZONE_INSERT_FAILED", "تعذر حفظ سجل المنطقة الزمنية");
+  }
   return { change };
 }
 
@@ -777,28 +802,14 @@ export async function listEvaluations(
 
 export async function logEnterpriseAudit(
   db: D1Database,
-  input: {
-    actorId: string;
-    actorName: string;
-    action: string;
-    subject: string;
-    detail: string;
-    timestamp?: string;
-  },
+  input: EnterpriseAuditInput,
 ): Promise<void> {
   await enterpriseAuditStatement(db, input).run();
 }
 
 function enterpriseAuditStatement(
   db: D1Database,
-  input: {
-    actorId: string;
-    actorName: string;
-    action: string;
-    subject: string;
-    detail: string;
-    timestamp?: string;
-  },
+  input: EnterpriseAuditInput,
 ): D1PreparedStatement {
   return db
     .prepare(
