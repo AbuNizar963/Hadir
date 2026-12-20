@@ -253,6 +253,15 @@ function scheduleSnapshot(employee: any, body: Record<string, any>) {
       offDays: Number(body.rotationDaysOff ?? employee.rotation_days_off ?? 4),
       startTime: start,
       shiftDurationMinutes: onDays * 24 * 60,
+      dailyAttendanceEnabled: Number(
+        body.rotationDailyAttendanceEnabled ?? employee.rotation_daily_attendance_enabled ?? 0,
+      ) === 1,
+      dailyAttendanceTime:
+        body.rotationDailyAttendanceTime ?? employee.rotation_daily_attendance_time ?? null,
+      dailyAttendanceGraceMinutes: Number(
+        body.rotationDailyAttendanceGraceMinutes ??
+          employee.rotation_daily_attendance_grace_minutes ?? 0,
+      ),
     };
   }
   return snapshot;
@@ -380,6 +389,18 @@ async function saveEmployee(
         (current.rotation_days_off == null
           ? null
           : Number(current.rotation_days_off))) ||
+    (rotationScheduleRelevant &&
+      body.rotationDailyAttendanceEnabled !== undefined &&
+      Number(Boolean(body.rotationDailyAttendanceEnabled)) !==
+        Number(current.rotation_daily_attendance_enabled || 0)) ||
+    (rotationScheduleRelevant &&
+      body.rotationDailyAttendanceTime !== undefined &&
+      String(body.rotationDailyAttendanceTime || "") !==
+        String(current.rotation_daily_attendance_time || "")) ||
+    (rotationScheduleRelevant &&
+      body.rotationDailyAttendanceGraceMinutes !== undefined &&
+      Number(body.rotationDailyAttendanceGraceMinutes) !==
+        Number(current.rotation_daily_attendance_grace_minutes || 0)) ||
     (body.gracePeriodMinutes !== undefined &&
       Number(body.gracePeriodMinutes) !==
         Number(current.grace_period_minutes ?? 10)) ||
