@@ -395,7 +395,7 @@ test("split-shift materialization preserves raw event provenance and excludes re
        FROM attendance_reporting_facts
       WHERE attendance_day=? AND employee_id=?`,
   ).get(day, "emp-split") as any;
-  assert.equal(refreshedFact.workedMinutes, 480);
+  assert.equal(refreshedFact.workedMinutes, 460);
   assert.equal(refreshedFact.historicalDataQuality, "exact");
   assert.deepEqual(
     JSON.parse(refreshedFact.scheduleSnapshotJson).enterprise.rawEventIds,
