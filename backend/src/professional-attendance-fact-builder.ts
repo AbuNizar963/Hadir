@@ -915,7 +915,9 @@ export async function materializeDay(
     // Do not overwrite an existing historical fact with a result calculated
     // from today's schedule when no effective-dated schedule evidence exists.
     return (!createdDay || day >= createdDay) &&
-      e.scheduleHistoryQuality !== "unverified";
+      e.scheduleHistoryQuality !== "unverified" &&
+      e.nameHistoryQuality !== "unverified" &&
+      e.jobNumberHistoryQuality !== "unverified";
   });
   if (!eligible.length) return 0;
   const start = localMidnightUtc(addDays(day, -7), timezone).toISOString();
