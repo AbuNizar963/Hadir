@@ -15,6 +15,7 @@ import {
   getBackendEmployees,
   getBackendSettings,
   saveBackendDailyRosterAssignment,
+  deleteBackendDailyRosterAssignment,
   saveBackendDailyRosterMonth,
   type DailyRosterAssignment,
   type BackendDailyRosterApproval,
@@ -633,7 +634,7 @@ export default function ManagerDailyRoster() {
         },
         );
         try {
-          await saveBackendDailyRosterMonth({
+          const savedMonth = await saveBackendDailyRosterMonth({
             month,
             specialties: selectedSpecialties,
             assignments: targetRows,
@@ -643,6 +644,15 @@ export default function ManagerDailyRoster() {
               employeeId: String(assignment.employeeId),
             })),
           });
+          if (savedMonth.atomic !== true) {
+            await Promise.all(staleRows.map((assignment) =>
+              deleteBackendDailyRosterAssignment({
+                rosterDate: assignment.rosterDate,
+                specialty: assignment.specialty,
+                employeeId: String(assignment.employeeId),
+              }),
+            ));
+          }
           setAssignments((current) => {
             const retained = current.filter((assignment) =>
               !selectedSpecialties.includes(String(assignment.specialty))

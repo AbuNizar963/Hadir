@@ -452,7 +452,9 @@ test("monthly save accepts dated rows across specialties and applies stale-row d
     origin,
   );
   assert.equal(saved?.status, 200);
-  assert.equal(((await saved!.json()) as any).count, 2);
+  const savedPayload = (await saved!.json()) as any;
+  assert.equal(savedPayload.count, 2);
+  assert.equal(savedPayload.atomic, true);
   const rows = d1.db.prepare(
     "SELECT roster_date,specialty,phone FROM daily_roster_assignments ORDER BY roster_date",
   ).all() as Array<{ roster_date: string; specialty: string; phone: string }>;

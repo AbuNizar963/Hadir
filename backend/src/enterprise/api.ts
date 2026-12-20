@@ -1097,7 +1097,7 @@ export async function handleEnterpriseApi(
         }
       }
       const count = preparedRows.length;
-      return json({ ok: true, month, specialty, specialties: hasSpecialties ? specialties : [specialty], count }, 200, origin);
+      return json({ ok: true, atomic: true, month, specialty, specialties: hasSpecialties ? specialties : [specialty], count }, 200, origin);
     }
     if (!employeeId && input.template && typeof input.template === "object") {
       const now = new Date().toISOString();
