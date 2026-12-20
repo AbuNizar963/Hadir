@@ -228,17 +228,25 @@ test("legacy workforce device rebind route delegates to the same scoped notifica
   ]);
 });
 
-test("oversized public device rebind requests are rejected before database writes", async () => {
+test("oversized declared public device rebind requests are rejected before database writes", async () => {
   const { d1 } = createTestDb();
   prepareDeviceSchema(d1);
 
+  const body = JSON.stringify({
+    action: "device-rebind-request",
+    jobNumber: "9022",
+    password: "1234",
+    deviceId: "replacement-oversized-device",
+    reason: "x".repeat(20 * 1024),
+  });
   const response = await handleDeviceRebind(
-    request("/api/workforce/live", "POST", {
-      action: "device-rebind-request",
-      jobNumber: "9022",
-      password: "1234",
-      deviceId: "replacement-oversized-device",
-      reason: "x".repeat(20 * 1024),
+    new Request("https://hadir.local/api/workforce/live", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "content-length": String(new TextEncoder().encode(body).byteLength),
+      },
+      body,
     }),
     { DB: d1 as any },
     "https://hadir.local",

@@ -145,7 +145,7 @@ export async function handleWorkforce(
     );
     return response || J({ error: "غير مصرح" }, 401);
   }
-    if (
+  if (
     pathname === "/api/workforce/live" &&
     method === "PATCH" &&
     actor?.role === "staff"
