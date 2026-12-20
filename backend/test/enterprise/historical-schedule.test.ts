@@ -55,7 +55,11 @@ test("historical rotation schedule restores its effective anchor and cycle", () 
         offDays: 3,
         startTime: "06:00",
         shiftDurationMinutes: 8640,
+        dailyAttendanceEnabled: true,
+        dailyAttendanceTime: "12:15",
+        dailyAttendanceGraceMinutes: 25,
       },
+      graceMinutes: 7,
     }),
   );
 
@@ -64,6 +68,10 @@ test("historical rotation schedule restores its effective anchor and cycle", () 
   assert.equal(historical.rotationDaysOn, 6);
   assert.equal(historical.rotationDaysOff, 3);
   assert.equal(historical.workStartTime, "06:00");
+  assert.equal(historical.gracePeriodMinutes, 7);
+  assert.equal(historical.rotationDailyAttendanceEnabled, 1);
+  assert.equal(historical.rotationDailyAttendanceTime, "12:15");
+  assert.equal(historical.rotationDailyAttendanceGraceMinutes, 25);
 });
 
 test("invalid historical schedule snapshots do not overwrite employee fields", () => {
