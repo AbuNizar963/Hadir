@@ -100,6 +100,7 @@ type EmployeeRow = {
   isVip: number | null;
   autoCheckIn: number | null;
   autoCheckOut: number | null;
+  scheduleHistoryQuality?: "current-day" | "effective-dated" | "unverified";
 };
 /**
  * Apply an effective-dated schedule snapshot without consulting mutable
@@ -976,15 +977,31 @@ export async function handleDailyStatus(
           fallbackStatus,
         );
         const scheduleJson = historicalScheduleByEmployee.get(id);
-        const scheduledEmployee = scheduleJson
+        const scheduleCandidate = scheduleJson
           ? applyHistoricalScheduleAssignment(employee, scheduleJson)
           : employee;
+        const hasValidScheduleHistory = Boolean(scheduleJson) &&
+          scheduleCandidate !== employee;
+        const scheduleHistoryQuality = hasValidScheduleHistory
+          ? "effective-dated" as const
+          : !scheduleJson && day === dayKey(evaluationTime, timezone)
+            ? "current-day" as const
+            : "unverified" as const;
+        const scheduledEmployee = scheduleHistoryQuality === "unverified"
+          ? {
+              ...employee,
+              scheduleType: "UNVERIFIED",
+              workStartTime: null,
+              workEndTime: null,
+              workDaysJson: "[]",
+            }
+          : scheduleCandidate;
         const historicalIdentity = reconstructEmployeeIdentityOnDay(
           scheduledEmployee,
           lifecycleByEmployee.get(id) || [],
           day,
         );
-        return { ...historicalIdentity, status };
+        return { ...historicalIdentity, status, scheduleHistoryQuality };
       })
       .filter((employee) =>
         employee.status === "active" || attendanceOnDay.has(String(employee.id)),
@@ -1092,6 +1109,7 @@ export async function handleDailyStatus(
       }
     }
     const reportEmployees = scopedEmployees.filter((employee) => {
+      if (employee.scheduleHistoryQuality === "unverified") return true;
       const currentSchedule = scheduleFor(employee, day, timezone);
       if (currentSchedule.work) return true;
       if (String(employee.scheduleType || "").toUpperCase() !== "ROTATION") {
@@ -1610,6 +1628,7 @@ export async function handleDailyStatus(
         status,
         statusLabel: statusLabel(status),
         scheduleType: String(employee.scheduleType || "ADMIN").toUpperCase(),
+        scheduleHistoryQuality: employee.scheduleHistoryQuality || "current-day",
         checkInAt: centralCheckInAt,
         checkOutAt: centralCheckOutAt,
         rotationPeriodCheckInAt,
