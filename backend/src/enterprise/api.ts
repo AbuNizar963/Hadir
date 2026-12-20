@@ -1478,21 +1478,21 @@ export async function handleEnterpriseApi(
       policyVersion: String(input.policyVersion || DEFAULT_POLICY.version),
       createdBy: currentActor.id,
       reason: String(input.reason || ""),
+      audit: {
+        actorId: currentActor.id,
+        actorName: currentActor.name,
+        action: "schedule:assign",
+        subject: employeeId,
+        detail: JSON.stringify({
+          from: input.effectiveFrom,
+          to: input.effectiveTo || null,
+          reason: input.reason,
+        }),
+      },
     });
     if ("ok" in result && result.ok === false) {
       return json({ error: result.error, code: result.code }, 400, origin);
     }
-    await logEnterpriseAudit(env.DB, {
-      actorId: currentActor.id,
-      actorName: currentActor.name,
-      action: "schedule:assign",
-      subject: employeeId,
-      detail: JSON.stringify({
-        from: input.effectiveFrom,
-        to: input.effectiveTo || null,
-        reason: input.reason,
-      }),
-    });
     return json(result, 201, origin);
   }
 
