@@ -150,6 +150,7 @@ export function evaluateShift(
     0,
   );
   const onLeave =
+    context.leaveDays?.has(shiftLocalDay) === true ||
     leaveMinutes >= Math.max(1, occurrence.scheduledMinutes);
   const exceptions = [...shift.exceptions].filter((item) =>
     onLeave || onHolidayDay(occurrence, context)
