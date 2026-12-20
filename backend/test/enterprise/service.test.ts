@@ -163,6 +163,75 @@ test("event amendments change evaluation hashes and remain in correction provena
   );
 });
 
+test("day-offset split segments remain attached to their base attendance day", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  await createScheduleAssignment(d1.DB as any, {
+    id: "split-day-offset-A1",
+    employeeId: "emp-1",
+    effectiveFrom: "2026-03-02",
+    effectiveTo: null,
+    schedule: {
+      kind: "SPLIT",
+      timezone: "UTC",
+      workDays: [1],
+      segments: [
+        { start: "08:00", end: "10:00", dayOffset: 0 },
+        { start: "10:00", end: "12:00", dayOffset: 1 },
+      ],
+    },
+    policyVersion: "p1",
+    createdBy: "owner",
+    reason: "اختبار مقطع يمتد إلى اليوم التالي",
+  });
+
+  const events = [
+    ["day-offset-am-in", "CHECK_IN", "2026-03-02T08:00:00.000Z"],
+    ["day-offset-am-out", "CHECK_OUT", "2026-03-02T10:00:00.000Z"],
+    ["day-offset-next-in", "CHECK_IN", "2026-03-03T10:00:00.000Z"],
+    ["day-offset-next-out", "CHECK_OUT", "2026-03-03T12:00:00.000Z"],
+  ] as const;
+  for (const [eventId, type, occurredAt] of events) {
+    await ingestTimeEvent(d1.DB as any, {
+      eventId,
+      employeeId: "emp-1",
+      type,
+      occurredAt,
+      source: "WEB",
+      idempotencyKey: `idempotency-${eventId}`,
+      timezone: "UTC",
+    });
+  }
+
+  const evaluated = await evaluateEmployee(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-02",
+    "2026-03-02",
+    {
+      asOf: new Date("2026-03-03T15:00:00.000Z"),
+      timezone: "UTC",
+    },
+  );
+  assert.ok(evaluated);
+  assert.equal(evaluated!.evaluations.length, 2);
+  assert.deepEqual(
+    evaluated!.evaluations.map((entry) => entry.attendanceDay),
+    ["2026-03-02", "2026-03-02"],
+  );
+  assert.deepEqual(
+    evaluated!.evaluations.map((entry) => entry.evaluation.scheduledStart),
+    [
+      "2026-03-02T08:00:00.000Z",
+      "2026-03-03T10:00:00.000Z",
+    ],
+  );
+  const combined = evaluated!.evaluations.map((entry) => entry.evaluation);
+  assert.equal(combined.reduce((total, item) => total + item.minutes.scheduled, 0), 240);
+  assert.equal(combined.reduce((total, item) => total + item.minutes.actual, 0), 240);
+  assert.ok(combined.every((item) => item.status === "PRESENT"));
+});
+
 test("read-only employee evaluations use bounded concurrency and preserve input order", async () => {
   const d1 = createTestDb();
   seedEmployee(d1);
