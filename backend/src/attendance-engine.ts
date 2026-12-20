@@ -1002,8 +1002,9 @@ export async function handleDailyStatus(
                 effective_date AS effectiveDate,data_json AS dataJson,created_at AS createdAt
            FROM employee_lifecycle_events
           WHERE employee_id IN (${placeholders})
+            AND effective_date<=?
           ORDER BY employee_id ASC,effective_date ASC,created_at ASC,id ASC`,
-      ).bind(...chunk).all<{
+      ).bind(...chunk, dayKey(evaluationTime, timezone)).all<{
         id: string;
         employeeId: string;
         eventType: string;
