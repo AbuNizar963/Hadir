@@ -3,7 +3,7 @@ import { localDateTime } from "./attendance-period";
 import { combineEvaluations } from "./enterprise/evaluation";
 import { evaluateEmployee } from "./enterprise/service";
 import { validateSchedule } from "./enterprise/schedules";
-import type { WorkSchedule } from "./enterprise/types";
+import type { EffectiveTimeEvent, WorkSchedule } from "./enterprise/types";
 import {
   DEFAULT_SYSTEM_TIME_ZONE,
   getConfiguredSystemTimeZone,
