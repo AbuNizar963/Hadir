@@ -1233,6 +1233,11 @@ test("employee save reports a job-number conflict when a concurrent save wins af
       last_seen_at TEXT NOT NULL,
       revoked_at TEXT
     );
+    CREATE TABLE IF NOT EXISTS employee_checkout_policies (
+      employee_id TEXT PRIMARY KEY,
+      early_checkout_minutes INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
     INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at)
       VALUES('owner-job-race','owner-job-race','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z');
     INSERT INTO employees(id,job_number,name,status)
