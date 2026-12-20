@@ -535,7 +535,7 @@ test("employee editor rejects legacy time edits that would flatten an advanced s
     {} as ExecutionContext,
   );
 
-  assert.equal(response.status, 409);
+  assert.equal(response.status, 409, await response.text());
   const employee = await d1.DB.prepare(
     "SELECT name,work_start_time AS workStartTime FROM employees WHERE id='emp-advanced-reject'",
   ).first<any>();
@@ -1284,7 +1284,7 @@ test("employee save reports a job-number conflict when a concurrent save wins af
   );
 
   assert.equal(competingSaveApplied, true);
-  assert.equal(response.status, 409, await response.text());
+  assert.equal(response.status, 409);
   const body = await response.json() as { code?: string; error?: string };
   assert.equal(body.code, "EMPLOYEE_JOB_NUMBER_CONFLICT");
   assert.equal(body.error, "الرقم الوظيفي مستخدم من موظف آخر");
