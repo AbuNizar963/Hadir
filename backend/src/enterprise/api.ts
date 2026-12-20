@@ -942,6 +942,9 @@ export async function handleEnterpriseApi(
       const allowedSpecialties = hasSpecialties ? new Set<string>(specialties) : null;
       const allowedEmployeeIds = await scopedEmployeeIds(env, currentActor);
       const rows = input.assignments as Array<Record<string, unknown>>;
+      const requestedDeleteRows = input.deleteAssignments;
+      if (requestedDeleteRows !== undefined && !Array.isArray(requestedDeleteRows))
+        return json({ error: "قائمة إلغاءات المناوبات غير صالحة" }, 400, origin);
       const preparedRows: Array<{ row: Record<string, unknown>; date: string; employeeId: string; specialty: string; employee?: any }> = [];
       const seen = new Set<string>();
       for (const row of rows) {
@@ -959,6 +962,27 @@ export async function handleEnterpriseApi(
           return json({ error: "يوجد تكرار لأحد صفوف المناوبة" }, 409, origin);
         seen.add(key);
         preparedRows.push({ row, date: rowDate, employeeId: rowEmployeeId, specialty: rowSpecialty });
+      }
+
+      const preparedDeleteRows: Array<{ date: string; specialty: string; employeeId: string }> = [];
+      const deleteKeys = new Set<string>();
+      for (const row of (requestedDeleteRows || []) as Array<Record<string, unknown>>) {
+        const rowDate = String(row?.rosterDate || "").trim();
+        const rowEmployeeId = String(row?.employeeId || "").trim();
+        const rowSpecialty = String(row?.specialty || (hasSpecialties ? "" : specialty)).trim();
+        if (!isDateKey(rowDate) || rowDate.slice(0, 7) !== month || !rowEmployeeId || !rowSpecialty || rowSpecialty.length > 200)
+          return json({ error: "أحد صفوف الإلغاء غير صالح أو خارج الشهر المحدد" }, 400, origin);
+        if (!hasSpecialties && rowSpecialty !== specialty)
+          return json({ error: "اختصاص صف الإلغاء لا يطابق الاختصاص المحدد" }, 400, origin);
+        if (allowedSpecialties && !allowedSpecialties.has(rowSpecialty))
+          return json({ error: "اختصاص أحد صفوف الإلغاء خارج الاختصاصات المحددة" }, 400, origin);
+        const key = `${rowDate}\\u0000${rowSpecialty}\\u0000${rowEmployeeId}`;
+        if (seen.has(key) || deleteKeys.has(key))
+          return json({ error: "يوجد تعارض أو تكرار بين صفوف الحفظ والإلغاء" }, 409, origin);
+        if (allowedEmployeeIds && !allowedEmployeeIds.has(rowEmployeeId))
+          return json({ error: "لا يمكنك إلغاء تكليف موظف خارج نطاقك الإداري" }, 403, origin);
+        deleteKeys.add(key);
+        preparedDeleteRows.push({ date: rowDate, specialty: rowSpecialty, employeeId: rowEmployeeId });
       }
 
       const uniqueEmployeeIds = [...new Set(preparedRows.map((item) => item.employeeId))];
@@ -988,7 +1012,36 @@ export async function handleEnterpriseApi(
         }
       }
 
-      const statements = preparedRows.map((item) => {
+      const statements = preparedDeleteRows.map((item) =>
+        env.DB.prepare(
+          `DELETE FROM daily_roster_assignments
+            WHERE roster_date=? AND specialty=? AND employee_id=?
+              AND (
+                ?='owner' OR EXISTS (
+                  SELECT 1
+                    FROM employees e
+                   WHERE e.id=?
+                     AND EXISTS (
+                       SELECT 1
+                         FROM admin_accounts a
+                        WHERE a.id=?
+                          AND a.active=1
+                          AND a.organization_id=e.organization_id
+                          AND (a.branch_id IS NULL OR a.branch_id=e.branch_id)
+                          AND (a.department_id IS NULL OR a.department_id=e.department_id)
+                     )
+                )
+              )`,
+        ).bind(
+          item.date,
+          item.specialty,
+          item.employeeId,
+          currentActor.role,
+          item.employeeId,
+          currentActor.id,
+        ),
+      );
+      statements.push(...preparedRows.map((item) => {
         const now = new Date().toISOString();
         return env.DB.prepare(
           `INSERT INTO daily_roster_assignments
@@ -1010,7 +1063,7 @@ export async function handleEnterpriseApi(
           currentActor.id,
           now,
         );
-      });
+      }));
       if (input.template && typeof input.template === "object" && !Array.isArray(input.template)) {
         const templateTargets = hasSpecialties
           ? specialties

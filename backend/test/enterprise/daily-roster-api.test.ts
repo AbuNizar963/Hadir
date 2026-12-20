@@ -169,9 +169,10 @@ test("daily roster approval requires a scoped manager submission and owner decis
   ]);
 });
 
-test("monthly roster assignments and templates roll back together when one template write fails", async () => {
+test("monthly roster assignments, stale-row deletions, and templates roll back together on failure", async () => {
   const { DB, d1 } = createTestDb();
   seedEmployee(d1);
+  seedAssignment(d1);
   d1.exec(`
     CREATE TRIGGER reject_second_daily_roster_template
     BEFORE INSERT ON daily_roster_templates
@@ -189,6 +190,9 @@ test("monthly roster assignments and templates roll back together when one templ
         { rosterDate: "2026-12-02", specialty: "تمريض", employeeId: "employee-1" },
         { rosterDate: "2026-12-18", specialty: "طوارئ", employeeId: "employee-1" },
       ],
+      deleteAssignments: [
+        { rosterDate: "2026-12-01", specialty: "تمريض", employeeId: "employee-1" },
+      ],
       template: { title: "جدول المناوبات", dailyPages: true },
     }),
     { DB: DB as any },
@@ -204,8 +208,12 @@ test("monthly roster assignments and templates roll back together when one templ
   const templateCount = d1.db.prepare(
     "SELECT COUNT(*) AS count FROM daily_roster_templates",
   ).get() as { count: number };
-  assert.equal(Number(assignmentCount.count), 0);
+  assert.equal(Number(assignmentCount.count), 1);
   assert.equal(Number(templateCount.count), 0);
+  const retainedAssignment = d1.db.prepare(
+    "SELECT id FROM daily_roster_assignments WHERE id='2026-12-01:تمريض:employee-1'",
+  ).get() as { id: string } | undefined;
+  assert.equal(retainedAssignment?.id, "2026-12-01:تمريض:employee-1");
 });
 
 test("daily roster API denies staff reads and writes", async () => {
@@ -422,9 +430,10 @@ test("an existing daily roster assignment can be edited but not pointed to a mis
   assert.equal(missingEmployee?.status, 404);
 });
 
-test("monthly save accepts dated rows across specialties and uses the employee phone, while retaining legacy specialty payloads", async () => {
+test("monthly save accepts dated rows across specialties and applies stale-row deletions atomically", async () => {
   const { DB, d1 } = createTestDb();
   seedEmployee(d1);
+  seedAssignment(d1);
   const endpoint = "https://hadir.test/api/enterprise/rosters/daily";
   const saved = await handleEnterpriseApi(
     jsonRequest(endpoint, "PUT", {
@@ -433,6 +442,9 @@ test("monthly save accepts dated rows across specialties and uses the employee p
       assignments: [
         { rosterDate: "2026-12-02", specialty: "تمريض", employeeId: "employee-1", phone: "0999000000" },
         { rosterDate: "2026-12-18", specialty: "طوارئ", employeeId: "employee-1", phone: "0999111111" },
+      ],
+      deleteAssignments: [
+        { rosterDate: "2026-12-01", specialty: "تمريض", employeeId: "employee-1" },
       ],
     }),
     { DB: DB as any },
@@ -822,6 +834,27 @@ test("monthly and single-row saves deny employees outside the manager's scope", 
     origin,
   );
   assert.equal(monthSave?.status, 403);
+  d1.exec(`INSERT INTO daily_roster_assignments(
+    id,roster_date,specialty,employee_id,position,phone,notes,sort_order,created_at,created_by,updated_at
+  ) VALUES('out-of-scope-delete','2026-12-04','تمريض','employee-out','','','',0,'2026-12-01','owner-1','2026-12-01')`);
+  const deniedDelete = await handleEnterpriseApi(
+    jsonRequest(endpoint, "PUT", {
+      month: "2026-12",
+      specialty: "تمريض",
+      assignments: [],
+      deleteAssignments: [
+        { rosterDate: "2026-12-04", specialty: "تمريض", employeeId: "employee-out" },
+      ],
+    }),
+    { DB: DB as any },
+    manager,
+    origin,
+  );
+  assert.equal(deniedDelete?.status, 403);
+  assert.equal(
+    d1.db.prepare("SELECT COUNT(*) AS count FROM daily_roster_assignments WHERE id='out-of-scope-delete'").get()?.count,
+    1,
+  );
   const singleSave = await handleEnterpriseApi(
     jsonRequest(endpoint, "PUT", {
       rosterDate: "2026-12-04",
