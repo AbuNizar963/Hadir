@@ -63,6 +63,29 @@ test("accepts non-overlapping overnight and next-day segments", () => {
   );
 });
 
+test("rejects malformed segment offsets duration break and paid-break flags", () => {
+  const schedule: WorkSchedule = {
+    kind: "SPLIT",
+    timezone: "UTC",
+    workDays: [1],
+    segments: [
+      {
+        start: "08:00",
+        end: "12:00",
+        dayOffset: -1,
+        durationMinutes: 15.5,
+        breakMinutes: -5,
+        paidBreak: "yes" as any,
+      },
+    ],
+  };
+  const codes = validateSchedule(schedule).map((issue) => issue.code);
+  assert.ok(codes.includes("SEGMENT_DAY_OFFSET_INVALID"));
+  assert.ok(codes.includes("SEGMENT_DURATION_INVALID"));
+  assert.ok(codes.includes("SEGMENT_BREAK_INVALID"));
+  assert.ok(codes.includes("SEGMENT_PAID_BREAK_INVALID"));
+});
+
 test("rejects an invalid time zone before expanding schedule segments", () => {
   const schedule: WorkSchedule = {
     kind: "SPLIT",
