@@ -912,7 +912,10 @@ export async function materializeDay(
   }
   const eligible = filtered.filter((e: any) => {
     const createdDay = createdByEmployee.get(String(e.employeeId));
-    return !createdDay || day >= createdDay;
+    // Do not overwrite an existing historical fact with a result calculated
+    // from today's schedule when no effective-dated schedule evidence exists.
+    return (!createdDay || day >= createdDay) &&
+      e.scheduleHistoryQuality !== "unverified";
   });
   if (!eligible.length) return 0;
   const start = localMidnightUtc(addDays(day, -7), timezone).toISOString();
