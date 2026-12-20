@@ -39,6 +39,44 @@ function request(path: string, init: RequestInit = {}) {
   });
 }
 
+test("daily attendance uses the schedule assignment effective on the report date", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  await d1.DB.prepare(
+    "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason) VALUES(?,?,?,?,?,?,?,?,?)",
+  ).bind(
+    "emp-1-schedule-2026",
+    "emp-1",
+    "2026-01-01",
+    null,
+    JSON.stringify({
+      kind: "FIXED",
+      workDays: [0, 1, 2, 3, 4, 5, 6],
+      segments: [{ start: "07:30", end: "15:30" }],
+      graceMinutes: 5,
+    }),
+    "p1",
+    "2026-01-01T00:00:00.000Z",
+    "owner",
+    "historical schedule regression",
+  ).run();
+
+  const response = await handleDailyStatus(
+    request("/api/manager/daily-status?date=2026-03-02"),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" },
+    owner,
+    false,
+    "Asia/Damascus",
+    new Date("2026-03-03T12:00:00.000Z"),
+  );
+  assert.equal(response.status, 200);
+  const payload = await response.json() as any;
+  const employee = payload.employees.find((row: any) => row.employeeId === "emp-1");
+  assert.ok(employee, "the employee should remain in the historical daily roster");
+  assert.equal(employee.scheduledStart, "2026-03-02T04:30:00.000Z");
+  assert.equal(employee.scheduledEnd, "2026-03-02T12:30:00.000Z");
+});
+
 test("enterprise API rejects anonymous access", async () => {
   const d1 = createTestDb();
   seed(d1);
