@@ -215,7 +215,7 @@ export async function handleDeviceRebind(
   const url = new URL(request.url);
   if (url.pathname !== "/api/workforce/live" || request.method !== "POST")
     return null;
-  const boundedRequest = await requestWithBodyLimit(request.clone(), 16 * 1024);
+  const boundedRequest = await requestWithBodyLimit(request, 16 * 1024);
   if (!boundedRequest)
     return json(
       { error: "حجم طلب إعادة ربط الجهاز يتجاوز الحد المسموح" },
