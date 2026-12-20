@@ -227,6 +227,11 @@ test("historical VIP report facts expose derived scheduled attendance times", as
     scheduleType: "ADMIN",
     workEndTime: "17:00",
   });
+  d1.DB.exec(`
+    INSERT INTO employee_lifecycle_events(
+      id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at
+    ) VALUES('vip-historical-hire','vip-historical','HIRE','2026-04-01','{}','hire','owner','2026-04-01T00:00:00.000Z');
+  `);
   await d1.DB.prepare(
     "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason) VALUES(?,?,?,?,?,?,?,?,?)",
   ).bind(
