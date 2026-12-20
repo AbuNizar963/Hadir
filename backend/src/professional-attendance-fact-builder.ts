@@ -51,7 +51,7 @@ function parseEffectiveSplitAssignment(row: any): EffectiveSplitAssignment | nul
   } catch {
     return null;
   }
-  if (!isRecord(schedule) || !Array.isArray(schedule.segments) || schedule.segments.length < 2) {
+  if (!isRecord(schedule) || !Array.isArray(schedule.segments) || (schedule.segments.length < 2 && schedule.kind !== "SPLIT")) {
     return null;
   }
   const issues = validateSchedule(schedule as WorkSchedule);
@@ -997,12 +997,44 @@ export async function materializeDay(
       reconstructEmployeeAssignment(current, events, day, currentDay),
     );
   }
+  const splitScheduleByEmployee = new Map<string, EffectiveSplitAssignment>();
+  const scheduleAssignmentsTable = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='schedule_assignments' LIMIT 1",
+  ).first<{ name: string }>();
+  if (scheduleAssignmentsTable) {
+    for (let offset = 0; offset < ids.length; offset += chunkSize) {
+      const chunk = ids.slice(offset, offset + chunkSize);
+      if (!chunk.length) continue;
+      const placeholders = chunk.map(() => "?").join(",");
+      const rows = await env.DB.prepare(
+        `SELECT id,employee_id AS employeeId,
+                effective_from AS effectiveFrom,effective_to AS effectiveTo,
+                schedule_json AS scheduleJson,policy_version AS policyVersion,
+                created_at AS createdAt,created_by AS createdBy,reason
+           FROM schedule_assignments
+          WHERE effective_from<=?
+            AND (effective_to IS NULL OR effective_to>=?)
+            AND employee_id IN (${placeholders})
+          ORDER BY employee_id ASC,effective_from DESC,created_at DESC,id DESC`,
+      ).bind(day, day, ...chunk).all<any>();
+      const seen = new Set<string>();
+      for (const row of rows.results || []) {
+        const id = String(row.employeeId || "");
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        const assignment = parseEffectiveSplitAssignment(row);
+        if (assignment) splitScheduleByEmployee.set(id, assignment);
+      }
+    }
+  }
+
   const eligible = filtered.filter((e: any) => {
     const createdDay = createdByEmployee.get(String(e.employeeId));
     // Do not overwrite an existing historical fact with a result calculated
     // from today's schedule when no effective-dated schedule evidence exists.
+    const hasValidatedSplitSchedule = splitScheduleByEmployee.has(String(e.employeeId));
     return (!createdDay || day >= createdDay) &&
-      e.scheduleHistoryQuality !== "unverified" &&
+      (e.scheduleHistoryQuality !== "unverified" || hasValidatedSplitSchedule) &&
       e.nameHistoryQuality !== "unverified" &&
       e.jobNumberHistoryQuality !== "unverified";
   });
