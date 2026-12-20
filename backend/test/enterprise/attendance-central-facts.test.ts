@@ -501,6 +501,30 @@ test("split-shift facts keep day-offset segments on the base attendance day acro
     "2026-01-01T00:00:00.000Z",
   );
 
+  d1.db.exec(`
+    INSERT INTO requests
+      (id,employee_id,employee_name,job_number,type,status,created_at,start_date,end_date)
+    VALUES
+      ('overnight-permission','emp-split-overnight','Overnight split employee','903',
+       'permission','approved','2026-03-01T10:00:00.000Z','2026-03-03','2026-03-03');
+    INSERT INTO request_time_intervals
+      (id,request_id,employee_id,start_at,end_at,timezone,created_at)
+    VALUES
+      ('overnight-permission-interval','overnight-permission','emp-split-overnight',
+       '2026-03-03T02:00:00.000Z','2026-03-03T02:15:00.000Z',
+       'Asia/Damascus','2026-03-01T10:00:00.000Z');
+    INSERT INTO hr_leave_types
+      (id,code,name,unit,paid,default_entitlement_minutes,min_request_minutes,scope_type,effective_from,active,created_by,created_at,updated_at)
+    VALUES
+      ('overnight-hourly-type','overnight-hourly','إجازة مقطع بالساعات','hour',1,0,1,'organization','2026-01-01',1,'system','2026-01-01','2026-01-01');
+    INSERT INTO hr_leave_requests
+      (id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,version,created_by,created_at,updated_at)
+    VALUES
+      ('overnight-hourly-leave','emp-split-overnight','overnight-hourly-type',
+       '2026-03-03T03:00:00.000Z','2026-03-03T03:15:00.000Z',
+       15,'إجازة ساعات ضمن المقطع الثاني','approved','overnight-hourly-key',1,'owner','2026-03-01','2026-03-01');
+  `);
+
   const sourceEvents = [
     ["overnight-am-in", "CHECK_IN", "2026-03-02T19:00:00.000Z"],
     ["overnight-am-out", "CHECK_OUT", "2026-03-02T23:00:00.000Z"],
@@ -537,6 +561,8 @@ test("split-shift facts keep day-offset segments on the base attendance day acro
             scheduled_start AS scheduledStart,scheduled_end AS scheduledEnd,
             check_in_at AS checkInAt,check_out_at AS checkOutAt,
             expected_minutes AS expectedMinutes,worked_minutes AS workedMinutes,
+            permission_minutes AS permissionMinutes,
+            hourly_leave_minutes AS hourlyLeaveMinutes,
             schedule_snapshot_json AS scheduleSnapshotJson
        FROM attendance_reporting_facts
       WHERE attendance_day=? AND employee_id=?`,
@@ -549,8 +575,10 @@ test("split-shift facts keep day-offset segments on the base attendance day acro
   assert.equal(fact.scheduledEnd, "2026-03-03T05:00:00.000Z");
   assert.equal(fact.checkInAt, "2026-03-02T19:00:00.000Z");
   assert.equal(fact.checkOutAt, "2026-03-03T05:00:00.000Z");
-  assert.equal(fact.expectedMinutes, 480);
+  assert.equal(fact.expectedMinutes, 450);
   assert.equal(fact.workedMinutes, 480);
+  assert.equal(fact.permissionMinutes, 15);
+  assert.equal(fact.hourlyLeaveMinutes, 15);
 
   const snapshot = JSON.parse(fact.scheduleSnapshotJson);
   assert.equal(snapshot.enterprise.scheduleAssignment.schedule.kind, "SPLIT");
