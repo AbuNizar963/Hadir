@@ -1200,6 +1200,9 @@ export async function materializeDay(
       permissionMinutes: boundedPermissionMinutes,
       hourlyLeaveMinutes: boundedHourlyLeaveMinutes,
       approvedExcusedMinutes,
+      leaveRequestIds: [
+        ...new Set(evaluated.approvedLeaveIntervals.map((interval) => interval.requestId)),
+      ].sort(),
       open: dayEvaluations.some((item) =>
         ["OPEN", "MISSING_CHECK_OUT", "OVERDUE_OPEN_SHIFT"].includes(item.shiftStatus),
       ),
@@ -1435,6 +1438,12 @@ export async function materializeDay(
       ? splitFact.dayStatus.scheduledEnd
       : e.scheduledEnd || null;
     const requests = requestsByEmployee.get(id) || [];
+    const requestIds = [
+      ...new Set([
+        ...requests.map((request) => String(request.id)),
+        ...(splitFact?.leaveRequestIds || []),
+      ]),
+    ].sort();
     const audits = (auditsByEmployee.get(id) || []).filter((x) => {
       const ts = Date.parse(String(x.timestamp));
       if (!Number.isFinite(ts)) return false;
@@ -1494,6 +1503,7 @@ export async function materializeDay(
               correctionIds: splitFact.correctionIds,
               inputHash: splitFact.inputHash,
               unassignedEventIds: splitFact.unassignedEventIds,
+              leaveRequestIds: splitFact.leaveRequestIds,
               segments: splitFact.segments,
             },
           }
@@ -1639,7 +1649,7 @@ export async function materializeDay(
         open,
         exceptionCode,
         json(events.map((x) => String(x.id))),
-        json(requests.map((x) => String(x.id))),
+        json(requestIds),
         json(audits.map((x) => String(x.id))),
         splitFact
           ? "enterprise-attendance+raw_time_events+requests+schedule"
