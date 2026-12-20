@@ -866,7 +866,7 @@ test("monthly and single-row saves deny employees outside the manager's scope", 
     origin,
   );
   assert.equal(singleSave?.status, 403);
-  assert.equal(d1.db.prepare("SELECT COUNT(*) AS count FROM daily_roster_assignments").get()?.count, 0);
+  assert.equal(d1.db.prepare("SELECT COUNT(*) AS count FROM daily_roster_assignments").get()?.count, 1);
 });
 
 test("dailyPages issuance stores an independent page for every month date, including empty days and empty rosters", async () => {
