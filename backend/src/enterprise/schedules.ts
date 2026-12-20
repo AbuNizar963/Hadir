@@ -332,7 +332,12 @@ export function expandScheduleOccurrences(
   const fromInstant = localDateTimeToInstant(fromDate, "00:00", defaultTimeZone).instant.getTime();
   const toInstant = localDateTimeToInstant(addDays(toDate, 1), "00:00", defaultTimeZone).instant.getTime();
   return occurrences
-    .filter((occurrence) => occurrence.end.getTime() > fromInstant && occurrence.start.getTime() < toInstant)
+    .filter(
+      (occurrence) =>
+        (occurrence.date >= fromDate && occurrence.date <= toDate) ||
+        (occurrence.end.getTime() > fromInstant &&
+          occurrence.start.getTime() < toInstant),
+    )
     .sort((a, b) => a.start.getTime() - b.start.getTime() || a.occurrenceId.localeCompare(b.occurrenceId));
 }
 
