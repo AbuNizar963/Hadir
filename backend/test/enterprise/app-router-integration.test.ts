@@ -1094,8 +1094,9 @@ test("manager specialty rename and deletion mutate only employees inside persist
     oldName: "تمريض",
     newName: "طوارئ",
   });
-  assert.equal(renameResponse.status, 200, await renameResponse.text());
-  assert.deepEqual(await renameResponse.json(), { ok: true, updatedEmployees: 1 });
+  const renameBody = await renameResponse.json();
+  assert.equal(renameResponse.status, 200, JSON.stringify(renameBody));
+  assert.deepEqual(renameBody, { ok: true, updatedEmployees: 1 });
 
   const afterRename = await DB.prepare(
     "SELECT id,specialties_json AS specialtiesJson FROM employees ORDER BY id",
