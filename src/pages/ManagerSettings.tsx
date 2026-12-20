@@ -18,6 +18,7 @@ import {
 import { currentManager } from "@/lib/auth";
 import {
   saveBackendSettings,
+  saveBackendTimeZoneChange,
   getBackendSettings,
   backendEnabled,
   createBootstrapOwner,
@@ -500,9 +501,22 @@ export default function ManagerSettings() {
         mainLocation,
       ],
     };
+    const previousTimezone = (() => {
+      try {
+        const previous = JSON.parse(savedSnapshot) as Partial<Settings>;
+        return previous.timezone || DEFAULT_SYSTEM_TIME_ZONE;
+      } catch {
+        return next.timezone;
+      }
+    })();
+    const timezoneChanged = next.timezone !== previousTimezone;
     try {
       if (!isValidSystemTimeZone(next.timezone)) {
         setError("المنطقة الزمنية المختارة غير صالحة.");
+        return;
+      }
+      if (timezoneChanged && backendEnabled && !isOwner) {
+        setError("تغيير المنطقة الزمنية متاح للمالك فقط، ويُحفظ في السجل التاريخي.");
         return;
       }
       const localRole = currentManager()?.role;
@@ -569,7 +583,15 @@ export default function ManagerSettings() {
           );
           return;
         }
-        await saveBackendSettings(next);
+        const settingsToSave = { ...next };
+        delete settingsToSave.timezone;
+        await saveBackendSettings(settingsToSave);
+        if (timezoneChanged) {
+          await saveBackendTimeZoneChange({
+            timezone: next.timezone,
+            reason: "تغيير المنطقة الزمنية من إعدادات النظام",
+          });
+        }
         if (next.holidayCountry) {
           try {
             await refreshHolidayCalendar(
@@ -1227,6 +1249,7 @@ export default function ManagerSettings() {
                         <Field label="اختر المنطقة الزمنية">
                           <select
                             className="input mt-1"
+                            disabled={!isOwner}
                             value={
                               isValidSystemTimeZone(s.timezone)
                                 ? s.timezone
@@ -1244,6 +1267,11 @@ export default function ManagerSettings() {
                             ))}
                           </select>
                         </Field>
+                        {!isOwner && (
+                          <p className="text-xs leading-5 text-muted-foreground">
+                            تغيير المنطقة الزمنية متاح للمالك فقط، لضمان تسجيل كل تغيير في السجل التاريخي.
+                          </p>
+                        )}
                         <div
                           id="system-timezone-help"
                           className="rounded-2xl border border-border/60 bg-muted/20 px-4 py-3 text-xs leading-6 text-muted-foreground"
