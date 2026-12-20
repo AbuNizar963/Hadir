@@ -1026,6 +1026,14 @@ test("employee location and specialty changes are captured together in immutable
     "SELECT event_type AS eventType,data_json AS data FROM employee_lifecycle_events WHERE employee_id='emp-assignment-history' AND event_type='TRANSFER' ORDER BY created_at DESC LIMIT 1",
   ).first<any>();
   assert.equal(event?.eventType, "TRANSFER");
+  const transferEventCount = await d1.DB.prepare(
+    "SELECT COUNT(*) AS count FROM employee_lifecycle_events WHERE employee_id='emp-assignment-history' AND event_type='TRANSFER'",
+  ).first<any>();
+  assert.equal(Number(transferEventCount?.count || 0), 1, "one save must create one combined TRANSFER event");
+  const transferAuditCount = await d1.DB.prepare(
+    "SELECT COUNT(*) AS count FROM enterprise_audit_log WHERE subject='emp-assignment-history' AND action='employee:lifecycle:transfer'",
+  ).first<any>();
+  assert.equal(Number(transferAuditCount?.count || 0), 1, "one save must create one matching transfer audit entry");
   const data = JSON.parse(event?.data || "{}");
   assert.deepEqual(data.transferChanges.location_id, { from: "site-old", to: "main" });
   assert.deepEqual(data.transferChanges.specialties_json, {
