@@ -212,6 +212,20 @@ test("split-shift materialization preserves raw event provenance and excludes re
     "2026-01-01T00:00:00.000Z",
   );
 
+  d1.db.exec(`
+    INSERT INTO requests
+      (id,employee_id,employee_name,job_number,type,status,created_at,start_date,end_date)
+    VALUES
+      ('split-hourly-permission','emp-split','Split employee','902','permission','approved',
+       '2026-03-01T10:00:00.000Z','2026-03-02','2026-03-02');
+    INSERT INTO request_time_intervals
+      (id,request_id,employee_id,start_at,end_at,timezone,created_at)
+    VALUES
+      ('split-hourly-permission-interval','split-hourly-permission','emp-split',
+       '2026-03-02T06:00:00.000Z','2026-03-02T07:00:00.000Z',
+       'Asia/Damascus','2026-03-01T10:00:00.000Z');
+  `);
+
   const sourceEvents = [
     ["split-am-in", "CHECK_IN", "2026-03-02T05:00:00.000Z"],
     ["split-am-out", "CHECK_OUT", "2026-03-02T09:00:00.000Z"],
@@ -257,8 +271,9 @@ test("split-shift materialization preserves raw event provenance and excludes re
   const fact = d1.db.prepare(
     `SELECT status,schedule_type AS scheduleType,
             scheduled_start AS scheduledStart,scheduled_end AS scheduledEnd,
-            expected_minutes AS expectedMinutes,check_in_at AS checkInAt,
-            check_out_at AS checkOutAt,worked_minutes AS workedMinutes,
+            expected_minutes AS expectedMinutes,permission_minutes AS permissionMinutes,
+            check_in_at AS checkInAt,check_out_at AS checkOutAt,
+            worked_minutes AS workedMinutes,
             exception_code AS exceptionCode,attendance_event_ids_json AS attendanceEventIdsJson,
             schedule_snapshot_json AS scheduleSnapshotJson
        FROM attendance_reporting_facts
@@ -269,7 +284,8 @@ test("split-shift materialization preserves raw event provenance and excludes re
   assert.equal(fact.scheduleType, "SPLIT");
   assert.equal(fact.scheduledStart, "2026-03-02T05:00:00.000Z");
   assert.equal(fact.scheduledEnd, "2026-03-02T15:00:00.000Z");
-  assert.equal(fact.expectedMinutes, 480);
+  assert.equal(fact.expectedMinutes, 420);
+  assert.equal(fact.permissionMinutes, 60);
   assert.equal(fact.checkInAt, "2026-03-02T05:00:00.000Z");
   assert.equal(fact.checkOutAt, "2026-03-02T15:00:00.000Z");
   assert.equal(fact.workedMinutes, 480);
@@ -289,6 +305,11 @@ test("split-shift materialization preserves raw event provenance and excludes re
     snapshot.enterprise.segments.map((segment: any) => segment.minutes.actual),
     [240, 240],
   );
+  assert.deepEqual(
+    snapshot.enterprise.segments.map((segment: any) => segment.minutes.expected),
+    [180, 240],
+  );
+  assert.equal(snapshot.permissionMinutes, 60);
   assert.ok(
     snapshot.enterprise.segments.every(
       (segment: any) =>
