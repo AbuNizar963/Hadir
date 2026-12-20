@@ -976,7 +976,7 @@ export async function handleEnterpriseApi(
           return json({ error: "اختصاص صف الإلغاء لا يطابق الاختصاص المحدد" }, 400, origin);
         if (allowedSpecialties && !allowedSpecialties.has(rowSpecialty))
           return json({ error: "اختصاص أحد صفوف الإلغاء خارج الاختصاصات المحددة" }, 400, origin);
-        const key = `${rowDate}\\u0000${rowSpecialty}\\u0000${rowEmployeeId}`;
+        const key = `${rowDate}\u0000${rowSpecialty}\u0000${rowEmployeeId}`;
         if (seen.has(key) || deleteKeys.has(key))
           return json({ error: "يوجد تعارض أو تكرار بين صفوف الحفظ والإلغاء" }, 409, origin);
         if (allowedEmployeeIds && !allowedEmployeeIds.has(rowEmployeeId))
