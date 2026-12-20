@@ -929,7 +929,10 @@ export async function handleDailyStatus(
       dataJson: string;
       createdAt: string;
     }>>();
-    for (let offset = 0; offset < employeeIds.length; offset += 80) {
+    const lifecycleTable = await env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='employee_lifecycle_events' LIMIT 1",
+    ).first<{ name: string }>();
+    for (let offset = 0; lifecycleTable && offset < employeeIds.length; offset += 80) {
       const chunk = employeeIds.slice(offset, offset + 80);
       if (!chunk.length) continue;
       const placeholders = chunk.map(() => "?").join(",");
@@ -967,17 +970,22 @@ export async function handleDailyStatus(
     const attendanceOnDay = new Set(
       (attendanceOnDayRows.results || []).map((row) => String(row.employeeId)),
     );
-    const scheduleRows = await env.DB.prepare(
-      `SELECT employee_id AS employeeId,schedule_json AS scheduleJson
-         FROM schedule_assignments
-        WHERE effective_from<=?
-          AND (effective_to IS NULL OR effective_to>=?)
-          AND employee_id=COALESCE(NULLIF(?, ''), employee_id)
-        ORDER BY employee_id ASC,effective_from DESC`,
-    ).bind(day, day, requestedEmployeeId).all<{
-      employeeId: string;
-      scheduleJson: string;
-    }>();
+    const scheduleTable = await env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='schedule_assignments' LIMIT 1",
+    ).first<{ name: string }>();
+    const scheduleRows = scheduleTable
+      ? await env.DB.prepare(
+          `SELECT employee_id AS employeeId,schedule_json AS scheduleJson
+             FROM schedule_assignments
+            WHERE effective_from<=?
+              AND (effective_to IS NULL OR effective_to>=?)
+              AND employee_id=COALESCE(NULLIF(?, ''), employee_id)
+            ORDER BY employee_id ASC,effective_from DESC`,
+        ).bind(day, day, requestedEmployeeId).all<{
+          employeeId: string;
+          scheduleJson: string;
+        }>()
+      : { results: [] as Array<{ employeeId: string; scheduleJson: string }> };
     const historicalScheduleByEmployee = new Map<string, string>();
     for (const row of scheduleRows.results || []) {
       const id = String(row.employeeId || "");
