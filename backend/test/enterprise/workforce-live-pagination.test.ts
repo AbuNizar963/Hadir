@@ -20,6 +20,8 @@ test("workforce live paginates employees and keeps global summary totals", async
                     { id: "emp-22", name: "Employee 22", status: "inactive" },
                   ],
                 };
+              if (sql.includes("GROUP BY type"))
+                return { results: [{ type: "check-in", count: 7 }] };
               return { results: [] };
             },
             async first() {
