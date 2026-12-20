@@ -42,6 +42,11 @@ function request(path: string, init: RequestInit = {}) {
 test("daily attendance uses the schedule assignment effective on the report date", async () => {
   const d1 = createTestDb();
   seed(d1);
+  d1.DB.exec(`
+    INSERT INTO employee_lifecycle_events(
+      id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at
+    ) VALUES('emp-1-hire-history','emp-1','HIRE','2026-01-01','{}','hire','owner','2026-01-01T00:00:00.000Z');
+  `);
   await d1.DB.prepare(
     "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason) VALUES(?,?,?,?,?,?,?,?,?)",
   ).bind(
@@ -157,6 +162,11 @@ test("daily attendance reconstructs employee name and job number before later id
 test("historical daily status refuses to substitute today's schedule when no snapshot exists", async () => {
   const d1 = createTestDb();
   seed(d1);
+  d1.DB.exec(`
+    INSERT INTO employee_lifecycle_events(
+      id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at
+    ) VALUES('emp-1-hire-history','emp-1','HIRE','2026-01-01','{}','hire','owner','2026-01-01T00:00:00.000Z');
+  `);
   const response = await handleDailyStatus(
     request("/api/manager/daily-status?date=2026-03-02"),
     { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" },
