@@ -1,7 +1,7 @@
 import { handleDailyStatus } from "./daily-status-api";
 import { localDateTime } from "./attendance-period";
 import { combineEvaluations } from "./enterprise/evaluation";
-import { evaluateEmployee } from "./enterprise/service";
+import { evaluateEmployees } from "./enterprise/service";
 import { validateSchedule } from "./enterprise/schedules";
 import type { EffectiveTimeEvent, WorkSchedule } from "./enterprise/types";
 import {
@@ -1056,18 +1056,25 @@ export async function materializeDay(
     return 0;
   }
   const enterpriseSplitFacts = new Map<string, any>();
-  for (const employee of eligible) {
+  const splitEmployees = eligible.filter((employee: any) =>
+    splitScheduleByEmployee.has(String(employee.employeeId || "")),
+  );
+  const splitEvaluations = await evaluateEmployees(
+    { DB: env.DB, APP_TIMEZONE: timezone },
+    splitEmployees.map((employee: any) => String(employee.employeeId)),
+    day,
+    day,
+    { asOf: evaluationTime, timezone },
+  );
+  const splitEvaluationByEmployee = new Map(
+    splitEvaluations.map((evaluation) => [evaluation.employee.id, evaluation]),
+  );
+  for (const employee of splitEmployees) {
     const id = String(employee.employeeId || "");
     const assignment = splitScheduleByEmployee.get(id);
     if (!assignment) continue;
 
-    const evaluated = await evaluateEmployee(
-      { DB: env.DB, APP_TIMEZONE: timezone },
-      id,
-      day,
-      day,
-      { asOf: evaluationTime, timezone },
-    );
+    const evaluated = splitEvaluationByEmployee.get(id);
     if (!evaluated) {
       throw new Error(
         `تعذر تقييم جدول الموظف متعدد المقاطع في اليوم ${day}: ${id}`,
