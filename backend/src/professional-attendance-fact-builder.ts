@@ -1,5 +1,9 @@
 import { handleDailyStatus } from "./daily-status-api";
 import { localDateTime } from "./attendance-period";
+import { combineEvaluations } from "./enterprise/evaluation";
+import { evaluateEmployee } from "./enterprise/service";
+import { validateSchedule } from "./enterprise/schedules";
+import type { WorkSchedule } from "./enterprise/types";
 import {
   DEFAULT_SYSTEM_TIME_ZONE,
   getConfiguredSystemTimeZone,
@@ -13,7 +17,7 @@ import {
 type Env = { DB: D1Database; APP_TIMEZONE?: string };
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const PROFESSIONAL_FACT_CALCULATION_VERSION =
-  "central-engine-timezone-v12-employee-assignment-history";
+  "central-engine-timezone-v13-enterprise-split-facts";
 const dayNumber = (day: string) =>
   Date.UTC(
     Number(day.slice(0, 4)),
@@ -28,6 +32,86 @@ const json = (value: unknown) => JSON.stringify(value ?? []);
 function localMidnightUtc(day: string, timeZone = DEFAULT_SYSTEM_TIME_ZONE) {
   return localDateTime(day, "00:00", timeZone);
 }
+type EffectiveSplitAssignment = {
+  id: string;
+  employeeId: string;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  policyVersion: string;
+  createdAt: string;
+  createdBy: string;
+  reason: string;
+  schedule: WorkSchedule;
+};
+
+function parseEffectiveSplitAssignment(row: any): EffectiveSplitAssignment | null {
+  let schedule: unknown;
+  try {
+    schedule = JSON.parse(String(row.scheduleJson || ""));
+  } catch {
+    return null;
+  }
+  if (!isRecord(schedule) || !Array.isArray(schedule.segments) || schedule.segments.length < 2) {
+    return null;
+  }
+  const issues = validateSchedule(schedule as WorkSchedule);
+  if (issues.some((issue) => issue.severity === "ERROR")) return null;
+  return {
+    id: String(row.id),
+    employeeId: String(row.employeeId),
+    effectiveFrom: String(row.effectiveFrom),
+    effectiveTo: row.effectiveTo == null ? null : String(row.effectiveTo),
+    policyVersion: String(row.policyVersion || ""),
+    createdAt: String(row.createdAt || ""),
+    createdBy: String(row.createdBy || ""),
+    reason: String(row.reason || ""),
+    schedule: schedule as WorkSchedule,
+  };
+}
+
+function intervalMinutesByKind(
+  intervals: Array<{ startAt: string; endAt: string; kind: string }>,
+  evaluations: Array<{ evaluation: any }>,
+  kind: string,
+): number {
+  const ranges: Array<{ start: number; end: number }> = [];
+  for (const item of evaluations) {
+    const shiftStart = Date.parse(String(item.evaluation.scheduledStart || ""));
+    const shiftEnd = Date.parse(String(item.evaluation.scheduledEnd || ""));
+    if (!Number.isFinite(shiftStart) || !Number.isFinite(shiftEnd) || shiftEnd <= shiftStart) continue;
+    for (const interval of intervals) {
+      if (interval.kind !== kind) continue;
+      const start = Math.max(shiftStart, Date.parse(interval.startAt));
+      const end = Math.min(shiftEnd, Date.parse(interval.endAt));
+      if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
+        ranges.push({ start, end });
+      }
+    }
+  }
+  ranges.sort((a, b) => a.start - b.start || a.end - b.end);
+  const merged: Array<{ start: number; end: number }> = [];
+  for (const range of ranges) {
+    const previous = merged[merged.length - 1];
+    if (previous && range.start <= previous.end) {
+      previous.end = Math.max(previous.end, range.end);
+    } else {
+      merged.push({ ...range });
+    }
+  }
+  return merged.reduce(
+    (total, range) => total + Math.round((range.end - range.start) / 60_000),
+    0,
+  );
+}
+
+function factStatusFromEnterprise(status: string): string {
+  if (status === "OPEN_SHIFT") return "PRESENT";
+  if (status === "HOLIDAY" || status === "REST") return "REST";
+  return ["PRESENT", "LATE", "ABSENT", "LEAVE", "NOT_STARTED", "INVALID"].includes(status)
+    ? status
+    : "INVALID";
+}
+
 function localDayNow(
   timeZone = DEFAULT_SYSTEM_TIME_ZONE,
   at: Date = new Date(),
