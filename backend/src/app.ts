@@ -96,6 +96,48 @@ async function actorFromOriginal(req: Request, env: Env) {
   if (!probe.ok) return null;
   return ((await probe.json().catch(() => ({}))) as any).user || null;
 }
+
+/**
+ * Specialty rename/delete also writes employee lifecycle history. Resolve the
+ * employee set from persisted administrator scope so a manager cannot update
+ * matching specialties in another organization, branch, or department.
+ * Owners retain the existing system-wide maintenance behavior.
+ */
+async function listEmployeesForSpecialtyMutation(
+  db: D1Database,
+  actor: { id: string; role: string },
+): Promise<Array<{ id: string; specialties_json: string }> | null> {
+  if (actor.role === "owner") {
+    const rows = await db.prepare(
+      "SELECT id,specialties_json FROM employees",
+    ).all<{ id: string; specialties_json: string }>();
+    return rows.results || [];
+  }
+
+  const scope = await db.prepare(
+    "SELECT organization_id,branch_id,department_id FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
+  ).bind(actor.id).first<{
+    organization_id: string | null;
+    branch_id: string | null;
+    department_id: string | null;
+  }>();
+  if (!scope?.organization_id) return null;
+
+  const predicates = ["organization_id=?"];
+  const bindings: unknown[] = [scope.organization_id];
+  if (scope.branch_id) {
+    predicates.push("branch_id=?");
+    bindings.push(scope.branch_id);
+  }
+  if (scope.department_id) {
+    predicates.push("department_id=?");
+    bindings.push(scope.department_id);
+  }
+  const rows = await db.prepare(
+    `SELECT id,specialties_json FROM employees WHERE ${predicates.join(" AND ")}`,
+  ).bind(...bindings).all<{ id: string; specialties_json: string }>();
+  return rows.results || [];
+}
 async function notify(
   env: Env,
   recipientId: string,
@@ -513,9 +555,13 @@ export default {
       )
         return json({ error: "اسم الاختصاص الجديد موجود بالفعل." }, 409, origin);
 
-      const employees = await env.DB.prepare(
-        "SELECT id,specialties_json FROM employees",
-      ).all<{ id: string; specialties_json: string }>();
+      const employees = await listEmployeesForSpecialtyMutation(env.DB, actor);
+      if (!employees)
+        return json(
+          { error: "لا يوجد نطاق مؤسسي صالح لهذا الحساب؛ لم يتم تعديل أي موظف.", code: "ADMIN_SCOPE_REQUIRED" },
+          403,
+          origin,
+        );
       const statements: D1PreparedStatement[] = [];
       const changedEmployees: Array<{
         id: string;
@@ -523,7 +569,7 @@ export default {
         nextSpecialties: string;
       }> = [];
 
-      for (const employee of employees.results || []) {
+      for (const employee of employees) {
         let specialties: unknown;
         try {
           specialties = JSON.parse(employee.specialties_json || "[]");
@@ -674,9 +720,13 @@ export default {
       if (currentIndex < 0)
         return json({ ok: true, updatedEmployees: 0, alreadyApplied: true }, 200, origin);
 
-      const employees = await env.DB.prepare(
-        "SELECT id,specialties_json FROM employees",
-      ).all<{ id: string; specialties_json: string }>();
+      const employees = await listEmployeesForSpecialtyMutation(env.DB, actor);
+      if (!employees)
+        return json(
+          { error: "لا يوجد نطاق مؤسسي صالح لهذا الحساب؛ لم يتم تعديل أي موظف.", code: "ADMIN_SCOPE_REQUIRED" },
+          403,
+          origin,
+        );
       const statements: D1PreparedStatement[] = [];
       const changedEmployees: Array<{
         id: string;
@@ -684,7 +734,7 @@ export default {
         nextSpecialties: string;
       }> = [];
 
-      for (const employee of employees.results || []) {
+      for (const employee of employees) {
         let specialties: unknown;
         try {
           specialties = JSON.parse(employee.specialties_json || "[]");
