@@ -402,8 +402,8 @@ DROP TRIGGER IF EXISTS trg_attendance_reporting_source_after_events_update;
           return !!name
             && employeeConcurrencyTriggerNames.has(name)
             && statement.includes(`BEGIN UPDATE employees SET ${versionColumn} = lower(hex(randomblob(16))) WHERE id`)
-            && (statement.match(/\\bUPDATE\\s+employees\\b/gi) || []).length === 1
-            && !/\\b(?:INSERT|DELETE|REPLACE|DROP|ALTER)\\b/i.test(triggerBody);
+            && (statement.match(/\bUPDATE\s+employees\b/gi) || []).length === 1
+            && !/\b(?:INSERT|DELETE|REPLACE|DROP|ALTER)\b/i.test(triggerBody);
         });
       // These exact token-only triggers are the only approved non-index trigger DDL in 0064.
       // Exact trigger and seed allowlists keep append-only approval history and default rules additive.
