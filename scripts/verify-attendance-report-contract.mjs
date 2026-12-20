@@ -175,8 +175,10 @@ const checks = [
     reportEngine.includes("shouldIncludeReportRow") &&
       reportEngine.includes("row.scheduledStart") &&
       reportEngine.includes("row.scheduledEnd") &&
-      reportEngine.includes("const startDay = dayKey(shiftStart, timeZone)") &&
-      reportEngine.includes("const endDay = dayKey(shiftEnd, timeZone)"),
+      reportEngine.includes("const rowTimezone = String(row.timezone || timeZone)") &&
+      reportEngine.includes("const startDay = dayKey(shiftStart, rowTimezone)") &&
+      reportEngine.includes("const endDay = dayKey(shiftEnd, rowTimezone)") &&
+      reportEngine.includes("FROM timezone_history AS history"),
   ],
   [
     "Automatic VIP checkout recovers the just-ended rotation and overnight shift boundary",
