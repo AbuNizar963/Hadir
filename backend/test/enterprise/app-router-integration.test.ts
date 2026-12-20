@@ -1033,3 +1033,108 @@ test("manager settings audit history is limited to entries authored by that mana
   assert.deepEqual(new Set(ownerRows.map((row) => row.actorId)), new Set(["audit-manager", "other-manager", "audit-owner"]));
 });
 
+test("manager specialty rename and deletion mutate only employees inside persisted organization and branch scope", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec(`
+    CREATE TABLE auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_type TEXT NOT NULL,
+      role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+    INSERT INTO admin_accounts(
+      id,username,password_hash,name,role,active,organization_id,branch_id,department_id,created_at
+    ) VALUES(
+      'scoped-specialty-manager','scoped-specialty-manager','hash','مدير الفرع','manager',1,
+      'organization-a','branch-a',NULL,'2026-01-01T00:00:00.000Z'
+    );
+    INSERT INTO employees(
+      id,job_number,name,status,specialties_json,organization_id,branch_id,department_id
+    ) VALUES
+      ('specialty-in-scope','9301','موظف ضمن النطاق','active','["تمريض"]','organization-a','branch-a',NULL),
+      ('specialty-other-branch','9302','موظف فرع آخر','active','["تمريض"]','organization-a','branch-b',NULL),
+      ('specialty-other-org','9303','موظف مؤسسة أخرى','active','["تمريض"]','organization-b','branch-c',NULL);
+    INSERT INTO settings(key,value)
+    VALUES('specialties','["تمريض","إدارة"]');
+  `);
+
+  const token = "scoped-specialty-manager-token";
+  const now = new Date().toISOString();
+  await DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind(
+    "scoped-specialty-manager-session",
+    "scoped-specialty-manager",
+    "admin",
+    "manager",
+    await tokenHash(token),
+    now,
+    now,
+  ).run();
+
+  const request = (path: string, body: Record<string, unknown>) =>
+    app.fetch(
+      new Request(`https://hadir.local${path}`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      }),
+      { DB: DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
+      {} as ExecutionContext,
+    );
+
+  const renameResponse = await request("/api/settings/specialties/rename", {
+    oldName: "تمريض",
+    newName: "طوارئ",
+  });
+  const renameBody = await renameResponse.json();
+  assert.equal(renameResponse.status, 200, JSON.stringify(renameBody));
+  assert.deepEqual(renameBody, { ok: true, updatedEmployees: 1 });
+
+  const afterRename = await DB.prepare(
+    "SELECT id,specialties_json AS specialtiesJson FROM employees ORDER BY id",
+  ).all<any>();
+  assert.deepEqual(
+    afterRename.results.map((row: any) => [row.id, JSON.parse(row.specialtiesJson)]),
+    [
+      ["specialty-in-scope", ["طوارئ"]],
+      ["specialty-other-branch", ["تمريض"]],
+      ["specialty-other-org", ["تمريض"]],
+    ],
+  );
+
+  const deleteResponse = await request("/api/settings/specialties/delete", {
+    name: "طوارئ",
+  });
+  const deleteBody = await deleteResponse.json();
+  assert.equal(deleteResponse.status, 200, JSON.stringify(deleteBody));
+  assert.deepEqual(deleteBody, { ok: true, updatedEmployees: 1 });
+
+  const afterDelete = await DB.prepare(
+    "SELECT id,specialties_json AS specialtiesJson FROM employees ORDER BY id",
+  ).all<any>();
+  assert.deepEqual(
+    afterDelete.results.map((row: any) => [row.id, JSON.parse(row.specialtiesJson)]),
+    [
+      ["specialty-in-scope", []],
+      ["specialty-other-branch", ["تمريض"]],
+      ["specialty-other-org", ["تمريض"]],
+    ],
+  );
+
+  const history = await DB.prepare(
+    "SELECT employee_id AS employeeId FROM employee_lifecycle_events WHERE event_type='TRANSFER' ORDER BY employee_id,created_at,id",
+  ).all<any>();
+  assert.deepEqual(history.results.map((row: any) => row.employeeId), [
+    "specialty-in-scope",
+    "specialty-in-scope",
+  ]);
+});
+
