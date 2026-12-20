@@ -1055,6 +1055,104 @@ export async function materializeDay(
     }
     return 0;
   }
+  const enterpriseSplitFacts = new Map<string, any>();
+  for (const employee of eligible) {
+    const id = String(employee.employeeId || "");
+    const assignment = splitScheduleByEmployee.get(id);
+    if (!assignment) continue;
+
+    const evaluated = await evaluateEmployee(
+      { DB: env.DB, APP_TIMEZONE: timezone },
+      id,
+      day,
+      day,
+      { asOf: evaluationTime, timezone },
+    );
+    if (!evaluated) {
+      throw new Error(
+        `تعذر تقييم جدول الموظف متعدد المقاطع في اليوم ${day}: ${id}`,
+      );
+    }
+
+    const dayEntries = evaluated.evaluations.filter(
+      (entry) => entry.attendanceDay === day,
+    );
+    const dayEvaluations = dayEntries.map((entry) => entry.evaluation);
+    const dayStatus = combineEvaluations(
+      {
+        id,
+        name: String(employee.employeeName || evaluated.employee.name || ""),
+        jobNumber: String(employee.jobNumber || evaluated.employee.jobNumber || ""),
+      },
+      day,
+      dayEvaluations,
+    );
+    const rawEventIds = [
+      ...new Set(dayEvaluations.flatMap((item) => item.provenance.eventIds)),
+    ].sort();
+    const correctionIds = [
+      ...new Set(dayEvaluations.flatMap((item) => item.provenance.correctionIds)),
+    ].sort();
+    const permissionMinutes = intervalMinutesByKind(
+      evaluated.approvedLeaveIntervals,
+      dayEntries,
+      "permission",
+    );
+    const hourlyLeaveMinutes = intervalMinutesByKind(
+      evaluated.approvedLeaveIntervals,
+      dayEntries,
+      "hourly-leave",
+    );
+    const intervalExcusedMinutes = Math.max(
+      0,
+      dayStatus.minutes.scheduled - dayStatus.minutes.expected,
+    );
+    const boundedPermissionMinutes = Math.min(
+      permissionMinutes,
+      intervalExcusedMinutes,
+    );
+    const boundedHourlyLeaveMinutes = Math.min(
+      hourlyLeaveMinutes,
+      Math.max(0, intervalExcusedMinutes - boundedPermissionMinutes),
+    );
+    const approvedExcusedMinutes = Math.max(
+      0,
+      intervalExcusedMinutes -
+        boundedPermissionMinutes -
+        boundedHourlyLeaveMinutes,
+    );
+    const segments = dayEntries.map(({ evaluation }) => ({
+      shiftId: evaluation.shiftId,
+      scheduleAssignmentId: evaluation.scheduleAssignmentId,
+      scheduledStart: evaluation.scheduledStart,
+      scheduledEnd: evaluation.scheduledEnd,
+      actualStart: evaluation.actualStart,
+      actualEnd: evaluation.actualEnd,
+      shiftStatus: evaluation.shiftStatus,
+      status: evaluation.status,
+      minutes: evaluation.minutes,
+      exceptions: evaluation.exceptions,
+      provenance: evaluation.provenance,
+    }));
+    const exceptionCodes = [
+      ...new Set(dayEvaluations.flatMap((item) => item.exceptions.map((exception) => exception.code))),
+    ].sort();
+    enterpriseSplitFacts.set(id, {
+      assignment,
+      dayStatus,
+      rawEventIds,
+      correctionIds,
+      segments,
+      permissionMinutes: boundedPermissionMinutes,
+      hourlyLeaveMinutes: boundedHourlyLeaveMinutes,
+      approvedExcusedMinutes,
+      open: dayEvaluations.some((item) =>
+        ["OPEN", "MISSING_CHECK_OUT", "OVERDUE_OPEN_SHIFT"].includes(item.shiftStatus),
+      ),
+      exceptionCode: exceptionCodes.length ? exceptionCodes.join(",") : null,
+    });
+  }
+
   const start = localMidnightUtc(addDays(day, -7), timezone).toISOString();
   const end = localMidnightUtc(addDays(day, 8), timezone).toISOString();
   const eventsResult = employeeId
