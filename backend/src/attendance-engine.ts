@@ -139,12 +139,16 @@ export function applyHistoricalScheduleAssignment<T extends EmployeeRow>(
     const onDays = Number(rotation.onDays);
     const offDays = Number(rotation.offDays);
     const grace = Number(snapshot.graceMinutes);
+    const dailyAttendanceEnabled = rotation.dailyAttendanceEnabled;
+    const dailyAttendanceGrace = Number(rotation.dailyAttendanceGraceMinutes);
     if (
       !/^\d{4}-\d{2}-\d{2}$/.test(anchorDate) ||
       !validClockTime(startTime) ||
       !Number.isInteger(onDays) || onDays < 1 || onDays > 31 ||
       !Number.isInteger(offDays) || offDays < 0 || offDays > 31 ||
-      !Number.isFinite(grace) || grace < 0 || grace > 180
+      !Number.isFinite(grace) || grace < 0 || grace > 180 ||
+      typeof dailyAttendanceEnabled !== "boolean" ||
+      !Number.isInteger(dailyAttendanceGrace) || dailyAttendanceGrace < 0 || dailyAttendanceGrace > 180
     ) return employee;
     next.scheduleType = "ROTATION";
     next.rotationStartDate = anchorDate;
@@ -152,21 +156,16 @@ export function applyHistoricalScheduleAssignment<T extends EmployeeRow>(
     next.rotationDaysOff = offDays;
     next.workStartTime = String(startTime);
     next.gracePeriodMinutes = grace;
-    if (rotation.dailyAttendanceEnabled !== undefined) {
-      next.rotationDailyAttendanceEnabled = rotation.dailyAttendanceEnabled ? 1 : 0;
-    }
+    next.rotationDailyAttendanceEnabled = dailyAttendanceEnabled ? 1 : 0;
     if (rotation.dailyAttendanceTime == null || rotation.dailyAttendanceTime === "") {
+      if (dailyAttendanceEnabled) return employee;
       next.rotationDailyAttendanceTime = null;
     } else if (validClockTime(rotation.dailyAttendanceTime)) {
       next.rotationDailyAttendanceTime = String(rotation.dailyAttendanceTime);
     } else {
       return employee;
     }
-    if (rotation.dailyAttendanceGraceMinutes !== undefined) {
-      const dailyGrace = Number(rotation.dailyAttendanceGraceMinutes);
-      if (!Number.isInteger(dailyGrace) || dailyGrace < 0 || dailyGrace > 180) return employee;
-      next.rotationDailyAttendanceGraceMinutes = dailyGrace;
-    }
+    next.rotationDailyAttendanceGraceMinutes = dailyAttendanceGrace;
     return next;
   }
 
