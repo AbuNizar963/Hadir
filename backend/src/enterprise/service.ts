@@ -340,7 +340,7 @@ async function leaveDaysFor(
       !hasAdjustedEnd && row.endAt.endsWith("T23:59:59.000Z")
         ? row.endAt.slice(0, 10)
         : dayKey(row.endAt, timezone);
-    addRange(start, end);
+    addRange(start, end, String(row.requestId));
   }
   return {
     days,
