@@ -1616,7 +1616,7 @@ test("employee save accepts the current profile version and returns the advanced
   ).run();
 
   const initial = await d1.DB.prepare(
-    "SELECT profile_version AS profileVersion FROM employees WHERE id='emp-profile-version-success'",
+    "SELECT profile_version AS profileVersion,schedule_version AS scheduleVersion FROM employees WHERE id='emp-profile-version-success'",
   ).first<any>();
 
   const response = await employeeSaveGateway.fetch(
@@ -1628,7 +1628,14 @@ test("employee save accepts the current profile version and returns the advanced
       },
       body: JSON.stringify({
         expectedProfileVersion: initial?.profileVersion,
+        expectedScheduleVersion: initial?.scheduleVersion,
+        jobNumber: "923",
         name: "الاسم بعد التحديث",
+        scheduleType: "ADMIN",
+        workStartTime: "09:00",
+        workEndTime: "17:00",
+        workDays: [0, 1, 2, 3, 4],
+        earlyCheckoutGraceMinutes: 12,
       }),
     }),
     { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
@@ -1636,14 +1643,33 @@ test("employee save accepts the current profile version and returns the advanced
   );
 
   assert.equal(response.status, 200);
-  const body = await response.json() as { employee?: { name?: string; profileVersion?: string } };
+  const body = await response.json() as {
+    employee?: {
+      name?: string;
+      profileVersion?: string;
+      scheduleVersion?: string;
+    };
+  };
   assert.equal(body.employee?.name, "الاسم بعد التحديث");
   assert.ok(body.employee?.profileVersion);
+  assert.ok(body.employee?.scheduleVersion);
   assert.notEqual(body.employee?.profileVersion, initial?.profileVersion);
+  assert.notEqual(body.employee?.scheduleVersion, initial?.scheduleVersion);
 
   const saved = await d1.DB.prepare(
-    "SELECT name,profile_version AS profileVersion FROM employees WHERE id='emp-profile-version-success'",
+    "SELECT name,work_start_time AS workStartTime,profile_version AS profileVersion,schedule_version AS scheduleVersion FROM employees WHERE id='emp-profile-version-success'",
   ).first<any>();
   assert.equal(saved?.name, "الاسم بعد التحديث");
+  assert.equal(saved?.workStartTime, "09:00");
   assert.equal(saved?.profileVersion, body.employee?.profileVersion);
+  assert.equal(saved?.scheduleVersion, body.employee?.scheduleVersion);
+
+  const scheduleCount = await d1.DB.prepare(
+    "SELECT COUNT(*) AS count FROM schedule_assignments WHERE employee_id='emp-profile-version-success'",
+  ).first<any>();
+  assert.equal(Number(scheduleCount?.count || 0), 2);
+  const policy = await d1.DB.prepare(
+    "SELECT early_checkout_minutes AS minutes FROM employee_checkout_policies WHERE employee_id='emp-profile-version-success'",
+  ).first<any>();
+  assert.equal(Number(policy?.minutes), 12);
 });
