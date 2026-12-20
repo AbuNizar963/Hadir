@@ -3,7 +3,7 @@ import {
   expandScheduleOccurrences,
   resolveScheduleAssignment,
 } from "./enterprise/schedules";
-import { addDays, daysBetween, isDateKey } from "./enterprise/time";
+import { addDays, dayKey, daysBetween, isDateKey } from "./enterprise/time";
 import type { ScheduleAssignment } from "./enterprise/types";
 
 export type DailyRosterEmployee = {
@@ -125,11 +125,12 @@ export function getDailyRosterScheduleEligibleDates(
     : [];
   const occurrenceDates = new Set<string>();
   for (const occurrence of occurrences) {
-    // Roster eligibility belongs to the schedule's anchor date. An overnight
-    // occurrence may overlap the following calendar day, but that overlap
-    // must not create an additional roster assignment for that day.
-    if (occurrence.date >= fromDate && occurrence.date <= toDate) {
-      occurrenceDates.add(occurrence.date);
+    // Roster eligibility follows the occurrence's start date in the roster
+    // timezone. This preserves cross-time-zone schedules while preventing an
+    // overnight continuation from becoming a second roster assignment.
+    const rosterDate = dayKey(occurrence.start, timeZone);
+    if (rosterDate >= fromDate && rosterDate <= toDate) {
+      occurrenceDates.add(rosterDate);
     }
   }
 
