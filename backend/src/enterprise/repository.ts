@@ -607,38 +607,47 @@ export async function appendTimeZoneChange(
   input: Omit<TimeZoneChange, "createdAt" | "id"> & {
     id?: string;
     createdAt?: string;
+    audit?: EnterpriseAuditInput;
   },
 ): Promise<{ change: TimeZoneChange } | ValidationFailure> {
-  if (!isValidTimeZone(input.timezone))
+  const { audit, ...changeInput } = input;
+  if (!isValidTimeZone(changeInput.timezone))
     return fail("TIMEZONE_INVALID", "المنطقة الزمنية غير صالحة");
-  const effectiveFrom = new Date(input.effectiveFrom);
+  const effectiveFrom = new Date(changeInput.effectiveFrom);
   if (!Number.isFinite(effectiveFrom.getTime()))
     return fail("TIMEZONE_EFFECTIVE_INVALID", "تاريخ سريان المنطقة غير صالح");
-  if (!String(input.reason || "").trim())
+  if (!String(changeInput.reason || "").trim())
     return fail("TIMEZONE_REASON_REQUIRED", "سبب تغيير المنطقة الزمنية مطلوب");
   const change: TimeZoneChange = {
-    id: input.id || crypto.randomUUID(),
-    timezone: input.timezone,
+    id: changeInput.id || crypto.randomUUID(),
+    timezone: changeInput.timezone,
     effectiveFrom: effectiveFrom.toISOString(),
-    effectiveTo: input.effectiveTo || null,
-    reason: String(input.reason).trim(),
-    changedBy: input.changedBy,
-    createdAt: input.createdAt || new Date().toISOString(),
+    effectiveTo: changeInput.effectiveTo || null,
+    reason: String(changeInput.reason).trim(),
+    changedBy: changeInput.changedBy,
+    createdAt: changeInput.createdAt || new Date().toISOString(),
   };
-  await db
-    .prepare(
-      "INSERT INTO timezone_history(id,timezone,effective_from,effective_to,reason,changed_by,created_at) VALUES(?,?,?,?,?,?,?)",
-    )
-    .bind(
-      change.id,
-      change.timezone,
-      change.effectiveFrom,
-      change.effectiveTo,
-      change.reason,
-      change.changedBy,
-      change.createdAt,
-    )
-    .run();
+  const statements = [
+    db
+      .prepare(
+        "INSERT INTO timezone_history(id,timezone,effective_from,effective_to,reason,changed_by,created_at) VALUES(?,?,?,?,?,?,?)",
+      )
+      .bind(
+        change.id,
+        change.timezone,
+        change.effectiveFrom,
+        change.effectiveTo,
+        change.reason,
+        change.changedBy,
+        change.createdAt,
+      ),
+  ];
+  if (audit) statements.push(enterpriseAuditStatement(db, audit));
+  try {
+    await db.batch(statements);
+  } catch {
+    return fail("TIMEZONE_INSERT_FAILED", "تعذر حفظ سجل المنطقة الزمنية");
+  }
   return { change };
 }
 
