@@ -1292,17 +1292,22 @@ export async function materializeDay(
   }
   const auditStart = localMidnightUtc(addDays(day, -7), timezone).toISOString(),
     auditEnd = localMidnightUtc(addDays(day, 8), timezone).toISOString();
-  const auditResult = employeeId
-    ? await env.DB.prepare(
-        "SELECT id,employee_id AS employeeId,timestamp FROM audit WHERE employee_id=? AND timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
-      )
-        .bind(employeeId, auditStart, auditEnd)
-        .all<any>()
-    : await env.DB.prepare(
-        "SELECT id,employee_id AS employeeId,timestamp FROM audit WHERE timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
-      )
-        .bind(auditStart, auditEnd)
-        .all<any>();
+  const auditTable = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='audit'",
+  ).first<{ name: string }>();
+  const auditResult = !auditTable
+    ? { results: [] as any[] }
+    : employeeId
+      ? await env.DB.prepare(
+          "SELECT id,employee_id AS employeeId,timestamp FROM audit WHERE employee_id=? AND timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
+        )
+          .bind(employeeId, auditStart, auditEnd)
+          .all<any>()
+      : await env.DB.prepare(
+          "SELECT id,employee_id AS employeeId,timestamp FROM audit WHERE timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
+        )
+          .bind(auditStart, auditEnd)
+          .all<any>();
   const auditsByEmployee = new Map<string, any[]>();
   for (const auditRow of auditResult.results || []) {
     const id = String(auditRow.employeeId || "");
