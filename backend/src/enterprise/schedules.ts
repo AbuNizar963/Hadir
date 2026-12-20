@@ -301,9 +301,10 @@ function occurrenceFromSegment(
 }
 
 /**
- * Expand the effective assignments into concrete shift occurrences covering
- * [fromDate, toDate] (inclusive local dates). Occurrences that start before
- * fromDate but extend into the range are included for multi-day shifts.
+ * Expand effective assignments into concrete shift occurrences anchored
+ * to [fromDate, toDate] (inclusive local dates). Occurrences that overlap the
+ * requested instant range are also included, including overnight and day-offset
+ * segments whose actual start falls outside their base attendance date.
  */
 export function expandScheduleOccurrences(
   assignments: ScheduleAssignment[],
