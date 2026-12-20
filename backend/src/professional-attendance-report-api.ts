@@ -72,6 +72,27 @@ async function fetchByIds(
   );
 }
 
+async function fetchHrLeaveRequestsByIds(db: D1Database, ids: string[]) {
+  if (!ids.length) return [];
+  const rows: Record<string, unknown>[] = [];
+  const chunkSize = 80;
+  for (let offset = 0; offset < ids.length; offset += chunkSize) {
+    const chunk = ids.slice(offset, offset + chunkSize);
+    const placeholders = chunk.map(() => "?").join(",");
+    const result = await db
+      .prepare(`SELECT * FROM hr_leave_requests WHERE id IN (${placeholders})`)
+      .bind(...chunk)
+      .all();
+    rows.push(...((result.results || []) as Record<string, unknown>[]));
+  }
+  const order = new Map(ids.map((id, index) => [id, index]));
+  return rows.sort(
+    (a, b) =>
+      (order.get(String(a.id)) ?? 0) -
+      (order.get(String(b.id)) ?? 0),
+  );
+}
+
 async function fetchRawTimeEventsByIds(db: D1Database, ids: string[]) {
   if (!ids.length) return [];
   const rows: Record<string, unknown>[] = [];
@@ -127,9 +148,12 @@ async function attachRequestReasons(env: Env, report: any) {
 
   if (!requestIds.length) return report;
 
-  const requests = await fetchByIds(env.DB, "requests", requestIds);
+  const [requests, hrLeaveRequests] = await Promise.all([
+    fetchByIds(env.DB, "requests", requestIds),
+    fetchHrLeaveRequestsByIds(env.DB, requestIds),
+  ]);
   const reasonsById = new Map(
-    requests.map((request) => [
+    [...requests, ...hrLeaveRequests].map((request) => [
       String(request.id),
       String(request.reason || "").trim(),
     ]),
@@ -193,9 +217,17 @@ async function buildProfessionalAttendanceDrilldown(
   const rawTimeEventIds = parseIds(enterpriseSnapshot.rawEventIds);
   const correctionIds = parseIds(enterpriseSnapshot.correctionIds);
 
-  const [attendance, requests, audit, rawEvents, eventCorrections] = await Promise.all([
+  const [
+    attendance,
+    requests,
+    hrLeaveRequests,
+    audit,
+    rawEvents,
+    eventCorrections,
+  ] = await Promise.all([
     fetchByIds(env.DB, "attendance", attendanceEventIds),
     fetchByIds(env.DB, "requests", requestIds),
+    fetchHrLeaveRequestsByIds(env.DB, requestIds),
     fetchByIds(env.DB, "audit", auditIds),
     fetchRawTimeEventsByIds(env.DB, rawTimeEventIds),
     fetchEventCorrectionsByIds(env.DB, correctionIds),
@@ -362,7 +394,14 @@ async function buildProfessionalAttendanceDrilldown(
       computedAt: fact.computed_at,
       scheduleSnapshot,
     },
-    sources: { attendance, rawEvents, eventCorrections, requests, audit },
+    sources: {
+      attendance,
+      rawEvents,
+      eventCorrections,
+      requests,
+      hrLeaveRequests,
+      audit,
+    },
     trace: {
       attendanceEventIds,
       rawTimeEventIds,
