@@ -130,7 +130,7 @@ test("daily attendance reconstructs employee name and job number before later id
     ) VALUES
       ('emp-1-start-identity','emp-1','START','2026-01-01','{}','start','owner','2026-01-01T00:00:00.000Z'),
       ('emp-1-identity-change','emp-1','TRANSFER','2026-03-05',
-       '{"identityChanges":{"name":{"from":"الاسم السابق","to":"الاسم الحالي"},"job_number":{"from":"099","to":"100"}}}',
+       '{"identityChanges":{"name":{"from":"الاسم السابق","to":"الاسم الحالي"},"job_number":{"from":"099","to":"100"},"phone":{"from":"0987654321","to":"0991234567"}}}',
        'identity update','owner','2026-03-05T00:00:00.000Z');
   `);
 
@@ -150,6 +150,8 @@ test("daily attendance reconstructs employee name and job number before later id
   assert.equal(employee.jobNumber, "099");
   assert.equal(employee.nameHistoryQuality, "lifecycle-reconstructed");
   assert.equal(employee.jobNumberHistoryQuality, "lifecycle-reconstructed");
+  assert.equal(employee.phone, "0987654321");
+  assert.equal(employee.phoneHistoryQuality, "lifecycle-reconstructed");
 });
 
 test("historical daily status refuses to substitute today's schedule when no snapshot exists", async () => {
