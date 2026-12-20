@@ -364,9 +364,7 @@ export function expandScheduleOccurrences(
   return occurrences
     .filter(
       (occurrence) =>
-        (occurrence.date >= fromDate && occurrence.date <= toDate) ||
-        (occurrence.end.getTime() > fromInstant &&
-          occurrence.start.getTime() < toInstant),
+        occurrence.date >= fromDate && occurrence.date <= toDate,
     )
     .sort((a, b) => a.start.getTime() - b.start.getTime() || a.occurrenceId.localeCompare(b.occurrenceId));
 }
