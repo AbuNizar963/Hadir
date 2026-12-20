@@ -219,7 +219,7 @@ test("historical VIP report facts expose derived scheduled attendance times", as
     "ALTER TABLE attendance_reporting_facts ADD COLUMN schedule_snapshot_json TEXT NOT NULL DEFAULT '{}'; ALTER TABLE attendance_reporting_facts ADD COLUMN data_quality_reason TEXT",
   );
   d1.DB.exec(`
-    ALTER TABLE employees ADD COLUMN specialties_json TEXT NOT NULL DEFAULT '[]';
+
     CREATE TABLE locations (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,

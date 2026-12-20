@@ -8,7 +8,7 @@ import { createTestDb } from "./d1";
 
 test("attendance fallback cannot reserve a device outside an approved rebind target", async () => {
   const { d1 } = createTestDb();
-  d1.exec("ALTER TABLE employees ADD COLUMN device_id TEXT");
+
   d1.exec("ALTER TABLE employees ADD COLUMN device_binding_reset_at TEXT");
   d1.exec(`
     CREATE TABLE device_rebind_authorizations (
@@ -78,7 +78,7 @@ test("attendance fallback cannot reserve a device outside an approved rebind tar
 
 test("manual reset permits attendance recovery from a stale previous device id", async () => {
   const { d1 } = createTestDb();
-  d1.exec("ALTER TABLE employees ADD COLUMN device_id TEXT");
+
   d1.exec("ALTER TABLE employees ADD COLUMN device_binding_reset_at TEXT");
   d1.exec(`
     CREATE TABLE device_rebind_authorizations (

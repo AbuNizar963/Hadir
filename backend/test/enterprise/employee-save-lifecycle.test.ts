@@ -30,8 +30,8 @@ test("manager form can edit an employee without an organization assignment", asy
       early_checkout_minutes INTEGER NOT NULL DEFAULT 0,
       updated_at TEXT NOT NULL
     );
-    ALTER TABLE employees ADD COLUMN phone TEXT NOT NULL DEFAULT '';
-    ALTER TABLE employees ADD COLUMN specialties_json TEXT NOT NULL DEFAULT '[]';
+
+
   `);
   d1.d1.exec(
     "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at) VALUES('owner-unassigned','owner-unassigned','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z')",
@@ -880,8 +880,8 @@ test("production employee save rejects device binding changes outside the approv
       last_seen_at TEXT NOT NULL,
       revoked_at TEXT
     );
-    ALTER TABLE employees ADD COLUMN device_id TEXT;
-    ALTER TABLE employees ADD COLUMN device_label TEXT;
+
+
     ALTER TABLE employees ADD COLUMN device_fingerprint TEXT;
     ALTER TABLE employees ADD COLUMN device_bound_at TEXT;
     ALTER TABLE employees ADD COLUMN device_last_seen_at TEXT;
@@ -955,8 +955,8 @@ test("employee location and specialty changes are captured together in immutable
     CREATE TABLE IF NOT EXISTS locations (
       id TEXT PRIMARY KEY,name TEXT NOT NULL,lat REAL NOT NULL,lng REAL NOT NULL,radius_meters REAL NOT NULL
     );
-    ALTER TABLE employees ADD COLUMN specialties_json TEXT NOT NULL DEFAULT '[]';
-    ALTER TABLE employees ADD COLUMN phone TEXT NOT NULL DEFAULT '';
+
+
     INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at)
       VALUES('owner-assignment-history','owner-assignment-history','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z');
     INSERT INTO locations(id,name,lat,lng,radius_meters)
@@ -1122,7 +1122,7 @@ test("employee assignment changes fail closed when immutable lifecycle history i
     CREATE TABLE locations (
       id TEXT PRIMARY KEY,name TEXT NOT NULL,lat REAL NOT NULL,lng REAL NOT NULL,radius_meters REAL NOT NULL
     );
-    ALTER TABLE employees ADD COLUMN specialties_json TEXT NOT NULL DEFAULT '[]';
+
     INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at)
       VALUES('owner-no-history','owner-no-history','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z');
     INSERT INTO locations(id,name,lat,lng,radius_meters)
@@ -1320,4 +1320,262 @@ test("employee save reports a job-number conflict when a concurrent save wins af
     "SELECT early_checkout_minutes FROM employee_checkout_policies WHERE employee_id='emp-job-race'",
   ).first<any>();
   assert.equal(checkoutPolicy, null);
+});
+
+
+test("employee save rejects a stale profile version and leaves all dependent writes untouched", async () => {
+  const d1 = createTestDb();
+  d1.d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_type TEXT NOT NULL,
+      role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS employee_checkout_policies (
+      employee_id TEXT PRIMARY KEY,
+      early_checkout_minutes INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
+    INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at)
+      VALUES('owner-stale-profile','owner-stale-profile','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z');
+    INSERT INTO employees(id,job_number,name,status,work_start_time,work_end_time,work_days_json)
+      VALUES('emp-stale-profile','920','الاسم الأصلي','active','08:00','16:00','[0,1,2,3,4]');
+  `);
+
+  const token = "employee-stale-profile-test-token";
+  const timestamp = new Date().toISOString();
+  await d1.DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind(
+    "session-stale-profile",
+    "owner-stale-profile",
+    "admin",
+    "owner",
+    await tokenHash(token),
+    timestamp,
+    timestamp,
+  ).run();
+
+  const original = await d1.DB.prepare(
+    "SELECT profile_version AS profileVersion,schedule_version AS scheduleVersion FROM employees WHERE id='emp-stale-profile'",
+  ).first<any>();
+  assert.ok(original?.profileVersion);
+  assert.ok(original?.scheduleVersion);
+
+  const originalBatch = d1.DB.batch.bind(d1.DB);
+  let competingSaveApplied = false;
+  (d1.DB as any).batch = async (statements: any[]) => {
+    await d1.DB.prepare(
+      "UPDATE employees SET name=? WHERE id=?",
+    ).bind("اسم أحدث من مستخدم آخر", "emp-stale-profile").run();
+    competingSaveApplied = true;
+    return originalBatch(statements);
+  };
+
+  const response = await employeeSaveGateway.fetch(
+    new Request("https://hadir.test/api/employees/emp-stale-profile", {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        expectedProfileVersion: original.profileVersion,
+        expectedScheduleVersion: original.scheduleVersion,
+        jobNumber: "920",
+        name: "تعديل قديم يجب ألا يُحفظ",
+        status: "suspended",
+        workStartTime: "09:00",
+        workEndTime: "17:00",
+        gracePeriodMinutes: 15,
+        earlyCheckoutGraceMinutes: 25,
+      }),
+    }),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(competingSaveApplied, true);
+  assert.equal(response.status, 409);
+  const body = await response.json() as { code?: string };
+  assert.equal(body.code, "EMPLOYEE_EDIT_CONFLICT");
+
+  const employee = await d1.DB.prepare(
+    "SELECT name,status,work_start_time AS workStartTime,profile_version AS profileVersion FROM employees WHERE id='emp-stale-profile'",
+  ).first<any>();
+  assert.equal(employee?.name, "اسم أحدث من مستخدم آخر");
+  assert.equal(employee?.status, "active");
+  assert.equal(employee?.workStartTime, "08:00");
+  assert.notEqual(employee?.profileVersion, original.profileVersion);
+
+  const schedules = await d1.DB.prepare(
+    "SELECT COUNT(*) AS count FROM schedule_assignments WHERE employee_id='emp-stale-profile'",
+  ).first<any>();
+  assert.equal(Number(schedules?.count || 0), 0);
+  const lifecycle = await d1.DB.prepare(
+    "SELECT COUNT(*) AS count FROM employee_lifecycle_events WHERE employee_id='emp-stale-profile'",
+  ).first<any>();
+  assert.equal(Number(lifecycle?.count || 0), 0);
+  const audit = await d1.DB.prepare(
+    "SELECT COUNT(*) AS count FROM enterprise_audit_log WHERE subject='emp-stale-profile'",
+  ).first<any>();
+  assert.equal(Number(audit?.count || 0), 0);
+  const policy = await d1.DB.prepare(
+    "SELECT early_checkout_minutes FROM employee_checkout_policies WHERE employee_id='emp-stale-profile'",
+  ).first<any>();
+  assert.equal(policy, null);
+});
+
+test("employee save rejects a stale schedule assignment version even when profile fields did not change", async () => {
+  const d1 = createTestDb();
+  d1.d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_type TEXT NOT NULL,
+      role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS employee_checkout_policies (
+      employee_id TEXT PRIMARY KEY,
+      early_checkout_minutes INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
+    INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at)
+      VALUES('owner-stale-schedule','owner-stale-schedule','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z');
+    INSERT INTO employees(id,job_number,name,status,work_start_time,work_end_time,work_days_json)
+      VALUES('emp-stale-schedule','921','موظف الجدول','active','08:00','16:00','[0,1,2,3,4]');
+    INSERT INTO schedule_assignments(
+      id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason
+    ) VALUES(
+      'schedule-stale-schedule','emp-stale-schedule','2000-01-01',NULL,
+      '{"kind":"FIXED","start":"08:00","end":"16:00","workDays":[0,1,2,3,4]}',
+      'p1','2026-01-01T00:00:00.000Z','owner-stale-schedule','initial'
+    );
+  `);
+
+  const token = "employee-stale-schedule-test-token";
+  const timestamp = new Date().toISOString();
+  await d1.DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind(
+    "session-stale-schedule",
+    "owner-stale-schedule",
+    "admin",
+    "owner",
+    await tokenHash(token),
+    timestamp,
+    timestamp,
+  ).run();
+
+  const original = await d1.DB.prepare(
+    "SELECT profile_version AS profileVersion,schedule_version AS scheduleVersion FROM employees WHERE id='emp-stale-schedule'",
+  ).first<any>();
+  const originalSchedule = await d1.DB.prepare(
+    "SELECT schedule_json AS scheduleJson FROM schedule_assignments WHERE id='schedule-stale-schedule'",
+  ).first<any>();
+
+  const originalBatch = d1.DB.batch.bind(d1.DB);
+  let competingScheduleApplied = false;
+  (d1.DB as any).batch = async (statements: any[]) => {
+    await d1.DB.prepare(
+      "UPDATE schedule_assignments SET schedule_json=? WHERE id=?",
+    ).bind(
+      '{"kind":"FIXED","start":"07:00","end":"15:00","workDays":[0,1,2,3,4]}',
+      "schedule-stale-schedule",
+    ).run();
+    competingScheduleApplied = true;
+    return originalBatch(statements);
+  };
+
+  const response = await employeeSaveGateway.fetch(
+    new Request("https://hadir.test/api/employees/emp-stale-schedule", {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        expectedProfileVersion: original.profileVersion,
+        expectedScheduleVersion: original.scheduleVersion,
+        jobNumber: "921",
+        name: "موظف الجدول",
+        workStartTime: "09:00",
+        workEndTime: "17:00",
+        workDays: [0,1,2,3,4],
+      }),
+    }),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(competingScheduleApplied, true);
+  assert.equal(response.status, 409);
+  const body = await response.json() as { code?: string };
+  assert.equal(body.code, "EMPLOYEE_EDIT_CONFLICT");
+
+  const employee = await d1.DB.prepare(
+    "SELECT work_start_time AS workStartTime,work_end_time AS workEndTime,profile_version AS profileVersion,schedule_version AS scheduleVersion FROM employees WHERE id='emp-stale-schedule'",
+  ).first<any>();
+  assert.equal(employee?.workStartTime, "08:00");
+  assert.equal(employee?.workEndTime, "16:00");
+  assert.equal(employee?.profileVersion, original.profileVersion);
+  assert.notEqual(employee?.scheduleVersion, original.scheduleVersion);
+
+  const schedule = await d1.DB.prepare(
+    "SELECT schedule_json AS scheduleJson FROM schedule_assignments WHERE id='schedule-stale-schedule'",
+  ).first<any>();
+  assert.notEqual(schedule?.scheduleJson, originalSchedule?.scheduleJson);
+  assert.match(String(schedule?.scheduleJson || ""), /07:00/);
+  const schedules = await d1.DB.prepare(
+    "SELECT COUNT(*) AS count FROM schedule_assignments WHERE employee_id='emp-stale-schedule'",
+  ).first<any>();
+  assert.equal(Number(schedules?.count || 0), 1);
+  const lifecycle = await d1.DB.prepare(
+    "SELECT COUNT(*) AS count FROM employee_lifecycle_events WHERE employee_id='emp-stale-schedule'",
+  ).first<any>();
+  assert.equal(Number(lifecycle?.count || 0), 0);
+  const policy = await d1.DB.prepare(
+    "SELECT early_checkout_minutes FROM employee_checkout_policies WHERE employee_id='emp-stale-schedule'",
+  ).first<any>();
+  assert.equal(policy, null);
+});
+
+test("employee profile versions advance for profile edits but not technical device updates", async () => {
+  const d1 = createTestDb();
+  d1.d1.exec(`
+    INSERT INTO employees(id,job_number,name,status)
+      VALUES('emp-profile-version','922','موظف النسخة','active');
+  `);
+
+  const initial = await d1.DB.prepare(
+    "SELECT profile_version AS profileVersion,schedule_version AS scheduleVersion FROM employees WHERE id='emp-profile-version'",
+  ).first<any>();
+
+  await d1.DB.prepare(
+    "UPDATE employees SET device_id=?,device_label=? WHERE id=?",
+  ).bind("device-profile-version", "هاتف الاختبار", "emp-profile-version").run();
+
+  const afterDevice = await d1.DB.prepare(
+    "SELECT profile_version AS profileVersion,schedule_version AS scheduleVersion FROM employees WHERE id='emp-profile-version'",
+  ).first<any>();
+  assert.equal(afterDevice?.profileVersion, initial?.profileVersion);
+  assert.equal(afterDevice?.scheduleVersion, initial?.scheduleVersion);
+
+  await d1.DB.prepare(
+    "UPDATE employees SET name=? WHERE id=?",
+  ).bind("اسم جديد", "emp-profile-version").run();
+
+  const afterProfile = await d1.DB.prepare(
+    "SELECT profile_version AS profileVersion FROM employees WHERE id='emp-profile-version'",
+  ).first<any>();
+  assert.notEqual(afterProfile?.profileVersion, initial?.profileVersion);
 });
