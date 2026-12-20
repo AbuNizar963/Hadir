@@ -99,6 +99,27 @@ test("events wholly inside a split-shift rest gap are not paired as work", () =>
   );
 });
 
+test("a checkout exactly at the previous segment end closes the previous segment", () => {
+  const result = pairEvents(
+    occurrences(),
+    [
+      event("morning-in", "CHECK_IN", "2026-03-02T08:00:00.000Z", 1),
+      event("morning-boundary-out", "CHECK_OUT", "2026-03-02T12:00:00.000Z", 2),
+    ],
+    new Date("2026-03-02T20:00:00.000Z"),
+    DEFAULT_POLICY,
+  );
+
+  assert.equal(result.unassigned.length, 0);
+  assert.equal(result.shifts[0].status, "COMPLETE");
+  assert.equal(result.shifts[0].workedMinutes, 240);
+  assert.deepEqual(result.shifts[0].eventIds, [
+    "morning-in",
+    "morning-boundary-out",
+  ]);
+  assert.equal(result.shifts[1].workedMinutes, 0);
+});
+
 test("a check-in exactly at the previous segment end is not counted as work in the rest gap", () => {
   const result = pairEvents(
     occurrences(),
