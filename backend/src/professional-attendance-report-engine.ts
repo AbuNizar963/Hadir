@@ -1,4 +1,4 @@
-import { handleDailyStatus, isRotationVisibleDay } from "./attendance-engine";
+import { handleDailyStatus } from "./attendance-engine";
 import { localDateTime } from "./attendance-period";
 import {
   DEFAULT_SYSTEM_TIME_ZONE,
