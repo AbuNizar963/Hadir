@@ -1671,9 +1671,15 @@ export async function saveBackendTimeZoneChange(input: {
 export async function saveBackendSettings(
   settings: Partial<Settings> & { ownerPassword?: string },
 ) {
+  // Timezone changes have a dedicated effective-dated API. Never let a
+  // general settings save bypass the historical timezone ledger.
+  const generalSettings: Partial<Settings> & { ownerPassword?: string } = {
+    ...settings,
+  };
+  delete generalSettings.timezone;
   return requestWithRetry<{ ok: boolean }>(
     "/api/settings",
-    { method: "PUT", body: JSON.stringify(settings) },
+    { method: "PUT", body: JSON.stringify(generalSettings) },
     3,
     "admin",
   );
