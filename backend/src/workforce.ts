@@ -614,7 +614,23 @@ export async function handleWorkforce(
     return J(
       await rows(
         env.DB,
-        "SELECT * FROM device_rebind_requests WHERE status='pending' ORDER BY created_at DESC LIMIT 100",
+        `SELECT r.*
+           FROM device_rebind_requests r
+           LEFT JOIN employees e ON e.id=r.employee_id
+          WHERE r.status='pending'
+            AND (?='owner' OR EXISTS (
+              SELECT 1
+                FROM admin_accounts a
+               WHERE a.id=?
+                 AND a.active=1
+                 AND a.organization_id=e.organization_id
+                 AND (a.branch_id IS NULL OR a.branch_id=e.branch_id)
+                 AND (a.department_id IS NULL OR a.department_id=e.department_id)
+            ))
+          ORDER BY r.created_at DESC
+          LIMIT 100`,
+        actor.role,
+        actor.id,
       ),
     );
   }
@@ -631,6 +647,14 @@ export async function handleWorkforce(
       .bind(requestId)
       .first<any>();
     if (!r) return J({ error: "الطلب غير موجود أو تمت معالجته" }, 404);
+    if (
+      !(await administratorCanAccessEmployee(
+        env.DB,
+        actor,
+        String(r.employee_id),
+      ))
+    )
+      return J({ error: "الموظف خارج نطاقك الإداري" }, 403);
     const approvedDeviceId = String(r.device_id || "").trim();
     if (
       status === "approved" &&
@@ -643,8 +667,27 @@ export async function handleWorkforce(
     const resolvedAt = now();
     const resolution = await env.DB.batch([
       env.DB.prepare(
-        "UPDATE device_rebind_requests SET status=?,resolved_at=?,resolved_by=? WHERE id=? AND status='pending' AND EXISTS (SELECT 1 FROM employees WHERE id=?)",
-      ).bind(status, resolvedAt, actor.id, requestId, r.employee_id),
+        `UPDATE device_rebind_requests
+            SET status=?,resolved_at=?,resolved_by=?
+          WHERE id=?
+            AND status='pending'
+            AND (
+              ?='owner' OR EXISTS (
+                SELECT 1
+                  FROM employees e
+                 WHERE e.id=?
+                   AND EXISTS (
+                     SELECT 1
+                       FROM admin_accounts a
+                      WHERE a.id=?
+                        AND a.active=1
+                        AND a.organization_id=e.organization_id
+                        AND (a.branch_id IS NULL OR a.branch_id=e.branch_id)
+                        AND (a.department_id IS NULL OR a.department_id=e.department_id)
+                   )
+              )
+            )`,
+      ).bind(status, resolvedAt, actor.id, requestId, actor.role, r.employee_id, actor.id),
       env.DB.prepare(
         "UPDATE employees SET device_id=NULL, device_label=NULL, device_fingerprint=NULL, device_bound_at=NULL, device_last_seen_at=NULL, device_binding_reset_at=? WHERE id=? AND EXISTS (SELECT 1 FROM device_rebind_requests WHERE id=? AND status='approved' AND resolved_by=? AND resolved_at=?)",
       ).bind(resolvedAt, r.employee_id, requestId, actor.id, resolvedAt),
