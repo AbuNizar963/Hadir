@@ -305,6 +305,7 @@ export function isReportableEmployeeDay(
       scheduledStart,
       scheduledEnd,
       scheduleType: meta?.scheduleType || "",
+      timezone: timeZone,
     },
     meta,
     dailyReport,
