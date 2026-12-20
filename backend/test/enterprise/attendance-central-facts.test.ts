@@ -6,6 +6,7 @@ import {
   ingestTimeEvent,
 } from "../../src/enterprise/repository";
 import { materializeDay } from "../../src/professional-attendance-fact-builder";
+import { reconstructEmployeeIdentityOnDay } from "../../src/attendance-engine";
 import { handleProfessionalAttendanceReport } from "../../src/professional-attendance-report-api";
 import {
   enqueueMissingAttendanceFactRebuilds,
@@ -17,6 +18,43 @@ import {
   RAW_TIME_EVENT_SELECT,
   rawTimeEventFromRow,
 } from "../../src/attendance-engine-central";
+
+test("historical identity quality requires complete from/to evidence for each field", () => {
+  const employee = {
+    id: "identity-quality-employee",
+    name: "Current Name",
+    jobNumber: "200",
+    phone: "0999999999",
+  };
+  const events = [
+    {
+      eventType: "TRANSFER",
+      effectiveDate: "2026-03-05",
+      createdAt: "2026-03-05T08:00:00.000Z",
+      dataJson: JSON.stringify({
+        identityChanges: {
+          name: { from: "Previous Name", to: "Current Name" },
+          job_number: { to: "200" },
+          phone: { from: "0988888888", to: "0999999999" },
+        },
+      }),
+    },
+  ];
+
+  const historical = reconstructEmployeeIdentityOnDay(
+    employee,
+    events,
+    "2026-03-02",
+    "2026-03-20",
+  );
+
+  assert.equal(historical.name, "Previous Name");
+  assert.equal(historical.nameHistoryQuality, "lifecycle-reconstructed");
+  assert.equal(historical.jobNumber, "200");
+  assert.equal(historical.jobNumberHistoryQuality, "unverified");
+  assert.equal(historical.phone, "0988888888");
+  assert.equal(historical.phoneHistoryQuality, "lifecycle-reconstructed");
+});
 
 test("raw event projection maps only required fields and uses the primary-key index", async () => {
   const { DB, d1 } = createTestDb();
@@ -831,4 +869,38 @@ test("event replay does not reset an active derivative rebuild claim", async () 
   assert.equal(backedOff.status, "FAILED");
   assert.equal(backedOff.available_at, retryAt);
   assert.equal(backedOff.last_error, "RETRY_BACKOFF");
+});
+
+test("historical identity quality rejects one-sided lifecycle evidence in either direction", () => {
+  const employee = {
+    id: "identity-one-sided-employee",
+    name: "Current Name",
+    jobNumber: "200",
+    phone: "0999999999",
+  };
+  const events = [
+    {
+      eventType: "TRANSFER",
+      effectiveDate: "2026-03-05",
+      createdAt: "2026-03-05T08:00:00.000Z",
+      dataJson: JSON.stringify({
+        identityChanges: {
+          name: { from: "Previous Name" },
+          job_number: { to: "200" },
+          phone: { from: "0988888888" },
+        },
+      }),
+    },
+  ];
+
+  const historical = reconstructEmployeeIdentityOnDay(
+    employee,
+    events,
+    "2026-03-02",
+    "2026-03-20",
+  );
+
+  assert.equal(historical.nameHistoryQuality, "unverified");
+  assert.equal(historical.jobNumberHistoryQuality, "unverified");
+  assert.equal(historical.phoneHistoryQuality, "unverified");
 });

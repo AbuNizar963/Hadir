@@ -299,16 +299,33 @@ export function reconstructEmployeeIdentityOnDay<
     if (!changes || typeof changes !== "object" || Array.isArray(changes)) continue;
     const identityChanges = changes as Record<string, unknown>;
     const nameChange = identityChanges.name;
-    if (nameChange && typeof nameChange === "object" && !Array.isArray(nameChange)) {
+    if (
+      nameChange &&
+      typeof nameChange === "object" &&
+      !Array.isArray(nameChange) &&
+      Object.prototype.hasOwnProperty.call(nameChange, "from") &&
+      Object.prototype.hasOwnProperty.call(nameChange, "to")
+    ) {
       hasNameHistory = true;
     }
     const jobNumberChangeForHistory = identityChanges.job_number;
-    if (jobNumberChangeForHistory && typeof jobNumberChangeForHistory === "object" &&
-        !Array.isArray(jobNumberChangeForHistory)) {
+    if (
+      jobNumberChangeForHistory &&
+      typeof jobNumberChangeForHistory === "object" &&
+      !Array.isArray(jobNumberChangeForHistory) &&
+      Object.prototype.hasOwnProperty.call(jobNumberChangeForHistory, "from") &&
+      Object.prototype.hasOwnProperty.call(jobNumberChangeForHistory, "to")
+    ) {
       hasJobNumberHistory = true;
     }
     const phoneChange = identityChanges.phone;
-    if (phoneChange && typeof phoneChange === "object" && !Array.isArray(phoneChange)) {
+    if (
+      phoneChange &&
+      typeof phoneChange === "object" &&
+      !Array.isArray(phoneChange) &&
+      Object.prototype.hasOwnProperty.call(phoneChange, "from") &&
+      Object.prototype.hasOwnProperty.call(phoneChange, "to")
+    ) {
       hasPhoneHistory = true;
     }
     if (!reverseChange) continue;
