@@ -173,6 +173,53 @@ export function applyHistoricalScheduleAssignment<T extends EmployeeRow>(
   return employee;
 }
 
+/**
+ * Resolve employment eligibility from the immutable lifecycle ledger.
+ * Unknown event types do not change status; missing history uses the stored
+ * status and is never backfilled with an invented employment date.
+ */
+export function resolveEmployeeStatusOnDay(
+  events: Array<{
+    id: string;
+    eventType: string;
+    effectiveDate: string;
+    createdAt?: string;
+  }>,
+  day: string,
+  fallback: string,
+): string {
+  const ordered = [...events].sort(
+    (a, b) =>
+      String(b.effectiveDate).localeCompare(String(a.effectiveDate)) ||
+      String(b.createdAt || "").localeCompare(String(a.createdAt || "")) ||
+      String(b.id || "").localeCompare(String(a.id || "")),
+  );
+  const statusFor = (eventType: string): string | null => {
+    const type = String(eventType || "").toUpperCase();
+    if (["START", "RESUME", "RETURN", "REHIRE"].includes(type)) return "active";
+    if (["HIRE", "SUSPEND", "LEAVE"].includes(type)) return "suspended";
+    if (type === "TERMINATE") return "terminated";
+    return null;
+  };
+  for (const event of ordered) {
+    if (String(event.effectiveDate || "") > day) continue;
+    const status = statusFor(event.eventType);
+    if (status) return status;
+  }
+  const first = [...events].sort(
+    (a, b) =>
+      String(a.effectiveDate).localeCompare(String(b.effectiveDate)) ||
+      String(a.createdAt || "").localeCompare(String(b.createdAt || "")) ||
+      String(a.id || "").localeCompare(String(b.id || "")),
+  )[0];
+  const firstType = String(first?.eventType || "").toUpperCase();
+  if (["HIRE", "START", "RESUME", "RETURN"].includes(firstType)) return "suspended";
+  if (firstType === "REHIRE") return "terminated";
+  if (firstType === "TERMINATE") return fallback === "suspended" ? "suspended" : "active";
+  if (["SUSPEND", "LEAVE"].includes(firstType)) return fallback === "terminated" ? "terminated" : "active";
+  return fallback;
+}
+
 type DailyStatusStoredRow = {
   employeeId: string;
   status: string;
@@ -587,11 +634,9 @@ export async function handleDailyStatus(
       });
     }
     const employeeQuery = await env.DB.prepare(
-      "SELECT e.id,e.name,e.job_number AS jobNumber,e.status,e.schedule_type AS scheduleType,e.work_start_time AS workStartTime,e.work_end_time AS workEndTime,e.work_days_json AS workDaysJson,e.rotation_start_date AS rotationStartDate,e.rotation_days_on AS rotationDaysOn,e.rotation_days_off AS rotationDaysOff,e.rotation_daily_attendance_enabled AS rotationDailyAttendanceEnabled,e.rotation_daily_attendance_time AS rotationDailyAttendanceTime,e.rotation_daily_attendance_grace_minutes AS rotationDailyAttendanceGraceMinutes,e.grace_period_minutes AS gracePeriodMinutes,e.is_vip AS isVip,e.auto_check_in AS autoCheckIn,e.auto_check_out AS autoCheckOut FROM employees e WHERE (e.status='active' OR EXISTS (SELECT 1 FROM attendance a WHERE a.employee_id=e.id AND a.timestamp>=? AND a.timestamp<?)) AND (? != 'staff' OR e.id=?) AND e.id=COALESCE(NULLIF(?, ''), e.id) ORDER BY e.name",
+      "SELECT e.id,e.name,e.job_number AS jobNumber,e.status,e.schedule_type AS scheduleType,e.work_start_time AS workStartTime,e.work_end_time AS workEndTime,e.work_days_json AS workDaysJson,e.rotation_start_date AS rotationStartDate,e.rotation_days_on AS rotationDaysOn,e.rotation_days_off AS rotationDaysOff,e.rotation_daily_attendance_enabled AS rotationDailyAttendanceEnabled,e.rotation_daily_attendance_time AS rotationDailyAttendanceTime,e.rotation_daily_attendance_grace_minutes AS rotationDailyAttendanceGraceMinutes,e.grace_period_minutes AS gracePeriodMinutes,e.is_vip AS isVip,e.auto_check_in AS autoCheckIn,e.auto_check_out AS autoCheckOut FROM employees e WHERE (? != 'staff' OR e.id=?) AND e.id=COALESCE(NULLIF(?, ''), e.id) ORDER BY e.name",
     )
       .bind(
-        localDateTimeUtc(day, "00:00", timezone).toISOString(),
-        localDateTimeUtc(nextDay, "00:00", timezone).toISOString(),
         String(actor.role),
         String(actor.id),
         requestedEmployeeId,
@@ -807,6 +852,50 @@ export async function handleDailyStatus(
         latestEscapeByEmployee.set(id, row);
     }
     const currentEmployees = employeeQuery.results || [];
+    const employeeIds = currentEmployees.map((employee) => String(employee.id));
+    const lifecycleByEmployee = new Map<string, Array<{
+      id: string;
+      eventType: string;
+      effectiveDate: string;
+      createdAt: string;
+    }>>();
+    for (let offset = 0; offset < employeeIds.length; offset += 80) {
+      const chunk = employeeIds.slice(offset, offset + 80);
+      if (!chunk.length) continue;
+      const placeholders = chunk.map(() => "?").join(",");
+      const lifecycleRows = await env.DB.prepare(
+        `SELECT id,employee_id AS employeeId,event_type AS eventType,
+                effective_date AS effectiveDate,created_at AS createdAt
+           FROM employee_lifecycle_events
+          WHERE employee_id IN (${placeholders})
+          ORDER BY employee_id ASC,effective_date ASC,created_at ASC,id ASC`,
+      ).bind(...chunk).all<{
+        id: string;
+        employeeId: string;
+        eventType: string;
+        effectiveDate: string;
+        createdAt: string;
+      }>();
+      for (const row of lifecycleRows.results || []) {
+        const id = String(row.employeeId);
+        const events = lifecycleByEmployee.get(id) || [];
+        events.push(row);
+        lifecycleByEmployee.set(id, events);
+      }
+    }
+    const attendanceOnDayRows = await env.DB.prepare(
+      `SELECT DISTINCT employee_id AS employeeId
+         FROM attendance
+        WHERE timestamp>=? AND timestamp<?
+          AND employee_id=COALESCE(NULLIF(?, ''), employee_id)`,
+    ).bind(
+      localDateTimeUtc(day, "00:00", timezone).toISOString(),
+      localDateTimeUtc(nextDay, "00:00", timezone).toISOString(),
+      requestedEmployeeId,
+    ).all<{ employeeId: string }>();
+    const attendanceOnDay = new Set(
+      (attendanceOnDayRows.results || []).map((row) => String(row.employeeId)),
+    );
     const scheduleRows = await env.DB.prepare(
       `SELECT employee_id AS employeeId,schedule_json AS scheduleJson
          FROM schedule_assignments
@@ -825,12 +914,29 @@ export async function handleDailyStatus(
         historicalScheduleByEmployee.set(id, String(row.scheduleJson || ""));
       }
     }
-    const employees = currentEmployees.map((employee) => {
-      const scheduleJson = historicalScheduleByEmployee.get(String(employee.id));
-      return scheduleJson
-        ? applyHistoricalScheduleAssignment(employee, scheduleJson)
-        : employee;
-    });
+    const employees = currentEmployees
+      .map((employee) => {
+        const id = String(employee.id);
+        const fallbackStatus = String(employee.status || "").toLowerCase() === "inactive" ||
+          String(employee.status || "").toLowerCase() === "terminated"
+          ? "terminated"
+          : String(employee.status || "").toLowerCase() === "suspended"
+            ? "suspended"
+            : "active";
+        const status = resolveEmployeeStatusOnDay(
+          lifecycleByEmployee.get(id) || [],
+          day,
+          fallbackStatus,
+        );
+        const scheduleJson = historicalScheduleByEmployee.get(id);
+        const scheduledEmployee = scheduleJson
+          ? applyHistoricalScheduleAssignment(employee, scheduleJson)
+          : employee;
+        return { ...scheduledEmployee, status };
+      })
+      .filter((employee) =>
+        employee.status === "active" || attendanceOnDay.has(String(employee.id)),
+      );
     const requests = [...(requestQuery.results || []), ...hrLeaveRequests];
     const permissionIntervalsByEmployee = new Map<
       string,
