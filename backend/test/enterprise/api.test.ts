@@ -148,6 +148,8 @@ test("daily attendance reconstructs employee name and job number before later id
   assert.ok(employee);
   assert.equal(employee.employeeName, "الاسم السابق");
   assert.equal(employee.jobNumber, "099");
+  assert.equal(employee.nameHistoryQuality, "lifecycle-reconstructed");
+  assert.equal(employee.jobNumberHistoryQuality, "lifecycle-reconstructed");
 });
 
 test("historical daily status refuses to substitute today's schedule when no snapshot exists", async () => {
@@ -166,6 +168,8 @@ test("historical daily status refuses to substitute today's schedule when no sna
   const employee = payload.employees.find((row: any) => row.employeeId === "emp-1");
   assert.ok(employee, "keep the row visible so the missing evidence can be corrected");
   assert.equal(employee.scheduleHistoryQuality, "unverified");
+  assert.equal(employee.nameHistoryQuality, "unverified");
+  assert.equal(employee.jobNumberHistoryQuality, "unverified");
   assert.equal(employee.status, "INVALID");
   assert.equal(employee.scheduledStart, null);
 });
