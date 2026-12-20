@@ -98,7 +98,7 @@ jobs:
           VITE_BASE_PATH: /
         run: bun run build
       - name: Install Playwright Chromium
-        run: bunx playwright install --with-deps chromium
+        run: bunx playwright install chromium
       - name: Run browser-level functional regression tests
         shell: bash
         run: |
@@ -144,7 +144,7 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Install Playwright Chromium
-        run: bunx playwright install --with-deps chromium
+        run: bunx playwright install chromium
       - name: Start Vite development server
         shell: bash
         run: |
