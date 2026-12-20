@@ -49,6 +49,17 @@ export function validateSchedule(schedule: WorkSchedule): ScheduleIssue[] {
   if (!["FIXED", "FLEXIBLE", "ROTATION", "SPLIT", "ON_CALL"].includes(schedule.kind)) {
     issues.push({ code: "SCHEDULE_KIND_INVALID", message: "نوع الجدول غير معروف", severity: "ERROR" });
   }
+  if (schedule.timezone) {
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: schedule.timezone }).format(new Date(0));
+    } catch {
+      issues.push({
+        code: "SCHEDULE_TIMEZONE_INVALID",
+        message: "المنطقة الزمنية المحددة في الجدول غير صالحة",
+        severity: "ERROR",
+      });
+    }
+  }
   if (!Array.isArray(schedule.workDays) || schedule.workDays.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) {
     issues.push({ code: "SCHEDULE_WORK_DAYS_INVALID", message: "أيام العمل يجب أن تكون بين 0 و6", severity: "ERROR" });
   }
