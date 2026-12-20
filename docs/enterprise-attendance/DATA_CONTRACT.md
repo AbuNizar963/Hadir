@@ -5,7 +5,7 @@
 | الثابت | القيمة |
 |---|---|
 | `CONTRACT_VERSION` | `hadir.attendance.v1` |
-| `ENGINE_VERSION` | `enterprise-attendance-1.0.0` |
+| `ENGINE_VERSION` | `enterprise-attendance-1.0.2` |
 | `DEFAULT_POLICY_VERSION` | `policy-default-1.0.0` |
 
 أي تغيير في معنى الحقول أو الاحتساب يتطلب رفع إصدار المحرك ورفع العقد وتحديث `expected.json`.
