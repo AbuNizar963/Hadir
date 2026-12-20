@@ -1194,6 +1194,31 @@ async function saveEmployee(
     }
     await env.DB.batch(statements);
   } catch (error) {
+    // A competing save may claim the same unique job number after the
+    // preflight duplicate check but before this atomic batch commits.
+    // Translate that database race into the same actionable conflict
+    // returned by the preflight check instead of a generic server error.
+    if (body.jobNumber !== undefined) {
+      const requestedJobNumber = String(body.jobNumber || "").trim();
+      if (requestedJobNumber) {
+        const conflictingEmployee = await env.DB.prepare(
+          "SELECT id FROM employees WHERE job_number=? AND id<>? LIMIT 1",
+        )
+          .bind(requestedJobNumber, id)
+          .first<any>()
+          .catch(() => null);
+        if (conflictingEmployee) {
+          return json(
+            {
+              error: "الرقم الوظيفي مستخدم من موظف آخر",
+              code: "EMPLOYEE_JOB_NUMBER_CONFLICT",
+            },
+            409,
+            o,
+          );
+        }
+      }
+    }
     const requestId =
       req.headers.get("x-request-id")?.trim() || crypto.randomUUID();
     const errorName =
