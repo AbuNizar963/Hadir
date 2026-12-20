@@ -172,8 +172,8 @@ test("split-shift materialization preserves raw event provenance and excludes re
     timezone,
     workDays: [0, 1, 2, 3, 4, 5, 6],
     segments: [
-      { start: "08:00", end: "12:00" },
-      { start: "14:00", end: "18:00" },
+      { start: "08:00", end: "12:00", breakMinutes: 15, paidBreak: true },
+      { start: "14:00", end: "18:00", breakMinutes: 15, paidBreak: false },
     ],
     graceMinutes: 10,
   };
@@ -224,6 +224,15 @@ test("split-shift materialization preserves raw event provenance and excludes re
       ('split-hourly-permission-interval','split-hourly-permission','emp-split',
        '2026-03-02T06:00:00.000Z','2026-03-02T07:00:00.000Z',
        'Asia/Damascus','2026-03-01T10:00:00.000Z');
+    INSERT INTO hr_leave_types
+      (id,code,name,unit,paid,default_entitlement_minutes,min_request_minutes,scope_type,effective_from,active,created_by,created_at,updated_at)
+    VALUES
+      ('split-hourly-type','hourly','استئذان مقطع','hour',1,0,1,'organization','2026-01-01',1,'system','2026-01-01','2026-01-01');
+    INSERT INTO hr_leave_requests
+      (id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,idempotency_key,version,created_by,created_at,updated_at)
+    VALUES
+      ('split-hr-hourly','emp-split','split-hourly-type','2026-03-02T12:00:00.000Z','2026-03-02T12:30:00.000Z',
+       30,'استئذان HR','approved','split-hr-hourly-key',1,'owner','2026-03-01','2026-03-01');
   `);
 
   const sourceEvents = [
@@ -272,6 +281,7 @@ test("split-shift materialization preserves raw event provenance and excludes re
     `SELECT status,schedule_type AS scheduleType,
             scheduled_start AS scheduledStart,scheduled_end AS scheduledEnd,
             expected_minutes AS expectedMinutes,permission_minutes AS permissionMinutes,
+            hourly_leave_minutes AS hourlyLeaveMinutes,
             check_in_at AS checkInAt,check_out_at AS checkOutAt,
             worked_minutes AS workedMinutes,
             exception_code AS exceptionCode,attendance_event_ids_json AS attendanceEventIdsJson,
@@ -284,11 +294,12 @@ test("split-shift materialization preserves raw event provenance and excludes re
   assert.equal(fact.scheduleType, "SPLIT");
   assert.equal(fact.scheduledStart, "2026-03-02T05:00:00.000Z");
   assert.equal(fact.scheduledEnd, "2026-03-02T15:00:00.000Z");
-  assert.equal(fact.expectedMinutes, 420);
+  assert.equal(fact.expectedMinutes, 375);
   assert.equal(fact.permissionMinutes, 60);
+  assert.equal(fact.hourlyLeaveMinutes, 30);
   assert.equal(fact.checkInAt, "2026-03-02T05:00:00.000Z");
-  assert.equal(fact.checkOutAt, "2026-03-02T15:00:00.000Z");
-  assert.equal(fact.workedMinutes, 480);
+  assert.equal(fact.checkOutAt, "2026-03-02T14:40:00.000Z");
+  assert.equal(fact.workedMinutes, 445);
   assert.equal(fact.exceptionCode, "EVENT_OUTSIDE_SCHEDULE");
   assert.deepEqual(JSON.parse(fact.attendanceEventIdsJson), []);
 
@@ -302,14 +313,30 @@ test("split-shift materialization preserves raw event provenance and excludes re
     "split-gap-out",
   ]);
   assert.deepEqual(
+    snapshot.enterprise.segments.map((segment: any) => segment.minutes.scheduled),
+    [240, 225],
+  );
+  assert.deepEqual(
     snapshot.enterprise.segments.map((segment: any) => segment.minutes.actual),
-    [240, 240],
+    [240, 205],
   );
   assert.deepEqual(
     snapshot.enterprise.segments.map((segment: any) => segment.minutes.expected),
-    [180, 240],
+    [180, 195],
+  );
+  assert.deepEqual(
+    snapshot.enterprise.segments.map((segment: any) => [
+      segment.paidBreakMinutes,
+      segment.unpaidBreakMinutes,
+    ]),
+    [[15, 0], [0, 15]],
   );
   assert.equal(snapshot.permissionMinutes, 60);
+  assert.equal(snapshot.hourlyLeaveMinutes, 30);
+  assert.deepEqual(snapshot.enterprise.leaveRequestIds, [
+    "split-hourly-permission",
+    "split-hr-hourly",
+  ]);
   assert.ok(
     snapshot.enterprise.segments.every(
       (segment: any) =>
@@ -357,7 +384,7 @@ test("split-shift materialization preserves raw event provenance and excludes re
        FROM attendance_reporting_facts
       WHERE attendance_day=? AND employee_id=?`,
   ).get(day, "emp-split") as any;
-  assert.equal(revisedFact.workedMinutes, 460);
+  assert.equal(revisedFact.workedMinutes, 445);
   assert.equal(revisedFact.earlyLeaveMinutes, 20);
   assert.equal(revisedFact.checkOutAt, "2026-03-02T14:40:00.000Z");
   assert.equal(revisedFact.historicalDataQuality, "exact");
@@ -387,6 +414,12 @@ test("split-shift materialization preserves raw event provenance and excludes re
   ]);
   assert.equal(detail.sources.rawEvents.length, 6);
   assert.equal(detail.sources.eventCorrections.length, 3);
+  assert.deepEqual(detail.trace.requestIds, [
+    "split-hourly-permission",
+    "split-hr-hourly",
+  ]);
+  assert.equal(detail.sources.requests.length, 1);
+  assert.equal(detail.sources.hrLeaveRequests.length, 1);
 
   const refreshedFact = d1.db.prepare(
     `SELECT worked_minutes AS workedMinutes,
@@ -395,7 +428,7 @@ test("split-shift materialization preserves raw event provenance and excludes re
        FROM attendance_reporting_facts
       WHERE attendance_day=? AND employee_id=?`,
   ).get(day, "emp-split") as any;
-  assert.equal(refreshedFact.workedMinutes, 460);
+  assert.equal(refreshedFact.workedMinutes, 445);
   assert.equal(refreshedFact.historicalDataQuality, "exact");
   assert.deepEqual(
     JSON.parse(refreshedFact.scheduleSnapshotJson).enterprise.rawEventIds,
