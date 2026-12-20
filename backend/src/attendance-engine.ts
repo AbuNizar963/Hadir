@@ -743,9 +743,12 @@ export async function handleDailyStatus(
   // so historical reports do not silently inherit today's system setting.
   // Explicit test/caller overrides remain authoritative.
   if (!timezoneOverride) {
-    const timezoneReference = hasRequestedDay
-      ? new Date(`${requestedDay}T12:00:00.000Z`)
-      : evaluationTime;
+    const isCurrentRequestedDay =
+      hasRequestedDay && requestedDay === dayKey(evaluationTime, configuredTimezone);
+    const timezoneReference =
+      hasRequestedDay && !isCurrentRequestedDay
+        ? new Date(`${requestedDay}T12:00:00.000Z`)
+        : evaluationTime;
     try {
       const historicalZone = await resolveTimeZoneAt(
         env.DB,
