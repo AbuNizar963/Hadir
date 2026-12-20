@@ -210,6 +210,14 @@ test("monthly roster assignments, stale-row deletions, and templates roll back t
   ).get() as { count: number };
   assert.equal(Number(assignmentCount.count), 1);
   assert.equal(Number(templateCount.count), 0);
+  assert.equal(
+    Number(
+      (d1.db.prepare(
+        "SELECT COUNT(*) AS count FROM enterprise_audit_log WHERE action='roster:daily:monthly-save'",
+      ).get() as { count: number }).count,
+    ),
+    0,
+  );
   const retainedAssignment = d1.db.prepare(
     "SELECT id FROM daily_roster_assignments WHERE id='2026-12-01:تمريض:employee-1'",
   ).get() as { id: string } | undefined;
@@ -1346,4 +1354,16 @@ test("daily roster eligibility endpoint and monthly save share effective-dated s
     d1.db.prepare("SELECT COUNT(*) AS count FROM daily_roster_assignments WHERE employee_id='employee-1'").get()?.count,
     eligibleDates.length,
   );
+  const rosterAudit = d1.db.prepare(
+    "SELECT actor_id,action,subject,detail FROM enterprise_audit_log WHERE action='roster:daily:monthly-save'",
+  ).get() as { actor_id: string; action: string; subject: string; detail: string } | undefined;
+  assert.ok(rosterAudit);
+  assert.equal(rosterAudit.actor_id, owner.id);
+  assert.equal(rosterAudit.subject, "2026-12");
+  assert.deepEqual(JSON.parse(rosterAudit.detail), {
+    specialties: ["تمريض"],
+    assignmentsSaved: eligibleDates.length,
+    assignmentsDeleted: 0,
+    templateUpdated: false,
+  });
 });
