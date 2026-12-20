@@ -1205,8 +1205,8 @@ export async function buildProfessionalAttendanceReport(
             (
               SELECT history.timezone
                 FROM timezone_history AS history
-               WHERE history.effective_from<=fact.attendance_day || 'T12:00:00.000Z'
-                 AND (history.effective_to IS NULL OR history.effective_to>fact.attendance_day || 'T12:00:00.000Z')
+               WHERE history.effective_from<=(fact.attendance_day || 'T12:00:00.000Z')
+                 AND (history.effective_to IS NULL OR history.effective_to>(fact.attendance_day || 'T12:00:00.000Z'))
                ORDER BY history.effective_from DESC
                LIMIT 1
             ),
