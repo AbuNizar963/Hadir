@@ -220,6 +220,51 @@ export function resolveEmployeeStatusOnDay(
   return fallback;
 }
 
+/**
+ * Reconstruct display identity by reversing only identity changes that became
+ * effective after the requested day. Missing historical values remain unknown
+ * (empty) rather than being fabricated from today's employee record.
+ */
+export function reconstructEmployeeIdentityOnDay<
+  T extends { name: string; jobNumber: string },
+>(
+  employee: T,
+  events: Array<{ eventType: string; effectiveDate: string; dataJson: string; createdAt?: string; id?: string }>,
+  day: string,
+): T {
+  const identity = { ...employee };
+  const ordered = [...events].sort(
+    (a, b) =>
+      String(b.effectiveDate).localeCompare(String(a.effectiveDate)) ||
+      String(b.createdAt || "").localeCompare(String(a.createdAt || "")) ||
+      String(b.id || "").localeCompare(String(a.id || "")),
+  );
+  for (const event of ordered) {
+    if (String(event.effectiveDate || "") <= day) continue;
+    let payload: unknown;
+    try {
+      payload = JSON.parse(String(event.dataJson || "{}"));
+    } catch {
+      continue;
+    }
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) continue;
+    const changes = (payload as Record<string, unknown>).identityChanges;
+    if (!changes || typeof changes !== "object" || Array.isArray(changes)) continue;
+    const identityChanges = changes as Record<string, unknown>;
+    const nameChange = identityChanges.name;
+    if (nameChange && typeof nameChange === "object" && !Array.isArray(nameChange) &&
+        Object.prototype.hasOwnProperty.call(nameChange, "from")) {
+      identity.name = String((nameChange as Record<string, unknown>).from ?? "");
+    }
+    const jobNumberChange = identityChanges.job_number;
+    if (jobNumberChange && typeof jobNumberChange === "object" && !Array.isArray(jobNumberChange) &&
+        Object.prototype.hasOwnProperty.call(jobNumberChange, "from")) {
+      identity.jobNumber = String((jobNumberChange as Record<string, unknown>).from ?? "");
+    }
+  }
+  return identity;
+}
+
 type DailyStatusStoredRow = {
   employeeId: string;
   status: string;
@@ -857,6 +902,7 @@ export async function handleDailyStatus(
       id: string;
       eventType: string;
       effectiveDate: string;
+      dataJson: string;
       createdAt: string;
     }>>();
     for (let offset = 0; offset < employeeIds.length; offset += 80) {
@@ -865,7 +911,7 @@ export async function handleDailyStatus(
       const placeholders = chunk.map(() => "?").join(",");
       const lifecycleRows = await env.DB.prepare(
         `SELECT id,employee_id AS employeeId,event_type AS eventType,
-                effective_date AS effectiveDate,created_at AS createdAt
+                effective_date AS effectiveDate,data_json AS dataJson,created_at AS createdAt
            FROM employee_lifecycle_events
           WHERE employee_id IN (${placeholders})
           ORDER BY employee_id ASC,effective_date ASC,created_at ASC,id ASC`,
@@ -874,6 +920,7 @@ export async function handleDailyStatus(
         employeeId: string;
         eventType: string;
         effectiveDate: string;
+        dataJson: string;
         createdAt: string;
       }>();
       for (const row of lifecycleRows.results || []) {
@@ -932,7 +979,12 @@ export async function handleDailyStatus(
         const scheduledEmployee = scheduleJson
           ? applyHistoricalScheduleAssignment(employee, scheduleJson)
           : employee;
-        return { ...scheduledEmployee, status };
+        const historicalIdentity = reconstructEmployeeIdentityOnDay(
+          scheduledEmployee,
+          lifecycleByEmployee.get(id) || [],
+          day,
+        );
+        return { ...historicalIdentity, status };
       })
       .filter((employee) =>
         employee.status === "active" || attendanceOnDay.has(String(employee.id)),
