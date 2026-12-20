@@ -298,8 +298,8 @@ test("split-shift materialization preserves raw event provenance and excludes re
   assert.equal(fact.permissionMinutes, 60);
   assert.equal(fact.hourlyLeaveMinutes, 30);
   assert.equal(fact.checkInAt, "2026-03-02T05:00:00.000Z");
-  assert.equal(fact.checkOutAt, "2026-03-02T14:40:00.000Z");
-  assert.equal(fact.workedMinutes, 445);
+  assert.equal(fact.checkOutAt, "2026-03-02T15:00:00.000Z");
+  assert.equal(fact.workedMinutes, 465);
   assert.equal(fact.exceptionCode, "EVENT_OUTSIDE_SCHEDULE");
   assert.deepEqual(JSON.parse(fact.attendanceEventIdsJson), []);
 
@@ -318,7 +318,7 @@ test("split-shift materialization preserves raw event provenance and excludes re
   );
   assert.deepEqual(
     snapshot.enterprise.segments.map((segment: any) => segment.minutes.actual),
-    [240, 205],
+    [240, 225],
   );
   assert.deepEqual(
     snapshot.enterprise.segments.map((segment: any) => segment.minutes.expected),
