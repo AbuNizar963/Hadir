@@ -725,9 +725,8 @@ async function saveEmployee(
     }
     body[bodyKey] = nextValue;
   }
-  if (Object.keys(identityChanges).length && !lifecycleEventTypes.includes("TRANSFER")) {
-    lifecycleEventTypes.push("TRANSFER");
-  }
+  // Queue one combined TRANSFER event after identity and assignment changes
+  // have both been collected, so a single save cannot duplicate the ledger row.
   for (const [bodyKey, column] of [
     ["organizationId", "organization_id"],
     ["branchId", "branch_id"],
@@ -844,7 +843,9 @@ async function saveEmployee(
       to: JSON.stringify(effectiveScheduleSnapshot),
     };
   }
-  if (Object.keys(transferChanges).length) lifecycleEventTypes.push("TRANSFER");
+  if (Object.keys(transferChanges).length || Object.keys(identityChanges).length) {
+    lifecycleEventTypes.push("TRANSFER");
+  }
   const textMap: Record<string, string> = {
     name: "name",
     status: "status",
