@@ -181,6 +181,51 @@ test("short early arrival within grace at the next segment remains supported", (
   assert.equal(result.shifts[1].workedMinutes, 245);
 });
 
+test("gap early arrival respects the smaller schedule-specific window", () => {
+  const assignment = splitAssignment();
+  assignment.schedule.earlyCheckInWindowMinutes = 2;
+  const limitedOccurrences = expandScheduleOccurrences(
+    [assignment],
+    DAY,
+    DAY,
+    "UTC",
+  );
+  const result = pairEvents(
+    limitedOccurrences,
+    [
+      event("limited-early-in", "CHECK_IN", "2026-03-02T13:55:00.000Z", 1),
+      event("limited-afternoon-out", "CHECK_OUT", "2026-03-02T18:00:00.000Z", 2),
+    ],
+    new Date("2026-03-02T20:00:00.000Z"),
+    DEFAULT_POLICY,
+  );
+
+  assert.deepEqual(
+    result.unassigned.map((item) => item.eventId),
+    ["limited-early-in"],
+  );
+  assert.equal(result.shifts[1].workedMinutes, 0);
+});
+
+test("late checkout in a rest gap respects the configured checkout window", () => {
+  const result = pairEvents(
+    occurrences(),
+    [
+      event("morning-in", "CHECK_IN", "2026-03-02T08:00:00.000Z", 1),
+      event("too-late-out", "CHECK_OUT", "2026-03-02T12:20:00.000Z", 2),
+    ],
+    new Date("2026-03-02T20:00:00.000Z"),
+    { ...DEFAULT_POLICY, lateCheckOutWindowMinutes: 10 },
+  );
+
+  assert.deepEqual(
+    result.unassigned.map((item) => item.eventId),
+    ["too-late-out"],
+  );
+  assert.equal(result.shifts[0].status, "OPEN");
+  assert.equal(result.shifts[0].workedMinutes, 0);
+});
+
 test("early check-in before the first segment remains supported", () => {
   const result = pairEvents(
     occurrences(),
