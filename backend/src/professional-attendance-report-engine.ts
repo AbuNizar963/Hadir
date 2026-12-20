@@ -312,7 +312,7 @@ export function isReportableEmployeeDay(
 }
 
 async function filterReportableRows(
-  env: Env,
+  _env: Env,
   rows: FactRow[],
   dailyReport: boolean,
   timeZone = DEFAULT_SYSTEM_TIME_ZONE,
