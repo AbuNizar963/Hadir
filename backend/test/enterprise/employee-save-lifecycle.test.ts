@@ -535,7 +535,7 @@ test("employee editor rejects legacy time edits that would flatten an advanced s
     {} as ExecutionContext,
   );
 
-  assert.equal(response.status, 409, await response.text());
+  assert.equal(response.status, 409);
   const employee = await d1.DB.prepare(
     "SELECT name,work_start_time AS workStartTime FROM employees WHERE id='emp-advanced-reject'",
   ).first<any>();
