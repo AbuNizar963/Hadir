@@ -434,14 +434,27 @@ export default {
       if (!actor || !["owner", "manager"].includes(actor.role))
         return json({ error: "المالك أو المدير فقط" }, 403, origin);
       const key = String(url.searchParams.get("key") || "").trim();
-      const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 50), 1), 200);
-      const rows = key
-        ? await env.DB.prepare(
-            "SELECT id,setting_key AS settingKey,previous_value AS previousValue,new_value AS newValue,actor_id AS actorId,actor_role AS actorRole,reason,redacted,changed_at AS changedAt FROM settings_audit_log WHERE setting_key=? ORDER BY changed_at DESC,id DESC LIMIT ?",
-          ).bind(key, limit).all<any>()
-        : await env.DB.prepare(
-            "SELECT id,setting_key AS settingKey,previous_value AS previousValue,new_value AS newValue,actor_id AS actorId,actor_role AS actorRole,reason,redacted,changed_at AS changedAt FROM settings_audit_log ORDER BY changed_at DESC,id DESC LIMIT ?",
-          ).bind(limit).all<any>();
+      const requestedLimit = Number(url.searchParams.get("limit") || 50);
+      const limit = Number.isFinite(requestedLimit)
+        ? Math.min(Math.max(Math.trunc(requestedLimit), 1), 200)
+        : 50;
+      // The legacy audit table is not tenant-keyed. Until its records are
+      // migrated to explicit organization scope, managers may only inspect
+      // entries they authored; owners retain the complete audit view.
+      const predicates: string[] = [];
+      const bindings: unknown[] = [];
+      if (key) {
+        predicates.push("setting_key=?");
+        bindings.push(key);
+      }
+      if (actor.role !== "owner") {
+        predicates.push("actor_id=?");
+        bindings.push(actor.id);
+      }
+      const where = predicates.length ? ` WHERE ${predicates.join(" AND ")}` : "";
+      const rows = await env.DB.prepare(
+        `SELECT id,setting_key AS settingKey,previous_value AS previousValue,new_value AS newValue,actor_id AS actorId,actor_role AS actorRole,reason,redacted,changed_at AS changedAt FROM settings_audit_log${where} ORDER BY changed_at DESC,id DESC LIMIT ?`,
+      ).bind(...bindings, limit).all<any>();
       return json(rows.results || [], 200, origin);
     }
     if (path === "/api/settings/specialties/rename" && req.method === "POST") {

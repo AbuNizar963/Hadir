@@ -975,3 +975,61 @@ test("active employee PATCH route records location and specialty changes atomica
   assert.equal(Number(audit?.count || 0), 1);
 });
 
+test("manager settings audit history is limited to entries authored by that manager", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec(`
+    CREATE TABLE auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_type TEXT NOT NULL,
+      role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+    INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,created_at)
+      VALUES
+        ('audit-manager','audit-manager','hash','مدير النطاق','manager',1,'org-a','2026-01-01T00:00:00.000Z'),
+        ('other-manager','other-manager','hash','مدير آخر','manager',1,'org-b','2026-01-01T00:00:00.000Z'),
+        ('audit-owner','audit-owner','hash','المالك','owner',1,'org-a','2026-01-01T00:00:00.000Z');
+    INSERT INTO settings_audit_log
+      (id,setting_key,previous_value,new_value,actor_id,actor_role,reason,redacted,changed_at)
+      VALUES
+        ('audit-row-manager','workStartTime','"08:00"','"09:00"','audit-manager','manager','تغيير المدير',0,'2026-12-20T08:00:00.000Z'),
+        ('audit-row-other','workStartTime','"08:00"','"10:00"','other-manager','manager','تغيير مؤسسة أخرى',0,'2026-12-20T09:00:00.000Z'),
+        ('audit-row-owner','workEndTime','"16:00"','"17:00"','audit-owner','owner','تغيير المالك',0,'2026-12-20T10:00:00.000Z');
+  `);
+  const now = new Date().toISOString();
+  const managerToken = "manager-settings-history-token";
+  const ownerToken = "owner-settings-history-token";
+  await DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind("manager-history-session", "audit-manager", "admin", "manager", await tokenHash(managerToken), now, now).run();
+  await DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind("owner-history-session", "audit-owner", "admin", "owner", await tokenHash(ownerToken), now, now).run();
+
+  const managerResponse = await app.fetch(
+    new Request("https://hadir.local/api/settings/history?key=workStartTime", {
+      headers: { authorization: `Bearer ${managerToken}` },
+    }),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(managerResponse.status, 200);
+  const managerRows = await managerResponse.json() as Array<{ actorId: string }>;
+  assert.deepEqual(managerRows.map((row) => row.actorId), ["audit-manager"]);
+
+  const ownerResponse = await app.fetch(
+    new Request("https://hadir.local/api/settings/history", {
+      headers: { authorization: `Bearer ${ownerToken}` },
+    }),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(ownerResponse.status, 200);
+  const ownerRows = await ownerResponse.json() as Array<{ actorId: string }>;
+  assert.deepEqual(new Set(ownerRows.map((row) => row.actorId)), new Set(["audit-manager", "other-manager", "audit-owner"]));
+});
+
