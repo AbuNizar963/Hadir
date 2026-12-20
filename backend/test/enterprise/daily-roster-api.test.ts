@@ -366,6 +366,118 @@ test("issued daily roster cancellation hides it from active versions but preserv
   assert.equal(duplicate?.status, 409);
 });
 
+test("empty daily roster documents are isolated by issuer scope for listing and cancellation", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec(`
+    INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,branch_id,department_id,created_at)
+      VALUES
+        ('manager-1','manager-1','hash','Manager One','manager',1,'org-1','branch-1',NULL,'2026-12-01'),
+        ('manager-2','manager-2','hash','Manager Two','manager',1,'org-2','branch-2',NULL,'2026-12-01');
+  `);
+  const managerTwo = { id: "manager-2", name: "Manager Two", role: "manager" as const };
+  const endpoint = "https://hadir.test/api/enterprise/rosters/daily/documents";
+  const issue = await handleEnterpriseApi(
+    jsonRequest(endpoint, "POST", {
+      month: "2026-12",
+      dailyPages: true,
+    }),
+    { DB: DB as any },
+    manager,
+    origin,
+  );
+  assert.equal(issue?.status, 201);
+  const issued = ((await issue!.json()) as any).document;
+  const issuedSnapshot = JSON.parse(issued.snapshotJson);
+  assert.deepEqual(issuedSnapshot.issuedScope, {
+    organizationId: "org-1",
+    branchId: "branch-1",
+    departmentId: null,
+  });
+  assert.equal(issuedSnapshot.assignments.length, 0);
+
+  const sameScopeList = await handleEnterpriseApi(
+    new Request("https://hadir.test/api/enterprise/rosters/daily?month=2026-12"),
+    { DB: DB as any },
+    manager,
+    origin,
+  );
+  assert.equal(sameScopeList?.status, 200);
+  assert.deepEqual(
+    ((await sameScopeList!.json()) as any).documents.map((item: any) => item.id),
+    [issued.id],
+  );
+
+  const otherScopeList = await handleEnterpriseApi(
+    new Request("https://hadir.test/api/enterprise/rosters/daily?month=2026-12"),
+    { DB: DB as any },
+    managerTwo,
+    origin,
+  );
+  assert.equal(otherScopeList?.status, 200);
+  assert.equal(((await otherScopeList!.json()) as any).documents.length, 0);
+
+  const crossScopeCancellation = await handleEnterpriseApi(
+    new Request(`https://hadir.test/api/enterprise/rosters/daily/documents/${issued.id}/cancel`, { method: "POST" }),
+    { DB: DB as any },
+    managerTwo,
+    origin,
+  );
+  assert.equal(crossScopeCancellation?.status, 403);
+  assert.equal(
+    d1.db.prepare("SELECT COUNT(*) AS count FROM daily_roster_document_cancellations WHERE document_id=?").get(issued.id)?.count,
+    0,
+  );
+
+  const ownScopeCancellation = await handleEnterpriseApi(
+    new Request(`https://hadir.test/api/enterprise/rosters/daily/documents/${issued.id}/cancel`, { method: "POST" }),
+    { DB: DB as any },
+    manager,
+    origin,
+  );
+  assert.equal(ownScopeCancellation?.status, 200);
+
+  const legacySnapshot = JSON.stringify({
+    version: 1,
+    month: "2026-12",
+    assignments: [],
+    issuedBy: { id: "owner-1", name: "Owner" },
+  });
+  const legacyInsert = await d1.prepare(
+    "INSERT INTO daily_roster_documents(roster_month,specialty,snapshot_json,issued_at,issued_by) VALUES(?,?,?,?,?)",
+  ).bind("2026-12", "", legacySnapshot, "2026-12-20T00:00:00.000Z", "owner-1").run();
+  const legacyId = Number(legacyInsert.meta.last_row_id);
+
+  const legacyList = await handleEnterpriseApi(
+    new Request("https://hadir.test/api/enterprise/rosters/daily?month=2026-12"),
+    { DB: DB as any },
+    manager,
+    origin,
+  );
+  assert.equal(((await legacyList!.json()) as any).documents.length, 0);
+
+  const legacyCancellation = await handleEnterpriseApi(
+    new Request(`https://hadir.test/api/enterprise/rosters/daily/documents/${legacyId}/cancel`, { method: "POST" }),
+    { DB: DB as any },
+    manager,
+    origin,
+  );
+  assert.equal(legacyCancellation?.status, 403);
+  assert.equal(
+    d1.db.prepare("SELECT COUNT(*) AS count FROM daily_roster_document_cancellations WHERE document_id=?").get(legacyId)?.count,
+    0,
+  );
+
+  const ownerList = await handleEnterpriseApi(
+    new Request("https://hadir.test/api/enterprise/rosters/daily?month=2026-12"),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+  const ownerPayload = (await ownerList!.json()) as any;
+  assert.equal(ownerPayload.documents.length, 1);
+  assert.equal(ownerPayload.cancelledDocuments.length, 1);
+});
+
 test("an empty or invalid daily roster cannot be issued", async () => {
   const { DB, d1 } = createTestDb();
   ensureEmployeePhone(d1);
