@@ -256,16 +256,7 @@ export function pairEvents(
     return at - bt || a.sequence - b.sequence || a.eventId.localeCompare(b.eventId);
   });
 
-  const gapsContainingCheckIn = new Set<string>();
-  for (const event of sorted) {
-    if (event.effectiveType !== "CHECK_IN") continue;
-    const at = new Date(event.effectiveOccurredAt).getTime();
-    const gap = Number.isFinite(at)
-      ? findInterOccurrenceGap(at, occurrences)
-      : null;
-    if (gap) gapsContainingCheckIn.add(gap.key);
-  }
-
+  const gapContainingUnassignedCheckIn = new Set<string>();
   const byOccurrence = new Map<string, EffectiveTimeEvent[]>();
   const unassigned: EffectiveTimeEvent[] = [];
   const openCheckInByOccurrence = new Map<string, number>();
@@ -277,19 +268,28 @@ export function pairEvents(
     let occurrence: ShiftOccurrence | null = null;
 
     if (gap) {
-      // A check-in/out pair wholly inside a scheduled rest interval is not a
-      // work shift. In split schedules, early check-in is accepted only once
-      // the next segment begins; the configured grace window never crosses
-      // the employee's explicit inter-segment rest interval.
-      if (gapsContainingCheckIn.has(gap.key)) {
+      // The configured grace period permits a short early arrival at the
+      // next segment. A check-in farther inside the rest interval is not a
+      // work occurrence and its matching gap checkout must not extend either
+      // adjacent segment.
+      if (gapContainingUnassignedCheckIn.has(gap.key)) {
         unassigned.push(event);
         continue;
       }
 
-      // Preserve a genuine late checkout for a segment that was already
-      // opened before the rest interval. Never attach a gap checkout to the
-      // next segment merely because its grace window overlaps the gap.
-      if (event.effectiveType === "CHECK_OUT") {
+      if (event.effectiveType === "CHECK_IN") {
+        const earlyArrivalWindowMs = Math.max(0, policy.graceMinutes) * 60_000;
+        if (at >= gap.end - earlyArrivalWindowMs) {
+          occurrence = gap.next;
+        } else {
+          gapContainingUnassignedCheckIn.add(gap.key);
+          unassigned.push(event);
+          continue;
+        }
+      } else if (event.effectiveType === "CHECK_OUT") {
+        // Preserve a genuine late checkout for a segment that was already
+        // opened before the rest interval. Never attach a gap checkout to the
+        // next segment merely because its grace window overlaps the gap.
         occurrence = occurrences
           .filter(
             (item) =>
