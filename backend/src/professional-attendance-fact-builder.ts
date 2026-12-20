@@ -1088,17 +1088,19 @@ export async function materializeDay(
       dayEvaluations,
     );
     const eventById = new Map(evaluated.events.map((event) => [event.eventId, event]));
-    const dayUnassignedEvents = evaluated.pairing.unassigned.filter((event) => {
+    const belongsToReportingDay = (event: EffectiveTimeEvent) => {
       const timestamp = Date.parse(event.effectiveOccurredAt);
       if (!Number.isFinite(timestamp)) return false;
       const eventTimezone = event.timezone || timezone;
       const startOfDay = localMidnightUtc(day, eventTimezone).getTime();
       const startOfNextDay = localMidnightUtc(addDays(day, 1), eventTimezone).getTime();
       return timestamp >= startOfDay && timestamp < startOfNextDay;
-    });
+    };
+    const dayUnassignedEvents = evaluated.pairing.unassigned.filter(belongsToReportingDay);
     const rawEventIds = [
       ...new Set([
         ...dayEvaluations.flatMap((item) => item.provenance.eventIds),
+        ...evaluated.events.filter(belongsToReportingDay).map((event) => event.eventId),
         ...dayUnassignedEvents.map((event) => event.eventId),
       ]),
     ].sort();
