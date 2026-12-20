@@ -1328,7 +1328,7 @@ export async function saveBackendDailyRosterMonth(input: {
   }>;
   template?: Record<string, unknown>;
 }) {
-  return request<{ ok: true; month: string; specialty: string; count: number }>(
+  return request<{ ok: true; atomic?: boolean; month: string; specialty: string; count: number }>(
     "/api/enterprise/rosters/daily",
     { method: "PUT", body: JSON.stringify(input) },
     "admin",
