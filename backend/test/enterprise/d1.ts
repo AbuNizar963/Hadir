@@ -100,7 +100,13 @@ export class TestD1 {
         id TEXT PRIMARY KEY,
         job_number TEXT NOT NULL UNIQUE,
         name TEXT NOT NULL,
+        phone TEXT NOT NULL DEFAULT '',
+        pin_hash TEXT,
+        role TEXT NOT NULL DEFAULT 'staff',
         job_role TEXT,
+        specialties_json TEXT NOT NULL DEFAULT '[]',
+        device_id TEXT,
+        device_label TEXT,
         status TEXT NOT NULL DEFAULT 'active' CHECK (
           status IN (
             'active',
@@ -244,6 +250,13 @@ export class TestD1 {
         updated_at TEXT NOT NULL
       );
     `);
+    this.exec(`
+      CREATE TABLE IF NOT EXISTS employee_checkout_policies (
+        employee_id TEXT PRIMARY KEY,
+        early_checkout_minutes INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      );
+    `);
     this.exec(
       readFileSync(
         resolve(process.cwd(), "migrations/0047_durable_notification_outbox.sql"),
@@ -290,6 +303,12 @@ export class TestD1 {
     this.exec(
       readFileSync(
         resolve(process.cwd(), "migrations/0063_profile_image_cleanup_queue.sql"),
+        "utf8",
+      ),
+    );
+    this.exec(
+      readFileSync(
+        resolve(process.cwd(), "migrations/0064_employee_edit_concurrency.sql"),
         "utf8",
       ),
     );

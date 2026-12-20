@@ -198,7 +198,6 @@ test("VIP 24-hour administrative checkout is retained across the day boundary", 
   ]);
 });
 
-
 test("historical VIP report facts expose derived scheduled attendance times", async () => {
   const d1 = createTestDb();
   d1.DB.exec(
@@ -219,7 +218,7 @@ test("historical VIP report facts expose derived scheduled attendance times", as
     "ALTER TABLE attendance_reporting_facts ADD COLUMN schedule_snapshot_json TEXT NOT NULL DEFAULT '{}'; ALTER TABLE attendance_reporting_facts ADD COLUMN data_quality_reason TEXT",
   );
   d1.DB.exec(`
-    ALTER TABLE employees ADD COLUMN specialties_json TEXT NOT NULL DEFAULT '[]';
+
     CREATE TABLE locations (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -370,7 +369,6 @@ test("historical VIP report facts expose derived scheduled attendance times", as
   assert.equal(snapshot.assignment.specialtyHistoryQuality, "unverified");
 });
 
-
 test("shift event selection excludes the preceding checkout and following check-in at shared boundaries", () => {
   const shift = {
     start: new Date("2026-04-04T06:00:00.000Z"),
@@ -404,7 +402,6 @@ test("shift event selection excludes the preceding checkout and following check-
     ["current-checkin", "current-checkout"],
   );
 });
-
 
 test("trusted automatic timestamps resolve both sides of 24-hour and rotation boundaries", () => {
   const boundary = "2026-04-04T06:00:00.000Z";
@@ -457,7 +454,6 @@ test("trusted automatic timestamps resolve both sides of 24-hour and rotation bo
   );
   assert.equal(rotationShift?.end.toISOString(), boundary);
 });
-
 
 test("automatic attendance loads shared HR leave schema metadata once per run", async () => {
   const d1 = createTestDb();

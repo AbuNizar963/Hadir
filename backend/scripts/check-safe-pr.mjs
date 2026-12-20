@@ -355,6 +355,57 @@ DROP TRIGGER IF EXISTS trg_attendance_reporting_source_after_events_update;
       const safeNotificationSeed = productionName === "0054_notification_preferences_and_roster_approval.sql"
         && stageName === productionName
         && notificationSeedStatements.length === 1;
+      const employeeConcurrencyTriggerNames = new Set([
+        "employee_profile_version_after_update",
+        "schedule_assignments_version_after_insert",
+        "schedule_assignments_version_after_update",
+        "schedule_assignments_version_after_delete",
+        "employee_checkout_policy_version_after_insert",
+        "employee_checkout_policy_version_after_update",
+        "employee_checkout_policy_version_after_delete",
+      ]);
+      const employeeConcurrencyAlterStatements = statements
+        .map(normalizeStatement)
+        .filter((statement) => statement.startsWith("ALTER TABLE employees ADD COLUMN "));
+      const actualEmployeeConcurrencyTriggers = statements
+        .map(normalizeStatement)
+        .filter((statement) =>
+          [...employeeConcurrencyTriggerNames].some((name) =>
+            statement.startsWith("CREATE TRIGGER IF NOT EXISTS " + name + " "),
+          ),
+        );
+      const actualEmployeeConcurrencyTriggerNames = actualEmployeeConcurrencyTriggers
+        .map((statement) => statement.match(/^CREATE TRIGGER IF NOT EXISTS ([a-z0-9_]+)/i)?.[1])
+        .filter(Boolean);
+      const employeeConcurrencyTriggerEnds = statements
+        .map(normalizeStatement)
+        .filter((statement) => statement === "END").length;
+      const safeEmployeeEditConcurrency = productionName === "0064_employee_edit_concurrency.sql"
+        && stageName === productionName
+        && productionSql === stageSql
+        && employeeConcurrencyAlterStatements.length === 2
+        && employeeConcurrencyAlterStatements.includes(
+          "ALTER TABLE employees ADD COLUMN profile_version TEXT NOT NULL DEFAULT 'initial'",
+        )
+        && employeeConcurrencyAlterStatements.includes(
+          "ALTER TABLE employees ADD COLUMN schedule_version TEXT NOT NULL DEFAULT 'initial'",
+        )
+        && actualEmployeeConcurrencyTriggers.length === employeeConcurrencyTriggerNames.size
+        && new Set(actualEmployeeConcurrencyTriggerNames).size === employeeConcurrencyTriggerNames.size
+        && employeeConcurrencyTriggerEnds === employeeConcurrencyTriggerNames.size
+        && actualEmployeeConcurrencyTriggers.every((statement) => {
+          const name = statement.match(/^CREATE TRIGGER IF NOT EXISTS ([a-z0-9_]+)/i)?.[1];
+          const versionColumn = name?.startsWith("schedule_assignments_")
+            ? "schedule_version"
+            : "profile_version";
+          const triggerBody = statement.split("BEGIN").slice(1).join("BEGIN");
+          return !!name
+            && employeeConcurrencyTriggerNames.has(name)
+            && statement.includes(`BEGIN UPDATE employees SET ${versionColumn} = lower(hex(randomblob(16))) WHERE id`)
+            && (statement.match(/\bUPDATE\s+employees\b/gi) || []).length === 1
+            && !/\b(?:INSERT|DELETE|REPLACE|DROP|ALTER)\b/i.test(triggerBody);
+        });
+      // These exact token-only triggers are the only approved non-index trigger DDL in 0064.
       // Exact trigger and seed allowlists keep append-only approval history and default rules additive.
       // Arbitrary migration DML remains blocked.
       // Arbitrary trigger DML remains blocked.
@@ -375,7 +426,13 @@ DROP TRIGGER IF EXISTS trg_attendance_reporting_source_after_events_update;
           || (safeNotificationApprovalTriggers
             && (notificationApprovalTriggerStatements.includes(normalized) || normalized === "END"))
           || (safeNotificationSeed
-            && notificationSeedStatements.includes(normalized));
+            && notificationSeedStatements.includes(normalized))
+          || (safeEmployeeEditConcurrency
+            && (
+              employeeConcurrencyAlterStatements.includes(normalized)
+              || actualEmployeeConcurrencyTriggers.includes(normalized)
+              || normalized === "END"
+            ));
       });
 
       // Permit a narrowly-scoped index-only cleanup only when a separate,
@@ -419,7 +476,7 @@ const safeReadOnlyD1Commands = [
   /^\s*npx\s+wrangler\s+d1\s+execute\s+["']?\$D1_DATABASE_NAME["']?\s+--remote\s+--json\s+--command\s+["']PRAGMA\s+table_info\((?:attendance_reporting_facts|employees)\)["']\s*>\s*\/tmp\/hadir-(?:attendance-reporting|employees)-columns\.json\s*$/i,
   /^\s*npx\s+wrangler\s+d1\s+execute\s+["']?\$D1_DATABASE_NAME["']?\s+--remote\s+--json\s+--command\s+["']SELECT\s+name\s+FROM\s+sqlite_master\s+WHERE\s+name\s+IN\s*\('employee_passkeys',\s*'webauthn_challenges',\s*'idx_employees_device_fingerprint',\s*'idx_employee_passkeys_employee',\s*'idx_webauthn_challenges_employee_kind',\s*'idx_attendance_reporting_facts_source',\s*'trg_attendance_reporting_source_after_insert',\s*'trg_attendance_reporting_source_after_events_update'\)\s+ORDER\s+BY\s+name["']\s*>\s*\/tmp\/hadir-attendance-source-objects-post\.json\s*$/i,
   /^\s*npx\s+wrangler\s+d1\s+execute\s+["']?\$D1_DATABASE_NAME["']?\s+--remote\s+--json\s+--command\s+["']SELECT\s+name\s+FROM\s+sqlite_master\s+WHERE\s+name\s+IN\s*\('employee_passkeys',\s*'webauthn_challenges',\s*'idx_employee_device_fingerprint',\s*'idx_employees_device_fingerprint',\s*'idx_employee_passkeys_employee',\s*'idx_webauthn_challenges_employee_kind',\s*'idx_attendance_reporting_facts_source',\s*'trg_attendance_reporting_source_after_insert',\s*'trg_attendance_reporting_source_after_events_update'\)\s+ORDER\s+BY\s+name["']\s*>\s*\/tmp\/hadir-attendance-source-objects-post\.json\s*$/i,
-  /^\s*npx\s+wrangler\s+d1\s+execute\s+["']?\$D1_DATABASE_NAME["']?\s+--remote\s+--json\s+--command\s+["']SELECT\s+name\s+FROM\s+sqlite_master\s+WHERE\s+name\s+IN\s*\('employee_passkeys',\s*'webauthn_challenges',\s*'idx_employee_device_fingerprint',\s*'idx_employees_device_fingerprint',\s*'idx_employee_passkeys_employee',\s*'idx_webauthn_challenges_employee_kind',\s*'idx_attendance_reporting_facts_source',\s*'idx_employees_directory_name_id',\s*'idx_employees_directory_org_name_id',\s*'idx_employees_directory_org_branch_name_id',\s*'idx_employees_directory_org_branch_department_name_id',\s*'trg_attendance_reporting_source_after_insert',\s*'trg_attendance_reporting_source_after_events_update'\)\s+ORDER\s+BY\s+name["']\s*>\s*\/tmp\/hadir-attendance-source-objects-post\.json\s*$/i,
+  /^\s*npx\s+wrangler\s+d1\s+execute\s+["']?\$D1_DATABASE_NAME["']?\s+--remote\s+--json\s+--command\s+["']SELECT\s+name\s+FROM\s+sqlite_master\s+WHERE\s+name\s+IN\s*\('employee_passkeys',\s*'webauthn_challenges',\s*'idx_employee_device_fingerprint',\s*'idx_employees_device_fingerprint',\s*'idx_employee_passkeys_employee',\s*'idx_webauthn_challenges_employee_kind',\s*'idx_attendance_reporting_facts_source',\s*'idx_employees_directory_name_id',\s*'idx_employees_directory_org_name_id',\s*'idx_employees_directory_org_branch_name_id',\s*'idx_employees_directory_org_branch_department_name_id',\s*'trg_attendance_reporting_source_after_insert',\s*'trg_attendance_reporting_source_after_events_update',\s*'employee_profile_version_after_update',\s*'schedule_assignments_version_after_insert',\s*'schedule_assignments_version_after_update',\s*'schedule_assignments_version_after_delete',\s*'employee_checkout_policy_version_after_insert',\s*'employee_checkout_policy_version_after_update',\s*'employee_checkout_policy_version_after_delete'\)\s+ORDER\s+BY\s+name["']\s*>\s*\/tmp\/hadir-attendance-source-objects-post\.json\s*$/i,
   /^\s*npx\s+wrangler\s+d1\s+export\s+hadir\s+--remote\s+--output\s+["']?\$backup_file["']?\s*$/i,
 ];
 const safeStageDryRunCommand = /^\s*(?:run:\s*)?npx\s+wrangler\s+deploy\s+--dry-run\s+--config\s+wrangler\.stage\.jsonc\s+--outdir\s+\/tmp\/hadir-stage-worker\s*$/i;

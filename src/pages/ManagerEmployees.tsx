@@ -547,7 +547,9 @@ const EmployeeCard = memo(
     a.e.gracePeriodMinutes === b.e.gracePeriodMinutes &&
     a.e.earlyCheckoutGraceMinutes === b.e.earlyCheckoutGraceMinutes &&
     JSON.stringify(a.e.specialties) === JSON.stringify(b.e.specialties) &&
-    a.e.avatar === b.e.avatar,
+    a.e.avatar === b.e.avatar &&
+    a.e.profileVersion === b.e.profileVersion &&
+    a.e.scheduleVersion === b.e.scheduleVersion,
 );
 export default function ManagerEmployees() {
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -558,6 +560,10 @@ export default function ManagerEmployees() {
   const [escapeEvents, setEscapeEvents] = useState<EscapeEvent[]>([]);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingProfileVersion, setEditingProfileVersion] =
+    useState<string | null>(null);
+  const [editingScheduleVersion, setEditingScheduleVersion] =
+    useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -959,6 +965,11 @@ export default function ManagerEmployees() {
         departmentId: form.departmentId || null,
         specialties,
       };
+      if (editingId && editingProfileVersion) {
+        payload.expectedProfileVersion = editingProfileVersion;
+        if (editingScheduleVersion)
+          payload.expectedScheduleVersion = editingScheduleVersion;
+      }
       if (pin) payload.pin = pin;
       let savedEmployeeId = editingId;
       let savedEmployee: Employee | null = null;
@@ -1043,6 +1054,8 @@ export default function ManagerEmployees() {
         );
       setForm(emptyForm);
       setEditingId(null);
+      setEditingProfileVersion(null);
+      setEditingScheduleVersion(null);
       setShowForm(false);
       void load(false);
       toast.success(
@@ -1061,6 +1074,8 @@ export default function ManagerEmployees() {
   };
   const edit = (e: Employee) => {
     setEditingId(e.id);
+    setEditingProfileVersion(e.profileVersion || null);
+    setEditingScheduleVersion(e.scheduleVersion || null);
     setForm(formFrom(e));
     setShowForm(true);
     setError(null);
@@ -1097,6 +1112,7 @@ export default function ManagerEmployees() {
         await updateBackendEmployee(e.id, {
           status: "active",
           lifecycleReason: "إعادة الموظف إلى العمل بعد عودته",
+          expectedProfileVersion: e.profileVersion,
         });
         await load(false);
       } else {

@@ -168,11 +168,12 @@ def verify_worker_deployment_migration_gate() -> None:
         "0061_employee_directory_order_indexes.sql",
         "0062_attendance_derivative_queue_recovery.sql",
         "0063_profile_image_cleanup_queue.sql",
+        "0064_employee_edit_concurrency.sql",
     ]
     require(
         configured == required,
         "deploy-api.yml migration preflight must require every runtime migration "
-        "from 0036 through 0050 plus 0052-0063, while leaving optional historical "
+        "from 0036 through 0050 plus 0052-0064, while leaving optional historical "
         "index cleanup 0051 outside the Worker runtime gate; "
         f"configured={configured}, required={required}",
     )
@@ -189,6 +190,7 @@ def verify_worker_deployment_migration_gate() -> None:
         "0061_employee_directory_order_indexes.sql",
         "0062_attendance_derivative_queue_recovery.sql",
         "0063_profile_image_cleanup_queue.sql",
+        "0064_employee_edit_concurrency.sql",
     ):
         require(
             production_migration_workflow.count(f'"{migration}"') == 2,
@@ -1132,6 +1134,13 @@ def main() -> None:
     )
 
     require("phone" in table_columns(db, "employees"), "0050 did not add employees.phone")
+    stage_concurrency = stage_dir / "0064_employee_edit_concurrency.sql"
+    require(stage_concurrency.is_file(), "Missing staged 0064 employee concurrency migration")
+    require(
+        stage_concurrency.read_text(encoding="utf-8")
+        == (MIGRATIONS / "0064_employee_edit_concurrency.sql").read_text(encoding="utf-8"),
+        "0064 production and stage migrations differ",
+    )
 
     integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
     require(integrity == "ok", f"SQLite integrity_check failed: {integrity}")

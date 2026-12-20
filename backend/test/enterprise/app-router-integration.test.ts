@@ -448,8 +448,7 @@ test("generic employee update cannot bypass the approved device rebind flow", as
       last_seen_at TEXT NOT NULL,
       revoked_at TEXT
     );
-    ALTER TABLE employees ADD COLUMN device_id TEXT;
-    ALTER TABLE employees ADD COLUMN device_label TEXT;
+
     ALTER TABLE employees ADD COLUMN device_fingerprint TEXT;
     ALTER TABLE employees ADD COLUMN device_binding_reset_at TEXT;
     ALTER TABLE employees ADD COLUMN device_bound_at TEXT;
@@ -501,7 +500,6 @@ test("generic employee update cannot bypass the approved device rebind flow", as
   assert.equal(employee.fingerprint, "trusted-fingerprint");
 });
 
-
 test("deleting a specialty clears it from every linked employee and preserves other specialties", async () => {
   const { DB, d1 } = createTestDb();
   d1.exec(`
@@ -516,7 +514,6 @@ test("deleting a specialty clears it from every linked employee and preserves ot
       revoked_at TEXT
     );
   `);
-  d1.exec("ALTER TABLE employees ADD COLUMN specialties_json TEXT NOT NULL DEFAULT '[]'");
   d1.exec(
     "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at) VALUES('specialty-owner','specialty-owner','hash','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z')",
   );
@@ -584,7 +581,7 @@ test("specialty rename and deletion preserve each employee's effective-dated ass
       last_seen_at TEXT NOT NULL,
       revoked_at TEXT
     );
-    ALTER TABLE employees ADD COLUMN specialties_json TEXT NOT NULL DEFAULT '[]';
+
     INSERT INTO admin_accounts(
       id,username,password_hash,name,role,active,created_at
     ) VALUES(
@@ -878,7 +875,7 @@ test("active employee PATCH route records location and specialty changes atomica
       lng REAL NOT NULL,
       radius_meters REAL NOT NULL
     );
-    ALTER TABLE employees ADD COLUMN specialties_json TEXT NOT NULL DEFAULT '[]';
+
     INSERT INTO admin_accounts(
       id,username,password_hash,name,role,active,created_at
     ) VALUES(

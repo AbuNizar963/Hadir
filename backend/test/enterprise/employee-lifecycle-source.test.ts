@@ -112,7 +112,7 @@ test("scoped administrator employee directory resolves archived lifecycle status
   assert.match(route, /SELECT COUNT\(\*\) AS count FROM employees\$\{scopeWhere\}/);
   assert.match(
     route,
-    /SELECT id,job_number,name,phone,status,device_id,device_label,created_at/,
+    /SELECT id,profile_version,schedule_version,job_number,name,phone,status,device_id,device_label,created_at/,
   );
   assert.doesNotMatch(route, /SELECT \* FROM employees/);
   assert.match(

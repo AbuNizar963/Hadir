@@ -164,6 +164,8 @@ function employeeOut(row: any, policyMinutes = 0, statusOverride?: string) {
   }
   return {
     id: String(row.id),
+    profileVersion: String(row.profile_version || ""),
+    scheduleVersion: String(row.schedule_version || ""),
     jobNumber: String(row.job_number || ""),
     name: String(row.name || ""),
     phone: String(row.phone || ""),
@@ -313,6 +315,34 @@ async function saveEmployee(
   if (!(await administratorCanAccessEmployee(env.DB, a, id)))
     return json({ error: "الموظف خارج نطاقك الإداري" }, 403, o);
 
+  const hasExpectedProfileVersion = Object.prototype.hasOwnProperty.call(
+    body,
+    "expectedProfileVersion",
+  );
+  const expectedProfileVersion = hasExpectedProfileVersion
+    ? String(body.expectedProfileVersion ?? "").trim()
+    : undefined;
+  if (hasExpectedProfileVersion && !expectedProfileVersion) {
+    return json(
+      { error: "نسخة بيانات الموظف المطلوبة غير صالحة", code: "EMPLOYEE_VERSION_REQUIRED" },
+      400,
+      o,
+    );
+  }
+  if (
+    expectedProfileVersion !== undefined &&
+    expectedProfileVersion !== String(current.profile_version || "")
+  ) {
+    return json(
+      {
+        error: "تم تعديل بيانات الموظف بواسطة مستخدم آخر. أعد تحميل البيانات ثم أعد تطبيق تعديلاتك.",
+        code: "EMPLOYEE_EDIT_CONFLICT",
+      },
+      409,
+      o,
+    );
+  }
+
   const nextScheduleType = String(
     body.scheduleType ?? current.schedule_type ?? "ADMIN",
   )
@@ -418,6 +448,36 @@ async function saveEmployee(
             .filter((day) => Number.isInteger(day) && day >= 0 && day <= 6)
             .sort((left, right) => left - right),
         ));
+
+  const hasExpectedScheduleVersion = Object.prototype.hasOwnProperty.call(
+    body,
+    "expectedScheduleVersion",
+  );
+  const expectedScheduleVersion = hasExpectedScheduleVersion
+    ? String(body.expectedScheduleVersion ?? "").trim()
+    : undefined;
+  if (expectedProfileVersion !== undefined && scheduleChanged) {
+    if (!expectedScheduleVersion) {
+      return json(
+        {
+          error: "نسخة جدول الموظف المطلوبة غير متاحة؛ أعد تحميل بيانات الموظف.",
+          code: "EMPLOYEE_SCHEDULE_VERSION_REQUIRED",
+        },
+        400,
+        o,
+      );
+    }
+    if (expectedScheduleVersion !== String(current.schedule_version || "")) {
+      return json(
+        {
+          error: "تم تعديل جدول دوام الموظف بواسطة مستخدم آخر. أعد تحميل الجدول ثم أعد تطبيق تعديلاتك.",
+          code: "EMPLOYEE_EDIT_CONFLICT",
+        },
+        409,
+        o,
+      );
+    }
+  }
 
   if (scheduleChanged) {
     const startTime = Object.prototype.hasOwnProperty.call(body, "workStartTime")
@@ -1004,14 +1064,43 @@ async function saveEmployee(
     return json({ ok: true, employee: employeeOut(current) }, 200, o);
 
   const timestamp = now();
+  const nextProfileVersion =
+    expectedProfileVersion !== undefined ? crypto.randomUUID() : null;
+  const profileGuardSql =
+    expectedProfileVersion !== undefined
+      ? " AND EXISTS (SELECT 1 FROM employees WHERE id=? AND profile_version=?)"
+      : "";
+  const profileInsertGuardSql =
+    expectedProfileVersion !== undefined
+      ? " WHERE EXISTS (SELECT 1 FROM employees WHERE id=? AND profile_version=?)"
+      : "";
+  const profileGuardBindings =
+    expectedProfileVersion !== undefined
+      ? [id, nextProfileVersion]
+      : [];
+
   try {
     const statements: D1PreparedStatement[] = [];
-    if (sets.length)
+    if (expectedProfileVersion !== undefined) {
+      const employeeSets = [...sets, "profile_version=?"];
+      const employeeValues = [...values, nextProfileVersion];
+      statements.push(
+        env.DB.prepare(
+          `UPDATE employees SET ${employeeSets.join(",")} WHERE id=? AND profile_version=?${scheduleChanged ? " AND schedule_version=?" : ""}`,
+        ).bind(
+          ...employeeValues,
+          id,
+          expectedProfileVersion,
+          ...(scheduleChanged ? [expectedScheduleVersion] : []),
+        ),
+      );
+    } else if (sets.length) {
       statements.push(
         env.DB.prepare(
           `UPDATE employees SET ${sets.join(",")} WHERE id=?`,
         ).bind(...values, id),
       );
+    }
     if (scheduleChanged) {
       const scheduleTable = await env.DB.prepare(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='schedule_assignments' LIMIT 1",
@@ -1044,7 +1133,7 @@ async function saveEmployee(
         if (previous?.effectiveFrom === systemDay) {
           statements.push(
             env.DB.prepare(
-              "UPDATE schedule_assignments SET effective_to=?,schedule_json=?,policy_version=?,created_at=?,created_by=?,reason=? WHERE id=?",
+              `UPDATE schedule_assignments SET effective_to=?,schedule_json=?,policy_version=?,created_at=?,created_by=?,reason=? WHERE id=?${profileGuardSql}`,
             ).bind(
               nextEffectiveTo,
               snapshot,
@@ -1053,14 +1142,15 @@ async function saveEmployee(
               a.id,
               reason,
               previous.id,
+              ...profileGuardBindings,
             ),
           );
         } else {
           if (previous) {
             statements.push(
               env.DB.prepare(
-                "UPDATE schedule_assignments SET effective_to=? WHERE id=?",
-              ).bind(addDays(systemDay, -1), previous.id),
+                `UPDATE schedule_assignments SET effective_to=? WHERE id=?${profileGuardSql}`,
+              ).bind(addDays(systemDay, -1), previous.id, ...profileGuardBindings),
             );
           } else {
             const historical = await env.DB.prepare(
@@ -1069,7 +1159,7 @@ async function saveEmployee(
             if (!historical) {
               statements.push(
                 env.DB.prepare(
-                  "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason,supersedes_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                  `INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason,supersedes_id) ${expectedProfileVersion !== undefined ? "SELECT ?,?,?,?,?,?,?,?,?,?" + profileInsertGuardSql : "VALUES(?,?,?,?,?,?,?,?,?,?)"}`,
                 ).bind(
                   crypto.randomUUID(),
                   id,
@@ -1081,13 +1171,14 @@ async function saveEmployee(
                   a.id,
                   "لقطة تاريخية قبل أول تغيير لجدول الموظف",
                   null,
+                  ...profileGuardBindings,
                 ),
               );
             }
           }
           statements.push(
             env.DB.prepare(
-              "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason,supersedes_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
+              `INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason,supersedes_id) ${expectedProfileVersion !== undefined ? "SELECT ?,?,?,?,?,?,?,?,?,?" + profileInsertGuardSql : "VALUES(?,?,?,?,?,?,?,?,?,?)"}`,
             ).bind(
               crypto.randomUUID(),
               id,
@@ -1099,6 +1190,7 @@ async function saveEmployee(
               a.id,
               reason,
               previous?.id || null,
+              ...profileGuardBindings,
             ),
           );
         }
@@ -1153,7 +1245,7 @@ async function saveEmployee(
         };
         statements.push(
           env.DB.prepare(
-            "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
+            `INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) ${expectedProfileVersion !== undefined ? "SELECT ?,?,?,?,?,?,?,?" + profileInsertGuardSql : "VALUES(?,?,?,?,?,?,?,?)"}`,
           ).bind(
             crypto.randomUUID(),
             id,
@@ -1163,11 +1255,12 @@ async function saveEmployee(
             lifecycleReason,
             a.id,
             timestamp,
+            ...profileGuardBindings,
           ),
         );
         statements.push(
           env.DB.prepare(
-            "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) VALUES(?,?,?,?,?,?,?)",
+            `INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) ${expectedProfileVersion !== undefined ? "SELECT ?,?,?,?,?,?,?" + profileInsertGuardSql : "VALUES(?,?,?,?,?,?,?)"}`,
           ).bind(
             crypto.randomUUID(),
             a.id,
@@ -1181,6 +1274,7 @@ async function saveEmployee(
               identityChanges,
             }),
             timestamp,
+            ...profileGuardBindings,
           ),
         );
       }
@@ -1188,11 +1282,33 @@ async function saveEmployee(
     if (policyMinutes !== undefined) {
       statements.push(
         env.DB.prepare(
-          "INSERT INTO employee_checkout_policies(employee_id,early_checkout_minutes,updated_at) VALUES(?,?,?) ON CONFLICT(employee_id) DO UPDATE SET early_checkout_minutes=excluded.early_checkout_minutes,updated_at=excluded.updated_at",
-        ).bind(id, policyMinutes, now()),
+          `INSERT INTO employee_checkout_policies(employee_id,early_checkout_minutes,updated_at) ${expectedProfileVersion !== undefined ? "SELECT ?,?,?" + profileInsertGuardSql : "VALUES(?,?,?)"} ON CONFLICT(employee_id) DO UPDATE SET early_checkout_minutes=excluded.early_checkout_minutes,updated_at=excluded.updated_at`,
+        ).bind(id, policyMinutes, now(), ...profileGuardBindings),
       );
     }
-    await env.DB.batch(statements);
+    const batchResults = await env.DB.batch(statements);
+    if (
+      expectedProfileVersion !== undefined &&
+      Number(batchResults[0]?.meta?.changes || 0) !== 1
+    ) {
+      const employeeStillExists = await env.DB.prepare(
+        "SELECT id FROM employees WHERE id=? LIMIT 1",
+      ).bind(id).first<{ id: string }>();
+      if (!employeeStillExists)
+        return json(
+          { error: "الموظف غير موجود", code: "EMPLOYEE_NOT_FOUND" },
+          404,
+          o,
+        );
+      return json(
+        {
+          error: "تم تعديل بيانات الموظف أو جدول دوامه بواسطة مستخدم آخر. لم يتم حفظ أي جزء من تعديلاتك؛ أعد تحميل البيانات ثم أعد المحاولة.",
+          code: "EMPLOYEE_EDIT_CONFLICT",
+        },
+        409,
+        o,
+      );
+    }
   } catch (error) {
     // A competing save may claim the same unique job number after the
     // preflight duplicate check but before this atomic batch commits.

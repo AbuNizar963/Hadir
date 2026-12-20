@@ -41,6 +41,8 @@ export interface AdminAccount {
 
 export interface Employee {
   id: string;
+  profileVersion?: string;
+  scheduleVersion?: string;
   jobNumber: string;
   name: string;
   phone?: string;
