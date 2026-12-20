@@ -129,7 +129,7 @@ async function dailyRosterActorScope(
   if (actor.role === "owner") return null;
   try {
     const row = await env.DB.prepare(
-      "SELECT a.organization_id AS organizationId,COALESCE(a.branch_id,d.branch_id) AS branchId,a.department_id AS departmentId FROM admin_accounts a LEFT JOIN departments d ON d.id=a.department_id AND d.organization_id=a.organization_id WHERE a.id=? AND a.active=1 LIMIT 1",
+      "SELECT organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
     ).bind(actor.id).first<DailyRosterDocumentScope>();
     if (!row?.organizationId) return null;
     return {
