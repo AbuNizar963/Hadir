@@ -82,6 +82,49 @@ test("daily attendance uses the schedule assignment effective on the report date
   assert.equal(employee.scheduledEnd, "2026-03-02T12:30:00.000Z");
 });
 
+test("daily attendance resolves the report timezone effective on the historical date", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec(`
+    INSERT INTO settings(key,value) VALUES('timezone','Europe/Berlin')
+      ON CONFLICT(key) DO UPDATE SET value=excluded.value;
+    INSERT INTO timezone_history(
+      id,timezone,effective_from,effective_to,reason,changed_by,created_at
+    ) VALUES(
+      'historical-report-zone','Asia/Damascus','2026-01-01T00:00:00.000Z',
+      NULL,'historical report timezone regression','owner','2026-01-01T00:00:00.000Z'
+    );
+    INSERT INTO employee_lifecycle_events(
+      id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at
+    ) VALUES(
+      'emp-1-zone-hire','emp-1','HIRE','2026-01-01','{}','hire','owner',
+      '2026-01-01T00:00:00.000Z'
+    );
+    INSERT INTO schedule_assignments(
+      id,employee_id,effective_from,effective_to,schedule_json,policy_version,
+      created_at,created_by,reason
+    ) VALUES(
+      'emp-1-zone-schedule','emp-1','2026-01-01',NULL,
+      '{"kind":"FIXED","workDays":[0,1,2,3,4,5,6],"segments":[{"start":"07:30","end":"15:30"}],"graceMinutes":5}',
+      'p1','2026-01-01T00:00:00.000Z','owner','historical timezone regression'
+    );
+  `);
+
+  const response = await handleDailyStatus(
+    request("/api/manager/daily-status?date=2026-03-02"),
+    { DB: d1.DB as any, APP_TIMEZONE: "Europe/Berlin" },
+    owner,
+    false,
+    undefined,
+    new Date("2026-03-03T12:00:00.000Z"),
+  );
+  assert.equal(response.status, 200);
+  const payload = await response.json() as any;
+  const employee = payload.employees.find((row: any) => row.employeeId === "emp-1");
+  assert.equal(payload.timezone, "Asia/Damascus");
+  assert.equal(employee.scheduledStart, "2026-03-02T04:30:00.000Z");
+});
+
 test("daily attendance includes employees active on the report date despite current termination", async () => {
   const d1 = createTestDb({ allowInactiveEmployeeStatus: true });
   seed(d1);
