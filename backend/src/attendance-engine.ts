@@ -85,6 +85,7 @@ type EmployeeRow = {
   id: string;
   name: string;
   jobNumber: string;
+  phone?: string | null;
   status: string;
   scheduleType: string;
   workStartTime: string | null;
@@ -103,6 +104,7 @@ type EmployeeRow = {
   scheduleHistoryQuality?: "current-day" | "effective-dated" | "unverified";
   nameHistoryQuality?: "current-day" | "lifecycle-reconstructed" | "unverified";
   jobNumberHistoryQuality?: "current-day" | "lifecycle-reconstructed" | "unverified";
+  phoneHistoryQuality?: "current-day" | "lifecycle-reconstructed" | "unverified";
 };
 /**
  * Apply an effective-dated schedule snapshot without consulting mutable
@@ -257,7 +259,7 @@ export function resolveEmployeeStatusOnDay(
  * (empty) rather than being fabricated from today's employee record.
  */
 export function reconstructEmployeeIdentityOnDay<
-  T extends { name: string; jobNumber: string },
+  T extends { name: string; jobNumber: string; phone?: string | null },
 >(
   employee: T,
   events: Array<{ eventType: string; effectiveDate: string; dataJson: string; createdAt?: string; id?: string }>,
@@ -266,10 +268,12 @@ export function reconstructEmployeeIdentityOnDay<
 ): T & {
   nameHistoryQuality: "current-day" | "lifecycle-reconstructed" | "unverified";
   jobNumberHistoryQuality: "current-day" | "lifecycle-reconstructed" | "unverified";
+  phoneHistoryQuality: "current-day" | "lifecycle-reconstructed" | "unverified";
 } {
   const identity = { ...employee };
   let hasNameHistory = false;
   let hasJobNumberHistory = false;
+  let hasPhoneHistory = false;
   const ordered = [...events].sort(
     (a, b) =>
       String(b.effectiveDate).localeCompare(String(a.effectiveDate)) ||
@@ -297,6 +301,10 @@ export function reconstructEmployeeIdentityOnDay<
         !Array.isArray(jobNumberChangeForHistory)) {
       hasJobNumberHistory = true;
     }
+    const phoneChange = identityChanges.phone;
+    if (phoneChange && typeof phoneChange === "object" && !Array.isArray(phoneChange)) {
+      hasPhoneHistory = true;
+    }
     if (nameChange && typeof nameChange === "object" && !Array.isArray(nameChange) &&
         Object.prototype.hasOwnProperty.call(nameChange, "from")) {
       identity.name = String((nameChange as Record<string, unknown>).from ?? "");
@@ -305,6 +313,10 @@ export function reconstructEmployeeIdentityOnDay<
     if (jobNumberChange && typeof jobNumberChange === "object" && !Array.isArray(jobNumberChange) &&
         Object.prototype.hasOwnProperty.call(jobNumberChange, "from")) {
       identity.jobNumber = String((jobNumberChange as Record<string, unknown>).from ?? "");
+    }
+    if (phoneChange && typeof phoneChange === "object" && !Array.isArray(phoneChange) &&
+        Object.prototype.hasOwnProperty.call(phoneChange, "from")) {
+      identity.phone = String((phoneChange as Record<string, unknown>).from ?? "");
     }
   }
   return {
@@ -315,6 +327,9 @@ export function reconstructEmployeeIdentityOnDay<
     jobNumberHistoryQuality: day === currentDay
       ? "current-day"
       : hasJobNumberHistory ? "lifecycle-reconstructed" : "unverified",
+    phoneHistoryQuality: day === currentDay
+      ? "current-day"
+      : hasPhoneHistory ? "lifecycle-reconstructed" : "unverified",
   };
 }
 
@@ -731,14 +746,30 @@ export async function handleDailyStatus(
         total: 0, counts: {}, rosterCounts: {}, employees: [], restEmployees: [],
       });
     }
+    const employeeColumnRows = await env.DB.prepare(
+      "PRAGMA table_info(employees)",
+    ).all<{ name: string }>();
+    const hasPhoneColumn = (employeeColumnRows.results || []).some(
+      (column) => column.name === "phone",
+    );
     const employeeQuery = await env.DB.prepare(
-      "SELECT e.id,e.name,e.job_number AS jobNumber,e.status,e.schedule_type AS scheduleType,e.work_start_time AS workStartTime,e.work_end_time AS workEndTime,e.work_days_json AS workDaysJson,e.rotation_start_date AS rotationStartDate,e.rotation_days_on AS rotationDaysOn,e.rotation_days_off AS rotationDaysOff,e.rotation_daily_attendance_enabled AS rotationDailyAttendanceEnabled,e.rotation_daily_attendance_time AS rotationDailyAttendanceTime,e.rotation_daily_attendance_grace_minutes AS rotationDailyAttendanceGraceMinutes,e.grace_period_minutes AS gracePeriodMinutes,e.is_vip AS isVip,e.auto_check_in AS autoCheckIn,e.auto_check_out AS autoCheckOut FROM employees e WHERE (? != 'staff' OR e.id=?) AND e.id=COALESCE(NULLIF(?, ''), e.id) ORDER BY e.name",
+      `SELECT e.id,e.name,e.job_number AS jobNumber,
+              ${hasPhoneColumn ? "e.phone" : "NULL"} AS phone,
+              e.status,e.schedule_type AS scheduleType,
+              e.work_start_time AS workStartTime,e.work_end_time AS workEndTime,
+              e.work_days_json AS workDaysJson,e.rotation_start_date AS rotationStartDate,
+              e.rotation_days_on AS rotationDaysOn,e.rotation_days_off AS rotationDaysOff,
+              e.rotation_daily_attendance_enabled AS rotationDailyAttendanceEnabled,
+              e.rotation_daily_attendance_time AS rotationDailyAttendanceTime,
+              e.rotation_daily_attendance_grace_minutes AS rotationDailyAttendanceGraceMinutes,
+              e.grace_period_minutes AS gracePeriodMinutes,e.is_vip AS isVip,
+              e.auto_check_in AS autoCheckIn,e.auto_check_out AS autoCheckOut
+         FROM employees e
+        WHERE (? != 'staff' OR e.id=?)
+          AND e.id=COALESCE(NULLIF(?, ''), e.id)
+        ORDER BY e.name`,
     )
-      .bind(
-        String(actor.role),
-        String(actor.id),
-        requestedEmployeeId,
-      )
+      .bind(String(actor.role), String(actor.id), requestedEmployeeId)
       .all<EmployeeRow>();
     const requestQuery = await env.DB.prepare(
       `
@@ -1692,6 +1723,8 @@ export async function handleDailyStatus(
         scheduleHistoryQuality: employee.scheduleHistoryQuality || "current-day",
         nameHistoryQuality: employee.nameHistoryQuality || "current-day",
         jobNumberHistoryQuality: employee.jobNumberHistoryQuality || "current-day",
+        phone: String(employee.phone || ""),
+        phoneHistoryQuality: employee.phoneHistoryQuality || "current-day",
         checkInAt: centralCheckInAt,
         checkOutAt: centralCheckOutAt,
         rotationPeriodCheckInAt,
