@@ -259,7 +259,18 @@ async function leaveDaysFor(
   timezone: string,
 ): Promise<Set<string>> {
   const legacyRows = await env.DB.prepare(
-    "SELECT start_date AS startDate,end_date AS endDate,created_at AS createdAt FROM requests WHERE employee_id=? AND status IN ('approved','confirmed') AND type IN ('leave','permission') AND (start_date IS NOT NULL OR created_at IS NOT NULL)",
+    `SELECT r.start_date AS startDate,r.end_date AS endDate,r.created_at AS createdAt
+       FROM requests r
+      WHERE r.employee_id=?
+        AND r.status IN ('approved','confirmed')
+        AND (r.type='leave' OR (
+          r.type='permission'
+          AND NOT EXISTS (
+            SELECT 1 FROM request_time_intervals interval
+             WHERE interval.request_id=r.id
+          )
+        ))
+        AND (r.start_date IS NOT NULL OR r.created_at IS NOT NULL)`,
   )
     .bind(employeeId)
     .all<{
@@ -333,12 +344,29 @@ async function leaveIntervalsFor(
 ): Promise<ApprovedLeaveInterval[]> {
   const from = localDateTimeToInstant(fromDay, "00:00", timezone).instant.toISOString();
   const to = localDateTimeToInstant(addDays(toDay, 1), "00:00", timezone).instant.toISOString();
-  const rows = await env.DB.prepare(
-    "SELECT r.id AS requestId,r.start_at AS startAt,COALESCE(r.effective_end_at,r.actual_return_at,r.end_at) AS endAt FROM hr_leave_requests r INNER JOIN hr_leave_types t ON t.id=r.leave_type_id WHERE r.employee_id=? AND t.unit='hour' AND (r.status IN ('approved','extended','partially_cancelled') OR r.completed_at IS NOT NULL OR r.actual_return_at IS NOT NULL) AND r.start_at < ? AND COALESCE(r.effective_end_at,r.actual_return_at,r.end_at) > ? ORDER BY r.start_at,r.id",
-  )
-    .bind(employeeId, to, from)
-    .all<ApprovedLeaveInterval>();
-  return (rows.results || []).filter((row) => {
+  const [legacyRows, hrRows] = await Promise.all([
+    env.DB.prepare(
+      `SELECT interval.request_id AS requestId,
+              interval.start_at AS startAt,
+              interval.end_at AS endAt
+         FROM request_time_intervals interval
+         INNER JOIN requests request ON request.id=interval.request_id
+        WHERE request.employee_id=?
+          AND request.type='permission'
+          AND request.status IN ('approved','confirmed')
+          AND interval.start_at < ?
+          AND interval.end_at > ?
+        ORDER BY interval.start_at,interval.request_id`,
+    )
+      .bind(employeeId, to, from)
+      .all<ApprovedLeaveInterval>(),
+    env.DB.prepare(
+      "SELECT r.id AS requestId,r.start_at AS startAt,COALESCE(r.effective_end_at,r.actual_return_at,r.end_at) AS endAt FROM hr_leave_requests r INNER JOIN hr_leave_types t ON t.id=r.leave_type_id WHERE r.employee_id=? AND t.unit='hour' AND (r.status IN ('approved','extended','partially_cancelled') OR r.completed_at IS NOT NULL OR r.actual_return_at IS NOT NULL) AND r.start_at < ? AND COALESCE(r.effective_end_at,r.actual_return_at,r.end_at) > ? ORDER BY r.start_at,r.id",
+    )
+      .bind(employeeId, to, from)
+      .all<ApprovedLeaveInterval>(),
+  ]);
+  return [...(legacyRows.results || []), ...(hrRows.results || [])].filter((row) => {
     const start = Date.parse(row.startAt);
     const end = Date.parse(row.endAt);
     return Number.isFinite(start) && Number.isFinite(end) && end > start;
