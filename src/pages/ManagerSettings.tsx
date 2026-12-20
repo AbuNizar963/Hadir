@@ -583,7 +583,7 @@ export default function ManagerSettings() {
           );
           return;
         }
-        const settingsToSave = { ...next };
+        const settingsToSave: Partial<Settings> = { ...next };
         delete settingsToSave.timezone;
         await saveBackendSettings(settingsToSave);
         if (timezoneChanged) {
