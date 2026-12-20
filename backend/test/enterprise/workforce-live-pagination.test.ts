@@ -4,7 +4,7 @@ import { handleWorkforce } from "../../src/workforce";
 
 test("workforce live paginates employees and keeps global summary totals", async () => {
   const employeeQuery =
-    "SELECT id,job_number AS jobNumber,name,status,role,work_start_time AS workStartTime";
+    "SELECT e.id,e.job_number AS jobNumber,e.name,e.status,e.role";
   let employeeSql = "";
   const db = {
     prepare(sql: string) {
@@ -20,9 +20,12 @@ test("workforce live paginates employees and keeps global summary totals", async
                     { id: "emp-22", name: "Employee 22", status: "inactive" },
                   ],
                 };
+              if (sql.includes("GROUP BY type"))
+                return { results: [{ type: "check-in", count: 7 }] };
               return { results: [] };
             },
             async first() {
+              if (sql.includes("COUNT(*) AS total")) return { total: 45, active: 40 };
               return null;
             },
             async run() {
@@ -64,7 +67,7 @@ test("workforce live paginates employees and keeps global summary totals", async
     checkedIn: 7,
     checkedOut: 0,
   });
-  assert.match(employeeSql, /ORDER BY name,id LIMIT \? OFFSET \?/);
+  assert.match(employeeSql, /ORDER BY e\.name,e\.id\s+LIMIT \? OFFSET \?/);
 });
 
 test("workforce live rejects unsafe pagination values", async () => {
@@ -94,7 +97,7 @@ test("workforce live defaults to 20 employees when pagination is omitted", async
     prepare(sql: string) {
       return {
         bind(...args: unknown[]) {
-          if (sql.includes("FROM employees ORDER BY name,id")) {
+          if (sql.includes("FROM employees e") && sql.includes("ORDER BY e.name,e.id")) {
             employeeBindings = args;
           }
           return {
@@ -102,6 +105,7 @@ test("workforce live defaults to 20 employees when pagination is omitted", async
               return { results: [] };
             },
             async first() {
+              if (sql.includes("COUNT(*) AS total")) return { total: 45, active: 40 };
               return null;
             },
           };
@@ -132,5 +136,5 @@ test("workforce live defaults to 20 employees when pagination is omitted", async
     total: 45,
     totalPages: 3,
   });
-  assert.deepEqual(employeeBindings, [20, 0]);
+  assert.deepEqual(employeeBindings, ["manager", "manager-1", 20, 0]);
 });
