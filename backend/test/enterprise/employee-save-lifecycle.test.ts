@@ -1218,3 +1218,106 @@ test("schedule edits fail closed when effective-dated schedule history is unavai
   assert.equal(employee?.workStartTime, "08:00");
   assert.equal(employee?.workEndTime, "16:00");
 });
+
+
+test("employee save reports a job-number conflict when a concurrent save wins after preflight", async () => {
+  const d1 = createTestDb();
+  d1.d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_type TEXT NOT NULL,
+      role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS employee_checkout_policies (
+      employee_id TEXT PRIMARY KEY,
+      early_checkout_minutes INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
+    INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at)
+      VALUES('owner-job-race','owner-job-race','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z');
+    INSERT INTO employees(id,job_number,name,status)
+      VALUES('emp-job-race','910','الموظف الأصلي','active');
+  `);
+
+  const token = "employee-job-number-race-test-token";
+  const timestamp = new Date().toISOString();
+  await d1.DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind(
+    "session-job-race",
+    "owner-job-race",
+    "admin",
+    "owner",
+    await tokenHash(token),
+    timestamp,
+    timestamp,
+  ).run();
+
+  const originalBatch = d1.DB.batch.bind(d1.DB);
+  let competingSaveApplied = false;
+  (d1.DB as any).batch = async (statements: any[]) => {
+    // Simulate another request committing the same job number after this
+    // request's preflight duplicate query but before its own D1 batch.
+    await d1.DB.prepare(
+      "INSERT INTO employees(id,job_number,name,status) VALUES(?,?,?,?)",
+    ).bind(
+      "emp-job-race-winner",
+      "911",
+      "موظف آخر",
+      "active",
+    ).run();
+    competingSaveApplied = true;
+    return originalBatch(statements);
+  };
+
+  const response = await employeeSaveGateway.fetch(
+    new Request("https://hadir.test/api/employees/emp-job-race", {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        jobNumber: "911",
+        name: "اسم يجب ألا يُحفظ",
+        status: "suspended",
+        earlyCheckoutGraceMinutes: 20,
+      }),
+    }),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(competingSaveApplied, true);
+  assert.equal(response.status, 409);
+  const body = await response.json() as { code?: string; error?: string };
+  assert.equal(body.code, "EMPLOYEE_JOB_NUMBER_CONFLICT");
+  assert.equal(body.error, "الرقم الوظيفي مستخدم من موظف آخر");
+
+  const originalEmployee = await d1.DB.prepare(
+    "SELECT job_number,name,status FROM employees WHERE id='emp-job-race'",
+  ).first<any>();
+  assert.equal(originalEmployee?.job_number, "910");
+  assert.notEqual(originalEmployee?.name, "اسم يجب ألا يُحفظ");
+  assert.equal(originalEmployee?.status, "active");
+
+  const lifecycleEvents = await d1.DB.prepare(
+    "SELECT COUNT(*) AS count FROM employee_lifecycle_events WHERE employee_id='emp-job-race'",
+  ).first<any>();
+  assert.equal(Number(lifecycleEvents?.count || 0), 0);
+
+  const auditEvents = await d1.DB.prepare(
+    "SELECT COUNT(*) AS count FROM enterprise_audit_log WHERE subject='emp-job-race'",
+  ).first<any>();
+  assert.equal(Number(auditEvents?.count || 0), 0);
+
+  const checkoutPolicy = await d1.DB.prepare(
+    "SELECT early_checkout_minutes FROM employee_checkout_policies WHERE employee_id='emp-job-race'",
+  ).first<any>();
+  assert.equal(checkoutPolicy, null);
+});
