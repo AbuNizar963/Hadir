@@ -169,6 +169,45 @@ test("daily roster approval requires a scoped manager submission and owner decis
   ]);
 });
 
+test("monthly roster assignments and templates roll back together when one template write fails", async () => {
+  const { DB, d1 } = createTestDb();
+  seedEmployee(d1);
+  d1.exec(`
+    CREATE TRIGGER reject_second_daily_roster_template
+    BEFORE INSERT ON daily_roster_templates
+    WHEN NEW.specialty='طوارئ'
+    BEGIN
+      SELECT RAISE(ABORT, 'forced monthly roster template failure');
+    END;
+  `);
+
+  const response = await handleEnterpriseApi(
+    jsonRequest("https://hadir.test/api/enterprise/rosters/daily", "PUT", {
+      month: "2026-12",
+      specialties: ["تمريض", "طوارئ"],
+      assignments: [
+        { rosterDate: "2026-12-02", specialty: "تمريض", employeeId: "employee-1" },
+        { rosterDate: "2026-12-18", specialty: "طوارئ", employeeId: "employee-1" },
+      ],
+      template: { title: "جدول المناوبات", dailyPages: true },
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+
+  assert.equal(response?.status, 500);
+  assert.match(String(((await response!.json()) as any).error), /لم تُعتمد التغييرات/);
+  const assignmentCount = d1.db.prepare(
+    "SELECT COUNT(*) AS count FROM daily_roster_assignments",
+  ).get() as { count: number };
+  const templateCount = d1.db.prepare(
+    "SELECT COUNT(*) AS count FROM daily_roster_templates",
+  ).get() as { count: number };
+  assert.equal(Number(assignmentCount.count), 0);
+  assert.equal(Number(templateCount.count), 0);
+});
+
 test("daily roster API denies staff reads and writes", async () => {
   const { DB } = createTestDb();
   const staff = { id: "employee-1", name: "Employee", role: "staff" as const };

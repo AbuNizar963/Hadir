@@ -988,47 +988,62 @@ export async function handleEnterpriseApi(
         }
       }
 
-      let count = 0;
-      for (const item of preparedRows) {
+      const statements = preparedRows.map((item) => {
         const now = new Date().toISOString();
-        await env.DB.prepare(
+        return env.DB.prepare(
           `INSERT INTO daily_roster_assignments
            (id,roster_date,specialty,employee_id,position,phone,notes,sort_order,created_at,created_by,updated_at)
            VALUES(?,?,?,?,?,?,?,?,?,?,?)
            ON CONFLICT(roster_date,specialty,employee_id) DO UPDATE SET
              position=excluded.position,phone=excluded.phone,notes=excluded.notes,
              sort_order=excluded.sort_order,updated_at=excluded.updated_at`,
-        )
-          .bind(
-            `${item.date}:${item.specialty}:${item.employeeId}`,
-            item.date,
-            item.specialty,
-            item.employeeId,
-            String(item.row.position || item.specialty),
-            String(item.employee.phone || "").trim().slice(0, 32),
-            String(item.row.notes || ""),
-            Number(item.row.sortOrder || 0),
-            now,
-            currentActor.id,
-            now,
-          )
-          .run();
-        count += 1;
-      }
+        ).bind(
+          `${item.date}:${item.specialty}:${item.employeeId}`,
+          item.date,
+          item.specialty,
+          item.employeeId,
+          String(item.row.position || item.specialty),
+          String(item.employee.phone || "").trim().slice(0, 32),
+          String(item.row.notes || ""),
+          Number(item.row.sortOrder || 0),
+          now,
+          currentActor.id,
+          now,
+        );
+      });
       if (input.template && typeof input.template === "object" && !Array.isArray(input.template)) {
         const templateTargets = hasSpecialties
           ? specialties
           : [specialty];
         const now = new Date().toISOString();
         for (const templateSpecialty of templateTargets) {
-          await env.DB.prepare(
-            `INSERT INTO daily_roster_templates(id,specialty,config_json,updated_at,updated_by)
-             VALUES(?,?,?,?,?) ON CONFLICT(specialty) DO UPDATE SET config_json=excluded.config_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by`,
-          )
-            .bind(`template:${templateSpecialty}`, templateSpecialty, JSON.stringify(input.template), now, currentActor.id)
-            .run();
+          statements.push(
+            env.DB.prepare(
+              `INSERT INTO daily_roster_templates(id,specialty,config_json,updated_at,updated_by)
+               VALUES(?,?,?,?,?) ON CONFLICT(specialty) DO UPDATE SET config_json=excluded.config_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by`,
+            ).bind(
+              `template:${templateSpecialty}`,
+              templateSpecialty,
+              JSON.stringify(input.template),
+              now,
+              currentActor.id,
+            ),
+          );
         }
       }
+      if (statements.length) {
+        try {
+          await env.DB.batch(statements);
+        } catch (error) {
+          console.error("[daily-roster] monthly save batch failed", error);
+          return json(
+            { error: "تعذر حفظ جدول المناوبات بالكامل؛ لم تُعتمد التغييرات." },
+            500,
+            origin,
+          );
+        }
+      }
+      const count = preparedRows.length;
       return json({ ok: true, month, specialty, specialties: hasSpecialties ? specialties : [specialty], count }, 200, origin);
     }
     if (!employeeId && input.template && typeof input.template === "object") {
