@@ -77,6 +77,49 @@ test("daily attendance uses the schedule assignment effective on the report date
   assert.equal(employee.scheduledEnd, "2026-03-02T12:30:00.000Z");
 });
 
+test("daily attendance includes employees active on the report date despite current termination", async () => {
+  const d1 = createTestDb({ allowInactiveEmployeeStatus: true });
+  seed(d1);
+  d1.DB.exec(`
+    UPDATE employees SET status='inactive' WHERE id='emp-1';
+    INSERT INTO employee_lifecycle_events(
+      id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at
+    ) VALUES
+      ('emp-1-start','emp-1','START','2026-01-01','{}','start','owner','2026-01-01T00:00:00.000Z'),
+      ('emp-1-terminate','emp-1','TERMINATE','2026-03-10','{}','termination','owner','2026-03-10T00:00:00.000Z');
+  `);
+
+  const historical = await handleDailyStatus(
+    request("/api/manager/daily-status?date=2026-03-02"),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" },
+    owner,
+    false,
+    "Asia/Damascus",
+    new Date("2026-03-12T12:00:00.000Z"),
+  );
+  assert.equal(historical.status, 200);
+  const historicalPayload = await historical.json() as any;
+  assert.ok(
+    historicalPayload.employees.some((row: any) => row.employeeId === "emp-1"),
+    "employee should be included while the lifecycle ledger says active",
+  );
+
+  const afterTermination = await handleDailyStatus(
+    request("/api/manager/daily-status?date=2026-03-11"),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" },
+    owner,
+    false,
+    "Asia/Damascus",
+    new Date("2026-03-12T12:00:00.000Z"),
+  );
+  assert.equal(afterTermination.status, 200);
+  const afterTerminationPayload = await afterTermination.json() as any;
+  assert.ok(
+    !afterTerminationPayload.employees.some((row: any) => row.employeeId === "emp-1"),
+    "employee should be excluded after the effective termination date",
+  );
+});
+
 test("enterprise API rejects anonymous access", async () => {
   const d1 = createTestDb();
   seed(d1);
