@@ -337,8 +337,22 @@ export function combineEvaluations(
   for (const evaluation of evaluations) {
     if (statusPriority[evaluation.status] > statusPriority[status]) status = evaluation.status;
   }
-  const withActual = evaluations.find((item) => item.actualStart);
-  const scheduled = evaluations.find((item) => item.scheduledStart);
+  const actualStarts = evaluations
+    .map((item) => item.actualStart)
+    .filter((value): value is string => Boolean(value))
+    .sort((left, right) => Date.parse(left) - Date.parse(right));
+  const actualEnds = evaluations
+    .map((item) => item.actualEnd)
+    .filter((value): value is string => Boolean(value))
+    .sort((left, right) => Date.parse(left) - Date.parse(right));
+  const scheduledStarts = evaluations
+    .map((item) => item.scheduledStart)
+    .filter((value): value is string => Boolean(value))
+    .sort((left, right) => Date.parse(left) - Date.parse(right));
+  const scheduledEnds = evaluations
+    .map((item) => item.scheduledEnd)
+    .filter((value): value is string => Boolean(value))
+    .sort((left, right) => Date.parse(right) - Date.parse(left));
   return {
     employeeId: employee.id,
     employeeName: employee.name,
@@ -346,10 +360,10 @@ export function combineEvaluations(
     attendanceDay: day,
     status,
     scheduled: evaluations.length > 0,
-    actualStart: withActual?.actualStart || null,
-    actualEnd: withActual?.actualEnd || null,
-    scheduledStart: scheduled?.scheduledStart || null,
-    scheduledEnd: scheduled?.scheduledEnd || null,
+    actualStart: actualStarts[0] || null,
+    actualEnd: actualEnds[actualEnds.length - 1] || null,
+    scheduledStart: scheduledStarts[0] || null,
+    scheduledEnd: scheduledEnds[0] || null,
     minutes,
     exceptions: [...exceptions].sort(),
     shiftIds: evaluations.map((item) => item.shiftId),
