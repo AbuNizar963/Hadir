@@ -1,7 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createTestDb } from "./d1";
-import { ingestTimeEvent } from "../../src/enterprise/repository";
+import {
+  appendCorrection,
+  ingestTimeEvent,
+} from "../../src/enterprise/repository";
 import { materializeDay } from "../../src/professional-attendance-fact-builder";
 import { handleProfessionalAttendanceReport } from "../../src/professional-attendance-report-api";
 import {
@@ -229,6 +232,17 @@ test("split-shift materialization preserves raw event provenance and excludes re
     });
     assert.ok("event" in result);
   }
+  const correction = await appendCorrection(DB as any, {
+    correctionId: "split-gap-correction",
+    eventId: "split-gap-in",
+    action: "AMEND",
+    reason: "تصحيح وقت تسجيل داخل فترة الراحة",
+    actorId: "owner",
+    actorName: "Owner",
+    replacement: { occurredAt: "2026-03-02T09:31:00.000Z" },
+    createdAt: "2026-03-02T20:01:00.000Z",
+  });
+  assert.ok("correction" in correction);
 
   const written = await materializeDay(
     { DB: DB as any },
@@ -266,6 +280,7 @@ test("split-shift materialization preserves raw event provenance and excludes re
   assert.equal(snapshot.enterprise.scheduleAssignment.schedule.kind, "SPLIT");
   assert.equal(snapshot.enterprise.segments.length, 2);
   assert.deepEqual(snapshot.enterprise.rawEventIds, sourceEvents.map((item) => item[0]));
+  assert.deepEqual(snapshot.enterprise.correctionIds, ["split-gap-correction"]);
   assert.deepEqual(snapshot.enterprise.unassignedEventIds, [
     "split-gap-in",
     "split-gap-out",
@@ -292,8 +307,9 @@ test("split-shift materialization preserves raw event provenance and excludes re
   assert.equal(response.status, 200);
   const detail = await response.json() as any;
   assert.deepEqual(detail.trace.rawTimeEventIds, sourceEvents.map((item) => item[0]));
+  assert.deepEqual(detail.trace.correctionIds, ["split-gap-correction"]);
   assert.equal(detail.sources.rawEvents.length, 6);
-  assert.equal(detail.sources.eventCorrections.length, 0);
+  assert.equal(detail.sources.eventCorrections.length, 1);
 });
 
 test("missing daily-status facts are queued and rebuilt idempotently", async () => {
