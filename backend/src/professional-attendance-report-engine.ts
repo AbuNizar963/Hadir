@@ -1257,22 +1257,39 @@ export async function buildProfessionalAttendanceReport(
     // The rebuild upserts current facts first. Only after every requested day
     // has completed successfully do we remove rows that are still stale
     // (for example, facts for employees no longer eligible on those dates).
+    const deleteEmployeeFilter = employeeId ? " AND employee_id=?" : "";
     const deleteQuery = env.DB.prepare(
-      `DELETE FROM attendance_reporting_facts WHERE attendance_day>=? AND attendance_day<=? AND (COALESCE(timezone,'')<>? OR calculation_version<>?)${employeeFilter}`,
+      `DELETE FROM attendance_reporting_facts
+        WHERE attendance_day>=?
+          AND attendance_day<=?
+          AND (
+            calculation_version<>?
+            OR COALESCE(timezone,'')<>COALESCE(
+              (
+                SELECT history.timezone
+                  FROM timezone_history AS history
+                 WHERE history.effective_from<=(attendance_reporting_facts.attendance_day || 'T12:00:00.000Z')
+                   AND (history.effective_to IS NULL OR history.effective_to>(attendance_reporting_facts.attendance_day || 'T12:00:00.000Z'))
+                 ORDER BY history.effective_from DESC
+                 LIMIT 1
+              ),
+              ?
+            )
+          )${deleteEmployeeFilter}`,
     );
     if (employeeId) {
       await deleteQuery
         .bind(
           from,
           to,
-          timezone,
           PROFESSIONAL_FACT_CALCULATION_VERSION,
+          timezone,
           employeeId,
         )
         .run();
     } else {
       await deleteQuery
-        .bind(from, to, timezone, PROFESSIONAL_FACT_CALCULATION_VERSION)
+        .bind(from, to, PROFESSIONAL_FACT_CALCULATION_VERSION, timezone)
         .run();
     }
 
