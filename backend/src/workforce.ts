@@ -39,12 +39,6 @@ function b64(data: ArrayBuffer | Uint8Array) {
   for (const b of bytes) s += String.fromCharCode(b);
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
-function ub64(v: string) {
-  const p =
-    v.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((v.length + 3) % 4);
-  const s = atob(p);
-  return Uint8Array.from(s, (c) => c.charCodeAt(0));
-}
 async function hashPassword(password: string) {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const key = await crypto.subtle.importKey(
@@ -151,7 +145,7 @@ export async function handleWorkforce(
     );
     return response || J({ error: "غير مصرح" }, 401);
   }
-    if (
+  if (
     pathname === "/api/workforce/live" &&
     method === "PATCH" &&
     actor?.role === "staff"

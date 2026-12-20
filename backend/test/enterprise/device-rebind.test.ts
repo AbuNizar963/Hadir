@@ -72,8 +72,6 @@ function deviceRebindNotificationRecipients(
 }
 
 function prepareDeviceSchema(d1: ReturnType<typeof createTestDb>["d1"]) {
-
-
   d1.exec("ALTER TABLE employees ADD COLUMN device_fingerprint TEXT");
   d1.exec("ALTER TABLE employees ADD COLUMN device_bound_at TEXT");
   d1.exec("ALTER TABLE employees ADD COLUMN device_last_seen_at TEXT");
@@ -175,6 +173,29 @@ test("legacy workforce device rebind route delegates to the same scoped notifica
     "owner-device-notify",
     "supervisor-in-scope",
   ]);
+});
+
+test("oversized public device rebind requests are rejected before database writes", async () => {
+  const { d1 } = createTestDb();
+  prepareDeviceSchema(d1);
+
+  const response = await handleDeviceRebind(
+    request("/api/workforce/live", "POST", {
+      action: "device-rebind-request",
+      jobNumber: "9022",
+      password: "1234",
+      deviceId: "replacement-oversized-device",
+      reason: "x".repeat(20 * 1024),
+    }),
+    { DB: d1 as any },
+    "https://hadir.local",
+  );
+
+  assert.equal(response.status, 413);
+  const pending = d1.db.prepare(
+    "SELECT COUNT(*) AS count FROM device_rebind_requests",
+  ).get() as { count: number };
+  assert.equal(Number(pending.count), 0);
 });
 
 test("approved reset login accepts only the approved device identity", () => {
