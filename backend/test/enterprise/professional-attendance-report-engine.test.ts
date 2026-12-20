@@ -147,6 +147,27 @@ test("historical rotation facts are filtered by their recorded schedule interval
   );
 });
 
+test("historical rotation visibility uses the timezone stored with the fact", () => {
+  const fact = {
+    attendanceDay: "2026-03-01",
+    status: "PRESENT",
+    scheduledStart: "2026-03-01T22:30:00.000Z",
+    scheduledEnd: "2026-03-02T01:30:00.000Z",
+    scheduleType: "ROTATION",
+    timezone: "Asia/Damascus",
+  };
+  assert.equal(
+    shouldIncludeReportRow(
+      fact,
+      undefined,
+      true,
+      "UTC",
+      new Date("2026-03-03T00:00:00.000Z"),
+    ),
+    false,
+  );
+});
+
 test("live rotation reports use the actual prior-day check-in location", () => {
   const result = resolveLiveCheckInLocation(
     [
