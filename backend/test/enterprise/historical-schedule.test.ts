@@ -120,6 +120,14 @@ test("hire and rehire events become active only on their effective dates", () =>
   assert.equal(resolveEmployeeStatusOnDay(rehire, "2026-05-01", "terminated", "2026-12-20"), "active");
 });
 
+test("historical status before the first suspension remains active despite later termination", () => {
+  const events = [
+    { id: "suspend-1", eventType: "SUSPEND", effectiveDate: "2026-03-10", createdAt: "2026-03-10T08:00:00.000Z" },
+    { id: "terminate-1", eventType: "TERMINATE", effectiveDate: "2026-06-10", createdAt: "2026-06-10T08:00:00.000Z" },
+  ];
+  assert.equal(resolveEmployeeStatusOnDay(events, "2026-03-09", "terminated", "2026-12-20"), "active");
+});
+
 test("a transfer-only ledger does not establish historical employment status", () => {
   const transfer = [{
     id: "transfer-1",
