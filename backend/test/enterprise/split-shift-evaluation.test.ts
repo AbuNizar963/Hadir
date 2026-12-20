@@ -69,7 +69,7 @@ test("combining split-shift evaluations sums every minute bucket and deduplicate
   first.minutes.approved = 235;
   first.minutes.payable = 230;
   first.status = "PRESENT";
-  first.exceptions = ["LATE_ARRIVAL", "OVERTIME"];
+  first.exceptions = [{ code: "LATE_ARRIVAL" }, { code: "OVERTIME" }] as any;
 
   const second = evaluation(
     "split-pm",
@@ -86,7 +86,7 @@ test("combining split-shift evaluations sums every minute bucket and deduplicate
   second.minutes.approved = 225;
   second.minutes.payable = 220;
   second.status = "ABSENT";
-  second.exceptions = ["EARLY_LEAVE", "OVERTIME"];
+  second.exceptions = [{ code: "EARLY_LEAVE" }, { code: "OVERTIME" }] as any;
 
   const row = combineEvaluations(
     { id: "employee-1", name: "Test", jobNumber: "100" },
