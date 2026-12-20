@@ -150,6 +150,26 @@ test("daily attendance reconstructs employee name and job number before later id
   assert.equal(employee.jobNumber, "099");
 });
 
+test("historical daily status refuses to substitute today's schedule when no snapshot exists", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  const response = await handleDailyStatus(
+    request("/api/manager/daily-status?date=2026-03-02"),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" },
+    owner,
+    false,
+    "Asia/Damascus",
+    new Date("2026-03-12T12:00:00.000Z"),
+  );
+  assert.equal(response.status, 200);
+  const payload = await response.json() as any;
+  const employee = payload.employees.find((row: any) => row.employeeId === "emp-1");
+  assert.ok(employee, "keep the row visible so the missing evidence can be corrected");
+  assert.equal(employee.scheduleHistoryQuality, "unverified");
+  assert.equal(employee.status, "INVALID");
+  assert.equal(employee.scheduledStart, null);
+});
+
 test("enterprise API rejects anonymous access", async () => {
   const d1 = createTestDb();
   seed(d1);
