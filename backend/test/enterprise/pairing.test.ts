@@ -207,15 +207,23 @@ test("gap early arrival respects the smaller schedule-specific window", () => {
   assert.equal(result.shifts[1].workedMinutes, 0);
 });
 
-test("late checkout in a rest gap respects the configured checkout window", () => {
+test("late checkout in a rest gap respects the schedule checkout window", () => {
+  const assignment = splitAssignment();
+  assignment.schedule.lateCheckOutWindowMinutes = 10;
+  const limitedOccurrences = expandScheduleOccurrences(
+    [assignment],
+    DAY,
+    DAY,
+    "UTC",
+  );
   const result = pairEvents(
-    occurrences(),
+    limitedOccurrences,
     [
       event("morning-in", "CHECK_IN", "2026-03-02T08:00:00.000Z", 1),
       event("too-late-out", "CHECK_OUT", "2026-03-02T12:20:00.000Z", 2),
     ],
     new Date("2026-03-02T20:00:00.000Z"),
-    { ...DEFAULT_POLICY, lateCheckOutWindowMinutes: 10 },
+    DEFAULT_POLICY,
   );
 
   assert.deepEqual(
