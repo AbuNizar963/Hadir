@@ -116,7 +116,7 @@ def main() -> None:
     workflow_path = ROOT.parent / ".github" / "workflows" / "migrate-production-d1.yml"
     workflow = workflow_path.read_text(encoding="utf-8")
     postflight_start = workflow.find(
-        "name: Verify attendance-source schema and refresh triggers after migration"
+        "name: Verify attendance and employee concurrency schema after migration"
     )
     postflight_end = workflow.find(
         "name: Verify Production D1 quick and foreign-key checks",
