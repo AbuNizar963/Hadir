@@ -116,7 +116,7 @@ raw_time_events (append-only) ──► event_corrections (سبب + مُدخل +
 | الحد الأقصى للمناوبة | 4320 دقيقة (72 ساعة) |
 | الاعتماد التلقائي | نعم |
 
-كل تقييم يخزّن `policy_version` و`engine_version` (`enterprise-attendance-1.0.0`) و
+كل تقييم يخزّن `policy_version` و`engine_version` (`enterprise-attendance-1.0.2`) و
 `contract_version` (`hadir.attendance.v1`).
 
 ### 4.5 الحالات والاستثناءات
