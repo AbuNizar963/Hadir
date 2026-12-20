@@ -101,6 +101,78 @@ type EmployeeRow = {
   autoCheckIn: number | null;
   autoCheckOut: number | null;
 };
+/**
+ * Apply an effective-dated schedule snapshot without consulting mutable
+ * employee schedule columns. Invalid or incomplete snapshots are rejected so
+ * callers can distinguish missing history from a valid historical schedule.
+ */
+export function applyHistoricalScheduleAssignment<T extends EmployeeRow>(
+  employee: T,
+  scheduleJson: string,
+): T {
+  let snapshot: Record<string, any>;
+  try {
+    const parsed: unknown = JSON.parse(scheduleJson);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return employee;
+    snapshot = parsed as Record<string, any>;
+  } catch {
+    return employee;
+  }
+
+  const next = { ...employee };
+  const kind = String(snapshot.kind || "").trim().toUpperCase();
+  const segments = Array.isArray(snapshot.segments) ? snapshot.segments : [];
+  const firstSegment = segments.find(
+    (segment: unknown) => segment && typeof segment === "object" && !Array.isArray(segment),
+  ) as Record<string, unknown> | undefined;
+  const validClockTime = (value: unknown) =>
+    typeof value === "string" && /^(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(value);
+
+  if (kind === "ROTATION") {
+    const rotation = snapshot.rotation;
+    if (!rotation || typeof rotation !== "object" || Array.isArray(rotation)) return employee;
+    const anchorDate = String(rotation.anchorDate || "");
+    const startTime = rotation.startTime ?? firstSegment?.start;
+    const onDays = Number(rotation.onDays);
+    const offDays = Number(rotation.offDays);
+    if (
+      !/^\\d{4}-\\d{2}-\\d{2}$/.test(anchorDate) ||
+      !validClockTime(startTime) ||
+      !Number.isInteger(onDays) || onDays < 1 || onDays > 31 ||
+      !Number.isInteger(offDays) || offDays < 0 || offDays > 31
+    ) return employee;
+    next.scheduleType = "ROTATION";
+    next.rotationStartDate = anchorDate;
+    next.rotationDaysOn = onDays;
+    next.rotationDaysOff = offDays;
+    next.workStartTime = String(startTime);
+    return next;
+  }
+
+  if (kind === "FIXED" || kind === "ADMIN") {
+    const start = firstSegment?.start;
+    const end = firstSegment?.end;
+    if (!validClockTime(start) || !validClockTime(end) || !Array.isArray(snapshot.workDays)) {
+      return employee;
+    }
+    const workDays = snapshot.workDays.map(Number);
+    if (workDays.some((day: number) => !Number.isInteger(day) || day < 0 || day > 6)) {
+      return employee;
+    }
+    const grace = Number(snapshot.graceMinutes);
+    next.scheduleType = "ADMIN";
+    next.workStartTime = String(start);
+    next.workEndTime = String(end);
+    next.workDaysJson = JSON.stringify([...new Set(workDays)]);
+    if (Number.isFinite(grace) && grace >= 0 && grace <= 180) {
+      next.gracePeriodMinutes = grace;
+    }
+    return next;
+  }
+
+  return employee;
+}
+
 type DailyStatusStoredRow = {
   employeeId: string;
   status: string;
@@ -734,7 +806,31 @@ export async function handleDailyStatus(
       if (id && !latestEscapeByEmployee.has(id))
         latestEscapeByEmployee.set(id, row);
     }
-    const employees = employeeQuery.results || [];
+    const currentEmployees = employeeQuery.results || [];
+    const scheduleRows = await env.DB.prepare(
+      `SELECT employee_id AS employeeId,schedule_json AS scheduleJson
+         FROM schedule_assignments
+        WHERE effective_from<=?
+          AND (effective_to IS NULL OR effective_to>=?)
+          AND employee_id=COALESCE(NULLIF(?, ''), employee_id)
+        ORDER BY employee_id ASC,effective_from DESC`,
+    ).bind(day, day, requestedEmployeeId).all<{
+      employeeId: string;
+      scheduleJson: string;
+    }>();
+    const historicalScheduleByEmployee = new Map<string, string>();
+    for (const row of scheduleRows.results || []) {
+      const id = String(row.employeeId || "");
+      if (id && !historicalScheduleByEmployee.has(id)) {
+        historicalScheduleByEmployee.set(id, String(row.scheduleJson || ""));
+      }
+    }
+    const employees = currentEmployees.map((employee) => {
+      const scheduleJson = historicalScheduleByEmployee.get(String(employee.id));
+      return scheduleJson
+        ? applyHistoricalScheduleAssignment(employee, scheduleJson)
+        : employee;
+    });
     const requests = [...(requestQuery.results || []), ...hrLeaveRequests];
     const permissionIntervalsByEmployee = new Map<
       string,
