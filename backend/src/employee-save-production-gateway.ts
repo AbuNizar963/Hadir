@@ -1136,7 +1136,9 @@ async function saveEmployee(
 
       for (const eventType of lifecycleEventTypes) {
         const defaultReason = eventType === "TRANSFER"
-          ? "تحديث الارتباط المؤسسي للموظف"
+          ? Object.keys(identityChanges).length && !Object.keys(transferChanges).length
+            ? "تحديث بيانات هوية الموظف"
+            : "تحديث الارتباط المؤسسي للموظف"
           : "تغيير حالة الموظف من لوحة إدارة الموظفين";
         const lifecycleReason = String(body.lifecycleReason || body.reason || "").trim() || defaultReason;
         const eventData = {
@@ -1171,7 +1173,12 @@ async function saveEmployee(
             a.name,
             `employee:lifecycle:${eventType.toLowerCase()}`,
             id,
-            JSON.stringify({ effectiveDate: systemDay, reason: lifecycleReason, transferChanges }),
+            JSON.stringify({
+              effectiveDate: systemDay,
+              reason: lifecycleReason,
+              transferChanges,
+              identityChanges,
+            }),
             timestamp,
           ),
         );
