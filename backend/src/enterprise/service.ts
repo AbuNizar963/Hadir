@@ -334,7 +334,7 @@ export type ApprovedLeaveInterval = {
   requestId: string;
   startAt: string;
   endAt: string;
-  kind: "permission" | "hourly-leave";
+  kind: "permission" | "hourly-leave" | "full-day-leave";
 };
 
 async function leaveIntervalsFor(
@@ -432,7 +432,7 @@ export async function evaluateEmployee(
     0,
   );
   const leaveAndPolicyToDay = addDays(toDay, maxDayOffset);
-  const leaveQueryFromDay = addDays(fromDay, -1);
+  const leaveQueryFromDay = addDays(fromDay, -7);
   const leaveQueryToDay = addDays(leaveAndPolicyToDay, 1);
   const windowFrom = localDateTimeToInstant(
     addDays(fromDay, -10),
@@ -486,10 +486,20 @@ export async function evaluateEmployee(
     leaveQueryFromDay,
     leaveQueryToDay,
   );
-  const [leaves, approvedLeaveIntervals] = await Promise.all([
+  const [leaves, intervalLeaveRequests] = await Promise.all([
     leaveDaysFor(env, employeeId, leaveQueryFromDay, leaveQueryToDay, timezone),
     leaveIntervalsFor(env, employeeId, leaveQueryFromDay, leaveQueryToDay, timezone),
   ]);
+  const fullDayLeaveIntervals: ApprovedLeaveInterval[] = [...leaves].map((date) => ({
+    requestId: `full-day-leave:${date}`,
+    startAt: localDateTimeToInstant(date, "00:00", timezone).instant.toISOString(),
+    endAt: localDateTimeToInstant(addDays(date, 1), "00:00", timezone).instant.toISOString(),
+    kind: "full-day-leave",
+  }));
+  const approvedLeaveIntervals = [
+    ...intervalLeaveRequests,
+    ...fullDayLeaveIntervals,
+  ];
   const occurrenceById = new Map(
     occurrences.map((occurrence) => [occurrence.occurrenceId, occurrence]),
   );
