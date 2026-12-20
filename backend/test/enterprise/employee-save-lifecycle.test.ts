@@ -1295,7 +1295,7 @@ test("employee save reports a job-number conflict when a concurrent save wins af
   assert.equal(body.error, "الرقم الوظيفي مستخدم من موظف آخر");
 
   const originalEmployee = await d1.DB.prepare(
-    "SELECT job_number FROM employees WHERE id='emp-job-race'",
+    "SELECT job_number,name,status FROM employees WHERE id='emp-job-race'",
   ).first<any>();
   assert.equal(originalEmployee?.job_number, "910");
   assert.notEqual(originalEmployee?.name, "اسم يجب ألا يُحفظ");
