@@ -1037,6 +1037,40 @@ export async function handleDailyStatus(
     const attendanceOnDay = new Set(
       (attendanceOnDayRows.results || []).map((row) => String(row.employeeId)),
     );
+    // Immutable enterprise CHECK_IN/CHECK_OUT events are also evidence that
+    // an employee was present on a historical day, even when the legacy
+    // attendance compatibility table has no corresponding row.
+    const rawEventsTable = await env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='raw_time_events' LIMIT 1",
+    ).first<{ name: string }>();
+    if (rawEventsTable) {
+      const rangeStart = new Date(
+        localDateTimeUtc(day, "00:00", timezone).getTime() - 24 * 60 * 60 * 1000,
+      ).toISOString();
+      const rangeEnd = new Date(
+        localDateTimeUtc(nextDay, "00:00", timezone).getTime() + 24 * 60 * 60 * 1000,
+      ).toISOString();
+      const rawAttendanceRows = await env.DB.prepare(
+        `SELECT employee_id AS employeeId,occurred_at AS occurredAt,timezone
+           FROM raw_time_events
+          WHERE occurred_at>=? AND occurred_at<?
+            AND event_type IN ('CHECK_IN','CHECK_OUT')
+            AND employee_id=COALESCE(NULLIF(?, ''), employee_id)`,
+      ).bind(rangeStart, rangeEnd, requestedEmployeeId).all<{
+        employeeId: string;
+        occurredAt: string;
+        timezone: string;
+      }>();
+      for (const row of rawAttendanceRows.results || []) {
+        const timestamp = new Date(String(row.occurredAt || ""));
+        if (
+          Number.isFinite(timestamp.getTime()) &&
+          dayKey(timestamp, String(row.timezone || timezone)) === day
+        ) {
+          attendanceOnDay.add(String(row.employeeId));
+        }
+      }
+    }
     const scheduleTable = await env.DB.prepare(
       "SELECT name FROM sqlite_master WHERE type='table' AND name='schedule_assignments' LIMIT 1",
     ).first<{ name: string }>();
