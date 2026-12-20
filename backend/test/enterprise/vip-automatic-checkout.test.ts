@@ -7,6 +7,7 @@ import {
   runAutomaticAttendance,
 } from "../../src/attendance-engine-automatic-commands";
 import { materializeDay } from "../../src/professional-attendance-fact-builder";
+import { handleDailyStatus } from "../../src/attendance-engine";
 import {
   trustedAttendanceShift,
 } from "../../src/attendance-engine-commands";
@@ -264,6 +265,24 @@ test("historical VIP report facts expose derived scheduled attendance times", as
   await d1.DB.prepare(
     "UPDATE employees SET location_id='main',specialties_json=? WHERE id=?",
   ).bind(JSON.stringify(["طوارئ"]), "vip-historical").run();
+
+  const diagnosticResponse = await handleDailyStatus(
+    new Request("https://hadir.test/api/manager/daily-status?date=2026-04-04&employeeId=vip-historical"),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" },
+    { id: "owner-test", name: "مالك الاختبار", role: "owner" },
+    false,
+    "Asia/Damascus",
+    new Date("2026-04-05T06:00:00.000Z"),
+  );
+  assert.equal(diagnosticResponse.status, 200);
+  const diagnosticPayload = await diagnosticResponse.json() as any;
+  const diagnosticEmployee = diagnosticPayload.employees.find(
+    (row: any) => row.employeeId === "vip-historical",
+  );
+  assert.ok(diagnosticEmployee, "historical VIP should be in the daily status result");
+  assert.equal(diagnosticEmployee.scheduleHistoryQuality, "effective-dated");
+  assert.equal(diagnosticEmployee.nameHistoryQuality, "lifecycle-reconstructed");
+  assert.equal(diagnosticEmployee.jobNumberHistoryQuality, "lifecycle-reconstructed");
 
   const written = await materializeDay(
     { DB: d1.DB as any } as any,
