@@ -9,8 +9,6 @@ import { SESSION_COOKIE_MAX_AGE_SECONDS } from "./session-expiry";
 import {
   DEFAULT_SYSTEM_TIME_ZONE,
   getConfiguredSystemTimeZone,
-  isValidSystemTimeZone,
-  parseSystemTimeZoneSetting,
 } from "./system-timezone";
 import {
   readHolidayCalendar,
@@ -796,8 +794,16 @@ export default {
       if (!actor || !["owner", "manager"].includes(actor.role))
         return json({ error: "المالك أو المدير فقط" }, 403, origin);
       const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-      if ("timezone" in b && !isValidSystemTimeZone(b.timezone))
-        return json({ error: "المنطقة الزمنية غير صالحة." }, 400, origin);
+      if (Object.prototype.hasOwnProperty.call(b, "timezone"))
+        return json(
+          {
+            error:
+              "تغيير المنطقة الزمنية يجب أن يتم عبر سجل المناطق الزمنية المؤرخ.",
+            code: "TIMEZONE_CHANGE_REQUIRES_HISTORY_ROUTE",
+          },
+          400,
+          origin,
+        );
       const entries = Object.entries(b).filter(
         ([key]) => key !== "ownerPasswordHash" && key !== "reason",
       );
@@ -813,85 +819,6 @@ export default {
           "SELECT value FROM settings WHERE key=? LIMIT 1",
         ).bind(key).first<{ value: string }>();
         if (previous?.value === serialized) continue;
-        if (key === "timezone") {
-          const historyTable = await env.DB.prepare(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name='timezone_history' LIMIT 1",
-          ).first<{ name: string }>();
-          if (!historyTable) {
-            return json(
-              { error: "لا يمكن تغيير المنطقة الزمنية قبل تجهيز سجل المناطق الزمنية التاريخي." },
-              503,
-              origin,
-            );
-          }
-          const previousTimezone = parseSystemTimeZoneSetting(
-            previous?.value,
-            env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
-          );
-          const latestHistory = await env.DB.prepare(
-            "SELECT timezone,effective_from AS effectiveFrom,effective_to AS effectiveTo FROM timezone_history WHERE effective_from<=? ORDER BY effective_from DESC LIMIT 1",
-          ).bind(changedAt).first<{
-            timezone: string;
-            effectiveFrom: string;
-            effectiveTo: string | null;
-          }>();
-          if (!latestHistory) {
-            // Establish the prior setting as the baseline before recording the
-            // first managed change. Attendance events are accepted from 2000 onward.
-            statements.push(
-              env.DB.prepare(
-                "INSERT INTO timezone_history(id,timezone,effective_from,effective_to,reason,changed_by,created_at) VALUES(?,?,?,?,?,?,?)",
-              ).bind(
-                uid(),
-                previousTimezone,
-                "2000-01-01T00:00:00.000Z",
-                changedAt,
-                "تهيئة سجل المنطقة الزمنية من الإعداد السابق",
-                actor.id,
-                changedAt,
-              ),
-            );
-          } else {
-            const historyStillEffective =
-              latestHistory.effectiveTo == null ||
-              latestHistory.effectiveTo >= changedAt;
-            if (latestHistory.timezone !== previousTimezone) {
-              return json(
-                { error: "سجل المنطقة الزمنية لا يطابق الإعداد الحالي؛ يلزم تصحيح السجل قبل تغيير المنطقة." },
-                409,
-                origin,
-              );
-            }
-            if (!historyStillEffective && latestHistory.effectiveTo) {
-              statements.push(
-                env.DB.prepare(
-                  "INSERT INTO timezone_history(id,timezone,effective_from,effective_to,reason,changed_by,created_at) VALUES(?,?,?,?,?,?,?)",
-                ).bind(
-                  uid(),
-                  previousTimezone,
-                  latestHistory.effectiveTo,
-                  changedAt,
-                  "استكمال فترة المنطقة الزمنية السابقة من الإعداد الحالي",
-                  actor.id,
-                  changedAt,
-                ),
-              );
-            }
-          }
-          statements.push(
-            env.DB.prepare(
-              "INSERT INTO timezone_history(id,timezone,effective_from,effective_to,reason,changed_by,created_at) VALUES(?,?,?,?,?,?,?)",
-            ).bind(
-              uid(),
-              String(value),
-              changedAt,
-              null,
-              reason,
-              actor.id,
-              changedAt,
-            ),
-          );
-        }
         const redacted = /password|secret|token|api[_-]?key|private[_-]?key|credential/i.test(key);
         statements.push(
           env.DB.prepare(
