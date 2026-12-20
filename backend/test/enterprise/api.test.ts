@@ -94,6 +94,12 @@ test("daily attendance resolves the report timezone effective on the historical 
       'historical-report-zone','Asia/Damascus','2026-01-01T00:00:00.000Z',
       NULL,'historical report timezone regression','owner','2026-01-01T00:00:00.000Z'
     );
+    INSERT INTO timezone_history(
+      id,timezone,effective_from,effective_to,reason,changed_by,created_at
+    ) VALUES(
+      'current-report-zone','Europe/Berlin','2026-03-02T15:00:00.000Z',
+      NULL,'current day timezone regression','owner','2026-03-02T15:00:00.000Z'
+    );
     INSERT INTO employee_lifecycle_events(
       id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at
     ) VALUES(
@@ -123,6 +129,20 @@ test("daily attendance resolves the report timezone effective on the historical 
   const employee = payload.employees.find((row: any) => row.employeeId === "emp-1");
   assert.equal(payload.timezone, "Asia/Damascus");
   assert.equal(employee.scheduledStart, "2026-03-02T04:30:00.000Z");
+
+  const currentResponse = await handleDailyStatus(
+    request("/api/manager/daily-status?date=2026-03-03"),
+    { DB: d1.DB as any, APP_TIMEZONE: "Europe/Berlin" },
+    owner,
+    false,
+    undefined,
+    new Date("2026-03-03T12:00:00.000Z"),
+  );
+  assert.equal(currentResponse.status, 200);
+  const currentPayload = await currentResponse.json() as any;
+  assert.equal(currentPayload.timezone, "Europe/Berlin");
+  const currentEmployee = currentPayload.employees.find((row: any) => row.employeeId === "emp-1");
+  assert.equal(currentEmployee.scheduledStart, "2026-03-03T06:30:00.000Z");
 });
 
 test("daily attendance includes employees active on the report date despite current termination", async () => {
