@@ -642,7 +642,35 @@ export async function appendTimeZoneChange(
         change.createdAt,
       ),
   ];
-  if (audit) statements.push(enterpriseAuditStatement(db, audit));
+  if (audit) {
+    const previousSetting = await db
+      .prepare("SELECT value FROM settings WHERE key='timezone' LIMIT 1")
+      .first<{ value: string }>();
+    const serializedTimezone = JSON.stringify(change.timezone);
+    statements.push(
+      db
+        .prepare(
+          "INSERT INTO settings_audit_log(id,setting_key,previous_value,new_value,actor_id,actor_role,reason,redacted,changed_at) VALUES(?,?,?,?,?,?,?,?,?)",
+        )
+        .bind(
+          crypto.randomUUID(),
+          "timezone",
+          previousSetting?.value ?? null,
+          serializedTimezone,
+          audit.actorId,
+          "owner",
+          change.reason,
+          0,
+          change.createdAt,
+        ),
+      db
+        .prepare(
+          "INSERT INTO settings(key,value) VALUES('timezone',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        )
+        .bind(serializedTimezone),
+      enterpriseAuditStatement(db, audit),
+    );
+  }
   try {
     await db.batch(statements);
   } catch {
