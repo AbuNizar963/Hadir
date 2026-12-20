@@ -2,6 +2,7 @@ import { requestWithBodyLimit } from "./request-body-limit.js";
 import { enqueueNotification, retryNotificationDeadLetter } from "./notification-outbox";
 import { submitAttendanceThroughCentralEngine } from "./attendance-engine-central";
 import { resetSystemData } from "./test-data-reset";
+import { administratorCanAccessEmployee } from "./organizational-scope";
 import { createDiagnosticEvent, normalizeRequestId, resetErrorCode, safeErrorSummary } from "./diagnostics";
 
 type Env = {
@@ -598,25 +599,43 @@ export async function handleWorkforce(
     );
     return J({ ok: true });
   }
-  if (pathname === "/api/violations" && method === "GET")
-    return manage(actor)
-      ? J(
-          await rows(
-            env.DB,
-            "SELECT v.*,e.name AS employeeName,e.job_number AS jobNumber FROM violations v LEFT JOIN employees e ON e.id=v.employee_id ORDER BY occurred_at DESC LIMIT 500",
-          ),
-        )
-      : J({ error: "غير مصرح" }, 403);
+  if (pathname === "/api/violations" && method === "GET") {
+    if (!manage(actor)) return J({ error: "غير مصرح" }, 403);
+    return J(
+      await rows(
+        env.DB,
+        `SELECT v.*,e.name AS employeeName,e.job_number AS jobNumber
+           FROM violations v
+           LEFT JOIN employees e ON e.id=v.employee_id
+          WHERE (?='owner' OR EXISTS (
+            SELECT 1
+              FROM admin_accounts a
+             WHERE a.id=?
+               AND a.active=1
+               AND a.organization_id=e.organization_id
+               AND (a.branch_id IS NULL OR a.branch_id=e.branch_id)
+               AND (a.department_id IS NULL OR a.department_id=e.department_id)
+          ))
+          ORDER BY v.occurred_at DESC
+          LIMIT 500`,
+        actor.role,
+        actor.id,
+      ),
+    );
+  }
   if (pathname === "/api/violations" && method === "POST") {
     if (!manage(actor)) return J({ error: "غير مصرح" }, 403);
     const b = (await req.json().catch(() => ({}))) as any;
+    const employeeId = String(b.employeeId || "");
     const e = await env.DB.prepare("SELECT id FROM employees WHERE id=?")
-      .bind(String(b.employeeId || ""))
+      .bind(employeeId)
       .first();
     if (!e) return J({ error: "EMPLOYEE_NOT_FOUND" }, 404);
+    if (!(await administratorCanAccessEmployee(env.DB, actor, employeeId)))
+      return J({ error: "الموظف خارج نطاقك الإداري" }, 403);
     const r = {
       id: id(),
-      employeeId: String(b.employeeId),
+      employeeId,
       type: String(b.type || "other"),
       severity: String(b.severity || "warning"),
       occurredAt: String(b.occurredAt || now()),
@@ -625,8 +644,27 @@ export async function handleWorkforce(
       status: "open",
       createdAt: now(),
     };
-    await env.DB.prepare(
-      "INSERT INTO violations(id,employee_id,type,severity,occurred_at,minutes,reason,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+    const inserted = await env.DB.prepare(
+      `INSERT INTO violations(
+         id,employee_id,type,severity,occurred_at,minutes,reason,status,created_at
+       )
+       SELECT ?,?,?,?,?,?,?,?,?
+        WHERE EXISTS (
+          SELECT 1
+            FROM employees e
+           WHERE e.id=?
+             AND (
+               ?='owner' OR EXISTS (
+                 SELECT 1
+                   FROM admin_accounts a
+                  WHERE a.id=?
+                    AND a.active=1
+                    AND a.organization_id=e.organization_id
+                    AND (a.branch_id IS NULL OR a.branch_id=e.branch_id)
+                    AND (a.department_id IS NULL OR a.department_id=e.department_id)
+               )
+             )
+        )`,
     )
       .bind(
         r.id,
@@ -638,8 +676,13 @@ export async function handleWorkforce(
         r.reason,
         r.status,
         r.createdAt,
+        r.employeeId,
+        actor.role,
+        actor.id,
       )
       .run();
+    if (Number(inserted.meta?.changes || 0) !== 1)
+      return J({ error: "تغير نطاق الموظف؛ حدّث القائمة ثم أعد المحاولة." }, 409);
     await notify(
       env,
       r.employeeId,
@@ -658,11 +701,45 @@ export async function handleWorkforce(
     const s = String(b.status || "");
     if (!["open", "accepted", "rejected", "resolved"].includes(s))
       return J({ error: "حالة غير صحيحة" }, 400);
-    await env.DB.prepare(
-      "UPDATE violations SET status=?,reviewed_by=?,reviewed_at=? WHERE id=?",
+    const violation = await env.DB.prepare(
+      "SELECT employee_id AS employeeId FROM violations WHERE id=? LIMIT 1",
     )
-      .bind(s, actor.id, now(), vm[1])
+      .bind(vm[1])
+      .first<{ employeeId: string }>();
+    if (!violation) return J({ error: "المخالفة غير موجودة" }, 404);
+    if (
+      !(await administratorCanAccessEmployee(
+        env.DB,
+        actor,
+        String(violation.employeeId),
+      ))
+    )
+      return J({ error: "الموظف خارج نطاقك الإداري" }, 403);
+    const updated = await env.DB.prepare(
+      `UPDATE violations
+          SET status=?,reviewed_by=?,reviewed_at=?
+        WHERE id=?
+          AND (
+            ?='owner' OR EXISTS (
+              SELECT 1
+                FROM employees e
+               WHERE e.id=violations.employee_id
+                 AND EXISTS (
+                   SELECT 1
+                     FROM admin_accounts a
+                    WHERE a.id=?
+                      AND a.active=1
+                      AND a.organization_id=e.organization_id
+                      AND (a.branch_id IS NULL OR a.branch_id=e.branch_id)
+                      AND (a.department_id IS NULL OR a.department_id=e.department_id)
+                 )
+            )
+          )`,
+    )
+      .bind(s, actor.id, now(), vm[1], actor.role, actor.id)
       .run();
+    if (Number(updated.meta?.changes || 0) !== 1)
+      return J({ error: "تغير نطاق الموظف؛ حدّث القائمة ثم أعد المحاولة." }, 409);
     return J({ ok: true, status: s });
   }
   if (pathname === "/api/ai/insights/generate" && method === "POST") {
