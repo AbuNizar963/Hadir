@@ -65,11 +65,6 @@ async function scopedDatabase() {
       title TEXT NOT NULL, summary TEXT NOT NULL, evidence TEXT,
       confidence REAL, created_at TEXT NOT NULL, expires_at TEXT
     );
-    CREATE TABLE IF NOT EXISTS escape_events (
-      id TEXT PRIMARY KEY, employee_id TEXT NOT NULL, job_number TEXT NOT NULL,
-      employee_name TEXT NOT NULL, status TEXT NOT NULL, timestamp TEXT NOT NULL,
-      reason TEXT, actor_id TEXT, actor_name TEXT, lat REAL, lng REAL, created_at TEXT NOT NULL
-    );
   `);
   db.exec(`
     INSERT INTO organizations(id,code,name,created_at,updated_at)
@@ -123,10 +118,10 @@ async function scopedDatabase() {
       ('insight-department','department','dept-a','test','القسم','القسم',datetime('now')),
       ('insight-organization','organization','org-a','test','المؤسسة','المؤسسة',datetime('now')),
       ('insight-global','dashboard',NULL,'test','عام','عام',datetime('now'));
-    INSERT INTO escape_events(id,employee_id,job_number,employee_name,status,timestamp,created_at)
+    INSERT INTO escape_events(employee_id,status,timestamp)
     VALUES
-      ('escape-visible','employee-visible','9101','موظف ضمن النطاق','escaped',datetime('now'),datetime('now')),
-      ('escape-other','employee-other-dept','9102','موظف قسم آخر','escaped',datetime('now'),datetime('now'));
+      ('employee-visible','escaped',datetime('now')),
+      ('employee-other-dept','escaped',datetime('now'));
     INSERT INTO attendance(
       id,employee_id,job_number,employee_name,type,timestamp,lat,lng,distance_meters,device_id,ip,qr_code
     ) VALUES
@@ -169,7 +164,7 @@ test("workforce live filters every employee-linked dataset and keeps only the ma
     payload.insights.map((item: any) => item.id).sort(),
     ["insight-department", "insight-organization", "insight-visible"],
   );
-  assert.deepEqual(payload.escapes.map((item: any) => item.id), ["escape-visible"]);
+  assert.deepEqual(payload.escapes.map((item: any) => item.employee_id), ["employee-visible"]);
 });
 
 test("unscoped administrators receive no cross-organization workforce data", async () => {

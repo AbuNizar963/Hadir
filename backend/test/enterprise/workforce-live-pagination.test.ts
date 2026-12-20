@@ -4,7 +4,7 @@ import { handleWorkforce } from "../../src/workforce";
 
 test("workforce live paginates employees and keeps global summary totals", async () => {
   const employeeQuery =
-    "SELECT id,job_number AS jobNumber,name,status,role,work_start_time AS workStartTime";
+    "SELECT e.id,e.job_number AS jobNumber,e.name,e.status,e.role";
   let employeeSql = "";
   const db = {
     prepare(sql: string) {
@@ -23,6 +23,7 @@ test("workforce live paginates employees and keeps global summary totals", async
               return { results: [] };
             },
             async first() {
+              if (sql.includes("COUNT(*) AS total")) return { total: 45, active: 40 };
               return null;
             },
             async run() {
@@ -94,7 +95,7 @@ test("workforce live defaults to 20 employees when pagination is omitted", async
     prepare(sql: string) {
       return {
         bind(...args: unknown[]) {
-          if (sql.includes("FROM employees ORDER BY name,id")) {
+          if (sql.includes("FROM employees e") && sql.includes("ORDER BY e.name,e.id")) {
             employeeBindings = args;
           }
           return {
