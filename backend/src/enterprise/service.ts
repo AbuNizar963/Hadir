@@ -432,6 +432,8 @@ export async function evaluateEmployee(
     0,
   );
   const leaveAndPolicyToDay = addDays(toDay, maxDayOffset);
+  const leaveQueryFromDay = addDays(fromDay, -1);
+  const leaveQueryToDay = addDays(leaveAndPolicyToDay, 1);
   const windowFrom = localDateTimeToInstant(
     addDays(fromDay, -10),
     "00:00",
@@ -479,10 +481,14 @@ export async function evaluateEmployee(
     absenceAfterMinutes: Math.min(...policiesForPairing.map((policy) => policy.absenceAfterMinutes)),
   };
   const pairing = pairEvents(occurrences, activeEvents(events), asOf, pairingPolicy);
-  const holidays = await holidayDatesFor(env, fromDay, leaveAndPolicyToDay);
+  const holidays = await holidayDatesFor(
+    env,
+    leaveQueryFromDay,
+    leaveQueryToDay,
+  );
   const [leaves, approvedLeaveIntervals] = await Promise.all([
-    leaveDaysFor(env, employeeId, fromDay, leaveAndPolicyToDay, timezone),
-    leaveIntervalsFor(env, employeeId, fromDay, leaveAndPolicyToDay, timezone),
+    leaveDaysFor(env, employeeId, leaveQueryFromDay, leaveQueryToDay, timezone),
+    leaveIntervalsFor(env, employeeId, leaveQueryFromDay, leaveQueryToDay, timezone),
   ]);
   const occurrenceById = new Map(
     occurrences.map((occurrence) => [occurrence.occurrenceId, occurrence]),
