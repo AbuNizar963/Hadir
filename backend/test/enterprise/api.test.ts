@@ -120,6 +120,36 @@ test("daily attendance includes employees active on the report date despite curr
   );
 });
 
+test("daily attendance reconstructs employee name and job number before later identity changes", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec(`
+    UPDATE employees SET name='الاسم الحالي',job_number='100' WHERE id='emp-1';
+    INSERT INTO employee_lifecycle_events(
+      id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at
+    ) VALUES
+      ('emp-1-start-identity','emp-1','START','2026-01-01','{}','start','owner','2026-01-01T00:00:00.000Z'),
+      ('emp-1-identity-change','emp-1','TRANSFER','2026-03-05',
+       '{"identityChanges":{"name":{"from":"الاسم السابق","to":"الاسم الحالي"},"job_number":{"from":"099","to":"100"}}}',
+       'identity update','owner','2026-03-05T00:00:00.000Z');
+  `);
+
+  const response = await handleDailyStatus(
+    request("/api/manager/daily-status?date=2026-03-02"),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" },
+    owner,
+    false,
+    "Asia/Damascus",
+    new Date("2026-03-12T12:00:00.000Z"),
+  );
+  assert.equal(response.status, 200);
+  const payload = await response.json() as any;
+  const employee = payload.employees.find((row: any) => row.employeeId === "emp-1");
+  assert.ok(employee);
+  assert.equal(employee.employeeName, "الاسم السابق");
+  assert.equal(employee.jobNumber, "099");
+});
+
 test("enterprise API rejects anonymous access", async () => {
   const d1 = createTestDb();
   seed(d1);
