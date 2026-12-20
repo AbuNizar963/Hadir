@@ -115,6 +115,7 @@ test("historical rotation facts are filtered by their recorded schedule interval
     scheduledStart: "2026-03-01T06:00:00.000Z",
     scheduledEnd: "2026-03-07T06:00:00.000Z",
     scheduleType: "ROTATION",
+    timezone: "UTC",
   };
   const changedCurrentSchedule = {
     scheduleType: "ROTATION",
