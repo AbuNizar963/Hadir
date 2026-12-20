@@ -1613,7 +1613,15 @@ export async function materializeDay(
           calculation_version = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.calculation_version ELSE excluded.calculation_version END,
           timezone = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.timezone ELSE excluded.timezone END,
           computed_at = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.computed_at ELSE excluded.computed_at END,
-          data_quality_reason = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.data_quality_reason ELSE excluded.data_quality_reason END,
+          data_quality_reason = CASE
+            WHEN attendance_reporting_facts.historical_data_quality = 'exact'
+              AND excluded.historical_data_quality <> 'exact'
+            THEN attendance_reporting_facts.data_quality_reason
+            WHEN attendance_reporting_facts.historical_data_quality = 'reconstructed'
+              AND excluded.historical_data_quality = 'incomplete'
+            THEN attendance_reporting_facts.data_quality_reason
+            ELSE excluded.data_quality_reason
+          END,
           historical_data_quality = CASE
             WHEN excluded.historical_data_quality = 'exact' THEN 'exact'
             WHEN excluded.historical_data_quality = 'reconstructed'
