@@ -1045,7 +1045,7 @@ test("employee location and specialty changes are captured together in immutable
     to: "7788",
   });
   assert.deepEqual(data.identityChanges.phone, {
-    from: null,
+    from: "",
     to: "0991234567",
   });
 
