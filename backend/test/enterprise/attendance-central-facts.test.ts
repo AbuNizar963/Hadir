@@ -310,6 +310,20 @@ test("split-shift materialization preserves raw event provenance and excludes re
   assert.deepEqual(detail.trace.correctionIds, ["split-gap-correction"]);
   assert.equal(detail.sources.rawEvents.length, 6);
   assert.equal(detail.sources.eventCorrections.length, 1);
+
+  const refreshedFact = d1.db.prepare(
+    `SELECT worked_minutes AS workedMinutes,
+            historical_data_quality AS historicalDataQuality,
+            schedule_snapshot_json AS scheduleSnapshotJson
+       FROM attendance_reporting_facts
+      WHERE attendance_day=? AND employee_id=?`,
+  ).get(day, "emp-split") as any;
+  assert.equal(refreshedFact.workedMinutes, 480);
+  assert.equal(refreshedFact.historicalDataQuality, "exact");
+  assert.deepEqual(
+    JSON.parse(refreshedFact.scheduleSnapshotJson).enterprise.rawEventIds,
+    sourceEvents.map((item) => item[0]),
+  );
 });
 
 test("missing daily-status facts are queued and rebuilt idempotently", async () => {
