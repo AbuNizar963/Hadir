@@ -568,6 +568,7 @@ export async function evaluateEmployees(
     asOf?: Date;
     persist?: boolean;
     reason?: string;
+    timezone?: string;
   } = {},
   preloadedEmployees?: ReadonlyMap<string, EmployeeRow>,
 ): Promise<EmployeeEvaluation[]> {
