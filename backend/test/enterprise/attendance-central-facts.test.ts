@@ -329,6 +329,17 @@ test("split-shift materialization preserves raw event provenance and excludes re
     createdAt: "2026-12-20T20:02:00.000Z",
   });
   assert.ok("correction" in secondCorrection);
+  const checkoutCorrection = await appendCorrection(DB as any, {
+    correctionId: "split-pm-out-correction",
+    eventId: "split-pm-out",
+    action: "AMEND",
+    reason: "تصحيح وقت الانصراف من المقطع الثاني",
+    actorId: "owner",
+    actorName: "Owner",
+    replacement: { occurredAt: "2026-03-02T14:40:00.000Z" },
+    createdAt: "2026-12-20T20:02:30.000Z",
+  });
+  assert.ok("correction" in checkoutCorrection);
   await materializeDay(
     { DB: DB as any },
     day,
@@ -339,16 +350,24 @@ test("split-shift materialization preserves raw event provenance and excludes re
   );
   const revisedFact = d1.db.prepare(
     `SELECT worked_minutes AS workedMinutes,
+            early_leave_minutes AS earlyLeaveMinutes,
+            check_out_at AS checkOutAt,
             historical_data_quality AS historicalDataQuality,
             schedule_snapshot_json AS scheduleSnapshotJson
        FROM attendance_reporting_facts
       WHERE attendance_day=? AND employee_id=?`,
   ).get(day, "emp-split") as any;
-  assert.equal(revisedFact.workedMinutes, 480);
+  assert.equal(revisedFact.workedMinutes, 460);
+  assert.equal(revisedFact.earlyLeaveMinutes, 20);
+  assert.equal(revisedFact.checkOutAt, "2026-03-02T14:40:00.000Z");
   assert.equal(revisedFact.historicalDataQuality, "exact");
   assert.deepEqual(
     JSON.parse(revisedFact.scheduleSnapshotJson).enterprise.correctionIds,
-    ["split-gap-correction", "split-gap-correction-2"],
+    [
+      "split-gap-correction",
+      "split-gap-correction-2",
+      "split-pm-out-correction",
+    ],
   );
 
   const response = await handleProfessionalAttendanceReport(
@@ -364,9 +383,10 @@ test("split-shift materialization preserves raw event provenance and excludes re
   assert.deepEqual(detail.trace.correctionIds, [
     "split-gap-correction",
     "split-gap-correction-2",
+    "split-pm-out-correction",
   ]);
   assert.equal(detail.sources.rawEvents.length, 6);
-  assert.equal(detail.sources.eventCorrections.length, 2);
+  assert.equal(detail.sources.eventCorrections.length, 3);
 
   const refreshedFact = d1.db.prepare(
     `SELECT worked_minutes AS workedMinutes,
