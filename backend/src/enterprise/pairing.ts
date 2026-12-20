@@ -92,6 +92,45 @@ export function assignEventToOccurrence(
   })[0];
 }
 
+type ScheduleGap = {
+  key: string;
+  previous: ShiftOccurrence;
+  next: ShiftOccurrence;
+  start: number;
+  end: number;
+};
+
+/**
+ * Find a real rest interval between two consecutive occurrences for the same
+ * employee. Assignment grace windows must not turn a split-shift rest interval
+ * into an implicit work occurrence.
+ */
+function findInterOccurrenceGap(
+  at: number,
+  occurrences: ShiftOccurrence[],
+): ScheduleGap | null {
+  const ordered = [...occurrences].sort(
+    (a, b) => a.start.getTime() - b.start.getTime(),
+  );
+  for (let index = 0; index < ordered.length - 1; index += 1) {
+    const previous = ordered[index];
+    const next = ordered[index + 1];
+    if (previous.employeeId !== next.employeeId) continue;
+    const start = previous.end.getTime();
+    const end = next.start.getTime();
+    if (end > start && at > start && at < end) {
+      return {
+        key: `${previous.occurrenceId}::${next.occurrenceId}`,
+        previous,
+        next,
+        start,
+        end,
+      };
+    }
+  }
+  return null;
+}
+
 function finaliseShift(
   shift: MutableShift,
   asOf: Date,
@@ -217,12 +256,62 @@ export function pairEvents(
     return at - bt || a.sequence - b.sequence || a.eventId.localeCompare(b.eventId);
   });
 
+  const gapsContainingCheckIn = new Set<string>();
+  for (const event of sorted) {
+    if (event.effectiveType !== "CHECK_IN") continue;
+    const at = new Date(event.effectiveOccurredAt).getTime();
+    const gap = Number.isFinite(at)
+      ? findInterOccurrenceGap(at, occurrences)
+      : null;
+    if (gap) gapsContainingCheckIn.add(gap.key);
+  }
+
   const byOccurrence = new Map<string, EffectiveTimeEvent[]>();
   const unassigned: EffectiveTimeEvent[] = [];
   const openCheckInByOccurrence = new Map<string, number>();
   for (const event of sorted) {
-    let occurrence = assignEventToOccurrence(event, occurrences, policy);
-    if (event.effectiveType === "CHECK_OUT") {
+    const at = new Date(event.effectiveOccurredAt).getTime();
+    const gap = Number.isFinite(at)
+      ? findInterOccurrenceGap(at, occurrences)
+      : null;
+    let occurrence: ShiftOccurrence | null = null;
+
+    if (gap) {
+      // A check-in/out pair wholly inside a scheduled rest interval is not a
+      // work shift. In split schedules, early check-in is accepted only once
+      // the next segment begins; the configured grace window never crosses
+      // the employee's explicit inter-segment rest interval.
+      if (gapsContainingCheckIn.has(gap.key)) {
+        unassigned.push(event);
+        continue;
+      }
+
+      // Preserve a genuine late checkout for a segment that was already
+      // opened before the rest interval. Never attach a gap checkout to the
+      // next segment merely because its grace window overlaps the gap.
+      if (event.effectiveType === "CHECK_OUT") {
+        occurrence = occurrences
+          .filter(
+            (item) =>
+              item.employeeId === event.employeeId &&
+              item.end.getTime() <= gap.start &&
+              openCheckInByOccurrence.has(item.occurrenceId),
+          )
+          .sort(
+            (a, b) =>
+              (openCheckInByOccurrence.get(b.occurrenceId) || 0) -
+              (openCheckInByOccurrence.get(a.occurrenceId) || 0),
+          )[0] || null;
+      }
+      if (!occurrence) {
+        unassigned.push(event);
+        continue;
+      }
+    } else {
+      occurrence = assignEventToOccurrence(event, occurrences, policy);
+    }
+
+    if (event.effectiveType === "CHECK_OUT" && !gap) {
       // Back-to-back shifts share a boundary (e.g. 24h rotations). A checkout
       // shortly after the boundary belongs to the shift that still has an open
       // check-in, not to the shift that just started.
@@ -244,7 +333,11 @@ export function pairEvents(
       continue;
     }
     if (event.effectiveType === "CHECK_IN") {
-      openCheckInByOccurrence.set(occurrence.occurrenceId, new Date(event.effectiveOccurredAt).getTime());
+      // Keep the first open check-in authoritative, matching the pairing
+      // state machine's DUPLICATE_CHECK_IN rule.
+      if (!openCheckInByOccurrence.has(occurrence.occurrenceId)) {
+        openCheckInByOccurrence.set(occurrence.occurrenceId, at);
+      }
     } else if (event.effectiveType === "CHECK_OUT") {
       openCheckInByOccurrence.delete(occurrence.occurrenceId);
     }
