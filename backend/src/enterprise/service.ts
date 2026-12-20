@@ -33,6 +33,7 @@ import { applyCorrections, activeEvents } from "./corrections";
 import {
   combineEvaluations,
   evaluateShift,
+  inputsHash,
   type EvaluationContext,
 } from "./evaluation";
 import {
@@ -467,6 +468,7 @@ export async function evaluateEmployee(
   }> = [];
   const saved: EvaluationRecord[] = [];
   const lifecycleEvents = await listEmployeeLifecycleEvents(env.DB, employeeId);
+  const eventsById = new Map(events.map((event) => [event.eventId, event]));
 
   for (const shift of pairing.shifts) {
     const baseId = shift.shiftId.split("#")[0];
@@ -487,6 +489,42 @@ export async function evaluateEmployee(
       timezoneChangeId: resolver(shift.scheduledStart).changeId,
     };
     const evaluation = evaluateShift(shift, occurrence, context);
+    const sourceEvents = shift.eventIds
+      .map((eventId) => eventsById.get(eventId))
+      .filter((event): event is EffectiveTimeEvent => Boolean(event));
+    const correctionIds = [
+      ...new Set(
+        sourceEvents.flatMap((event) =>
+          event.corrections.map((correction) => correction.correctionId),
+        ),
+      ),
+    ].sort();
+    evaluation.provenance.correctionIds = correctionIds;
+    evaluation.provenance.inputsHash = inputsHash([
+      evaluation.provenance.inputsHash,
+      ...sourceEvents.flatMap((event) => [
+        event.eventId,
+        event.effectiveType,
+        event.effectiveOccurredAt,
+        event.source,
+        event.timezone,
+        String(event.sequence),
+        event.scheduleAssignmentId || "",
+        event.voided ? "VOIDED" : "ACTIVE",
+        event.amended ? "AMENDED" : "ORIGINAL",
+        ...event.corrections
+          .map((correction) =>
+            [
+              correction.correctionId,
+              correction.action,
+              correction.createdAt,
+              correction.reason,
+              JSON.stringify(correction.replacement || null),
+            ].join(":"),
+          )
+          .sort(),
+      ]),
+    ]);
     evaluations.push({ attendanceDay: occurrence.date, evaluation });
     if (options.persist) {
       saved.push(
