@@ -4,6 +4,7 @@ import { createTestDb } from "./d1";
 import { completeExpiredHrLeaves } from "../../src/hr-leave-completion";
 import { buildShiftReport } from "../../src/enterprise/reports";
 import {
+  appendCorrection,
   appendEmployeeLifecycleEvent,
   appendTimeZoneChange,
   createScheduleAssignment,
@@ -106,6 +107,60 @@ test("approved legacy hourly permission reduces expected minutes without turning
   assert.equal(result!.evaluations[0].evaluation.minutes.scheduled, 480);
   assert.equal(result!.evaluations[0].evaluation.minutes.expected, 420);
   assert.equal(result!.evaluations[0].evaluation.minutes.actual, 480);
+});
+
+test("event amendments change evaluation hashes and remain in correction provenance", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  await seedDay(d1);
+
+  const before = await evaluateEmployee(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-02",
+    "2026-03-02",
+    { asOf: new Date("2026-03-02T20:00:00.000Z") },
+  );
+  assert.ok(before);
+  const checkIn = before!.events.find(
+    (event) => event.effectiveType === "CHECK_IN",
+  );
+  assert.ok(checkIn);
+
+  const appended = await appendCorrection(d1.DB as any, {
+    correctionId: "correction-amend-checkin-1",
+    eventId: checkIn!.eventId,
+    action: "AMEND",
+    reason: "تصحيح وقت تسجيل الدخول",
+    actorId: "owner-1",
+    actorName: "Owner",
+    replacement: {
+      occurredAt: "2026-03-02T06:05:00.000Z",
+    },
+    createdAt: "2026-03-02T20:01:00.000Z",
+  });
+  assert.ok("correction" in appended);
+
+  const after = await evaluateEmployee(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-02",
+    "2026-03-02",
+    { asOf: new Date("2026-03-02T20:02:00.000Z") },
+  );
+  assert.ok(after);
+  const beforeEvaluation = before!.evaluations[0].evaluation;
+  const afterEvaluation = after!.evaluations[0].evaluation;
+
+  assert.equal(afterEvaluation.actualStart, "2026-03-02T06:05:00.000Z");
+  assert.deepEqual(
+    afterEvaluation.provenance.correctionIds,
+    ["correction-amend-checkin-1"],
+  );
+  assert.notEqual(
+    afterEvaluation.provenance.inputsHash,
+    beforeEvaluation.provenance.inputsHash,
+  );
 });
 
 test("read-only employee evaluations use bounded concurrency and preserve input order", async () => {
