@@ -132,5 +132,5 @@ test("workforce live defaults to 20 employees when pagination is omitted", async
     total: 45,
     totalPages: 3,
   });
-  assert.deepEqual(employeeBindings, [20, 0]);
+  assert.deepEqual(employeeBindings, ["manager", "manager-1", 20, 0]);
 });
