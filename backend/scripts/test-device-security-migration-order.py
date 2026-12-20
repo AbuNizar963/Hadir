@@ -170,7 +170,7 @@ def main() -> None:
     workflow_path = ROOT / ".github" / "workflows" / "migrate-production-d1.yml"
     workflow = workflow_path.read_text(encoding="utf-8")
     postflight_start = workflow.find(
-        "name: Verify attendance-source schema and refresh triggers after migration"
+        "name: Verify attendance and employee concurrency schema after migration"
     )
     postflight_end = workflow.find(
         "name: Verify Production D1 quick and foreign-key checks",
@@ -193,6 +193,23 @@ def main() -> None:
         '"idx_employee_device_fingerprint",' in postflight,
         "Production postflight must require the canonical device-fingerprint index",
     )
+    require(
+        "PRAGMA table_info(employees)" in postflight,
+        "Production postflight must verify employee concurrency columns",
+    )
+    for trigger in (
+        "employee_profile_version_after_update",
+        "schedule_assignments_version_after_insert",
+        "schedule_assignments_version_after_update",
+        "schedule_assignments_version_after_delete",
+        "employee_checkout_policy_version_after_insert",
+        "employee_checkout_policy_version_after_update",
+        "employee_checkout_policy_version_after_delete",
+    ):
+        require(
+            f"'{trigger}'" in postflight,
+            f"Production postflight must verify {trigger}",
+        )
     require(
         '"idx_employees_device_fingerprint",' not in postflight,
         "Production postflight must not require the duplicate removed by migration 0060",
