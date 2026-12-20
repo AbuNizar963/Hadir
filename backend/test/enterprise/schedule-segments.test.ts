@@ -145,3 +145,46 @@ test("reports ambiguous local times in a split schedule during autumn DST transi
     occurrences.some((item) => item.warnings.includes("AMBIGUOUS_LOCAL_TIME")),
   );
 });
+
+test("keeps a next-day split segment attached to its base date across the spring DST jump", () => {
+  const schedule: WorkSchedule = {
+    kind: "SPLIT",
+    timezone: "Europe/Berlin",
+    workDays: [6],
+    segments: [
+      { start: "22:00", end: "01:00", dayOffset: 0 },
+      { start: "03:30", end: "05:30", dayOffset: 1 },
+    ],
+  };
+
+  const occurrences = expandScheduleOccurrences(
+    [assignment(schedule, "2026-03-28")],
+    "2026-03-28",
+    "2026-03-28",
+    "Europe/Berlin",
+  );
+
+  assert.equal(occurrences.length, 2);
+  assert.deepEqual(
+    occurrences.map((item) => ({
+      date: item.date,
+      start: item.start.toISOString(),
+      end: item.end.toISOString(),
+      scheduledMinutes: item.scheduledMinutes,
+    })),
+    [
+      {
+        date: "2026-03-28",
+        start: "2026-03-28T21:00:00.000Z",
+        end: "2026-03-29T00:00:00.000Z",
+        scheduledMinutes: 180,
+      },
+      {
+        date: "2026-03-28",
+        start: "2026-03-29T01:30:00.000Z",
+        end: "2026-03-29T03:30:00.000Z",
+        scheduledMinutes: 120,
+      },
+    ],
+  );
+});
