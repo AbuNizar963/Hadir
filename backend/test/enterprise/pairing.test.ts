@@ -165,6 +165,22 @@ test("a gap-local early arrival is not silently reassigned to the next segment",
   );
 });
 
+test("short early arrival within grace at the next segment remains supported", () => {
+  const result = pairEvents(
+    occurrences(),
+    [
+      event("afternoon-early-in", "CHECK_IN", "2026-03-02T13:55:00.000Z", 1),
+      event("afternoon-out", "CHECK_OUT", "2026-03-02T18:00:00.000Z", 2),
+    ],
+    new Date("2026-03-02T20:00:00.000Z"),
+    DEFAULT_POLICY,
+  );
+
+  assert.equal(result.unassigned.length, 0);
+  assert.equal(result.shifts[1].status, "COMPLETE");
+  assert.equal(result.shifts[1].workedMinutes, 245);
+});
+
 test("early check-in before the first segment remains supported", () => {
   const result = pairEvents(
     occurrences(),
