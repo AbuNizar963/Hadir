@@ -116,6 +116,72 @@ async function scopedEmployeeIds(
   return ids === null ? null : new Set(ids || []);
 }
 
+type DailyRosterDocumentScope = {
+  organizationId: string;
+  branchId: string | null;
+  departmentId: string | null;
+};
+
+async function dailyRosterActorScope(
+  env: Env,
+  actor: Actor,
+): Promise<DailyRosterDocumentScope | null> {
+  if (actor.role === "owner") return null;
+  try {
+    const row = await env.DB.prepare(
+      "SELECT organization_id AS organizationId,branch_id AS branchId,department_id AS departmentId FROM admin_accounts WHERE id=? AND active=1 LIMIT 1",
+    ).bind(actor.id).first<DailyRosterDocumentScope>();
+    if (!row?.organizationId) return null;
+    return {
+      organizationId: String(row.organizationId),
+      branchId: row.branchId ? String(row.branchId) : null,
+      departmentId: row.departmentId ? String(row.departmentId) : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function dailyRosterDocumentWithinScope(
+  documentScope: unknown,
+  actorScope: DailyRosterDocumentScope | null,
+): boolean {
+  if (!actorScope || !documentScope || typeof documentScope !== "object")
+    return false;
+  const scope = documentScope as Record<string, unknown>;
+  const organizationId = String(scope.organizationId || "");
+  const branchId = scope.branchId ? String(scope.branchId) : null;
+  const departmentId = scope.departmentId ? String(scope.departmentId) : null;
+  if (!organizationId || organizationId !== actorScope.organizationId)
+    return false;
+  if (actorScope.branchId && branchId !== actorScope.branchId)
+    return false;
+  if (actorScope.departmentId && departmentId !== actorScope.departmentId)
+    return false;
+  return true;
+}
+
+function dailyRosterDocumentAccessible(
+  snapshot: any,
+  actor: Actor,
+  allowedEmployeeIds: Set<string> | null,
+  actorScope: DailyRosterDocumentScope | null,
+): boolean {
+  if (actor.role === "owner") return true;
+  if (snapshot?.issuedScope !== undefined)
+    return dailyRosterDocumentWithinScope(snapshot.issuedScope, actorScope);
+
+  // Legacy immutable snapshots predate explicit issuer scope. Keep access for
+  // non-empty snapshots only when every employee still resolves inside the
+  // administrator's current scope; empty legacy snapshots fail closed.
+  const rows = Array.isArray(snapshot?.assignments) ? snapshot.assignments : [];
+  return !!allowedEmployeeIds && rows.length > 0 && rows.every((row: any) => {
+    const employeeId = String(row?.employeeId || "").trim();
+    return !!employeeId && allowedEmployeeIds.has(employeeId);
+  });
+}
+
+
 /**
  * Read roster employee details in bounded groups to stay below D1's bind limit.
  */
@@ -619,6 +685,11 @@ export async function handleEnterpriseApi(
         })
       : undefined;
     const issuedAt = new Date().toISOString();
+    const issuedScope = currentActor.role === "owner"
+      ? null
+      : await dailyRosterActorScope(env, currentActor);
+    if (currentActor.role !== "owner" && !issuedScope)
+      return json({ error: "لا يوجد نطاق مؤسسي صالح لإصدار الوثيقة" }, 403, origin);
     const snapshotJson = JSON.stringify({
       version: 1,
       month,
@@ -631,6 +702,7 @@ export async function handleEnterpriseApi(
       branding,
       issuedAt,
       issuedBy: { id: currentActor.id, name: currentActor.name },
+      ...(issuedScope ? { issuedScope } : {}),
       approval: null,
     });
     if (new TextEncoder().encode(snapshotJson).byteLength > 2_000_000)
@@ -680,13 +752,17 @@ export async function handleEnterpriseApi(
     } catch {
       return json({ error: "تعذرت قراءة النسخة المحفوظة للتحقق من النطاق الإداري" }, 409, origin);
     }
-    const rows = Array.isArray(snapshot.assignments) ? snapshot.assignments : [];
     const allowedEmployeeIds = await scopedEmployeeIds(env, currentActor);
-    for (const row of rows) {
-      const employeeId = String(row?.employeeId || "").trim();
-      if (!employeeId || (allowedEmployeeIds && !allowedEmployeeIds.has(employeeId)))
-        return json({ error: "لا يمكنك إلغاء إصدار يتضمن موظفين خارج نطاقك الإداري" }, 403, origin);
-    }
+    const actorScope = currentActor.role === "owner"
+      ? null
+      : await dailyRosterActorScope(env, currentActor);
+    if (!dailyRosterDocumentAccessible(
+      snapshot,
+      currentActor,
+      allowedEmployeeIds,
+      actorScope,
+    ))
+      return json({ error: "لا يمكنك إلغاء إصدار خارج نطاقك الإداري" }, 403, origin);
     const existingCancellation = await env.DB.prepare(
       "SELECT document_id FROM daily_roster_document_cancellations WHERE document_id=? LIMIT 1",
     ).bind(documentId).first<any>().catch(() => null);
@@ -816,6 +892,9 @@ export async function handleEnterpriseApi(
       .bind(start, end, specialty, specialty)
       .all();
     const allowedEmployeeIds = await scopedEmployeeIds(env, currentActor);
+    const actorScope = currentActor.role === "owner"
+      ? null
+      : await dailyRosterActorScope(env, currentActor);
     const assignments: any[] = [];
     for (const row of result.results || []) {
       if (!allowedEmployeeIds || allowedEmployeeIds.has(String(row.employeeId)))
@@ -865,16 +944,12 @@ export async function handleEnterpriseApi(
           : [String(document.specialty || "")];
         if (specialty && !documentSpecialties.includes(specialty) && document.specialty !== specialty)
           continue;
-        const rows = Array.isArray(snapshot.assignments) ? snapshot.assignments : [];
-        let inScope = true;
-        if (allowedEmployeeIds) {
-          for (const row of rows) {
-            if (!allowedEmployeeIds.has(String(row.employeeId || ""))) {
-              inScope = false;
-              break;
-            }
-          }
-        }
+        const inScope = dailyRosterDocumentAccessible(
+          snapshot,
+          currentActor,
+          allowedEmployeeIds,
+          actorScope,
+        );
         if (inScope) {
           if (document.cancelledAt) cancelledDocuments.push(document);
           else documents.push(document);
