@@ -409,7 +409,11 @@ async function buildProfessionalAttendanceDrilldown(
       requestIds,
       auditIds,
       sourceOfTruth: "attendance_reporting_facts",
-      rawSource: rawTimeEventIds.length ? "attendance + raw_time_events" : "attendance",
+      rawSource: rawTimeEventIds.length
+        ? attendanceEventIds.length
+          ? "attendance + raw_time_events"
+          : "raw_time_events"
+        : "attendance",
       readOnly: true,
       noRawAttendanceMutation: true,
     },
