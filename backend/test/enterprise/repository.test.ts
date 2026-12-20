@@ -253,6 +253,10 @@ test("timezone history and audit entry roll back together when audit persistence
   ).get() as { count: number };
   assert.equal(Number(historyCount.count), 0);
   assert.equal(Number(auditCount.count), 0);
+  const setting = d1.d1.db.prepare(
+    "SELECT value FROM settings WHERE key='timezone' LIMIT 1",
+  ).get() as { value: string } | undefined;
+  assert.equal(setting?.value, JSON.stringify("Asia/Damascus"));
 });
 
 test("timezone history resolves the zone effective at each instant", async () => {
