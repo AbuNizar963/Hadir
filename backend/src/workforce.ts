@@ -644,8 +644,27 @@ export async function handleWorkforce(
       status: "open",
       createdAt: now(),
     };
-    await env.DB.prepare(
-      "INSERT INTO violations(id,employee_id,type,severity,occurred_at,minutes,reason,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+    const inserted = await env.DB.prepare(
+      `INSERT INTO violations(
+         id,employee_id,type,severity,occurred_at,minutes,reason,status,created_at
+       )
+       SELECT ?,?,?,?,?,?,?,?,?
+        WHERE EXISTS (
+          SELECT 1
+            FROM employees e
+           WHERE e.id=?
+             AND (
+               ?='owner' OR EXISTS (
+                 SELECT 1
+                   FROM admin_accounts a
+                  WHERE a.id=?
+                    AND a.active=1
+                    AND a.organization_id=e.organization_id
+                    AND (a.branch_id IS NULL OR a.branch_id=e.branch_id)
+                    AND (a.department_id IS NULL OR a.department_id=e.department_id)
+               )
+             )
+        )`,
     )
       .bind(
         r.id,
@@ -657,8 +676,13 @@ export async function handleWorkforce(
         r.reason,
         r.status,
         r.createdAt,
+        r.employeeId,
+        actor.role,
+        actor.id,
       )
       .run();
+    if (Number(inserted.meta?.changes || 0) !== 1)
+      return J({ error: "تغير نطاق الموظف؛ حدّث القائمة ثم أعد المحاولة." }, 409);
     await notify(
       env,
       r.employeeId,
@@ -695,19 +719,21 @@ export async function handleWorkforce(
       `UPDATE violations
           SET status=?,reviewed_by=?,reviewed_at=?
         WHERE id=?
-          AND EXISTS (
-            SELECT 1
-              FROM employees e
-             WHERE e.id=violations.employee_id
-               AND (?='owner' OR EXISTS (
-                 SELECT 1
-                   FROM admin_accounts a
-                  WHERE a.id=?
-                    AND a.active=1
-                    AND a.organization_id=e.organization_id
-                    AND (a.branch_id IS NULL OR a.branch_id=e.branch_id)
-                    AND (a.department_id IS NULL OR a.department_id=e.department_id)
-               ))
+          AND (
+            ?='owner' OR EXISTS (
+              SELECT 1
+                FROM employees e
+               WHERE e.id=violations.employee_id
+                 AND EXISTS (
+                   SELECT 1
+                     FROM admin_accounts a
+                    WHERE a.id=?
+                      AND a.active=1
+                      AND a.organization_id=e.organization_id
+                      AND (a.branch_id IS NULL OR a.branch_id=e.branch_id)
+                      AND (a.department_id IS NULL OR a.department_id=e.department_id)
+                 )
+            )
           )`,
     )
       .bind(s, actor.id, now(), vm[1], actor.role, actor.id)
