@@ -1165,19 +1165,28 @@ export async function materializeDay(
         boundedPermissionMinutes -
         boundedHourlyLeaveMinutes,
     );
-    const segments = dayEntries.map(({ evaluation }) => ({
-      shiftId: evaluation.shiftId,
-      scheduleAssignmentId: evaluation.scheduleAssignmentId,
-      scheduledStart: evaluation.scheduledStart,
-      scheduledEnd: evaluation.scheduledEnd,
-      actualStart: evaluation.actualStart,
-      actualEnd: evaluation.actualEnd,
-      shiftStatus: evaluation.shiftStatus,
-      status: evaluation.status,
-      minutes: evaluation.minutes,
-      exceptions: evaluation.exceptions,
-      provenance: evaluation.provenance,
-    }));
+    const shiftById = new Map(
+      evaluated.pairing.shifts.map((shift) => [shift.shiftId, shift]),
+    );
+    const segments = dayEntries.map(({ evaluation }) => {
+      const pairedShift = shiftById.get(evaluation.shiftId);
+      return {
+        shiftId: evaluation.shiftId,
+        scheduleAssignmentId: evaluation.scheduleAssignmentId,
+        scheduledStart: evaluation.scheduledStart,
+        scheduledEnd: evaluation.scheduledEnd,
+        actualStart: evaluation.actualStart,
+        actualEnd: evaluation.actualEnd,
+        shiftStatus: evaluation.shiftStatus,
+        status: evaluation.status,
+        breakMinutes: pairedShift?.breakMinutes || 0,
+        paidBreakMinutes: pairedShift?.paidBreakMinutes || 0,
+        unpaidBreakMinutes: pairedShift?.unpaidBreakMinutes || 0,
+        minutes: evaluation.minutes,
+        exceptions: evaluation.exceptions,
+        provenance: evaluation.provenance,
+      };
+    });
     const exceptionCodes = [
       ...new Set([
         ...dayEvaluations.flatMap((item) => item.exceptions.map((exception) => exception.code)),
