@@ -490,6 +490,67 @@ test("monthly save accepts dated rows across specialties and applies stale-row d
   assert.equal(assignments[0].phone, "0501234567");
 });
 
+test("monthly roster save rolls back deletes, inserts, and template updates when one batch statement fails", async () => {
+  const { DB, d1 } = createTestDb();
+  seedEmployee(d1);
+  seedAssignment(d1);
+  d1.exec(`
+    INSERT INTO employees(
+      id,job_number,name,status,organization_id,branch_id,department_id,
+      specialties_json,schedule_type,work_start_time,work_end_time,work_days_json
+    ) VALUES(
+      'employee-2','1002','موظف ثانٍ','active','org-1','branch-1','dept-1',
+      '["تمريض"]','ADMIN','08:00','16:00','[0,1,2,3,4,5,6]'
+    );
+
+    INSERT INTO daily_roster_templates(id,specialty,config_json,updated_at,updated_by)
+    VALUES('template:تمريض','تمريض','{"version":"before"}','2026-12-01T00:00:00.000Z','owner-1');
+
+    CREATE TRIGGER reject_second_monthly_roster_insert
+    BEFORE INSERT ON daily_roster_assignments
+    WHEN NEW.employee_id='employee-2'
+    BEGIN
+      SELECT RAISE(ABORT, 'simulated monthly roster statement failure');
+    END;
+  `);
+
+  const response = await handleEnterpriseApi(
+    jsonRequest("https://hadir.test/api/enterprise/rosters/daily", "PUT", {
+      month: "2026-12",
+      specialties: ["تمريض"],
+      assignments: [
+        { rosterDate: "2026-12-02", specialty: "تمريض", employeeId: "employee-1" },
+        { rosterDate: "2026-12-03", specialty: "تمريض", employeeId: "employee-2" },
+      ],
+      deleteAssignments: [
+        { rosterDate: "2026-12-01", specialty: "تمريض", employeeId: "employee-1" },
+      ],
+      template: { version: "after" },
+    }),
+    { DB: DB as any },
+    owner,
+    origin,
+  );
+
+  assert.equal(response?.status, 500);
+  assert.match(
+    String(((await response!.json()) as any).error),
+    /تعذر حفظ جدول المناوبات بالكامل/,
+  );
+
+  const assignments = d1.db.prepare(
+    "SELECT roster_date AS rosterDate,employee_id AS employeeId FROM daily_roster_assignments ORDER BY roster_date,employee_id",
+  ).all() as Array<{ rosterDate: string; employeeId: string }>;
+  assert.deepEqual(assignments.map((row) => ({ ...row })), [
+    { rosterDate: "2026-12-01", employeeId: "employee-1" },
+  ]);
+
+  const template = d1.db.prepare(
+    "SELECT config_json AS configJson FROM daily_roster_templates WHERE specialty='تمريض'",
+  ).get() as { configJson: string };
+  assert.deepEqual(JSON.parse(template.configJson), { version: "before" });
+});
+
 test("monthly save validates actual dates, month membership, specialties, and duplicate rows before writing", async () => {
   const { DB, d1 } = createTestDb();
   seedEmployee(d1);
