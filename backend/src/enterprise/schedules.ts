@@ -100,18 +100,20 @@ export function validateSchedule(schedule: WorkSchedule): ScheduleIssue[] {
       }
 
       const rawDayOffset = segment.dayOffset == null ? 0 : Number(segment.dayOffset);
-      if (!Number.isInteger(rawDayOffset) || rawDayOffset < 0 || rawDayOffset > 31) {
+      const validDayOffset =
+        Number.isInteger(rawDayOffset) && rawDayOffset >= 0 && rawDayOffset <= 31;
+      if (!validDayOffset) {
         issues.push({
           code: "SEGMENT_DAY_OFFSET_INVALID",
           message: "إزاحة يوم بداية الفترة يجب أن تكون عدداً صحيحاً بين 0 و31",
           severity: "ERROR",
         });
-        continue;
       }
 
+      const safeDayOffset = validDayOffset ? rawDayOffset : 0;
       const startParts = segment.start.split(":").map(Number);
       const startClockMinutes = startParts[0] * 60 + startParts[1];
-      const start = rawDayOffset * 24 * 60 + startClockMinutes;
+      const start = safeDayOffset * 24 * 60 + startClockMinutes;
       const durationProvided = segment.durationMinutes != null;
       const duration = Number(segment.durationMinutes);
       const hasDuration = durationProvided &&
@@ -136,7 +138,7 @@ export function validateSchedule(schedule: WorkSchedule): ScheduleIssue[] {
       } else if (isTime(segment.end)) {
         const endParts = segment.end.split(":").map(Number);
         const endClockMinutes = endParts[0] * 60 + endParts[1];
-        const endDayOffset = rawDayOffset + (endClockMinutes <= startClockMinutes ? 1 : 0);
+        const endDayOffset = safeDayOffset + (endClockMinutes <= startClockMinutes ? 1 : 0);
         end = endDayOffset * 24 * 60 + endClockMinutes;
       }
 
