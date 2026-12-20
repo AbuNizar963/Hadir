@@ -406,7 +406,7 @@ test("split-shift materialization preserves raw event provenance and excludes re
   );
   assert.equal(response.status, 200);
   const detail = await response.json() as any;
-  assert.equal(detail.attendanceSource, "MANUAL_EMPLOYEE");
+  assert.equal(detail.fact.attendanceSource, "MANUAL_EMPLOYEE");
   assert.equal(detail.trace.rawSource, "raw_time_events");
   assert.deepEqual(detail.trace.rawTimeEventIds, sourceEvents.map((item) => item[0]));
   assert.deepEqual(detail.trace.correctionIds, [

@@ -125,21 +125,11 @@ export function getDailyRosterScheduleEligibleDates(
     : [];
   const occurrenceDates = new Set<string>();
   for (const occurrence of occurrences) {
-    const occurrenceStartDate = dayKey(occurrence.start, timeZone);
-    const occurrenceEndDate = dayKey(
-      new Date(occurrence.end.getTime() - 1),
-      timeZone,
-    );
-    let cursor = occurrenceStartDate < fromDate
-      ? fromDate
-      : occurrenceStartDate;
-    const lastDate = occurrenceEndDate > toDate
-      ? toDate
-      : occurrenceEndDate;
-
-    while (cursor <= lastDate) {
-      occurrenceDates.add(cursor);
-      cursor = addDays(cursor, 1);
+    // Roster eligibility belongs to the schedule's anchor date. An overnight
+    // occurrence may overlap the following calendar day, but that overlap
+    // must not create an additional roster assignment for that day.
+    if (occurrence.date >= fromDate && occurrence.date <= toDate) {
+      occurrenceDates.add(occurrence.date);
     }
   }
 

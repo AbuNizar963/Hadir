@@ -709,10 +709,13 @@ export async function buildDayStatus(
   const preloadedById = preloadedEmployees
     ? new Map(preloadedEmployees.map((employee) => [employee.id, employee]))
     : undefined;
+  // A shift can begin before the requested calendar day and remain
+  // active during it. Evaluate the maximum supported shift lookback, then
+  // retain only occurrences that actually overlap this day's local bounds.
   const evaluations = await evaluateEmployees(
     env,
     employeeIds,
-    day,
+    addDays(day, -7),
     day,
     { asOf: options.asOf },
     preloadedById,

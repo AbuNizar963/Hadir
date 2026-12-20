@@ -206,6 +206,10 @@ test("monthly schedule expansion preserves overnight overlap and effective sched
   }
 
   assert.deepEqual([...monthly].sort(), expected);
+  // The Monday overnight shift is anchored on the 7th; its Tuesday
+  // continuation is not a second daily-roster assignment.
+  assert.equal(monthly.has("2026-12-08"), false);
+  assert.equal(monthly.has("2026-12-15"), false);
 });
 
 test("monthly legacy rotation eligibility does not include dates before its anchor", () => {
