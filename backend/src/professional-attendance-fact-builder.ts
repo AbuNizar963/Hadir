@@ -1558,32 +1558,48 @@ export async function materializeDay(
             THEN 'reconstructed'
             ELSE attendance_reporting_facts.historical_data_quality END,
           schedule_snapshot_json = CASE
+            WHEN attendance_reporting_facts.historical_data_quality = 'exact'
+              AND excluded.historical_data_quality = 'reconstructed'
+              AND json_valid(attendance_reporting_facts.schedule_snapshot_json)
+              AND json_type(attendance_reporting_facts.schedule_snapshot_json) = 'object'
+            THEN json_patch(
+              json_patch(
+                attendance_reporting_facts.schedule_snapshot_json,
+                json_object(
+                  'scheduleType', json_extract(excluded.schedule_snapshot_json, '$.scheduleType'),
+                  'scheduledStart', json_extract(excluded.schedule_snapshot_json, '$.scheduledStart'),
+                  'scheduledEnd', json_extract(excluded.schedule_snapshot_json, '$.scheduledEnd'),
+                  'expectedMinutes', json_extract(excluded.schedule_snapshot_json, '$.expectedMinutes'),
+                  'permissionMinutes', json_extract(excluded.schedule_snapshot_json, '$.permissionMinutes'),
+                  'hourlyLeaveMinutes', json_extract(excluded.schedule_snapshot_json, '$.hourlyLeaveMinutes'),
+                  'approvedExcusedMinutes', json_extract(excluded.schedule_snapshot_json, '$.approvedExcusedMinutes'),
+                  'timezone', json_extract(excluded.schedule_snapshot_json, '$.timezone'),
+                  'capturedAt', json_extract(excluded.schedule_snapshot_json, '$.capturedAt'),
+                  'assignment',
+                  json(COALESCE(
+                    CASE
+                      WHEN json_type(attendance_reporting_facts.schedule_snapshot_json, '$.assignment') = 'object'
+                      THEN json_extract(attendance_reporting_facts.schedule_snapshot_json, '$.assignment')
+                    END,
+                    CASE
+                      WHEN json_type(excluded.schedule_snapshot_json, '$.assignment') = 'object'
+                      THEN json_extract(excluded.schedule_snapshot_json, '$.assignment')
+                    END,
+                    '{}'
+                  ))
+                )
+              ),
+              CASE
+                WHEN json_type(excluded.schedule_snapshot_json, '$.enterprise') = 'object'
+                THEN json_object(
+                  'enterprise',
+                  json(json_extract(excluded.schedule_snapshot_json, '$.enterprise'))
+                )
+                ELSE '{}'
+              END
+            )
             WHEN ${preserveHigherQualityFact}
-            THEN CASE
-              WHEN attendance_reporting_facts.historical_data_quality = 'exact'
-                AND excluded.historical_data_quality = 'reconstructed'
-                AND json_valid(attendance_reporting_facts.schedule_snapshot_json)
-                AND json_type(attendance_reporting_facts.schedule_snapshot_json) = 'object'
-                AND json_type(excluded.schedule_snapshot_json, '$.assignment') = 'object'
-              THEN json_patch(
-                json_patch(
-                  attendance_reporting_facts.schedule_snapshot_json,
-                  json_object(
-                    'assignment',
-                    json(json_extract(excluded.schedule_snapshot_json, '$.assignment'))
-                  )
-                ),
-                CASE
-                  WHEN json_type(excluded.schedule_snapshot_json, '$.enterprise') = 'object'
-                  THEN json_object(
-                    'enterprise',
-                    json(json_extract(excluded.schedule_snapshot_json, '$.enterprise'))
-                  )
-                  ELSE '{}'
-                END
-              )
-              ELSE attendance_reporting_facts.schedule_snapshot_json
-            END
+            THEN attendance_reporting_facts.schedule_snapshot_json
             ELSE excluded.schedule_snapshot_json
           END`
       ).bind(
