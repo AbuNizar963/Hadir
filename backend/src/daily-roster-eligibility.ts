@@ -3,7 +3,7 @@ import {
   expandScheduleOccurrences,
   resolveScheduleAssignment,
 } from "./enterprise/schedules";
-import { addDays, dayKey, daysBetween, isDateKey } from "./enterprise/time";
+import { addDays, daysBetween, isDateKey } from "./enterprise/time";
 import type { ScheduleAssignment } from "./enterprise/types";
 
 export type DailyRosterEmployee = {
