@@ -243,7 +243,7 @@ test("missing daily-status facts are queued and rebuilt idempotently", async () 
 });
 
 test("missing-fact discovery includes historical roster rows for employees terminated later", async () => {
-  const { DB, d1 } = createTestDb();
+  const { DB, d1 } = createTestDb({ allowInactiveEmployeeStatus: true });
   d1.db.exec(`
     INSERT INTO employees
       (id,job_number,name,status,location_id,schedule_type,work_start_time,work_end_time,work_days_json,created_at)
