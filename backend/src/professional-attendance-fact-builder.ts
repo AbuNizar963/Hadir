@@ -1087,20 +1087,25 @@ export async function materializeDay(
       day,
       dayEvaluations,
     );
-    const dayRawEvents = evaluated.events.filter((event) => {
-      const timestamp = new Date(event.effectiveOccurredAt);
-      return Number.isFinite(timestamp.getTime()) &&
-        localDayNow(event.timezone || timezone, timestamp) === day;
-    });
-    const dayRawEventIdSet = new Set(dayRawEvents.map((event) => event.eventId));
+    const eventById = new Map(evaluated.events.map((event) => [event.eventId, event]));
     const dayUnassignedEvents = evaluated.pairing.unassigned.filter((event) => {
-      const timestamp = new Date(event.effectiveOccurredAt);
-      return Number.isFinite(timestamp.getTime()) &&
-        localDayNow(event.timezone || timezone, timestamp) === day;
+      const timestamp = Date.parse(event.effectiveOccurredAt);
+      if (!Number.isFinite(timestamp)) return false;
+      const eventTimezone = event.timezone || timezone;
+      const startOfDay = localMidnightUtc(day, eventTimezone).getTime();
+      const startOfNextDay = localMidnightUtc(addDays(day, 1), eventTimezone).getTime();
+      return timestamp >= startOfDay && timestamp < startOfNextDay;
     });
     const rawEventIds = [
-      ...new Set(dayRawEvents.map((event) => event.eventId)),
+      ...new Set([
+        ...dayEvaluations.flatMap((item) => item.provenance.eventIds),
+        ...dayUnassignedEvents.map((event) => event.eventId),
+      ]),
     ].sort();
+    const dayRawEvents = rawEventIds
+      .map((eventId) => eventById.get(eventId))
+      .filter((event): event is NonNullable<typeof event> => Boolean(event));
+    const dayRawEventIdSet = new Set(rawEventIds);
     const correctionIds = [
       ...new Set(
         dayRawEvents.flatMap((event) =>
