@@ -1193,7 +1193,7 @@ export async function buildProfessionalAttendanceReport(
     options.liveStatusPayload !== undefined,
   );
   let sourceRows = await loadFacts(env, from, to, employeeId);
-  const employeeFilter = employeeId ? " AND employee_id=?" : "";
+  const employeeFilter = employeeId ? " AND fact.employee_id=?" : "";
   const staleQuery = env.DB.prepare(
     `SELECT 1 AS stale
        FROM attendance_reporting_facts AS fact
