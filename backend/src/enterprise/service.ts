@@ -414,13 +414,28 @@ export async function evaluateEmployee(
   const asOf = options.asOf || new Date();
   const timezone = options.timezone || (await systemTimeZone(env));
   const resolver = await timeZoneResolver(env, timezone);
+  const assignments = await listScheduleAssignments(env.DB, employeeId);
+  const effectiveAssignments = assignments.length
+    ? assignments
+    : [legacyAssignment(employee)];
+  const maxDayOffset = effectiveAssignments.reduce(
+    (maximum, assignment) =>
+      Math.max(
+        maximum,
+        ...(assignment.schedule.segments || []).map((segment) =>
+          Math.max(0, Math.floor(Number(segment.dayOffset || 0))),
+        ),
+      ),
+    0,
+  );
+  const leaveAndPolicyToDay = addDays(toDay, maxDayOffset);
   const windowFrom = localDateTimeToInstant(
     addDays(fromDay, -10),
     "00:00",
     timezone,
   ).instant.toISOString();
   const windowTo = localDateTimeToInstant(
-    addDays(toDay, 3),
+    addDays(leaveAndPolicyToDay, 3),
     "00:00",
     timezone,
   ).instant.toISOString();
@@ -435,17 +450,20 @@ export async function evaluateEmployee(
     to: windowTo,
   });
   const events = applyCorrections(raw, corrections);
-  const assignments = await listScheduleAssignments(env.DB, employeeId);
-  const effectiveAssignments = assignments.length
-    ? assignments
-    : [legacyAssignment(employee)];
   const occurrences = expandScheduleOccurrences(
     effectiveAssignments,
     fromDay,
     toDay,
     timezone,
   );
-  const policyDates = [...new Set([fromDay, ...occurrences.map((occurrence) => occurrence.date)])];
+  const policyDates = [
+    ...new Set([
+      fromDay,
+      ...occurrences.map((occurrence) =>
+        dayKey(occurrence.start, occurrence.timezone),
+      ),
+    ]),
+  ];
   const policyByDate = options.policy
     ? new Map(policyDates.map((date) => [date, options.policy!] as const))
     : await resolveEffectiveAttendancePolicies(env.DB, employee, policyDates);
@@ -458,10 +476,10 @@ export async function evaluateEmployee(
     absenceAfterMinutes: Math.min(...policiesForPairing.map((policy) => policy.absenceAfterMinutes)),
   };
   const pairing = pairEvents(occurrences, activeEvents(events), asOf, pairingPolicy);
-  const holidays = await holidayDatesFor(env, fromDay, toDay);
+  const holidays = await holidayDatesFor(env, fromDay, leaveAndPolicyToDay);
   const [leaves, approvedLeaveIntervals] = await Promise.all([
-    leaveDaysFor(env, employeeId, fromDay, toDay, timezone),
-    leaveIntervalsFor(env, employeeId, fromDay, toDay, timezone),
+    leaveDaysFor(env, employeeId, fromDay, leaveAndPolicyToDay, timezone),
+    leaveIntervalsFor(env, employeeId, fromDay, leaveAndPolicyToDay, timezone),
   ]);
   const occurrenceById = new Map(
     occurrences.map((occurrence) => [occurrence.occurrenceId, occurrence]),
@@ -478,8 +496,9 @@ export async function evaluateEmployee(
     const baseId = shift.shiftId.split("#")[0];
     const occurrence = occurrenceById.get(baseId);
     if (!occurrence) continue;
+    const shiftLocalDay = dayKey(occurrence.start, occurrence.timezone);
     const context: EvaluationContext = {
-      policy: policyByDate.get(occurrence.date) || fallbackPolicy,
+      policy: policyByDate.get(shiftLocalDay) || fallbackPolicy,
       asOf,
       timezone: occurrence.timezone,
       holidayDates: holidays,
@@ -487,7 +506,7 @@ export async function evaluateEmployee(
       approvedLeaveIntervals,
       employeeStatus: employeeStatusFromLifecycle(
         lifecycleEvents,
-        occurrence.date,
+        shiftLocalDay,
         employee.status,
       ),
       timezoneChangeId: resolver(shift.scheduledStart).changeId,
