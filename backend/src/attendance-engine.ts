@@ -101,6 +101,8 @@ type EmployeeRow = {
   autoCheckIn: number | null;
   autoCheckOut: number | null;
   scheduleHistoryQuality?: "current-day" | "effective-dated" | "unverified";
+  nameHistoryQuality?: "current-day" | "lifecycle-reconstructed" | "unverified";
+  jobNumberHistoryQuality?: "current-day" | "lifecycle-reconstructed" | "unverified";
 };
 /**
  * Apply an effective-dated schedule snapshot without consulting mutable
@@ -255,8 +257,14 @@ export function reconstructEmployeeIdentityOnDay<
   employee: T,
   events: Array<{ eventType: string; effectiveDate: string; dataJson: string; createdAt?: string; id?: string }>,
   day: string,
-): T {
+  currentDay: string,
+): T & {
+  nameHistoryQuality: "current-day" | "lifecycle-reconstructed" | "unverified";
+  jobNumberHistoryQuality: "current-day" | "lifecycle-reconstructed" | "unverified";
+} {
   const identity = { ...employee };
+  let hasNameHistory = false;
+  let hasJobNumberHistory = false;
   const ordered = [...events].sort(
     (a, b) =>
       String(b.effectiveDate).localeCompare(String(a.effectiveDate)) ||
@@ -276,6 +284,14 @@ export function reconstructEmployeeIdentityOnDay<
     if (!changes || typeof changes !== "object" || Array.isArray(changes)) continue;
     const identityChanges = changes as Record<string, unknown>;
     const nameChange = identityChanges.name;
+    if (nameChange && typeof nameChange === "object" && !Array.isArray(nameChange)) {
+      hasNameHistory = true;
+    }
+    const jobNumberChangeForHistory = identityChanges.job_number;
+    if (jobNumberChangeForHistory && typeof jobNumberChangeForHistory === "object" &&
+        !Array.isArray(jobNumberChangeForHistory)) {
+      hasJobNumberHistory = true;
+    }
     if (nameChange && typeof nameChange === "object" && !Array.isArray(nameChange) &&
         Object.prototype.hasOwnProperty.call(nameChange, "from")) {
       identity.name = String((nameChange as Record<string, unknown>).from ?? "");
@@ -286,7 +302,15 @@ export function reconstructEmployeeIdentityOnDay<
       identity.jobNumber = String((jobNumberChange as Record<string, unknown>).from ?? "");
     }
   }
-  return identity;
+  return {
+    ...identity,
+    nameHistoryQuality: day === currentDay
+      ? "current-day"
+      : hasNameHistory ? "lifecycle-reconstructed" : "unverified",
+    jobNumberHistoryQuality: day === currentDay
+      ? "current-day"
+      : hasJobNumberHistory ? "lifecycle-reconstructed" : "unverified",
+  };
 }
 
 type DailyStatusStoredRow = {
@@ -1031,6 +1055,7 @@ export async function handleDailyStatus(
           scheduledEmployee,
           lifecycleByEmployee.get(id) || [],
           day,
+          dayKey(evaluationTime, timezone),
         );
         return { ...historicalIdentity, status, scheduleHistoryQuality };
       })
@@ -1660,6 +1685,8 @@ export async function handleDailyStatus(
         statusLabel: statusLabel(status),
         scheduleType: String(employee.scheduleType || "ADMIN").toUpperCase(),
         scheduleHistoryQuality: employee.scheduleHistoryQuality || "current-day",
+        nameHistoryQuality: employee.nameHistoryQuality || "current-day",
+        jobNumberHistoryQuality: employee.jobNumberHistoryQuality || "current-day",
         checkInAt: centralCheckInAt,
         checkOutAt: centralCheckOutAt,
         rotationPeriodCheckInAt,
