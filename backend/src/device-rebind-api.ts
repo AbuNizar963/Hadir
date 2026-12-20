@@ -1,4 +1,5 @@
 import { enqueueNotification } from "./notification-outbox";
+import { requestWithBodyLimit } from "./request-body-limit.js";
 
 type Env = {
   DB: D1Database;
@@ -113,7 +114,7 @@ const json = (data: unknown, status = 200, origin = "*") =>
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
-      "access-control-allow-origin": origin,
+      ...(origin ? { "access-control-allow-origin": origin } : {}),
       "access-control-allow-credentials": "true",
       "cache-control": "no-store",
     },
@@ -174,6 +175,38 @@ async function notify(
   );
 }
 
+export async function listDeviceRebindNotificationRecipients(
+  db: D1Database,
+  employeeId: string,
+): Promise<string[]> {
+  const result = await db
+    .prepare(
+      `SELECT a.id
+         FROM admin_accounts a
+        WHERE a.active=1
+          AND a.role IN ('owner','manager','supervisor')
+          AND (
+            a.role='owner' OR EXISTS (
+              SELECT 1
+                FROM employees e
+               WHERE e.id=?
+                 AND e.organization_id=a.organization_id
+                 AND (a.branch_id IS NULL OR a.branch_id=e.branch_id)
+                 AND (a.department_id IS NULL OR a.department_id=e.department_id)
+            )
+          )
+        ORDER BY CASE a.role
+          WHEN 'owner' THEN 0
+          WHEN 'manager' THEN 1
+          ELSE 2
+        END, a.id`,
+    )
+    .bind(employeeId)
+    .all<{ id: string }>();
+
+  return (result.results || []).map((row) => String(row.id));
+}
+
 export async function handleDeviceRebind(
   request: Request,
   env: Env,
@@ -182,7 +215,14 @@ export async function handleDeviceRebind(
   const url = new URL(request.url);
   if (url.pathname !== "/api/workforce/live" || request.method !== "POST")
     return null;
-  const body = (await request.json().catch(() => ({}))) as any;
+  const boundedRequest = await requestWithBodyLimit(request, 16 * 1024);
+  if (!boundedRequest)
+    return json(
+      { error: "حجم طلب إعادة ربط الجهاز يتجاوز الحد المسموح" },
+      413,
+      origin,
+    );
+  const body = (await boundedRequest.json().catch(() => ({}))) as any;
   if (String(body.action || "") !== "device-rebind-request") return null;
   const job = String(body.jobNumber || "").trim(),
     password = String(body.password || "");
@@ -269,13 +309,12 @@ export async function handleDeviceRebind(
       pending: true,
       message: "يوجد طلب إعادة ربط قيد المراجعة بالفعل",
     });
-  const managers = await env.DB.prepare(
-    "SELECT id FROM admin_accounts WHERE role IN ('owner','manager') AND active=1 ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END",
-  ).all<{ id: string }>();
-  for (const manager of managers.results || [])
+  const notificationRecipients =
+    await listDeviceRebindNotificationRecipients(env.DB, String(employee.id));
+  for (const recipientId of notificationRecipients)
     await notify(
       env,
-      String(manager.id),
+      recipientId,
       "طلب إعادة ربط هاتف",
       `الموظف ${employee.name} (${employee.jobNumber}) يريد إعادة ربط حسابه بهاتف جديد.`,
       `device-rebind-request:${requestId}`,

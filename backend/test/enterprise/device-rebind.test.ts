@@ -45,9 +45,33 @@ async function employeePinHash(pin: string) {
   return `pbkdf2$100000$${encode(salt)}$${encode(new Uint8Array(bits))}`;
 }
 
+function addDeviceRebindNotificationScopeActors(
+  d1: ReturnType<typeof createTestDb>["d1"],
+) {
+  d1.exec(`
+    INSERT INTO admin_accounts(
+      id,username,password_hash,name,role,active,
+      organization_id,branch_id,department_id,created_at
+    ) VALUES
+      ('owner-device-notify','owner-device-notify','hash','مالك النظام','owner',1,NULL,NULL,NULL,datetime('now')),
+      ('manager-other-department','manager-other-department','hash','مدير قسم آخر','manager',1,'org-device-test','branch-device-test','dept-other',datetime('now')),
+      ('manager-other-branch','manager-other-branch','hash','مدير فرع آخر','manager',1,'org-device-test','branch-other',NULL,datetime('now')),
+      ('manager-other-organization','manager-other-organization','hash','مدير مؤسسة أخرى','manager',1,'org-device-other',NULL,NULL,datetime('now')),
+      ('supervisor-in-scope','supervisor-in-scope','hash','مشرف ضمن النطاق','supervisor',1,'org-device-test','branch-device-test','dept-device-test',datetime('now')),
+      ('supervisor-unscoped','supervisor-unscoped','hash','مشرف بلا نطاق','supervisor',1,NULL,NULL,NULL,datetime('now'));
+  `);
+}
+
+function deviceRebindNotificationRecipients(
+  d1: ReturnType<typeof createTestDb>["d1"],
+): string[] {
+  const rows = d1.db.prepare(
+    "SELECT recipient_id AS recipientId FROM notifications WHERE title='طلب إعادة ربط هاتف' ORDER BY recipient_id",
+  ).all() as Array<{ recipientId: string }>;
+  return rows.map((row) => row.recipientId);
+}
+
 function prepareDeviceSchema(d1: ReturnType<typeof createTestDb>["d1"]) {
-
-
   d1.exec("ALTER TABLE employees ADD COLUMN device_fingerprint TEXT");
   d1.exec("ALTER TABLE employees ADD COLUMN device_bound_at TEXT");
   d1.exec("ALTER TABLE employees ADD COLUMN device_last_seen_at TEXT");
@@ -144,6 +168,88 @@ function prepareDeviceSchema(d1: ReturnType<typeof createTestDb>["d1"]) {
     END;
   `);
 }
+
+test("device rebind notifications are delivered only to owners and administrators in the employee scope", async () => {
+  const { d1 } = createTestDb();
+  prepareDeviceSchema(d1);
+  addDeviceRebindNotificationScopeActors(d1);
+  d1.exec(
+    `INSERT INTO employees(id,job_number,name,pin_hash,status,device_id,device_label)
+     VALUES('scoped-notify-employee','9020','موظف ضمن النطاق','${await employeePinHash("1234")}','active','trusted-notify-device','الهاتف الموثوق')`,
+  );
+
+  const response = await handleDeviceRebind(
+    request("/api/workforce/live", "POST", {
+      action: "device-rebind-request",
+      jobNumber: "9020",
+      password: "1234",
+      deviceId: "replacement-notify-device",
+      deviceLabel: "الهاتف الجديد",
+    }),
+    { DB: d1 as any },
+    "https://hadir.local",
+  );
+
+  assert.equal(response.status, 201);
+  assert.deepEqual(deviceRebindNotificationRecipients(d1), [
+    "manager-1",
+    "owner-device-notify",
+    "supervisor-in-scope",
+  ]);
+});
+
+test("legacy workforce device rebind route delegates to the same scoped notification flow", async () => {
+  const { d1 } = createTestDb();
+  prepareDeviceSchema(d1);
+  addDeviceRebindNotificationScopeActors(d1);
+  d1.exec(
+    `INSERT INTO employees(id,job_number,name,pin_hash,status,device_id,device_label)
+     VALUES('legacy-scoped-notify-employee','9021','موظف المسار القديم','${await employeePinHash("1234")}','active','trusted-legacy-notify-device','الهاتف الموثوق')`,
+  );
+
+  const response = await handleWorkforce(
+    request("/api/workforce/live", "POST", {
+      action: "device-rebind-request",
+      jobNumber: "9021",
+      password: "1234",
+      deviceId: "replacement-legacy-notify-device",
+      deviceLabel: "الهاتف الجديد",
+    }),
+    { DB: d1 as any },
+    null,
+    "/api/workforce/live",
+  );
+
+  assert.equal(response.status, 201);
+  assert.deepEqual(deviceRebindNotificationRecipients(d1), [
+    "manager-1",
+    "owner-device-notify",
+    "supervisor-in-scope",
+  ]);
+});
+
+test("oversized public device rebind requests are rejected before database writes", async () => {
+  const { d1 } = createTestDb();
+  prepareDeviceSchema(d1);
+
+  const response = await handleDeviceRebind(
+    request("/api/workforce/live", "POST", {
+      action: "device-rebind-request",
+      jobNumber: "9022",
+      password: "1234",
+      deviceId: "replacement-oversized-device",
+      reason: "x".repeat(20 * 1024),
+    }),
+    { DB: d1 as any },
+    "https://hadir.local",
+  );
+
+  assert.equal(response.status, 413);
+  const pending = d1.db.prepare(
+    "SELECT COUNT(*) AS count FROM device_rebind_requests",
+  ).get() as { count: number };
+  assert.equal(Number(pending.count), 0);
+});
 
 test("approved reset login accepts only the approved device identity", () => {
   const resetAt = "2026-12-17T18:00:00.000Z";
