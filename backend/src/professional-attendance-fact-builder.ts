@@ -473,7 +473,7 @@ export async function materializeDay(
   ).first<{ value: string }>();
   if (resetCutoff?.value && day < String(resetCutoff.value).slice(0, 10)) return 0;
 
-  const timezone =
+  const configuredTimezone =
     configuredTimeZone ||
     (await getConfiguredSystemTimeZone(
       env.DB,
@@ -491,11 +491,14 @@ export async function materializeDay(
     env,
     actor,
     false,
-    timezone,
+    undefined,
     evaluationTime,
   );
   if (!response.ok) throw new Error(`تعذر حساب حالة الدوام لليوم ${day}`);
   const payload = (await response.json()) as any;
+  // Daily status resolves the effective zone for this report date from
+  // timezone_history; all event windows and persisted facts must use that zone.
+  const timezone = String(payload.timezone || configuredTimezone);
   const employees = Array.isArray(payload.employees) ? payload.employees : [];
   const filtered = employees.filter(
     (e: any) => !employeeId || String(e.employeeId) === employeeId,
@@ -618,7 +621,7 @@ export async function materializeDay(
     }
   }
 
-  const currentDay = localDayNow(timezone, evaluationTime);
+  const currentDay = localDayNow(configuredTimezone, evaluationTime);
 
   // Existing employees may predate lifecycle assignment snapshots. Capture
   // their current assignment once so future reports have a trustworthy starting
@@ -1004,7 +1007,7 @@ export async function materializeDay(
     auditsByEmployee.set(id, list);
   }
   const statements: D1PreparedStatement[] = [];
-  const today = localDayNow(timezone, evaluationTime);
+  const today = localDayNow(configuredTimezone, evaluationTime);
   const quality = day === today ? "exact" : "reconstructed";
   const qualityReason =
     day === today
