@@ -267,11 +267,11 @@ export type ShiftRecord = {
   actualStart: string | null;
   actualEnd: string | null;
   status: ShiftStatus;
-  /** Total observed break time, regardless of whether it is paid. */
+  /** Effective break time: observed break events, or the scheduled fallback when none exist. */
   breakMinutes: number;
-  /** Portion of observed break time covered by the schedule's paid-break allowance. */
+  /** Portion of effective break time covered by the schedule's paid-break allowance. */
   paidBreakMinutes: number;
-  /** Portion of observed break time deducted from worked time. */
+  /** Portion of effective break time deducted from worked time. */
   unpaidBreakMinutes: number;
   workedMinutes: number;
   eventIds: string[];
