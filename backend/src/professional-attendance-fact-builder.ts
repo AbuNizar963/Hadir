@@ -1,5 +1,10 @@
 import { handleDailyStatus } from "./daily-status-api";
 import { localDateTime } from "./attendance-period";
+import { combineEvaluations, inputsHash } from "./enterprise/evaluation";
+import { dayKey } from "./enterprise/time";
+import { evaluateEmployees } from "./enterprise/service";
+import { validateSchedule } from "./enterprise/schedules";
+import type { EffectiveTimeEvent, WorkSchedule } from "./enterprise/types";
 import {
   DEFAULT_SYSTEM_TIME_ZONE,
   getConfiguredSystemTimeZone,
@@ -13,7 +18,7 @@ import {
 type Env = { DB: D1Database; APP_TIMEZONE?: string };
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const PROFESSIONAL_FACT_CALCULATION_VERSION =
-  "central-engine-timezone-v12-employee-assignment-history";
+  "central-engine-timezone-v13-enterprise-split-facts";
 const dayNumber = (day: string) =>
   Date.UTC(
     Number(day.slice(0, 4)),
@@ -28,6 +33,86 @@ const json = (value: unknown) => JSON.stringify(value ?? []);
 function localMidnightUtc(day: string, timeZone = DEFAULT_SYSTEM_TIME_ZONE) {
   return localDateTime(day, "00:00", timeZone);
 }
+type EffectiveSplitAssignment = {
+  id: string;
+  employeeId: string;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  policyVersion: string;
+  createdAt: string;
+  createdBy: string;
+  reason: string;
+  schedule: WorkSchedule;
+};
+
+function parseEffectiveSplitAssignment(row: any): EffectiveSplitAssignment | null {
+  let schedule: unknown;
+  try {
+    schedule = JSON.parse(String(row.scheduleJson || ""));
+  } catch {
+    return null;
+  }
+  if (!isRecord(schedule) || !Array.isArray(schedule.segments) || (schedule.segments.length < 2 && schedule.kind !== "SPLIT")) {
+    return null;
+  }
+  const issues = validateSchedule(schedule as WorkSchedule);
+  if (issues.some((issue) => issue.severity === "ERROR")) return null;
+  return {
+    id: String(row.id),
+    employeeId: String(row.employeeId),
+    effectiveFrom: String(row.effectiveFrom),
+    effectiveTo: row.effectiveTo == null ? null : String(row.effectiveTo),
+    policyVersion: String(row.policyVersion || ""),
+    createdAt: String(row.createdAt || ""),
+    createdBy: String(row.createdBy || ""),
+    reason: String(row.reason || ""),
+    schedule: schedule as WorkSchedule,
+  };
+}
+
+function intervalMinutesByKind(
+  intervals: Array<{ startAt: string; endAt: string; kind: string }>,
+  evaluations: Array<{ evaluation: any }>,
+  kind: string,
+): number {
+  const ranges: Array<{ start: number; end: number }> = [];
+  for (const item of evaluations) {
+    const shiftStart = Date.parse(String(item.evaluation.scheduledStart || ""));
+    const shiftEnd = Date.parse(String(item.evaluation.scheduledEnd || ""));
+    if (!Number.isFinite(shiftStart) || !Number.isFinite(shiftEnd) || shiftEnd <= shiftStart) continue;
+    for (const interval of intervals) {
+      if (interval.kind !== kind) continue;
+      const start = Math.max(shiftStart, Date.parse(interval.startAt));
+      const end = Math.min(shiftEnd, Date.parse(interval.endAt));
+      if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
+        ranges.push({ start, end });
+      }
+    }
+  }
+  ranges.sort((a, b) => a.start - b.start || a.end - b.end);
+  const merged: Array<{ start: number; end: number }> = [];
+  for (const range of ranges) {
+    const previous = merged[merged.length - 1];
+    if (previous && range.start <= previous.end) {
+      previous.end = Math.max(previous.end, range.end);
+    } else {
+      merged.push({ ...range });
+    }
+  }
+  return merged.reduce(
+    (total, range) => total + Math.round((range.end - range.start) / 60_000),
+    0,
+  );
+}
+
+function factStatusFromEnterprise(status: string): string {
+  if (status === "OPEN_SHIFT") return "PRESENT";
+  if (status === "HOLIDAY" || status === "REST") return "REST";
+  return ["PRESENT", "LATE", "ABSENT", "LEAVE", "NOT_STARTED", "INVALID"].includes(status)
+    ? status
+    : "INVALID";
+}
+
 function localDayNow(
   timeZone = DEFAULT_SYSTEM_TIME_ZONE,
   at: Date = new Date(),
@@ -913,12 +998,44 @@ export async function materializeDay(
       reconstructEmployeeAssignment(current, events, day, currentDay),
     );
   }
+  const splitScheduleByEmployee = new Map<string, EffectiveSplitAssignment>();
+  const scheduleAssignmentsTable = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='schedule_assignments' LIMIT 1",
+  ).first<{ name: string }>();
+  if (scheduleAssignmentsTable) {
+    for (let offset = 0; offset < ids.length; offset += chunkSize) {
+      const chunk = ids.slice(offset, offset + chunkSize);
+      if (!chunk.length) continue;
+      const placeholders = chunk.map(() => "?").join(",");
+      const rows = await env.DB.prepare(
+        `SELECT id,employee_id AS employeeId,
+                effective_from AS effectiveFrom,effective_to AS effectiveTo,
+                schedule_json AS scheduleJson,policy_version AS policyVersion,
+                created_at AS createdAt,created_by AS createdBy,reason
+           FROM schedule_assignments
+          WHERE effective_from<=?
+            AND (effective_to IS NULL OR effective_to>=?)
+            AND employee_id IN (${placeholders})
+          ORDER BY employee_id ASC,effective_from DESC,created_at DESC,id DESC`,
+      ).bind(day, day, ...chunk).all<any>();
+      const seen = new Set<string>();
+      for (const row of rows.results || []) {
+        const id = String(row.employeeId || "");
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        const assignment = parseEffectiveSplitAssignment(row);
+        if (assignment) splitScheduleByEmployee.set(id, assignment);
+      }
+    }
+  }
+
   const eligible = filtered.filter((e: any) => {
     const createdDay = createdByEmployee.get(String(e.employeeId));
     // Do not overwrite an existing historical fact with a result calculated
     // from today's schedule when no effective-dated schedule evidence exists.
+    const hasValidatedSplitSchedule = splitScheduleByEmployee.has(String(e.employeeId));
     return (!createdDay || day >= createdDay) &&
-      e.scheduleHistoryQuality !== "unverified" &&
+      (e.scheduleHistoryQuality !== "unverified" || hasValidatedSplitSchedule) &&
       e.nameHistoryQuality !== "unverified" &&
       e.jobNumberHistoryQuality !== "unverified";
   });
@@ -939,6 +1056,189 @@ export async function materializeDay(
     }
     return 0;
   }
+  const enterpriseSplitFacts = new Map<string, any>();
+  const splitEmployees = eligible.filter((employee: any) =>
+    splitScheduleByEmployee.has(String(employee.employeeId || "")),
+  );
+  const splitEvaluations = await evaluateEmployees(
+    { DB: env.DB, APP_TIMEZONE: timezone },
+    splitEmployees.map((employee: any) => String(employee.employeeId)),
+    day,
+    day,
+    { asOf: evaluationTime, timezone },
+  );
+  const splitEvaluationByEmployee = new Map(
+    splitEvaluations.map((evaluation) => [evaluation.employee.id, evaluation]),
+  );
+  for (const employee of splitEmployees) {
+    const id = String(employee.employeeId || "");
+    const assignment = splitScheduleByEmployee.get(id);
+    if (!assignment) continue;
+
+    const evaluated = splitEvaluationByEmployee.get(id);
+    if (!evaluated) {
+      throw new Error(
+        `تعذر تقييم جدول الموظف متعدد المقاطع في اليوم ${day}: ${id}`,
+      );
+    }
+
+    const dayEntries = evaluated.evaluations.filter(
+      (entry) => entry.attendanceDay === day,
+    );
+    const dayEvaluations = dayEntries.map((entry) => entry.evaluation);
+    const dayStatus = combineEvaluations(
+      {
+        id,
+        name: String(employee.employeeName || evaluated.employee.name || ""),
+        jobNumber: String(employee.jobNumber || evaluated.employee.jobNumber || ""),
+      },
+      day,
+      dayEvaluations,
+    );
+    const eventById = new Map(evaluated.events.map((event) => [event.eventId, event]));
+    const belongsToReportingDay = (event: EffectiveTimeEvent) => {
+      const timestamp = Date.parse(event.effectiveOccurredAt);
+      if (!Number.isFinite(timestamp)) return false;
+      const eventTimezone = event.timezone || timezone;
+      const startOfDay = localMidnightUtc(day, eventTimezone).getTime();
+      const startOfNextDay = localMidnightUtc(addDays(day, 1), eventTimezone).getTime();
+      return timestamp >= startOfDay && timestamp < startOfNextDay;
+    };
+    const daySegmentStart = dayEvaluations.reduce(
+      (minimum, item) => Math.min(minimum, Date.parse(item.scheduledStart)),
+      Number.POSITIVE_INFINITY,
+    );
+    const daySegmentEnd = dayEvaluations.reduce(
+      (maximum, item) => Math.max(maximum, Date.parse(item.scheduledEnd)),
+      Number.NEGATIVE_INFINITY,
+    );
+    const dayUnassignedEvents = evaluated.pairing.unassigned.filter((event) => {
+      const timestamp = Date.parse(event.effectiveOccurredAt);
+      return belongsToReportingDay(event) ||
+        (Number.isFinite(timestamp) &&
+          timestamp >= daySegmentStart &&
+          timestamp <= daySegmentEnd);
+    });
+    const rawEventIds = [
+      ...new Set([
+        ...dayEvaluations.flatMap((item) => item.provenance.eventIds),
+        ...evaluated.events.filter(belongsToReportingDay).map((event) => event.eventId),
+        ...dayUnassignedEvents.map((event) => event.eventId),
+      ]),
+    ].sort();
+    const dayRawEvents = rawEventIds
+      .map((eventId) => eventById.get(eventId))
+      .filter((event): event is NonNullable<typeof event> => Boolean(event));
+    const dayRawEventIdSet = new Set(rawEventIds);
+    const correctionIds = [
+      ...new Set(
+        dayRawEvents.flatMap((event) =>
+          event.corrections.map((correction) => correction.correctionId),
+        ),
+      ),
+    ].sort();
+    const permissionMinutes = intervalMinutesByKind(
+      evaluated.approvedLeaveIntervals,
+      dayEntries,
+      "permission",
+    );
+    const hourlyLeaveMinutes = intervalMinutesByKind(
+      evaluated.approvedLeaveIntervals,
+      dayEntries,
+      "hourly-leave",
+    );
+    const intervalExcusedMinutes = Math.max(
+      0,
+      dayStatus.minutes.scheduled - dayStatus.minutes.expected,
+    );
+    const boundedPermissionMinutes = Math.min(
+      permissionMinutes,
+      intervalExcusedMinutes,
+    );
+    const boundedHourlyLeaveMinutes = Math.min(
+      hourlyLeaveMinutes,
+      Math.max(0, intervalExcusedMinutes - boundedPermissionMinutes),
+    );
+    const approvedExcusedMinutes = Math.max(
+      0,
+      intervalExcusedMinutes -
+        boundedPermissionMinutes -
+        boundedHourlyLeaveMinutes,
+    );
+    const shiftById = new Map(
+      evaluated.pairing.shifts.map((shift) => [shift.shiftId, shift]),
+    );
+    const segments = dayEntries.map(({ evaluation }) => {
+      const pairedShift = shiftById.get(evaluation.shiftId);
+      return {
+        shiftId: evaluation.shiftId,
+        scheduleAssignmentId: evaluation.scheduleAssignmentId,
+        scheduledStart: evaluation.scheduledStart,
+        scheduledEnd: evaluation.scheduledEnd,
+        actualStart: evaluation.actualStart,
+        actualEnd: evaluation.actualEnd,
+        shiftStatus: evaluation.shiftStatus,
+        status: evaluation.status,
+        breakMinutes: pairedShift?.breakMinutes || 0,
+        paidBreakMinutes: pairedShift?.paidBreakMinutes || 0,
+        unpaidBreakMinutes: pairedShift?.unpaidBreakMinutes || 0,
+        minutes: evaluation.minutes,
+        exceptions: evaluation.exceptions,
+        provenance: evaluation.provenance,
+      };
+    });
+    const exceptionCodes = [
+      ...new Set([
+        ...dayEvaluations.flatMap((item) => item.exceptions.map((exception) => exception.code)),
+        ...evaluated.pairing.exceptions
+          .filter((exception) => exception.eventIds.some((eventId) => dayRawEventIdSet.has(eventId)))
+          .map((exception) => exception.code),
+      ]),
+    ].sort();
+    const dayLeaveRequestIds = [
+      ...new Set(
+        evaluated.approvedLeaveIntervals
+          .filter((interval) => {
+            const intervalStart = Date.parse(interval.startAt);
+            const intervalEnd = Date.parse(interval.endAt);
+            return Number.isFinite(intervalStart) &&
+              Number.isFinite(intervalEnd) &&
+              intervalEnd > intervalStart &&
+              dayEntries.some(({ evaluation }) => {
+                const segmentStart = Date.parse(evaluation.scheduledStart);
+                const segmentEnd = Date.parse(evaluation.scheduledEnd);
+                return Number.isFinite(segmentStart) &&
+                  Number.isFinite(segmentEnd) &&
+                  intervalStart < segmentEnd &&
+                  intervalEnd > segmentStart;
+              });
+          })
+          .map((interval) => interval.requestId),
+      ),
+    ].sort();
+    enterpriseSplitFacts.set(id, {
+      assignment,
+      dayStatus,
+      rawEventIds,
+      correctionIds,
+      inputHash: inputsHash(
+        dayEvaluations.map((item) => item.provenance.inputsHash).sort(),
+      ),
+      unassignedEventIds: dayUnassignedEvents
+        .map((event) => event.eventId)
+        .sort(),
+      segments,
+      permissionMinutes: boundedPermissionMinutes,
+      hourlyLeaveMinutes: boundedHourlyLeaveMinutes,
+      approvedExcusedMinutes,
+      leaveRequestIds: dayLeaveRequestIds,
+      open: dayEvaluations.some((item) =>
+        ["OPEN", "MISSING_CHECK_OUT", "OVERDUE_OPEN_SHIFT"].includes(item.shiftStatus),
+      ),
+      exceptionCode: exceptionCodes.length ? exceptionCodes.join(",") : null,
+    });
+  }
+
   const start = localMidnightUtc(addDays(day, -7), timezone).toISOString();
   const end = localMidnightUtc(addDays(day, 8), timezone).toISOString();
   const eventsResult = employeeId
@@ -985,19 +1285,58 @@ export async function materializeDay(
     list.push(requestRow);
     requestsByEmployee.set(id, list);
   }
-  const auditStart = localMidnightUtc(addDays(day, -7), timezone).toISOString(),
-    auditEnd = localMidnightUtc(addDays(day, 8), timezone).toISOString();
-  const auditResult = employeeId
+  const hrLeaveRequestResult = employeeId
     ? await env.DB.prepare(
-        "SELECT id,employee_id AS employeeId,timestamp FROM audit WHERE employee_id=? AND timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
+        `SELECT id,employee_id AS employeeId,start_at AS startAt,
+                COALESCE(effective_end_at,actual_return_at,end_at) AS endAt,
+                reason,status
+           FROM hr_leave_requests
+          WHERE employee_id=?
+            AND (status IN ('approved','extended','partially_cancelled')
+              OR completed_at IS NOT NULL OR actual_return_at IS NOT NULL)
+            AND start_at < ? AND COALESCE(effective_end_at,actual_return_at,end_at) > ?`,
       )
-        .bind(employeeId, auditStart, auditEnd)
+        .bind(employeeId, end, start)
         .all<any>()
     : await env.DB.prepare(
-        "SELECT id,employee_id AS employeeId,timestamp FROM audit WHERE timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
+        `SELECT id,employee_id AS employeeId,start_at AS startAt,
+                COALESCE(effective_end_at,actual_return_at,end_at) AS endAt,
+                reason,status
+           FROM hr_leave_requests
+          WHERE (status IN ('approved','extended','partially_cancelled')
+              OR completed_at IS NOT NULL OR actual_return_at IS NOT NULL)
+            AND start_at < ? AND COALESCE(effective_end_at,actual_return_at,end_at) > ?`,
       )
-        .bind(auditStart, auditEnd)
+        .bind(end, start)
         .all<any>();
+  for (const hrRequest of hrLeaveRequestResult.results || []) {
+    const id = String(hrRequest.employeeId || "");
+    if (!id) continue;
+    const requestStart = dayKey(new Date(hrRequest.startAt), timezone);
+    const requestEnd = dayKey(new Date(hrRequest.endAt), timezone);
+    if (requestStart > day || day > requestEnd) continue;
+    const list = requestsByEmployee.get(id) || [];
+    list.push(hrRequest);
+    requestsByEmployee.set(id, list);
+  }
+  const auditStart = localMidnightUtc(addDays(day, -7), timezone).toISOString(),
+    auditEnd = localMidnightUtc(addDays(day, 8), timezone).toISOString();
+  const auditTable = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='audit'",
+  ).first<{ name: string }>();
+  const auditResult = !auditTable
+    ? { results: [] as any[] }
+    : employeeId
+      ? await env.DB.prepare(
+          "SELECT id,employee_id AS employeeId,timestamp FROM audit WHERE employee_id=? AND timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
+        )
+          .bind(employeeId, auditStart, auditEnd)
+          .all<any>()
+      : await env.DB.prepare(
+          "SELECT id,employee_id AS employeeId,timestamp FROM audit WHERE timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
+        )
+          .bind(auditStart, auditEnd)
+          .all<any>();
   const auditsByEmployee = new Map<string, any[]>();
   for (const auditRow of auditResult.results || []) {
     const id = String(auditRow.employeeId || "");
@@ -1015,16 +1354,55 @@ export async function materializeDay(
       : "أعيد بناؤه من السجلات التاريخية المتاحة؛ لا توجد لقطة جدول تاريخية كاملة";
   const dayStartMs = localMidnightUtc(day, timezone).getTime(),
     dayEndMs = localMidnightUtc(addDays(day, 1), timezone).getTime();
+  const preserveHigherQualityFact = `(
+    (
+      attendance_reporting_facts.historical_data_quality = 'exact'
+      AND excluded.historical_data_quality <> 'exact'
+      AND attendance_reporting_facts.calculation_version = excluded.calculation_version
+      AND COALESCE(attendance_reporting_facts.employee_name, '') = COALESCE(excluded.employee_name, '')
+      AND COALESCE(attendance_reporting_facts.job_number, '') = COALESCE(excluded.job_number, '')
+      AND COALESCE(attendance_reporting_facts.location_id, '') = COALESCE(excluded.location_id, '')
+      AND COALESCE(attendance_reporting_facts.attendance_event_ids_json, '[]') = COALESCE(excluded.attendance_event_ids_json, '[]')
+      AND COALESCE(attendance_reporting_facts.request_ids_json, '[]') = COALESCE(excluded.request_ids_json, '[]')
+      AND COALESCE(attendance_reporting_facts.audit_ids_json, '[]') = COALESCE(excluded.audit_ids_json, '[]')
+      AND COALESCE(CASE WHEN json_valid(attendance_reporting_facts.schedule_snapshot_json) THEN json_extract(attendance_reporting_facts.schedule_snapshot_json, '$.enterprise.rawEventIds') END, '') = COALESCE(json_extract(excluded.schedule_snapshot_json, '$.enterprise.rawEventIds'), '')
+      AND COALESCE(CASE WHEN json_valid(attendance_reporting_facts.schedule_snapshot_json) THEN json_extract(attendance_reporting_facts.schedule_snapshot_json, '$.enterprise.correctionIds') END, '') = COALESCE(json_extract(excluded.schedule_snapshot_json, '$.enterprise.correctionIds'), '')
+      AND COALESCE(CASE WHEN json_valid(attendance_reporting_facts.schedule_snapshot_json) THEN json_extract(attendance_reporting_facts.schedule_snapshot_json, '$.enterprise.inputHash') END, '') = COALESCE(json_extract(excluded.schedule_snapshot_json, '$.enterprise.inputHash'), '')
+      AND COALESCE(CASE WHEN json_valid(attendance_reporting_facts.schedule_snapshot_json) THEN json_extract(attendance_reporting_facts.schedule_snapshot_json, '$.scheduleType') END, '') = COALESCE(json_extract(excluded.schedule_snapshot_json, '$.scheduleType'), '')
+      AND COALESCE(CASE WHEN json_valid(attendance_reporting_facts.schedule_snapshot_json) THEN json_extract(attendance_reporting_facts.schedule_snapshot_json, '$.scheduledStart') END, '') = COALESCE(json_extract(excluded.schedule_snapshot_json, '$.scheduledStart'), '')
+      AND COALESCE(CASE WHEN json_valid(attendance_reporting_facts.schedule_snapshot_json) THEN json_extract(attendance_reporting_facts.schedule_snapshot_json, '$.scheduledEnd') END, '') = COALESCE(json_extract(excluded.schedule_snapshot_json, '$.scheduledEnd'), '')
+      AND COALESCE(CASE WHEN json_valid(attendance_reporting_facts.schedule_snapshot_json) THEN json_extract(attendance_reporting_facts.schedule_snapshot_json, '$.expectedMinutes') END, -1) = COALESCE(json_extract(excluded.schedule_snapshot_json, '$.expectedMinutes'), -1)
+      AND COALESCE(CASE WHEN json_valid(attendance_reporting_facts.schedule_snapshot_json) THEN json_extract(attendance_reporting_facts.schedule_snapshot_json, '$.timezone') END, '') = COALESCE(json_extract(excluded.schedule_snapshot_json, '$.timezone'), '')
+      AND COALESCE(CASE WHEN json_valid(attendance_reporting_facts.schedule_snapshot_json) THEN json_extract(attendance_reporting_facts.schedule_snapshot_json, '$.permissionMinutes') END, -1) = COALESCE(json_extract(excluded.schedule_snapshot_json, '$.permissionMinutes'), -1)
+      AND COALESCE(CASE WHEN json_valid(attendance_reporting_facts.schedule_snapshot_json) THEN json_extract(attendance_reporting_facts.schedule_snapshot_json, '$.hourlyLeaveMinutes') END, -1) = COALESCE(json_extract(excluded.schedule_snapshot_json, '$.hourlyLeaveMinutes'), -1)
+      AND COALESCE(CASE WHEN json_valid(attendance_reporting_facts.schedule_snapshot_json) THEN json_extract(attendance_reporting_facts.schedule_snapshot_json, '$.approvedExcusedMinutes') END, -1) = COALESCE(json_extract(excluded.schedule_snapshot_json, '$.approvedExcusedMinutes'), -1)
+    )
+    OR (
+      attendance_reporting_facts.historical_data_quality = 'reconstructed'
+      AND excluded.historical_data_quality = 'incomplete'
+    )
+  )`;
   for (const e of eligible) {
     const id = String(e.employeeId || "");
     if (!id) continue;
-    const isRotation =
+    const splitFact = enterpriseSplitFacts.get(id);
+    const isRotation = !splitFact &&
       String(e.scheduleType || "").toUpperCase() === "ROTATION";
     const dailyRotationAttendance =
       isRotation && Boolean(e.rotationDailyAttendanceEnabled);
     const events = (eventsByEmployee.get(id) || []).filter((x) => {
       const ts = Date.parse(String(x.timestamp));
       if (!Number.isFinite(ts)) return false;
+      if (splitFact) {
+        return splitFact.segments.some((segment: any) => {
+          const segmentStart = Date.parse(String(segment.scheduledStart || ""));
+          const segmentEnd = Date.parse(String(segment.scheduledEnd || ""));
+          return Number.isFinite(segmentStart) &&
+            Number.isFinite(segmentEnd) &&
+            ts >= segmentStart &&
+            ts <= segmentEnd;
+        });
+      }
       if (
         isRotation &&
         !dailyRotationAttendance &&
@@ -1074,22 +1452,66 @@ export async function materializeDay(
     });
     const ins = events.filter((x) => String(x.type) === "check-in");
     const outs = events.filter((x) => String(x.type) === "check-out");
-    const checkInAt = String(e.checkInAt || ins[0]?.timestamp || "") || null;
-    const checkOutAt =
-      String(e.checkOutAt || outs[outs.length - 1]?.timestamp || "") || null;
-    const workedMinutes = e.workedMinutes ?? null;
-    const expectedMinutes = e.expectedMinutes ?? null;
-    const lateMinutes = Number(e.lateMinutes || 0);
-    const earlyLeaveMinutes = Number(e.earlyLeaveMinutes || 0);
-    const overtimeMinutes = Number(e.overtimeMinutes || 0);
-    const permissionMinutes = Number(e.permissionMinutes || 0);
-    const hourlyLeaveMinutes = Number(e.hourlyLeaveMinutes || 0);
-    const approvedExcusedMinutes = Number(e.approvedExcusedMinutes || 0);
-    const exceptionCode = e.exceptionCode || null;
-    // Legacy open metric is derived from the exception layer.
-    // The canonical attendance status is never changed for a missing checkout.
-    const open = exceptionCode === "MISSING_CHECKOUT" ? 1 : 0;
+    const checkInAt = splitFact
+      ? splitFact.dayStatus.actualStart
+      : String(e.checkInAt || ins[0]?.timestamp || "") || null;
+    const checkOutAt = splitFact
+      ? splitFact.dayStatus.actualEnd
+      : String(e.checkOutAt || outs[outs.length - 1]?.timestamp || "") || null;
+    const workedMinutes = splitFact
+      ? splitFact.dayStatus.minutes.actual
+      : e.workedMinutes ?? null;
+    const expectedMinutes = splitFact
+      ? splitFact.dayStatus.minutes.expected
+      : e.expectedMinutes ?? null;
+    const lateMinutes = splitFact
+      ? Number(splitFact.dayStatus.minutes.late || 0)
+      : Number(e.lateMinutes || 0);
+    const earlyLeaveMinutes = splitFact
+      ? Number(splitFact.dayStatus.minutes.earlyLeave || 0)
+      : Number(e.earlyLeaveMinutes || 0);
+    const overtimeMinutes = splitFact
+      ? Number(splitFact.dayStatus.minutes.overtime || 0)
+      : Number(e.overtimeMinutes || 0);
+    const permissionMinutes = splitFact
+      ? Number(splitFact.permissionMinutes || 0)
+      : Number(e.permissionMinutes || 0);
+    const hourlyLeaveMinutes = splitFact
+      ? Number(splitFact.hourlyLeaveMinutes || 0)
+      : Number(e.hourlyLeaveMinutes || 0);
+    const approvedExcusedMinutes = splitFact
+      ? Number(splitFact.approvedExcusedMinutes || 0)
+      : Number(e.approvedExcusedMinutes || 0);
+    const exceptionCode = splitFact
+      ? splitFact.exceptionCode
+      : e.exceptionCode || null;
+    const open = splitFact
+      ? (splitFact.open ? 1 : 0)
+      : exceptionCode === "MISSING_CHECKOUT" ? 1 : 0;
+    const factStatus = splitFact
+      ? factStatusFromEnterprise(splitFact.dayStatus.status)
+      : String(e.status || "INVALID") === "OPEN"
+        ? "PRESENT"
+        : String(e.status || "INVALID");
+    const factScheduleType = splitFact
+      ? splitFact.assignment.schedule.kind === "SPLIT" ||
+        splitFact.assignment.schedule.segments.length > 1
+        ? "SPLIT"
+        : splitFact.assignment.schedule.kind
+      : String(e.scheduleType || "ADMIN");
+    const factScheduledStart = splitFact
+      ? splitFact.dayStatus.scheduledStart
+      : e.scheduledStart || null;
+    const factScheduledEnd = splitFact
+      ? splitFact.dayStatus.scheduledEnd
+      : e.scheduledEnd || null;
     const requests = requestsByEmployee.get(id) || [];
+    const requestIds = [
+      ...new Set([
+        ...requests.map((request) => String(request.id)),
+        ...(splitFact?.leaveRequestIds || []),
+      ]),
+    ].sort();
     const audits = (auditsByEmployee.get(id) || []).filter((x) => {
       const ts = Date.parse(String(x.timestamp));
       if (!Number.isFinite(ts)) return false;
@@ -1132,15 +1554,28 @@ export async function materializeDay(
       return ts >= dayStartMs && ts < dayEndMs;
     });
     const scheduleSnapshot = {
-      scheduleType: e.scheduleType || null,
-      scheduledStart: e.scheduledStart || null,
-      scheduledEnd: e.scheduledEnd || null,
+      scheduleType: factScheduleType,
+      scheduledStart: factScheduledStart,
+      scheduledEnd: factScheduledEnd,
       expectedMinutes,
       permissionMinutes,
       hourlyLeaveMinutes,
       approvedExcusedMinutes,
       timezone,
       assignment: assignmentByEmployee.get(String(e.employeeId)) || null,
+      ...(splitFact
+        ? {
+            enterprise: {
+              scheduleAssignment: splitFact.assignment,
+              rawEventIds: splitFact.rawEventIds,
+              correctionIds: splitFact.correctionIds,
+              inputHash: splitFact.inputHash,
+              unassignedEventIds: splitFact.unassignedEventIds,
+              leaveRequestIds: splitFact.leaveRequestIds,
+              segments: splitFact.segments,
+            },
+          }
+        : {}),
       capturedAt: new Date().toISOString(),
     };
     statements.push(
@@ -1181,62 +1616,102 @@ export async function materializeDay(
           ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
         )
         ON CONFLICT(attendance_day, employee_id) DO UPDATE SET
-          job_number = excluded.job_number,
-          employee_name = excluded.employee_name,
-          location_id = excluded.location_id,
-          status = excluded.status,
-          schedule_type = excluded.schedule_type,
-          scheduled_start = excluded.scheduled_start,
-          scheduled_end = excluded.scheduled_end,
-          expected_minutes = excluded.expected_minutes,
-          check_in_at = excluded.check_in_at,
-          check_out_at = excluded.check_out_at,
-          worked_minutes = excluded.worked_minutes,
-          late_minutes = excluded.late_minutes,
-          early_leave_minutes = excluded.early_leave_minutes,
-          overtime_minutes = excluded.overtime_minutes,
-          permission_minutes = excluded.permission_minutes,
-          hourly_leave_minutes = excluded.hourly_leave_minutes,
-          approved_excused_minutes = excluded.approved_excused_minutes,
-          open = excluded.open,
-          exception_code = excluded.exception_code,
-          attendance_event_ids_json = excluded.attendance_event_ids_json,
-          request_ids_json = excluded.request_ids_json,
-          audit_ids_json = excluded.audit_ids_json,
-          calculation_source = excluded.calculation_source,
-          calculation_version = excluded.calculation_version,
-          computed_at = excluded.computed_at,
+          job_number = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.job_number ELSE excluded.job_number END,
+          employee_name = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.employee_name ELSE excluded.employee_name END,
+          location_id = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.location_id ELSE excluded.location_id END,
+          status = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.status ELSE excluded.status END,
+          schedule_type = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.schedule_type ELSE excluded.schedule_type END,
+          scheduled_start = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.scheduled_start ELSE excluded.scheduled_start END,
+          scheduled_end = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.scheduled_end ELSE excluded.scheduled_end END,
+          expected_minutes = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.expected_minutes ELSE excluded.expected_minutes END,
+          check_in_at = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.check_in_at ELSE excluded.check_in_at END,
+          check_out_at = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.check_out_at ELSE excluded.check_out_at END,
+          worked_minutes = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.worked_minutes ELSE excluded.worked_minutes END,
+          late_minutes = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.late_minutes ELSE excluded.late_minutes END,
+          early_leave_minutes = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.early_leave_minutes ELSE excluded.early_leave_minutes END,
+          overtime_minutes = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.overtime_minutes ELSE excluded.overtime_minutes END,
+          permission_minutes = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.permission_minutes ELSE excluded.permission_minutes END,
+          hourly_leave_minutes = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.hourly_leave_minutes ELSE excluded.hourly_leave_minutes END,
+          approved_excused_minutes = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.approved_excused_minutes ELSE excluded.approved_excused_minutes END,
+          open = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.open ELSE excluded.open END,
+          exception_code = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.exception_code ELSE excluded.exception_code END,
+          attendance_event_ids_json = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.attendance_event_ids_json ELSE excluded.attendance_event_ids_json END,
+          request_ids_json = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.request_ids_json ELSE excluded.request_ids_json END,
+          audit_ids_json = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.audit_ids_json ELSE excluded.audit_ids_json END,
+          calculation_source = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.calculation_source ELSE excluded.calculation_source END,
+          calculation_version = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.calculation_version ELSE excluded.calculation_version END,
+          timezone = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.timezone ELSE excluded.timezone END,
+          computed_at = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.computed_at ELSE excluded.computed_at END,
+          data_quality_reason = CASE
+            WHEN attendance_reporting_facts.historical_data_quality = 'exact'
+              AND excluded.historical_data_quality <> 'exact'
+            THEN attendance_reporting_facts.data_quality_reason
+            WHEN attendance_reporting_facts.historical_data_quality = 'reconstructed'
+              AND excluded.historical_data_quality = 'incomplete'
+            THEN attendance_reporting_facts.data_quality_reason
+            ELSE excluded.data_quality_reason
+          END,
+          historical_data_quality = CASE
+            WHEN excluded.historical_data_quality = 'exact' THEN 'exact'
+            WHEN excluded.historical_data_quality = 'reconstructed'
+              AND attendance_reporting_facts.historical_data_quality = 'incomplete'
+            THEN 'reconstructed'
+            ELSE attendance_reporting_facts.historical_data_quality END,
           schedule_snapshot_json = CASE
             WHEN attendance_reporting_facts.historical_data_quality = 'exact'
               AND excluded.historical_data_quality = 'reconstructed'
-            THEN CASE
-              WHEN json_valid(attendance_reporting_facts.schedule_snapshot_json)
-                AND json_type(attendance_reporting_facts.schedule_snapshot_json) = 'object'
-                AND json_type(excluded.schedule_snapshot_json, '$.assignment') = 'object'
-              THEN json_patch(
+              AND json_valid(attendance_reporting_facts.schedule_snapshot_json)
+              AND json_type(attendance_reporting_facts.schedule_snapshot_json) = 'object'
+            THEN json_patch(
+              json_patch(
                 attendance_reporting_facts.schedule_snapshot_json,
                 json_object(
+                  'scheduleType', json_extract(excluded.schedule_snapshot_json, '$.scheduleType'),
+                  'scheduledStart', json_extract(excluded.schedule_snapshot_json, '$.scheduledStart'),
+                  'scheduledEnd', json_extract(excluded.schedule_snapshot_json, '$.scheduledEnd'),
+                  'expectedMinutes', json_extract(excluded.schedule_snapshot_json, '$.expectedMinutes'),
+                  'permissionMinutes', json_extract(excluded.schedule_snapshot_json, '$.permissionMinutes'),
+                  'hourlyLeaveMinutes', json_extract(excluded.schedule_snapshot_json, '$.hourlyLeaveMinutes'),
+                  'approvedExcusedMinutes', json_extract(excluded.schedule_snapshot_json, '$.approvedExcusedMinutes'),
+                  'timezone', json_extract(excluded.schedule_snapshot_json, '$.timezone'),
+                  'capturedAt', json_extract(excluded.schedule_snapshot_json, '$.capturedAt'),
                   'assignment',
-                  json(json_extract(excluded.schedule_snapshot_json, '$.assignment'))
+                  json(COALESCE(
+                    CASE
+                      WHEN json_type(attendance_reporting_facts.schedule_snapshot_json, '$.assignment') = 'object'
+                      THEN json_extract(attendance_reporting_facts.schedule_snapshot_json, '$.assignment')
+                    END,
+                    CASE
+                      WHEN json_type(excluded.schedule_snapshot_json, '$.assignment') = 'object'
+                      THEN json_extract(excluded.schedule_snapshot_json, '$.assignment')
+                    END,
+                    '{}'
+                  ))
                 )
-              )
-              ELSE excluded.schedule_snapshot_json
-            END
+              ),
+              CASE
+                WHEN json_type(excluded.schedule_snapshot_json, '$.enterprise') = 'object'
+                THEN json_object(
+                  'enterprise',
+                  json(json_extract(excluded.schedule_snapshot_json, '$.enterprise'))
+                )
+                ELSE '{}'
+              END
+            )
+            WHEN ${preserveHigherQualityFact}
+            THEN attendance_reporting_facts.schedule_snapshot_json
             ELSE excluded.schedule_snapshot_json
-          END,
-          data_quality_reason = excluded.data_quality_reason`,
+          END`
       ).bind(
         day,
         id,
         String(e.jobNumber || ""),
         String(e.employeeName || ""),
         assignmentByEmployee.get(String(e.employeeId))?.locationId ?? null,
-        String(e.status || "INVALID") === "OPEN"
-          ? "PRESENT"
-          : String(e.status || "INVALID"),
-        String(e.scheduleType || "ADMIN"),
-        e.scheduledStart || null,
-        e.scheduledEnd || null,
+        factStatus,
+        factScheduleType,
+        factScheduledStart,
+        factScheduledEnd,
         expectedMinutes,
         checkInAt,
         checkOutAt,
@@ -1250,15 +1725,19 @@ export async function materializeDay(
         open,
         exceptionCode,
         json(events.map((x) => String(x.id))),
-        json(requests.map((x) => String(x.id))),
+        json(requestIds),
         json(audits.map((x) => String(x.id))),
-        "attendance-engine+requests+schedule+daily_attendance_status",
+        splitFact
+          ? "enterprise-attendance+raw_time_events+requests+schedule"
+          : "attendance-engine+requests+schedule+daily_attendance_status",
         PROFESSIONAL_FACT_CALCULATION_VERSION,
         quality,
         timezone,
         new Date().toISOString(),
         json(scheduleSnapshot),
-        qualityReason,
+        splitFact
+          ? "أعيد بناؤه من إسناد جدول متعدد المقاطع وأحداث الحضور الخام وتصحيحاتها"
+          : qualityReason,
       ),
     );
   }

@@ -4,6 +4,7 @@ import { createTestDb } from "./d1";
 import { completeExpiredHrLeaves } from "../../src/hr-leave-completion";
 import { buildShiftReport } from "../../src/enterprise/reports";
 import {
+  appendCorrection,
   appendEmployeeLifecycleEvent,
   appendTimeZoneChange,
   createScheduleAssignment,
@@ -69,6 +70,166 @@ test("legacy employee columns are bridged into an effective schedule", async () 
   assert.equal(result!.evaluations[0].evaluation.status, "PRESENT");
   assert.equal(result!.evaluations[0].evaluation.minutes.actual, 480);
   assert.equal(result!.evaluations[0].evaluation.scheduleAssignmentId, "legacy:emp-1");
+});
+
+test("approved legacy hourly permission reduces expected minutes without turning the whole day into leave", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  await seedDay(d1);
+
+  d1.DB.exec(`
+    INSERT INTO requests (
+      id,employee_id,employee_name,job_number,type,status,created_at,start_date,end_date
+    ) VALUES (
+      'permission-hour-1','emp-1','أحمد','100','permission','approved',
+      '2026-03-01T10:00:00.000Z','2026-03-02','2026-03-02'
+    );
+    INSERT INTO request_time_intervals (
+      id,request_id,employee_id,start_at,end_at,timezone,created_at
+    ) VALUES (
+      'permission-interval-1','permission-hour-1','emp-1',
+      '2026-03-02T07:00:00.000Z','2026-03-02T08:00:00.000Z',
+      'Asia/Damascus','2026-03-01T10:00:00.000Z'
+    );
+  `);
+
+  const result = await evaluateEmployee(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-02",
+    "2026-03-02",
+    { asOf: new Date("2026-03-02T20:00:00.000Z") },
+  );
+
+  assert.ok(result);
+  assert.equal(result!.evaluations.length, 1);
+  assert.equal(result!.evaluations[0].evaluation.status, "PRESENT");
+  assert.equal(result!.evaluations[0].evaluation.minutes.scheduled, 480);
+  assert.equal(result!.evaluations[0].evaluation.minutes.expected, 420);
+  assert.equal(result!.evaluations[0].evaluation.minutes.actual, 480);
+});
+
+test("event amendments change evaluation hashes and remain in correction provenance", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  await seedDay(d1);
+
+  const before = await evaluateEmployee(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-02",
+    "2026-03-02",
+    { asOf: new Date("2026-03-02T20:00:00.000Z") },
+  );
+  assert.ok(before);
+  const checkIn = before!.events.find(
+    (event) => event.effectiveType === "CHECK_IN",
+  );
+  assert.ok(checkIn);
+
+  const appended = await appendCorrection(d1.DB as any, {
+    correctionId: "correction-amend-checkin-1",
+    eventId: checkIn!.eventId,
+    action: "AMEND",
+    reason: "تصحيح وقت تسجيل الدخول",
+    actorId: "owner-1",
+    actorName: "Owner",
+    replacement: {
+      occurredAt: "2026-03-02T06:05:00.000Z",
+    },
+    createdAt: "2026-03-02T20:01:00.000Z",
+  });
+  assert.ok("correction" in appended);
+
+  const after = await evaluateEmployee(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-02",
+    "2026-03-02",
+    { asOf: new Date("2026-03-02T20:02:00.000Z") },
+  );
+  assert.ok(after);
+  const beforeEvaluation = before!.evaluations[0].evaluation;
+  const afterEvaluation = after!.evaluations[0].evaluation;
+
+  assert.equal(afterEvaluation.actualStart, "2026-03-02T06:05:00.000Z");
+  assert.deepEqual(
+    afterEvaluation.provenance.correctionIds,
+    ["correction-amend-checkin-1"],
+  );
+  assert.notEqual(
+    afterEvaluation.provenance.inputsHash,
+    beforeEvaluation.provenance.inputsHash,
+  );
+});
+
+test("day-offset split segments remain attached to their base attendance day", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  await createScheduleAssignment(d1.DB as any, {
+    id: "split-day-offset-A1",
+    employeeId: "emp-1",
+    effectiveFrom: "2026-03-02",
+    effectiveTo: null,
+    schedule: {
+      kind: "SPLIT",
+      timezone: "UTC",
+      workDays: [1],
+      segments: [
+        { start: "08:00", end: "10:00", dayOffset: 0 },
+        { start: "10:00", end: "12:00", dayOffset: 1 },
+      ],
+    },
+    policyVersion: "p1",
+    createdBy: "owner",
+    reason: "اختبار مقطع يمتد إلى اليوم التالي",
+  });
+
+  const events = [
+    ["day-offset-am-in", "CHECK_IN", "2026-03-02T08:00:00.000Z"],
+    ["day-offset-am-out", "CHECK_OUT", "2026-03-02T10:00:00.000Z"],
+    ["day-offset-next-in", "CHECK_IN", "2026-03-03T10:00:00.000Z"],
+    ["day-offset-next-out", "CHECK_OUT", "2026-03-03T12:00:00.000Z"],
+  ] as const;
+  for (const [eventId, type, occurredAt] of events) {
+    await ingestTimeEvent(d1.DB as any, {
+      eventId,
+      employeeId: "emp-1",
+      type,
+      occurredAt,
+      source: "WEB",
+      idempotencyKey: `idempotency-${eventId}`,
+      timezone: "UTC",
+    });
+  }
+
+  const evaluated = await evaluateEmployee(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-02",
+    "2026-03-02",
+    {
+      asOf: new Date("2026-03-03T15:00:00.000Z"),
+      timezone: "UTC",
+    },
+  );
+  assert.ok(evaluated);
+  assert.equal(evaluated!.evaluations.length, 2);
+  assert.deepEqual(
+    evaluated!.evaluations.map((entry) => entry.attendanceDay),
+    ["2026-03-02", "2026-03-02"],
+  );
+  assert.deepEqual(
+    evaluated!.evaluations.map((entry) => entry.evaluation.scheduledStart),
+    [
+      "2026-03-02T08:00:00.000Z",
+      "2026-03-03T10:00:00.000Z",
+    ],
+  );
+  const combined = evaluated!.evaluations.map((entry) => entry.evaluation);
+  assert.equal(combined.reduce((total, item) => total + item.minutes.scheduled, 0), 240);
+  assert.equal(combined.reduce((total, item) => total + item.minutes.actual, 0), 240);
+  assert.ok(combined.every((item) => item.status === "PRESENT"));
 });
 
 test("read-only employee evaluations use bounded concurrency and preserve input order", async () => {
@@ -804,4 +965,79 @@ test("employee evaluation resolves timezone change IDs from one effective-histor
     statements.filter((sql) => /FROM timezone_history/i.test(sql)).length,
     1,
   );
+});
+
+test("split-shift day status evaluates each segment independently and aggregates worked time", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  await createScheduleAssignment(d1.DB as any, {
+    id: "split-A1",
+    employeeId: "emp-1",
+    effectiveFrom: "2026-03-02",
+    effectiveTo: null,
+    schedule: {
+      kind: "FIXED",
+      workDays: [0, 1, 2, 3, 4, 5, 6],
+      segments: [
+        { start: "08:00", end: "12:00" },
+        { start: "14:00", end: "18:00" },
+      ],
+      graceMinutes: 10,
+    },
+    policyVersion: "p1",
+    createdBy: "owner",
+    reason: "اختبار مناوبة متعددة المقاطع",
+  });
+
+  for (const [type, occurredAt, idempotencyKey] of [
+    ["CHECK_IN", "2026-03-02T05:05:00.000Z", "split-am-in"],
+    ["CHECK_OUT", "2026-03-02T09:00:00.000Z", "split-am-out"],
+    ["CHECK_IN", "2026-03-02T11:00:00.000Z", "split-pm-in"],
+    ["CHECK_OUT", "2026-03-02T15:25:00.000Z", "split-pm-out"],
+  ] as const) {
+    await ingestTimeEvent(d1.DB as any, {
+      employeeId: "emp-1",
+      type,
+      occurredAt,
+      source: "DEVICE",
+      idempotencyKey,
+      timezone: "Asia/Damascus",
+    });
+  }
+
+  const result = await evaluateEmployee(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-02",
+    "2026-03-02",
+    { asOf: new Date("2026-03-02T20:00:00.000Z") },
+  );
+  assert.ok(result);
+  assert.equal(result!.evaluations.length, 2);
+  assert.deepEqual(
+    result!.evaluations.map((item) => item.evaluation.scheduleAssignmentId),
+    ["split-A1", "split-A1"],
+  );
+  assert.deepEqual(
+    result!.evaluations.map((item) => item.evaluation.status),
+    ["PRESENT", "PRESENT"],
+  );
+
+  const day = await buildDayStatus(
+    { DB: d1.DB as any },
+    "2026-03-02",
+    {
+      employeeIds: ["emp-1"],
+      asOf: new Date("2026-03-02T20:00:00.000Z"),
+    },
+  );
+  assert.equal(day.length, 1);
+  assert.equal(day[0].actualStart, "2026-03-02T05:05:00.000Z");
+  assert.equal(day[0].actualEnd, "2026-03-02T15:25:00.000Z");
+  assert.equal(day[0].scheduledStart, "2026-03-02T05:00:00.000Z");
+  assert.equal(day[0].scheduledEnd, "2026-03-02T15:00:00.000Z");
+  assert.equal(day[0].minutes.scheduled, 480);
+  assert.equal(day[0].minutes.actual, 500);
+  assert.equal(day[0].minutes.overtime, 10);
+  assert.equal(day[0].shiftIds.length, 2);
 });

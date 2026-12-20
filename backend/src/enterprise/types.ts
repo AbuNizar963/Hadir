@@ -6,7 +6,7 @@
  */
 
 export const CONTRACT_VERSION = "hadir.attendance.v1";
-export const ENGINE_VERSION = "enterprise-attendance-1.0.1";
+export const ENGINE_VERSION = "enterprise-attendance-1.0.2";
 export const DEFAULT_POLICY_VERSION = "policy-default-1.0.0";
 
 export type EventType =
@@ -244,7 +244,7 @@ export type ShiftOccurrence = {
   employeeId: string;
   scheduleAssignmentId: string;
   occurrenceIndex: number;
-  /** Local date the shift starts. */
+  /** Base attendance date for the occurrence; a segment may start later via dayOffset. */
   date: string;
   start: Date;
   end: Date;
@@ -267,11 +267,11 @@ export type ShiftRecord = {
   actualStart: string | null;
   actualEnd: string | null;
   status: ShiftStatus;
-  /** Total observed break time, regardless of whether it is paid. */
+  /** Effective break time: observed break events, or the scheduled fallback when none exist. */
   breakMinutes: number;
-  /** Portion of observed break time covered by the schedule's paid-break allowance. */
+  /** Portion of effective break time covered by the schedule's paid-break allowance. */
   paidBreakMinutes: number;
-  /** Portion of observed break time deducted from worked time. */
+  /** Portion of effective break time deducted from worked time. */
   unpaidBreakMinutes: number;
   workedMinutes: number;
   eventIds: string[];

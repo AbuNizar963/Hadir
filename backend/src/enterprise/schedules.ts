@@ -49,6 +49,17 @@ export function validateSchedule(schedule: WorkSchedule): ScheduleIssue[] {
   if (!["FIXED", "FLEXIBLE", "ROTATION", "SPLIT", "ON_CALL"].includes(schedule.kind)) {
     issues.push({ code: "SCHEDULE_KIND_INVALID", message: "نوع الجدول غير معروف", severity: "ERROR" });
   }
+  if (schedule.timezone) {
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: schedule.timezone }).format(new Date(0));
+    } catch {
+      issues.push({
+        code: "SCHEDULE_TIMEZONE_INVALID",
+        message: "المنطقة الزمنية المحددة في الجدول غير صالحة",
+        severity: "ERROR",
+      });
+    }
+  }
   if (!Array.isArray(schedule.workDays) || schedule.workDays.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) {
     issues.push({ code: "SCHEDULE_WORK_DAYS_INVALID", message: "أيام العمل يجب أن تكون بين 0 و6", severity: "ERROR" });
   }
@@ -81,20 +92,83 @@ export function validateSchedule(schedule: WorkSchedule): ScheduleIssue[] {
     if (!Array.isArray(schedule.segments) || schedule.segments.length === 0) {
       issues.push({ code: "SEGMENTS_MISSING", message: "يجب تعريف فترة دوام واحدة على الأقل", severity: "ERROR" });
     }
-    for (const segment of schedule.segments || []) {
+    const segmentRanges: Array<{ start: number; end: number; index: number }> = [];
+    for (const [index, segment] of (schedule.segments || []).entries()) {
       if (!isTime(segment.start)) {
         issues.push({ code: "SEGMENT_START_INVALID", message: "وقت بداية الفترة غير صالح", severity: "ERROR" });
+        continue;
       }
+
+      const rawDayOffset = segment.dayOffset == null ? 0 : Number(segment.dayOffset);
+      const validDayOffset =
+        Number.isInteger(rawDayOffset) && rawDayOffset >= 0 && rawDayOffset <= 31;
+      if (!validDayOffset) {
+        issues.push({
+          code: "SEGMENT_DAY_OFFSET_INVALID",
+          message: "إزاحة يوم بداية الفترة يجب أن تكون عدداً صحيحاً بين 0 و31",
+          severity: "ERROR",
+        });
+      }
+
+      const safeDayOffset = validDayOffset ? rawDayOffset : 0;
+      const startParts = segment.start.split(":").map(Number);
+      const startClockMinutes = startParts[0] * 60 + startParts[1];
+      const start = safeDayOffset * 24 * 60 + startClockMinutes;
+      const durationProvided = segment.durationMinutes != null;
       const duration = Number(segment.durationMinutes);
-      const hasDuration = Number.isFinite(duration) && duration > 0;
+      const hasDuration = durationProvided &&
+        Number.isInteger(duration) &&
+        duration > 0 &&
+        duration <= MAX_SHIFT_MINUTES;
+
+      if (durationProvided && !hasDuration) {
+        issues.push({
+          code: "SEGMENT_DURATION_INVALID",
+          message: "مدة الفترة يجب أن تكون عدداً صحيحاً موجباً ولا تتجاوز الحد الأقصى",
+          severity: "ERROR",
+        });
+      }
       if (!hasDuration && !isTime(segment.end)) {
         issues.push({ code: "SEGMENT_END_INVALID", message: "وقت نهاية الفترة أو مدتها مطلوب", severity: "ERROR" });
       }
-      if (hasDuration && duration > MAX_SHIFT_MINUTES) {
-        issues.push({ code: "SEGMENT_DURATION_INVALID", message: "مدة الفترة تتجاوز الحد الأقصى", severity: "ERROR" });
+
+      let end: number | null = null;
+      if (hasDuration) {
+        end = start + duration;
+      } else if (isTime(segment.end)) {
+        const endParts = segment.end.split(":").map(Number);
+        const endClockMinutes = endParts[0] * 60 + endParts[1];
+        const endDayOffset = safeDayOffset + (endClockMinutes <= startClockMinutes ? 1 : 0);
+        end = endDayOffset * 24 * 60 + endClockMinutes;
       }
-      if (positiveInteger(segment.breakMinutes, 0) > (hasDuration ? duration : 24 * 60)) {
-        issues.push({ code: "SEGMENT_BREAK_INVALID", message: "الاستراحة أكبر من مدة الفترة", severity: "ERROR" });
+
+      if (end != null && end > start) {
+        segmentRanges.push({ start, end, index });
+      }
+
+      const breakMinutes = Number(segment.breakMinutes ?? 0);
+      if (
+        !Number.isInteger(breakMinutes) ||
+        breakMinutes < 0 ||
+        breakMinutes > (end != null ? end - start : 24 * 60)
+      ) {
+        issues.push({ code: "SEGMENT_BREAK_INVALID", message: "مدة الاستراحة غير صالحة أو أكبر من مدة الفترة", severity: "ERROR" });
+      }
+      if (segment.paidBreak != null && typeof segment.paidBreak !== "boolean") {
+        issues.push({ code: "SEGMENT_PAID_BREAK_INVALID", message: "إعداد الاستراحة المدفوعة غير صالح", severity: "ERROR" });
+      }
+    }
+
+    segmentRanges.sort((a, b) => a.start - b.start || a.end - b.end);
+    for (let index = 1; index < segmentRanges.length; index += 1) {
+      const previous = segmentRanges[index - 1];
+      const current = segmentRanges[index];
+      if (current.start < previous.end) {
+        issues.push({
+          code: "SEGMENTS_OVERLAP",
+          message: `تتداخل فترة الدوام رقم ${previous.index + 1} مع الفترة رقم ${current.index + 1}`,
+          severity: "ERROR",
+        });
       }
     }
   }
@@ -229,9 +303,10 @@ function occurrenceFromSegment(
 }
 
 /**
- * Expand the effective assignments into concrete shift occurrences covering
- * [fromDate, toDate] (inclusive local dates). Occurrences that start before
- * fromDate but extend into the range are included for multi-day shifts.
+ * Expand effective assignments into concrete shift occurrences anchored
+ * to [fromDate, toDate] (inclusive local dates). Overnight and day-offset
+ * segments remain attached to their base attendance date even when their
+ * actual start or end falls on another local date.
  */
 export function expandScheduleOccurrences(
   assignments: ScheduleAssignment[],
@@ -241,7 +316,25 @@ export function expandScheduleOccurrences(
   lookbackDays = 8,
 ): ShiftOccurrence[] {
   const occurrences: ShiftOccurrence[] = [];
-  let cursor = addDays(fromDate, -lookbackDays);
+  const maximumScheduleDayOffset = assignments.reduce(
+    (maximum, assignment) =>
+      Math.max(
+        maximum,
+        ...(assignment.schedule.segments || []).map((segment) => {
+          const offset = Number(segment.dayOffset || 0);
+          return Number.isFinite(offset)
+            ? Math.min(31, Math.max(0, Math.floor(offset)))
+            : 0;
+        }),
+      ),
+    0,
+  );
+  const maximumShiftLookback = Math.ceil(MAX_SHIFT_MINUTES / (24 * 60));
+  const effectiveLookbackDays = Math.max(
+    lookbackDays,
+    maximumScheduleDayOffset + maximumShiftLookback,
+  );
+  let cursor = addDays(fromDate, -effectiveLookbackDays);
   const last = toDate;
   let guard = 0;
   while (cursor <= last && guard < 4000) {
@@ -268,10 +361,11 @@ export function expandScheduleOccurrences(
     cursor = addDays(cursor, 1);
     guard += 1;
   }
-  const fromInstant = localDateTimeToInstant(fromDate, "00:00", defaultTimeZone).instant.getTime();
-  const toInstant = localDateTimeToInstant(addDays(toDate, 1), "00:00", defaultTimeZone).instant.getTime();
   return occurrences
-    .filter((occurrence) => occurrence.end.getTime() > fromInstant && occurrence.start.getTime() < toInstant)
+    .filter(
+      (occurrence) =>
+        occurrence.date >= fromDate && occurrence.date <= toDate,
+    )
     .sort((a, b) => a.start.getTime() - b.start.getTime() || a.occurrenceId.localeCompare(b.occurrenceId));
 }
 

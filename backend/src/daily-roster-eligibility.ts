@@ -125,21 +125,12 @@ export function getDailyRosterScheduleEligibleDates(
     : [];
   const occurrenceDates = new Set<string>();
   for (const occurrence of occurrences) {
-    const occurrenceStartDate = dayKey(occurrence.start, timeZone);
-    const occurrenceEndDate = dayKey(
-      new Date(occurrence.end.getTime() - 1),
-      timeZone,
-    );
-    let cursor = occurrenceStartDate < fromDate
-      ? fromDate
-      : occurrenceStartDate;
-    const lastDate = occurrenceEndDate > toDate
-      ? toDate
-      : occurrenceEndDate;
-
-    while (cursor <= lastDate) {
-      occurrenceDates.add(cursor);
-      cursor = addDays(cursor, 1);
+    // Roster eligibility follows the occurrence's start date in the roster
+    // timezone. This preserves cross-time-zone schedules while preventing an
+    // overnight continuation from becoming a second roster assignment.
+    const rosterDate = dayKey(occurrence.start, timeZone);
+    if (rosterDate >= fromDate && rosterDate <= toDate) {
+      occurrenceDates.add(rosterDate);
     }
   }
 

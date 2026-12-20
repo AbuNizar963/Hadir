@@ -120,7 +120,7 @@ function mergeLeaveIntervals(
 }
 
 function onHolidayDay(occurrence: ShiftOccurrence, context: EvaluationContext): boolean {
-  return !!context.holidayDates?.has(occurrence.date);
+  return !!context.holidayDates?.has(dayKey(occurrence.start, context.timezone));
 }
 
 function isBlocking(exceptions: AttendanceException[]): boolean {
@@ -139,6 +139,7 @@ export function evaluateShift(
   const actualStart = shift.actualStart ? new Date(shift.actualStart) : null;
   const actualEnd = shift.actualEnd ? new Date(shift.actualEnd) : null;
   const day = occurrence.date;
+  const shiftLocalDay = dayKey(start, timezone);
   const leaveRanges = mergeLeaveIntervals(
     start.getTime(),
     end.getTime(),
@@ -149,14 +150,14 @@ export function evaluateShift(
     0,
   );
   const onLeave =
-    context.leaveDays?.has(day) === true ||
+    context.leaveDays?.has(shiftLocalDay) === true ||
     leaveMinutes >= Math.max(1, occurrence.scheduledMinutes);
   const exceptions = [...shift.exceptions].filter((item) =>
     onLeave || onHolidayDay(occurrence, context)
       ? item.code !== "MISSING_CHECK_IN" && item.code !== "ABSENT_NO_APPROVED_REASON"
       : true,
   );
-  const onHoliday = context.holidayDates?.has(day) || false;
+  const onHoliday = context.holidayDates?.has(shiftLocalDay) || false;
   const flexible = occurrence.schedule.kind === "FLEXIBLE";
 
   const minutes = emptyMinutes();
@@ -268,14 +269,38 @@ export function evaluateShift(
   if (policy.rounding.mode === "NEAREST" && policy.rounding.stepMinutes > 1) {
     reasons.push(`تم تقريب الساعات القابلة للدفع إلى أقرب ${policy.rounding.stepMinutes} دقيقة وفق السياسة ${policy.version}.`);
   }
-  reasons.push(`المناوبة المجدولة ${day} من ${start.toISOString()} إلى ${end.toISOString()} (${timezone}).`);
+  reasons.push(`المناوبة المجدولة ${shiftLocalDay} من ${start.toISOString()} إلى ${end.toISOString()} (${timezone}).`);
 
   const hash = inputsHash([
     shift.shiftId,
     shift.scheduledStart,
     shift.scheduledEnd,
+    shift.actualStart || "",
+    shift.actualEnd || "",
+    shift.status,
+    String(shift.workedMinutes),
+    String(shift.breakMinutes),
+    String(shift.paidBreakMinutes),
+    String(shift.unpaidBreakMinutes),
     ...shift.eventIds,
     occurrence.scheduleAssignmentId,
+    JSON.stringify(occurrence.schedule),
+    occurrence.timezone,
+    context.timezoneChangeId || "",
+    context.employeeStatus || "",
+    policy.version,
+    String(policy.graceMinutes),
+    String(policy.earlyLeaveGraceMinutes),
+    String(policy.overtimeGraceMinutes),
+    String(policy.minimumOvertimeMinutes),
+    String(policy.maximumOvertimeMinutes),
+    String(policy.absenceAfterMinutes),
+    String(policy.maxShiftMinutes),
+    policy.autoApprove ? "AUTO_APPROVE" : "MANUAL_APPROVAL",
+    JSON.stringify(policy.rounding),
+    JSON.stringify(policy.nightWindow),
+    onHoliday ? "HOLIDAY" : "NO_HOLIDAY",
+    String(context.approvedEarlyCheckoutMinutes || 0),
     onLeave ? "FULL_LEAVE" : "NO_FULL_LEAVE",
     ...leaveRanges.flatMap((range) => [String(range.start), String(range.end)]),
     policy.version,
@@ -337,8 +362,22 @@ export function combineEvaluations(
   for (const evaluation of evaluations) {
     if (statusPriority[evaluation.status] > statusPriority[status]) status = evaluation.status;
   }
-  const withActual = evaluations.find((item) => item.actualStart);
-  const scheduled = evaluations.find((item) => item.scheduledStart);
+  const actualStarts = evaluations
+    .map((item) => item.actualStart)
+    .filter((value): value is string => Boolean(value))
+    .sort((left, right) => Date.parse(left) - Date.parse(right));
+  const actualEnds = evaluations
+    .map((item) => item.actualEnd)
+    .filter((value): value is string => Boolean(value))
+    .sort((left, right) => Date.parse(left) - Date.parse(right));
+  const scheduledStarts = evaluations
+    .map((item) => item.scheduledStart)
+    .filter((value): value is string => Boolean(value))
+    .sort((left, right) => Date.parse(left) - Date.parse(right));
+  const scheduledEnds = evaluations
+    .map((item) => item.scheduledEnd)
+    .filter((value): value is string => Boolean(value))
+    .sort((left, right) => Date.parse(right) - Date.parse(left));
   return {
     employeeId: employee.id,
     employeeName: employee.name,
@@ -346,10 +385,10 @@ export function combineEvaluations(
     attendanceDay: day,
     status,
     scheduled: evaluations.length > 0,
-    actualStart: withActual?.actualStart || null,
-    actualEnd: withActual?.actualEnd || null,
-    scheduledStart: scheduled?.scheduledStart || null,
-    scheduledEnd: scheduled?.scheduledEnd || null,
+    actualStart: actualStarts[0] || null,
+    actualEnd: actualEnds[actualEnds.length - 1] || null,
+    scheduledStart: scheduledStarts[0] || null,
+    scheduledEnd: scheduledEnds[0] || null,
     minutes,
     exceptions: [...exceptions].sort(),
     shiftIds: evaluations.map((item) => item.shiftId),

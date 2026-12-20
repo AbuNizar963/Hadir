@@ -192,7 +192,7 @@ const checks = [
       reportEngine.includes("'CENTRAL_ENGINE'") &&
       reportEngine.includes('deviceId.startsWith("CENTRAL_AUTO:")') &&
       reportApi.includes('deviceId.startsWith("CENTRAL_AUTO:")') &&
-      factBuilder.includes("central-engine-timezone-v12-employee-assignment-history"),
+      factBuilder.includes("central-engine-timezone-v13-enterprise-split-facts"),
   ],
 
   [

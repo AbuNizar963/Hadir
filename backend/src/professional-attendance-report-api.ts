@@ -34,6 +34,7 @@ const json = (data: unknown, status: number, origin: string) =>
   });
 
 const parseIds = (value: unknown): string[] => {
+  if (Array.isArray(value)) return value.map(String).filter(Boolean);
   if (typeof value !== "string" || !value.trim()) return [];
   try {
     const parsed = JSON.parse(value);
@@ -71,6 +72,69 @@ async function fetchByIds(
   );
 }
 
+async function fetchHrLeaveRequestsByIds(db: D1Database, ids: string[]) {
+  if (!ids.length) return [];
+  const rows: Record<string, unknown>[] = [];
+  const chunkSize = 80;
+  for (let offset = 0; offset < ids.length; offset += chunkSize) {
+    const chunk = ids.slice(offset, offset + chunkSize);
+    const placeholders = chunk.map(() => "?").join(",");
+    const result = await db
+      .prepare(`SELECT * FROM hr_leave_requests WHERE id IN (${placeholders})`)
+      .bind(...chunk)
+      .all();
+    rows.push(...((result.results || []) as Record<string, unknown>[]));
+  }
+  const order = new Map(ids.map((id, index) => [id, index]));
+  return rows.sort(
+    (a, b) =>
+      (order.get(String(a.id)) ?? 0) -
+      (order.get(String(b.id)) ?? 0),
+  );
+}
+
+async function fetchRawTimeEventsByIds(db: D1Database, ids: string[]) {
+  if (!ids.length) return [];
+  const rows: Record<string, unknown>[] = [];
+  const chunkSize = 80;
+  for (let offset = 0; offset < ids.length; offset += chunkSize) {
+    const chunk = ids.slice(offset, offset + chunkSize);
+    const placeholders = chunk.map(() => "?").join(",");
+    const result = await db
+      .prepare(`SELECT * FROM raw_time_events WHERE event_id IN (${placeholders})`)
+      .bind(...chunk)
+      .all();
+    rows.push(...((result.results || []) as Record<string, unknown>[]));
+  }
+  const order = new Map(ids.map((id, index) => [id, index]));
+  return rows.sort(
+    (a, b) =>
+      (order.get(String(a.event_id)) ?? 0) -
+      (order.get(String(b.event_id)) ?? 0),
+  );
+}
+
+async function fetchEventCorrectionsByIds(db: D1Database, ids: string[]) {
+  if (!ids.length) return [];
+  const rows: Record<string, unknown>[] = [];
+  const chunkSize = 80;
+  for (let offset = 0; offset < ids.length; offset += chunkSize) {
+    const chunk = ids.slice(offset, offset + chunkSize);
+    const placeholders = chunk.map(() => "?").join(",");
+    const result = await db
+      .prepare(`SELECT * FROM event_corrections WHERE correction_id IN (${placeholders})`)
+      .bind(...chunk)
+      .all();
+    rows.push(...((result.results || []) as Record<string, unknown>[]));
+  }
+  const order = new Map(ids.map((id, index) => [id, index]));
+  return rows.sort(
+    (a, b) =>
+      (order.get(String(a.correction_id)) ?? 0) -
+      (order.get(String(b.correction_id)) ?? 0),
+  );
+}
+
 /**
  * Attach the approved request reason without changing the report row set.
  * The reporting engine owns reportable-day eligibility; this endpoint must
@@ -84,9 +148,12 @@ async function attachRequestReasons(env: Env, report: any) {
 
   if (!requestIds.length) return report;
 
-  const requests = await fetchByIds(env.DB, "requests", requestIds);
+  const [requests, hrLeaveRequests] = await Promise.all([
+    fetchByIds(env.DB, "requests", requestIds),
+    fetchHrLeaveRequestsByIds(env.DB, requestIds),
+  ]);
   const reasonsById = new Map(
-    requests.map((request) => [
+    [...requests, ...hrLeaveRequests].map((request) => [
       String(request.id),
       String(request.reason || "").trim(),
     ]),
@@ -141,11 +208,29 @@ async function buildProfessionalAttendanceDrilldown(
           }
         })()
       : {};
+  const enterpriseSnapshot =
+    scheduleSnapshot.enterprise &&
+    typeof scheduleSnapshot.enterprise === "object" &&
+    !Array.isArray(scheduleSnapshot.enterprise)
+      ? scheduleSnapshot.enterprise as Record<string, unknown>
+      : {};
+  const rawTimeEventIds = parseIds(enterpriseSnapshot.rawEventIds);
+  const correctionIds = parseIds(enterpriseSnapshot.correctionIds);
 
-  const [attendance, requests, audit] = await Promise.all([
+  const [
+    attendance,
+    requests,
+    hrLeaveRequests,
+    audit,
+    rawEvents,
+    eventCorrections,
+  ] = await Promise.all([
     fetchByIds(env.DB, "attendance", attendanceEventIds),
     fetchByIds(env.DB, "requests", requestIds),
+    fetchHrLeaveRequestsByIds(env.DB, requestIds),
     fetchByIds(env.DB, "audit", auditIds),
+    fetchRawTimeEventsByIds(env.DB, rawTimeEventIds),
+    fetchEventCorrectionsByIds(env.DB, correctionIds),
   ]);
 
   const assignment =
@@ -155,6 +240,14 @@ async function buildProfessionalAttendanceDrilldown(
       ? scheduleSnapshot.assignment as Record<string, unknown>
       : null;
   const sourceSet = new Set<string>();
+  for (const row of rawEvents) {
+    const source = String(row.source || "").toUpperCase();
+    if (source === "VIP") sourceSet.add("AUTOMATIC_VIP");
+    else if (source === "AUTO") sourceSet.add("AUTOMATIC");
+    else if (source === "ADMIN") sourceSet.add("MANUAL_OWNER");
+    else if (["WEB", "MOBILE", "DEVICE"].includes(source)) sourceSet.add("MANUAL_EMPLOYEE");
+    else if (source) sourceSet.add(source);
+  }
   for (const row of attendance) {
     const deviceId = String(row.device_id || "");
     const qrCode = String(row.qr_code || "");
@@ -189,6 +282,8 @@ async function buildProfessionalAttendanceDrilldown(
   const checkOutOrigin = fact.check_out_at
     ? attendance.some(
         (row) => String(row.type || "").trim().toLowerCase() === "check-out",
+      ) || rawEvents.some(
+        (row) => String(row.event_type || "").trim().toUpperCase() === "CHECK_OUT",
       )
       ? "ACTUAL"
       : "SCHEDULED_OR_DERIVED"
@@ -299,13 +394,26 @@ async function buildProfessionalAttendanceDrilldown(
       computedAt: fact.computed_at,
       scheduleSnapshot,
     },
-    sources: { attendance, requests, audit },
+    sources: {
+      attendance,
+      rawEvents,
+      eventCorrections,
+      requests,
+      hrLeaveRequests,
+      audit,
+    },
     trace: {
       attendanceEventIds,
+      rawTimeEventIds,
+      correctionIds,
       requestIds,
       auditIds,
       sourceOfTruth: "attendance_reporting_facts",
-      rawSource: "attendance",
+      rawSource: rawTimeEventIds.length
+        ? attendanceEventIds.length
+          ? "attendance + raw_time_events"
+          : "raw_time_events"
+        : "attendance",
       readOnly: true,
       noRawAttendanceMutation: true,
     },
