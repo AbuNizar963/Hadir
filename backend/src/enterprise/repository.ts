@@ -21,10 +21,6 @@ import {
   type EventCorrection,
 } from "./types";
 import { dayKey, isDateKey, isValidTimeZone } from "./time";
-import {
-  DEFAULT_SYSTEM_TIME_ZONE,
-  parseSystemTimeZoneSetting,
-} from "../system-timezone";
 import { resolveScheduleAssignment, validateSchedule, validateScheduleAssignment } from "./schedules";
 
 export type ValidationFailure = { ok: false; code: string; error: string };
@@ -634,10 +630,18 @@ export async function appendTimeZoneChange(
   const previousSetting = await db
     .prepare("SELECT value FROM settings WHERE key='timezone' LIMIT 1")
     .first<{ value: string }>();
-  const previousTimezone = parseSystemTimeZoneSetting(
-    previousSetting?.value,
-    DEFAULT_SYSTEM_TIME_ZONE,
-  );
+  let previousTimezone = "Asia/Damascus";
+  if (previousSetting?.value) {
+    let candidate: unknown = previousSetting.value;
+    try {
+      candidate = JSON.parse(previousSetting.value);
+    } catch {
+      // Older settings may store the IANA timezone as an unquoted string.
+    }
+    if (isValidTimeZone(candidate)) previousTimezone = candidate;
+    else if (isValidTimeZone(previousSetting.value))
+      previousTimezone = previousSetting.value;
+  }
   const serializedTimezone = JSON.stringify(change.timezone);
   const previousHistory = await db
     .prepare(
