@@ -1269,6 +1269,32 @@ export async function materializeDay(
       : "أعيد بناؤه من السجلات التاريخية المتاحة؛ لا توجد لقطة جدول تاريخية كاملة";
   const dayStartMs = localMidnightUtc(day, timezone).getTime(),
     dayEndMs = localMidnightUtc(addDays(day, 1), timezone).getTime();
+  const preserveHigherQualityFact = `(
+    (
+      attendance_reporting_facts.historical_data_quality = 'exact'
+      AND excluded.historical_data_quality <> 'exact'
+      AND attendance_reporting_facts.calculation_version = excluded.calculation_version
+      AND COALESCE(attendance_reporting_facts.employee_name, '') = COALESCE(excluded.employee_name, '')
+      AND COALESCE(attendance_reporting_facts.job_number, '') = COALESCE(excluded.job_number, '')
+      AND COALESCE(attendance_reporting_facts.location_id, '') = COALESCE(excluded.location_id, '')
+      AND COALESCE(attendance_reporting_facts.attendance_event_ids_json, '[]') = COALESCE(excluded.attendance_event_ids_json, '[]')
+      AND COALESCE(attendance_reporting_facts.request_ids_json, '[]') = COALESCE(excluded.request_ids_json, '[]')
+      AND COALESCE(attendance_reporting_facts.audit_ids_json, '[]') = COALESCE(excluded.audit_ids_json, '[]')
+      AND COALESCE(CASE WHEN json_valid(attendance_reporting_facts.schedule_snapshot_json) THEN json_extract(attendance_reporting_facts.schedule_snapshot_json, '$.enterprise.rawEventIds') END, '') = COALESCE(json_extract(excluded.schedule_snapshot_json, '$.enterprise.rawEventIds'), '')
+      AND COALESCE(CASE WHEN json_valid(attendance_reporting_facts.schedule_snapshot_json) THEN json_extract(attendance_reporting_facts.schedule_snapshot_json, '$.enterprise.correctionIds') END, '') = COALESCE(json_extract(excluded.schedule_snapshot_json, '$.enterprise.correctionIds'), '')
+      AND COALESCE(CASE WHEN json_valid(attendance_reporting_facts.schedule_snapshot_json) THEN json_extract(attendance_reporting_facts.schedule_snapshot_json, '$.enterprise.inputHash') END, '') = COALESCE(json_extract(excluded.schedule_snapshot_json, '$.enterprise.inputHash'), '')
+      AND COALESCE(CASE WHEN json_valid(attendance_reporting_facts.schedule_snapshot_json) THEN json_extract(attendance_reporting_facts.schedule_snapshot_json, '$.scheduleType') END, '') = COALESCE(json_extract(excluded.schedule_snapshot_json, '$.scheduleType'), '')
+      AND COALESCE(CASE WHEN json_valid(attendance_reporting_facts.schedule_snapshot_json) THEN json_extract(attendance_reporting_facts.schedule_snapshot_json, '$.scheduledStart') END, '') = COALESCE(json_extract(excluded.schedule_snapshot_json, '$.scheduledStart'), '')
+      AND COALESCE(CASE WHEN json_valid(attendance_reporting_facts.schedule_snapshot_json) THEN json_extract(attendance_reporting_facts.schedule_snapshot_json, '$.scheduledEnd') END, '') = COALESCE(json_extract(excluded.schedule_snapshot_json, '$.scheduledEnd'), '')
+      AND COALESCE(CASE WHEN json_valid(attendance_reporting_facts.schedule_snapshot_json) THEN json_extract(attendance_reporting_facts.schedule_snapshot_json, '$.permissionMinutes') END, -1) = COALESCE(json_extract(excluded.schedule_snapshot_json, '$.permissionMinutes'), -1)
+      AND COALESCE(CASE WHEN json_valid(attendance_reporting_facts.schedule_snapshot_json) THEN json_extract(attendance_reporting_facts.schedule_snapshot_json, '$.hourlyLeaveMinutes') END, -1) = COALESCE(json_extract(excluded.schedule_snapshot_json, '$.hourlyLeaveMinutes'), -1)
+      AND COALESCE(CASE WHEN json_valid(attendance_reporting_facts.schedule_snapshot_json) THEN json_extract(attendance_reporting_facts.schedule_snapshot_json, '$.approvedExcusedMinutes') END, -1) = COALESCE(json_extract(excluded.schedule_snapshot_json, '$.approvedExcusedMinutes'), -1)
+    )
+    OR (
+      attendance_reporting_facts.historical_data_quality = 'reconstructed'
+      AND excluded.historical_data_quality = 'incomplete'
+    )
+  )`;
   for (const e of eligible) {
     const id = String(e.employeeId || "");
     if (!id) continue;
@@ -1496,33 +1522,33 @@ export async function materializeDay(
           ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
         )
         ON CONFLICT(attendance_day, employee_id) DO UPDATE SET
-          job_number = CASE WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete')) THEN attendance_reporting_facts.job_number ELSE excluded.job_number END,
-          employee_name = CASE WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete')) THEN attendance_reporting_facts.employee_name ELSE excluded.employee_name END,
-          location_id = CASE WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete')) THEN attendance_reporting_facts.location_id ELSE excluded.location_id END,
-          status = CASE WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete')) THEN attendance_reporting_facts.status ELSE excluded.status END,
-          schedule_type = CASE WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete')) THEN attendance_reporting_facts.schedule_type ELSE excluded.schedule_type END,
-          scheduled_start = CASE WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete')) THEN attendance_reporting_facts.scheduled_start ELSE excluded.scheduled_start END,
-          scheduled_end = CASE WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete')) THEN attendance_reporting_facts.scheduled_end ELSE excluded.scheduled_end END,
-          expected_minutes = CASE WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete')) THEN attendance_reporting_facts.expected_minutes ELSE excluded.expected_minutes END,
-          check_in_at = CASE WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete')) THEN attendance_reporting_facts.check_in_at ELSE excluded.check_in_at END,
-          check_out_at = CASE WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete')) THEN attendance_reporting_facts.check_out_at ELSE excluded.check_out_at END,
-          worked_minutes = CASE WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete')) THEN attendance_reporting_facts.worked_minutes ELSE excluded.worked_minutes END,
-          late_minutes = CASE WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete')) THEN attendance_reporting_facts.late_minutes ELSE excluded.late_minutes END,
-          early_leave_minutes = CASE WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete')) THEN attendance_reporting_facts.early_leave_minutes ELSE excluded.early_leave_minutes END,
-          overtime_minutes = CASE WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete')) THEN attendance_reporting_facts.overtime_minutes ELSE excluded.overtime_minutes END,
-          permission_minutes = CASE WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete')) THEN attendance_reporting_facts.permission_minutes ELSE excluded.permission_minutes END,
-          hourly_leave_minutes = CASE WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete')) THEN attendance_reporting_facts.hourly_leave_minutes ELSE excluded.hourly_leave_minutes END,
-          approved_excused_minutes = CASE WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete')) THEN attendance_reporting_facts.approved_excused_minutes ELSE excluded.approved_excused_minutes END,
-          open = CASE WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete')) THEN attendance_reporting_facts.open ELSE excluded.open END,
-          exception_code = CASE WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete')) THEN attendance_reporting_facts.exception_code ELSE excluded.exception_code END,
-          attendance_event_ids_json = CASE WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete')) THEN attendance_reporting_facts.attendance_event_ids_json ELSE excluded.attendance_event_ids_json END,
-          request_ids_json = CASE WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete')) THEN attendance_reporting_facts.request_ids_json ELSE excluded.request_ids_json END,
-          audit_ids_json = CASE WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete')) THEN attendance_reporting_facts.audit_ids_json ELSE excluded.audit_ids_json END,
-          calculation_source = CASE WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete')) THEN attendance_reporting_facts.calculation_source ELSE excluded.calculation_source END,
-          calculation_version = CASE WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete')) THEN attendance_reporting_facts.calculation_version ELSE excluded.calculation_version END,
-          timezone = CASE WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete')) THEN attendance_reporting_facts.timezone ELSE excluded.timezone END,
-          computed_at = CASE WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete')) THEN attendance_reporting_facts.computed_at ELSE excluded.computed_at END,
-          data_quality_reason = CASE WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete')) THEN attendance_reporting_facts.data_quality_reason ELSE excluded.data_quality_reason END,
+          job_number = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.job_number ELSE excluded.job_number END,
+          employee_name = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.employee_name ELSE excluded.employee_name END,
+          location_id = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.location_id ELSE excluded.location_id END,
+          status = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.status ELSE excluded.status END,
+          schedule_type = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.schedule_type ELSE excluded.schedule_type END,
+          scheduled_start = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.scheduled_start ELSE excluded.scheduled_start END,
+          scheduled_end = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.scheduled_end ELSE excluded.scheduled_end END,
+          expected_minutes = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.expected_minutes ELSE excluded.expected_minutes END,
+          check_in_at = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.check_in_at ELSE excluded.check_in_at END,
+          check_out_at = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.check_out_at ELSE excluded.check_out_at END,
+          worked_minutes = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.worked_minutes ELSE excluded.worked_minutes END,
+          late_minutes = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.late_minutes ELSE excluded.late_minutes END,
+          early_leave_minutes = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.early_leave_minutes ELSE excluded.early_leave_minutes END,
+          overtime_minutes = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.overtime_minutes ELSE excluded.overtime_minutes END,
+          permission_minutes = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.permission_minutes ELSE excluded.permission_minutes END,
+          hourly_leave_minutes = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.hourly_leave_minutes ELSE excluded.hourly_leave_minutes END,
+          approved_excused_minutes = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.approved_excused_minutes ELSE excluded.approved_excused_minutes END,
+          open = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.open ELSE excluded.open END,
+          exception_code = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.exception_code ELSE excluded.exception_code END,
+          attendance_event_ids_json = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.attendance_event_ids_json ELSE excluded.attendance_event_ids_json END,
+          request_ids_json = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.request_ids_json ELSE excluded.request_ids_json END,
+          audit_ids_json = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.audit_ids_json ELSE excluded.audit_ids_json END,
+          calculation_source = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.calculation_source ELSE excluded.calculation_source END,
+          calculation_version = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.calculation_version ELSE excluded.calculation_version END,
+          timezone = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.timezone ELSE excluded.timezone END,
+          computed_at = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.computed_at ELSE excluded.computed_at END,
+          data_quality_reason = CASE WHEN ${preserveHigherQualityFact} THEN attendance_reporting_facts.data_quality_reason ELSE excluded.data_quality_reason END,
           historical_data_quality = CASE
             WHEN excluded.historical_data_quality = 'exact' THEN 'exact'
             WHEN excluded.historical_data_quality = 'reconstructed'
@@ -1530,7 +1556,7 @@ export async function materializeDay(
             THEN 'reconstructed'
             ELSE attendance_reporting_facts.historical_data_quality END,
           schedule_snapshot_json = CASE
-            WHEN ((attendance_reporting_facts.historical_data_quality = 'exact' AND excluded.historical_data_quality <> 'exact') OR (attendance_reporting_facts.historical_data_quality = 'reconstructed' AND excluded.historical_data_quality = 'incomplete'))
+            WHEN ${preserveHigherQualityFact}
             THEN CASE
               WHEN attendance_reporting_facts.historical_data_quality = 'exact'
                 AND excluded.historical_data_quality = 'reconstructed'
