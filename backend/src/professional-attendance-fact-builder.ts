@@ -1256,6 +1256,40 @@ export async function materializeDay(
     list.push(requestRow);
     requestsByEmployee.set(id, list);
   }
+  const hrLeaveRequestResult = employeeId
+    ? await env.DB.prepare(
+        `SELECT id,employee_id AS employeeId,start_at AS startAt,
+                COALESCE(effective_end_at,actual_return_at,end_at) AS endAt,
+                reason,status
+           FROM hr_leave_requests
+          WHERE employee_id=?
+            AND (status IN ('approved','extended','partially_cancelled')
+              OR completed_at IS NOT NULL OR actual_return_at IS NOT NULL)
+            AND start_at < ? AND COALESCE(effective_end_at,actual_return_at,end_at) > ?`,
+      )
+        .bind(employeeId, end, start)
+        .all<any>()
+    : await env.DB.prepare(
+        `SELECT id,employee_id AS employeeId,start_at AS startAt,
+                COALESCE(effective_end_at,actual_return_at,end_at) AS endAt,
+                reason,status
+           FROM hr_leave_requests
+          WHERE (status IN ('approved','extended','partially_cancelled')
+              OR completed_at IS NOT NULL OR actual_return_at IS NOT NULL)
+            AND start_at < ? AND COALESCE(effective_end_at,actual_return_at,end_at) > ?`,
+      )
+        .bind(end, start)
+        .all<any>();
+  for (const hrRequest of hrLeaveRequestResult.results || []) {
+    const id = String(hrRequest.employeeId || "");
+    if (!id) continue;
+    const requestStart = dayKey(new Date(hrRequest.startAt), timezone);
+    const requestEnd = dayKey(new Date(hrRequest.endAt), timezone);
+    if (requestStart > day || day > requestEnd) continue;
+    const list = requestsByEmployee.get(id) || [];
+    list.push(hrRequest);
+    requestsByEmployee.set(id, list);
+  }
   const auditStart = localMidnightUtc(addDays(day, -7), timezone).toISOString(),
     auditEnd = localMidnightUtc(addDays(day, 8), timezone).toISOString();
   const auditResult = employeeId
