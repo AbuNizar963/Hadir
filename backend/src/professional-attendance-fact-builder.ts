@@ -1232,13 +1232,24 @@ export async function materializeDay(
   for (const e of eligible) {
     const id = String(e.employeeId || "");
     if (!id) continue;
-    const isRotation =
+    const splitFact = enterpriseSplitFacts.get(id);
+    const isRotation = !splitFact &&
       String(e.scheduleType || "").toUpperCase() === "ROTATION";
     const dailyRotationAttendance =
       isRotation && Boolean(e.rotationDailyAttendanceEnabled);
     const events = (eventsByEmployee.get(id) || []).filter((x) => {
       const ts = Date.parse(String(x.timestamp));
       if (!Number.isFinite(ts)) return false;
+      if (splitFact) {
+        return splitFact.segments.some((segment: any) => {
+          const segmentStart = Date.parse(String(segment.scheduledStart || ""));
+          const segmentEnd = Date.parse(String(segment.scheduledEnd || ""));
+          return Number.isFinite(segmentStart) &&
+            Number.isFinite(segmentEnd) &&
+            ts >= segmentStart &&
+            ts <= segmentEnd;
+        });
+      }
       if (
         isRotation &&
         !dailyRotationAttendance &&
@@ -1288,21 +1299,59 @@ export async function materializeDay(
     });
     const ins = events.filter((x) => String(x.type) === "check-in");
     const outs = events.filter((x) => String(x.type) === "check-out");
-    const checkInAt = String(e.checkInAt || ins[0]?.timestamp || "") || null;
-    const checkOutAt =
-      String(e.checkOutAt || outs[outs.length - 1]?.timestamp || "") || null;
-    const workedMinutes = e.workedMinutes ?? null;
-    const expectedMinutes = e.expectedMinutes ?? null;
-    const lateMinutes = Number(e.lateMinutes || 0);
-    const earlyLeaveMinutes = Number(e.earlyLeaveMinutes || 0);
-    const overtimeMinutes = Number(e.overtimeMinutes || 0);
-    const permissionMinutes = Number(e.permissionMinutes || 0);
-    const hourlyLeaveMinutes = Number(e.hourlyLeaveMinutes || 0);
-    const approvedExcusedMinutes = Number(e.approvedExcusedMinutes || 0);
-    const exceptionCode = e.exceptionCode || null;
-    // Legacy open metric is derived from the exception layer.
-    // The canonical attendance status is never changed for a missing checkout.
-    const open = exceptionCode === "MISSING_CHECKOUT" ? 1 : 0;
+    const checkInAt = splitFact
+      ? splitFact.dayStatus.actualStart
+      : String(e.checkInAt || ins[0]?.timestamp || "") || null;
+    const checkOutAt = splitFact
+      ? splitFact.dayStatus.actualEnd
+      : String(e.checkOutAt || outs[outs.length - 1]?.timestamp || "") || null;
+    const workedMinutes = splitFact
+      ? splitFact.dayStatus.minutes.actual
+      : e.workedMinutes ?? null;
+    const expectedMinutes = splitFact
+      ? splitFact.dayStatus.minutes.expected
+      : e.expectedMinutes ?? null;
+    const lateMinutes = splitFact
+      ? Number(splitFact.dayStatus.minutes.late || 0)
+      : Number(e.lateMinutes || 0);
+    const earlyLeaveMinutes = splitFact
+      ? Number(splitFact.dayStatus.minutes.earlyLeave || 0)
+      : Number(e.earlyLeaveMinutes || 0);
+    const overtimeMinutes = splitFact
+      ? Number(splitFact.dayStatus.minutes.overtime || 0)
+      : Number(e.overtimeMinutes || 0);
+    const permissionMinutes = splitFact
+      ? Number(splitFact.permissionMinutes || 0)
+      : Number(e.permissionMinutes || 0);
+    const hourlyLeaveMinutes = splitFact
+      ? Number(splitFact.hourlyLeaveMinutes || 0)
+      : Number(e.hourlyLeaveMinutes || 0);
+    const approvedExcusedMinutes = splitFact
+      ? Number(splitFact.approvedExcusedMinutes || 0)
+      : Number(e.approvedExcusedMinutes || 0);
+    const exceptionCode = splitFact
+      ? splitFact.exceptionCode
+      : e.exceptionCode || null;
+    const open = splitFact
+      ? (splitFact.open ? 1 : 0)
+      : exceptionCode === "MISSING_CHECKOUT" ? 1 : 0;
+    const factStatus = splitFact
+      ? factStatusFromEnterprise(splitFact.dayStatus.status)
+      : String(e.status || "INVALID") === "OPEN"
+        ? "PRESENT"
+        : String(e.status || "INVALID");
+    const factScheduleType = splitFact
+      ? splitFact.assignment.schedule.kind === "SPLIT" ||
+        splitFact.assignment.schedule.segments.length > 1
+        ? "SPLIT"
+        : splitFact.assignment.schedule.kind
+      : String(e.scheduleType || "ADMIN");
+    const factScheduledStart = splitFact
+      ? splitFact.dayStatus.scheduledStart
+      : e.scheduledStart || null;
+    const factScheduledEnd = splitFact
+      ? splitFact.dayStatus.scheduledEnd
+      : e.scheduledEnd || null;
     const requests = requestsByEmployee.get(id) || [];
     const audits = (auditsByEmployee.get(id) || []).filter((x) => {
       const ts = Date.parse(String(x.timestamp));
@@ -1346,15 +1395,25 @@ export async function materializeDay(
       return ts >= dayStartMs && ts < dayEndMs;
     });
     const scheduleSnapshot = {
-      scheduleType: e.scheduleType || null,
-      scheduledStart: e.scheduledStart || null,
-      scheduledEnd: e.scheduledEnd || null,
+      scheduleType: factScheduleType,
+      scheduledStart: factScheduledStart,
+      scheduledEnd: factScheduledEnd,
       expectedMinutes,
       permissionMinutes,
       hourlyLeaveMinutes,
       approvedExcusedMinutes,
       timezone,
       assignment: assignmentByEmployee.get(String(e.employeeId)) || null,
+      ...(splitFact
+        ? {
+            enterprise: {
+              scheduleAssignment: splitFact.assignment,
+              rawEventIds: splitFact.rawEventIds,
+              correctionIds: splitFact.correctionIds,
+              segments: splitFact.segments,
+            },
+          }
+        : {}),
       capturedAt: new Date().toISOString(),
     };
     statements.push(
@@ -1445,12 +1504,10 @@ export async function materializeDay(
         String(e.jobNumber || ""),
         String(e.employeeName || ""),
         assignmentByEmployee.get(String(e.employeeId))?.locationId ?? null,
-        String(e.status || "INVALID") === "OPEN"
-          ? "PRESENT"
-          : String(e.status || "INVALID"),
-        String(e.scheduleType || "ADMIN"),
-        e.scheduledStart || null,
-        e.scheduledEnd || null,
+        factStatus,
+        factScheduleType,
+        factScheduledStart,
+        factScheduledEnd,
         expectedMinutes,
         checkInAt,
         checkOutAt,
@@ -1466,13 +1523,17 @@ export async function materializeDay(
         json(events.map((x) => String(x.id))),
         json(requests.map((x) => String(x.id))),
         json(audits.map((x) => String(x.id))),
-        "attendance-engine+requests+schedule+daily_attendance_status",
+        splitFact
+          ? "enterprise-attendance+raw_time_events+requests+schedule"
+          : "attendance-engine+requests+schedule+daily_attendance_status",
         PROFESSIONAL_FACT_CALCULATION_VERSION,
         quality,
         timezone,
         new Date().toISOString(),
         json(scheduleSnapshot),
-        qualityReason,
+        splitFact
+          ? "أعيد بناؤه من إسناد جدول متعدد المقاطع وأحداث الحضور الخام وتصحيحاتها"
+          : qualityReason,
       ),
     );
   }
