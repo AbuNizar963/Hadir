@@ -805,3 +805,78 @@ test("employee evaluation resolves timezone change IDs from one effective-histor
     1,
   );
 });
+
+test("split-shift day status evaluates each segment independently and aggregates worked time", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  await createScheduleAssignment(d1.DB as any, {
+    id: "split-A1",
+    employeeId: "emp-1",
+    effectiveFrom: "2026-03-02",
+    effectiveTo: null,
+    schedule: {
+      kind: "FIXED",
+      workDays: [0, 1, 2, 3, 4, 5, 6],
+      segments: [
+        { start: "08:00", end: "12:00" },
+        { start: "14:00", end: "18:00" },
+      ],
+      graceMinutes: 10,
+    },
+    policyVersion: "p1",
+    createdBy: "owner",
+    reason: "اختبار مناوبة متعددة المقاطع",
+  });
+
+  for (const [type, occurredAt, idempotencyKey] of [
+    ["CHECK_IN", "2026-03-02T05:05:00.000Z", "split-am-in"],
+    ["CHECK_OUT", "2026-03-02T09:00:00.000Z", "split-am-out"],
+    ["CHECK_IN", "2026-03-02T11:00:00.000Z", "split-pm-in"],
+    ["CHECK_OUT", "2026-03-02T15:10:00.000Z", "split-pm-out"],
+  ] as const) {
+    await ingestTimeEvent(d1.DB as any, {
+      employeeId: "emp-1",
+      type,
+      occurredAt,
+      source: "DEVICE",
+      idempotencyKey,
+      timezone: "Asia/Damascus",
+    });
+  }
+
+  const result = await evaluateEmployee(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-02",
+    "2026-03-02",
+    { asOf: new Date("2026-03-02T20:00:00.000Z") },
+  );
+  assert.ok(result);
+  assert.equal(result!.evaluations.length, 2);
+  assert.deepEqual(
+    result!.evaluations.map((item) => item.evaluation.scheduleAssignmentId),
+    ["split-A1", "split-A1"],
+  );
+  assert.deepEqual(
+    result!.evaluations.map((item) => item.evaluation.status),
+    ["PRESENT", "PRESENT"],
+  );
+
+  const day = await buildDayStatus(
+    { DB: d1.DB as any },
+    "2026-03-02",
+    {
+      employeeIds: ["emp-1"],
+      asOf: new Date("2026-03-02T20:00:00.000Z"),
+    },
+  );
+  assert.equal(day.length, 1);
+  assert.equal(day[0].actualStart, "2026-03-02T05:05:00.000Z");
+  assert.equal(day[0].actualEnd, "2026-03-02T15:10:00.000Z");
+  assert.equal(day[0].scheduledStart, "2026-03-02T05:00:00.000Z");
+  assert.equal(day[0].scheduledEnd, "2026-03-02T15:00:00.000Z");
+  assert.equal(day[0].minutes.scheduled, 480);
+  assert.equal(day[0].minutes.actual, 485);
+  assert.equal(day[0].minutes.overtime, 10);
+  assert.equal(day[0].shiftIds.length, 2);
+});
