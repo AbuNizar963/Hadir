@@ -330,10 +330,11 @@ async function leaveDaysFor(
   return days;
 }
 
-type ApprovedLeaveInterval = {
+export type ApprovedLeaveInterval = {
   requestId: string;
   startAt: string;
   endAt: string;
+  kind: "permission" | "hourly-leave";
 };
 
 async function leaveIntervalsFor(
@@ -349,7 +350,8 @@ async function leaveIntervalsFor(
     env.DB.prepare(
       `SELECT interval.request_id AS requestId,
               interval.start_at AS startAt,
-              interval.end_at AS endAt
+              interval.end_at AS endAt,
+              'permission' AS kind
          FROM request_time_intervals interval
          INNER JOIN requests request ON request.id=interval.request_id
         WHERE request.employee_id=?
@@ -362,7 +364,7 @@ async function leaveIntervalsFor(
       .bind(employeeId, to, from)
       .all<ApprovedLeaveInterval>(),
     env.DB.prepare(
-      "SELECT r.id AS requestId,r.start_at AS startAt,COALESCE(r.effective_end_at,r.actual_return_at,r.end_at) AS endAt FROM hr_leave_requests r INNER JOIN hr_leave_types t ON t.id=r.leave_type_id WHERE r.employee_id=? AND t.unit='hour' AND (r.status IN ('approved','extended','partially_cancelled') OR r.completed_at IS NOT NULL OR r.actual_return_at IS NOT NULL) AND r.start_at < ? AND COALESCE(r.effective_end_at,r.actual_return_at,r.end_at) > ? ORDER BY r.start_at,r.id",
+      "SELECT r.id AS requestId,r.start_at AS startAt,COALESCE(r.effective_end_at,r.actual_return_at,r.end_at) AS endAt,'hourly-leave' AS kind FROM hr_leave_requests r INNER JOIN hr_leave_types t ON t.id=r.leave_type_id WHERE r.employee_id=? AND t.unit='hour' AND (r.status IN ('approved','extended','partially_cancelled') OR r.completed_at IS NOT NULL OR r.actual_return_at IS NOT NULL) AND r.start_at < ? AND COALESCE(r.effective_end_at,r.actual_return_at,r.end_at) > ? ORDER BY r.start_at,r.id",
     )
       .bind(employeeId, to, from)
       .all<ApprovedLeaveInterval>(),
@@ -383,6 +385,7 @@ export type EmployeeEvaluation = {
   pairing: PairingResult;
   saved: EvaluationRecord[];
   timezone: string;
+  approvedLeaveIntervals: ApprovedLeaveInterval[];
 };
 
 export async function evaluateEmployee(
@@ -395,6 +398,7 @@ export async function evaluateEmployee(
     asOf?: Date;
     persist?: boolean;
     reason?: string;
+    timezone?: string;
   } = {},
   preloadedEmployee?: EmployeeRow,
 ): Promise<EmployeeEvaluation | null> {
@@ -408,7 +412,7 @@ export async function evaluateEmployee(
   const employee = preloadedEmployee ?? (await employeeRow(env, employeeId));
   if (!employee) return null;
   const asOf = options.asOf || new Date();
-  const timezone = await systemTimeZone(env);
+  const timezone = options.timezone || (await systemTimeZone(env));
   const resolver = await timeZoneResolver(env, timezone);
   const windowFrom = localDateTimeToInstant(
     addDays(fromDay, -10),
@@ -550,6 +554,7 @@ export async function evaluateEmployee(
     pairing,
     saved,
     timezone,
+    approvedLeaveIntervals,
   };
 }
 
