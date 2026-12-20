@@ -63,6 +63,20 @@ test("accepts non-overlapping overnight and next-day segments", () => {
   );
 });
 
+test("rejects an invalid time zone before expanding schedule segments", () => {
+  const schedule: WorkSchedule = {
+    kind: "SPLIT",
+    timezone: "Mars/Olympus_Mons",
+    workDays: [1],
+    segments: [{ start: "08:00", end: "12:00" }],
+  };
+  assert.ok(
+    validateSchedule(schedule).some(
+      (issue) => issue.code === "SCHEDULE_TIMEZONE_INVALID",
+    ),
+  );
+});
+
 test("reports nonexistent local times in a split schedule during spring DST transition", () => {
   const schedule: WorkSchedule = {
     kind: "SPLIT",
