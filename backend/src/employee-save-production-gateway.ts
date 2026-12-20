@@ -681,6 +681,32 @@ async function saveEmployee(
   }
 
   const transferChanges: Record<string, { from: unknown; to: unknown }> = {};
+  const identityChanges: Record<string, { from: unknown; to: unknown }> = {};
+  for (const [bodyKey, column] of [
+    ["name", "name"],
+    ["jobNumber", "job_number"],
+    ["phone", "phone"],
+  ] as const) {
+    if (body[bodyKey] === undefined) continue;
+    const rawValue = body[bodyKey] == null ? "" : String(body[bodyKey]);
+    const nextValue = bodyKey === "phone"
+      ? rawValue.trim().slice(0, 32)
+      : rawValue.normalize("NFC").trim();
+    if (bodyKey === "name" && !nextValue) {
+      return json({ error: "اسم الموظف لا يمكن أن يكون فارغاً" }, 400, o);
+    }
+    const previousValue = current[column] == null ? "" : String(current[column]);
+    if (previousValue !== nextValue) {
+      identityChanges[column] = {
+        from: current[column] ?? null,
+        to: nextValue,
+      };
+    }
+    body[bodyKey] = nextValue;
+  }
+  if (Object.keys(identityChanges).length && !lifecycleEventTypes.includes("TRANSFER")) {
+    lifecycleEventTypes.push("TRANSFER");
+  }
   for (const [bodyKey, column] of [
     ["organizationId", "organization_id"],
     ["branchId", "branch_id"],
@@ -1096,6 +1122,7 @@ async function saveEmployee(
           previousStatus: currentStatus,
           nextStatus: requestedStatus,
           transferChanges,
+          identityChanges,
           locationNames,
           organizationalScopeNames,
           source: "employee-save",
