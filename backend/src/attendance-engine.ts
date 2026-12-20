@@ -126,7 +126,7 @@ export function applyHistoricalScheduleAssignment<T extends EmployeeRow>(
     (segment: unknown) => segment && typeof segment === "object" && !Array.isArray(segment),
   ) as Record<string, unknown> | undefined;
   const validClockTime = (value: unknown) =>
-    typeof value === "string" && /^(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(value);
+    typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
 
   if (kind === "ROTATION") {
     const rotation = snapshot.rotation;
@@ -136,7 +136,7 @@ export function applyHistoricalScheduleAssignment<T extends EmployeeRow>(
     const onDays = Number(rotation.onDays);
     const offDays = Number(rotation.offDays);
     if (
-      !/^\\d{4}-\\d{2}-\\d{2}$/.test(anchorDate) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(anchorDate) ||
       !validClockTime(startTime) ||
       !Number.isInteger(onDays) || onDays < 1 || onDays > 31 ||
       !Number.isInteger(offDays) || offDays < 0 || offDays > 31
