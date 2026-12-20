@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createTestDb } from "./d1";
+import { ingestTimeEvent } from "../../src/enterprise/repository";
+import { materializeDay } from "../../src/professional-attendance-fact-builder";
+import { handleProfessionalAttendanceReport } from "../../src/professional-attendance-report-api";
 import {
   enqueueMissingAttendanceFactRebuilds,
   getAttendanceDerivativeRebuildStatus,
@@ -143,6 +146,155 @@ test("central fact reads fail soft while legacy attendance compatibility remains
   );
 });
 
+
+test("split-shift materialization preserves raw event provenance and excludes rest-gap work", async () => {
+  const { DB, d1 } = createTestDb();
+  const day = "2026-03-02";
+  const timezone = "Asia/Damascus";
+  d1.db.exec("CREATE TABLE audit (id TEXT PRIMARY KEY, employee_id TEXT, timestamp TEXT)");
+  d1.db.exec(
+    "ALTER TABLE attendance_reporting_facts ADD COLUMN schedule_snapshot_json TEXT; ALTER TABLE attendance_reporting_facts ADD COLUMN data_quality_reason TEXT;",
+  );
+  d1.db.exec(
+    `INSERT INTO settings(key,value) VALUES('timezone','"Asia/Damascus"')`,
+  );
+  d1.db.exec(
+    `INSERT INTO employees
+      (id,job_number,name,status,location_id,schedule_type,work_start_time,work_end_time,work_days_json,created_at)
+     VALUES
+      ('emp-split','902','Split employee','active','main','ADMIN','08:00','18:00','[0,1,2,3,4,5,6]','2026-01-01T00:00:00.000Z')`,
+  );
+  const schedule = {
+    kind: "SPLIT",
+    timezone,
+    workDays: [0, 1, 2, 3, 4, 5, 6],
+    segments: [
+      { start: "08:00", end: "12:00" },
+      { start: "14:00", end: "18:00" },
+    ],
+    graceMinutes: 10,
+  };
+  d1.db.prepare(
+    `INSERT INTO schedule_assignments
+      (id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason)
+     VALUES (?,?,?,?,?,?,?,?,?)`,
+  ).run(
+    "schedule-split",
+    "emp-split",
+    "2026-01-01",
+    null,
+    JSON.stringify(schedule),
+    "policy-test",
+    "2026-01-01T00:00:00.000Z",
+    "owner",
+    "split-shift fact integration",
+  );
+  d1.db.prepare(
+    `INSERT INTO employee_lifecycle_events
+      (id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at)
+     VALUES (?,?,?,?,?,?,?,?)`,
+  ).run(
+    "identity-split-baseline",
+    "emp-split",
+    "TRANSFER",
+    "2026-01-01",
+    JSON.stringify({
+      identityChanges: {
+        name: { from: "Split employee", to: "Split employee" },
+        job_number: { from: "902", to: "902" },
+      },
+    }),
+    "identity baseline for historical fact",
+    "owner",
+    "2026-01-01T00:00:00.000Z",
+  );
+
+  const sourceEvents = [
+    ["split-am-in", "CHECK_IN", "2026-03-02T05:00:00.000Z"],
+    ["split-am-out", "CHECK_OUT", "2026-03-02T09:00:00.000Z"],
+    ["split-gap-in", "CHECK_IN", "2026-03-02T09:30:00.000Z"],
+    ["split-gap-out", "CHECK_OUT", "2026-03-02T10:00:00.000Z"],
+    ["split-pm-in", "CHECK_IN", "2026-03-02T11:00:00.000Z"],
+    ["split-pm-out", "CHECK_OUT", "2026-03-02T15:00:00.000Z"],
+  ] as const;
+  for (const [eventId, type, occurredAt] of sourceEvents) {
+    const result = await ingestTimeEvent(DB as any, {
+      eventId,
+      employeeId: "emp-split",
+      type,
+      occurredAt,
+      source: "DEVICE",
+      idempotencyKey: `idempotency-${eventId}`,
+      timezone,
+    });
+    assert.ok("event" in result);
+  }
+
+  const written = await materializeDay(
+    { DB: DB as any },
+    day,
+    { id: "owner", name: "Owner", role: "owner" },
+    "emp-split",
+    timezone,
+    new Date("2026-03-02T20:00:00.000Z"),
+  );
+  assert.equal(written, 1);
+
+  const fact = d1.db.prepare(
+    `SELECT status,schedule_type AS scheduleType,
+            scheduled_start AS scheduledStart,scheduled_end AS scheduledEnd,
+            expected_minutes AS expectedMinutes,check_in_at AS checkInAt,
+            check_out_at AS checkOutAt,worked_minutes AS workedMinutes,
+            exception_code AS exceptionCode,attendance_event_ids_json AS attendanceEventIdsJson,
+            schedule_snapshot_json AS scheduleSnapshotJson
+       FROM attendance_reporting_facts
+      WHERE attendance_day=? AND employee_id=?`,
+  ).get(day, "emp-split") as any;
+  assert.ok(fact);
+  assert.equal(fact.status, "PRESENT");
+  assert.equal(fact.scheduleType, "SPLIT");
+  assert.equal(fact.scheduledStart, "2026-03-02T05:00:00.000Z");
+  assert.equal(fact.scheduledEnd, "2026-03-02T15:00:00.000Z");
+  assert.equal(fact.expectedMinutes, 480);
+  assert.equal(fact.checkInAt, "2026-03-02T05:00:00.000Z");
+  assert.equal(fact.checkOutAt, "2026-03-02T15:00:00.000Z");
+  assert.equal(fact.workedMinutes, 480);
+  assert.equal(fact.exceptionCode, "EVENT_OUTSIDE_SCHEDULE");
+  assert.deepEqual(JSON.parse(fact.attendanceEventIdsJson), []);
+
+  const snapshot = JSON.parse(fact.scheduleSnapshotJson);
+  assert.equal(snapshot.enterprise.scheduleAssignment.schedule.kind, "SPLIT");
+  assert.equal(snapshot.enterprise.segments.length, 2);
+  assert.deepEqual(snapshot.enterprise.rawEventIds, sourceEvents.map((item) => item[0]));
+  assert.deepEqual(snapshot.enterprise.unassignedEventIds, [
+    "split-gap-in",
+    "split-gap-out",
+  ]);
+  assert.deepEqual(
+    snapshot.enterprise.segments.map((segment: any) => segment.minutes.actual),
+    [240, 240],
+  );
+  assert.ok(
+    snapshot.enterprise.segments.every(
+      (segment: any) =>
+        !segment.provenance.eventIds.includes("split-gap-in") &&
+        !segment.provenance.eventIds.includes("split-gap-out"),
+    ),
+  );
+
+  const response = await handleProfessionalAttendanceReport(
+    new Request(
+      `https://internal/api/reports/professional?from=${day}&to=${day}&employeeId=emp-split&drilldown=1`,
+    ),
+    { DB: DB as any },
+    { id: "owner", name: "Owner", role: "owner" },
+  );
+  assert.equal(response.status, 200);
+  const detail = await response.json() as any;
+  assert.deepEqual(detail.trace.rawTimeEventIds, sourceEvents.map((item) => item[0]));
+  assert.equal(detail.sources.rawEvents.length, 6);
+  assert.equal(detail.sources.eventCorrections.length, 0);
+});
 
 test("missing daily-status facts are queued and rebuilt idempotently", async () => {
   const { DB, d1 } = createTestDb();
