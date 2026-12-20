@@ -21,6 +21,10 @@ import {
   type EventCorrection,
 } from "./types";
 import { dayKey, isDateKey, isValidTimeZone } from "./time";
+import {
+  DEFAULT_SYSTEM_TIME_ZONE,
+  parseSystemTimeZoneSetting,
+} from "../system-timezone";
 import { resolveScheduleAssignment, validateSchedule, validateScheduleAssignment } from "./schedules";
 
 export type ValidationFailure = { ok: false; code: string; error: string };
@@ -627,7 +631,41 @@ export async function appendTimeZoneChange(
     changedBy: changeInput.changedBy,
     createdAt: changeInput.createdAt || new Date().toISOString(),
   };
-  const statements = [
+  const previousSetting = await db
+    .prepare("SELECT value FROM settings WHERE key='timezone' LIMIT 1")
+    .first<{ value: string }>();
+  const previousTimezone = parseSystemTimeZoneSetting(
+    previousSetting?.value,
+    DEFAULT_SYSTEM_TIME_ZONE,
+  );
+  const serializedTimezone = JSON.stringify(change.timezone);
+  const previousHistory = await db
+    .prepare(
+      "SELECT id,timezone,effective_from AS effectiveFrom,effective_to AS effectiveTo FROM timezone_history WHERE effective_from<=? AND (effective_to IS NULL OR effective_to>?) ORDER BY effective_from DESC LIMIT 1",
+    )
+    .bind(change.effectiveFrom, change.effectiveFrom)
+    .first<{ id: string; timezone: string; effectiveFrom: string; effectiveTo: string | null }>();
+  const statements: D1PreparedStatement[] = [];
+  if (!previousHistory && change.effectiveFrom > "2000-01-01T00:00:00.000Z") {
+    // Preserve the prior configured zone for events before the first
+    // effective-dated change instead of falling back to the new current value.
+    statements.push(
+      db
+        .prepare(
+          "INSERT INTO timezone_history(id,timezone,effective_from,effective_to,reason,changed_by,created_at) VALUES(?,?,?,?,?,?,?)",
+        )
+        .bind(
+          crypto.randomUUID(),
+          previousTimezone,
+          "2000-01-01T00:00:00.000Z",
+          change.effectiveFrom,
+          "تهيئة سجل المنطقة الزمنية من الإعداد السابق",
+          change.changedBy,
+          change.createdAt,
+        ),
+    );
+  }
+  statements.push(
     db
       .prepare(
         "INSERT INTO timezone_history(id,timezone,effective_from,effective_to,reason,changed_by,created_at) VALUES(?,?,?,?,?,?,?)",
@@ -641,35 +679,36 @@ export async function appendTimeZoneChange(
         change.changedBy,
         change.createdAt,
       ),
-  ];
+  );
   if (audit) {
-    const previousSetting = await db
-      .prepare("SELECT value FROM settings WHERE key='timezone' LIMIT 1")
-      .first<{ value: string }>();
-    const serializedTimezone = JSON.stringify(change.timezone);
-    statements.push(
-      db
-        .prepare(
-          "INSERT INTO settings_audit_log(id,setting_key,previous_value,new_value,actor_id,actor_role,reason,redacted,changed_at) VALUES(?,?,?,?,?,?,?,?,?)",
-        )
-        .bind(
-          crypto.randomUUID(),
-          "timezone",
-          previousSetting?.value ?? null,
-          serializedTimezone,
-          audit.actorId,
-          "owner",
-          change.reason,
-          0,
-          change.createdAt,
-        ),
-      db
-        .prepare(
-          "INSERT INTO settings(key,value) VALUES('timezone',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-        )
-        .bind(serializedTimezone),
-      enterpriseAuditStatement(db, audit),
-    );
+    if (
+      change.effectiveFrom <= change.createdAt &&
+      previousSetting?.value !== serializedTimezone
+    ) {
+      statements.push(
+        db
+          .prepare(
+            "INSERT INTO settings_audit_log(id,setting_key,previous_value,new_value,actor_id,actor_role,reason,redacted,changed_at) VALUES(?,?,?,?,?,?,?,?,?)",
+          )
+          .bind(
+            crypto.randomUUID(),
+            "timezone",
+            previousSetting?.value ?? null,
+            serializedTimezone,
+            audit.actorId,
+            "owner",
+            change.reason,
+            0,
+            change.createdAt,
+          ),
+        db
+          .prepare(
+            "INSERT INTO settings(key,value) VALUES('timezone',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+          )
+          .bind(serializedTimezone),
+      );
+    }
+    statements.push(enterpriseAuditStatement(db, audit));
   }
   try {
     await db.batch(statements);
