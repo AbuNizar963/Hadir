@@ -313,7 +313,22 @@ export function expandScheduleOccurrences(
   lookbackDays = 8,
 ): ShiftOccurrence[] {
   const occurrences: ShiftOccurrence[] = [];
-  let cursor = addDays(fromDate, -lookbackDays);
+  const maximumScheduleDayOffset = assignments.reduce(
+    (maximum, assignment) =>
+      Math.max(
+        maximum,
+        ...(assignment.schedule.segments || []).map((segment) =>
+          Math.max(0, Math.floor(Number(segment.dayOffset || 0))),
+        ),
+      ),
+    0,
+  );
+  const maximumShiftLookback = Math.ceil(MAX_SHIFT_MINUTES / (24 * 60));
+  const effectiveLookbackDays = Math.max(
+    lookbackDays,
+    maximumScheduleDayOffset + maximumShiftLookback,
+  );
+  let cursor = addDays(fromDate, -effectiveLookbackDays);
   const last = toDate;
   let guard = 0;
   while (cursor <= last && guard < 4000) {
