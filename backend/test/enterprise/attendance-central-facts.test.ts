@@ -223,7 +223,15 @@ test("split-shift materialization preserves raw event provenance and excludes re
     VALUES
       ('split-hourly-permission-interval','split-hourly-permission','emp-split',
        '2026-03-02T06:00:00.000Z','2026-03-02T07:00:00.000Z',
-       'Asia/Damascus','2026-03-01T10:00:00.000Z');
+       'Asia/Damascus','2026-03-01T10:00:00.000Z'),
+      ('split-unrelated-permission-interval','split-unrelated-permission','emp-split',
+       '2026-03-01T06:00:00.000Z','2026-03-01T06:15:00.000Z',
+       'Asia/Damascus','2026-03-01T09:00:00.000Z');
+    INSERT INTO requests
+      (id,employee_id,employee_name,job_number,type,status,created_at,start_date,end_date)
+    VALUES
+      ('split-unrelated-permission','emp-split','Split employee','902','permission','approved',
+       '2026-03-01T09:00:00.000Z','2026-03-01','2026-03-01');
     INSERT INTO hr_leave_types
       (id,code,name,unit,paid,default_entitlement_minutes,min_request_minutes,scope_type,effective_from,active,created_by,created_at,updated_at)
     VALUES

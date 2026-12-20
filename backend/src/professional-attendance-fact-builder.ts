@@ -1195,6 +1195,27 @@ export async function materializeDay(
           .map((exception) => exception.code),
       ]),
     ].sort();
+    const dayLeaveRequestIds = [
+      ...new Set(
+        evaluated.approvedLeaveIntervals
+          .filter((interval) => {
+            const intervalStart = Date.parse(interval.startAt);
+            const intervalEnd = Date.parse(interval.endAt);
+            return Number.isFinite(intervalStart) &&
+              Number.isFinite(intervalEnd) &&
+              intervalEnd > intervalStart &&
+              dayEntries.some(({ evaluation }) => {
+                const segmentStart = Date.parse(evaluation.scheduledStart);
+                const segmentEnd = Date.parse(evaluation.scheduledEnd);
+                return Number.isFinite(segmentStart) &&
+                  Number.isFinite(segmentEnd) &&
+                  intervalStart < segmentEnd &&
+                  intervalEnd > segmentStart;
+              });
+          })
+          .map((interval) => interval.requestId),
+      ),
+    ].sort();
     enterpriseSplitFacts.set(id, {
       assignment,
       dayStatus,
@@ -1210,9 +1231,7 @@ export async function materializeDay(
       permissionMinutes: boundedPermissionMinutes,
       hourlyLeaveMinutes: boundedHourlyLeaveMinutes,
       approvedExcusedMinutes,
-      leaveRequestIds: [
-        ...new Set(evaluated.approvedLeaveIntervals.map((interval) => interval.requestId)),
-      ].sort(),
+      leaveRequestIds: dayLeaveRequestIds,
       open: dayEvaluations.some((item) =>
         ["OPEN", "MISSING_CHECK_OUT", "OVERDUE_OPEN_SHIFT"].includes(item.shiftStatus),
       ),
