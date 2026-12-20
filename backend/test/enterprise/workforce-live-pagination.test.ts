@@ -103,6 +103,7 @@ test("workforce live defaults to 20 employees when pagination is omitted", async
               return { results: [] };
             },
             async first() {
+              if (sql.includes("COUNT(*) AS total")) return { total: 45, active: 40 };
               return null;
             },
           };
