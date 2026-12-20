@@ -283,7 +283,13 @@ export function pairEvents(
       // work occurrence and its matching gap checkout must not extend either
       // adjacent segment.
       if (gapContainingUnassignedCheckIn.has(gap.key)) {
+        // Keep the gap-local check-in and its matching checkout unassigned,
+        // but do not let that completed pair suppress a later valid arrival
+        // inside the next segment's configured early-check-in window.
         unassigned.push(event);
+        if (event.effectiveType === "CHECK_OUT") {
+          gapContainingUnassignedCheckIn.delete(gap.key);
+        }
         continue;
       }
 

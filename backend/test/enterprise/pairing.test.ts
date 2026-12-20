@@ -207,6 +207,31 @@ test("a gap-local early arrival is not silently reassigned to the next segment",
   );
 });
 
+test("a completed unassigned gap pair does not suppress a later valid next-segment arrival", () => {
+  const result = pairEvents(
+    occurrences(),
+    [
+      event("gap-in", "CHECK_IN", "2026-03-02T12:30:00.000Z", 1),
+      event("gap-out", "CHECK_OUT", "2026-03-02T13:00:00.000Z", 2),
+      event("afternoon-early-in", "CHECK_IN", "2026-03-02T13:55:00.000Z", 3),
+      event("afternoon-out", "CHECK_OUT", "2026-03-02T18:00:00.000Z", 4),
+    ],
+    new Date("2026-03-02T20:00:00.000Z"),
+    DEFAULT_POLICY,
+  );
+
+  assert.deepEqual(
+    result.unassigned.map((item) => item.eventId),
+    ["gap-in", "gap-out"],
+  );
+  assert.equal(result.shifts[1].status, "COMPLETE");
+  assert.equal(result.shifts[1].workedMinutes, 245);
+  assert.deepEqual(result.shifts[1].eventIds, [
+    "afternoon-early-in",
+    "afternoon-out",
+  ]);
+});
+
 test("short early arrival within grace at the next segment remains supported", () => {
   const result = pairEvents(
     occurrences(),
