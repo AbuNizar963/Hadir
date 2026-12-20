@@ -64,7 +64,7 @@ test("workforce live paginates employees and keeps global summary totals", async
     checkedIn: 7,
     checkedOut: 0,
   });
-  assert.match(employeeSql, /ORDER BY name,id LIMIT \? OFFSET \?/);
+  assert.match(employeeSql, /ORDER BY e\.name,e\.id LIMIT \? OFFSET \?/);
 });
 
 test("workforce live rejects unsafe pagination values", async () => {

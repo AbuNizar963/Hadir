@@ -293,6 +293,16 @@ export async function handleWorkforce(
     if (!manage(actor)) return J({ error: "غير مصرح" }, 403);
     const pagination = readLivePagination(u);
     if (!pagination) return J({ error: "قيم pagination غير صحيحة" }, 400);
+    const employeeScopePredicate = `(?='owner' OR EXISTS (
+      SELECT 1
+        FROM admin_accounts a
+       WHERE a.id=?
+         AND a.active=1
+         AND a.organization_id=e.organization_id
+         AND (a.branch_id IS NULL OR a.branch_id=e.branch_id)
+         AND (a.department_id IS NULL OR a.department_id=e.department_id)
+    ))`;
+    const scopeBindings = [actor.role, actor.id];
     const [
       employees,
       notifications,
@@ -309,7 +319,15 @@ export async function handleWorkforce(
     ] = await Promise.all([
       rows(
         env.DB,
-        "SELECT id,job_number AS jobNumber,name,status,role,work_start_time AS workStartTime,work_end_time AS workEndTime,schedule_type AS scheduleType,is_vip AS isVip,auto_check_in AS autoCheckIn,auto_check_out AS autoCheckOut,avatar FROM employees ORDER BY name,id LIMIT ? OFFSET ?",
+        `SELECT e.id,e.job_number AS jobNumber,e.name,e.status,e.role,
+                e.work_start_time AS workStartTime,e.work_end_time AS workEndTime,
+                e.schedule_type AS scheduleType,e.is_vip AS isVip,
+                e.auto_check_in AS autoCheckIn,e.auto_check_out AS autoCheckOut,e.avatar
+           FROM employees e
+          WHERE ${employeeScopePredicate}
+          ORDER BY e.name,e.id
+          LIMIT ? OFFSET ?`,
+        ...scopeBindings,
         pagination.pageSize,
         pagination.offset,
       ),
@@ -320,42 +338,125 @@ export async function handleWorkforce(
       ),
       rows(
         env.DB,
-        "SELECT v.*,e.name AS employeeName,e.job_number AS jobNumber FROM violations v LEFT JOIN employees e ON e.id=v.employee_id ORDER BY occurred_at DESC LIMIT 100",
+        `SELECT v.*,e.name AS employeeName,e.job_number AS jobNumber
+           FROM violations v
+           LEFT JOIN employees e ON e.id=v.employee_id
+          WHERE ${employeeScopePredicate}
+          ORDER BY v.occurred_at DESC
+          LIMIT 100`,
+        ...scopeBindings,
       ),
       rows(
         env.DB,
-        "SELECT l.*,e.name AS employeeName,e.job_number AS jobNumber FROM leave_requests l LEFT JOIN employees e ON e.id=l.employee_id ORDER BY l.created_at DESC LIMIT 100",
+        `SELECT l.*,e.name AS employeeName,e.job_number AS jobNumber
+           FROM leave_requests l
+           LEFT JOIN employees e ON e.id=l.employee_id
+          WHERE ${employeeScopePredicate}
+          ORDER BY l.created_at DESC
+          LIMIT 100`,
+        ...scopeBindings,
       ),
       rows(
         env.DB,
-        "SELECT t.*,e.name AS assigneeName FROM tasks t LEFT JOIN employees e ON e.id=t.assignee_id ORDER BY t.due_at IS NULL,t.due_at ASC LIMIT 100",
+        `SELECT t.*,e.name AS assigneeName
+           FROM tasks t
+           LEFT JOIN employees e ON e.id=t.assignee_id
+          WHERE (${employeeScopePredicate}
+             OR (t.assignee_id IS NULL AND t.created_by=?))
+          ORDER BY t.due_at IS NULL,t.due_at ASC
+          LIMIT 100`,
+        ...scopeBindings,
+        actor.id,
       ),
       rows(
         env.DB,
-        "SELECT p.*,e.name AS employeeName,e.job_number AS jobNumber FROM performance_reviews p LEFT JOIN employees e ON e.id=p.employee_id ORDER BY p.period_end DESC LIMIT 100",
+        `SELECT p.*,e.name AS employeeName,e.job_number AS jobNumber
+           FROM performance_reviews p
+           LEFT JOIN employees e ON e.id=p.employee_id
+          WHERE ${employeeScopePredicate}
+          ORDER BY p.period_end DESC
+          LIMIT 100`,
+        ...scopeBindings,
       ),
       rows(
         env.DB,
-        "SELECT p.*,e.name AS employeeName,e.job_number AS jobNumber FROM payroll_entries p LEFT JOIN employees e ON e.id=p.employee_id ORDER BY p.period_end DESC LIMIT 100",
+        `SELECT p.*,e.name AS employeeName,e.job_number AS jobNumber
+           FROM payroll_entries p
+           LEFT JOIN employees e ON e.id=p.employee_id
+          WHERE ${employeeScopePredicate}
+          ORDER BY p.period_end DESC
+          LIMIT 100`,
+        ...scopeBindings,
       ),
       rows(
         env.DB,
-        "SELECT a.*,e.name AS employeeName,e.job_number AS jobNumber FROM anomaly_events a LEFT JOIN employees e ON e.id=a.employee_id ORDER BY detected_at DESC LIMIT 100",
+        `SELECT a.*,e.name AS employeeName,e.job_number AS jobNumber
+           FROM anomaly_events a
+           LEFT JOIN employees e ON e.id=a.employee_id
+          WHERE ${employeeScopePredicate}
+          ORDER BY a.detected_at DESC
+          LIMIT 100`,
+        ...scopeBindings,
       ),
       rows(
         env.DB,
-        "SELECT * FROM ai_insights ORDER BY created_at DESC LIMIT 50",
+        `SELECT i.*
+           FROM ai_insights i
+          WHERE (?='owner'
+             OR (i.scope='employee' AND EXISTS (
+               SELECT 1 FROM employees e
+                WHERE e.id=i.scope_id AND ${employeeScopePredicate}
+             ))
+             OR (i.scope='department' AND i.scope_id=(
+               SELECT department_id FROM admin_accounts WHERE id=? AND active=1
+             ))
+             OR (i.scope='branch' AND i.scope_id=(
+               SELECT branch_id FROM admin_accounts WHERE id=? AND active=1
+             ))
+             OR (i.scope IN ('organization','dashboard') AND i.scope_id=(
+               SELECT organization_id FROM admin_accounts WHERE id=? AND active=1
+             )))
+          ORDER BY i.created_at DESC
+          LIMIT 50`,
+        actor.role,
+        ...scopeBindings,
+        actor.id,
+        actor.id,
+        actor.id,
       ),
       rows(
         env.DB,
-        "SELECT x.*,e.name AS employeeName,e.job_number AS jobNumber FROM escape_events x LEFT JOIN employees e ON e.id=x.employee_id ORDER BY x.timestamp DESC LIMIT 100",
+        `SELECT x.*,e.name AS employeeName,e.job_number AS jobNumber
+           FROM escape_events x
+           LEFT JOIN employees e ON e.id=x.employee_id
+          WHERE ${employeeScopePredicate}
+          ORDER BY x.timestamp DESC
+          LIMIT 100`,
+        ...scopeBindings,
       ),
       env.DB.prepare(
-        "SELECT COUNT(*) AS total, SUM(CASE WHEN status='active' THEN 1 ELSE 0 END) AS active FROM employees",
-      ).first<any>(),
+        `SELECT COUNT(*) AS total,
+                SUM(CASE WHEN e.status='active' THEN 1 ELSE 0 END) AS active
+           FROM employees e
+          WHERE ${employeeScopePredicate}`,
+      )
+        .bind(...scopeBindings)
+        .first<any>(),
       env.DB.prepare(
-        "SELECT type,COUNT(*) AS count FROM (SELECT employee_id,type,ROW_NUMBER() OVER (PARTITION BY employee_id ORDER BY timestamp DESC) AS rowNumber FROM attendance WHERE timestamp>=datetime('now','-1 day')) WHERE rowNumber=1 GROUP BY type",
-      ).all(),
+        `SELECT type,COUNT(*) AS count
+           FROM (
+             SELECT a.employee_id,a.type,
+                    ROW_NUMBER() OVER (PARTITION BY a.employee_id ORDER BY a.timestamp DESC) AS rowNumber
+               FROM attendance a
+               INNER JOIN employees e ON e.id=a.employee_id
+              WHERE a.timestamp>=datetime('now','-1 day')
+                AND ${employeeScopePredicate}
+           )
+          WHERE rowNumber=1
+          GROUP BY type`,
+      )
+        .bind(...scopeBindings)
+        .all(),
     ]);
     const totals = employeeTotals || { total: 0, active: 0 };
     const attendanceCounts = new Map(
