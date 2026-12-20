@@ -422,9 +422,12 @@ export async function evaluateEmployee(
     (maximum, assignment) =>
       Math.max(
         maximum,
-        ...(assignment.schedule.segments || []).map((segment) =>
-          Math.max(0, Math.floor(Number(segment.dayOffset || 0))),
-        ),
+        ...(assignment.schedule.segments || []).map((segment) => {
+          const offset = Number(segment.dayOffset || 0);
+          return Number.isFinite(offset)
+            ? Math.min(31, Math.max(0, Math.floor(offset)))
+            : 0;
+        }),
       ),
     0,
   );
