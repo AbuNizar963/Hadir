@@ -532,8 +532,11 @@ test("time-zone changes are owner-only and append history", async () => {
   assert.equal(ownerAttempt?.status, 201);
   const list = await handleEnterpriseApi(request("/api/enterprise/timezones"), { DB: d1.DB as any }, manager, "*");
   const data = await list!.json();
-  assert.equal(data.history.length, 1);
-  assert.equal(data.history[0].timezone, "Europe/Istanbul");
+  assert.equal(data.history.length, 2);
+  assert.equal(data.history[0].timezone, "Asia/Damascus");
+  assert.equal(data.history[0].effectiveTo, "2026-06-01T00:00:00.000Z");
+  assert.equal(data.history[1].timezone, "Europe/Istanbul");
+  assert.equal(data.history[1].effectiveFrom, "2026-06-01T00:00:00.000Z");
 });
 
 test("recompute requires a reason and persists a new evaluation version", async () => {
