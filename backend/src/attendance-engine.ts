@@ -9,6 +9,7 @@ import {
   type ApprovedPermissionInterval,
 } from "./permission-intervals";
 import { getAdministrativeWorkDays, getRotationScheduleConfiguration, isAdministrativeWorkDaysConfigurationValid } from "./attendance-period";
+import { resolveTimeZoneAt } from "./enterprise/repository";
 type Env = {
   DB: D1Database;
   APP_ORIGIN?: string;
@@ -726,22 +727,42 @@ export async function handleDailyStatus(
     !["owner", "manager", "supervisor", "staff"].includes(String(actor.role))
   )
     return json({ error: "غير مصرح" }, 403);
-  const timezone =
+  const configuredTimezone =
     timezoneOverride ||
     (await getConfiguredSystemTimeZone(
       env.DB,
       env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
     ));
   const evaluationTime = asOfOverride || new Date();
-  const url = new URL(req.url),
-    requestedDay = String(url.searchParams.get("date") || "").trim(),
-    day = /^\d{4}-\d{2}-\d{2}$/.test(requestedDay)
-      ? requestedDay
-      : dayKey(evaluationTime, timezone),
-    nextDay = addDays(day, 1),
-    requestedEmployeeId = String(
-      url.searchParams.get("employeeId") || "",
-    ).trim();
+  const url = new URL(req.url);
+  const requestedDay = String(url.searchParams.get("date") || "").trim();
+  const hasRequestedDay = /^\d{4}-\d{2}-\d{2}$/.test(requestedDay);
+  let timezone = configuredTimezone;
+  // A date-only report needs one deterministic calendar zone. Resolve the
+  // zone effective at UTC noon on that date (or at evaluation time for today)
+  // so historical reports do not silently inherit today's system setting.
+  // Explicit test/caller overrides remain authoritative.
+  if (!timezoneOverride) {
+    const timezoneReference = hasRequestedDay
+      ? new Date(`${requestedDay}T12:00:00.000Z`)
+      : evaluationTime;
+    try {
+      const historicalZone = await resolveTimeZoneAt(
+        env.DB,
+        timezoneReference.toISOString(),
+        configuredTimezone,
+      );
+      timezone = historicalZone.timezone;
+    } catch {
+      // Older isolated databases may not yet have the enterprise history table.
+      timezone = configuredTimezone;
+    }
+  }
+  const day = hasRequestedDay ? requestedDay : dayKey(evaluationTime, timezone);
+  const nextDay = addDays(day, 1);
+  const requestedEmployeeId = String(
+    url.searchParams.get("employeeId") || "",
+  ).trim();
   try {
     const resetCutoff = await env.DB.prepare(
       "SELECT value FROM settings WHERE key='operational.reset_from_day' LIMIT 1",
