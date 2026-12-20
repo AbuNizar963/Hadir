@@ -239,6 +239,7 @@ export function shouldIncludeReportRow(
     | "scheduledStart"
     | "scheduledEnd"
     | "scheduleType"
+    | "timezone"
   >,
   _meta: ScheduleMeta | undefined,
   dailyReport: boolean,
@@ -272,8 +273,9 @@ export function shouldIncludeReportRow(
       shiftEnd.getTime() < shiftStart.getTime() ||
       asOf.getTime() < shiftStart.getTime()
     ) return false;
-    const startDay = dayKey(shiftStart, timeZone);
-    const endDay = dayKey(shiftEnd, timeZone);
+    const rowTimezone = String(row.timezone || timeZone);
+    const startDay = dayKey(shiftStart, rowTimezone);
+    const endDay = dayKey(shiftEnd, rowTimezone);
     return row.attendanceDay >= startDay && row.attendanceDay <= endDay;
   }
 
