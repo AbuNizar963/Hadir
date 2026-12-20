@@ -1087,11 +1087,20 @@ export async function materializeDay(
       day,
       dayEvaluations,
     );
+    const dayRawEvents = evaluated.events.filter((event) => {
+      const timestamp = new Date(event.effectiveOccurredAt);
+      return Number.isFinite(timestamp.getTime()) &&
+        localDayNow(event.timezone || timezone, timestamp) === day;
+    });
     const rawEventIds = [
-      ...new Set(dayEvaluations.flatMap((item) => item.provenance.eventIds)),
+      ...new Set(dayRawEvents.map((event) => event.eventId)),
     ].sort();
     const correctionIds = [
-      ...new Set(dayEvaluations.flatMap((item) => item.provenance.correctionIds)),
+      ...new Set(
+        dayRawEvents.flatMap((event) =>
+          event.corrections.map((correction) => correction.correctionId),
+        ),
+      ),
     ].sort();
     const permissionMinutes = intervalMinutesByKind(
       evaluated.approvedLeaveIntervals,
@@ -1135,13 +1144,20 @@ export async function materializeDay(
       provenance: evaluation.provenance,
     }));
     const exceptionCodes = [
-      ...new Set(dayEvaluations.flatMap((item) => item.exceptions.map((exception) => exception.code))),
+      ...new Set([
+        ...dayEvaluations.flatMap((item) => item.exceptions.map((exception) => exception.code)),
+        ...evaluated.pairing.exceptions.map((exception) => exception.code),
+      ]),
     ].sort();
     enterpriseSplitFacts.set(id, {
       assignment,
       dayStatus,
       rawEventIds,
       correctionIds,
+      unassignedEventIds: evaluated.pairing.unassigned
+        .filter((event) => localDayNow(event.timezone || timezone, new Date(event.effectiveOccurredAt)) === day)
+        .map((event) => event.eventId)
+        .sort(),
       segments,
       permissionMinutes: boundedPermissionMinutes,
       hourlyLeaveMinutes: boundedHourlyLeaveMinutes,
@@ -1410,6 +1426,7 @@ export async function materializeDay(
               scheduleAssignment: splitFact.assignment,
               rawEventIds: splitFact.rawEventIds,
               correctionIds: splitFact.correctionIds,
+              unassignedEventIds: splitFact.unassignedEventIds,
               segments: splitFact.segments,
             },
           }
