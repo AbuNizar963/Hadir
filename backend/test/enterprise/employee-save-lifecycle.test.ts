@@ -1579,3 +1579,74 @@ test("employee profile versions advance for profile edits but not technical devi
   ).first<any>();
   assert.notEqual(afterProfile?.profileVersion, initial?.profileVersion);
 });
+
+test("employee save accepts the current profile version and returns the advanced version", async () => {
+  const d1 = createTestDb();
+  d1.d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_type TEXT NOT NULL,
+      role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS employee_checkout_policies (
+      employee_id TEXT PRIMARY KEY,
+      early_checkout_minutes INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
+    INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at)
+      VALUES('owner-profile-version-success','owner-profile-version-success','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z');
+    INSERT INTO employees(id,job_number,name,status)
+      VALUES('emp-profile-version-success','923','الاسم السابق','active');
+  `);
+
+  const token = "employee-profile-version-success-token";
+  const timestamp = new Date().toISOString();
+  await d1.DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind(
+    "session-profile-version-success",
+    "owner-profile-version-success",
+    "admin",
+    "owner",
+    await tokenHash(token),
+    timestamp,
+    timestamp,
+  ).run();
+
+  const initial = await d1.DB.prepare(
+    "SELECT profile_version AS profileVersion FROM employees WHERE id='emp-profile-version-success'",
+  ).first<any>();
+
+  const response = await employeeSaveGateway.fetch(
+    new Request("https://hadir.test/api/employees/emp-profile-version-success", {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        expectedProfileVersion: initial?.profileVersion,
+        name: "الاسم بعد التحديث",
+      }),
+    }),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
+    {} as ExecutionContext,
+  );
+
+  assert.equal(response.status, 200);
+  const body = await response.json() as { employee?: { name?: string; profileVersion?: string } };
+  assert.equal(body.employee?.name, "الاسم بعد التحديث");
+  assert.ok(body.employee?.profileVersion);
+  assert.notEqual(body.employee?.profileVersion, initial?.profileVersion);
+
+  const saved = await d1.DB.prepare(
+    "SELECT name,profile_version AS profileVersion FROM employees WHERE id='emp-profile-version-success'",
+  ).first<any>();
+  assert.equal(saved?.name, "الاسم بعد التحديث");
+  assert.equal(saved?.profileVersion, body.employee?.profileVersion);
+});

@@ -208,6 +208,7 @@ jobs:
               "0061_employee_directory_order_indexes.sql",
               "0062_attendance_derivative_queue_recovery.sql",
               "0063_profile_image_cleanup_queue.sql",
+              "0064_employee_edit_concurrency.sql",
           ]
           missing = [name for name in expected if name not in applied]
           if missing:

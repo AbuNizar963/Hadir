@@ -174,3 +174,4 @@ jobs:
           set -euo pipefail
           raw="$(npx wrangler d1 execute hadir-rollout-stage-20261203 --remote --json --command 'SELECT name FROM d1_migrations ORDER BY name' --config wrangler.stage.jsonc)"
           python scripts/verify_stage_migration_ledger.py "$raw"
+
