@@ -54,8 +54,16 @@ async function addCheckIn(
 test("VIP rotation checkout is created just after the final workday boundary", async () => {
   const d1 = createTestDb();
   d1.DB.exec(
-    "INSERT INTO settings(key,value) VALUES('timezone','\"Asia/Damascus\"')",
+    "INSERT INTO settings(key,value) VALUES('timezone','\"Europe/Berlin\"')",
   );
+  d1.DB.exec(`
+    INSERT INTO timezone_history(
+      id,timezone,effective_from,effective_to,reason,changed_by,created_at
+    ) VALUES(
+      'vip-historical-timezone','Asia/Damascus','2026-01-01T00:00:00.000Z',
+      NULL,'historical VIP timezone regression','owner','2026-01-01T00:00:00.000Z'
+    );
+  `);
   addEmployee(d1, {
     id: "vip-rotation",
     scheduleType: "ROTATION",
@@ -301,14 +309,15 @@ test("historical VIP report facts expose derived scheduled attendance times", as
   assert.equal(written, 1);
   const fact = await d1.DB
     .prepare(
-      "SELECT check_in_at AS checkInAt,check_out_at AS checkOutAt,attendance_event_ids_json AS eventIds FROM attendance_reporting_facts WHERE attendance_day=? AND employee_id=?",
+      "SELECT check_in_at AS checkInAt,check_out_at AS checkOutAt,attendance_event_ids_json AS eventIds,timezone FROM attendance_reporting_facts WHERE attendance_day=? AND employee_id=?",
     )
     .bind("2026-04-04", "vip-historical")
-    .first<{ checkInAt: string | null; checkOutAt: string | null; eventIds: string }>();
+    .first<{ checkInAt: string | null; checkOutAt: string | null; eventIds: string; timezone: string }>();
 
   assert.equal(fact?.checkInAt, "2026-04-04T06:00:00.000Z");
   assert.equal(fact?.checkOutAt, "2026-04-04T14:00:00.000Z");
   assert.equal(fact?.eventIds, "[]");
+  assert.equal(fact?.timezone, "Asia/Damascus");
 
   const baselineEvent = await d1.DB.prepare(
     "SELECT effective_date AS effectiveDate,data_json AS dataJson FROM employee_lifecycle_events WHERE employee_id=? AND event_type='TRANSFER' ORDER BY created_at DESC LIMIT 1",
