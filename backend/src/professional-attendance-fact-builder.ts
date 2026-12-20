@@ -1,6 +1,6 @@
 import { handleDailyStatus } from "./daily-status-api";
 import { localDateTime } from "./attendance-period";
-import { combineEvaluations } from "./enterprise/evaluation";
+import { combineEvaluations, inputsHash } from "./enterprise/evaluation";
 import { evaluateEmployees } from "./enterprise/service";
 import { validateSchedule } from "./enterprise/schedules";
 import type { EffectiveTimeEvent, WorkSchedule } from "./enterprise/types";
@@ -1176,6 +1176,9 @@ export async function materializeDay(
       dayStatus,
       rawEventIds,
       correctionIds,
+      inputHash: inputsHash(
+        dayEvaluations.map((item) => item.provenance.inputsHash).sort(),
+      ),
       unassignedEventIds: dayUnassignedEvents
         .map((event) => event.eventId)
         .sort(),
@@ -1447,6 +1450,7 @@ export async function materializeDay(
               scheduleAssignment: splitFact.assignment,
               rawEventIds: splitFact.rawEventIds,
               correctionIds: splitFact.correctionIds,
+              inputHash: splitFact.inputHash,
               unassignedEventIds: splitFact.unassignedEventIds,
               segments: splitFact.segments,
             },
