@@ -1195,7 +1195,25 @@ export async function buildProfessionalAttendanceReport(
   let sourceRows = await loadFacts(env, from, to, employeeId);
   const employeeFilter = employeeId ? " AND employee_id=?" : "";
   const staleQuery = env.DB.prepare(
-    `SELECT 1 AS stale FROM attendance_reporting_facts WHERE attendance_day>=? AND attendance_day<=? AND (COALESCE(timezone,'')<>? OR calculation_version<>?)${employeeFilter} LIMIT 1`,
+    `SELECT 1 AS stale
+       FROM attendance_reporting_facts AS fact
+      WHERE fact.attendance_day>=?
+        AND fact.attendance_day<=?
+        AND (
+          fact.calculation_version<>?
+          OR COALESCE(fact.timezone,'')<>COALESCE(
+            (
+              SELECT history.timezone
+                FROM timezone_history AS history
+               WHERE history.effective_from<=fact.attendance_day || 'T12:00:00.000Z'
+                 AND (history.effective_to IS NULL OR history.effective_to>fact.attendance_day || 'T12:00:00.000Z')
+               ORDER BY history.effective_from DESC
+               LIMIT 1
+            ),
+            ?
+          )
+        )${employeeFilter}
+      LIMIT 1`,
   );
   // The current-day attendance-center report is built from its canonical
   // live snapshot. Do not block it because a persisted projection for today
@@ -1208,13 +1226,13 @@ export async function buildProfessionalAttendanceReport(
           .bind(
             from,
             to,
-            timezone,
             PROFESSIONAL_FACT_CALCULATION_VERSION,
+            timezone,
             employeeId,
           )
           .first<any>()
       : await staleQuery
-          .bind(from, to, timezone, PROFESSIONAL_FACT_CALCULATION_VERSION)
+          .bind(from, to, PROFESSIONAL_FACT_CALCULATION_VERSION, timezone)
           .first<any>();
   if (staleFact) {
     // Never delete the last known projection before its replacement has been
