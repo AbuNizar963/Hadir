@@ -71,6 +71,43 @@ test("legacy employee columns are bridged into an effective schedule", async () 
   assert.equal(result!.evaluations[0].evaluation.scheduleAssignmentId, "legacy:emp-1");
 });
 
+test("approved legacy hourly permission reduces expected minutes without turning the whole day into leave", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  await seedDay(d1);
+
+  d1.DB.exec(`
+    INSERT INTO requests (
+      id,employee_id,employee_name,job_number,type,status,created_at,start_date,end_date
+    ) VALUES (
+      'permission-hour-1','emp-1','أحمد','100','permission','approved',
+      '2026-03-01T10:00:00.000Z','2026-03-02','2026-03-02'
+    );
+    INSERT INTO request_time_intervals (
+      id,request_id,employee_id,start_at,end_at,timezone,created_at
+    ) VALUES (
+      'permission-interval-1','permission-hour-1','emp-1',
+      '2026-03-02T07:00:00.000Z','2026-03-02T08:00:00.000Z',
+      'Asia/Damascus','2026-03-01T10:00:00.000Z'
+    );
+  `);
+
+  const result = await evaluateEmployee(
+    { DB: d1.DB as any },
+    "emp-1",
+    "2026-03-02",
+    "2026-03-02",
+    { asOf: new Date("2026-03-02T20:00:00.000Z") },
+  );
+
+  assert.ok(result);
+  assert.equal(result!.evaluations.length, 1);
+  assert.equal(result!.evaluations[0].evaluation.status, "PRESENT");
+  assert.equal(result!.evaluations[0].evaluation.minutes.scheduled, 480);
+  assert.equal(result!.evaluations[0].evaluation.minutes.expected, 420);
+  assert.equal(result!.evaluations[0].evaluation.minutes.actual, 480);
+});
+
 test("read-only employee evaluations use bounded concurrency and preserve input order", async () => {
   const d1 = createTestDb();
   seedEmployee(d1);
