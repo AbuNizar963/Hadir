@@ -34,6 +34,7 @@ const json = (data: unknown, status: number, origin: string) =>
   });
 
 const parseIds = (value: unknown): string[] => {
+  if (Array.isArray(value)) return value.map(String).filter(Boolean);
   if (typeof value !== "string" || !value.trim()) return [];
   try {
     const parsed = JSON.parse(value);
