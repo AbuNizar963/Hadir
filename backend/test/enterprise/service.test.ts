@@ -832,7 +832,7 @@ test("split-shift day status evaluates each segment independently and aggregates
     ["CHECK_IN", "2026-03-02T05:05:00.000Z", "split-am-in"],
     ["CHECK_OUT", "2026-03-02T09:00:00.000Z", "split-am-out"],
     ["CHECK_IN", "2026-03-02T11:00:00.000Z", "split-pm-in"],
-    ["CHECK_OUT", "2026-03-02T15:10:00.000Z", "split-pm-out"],
+    ["CHECK_OUT", "2026-03-02T15:25:00.000Z", "split-pm-out"],
   ] as const) {
     await ingestTimeEvent(d1.DB as any, {
       employeeId: "emp-1",
@@ -872,11 +872,11 @@ test("split-shift day status evaluates each segment independently and aggregates
   );
   assert.equal(day.length, 1);
   assert.equal(day[0].actualStart, "2026-03-02T05:05:00.000Z");
-  assert.equal(day[0].actualEnd, "2026-03-02T15:10:00.000Z");
+  assert.equal(day[0].actualEnd, "2026-03-02T15:25:00.000Z");
   assert.equal(day[0].scheduledStart, "2026-03-02T05:00:00.000Z");
   assert.equal(day[0].scheduledEnd, "2026-03-02T15:00:00.000Z");
   assert.equal(day[0].minutes.scheduled, 480);
-  assert.equal(day[0].minutes.actual, 485);
+  assert.equal(day[0].minutes.actual, 500);
   assert.equal(day[0].minutes.overtime, 10);
   assert.equal(day[0].shiftIds.length, 2);
 });
