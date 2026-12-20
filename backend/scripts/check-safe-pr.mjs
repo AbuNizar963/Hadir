@@ -355,6 +355,57 @@ DROP TRIGGER IF EXISTS trg_attendance_reporting_source_after_events_update;
       const safeNotificationSeed = productionName === "0054_notification_preferences_and_roster_approval.sql"
         && stageName === productionName
         && notificationSeedStatements.length === 1;
+      const employeeConcurrencyTriggerNames = new Set([
+        "employee_profile_version_after_update",
+        "schedule_assignments_version_after_insert",
+        "schedule_assignments_version_after_update",
+        "schedule_assignments_version_after_delete",
+        "employee_checkout_policy_version_after_insert",
+        "employee_checkout_policy_version_after_update",
+        "employee_checkout_policy_version_after_delete",
+      ]);
+      const employeeConcurrencyAlterStatements = statements
+        .map(normalizeStatement)
+        .filter((statement) => statement.startsWith("ALTER TABLE employees ADD COLUMN "));
+      const actualEmployeeConcurrencyTriggers = statements
+        .map(normalizeStatement)
+        .filter((statement) =>
+          [...employeeConcurrencyTriggerNames].some((name) =>
+            statement.startsWith("CREATE TRIGGER IF NOT EXISTS " + name + " "),
+          ),
+        );
+      const actualEmployeeConcurrencyTriggerNames = actualEmployeeConcurrencyTriggers
+        .map((statement) => statement.match(/^CREATE TRIGGER IF NOT EXISTS ([a-z0-9_]+)/i)?.[1])
+        .filter(Boolean);
+      const employeeConcurrencyTriggerEnds = statements
+        .map(normalizeStatement)
+        .filter((statement) => statement === "END").length;
+      const safeEmployeeEditConcurrency = productionName === "0064_employee_edit_concurrency.sql"
+        && stageName === productionName
+        && productionSql === stageSql
+        && employeeConcurrencyAlterStatements.length === 2
+        && employeeConcurrencyAlterStatements.includes(
+          "ALTER TABLE employees ADD COLUMN profile_version TEXT NOT NULL DEFAULT 'initial'",
+        )
+        && employeeConcurrencyAlterStatements.includes(
+          "ALTER TABLE employees ADD COLUMN schedule_version TEXT NOT NULL DEFAULT 'initial'",
+        )
+        && actualEmployeeConcurrencyTriggers.length === employeeConcurrencyTriggerNames.size
+        && new Set(actualEmployeeConcurrencyTriggerNames).size === employeeConcurrencyTriggerNames.size
+        && employeeConcurrencyTriggerEnds === employeeConcurrencyTriggerNames.size
+        && actualEmployeeConcurrencyTriggers.every((statement) => {
+          const name = statement.match(/^CREATE TRIGGER IF NOT EXISTS ([a-z0-9_]+)/i)?.[1];
+          const versionColumn = name?.startsWith("schedule_assignments_")
+            ? "schedule_version"
+            : "profile_version";
+          const triggerBody = statement.split("BEGIN").slice(1).join("BEGIN");
+          return !!name
+            && employeeConcurrencyTriggerNames.has(name)
+            && statement.includes(`BEGIN UPDATE employees SET ${versionColumn} = lower(hex(randomblob(16))) WHERE id`)
+            && (statement.match(/\\bUPDATE\\s+employees\\b/gi) || []).length === 1
+            && !/\\b(?:INSERT|DELETE|REPLACE|DROP|ALTER)\\b/i.test(triggerBody);
+        });
+      // These exact token-only triggers are the only approved non-index trigger DDL in 0064.
       // Exact trigger and seed allowlists keep append-only approval history and default rules additive.
       // Arbitrary migration DML remains blocked.
       // Arbitrary trigger DML remains blocked.
@@ -375,7 +426,13 @@ DROP TRIGGER IF EXISTS trg_attendance_reporting_source_after_events_update;
           || (safeNotificationApprovalTriggers
             && (notificationApprovalTriggerStatements.includes(normalized) || normalized === "END"))
           || (safeNotificationSeed
-            && notificationSeedStatements.includes(normalized));
+            && notificationSeedStatements.includes(normalized))
+          || (safeEmployeeEditConcurrency
+            && (
+              employeeConcurrencyAlterStatements.includes(normalized)
+              || actualEmployeeConcurrencyTriggers.includes(normalized)
+              || normalized === "END"
+            ));
       });
 
       // Permit a narrowly-scoped index-only cleanup only when a separate,

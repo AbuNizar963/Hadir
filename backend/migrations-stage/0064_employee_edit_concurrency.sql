@@ -71,11 +71,7 @@ WHEN NEW.employee_id IS NOT OLD.employee_id
 BEGIN
   UPDATE employees
      SET schedule_version = lower(hex(randomblob(16)))
-   WHERE id = OLD.employee_id;
-  UPDATE employees
-     SET schedule_version = lower(hex(randomblob(16)))
-   WHERE id = NEW.employee_id
-     AND NEW.employee_id IS NOT OLD.employee_id;
+   WHERE id IN (OLD.employee_id, NEW.employee_id);
 END;
 
 CREATE TRIGGER IF NOT EXISTS schedule_assignments_version_after_delete
@@ -103,11 +99,7 @@ WHEN NEW.employee_id IS NOT OLD.employee_id
 BEGIN
   UPDATE employees
      SET profile_version = lower(hex(randomblob(16)))
-   WHERE id = OLD.employee_id;
-  UPDATE employees
-     SET profile_version = lower(hex(randomblob(16)))
-   WHERE id = NEW.employee_id
-     AND NEW.employee_id IS NOT OLD.employee_id;
+   WHERE id IN (OLD.employee_id, NEW.employee_id);
 END;
 
 CREATE TRIGGER IF NOT EXISTS employee_checkout_policy_version_after_delete
