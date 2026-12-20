@@ -252,7 +252,7 @@ export function resolveEmployeeStatusOnDay(
   if (["HIRE", "START", "RESUME", "RETURN"].includes(firstType)) return "suspended";
   if (firstType === "REHIRE") return "terminated";
   if (firstType === "TERMINATE") return fallback === "suspended" ? "suspended" : "active";
-  if (["SUSPEND", "LEAVE"].includes(firstType)) return fallback === "terminated" ? "terminated" : "active";
+  if (["SUSPEND", "LEAVE"].includes(firstType)) return "active";
   // A current status is not evidence of employment eligibility on an earlier
   // date. Without a status event, retain only the current-day fallback.
   return day === currentDay ? fallback : "unverified";
