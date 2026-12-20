@@ -1092,6 +1092,12 @@ export async function materializeDay(
       return Number.isFinite(timestamp.getTime()) &&
         localDayNow(event.timezone || timezone, timestamp) === day;
     });
+    const dayRawEventIdSet = new Set(dayRawEvents.map((event) => event.eventId));
+    const dayUnassignedEvents = evaluated.pairing.unassigned.filter((event) => {
+      const timestamp = new Date(event.effectiveOccurredAt);
+      return Number.isFinite(timestamp.getTime()) &&
+        localDayNow(event.timezone || timezone, timestamp) === day;
+    });
     const rawEventIds = [
       ...new Set(dayRawEvents.map((event) => event.eventId)),
     ].sort();
@@ -1146,7 +1152,9 @@ export async function materializeDay(
     const exceptionCodes = [
       ...new Set([
         ...dayEvaluations.flatMap((item) => item.exceptions.map((exception) => exception.code)),
-        ...evaluated.pairing.exceptions.map((exception) => exception.code),
+        ...evaluated.pairing.exceptions
+          .filter((exception) => exception.eventIds.some((eventId) => dayRawEventIdSet.has(eventId)))
+          .map((exception) => exception.code),
       ]),
     ].sort();
     enterpriseSplitFacts.set(id, {
@@ -1154,8 +1162,7 @@ export async function materializeDay(
       dayStatus,
       rawEventIds,
       correctionIds,
-      unassignedEventIds: evaluated.pairing.unassigned
-        .filter((event) => localDayNow(event.timezone || timezone, new Date(event.effectiveOccurredAt)) === day)
+      unassignedEventIds: dayUnassignedEvents
         .map((event) => event.eventId)
         .sort(),
       segments,
