@@ -361,8 +361,6 @@ export function expandScheduleOccurrences(
     cursor = addDays(cursor, 1);
     guard += 1;
   }
-  const fromInstant = localDateTimeToInstant(fromDate, "00:00", defaultTimeZone).instant.getTime();
-  const toInstant = localDateTimeToInstant(addDays(toDate, 1), "00:00", defaultTimeZone).instant.getTime();
   return occurrences
     .filter(
       (occurrence) =>
