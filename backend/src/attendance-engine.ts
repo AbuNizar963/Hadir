@@ -281,7 +281,7 @@ export function reconstructEmployeeIdentityOnDay<
       String(b.id || "").localeCompare(String(a.id || "")),
   );
   for (const event of ordered) {
-    if (String(event.effectiveDate || "") <= day) continue;
+    const reverseChange = String(event.effectiveDate || "") > day;
     let payload: unknown;
     try {
       payload = JSON.parse(String(event.dataJson || "{}"));
@@ -305,6 +305,7 @@ export function reconstructEmployeeIdentityOnDay<
     if (phoneChange && typeof phoneChange === "object" && !Array.isArray(phoneChange)) {
       hasPhoneHistory = true;
     }
+    if (!reverseChange) continue;
     if (nameChange && typeof nameChange === "object" && !Array.isArray(nameChange) &&
         Object.prototype.hasOwnProperty.call(nameChange, "from")) {
       identity.name = String((nameChange as Record<string, unknown>).from ?? "");
