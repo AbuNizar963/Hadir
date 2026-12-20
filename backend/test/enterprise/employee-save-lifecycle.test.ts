@@ -1311,6 +1311,11 @@ test("employee save reports a job-number conflict when a concurrent save wins af
   ).first<any>();
   assert.equal(Number(lifecycleEvents?.count || 0), 0);
 
+  const auditEvents = await d1.DB.prepare(
+    "SELECT COUNT(*) AS count FROM enterprise_audit_log WHERE subject='emp-job-race'",
+  ).first<any>();
+  assert.equal(Number(auditEvents?.count || 0), 0);
+
   const checkoutPolicy = await d1.DB.prepare(
     "SELECT early_checkout_minutes FROM employee_checkout_policies WHERE employee_id='emp-job-race'",
   ).first<any>();
