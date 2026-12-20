@@ -258,9 +258,12 @@ async function leaveDaysFor(
   fromDay: string,
   toDay: string,
   timezone: string,
-): Promise<Set<string>> {
+): Promise<{
+  days: Set<string>;
+  intervals: Array<{ date: string; requestId: string }>;
+}> {
   const legacyRows = await env.DB.prepare(
-    `SELECT r.start_date AS startDate,r.end_date AS endDate,r.created_at AS createdAt
+    `SELECT r.id AS requestId,r.start_date AS startDate,r.end_date AS endDate,r.created_at AS createdAt
        FROM requests r
       WHERE r.employee_id=?
         AND r.status IN ('approved','confirmed')
@@ -275,15 +278,17 @@ async function leaveDaysFor(
   )
     .bind(employeeId)
     .all<{
+      requestId: string;
       startDate: string | null;
       endDate: string | null;
       createdAt: string;
     }>();
   const hrRows = await env.DB.prepare(
-    "SELECT r.start_at AS startAt,r.end_at AS originalEndAt,COALESCE(r.effective_end_at,r.actual_return_at,r.end_at) AS endAt,r.effective_end_at AS effectiveEndAt,r.actual_return_at AS actualReturnAt FROM hr_leave_requests r INNER JOIN hr_leave_types t ON t.id=r.leave_type_id WHERE r.employee_id=? AND t.unit='day' AND (r.status IN ('approved','extended','partially_cancelled') OR r.completed_at IS NOT NULL OR r.actual_return_at IS NOT NULL)",
+    "SELECT r.id AS requestId,r.start_at AS startAt,r.end_at AS originalEndAt,COALESCE(r.effective_end_at,r.actual_return_at,r.end_at) AS endAt,r.effective_end_at AS effectiveEndAt,r.actual_return_at AS actualReturnAt FROM hr_leave_requests r INNER JOIN hr_leave_types t ON t.id=r.leave_type_id WHERE r.employee_id=? AND t.unit='day' AND (r.status IN ('approved','extended','partially_cancelled') OR r.completed_at IS NOT NULL OR r.actual_return_at IS NOT NULL)",
   )
     .bind(employeeId)
     .all<{
+    requestId: string;
     startAt: string;
     originalEndAt: string;
     endAt: string;
@@ -292,12 +297,22 @@ async function leaveDaysFor(
   }>();
 
   const days = new Set<string>();
-  const addRange = (startValue: string, endValue: string) => {
+  const requestIdsByDay = new Map<string, Set<string>>();
+  const addRange = (
+    startValue: string,
+    endValue: string,
+    requestId: string,
+  ) => {
     if (!isDateKey(startValue) || !isDateKey(endValue)) return;
     let cursor = startValue;
     let guard = 0;
     while (cursor <= endValue && guard < 370) {
-      if (cursor >= fromDay && cursor <= toDay) days.add(cursor);
+      if (cursor >= fromDay && cursor <= toDay) {
+        days.add(cursor);
+        const ids = requestIdsByDay.get(cursor) || new Set<string>();
+        ids.add(requestId);
+        requestIdsByDay.set(cursor, ids);
+      }
       cursor = addDays(cursor, 1);
       guard += 1;
     }
@@ -308,7 +323,7 @@ async function leaveDaysFor(
     const end = String(
       row.endDate || row.startDate || row.createdAt || "",
     ).slice(0, 10);
-    addRange(start, end);
+    addRange(start, end, String(row.requestId));
   }
   for (const row of hrRows.results || []) {
     // Older web/mobile clients encoded inclusive calendar dates as UTC
@@ -327,7 +342,12 @@ async function leaveDaysFor(
         : dayKey(row.endAt, timezone);
     addRange(start, end);
   }
-  return days;
+  return {
+    days,
+    intervals: [...requestIdsByDay.entries()].flatMap(([date, requestIds]) =>
+      [...requestIds].map((requestId) => ({ date, requestId })),
+    ),
+  };
 }
 
 export type ApprovedLeaveInterval = {
@@ -486,16 +506,18 @@ export async function evaluateEmployee(
     leaveQueryFromDay,
     leaveQueryToDay,
   );
-  const [leaves, intervalLeaveRequests] = await Promise.all([
+  const [leaveDayData, intervalLeaveRequests] = await Promise.all([
     leaveDaysFor(env, employeeId, leaveQueryFromDay, leaveQueryToDay, timezone),
     leaveIntervalsFor(env, employeeId, leaveQueryFromDay, leaveQueryToDay, timezone),
   ]);
-  const fullDayLeaveIntervals: ApprovedLeaveInterval[] = [...leaves].map((date) => ({
-    requestId: `full-day-leave:${date}`,
-    startAt: localDateTimeToInstant(date, "00:00", timezone).instant.toISOString(),
-    endAt: localDateTimeToInstant(addDays(date, 1), "00:00", timezone).instant.toISOString(),
-    kind: "full-day-leave",
-  }));
+  const leaves = leaveDayData.days;
+  const fullDayLeaveIntervals: ApprovedLeaveInterval[] =
+    leaveDayData.intervals.map(({ date, requestId }) => ({
+      requestId,
+      startAt: localDateTimeToInstant(date, "00:00", timezone).instant.toISOString(),
+      endAt: localDateTimeToInstant(addDays(date, 1), "00:00", timezone).instant.toISOString(),
+      kind: "full-day-leave",
+    }));
   const approvedLeaveIntervals = [
     ...intervalLeaveRequests,
     ...fullDayLeaveIntervals,
