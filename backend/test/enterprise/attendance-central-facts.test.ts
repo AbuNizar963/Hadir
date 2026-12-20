@@ -438,6 +438,139 @@ test("split-shift materialization preserves raw event provenance and excludes re
   );
 });
 
+test("split-shift facts keep day-offset segments on the base attendance day across midnight", async () => {
+  const { DB, d1 } = createTestDb();
+  const day = "2026-03-02";
+  const timezone = "Asia/Damascus";
+  d1.db.exec("CREATE TABLE audit (id TEXT PRIMARY KEY, employee_id TEXT, timestamp TEXT)");
+  d1.db.exec(
+    "ALTER TABLE attendance_reporting_facts ADD COLUMN schedule_snapshot_json TEXT; ALTER TABLE attendance_reporting_facts ADD COLUMN data_quality_reason TEXT;",
+  );
+  d1.db.exec(
+    `INSERT INTO settings(key,value) VALUES('timezone','"Asia/Damascus"')`,
+  );
+  d1.db.exec(
+    `INSERT INTO employees
+      (id,job_number,name,status,location_id,schedule_type,work_start_time,work_end_time,work_days_json,created_at)
+     VALUES
+      ('emp-split-overnight','903','Overnight split employee','active','main','ADMIN','22:00','08:00','[1]','2026-01-01T00:00:00.000Z')`,
+  );
+
+  const schedule = {
+    kind: "SPLIT",
+    timezone,
+    workDays: [1],
+    segments: [
+      { start: "22:00", end: "02:00", dayOffset: 0 },
+      { start: "04:00", end: "08:00", dayOffset: 1 },
+    ],
+    graceMinutes: 10,
+  };
+  d1.db.prepare(
+    `INSERT INTO schedule_assignments
+      (id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason)
+     VALUES (?,?,?,?,?,?,?,?,?)`,
+  ).run(
+    "schedule-split-overnight",
+    "emp-split-overnight",
+    "2026-01-01",
+    null,
+    JSON.stringify(schedule),
+    "policy-test",
+    "2026-01-01T00:00:00.000Z",
+    "owner",
+    "day-offset split-shift fact integration",
+  );
+  d1.db.prepare(
+    `INSERT INTO employee_lifecycle_events
+      (id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at)
+     VALUES (?,?,?,?,?,?,?,?)`,
+  ).run(
+    "identity-split-overnight-baseline",
+    "emp-split-overnight",
+    "TRANSFER",
+    "2026-01-01",
+    JSON.stringify({
+      identityChanges: {
+        name: { from: "Overnight split employee", to: "Overnight split employee" },
+        job_number: { from: "903", to: "903" },
+      },
+    }),
+    "identity baseline for overnight split fact",
+    "owner",
+    "2026-01-01T00:00:00.000Z",
+  );
+
+  const sourceEvents = [
+    ["overnight-am-in", "CHECK_IN", "2026-03-02T19:00:00.000Z"],
+    ["overnight-am-out", "CHECK_OUT", "2026-03-02T23:00:00.000Z"],
+    ["overnight-gap-in", "CHECK_IN", "2026-03-03T00:00:00.000Z"],
+    ["overnight-gap-out", "CHECK_OUT", "2026-03-03T00:15:00.000Z"],
+    ["overnight-pm-in", "CHECK_IN", "2026-03-03T01:00:00.000Z"],
+    ["overnight-pm-out", "CHECK_OUT", "2026-03-03T05:00:00.000Z"],
+  ] as const;
+  for (const [eventId, type, occurredAt] of sourceEvents) {
+    const result = await ingestTimeEvent(DB as any, {
+      eventId,
+      employeeId: "emp-split-overnight",
+      type,
+      occurredAt,
+      source: "DEVICE",
+      idempotencyKey: `idempotency-${eventId}`,
+      timezone,
+    });
+    assert.ok("event" in result);
+  }
+
+  const written = await materializeDay(
+    { DB: DB as any },
+    day,
+    { id: "owner", name: "Owner", role: "owner" },
+    "emp-split-overnight",
+    timezone,
+    new Date("2026-03-03T06:00:00.000Z"),
+  );
+  assert.equal(written, 1);
+
+  const fact = d1.db.prepare(
+    `SELECT attendance_day AS attendanceDay,status,
+            scheduled_start AS scheduledStart,scheduled_end AS scheduledEnd,
+            check_in_at AS checkInAt,check_out_at AS checkOutAt,
+            expected_minutes AS expectedMinutes,worked_minutes AS workedMinutes,
+            schedule_snapshot_json AS scheduleSnapshotJson
+       FROM attendance_reporting_facts
+      WHERE attendance_day=? AND employee_id=?`,
+  ).get(day, "emp-split-overnight") as any;
+
+  assert.ok(fact);
+  assert.equal(fact.attendanceDay, day);
+  assert.equal(fact.status, "PRESENT");
+  assert.equal(fact.scheduledStart, "2026-03-02T19:00:00.000Z");
+  assert.equal(fact.scheduledEnd, "2026-03-03T05:00:00.000Z");
+  assert.equal(fact.checkInAt, "2026-03-02T19:00:00.000Z");
+  assert.equal(fact.checkOutAt, "2026-03-03T05:00:00.000Z");
+  assert.equal(fact.expectedMinutes, 480);
+  assert.equal(fact.workedMinutes, 480);
+
+  const snapshot = JSON.parse(fact.scheduleSnapshotJson);
+  assert.equal(snapshot.enterprise.scheduleAssignment.schedule.kind, "SPLIT");
+  assert.deepEqual(
+    snapshot.enterprise.segments.map((segment: any) => [
+      segment.scheduledStart,
+      segment.scheduledEnd,
+    ]),
+    [
+      ["2026-03-02T19:00:00.000Z", "2026-03-02T23:00:00.000Z"],
+      ["2026-03-03T01:00:00.000Z", "2026-03-03T05:00:00.000Z"],
+    ],
+  );
+  assert.deepEqual(snapshot.enterprise.rawEventIds, sourceEvents.map((item) => item[0]));
+  assert.deepEqual(snapshot.enterprise.unassignedEventIds, [
+    "overnight-gap-in",
+    "overnight-gap-out",
+  ]);
+});
+
 test("missing daily-status facts are queued and rebuilt idempotently", async () => {
   const { DB, d1 } = createTestDb();
   const day = "2026-12-10";
