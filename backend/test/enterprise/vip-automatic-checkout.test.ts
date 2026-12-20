@@ -227,6 +227,41 @@ test("historical VIP report facts expose derived scheduled attendance times", as
     workEndTime: "17:00",
   });
   await d1.DB.prepare(
+    "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason) VALUES(?,?,?,?,?,?,?,?,?)",
+  ).bind(
+    "vip-historical-schedule",
+    "vip-historical",
+    "2026-04-01",
+    null,
+    JSON.stringify({
+      kind: "FIXED",
+      workDays: [0, 1, 2, 3, 4, 5, 6],
+      segments: [{ start: "09:00", end: "17:00" }],
+      graceMinutes: 10,
+    }),
+    "p1",
+    "2026-04-01T00:00:00.000Z",
+    "owner",
+    "historical VIP fixture",
+  ).run();
+  await d1.DB.prepare(
+    "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
+  ).bind(
+    "vip-historical-identity",
+    "vip-historical",
+    "TRANSFER",
+    "2026-04-01",
+    JSON.stringify({
+      identityChanges: {
+        name: { from: "اختبار VIP", to: "اختبار VIP" },
+        job_number: { from: "100", to: "100" },
+      },
+    }),
+    "identity history fixture",
+    "owner",
+    "2026-04-01T00:00:00.000Z",
+  ).run();
+  await d1.DB.prepare(
     "UPDATE employees SET location_id='main',specialties_json=? WHERE id=?",
   ).bind(JSON.stringify(["طوارئ"]), "vip-historical").run();
 
