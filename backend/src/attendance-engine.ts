@@ -136,31 +136,54 @@ export function applyHistoricalScheduleAssignment<T extends EmployeeRow>(
     const startTime = rotation.startTime ?? firstSegment?.start;
     const onDays = Number(rotation.onDays);
     const offDays = Number(rotation.offDays);
+    const grace = Number(snapshot.graceMinutes);
     if (
       !/^\d{4}-\d{2}-\d{2}$/.test(anchorDate) ||
       !validClockTime(startTime) ||
       !Number.isInteger(onDays) || onDays < 1 || onDays > 31 ||
-      !Number.isInteger(offDays) || offDays < 0 || offDays > 31
+      !Number.isInteger(offDays) || offDays < 0 || offDays > 31 ||
+      !Number.isFinite(grace) || grace < 0 || grace > 180
     ) return employee;
     next.scheduleType = "ROTATION";
     next.rotationStartDate = anchorDate;
     next.rotationDaysOn = onDays;
     next.rotationDaysOff = offDays;
     next.workStartTime = String(startTime);
+    next.gracePeriodMinutes = grace;
+    if (rotation.dailyAttendanceEnabled !== undefined) {
+      next.rotationDailyAttendanceEnabled = rotation.dailyAttendanceEnabled ? 1 : 0;
+    }
+    if (rotation.dailyAttendanceTime == null || rotation.dailyAttendanceTime === "") {
+      next.rotationDailyAttendanceTime = null;
+    } else if (validClockTime(rotation.dailyAttendanceTime)) {
+      next.rotationDailyAttendanceTime = String(rotation.dailyAttendanceTime);
+    } else {
+      return employee;
+    }
+    if (rotation.dailyAttendanceGraceMinutes !== undefined) {
+      const dailyGrace = Number(rotation.dailyAttendanceGraceMinutes);
+      if (!Number.isInteger(dailyGrace) || dailyGrace < 0 || dailyGrace > 180) return employee;
+      next.rotationDailyAttendanceGraceMinutes = dailyGrace;
+    }
     return next;
   }
 
   if (kind === "FIXED" || kind === "ADMIN") {
     const start = firstSegment?.start;
     const end = firstSegment?.end;
-    if (!validClockTime(start) || !validClockTime(end) || !Array.isArray(snapshot.workDays)) {
+    const grace = Number(snapshot.graceMinutes);
+    if (
+      !validClockTime(start) ||
+      !validClockTime(end) ||
+      !Array.isArray(snapshot.workDays) ||
+      !Number.isFinite(grace) || grace < 0 || grace > 180
+    ) {
       return employee;
     }
     const workDays = snapshot.workDays.map(Number);
     if (workDays.some((day: number) => !Number.isInteger(day) || day < 0 || day > 6)) {
       return employee;
     }
-    const grace = Number(snapshot.graceMinutes);
     next.scheduleType = "ADMIN";
     next.workStartTime = String(start);
     next.workEndTime = String(end);
