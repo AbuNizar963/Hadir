@@ -919,7 +919,23 @@ export async function materializeDay(
       e.nameHistoryQuality !== "unverified" &&
       e.jobNumberHistoryQuality !== "unverified";
   });
-  if (!eligible.length) return 0;
+  if (!eligible.length) {
+    const unverifiedHistoricalInputs = filtered.some((e: any) => {
+      const createdDay = createdByEmployee.get(String(e.employeeId));
+      const employeeExisted = !createdDay || day >= createdDay;
+      return employeeExisted && (
+        e.scheduleHistoryQuality === "unverified" ||
+        e.nameHistoryQuality === "unverified" ||
+        e.jobNumberHistoryQuality === "unverified"
+      );
+    });
+    if (unverifiedHistoricalInputs) {
+      throw new Error(
+        `تعذر إعادة بناء حقائق الحضور لليوم ${day}: سجل الجدول أو هوية الموظف التاريخية غير مكتمل`,
+      );
+    }
+    return 0;
+  }
   const start = localMidnightUtc(addDays(day, -7), timezone).toISOString();
   const end = localMidnightUtc(addDays(day, 8), timezone).toISOString();
   const eventsResult = employeeId
