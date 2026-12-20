@@ -1160,6 +1160,28 @@ export async function handleEnterpriseApi(
         }
       }
       if (statements.length) {
+        statements.push(
+          env.DB.prepare(
+            "INSERT INTO enterprise_audit_log(id,actor_id,actor_name,action,subject,detail,timestamp) VALUES(?,?,?,?,?,?,?)",
+          ).bind(
+            crypto.randomUUID(),
+            currentActor.id,
+            currentActor.name,
+            "roster:daily:monthly-save",
+            month,
+            JSON.stringify({
+              specialties: hasSpecialties ? specialties : [specialty],
+              assignmentsSaved: preparedRows.length,
+              assignmentsDeleted: preparedDeleteRows.length,
+              templateUpdated: Boolean(
+                input.template &&
+                typeof input.template === "object" &&
+                !Array.isArray(input.template)
+              ),
+            }),
+            new Date().toISOString(),
+          ),
+        );
         try {
           await env.DB.batch(statements);
         } catch (error) {
