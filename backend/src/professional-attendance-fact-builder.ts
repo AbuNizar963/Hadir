@@ -1585,7 +1585,8 @@ export async function materializeDay(
               ELSE attendance_reporting_facts.schedule_snapshot_json
             END
             ELSE excluded.schedule_snapshot_json
-          END      ).bind(
+          END`
+      ).bind(
         day,
         id,
         String(e.jobNumber || ""),
