@@ -521,7 +521,9 @@ export async function evaluateEmployee(
       asOf,
       timezone: occurrence.timezone,
       holidayDates: holidays,
-      leaveDays: leaves,
+      // Full-day leave is represented as intervals above so multi-day shifts
+      // receive only the leave minutes that actually overlap each segment.
+      leaveDays: new Set<string>(),
       approvedLeaveIntervals,
       employeeStatus: employeeStatusFromLifecycle(
         lifecycleEvents,
