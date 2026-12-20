@@ -127,6 +127,7 @@ jobs:
           bun run test:e2e:attendance-dashboard
           bun run test:e2e:manager-login-read-only
           node scripts/e2e/manager-audit-offline-cache.mjs
+          OUT_DIR=/tmp/hadir-daily-report-regression node scripts/visual-baseline/capture.mjs
 
   daily-roster-print-preview:
     runs-on: ubuntu-latest
