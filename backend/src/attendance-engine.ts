@@ -220,6 +220,7 @@ export function resolveEmployeeStatusOnDay(
   }>,
   day: string,
   fallback: string,
+  currentDay = day,
 ): string {
   const ordered = [...events].sort(
     (a, b) =>
@@ -229,8 +230,8 @@ export function resolveEmployeeStatusOnDay(
   );
   const statusFor = (eventType: string): string | null => {
     const type = String(eventType || "").toUpperCase();
-    if (["START", "RESUME", "RETURN", "REHIRE"].includes(type)) return "active";
-    if (["HIRE", "SUSPEND", "LEAVE"].includes(type)) return "suspended";
+    if (["HIRE", "START", "RESUME", "RETURN", "REHIRE"].includes(type)) return "active";
+    if (["SUSPEND", "LEAVE"].includes(type)) return "suspended";
     if (type === "TERMINATE") return "terminated";
     return null;
   };
@@ -239,18 +240,22 @@ export function resolveEmployeeStatusOnDay(
     const status = statusFor(event.eventType);
     if (status) return status;
   }
-  const first = [...events].sort(
-    (a, b) =>
-      String(a.effectiveDate).localeCompare(String(b.effectiveDate)) ||
-      String(a.createdAt || "").localeCompare(String(b.createdAt || "")) ||
-      String(a.id || "").localeCompare(String(b.id || "")),
-  )[0];
-  const firstType = String(first?.eventType || "").toUpperCase();
+  const firstStatusEvent = [...events]
+    .filter((event) => statusFor(event.eventType) !== null)
+    .sort(
+      (a, b) =>
+        String(a.effectiveDate).localeCompare(String(b.effectiveDate)) ||
+        String(a.createdAt || "").localeCompare(String(b.createdAt || "")) ||
+        String(a.id || "").localeCompare(String(b.id || "")),
+    )[0];
+  const firstType = String(firstStatusEvent?.eventType || "").toUpperCase();
   if (["HIRE", "START", "RESUME", "RETURN"].includes(firstType)) return "suspended";
   if (firstType === "REHIRE") return "terminated";
   if (firstType === "TERMINATE") return fallback === "suspended" ? "suspended" : "active";
   if (["SUSPEND", "LEAVE"].includes(firstType)) return fallback === "terminated" ? "terminated" : "active";
-  return fallback;
+  // A current status is not evidence of employment eligibility on an earlier
+  // date. Without a status event, retain only the current-day fallback.
+  return day === currentDay ? fallback : "unverified";
 }
 
 /**
@@ -1068,6 +1073,7 @@ export async function handleDailyStatus(
           lifecycleByEmployee.get(id) || [],
           day,
           fallbackStatus,
+          dayKey(evaluationTime, timezone),
         );
         const scheduleJson = historicalScheduleByEmployee.get(id);
         const scheduleCandidate = scheduleJson
