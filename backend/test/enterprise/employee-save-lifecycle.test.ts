@@ -1277,7 +1277,12 @@ test("employee save reports a job-number conflict when a concurrent save wins af
         authorization: `Bearer ${token}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify({ jobNumber: "911" }),
+      body: JSON.stringify({
+        jobNumber: "911",
+        name: "اسم يجب ألا يُحفظ",
+        status: "suspended",
+        earlyCheckoutGraceMinutes: 20,
+      }),
     }),
     { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
     {} as ExecutionContext,
@@ -1293,9 +1298,16 @@ test("employee save reports a job-number conflict when a concurrent save wins af
     "SELECT job_number FROM employees WHERE id='emp-job-race'",
   ).first<any>();
   assert.equal(originalEmployee?.job_number, "910");
+  assert.notEqual(originalEmployee?.name, "اسم يجب ألا يُحفظ");
+  assert.equal(originalEmployee?.status, "active");
 
   const lifecycleEvents = await d1.DB.prepare(
     "SELECT COUNT(*) AS count FROM employee_lifecycle_events WHERE employee_id='emp-job-race'",
   ).first<any>();
   assert.equal(Number(lifecycleEvents?.count || 0), 0);
+
+  const checkoutPolicy = await d1.DB.prepare(
+    "SELECT early_checkout_minutes FROM employee_checkout_policies WHERE employee_id='emp-job-race'",
+  ).first<any>();
+  assert.equal(checkoutPolicy, null);
 });
