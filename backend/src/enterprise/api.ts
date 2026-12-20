@@ -1517,16 +1517,16 @@ export async function handleEnterpriseApi(
       effectiveTo: null,
       reason: input.reason,
       changedBy: currentActor.id,
+      audit: {
+        actorId: currentActor.id,
+        actorName: currentActor.name,
+        action: "timezone:change",
+        subject: input.timezone,
+        detail: String(input.reason || ""),
+      },
     });
     if ("ok" in result && result.ok === false)
       return json({ error: result.error, code: result.code }, 400, origin);
-    await logEnterpriseAudit(env.DB, {
-      actorId: currentActor.id,
-      actorName: currentActor.name,
-      action: "timezone:change",
-      subject: input.timezone,
-      detail: String(input.reason || ""),
-    });
     return json(result, 201, origin);
   }
 

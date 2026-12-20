@@ -76,6 +76,36 @@ test("schedule assignment API commits its audit record with the schedule", async
   assert.match(audit?.detail || "", /2026-03-01/);
 });
 
+test("timezone change API commits its audit record with the history row", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  const response = await handleEnterpriseApi(
+    request("/api/enterprise/timezones", {
+      method: "POST",
+      body: JSON.stringify({
+        timezone: "Europe/Berlin",
+        effectiveFrom: "2026-03-01T00:00:00.000Z",
+        reason: "توحيد المنطقة الزمنية",
+      }),
+    }),
+    { DB: d1.DB as any },
+    owner,
+    "*",
+  );
+
+  assert.equal(response?.status, 201);
+  const history = await d1.DB.prepare(
+    "SELECT timezone,reason FROM timezone_history WHERE timezone='Europe/Berlin'",
+  ).first<any>();
+  const audit = await d1.DB.prepare(
+    "SELECT action,subject,detail FROM enterprise_audit_log WHERE action='timezone:change' AND subject='Europe/Berlin'",
+  ).first<any>();
+  assert.equal(history?.timezone, "Europe/Berlin");
+  assert.equal(history?.reason, "توحيد المنطقة الزمنية");
+  assert.equal(audit?.action, "timezone:change");
+  assert.equal(audit?.subject, "Europe/Berlin");
+});
+
 test("daily attendance uses the schedule assignment effective on the report date", async () => {
   const d1 = createTestDb();
   seed(d1);
