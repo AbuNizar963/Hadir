@@ -956,6 +956,7 @@ test("employee location and specialty changes are captured together in immutable
       id TEXT PRIMARY KEY,name TEXT NOT NULL,lat REAL NOT NULL,lng REAL NOT NULL,radius_meters REAL NOT NULL
     );
     ALTER TABLE employees ADD COLUMN specialties_json TEXT NOT NULL DEFAULT '[]';
+    ALTER TABLE employees ADD COLUMN phone TEXT NOT NULL DEFAULT '';
     INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at)
       VALUES('owner-assignment-history','owner-assignment-history','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z');
     INSERT INTO locations(id,name,lat,lng,radius_meters)
@@ -1002,7 +1003,13 @@ test("employee location and specialty changes are captured together in immutable
         authorization: `Bearer ${token}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify({ locationId: "main", specialties: [" طوارئ ", "طوارئ"] }),
+      body: JSON.stringify({
+        locationId: "main",
+        specialties: [" طوارئ ", "طوارئ"],
+        name: "موظف التاريخ بعد التعديل",
+        jobNumber: "7788",
+        phone: "0991234567",
+      }),
     }),
     { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
     {} as ExecutionContext,
@@ -1028,6 +1035,18 @@ test("employee location and specialty changes are captured together in immutable
   assert.deepEqual(data.locationNames, {
     from: "الموقع السابق",
     to: "المقر الرئيسي",
+  });
+  assert.deepEqual(data.identityChanges.name, {
+    from: "موظف التاريخ",
+    to: "موظف التاريخ بعد التعديل",
+  });
+  assert.deepEqual(data.identityChanges.job_number, {
+    from: "777",
+    to: "7788",
+  });
+  assert.deepEqual(data.identityChanges.phone, {
+    from: null,
+    to: "0991234567",
   });
 
   // Verify the persisted employee-save event can be consumed by the same
