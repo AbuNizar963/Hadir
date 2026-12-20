@@ -230,7 +230,7 @@ export type ScheduleMeta = {
   rotationDaysOff: number | null;
 };
 
-function shouldIncludeReportRow(
+export function shouldIncludeReportRow(
   row: Pick<
     FactRow,
     | "attendanceDay"
@@ -239,7 +239,7 @@ function shouldIncludeReportRow(
     | "scheduledEnd"
     | "scheduleType"
   >,
-  meta: ScheduleMeta | undefined,
+  _meta: ScheduleMeta | undefined,
   dailyReport: boolean,
   timeZone = DEFAULT_SYSTEM_TIME_ZONE,
   asOf = new Date(),
@@ -254,29 +254,26 @@ function shouldIncludeReportRow(
   )
     return false;
 
-  // Daily reports follow the canonical rotation visibility rule: a rotating
-  // employee is visible while the work block is active and on the local
-  // calendar day containing its actual end. The following day is not a
-  // reportable rotation day.
+  // A historical fact already carries the effective schedule interval for
+  // its report day. Never filter it using today's mutable employee schedule.
   if (
     dailyReport &&
-    meta &&
     String(row.scheduleType || "")
       .trim()
       .toUpperCase() === "ROTATION"
   ) {
-    return isRotationVisibleDay(
-      {
-        scheduleType: meta.scheduleType,
-        workStartTime: meta.workStartTime,
-        rotationStartDate: meta.rotationStartDate,
-        rotationDaysOn: meta.rotationDaysOn,
-        rotationDaysOff: meta.rotationDaysOff,
-      },
-      row.attendanceDay,
-      timeZone,
-      asOf,
-    );
+    if (!row.scheduledStart || !row.scheduledEnd) return false;
+    const shiftStart = new Date(row.scheduledStart);
+    const shiftEnd = new Date(row.scheduledEnd);
+    if (
+      !Number.isFinite(shiftStart.getTime()) ||
+      !Number.isFinite(shiftEnd.getTime()) ||
+      shiftEnd.getTime() < shiftStart.getTime() ||
+      asOf.getTime() < shiftStart.getTime()
+    ) return false;
+    const startDay = dayKey(shiftStart, timeZone);
+    const endDay = dayKey(shiftEnd, timeZone);
+    return row.attendanceDay >= startDay && row.attendanceDay <= endDay;
   }
 
   // Rest days, holidays, and days without a scheduled shift are not workdays.
@@ -322,43 +319,10 @@ async function filterReportableRows(
 ): Promise<FactRow[]> {
   if (!rows.length) return [];
 
-  const employeeIds = [...new Set(rows.map((row) => row.employeeId))];
-  const scheduleByEmployee = new Map<string, ScheduleMeta & { id: string }>();
-
-  // D1/SQLite has a finite bound-variable limit. A large monthly report can
-  // legitimately contain hundreds of employees, so never build one IN (...)
-  // clause containing every employee id.
-  const chunkSize = 80;
-
-  for (let offset = 0; offset < employeeIds.length; offset += chunkSize) {
-    const employeeChunk = employeeIds.slice(offset, offset + chunkSize);
-    const placeholders = employeeChunk.map(() => "?").join(",");
-
-    const result = await env.DB.prepare(
-      `SELECT
-        id,
-        schedule_type AS scheduleType,
-        work_days_json AS workDaysJson,
-        work_start_time AS workStartTime,
-        work_end_time AS workEndTime,
-        rotation_start_date AS rotationStartDate,
-        rotation_days_on AS rotationDaysOn,
-        rotation_days_off AS rotationDaysOff
-       FROM employees
-       WHERE id IN (${placeholders})`,
-    )
-      .bind(...employeeChunk)
-      .all<ScheduleMeta & { id: string }>();
-
-    for (const employee of result.results || []) {
-      scheduleByEmployee.set(String(employee.id), employee);
-    }
-  }
-
   return rows.filter((row) =>
     shouldIncludeReportRow(
       row,
-      scheduleByEmployee.get(row.employeeId),
+      undefined,
       dailyReport,
       timeZone,
       asOf,
