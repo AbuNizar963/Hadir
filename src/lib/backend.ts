@@ -1641,6 +1641,33 @@ export async function deleteBackendSpecialty(name: string) {
 export async function getBackendSystemTimeZone() {
   return request<{ timezone: string }>("/api/system/timezone");
 }
+export async function saveBackendTimeZoneChange(input: {
+  timezone: string;
+  reason: string;
+  effectiveFrom?: string;
+}) {
+  return request<{
+    change: {
+      id: string;
+      timezone: string;
+      effectiveFrom: string;
+      effectiveTo: string | null;
+      reason: string;
+      changedBy: string;
+      createdAt: string;
+    };
+  }>(
+    "/api/enterprise/timezones",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        ...input,
+        effectiveFrom: input.effectiveFrom || new Date().toISOString(),
+      }),
+    },
+    "admin",
+  );
+}
 export async function saveBackendSettings(
   settings: Partial<Settings> & { ownerPassword?: string },
 ) {
