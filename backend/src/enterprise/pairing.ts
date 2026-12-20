@@ -118,7 +118,7 @@ function findInterOccurrenceGap(
     if (previous.employeeId !== next.employeeId) continue;
     const start = previous.end.getTime();
     const end = next.start.getTime();
-    if (end > start && at > start && at < end) {
+    if (end > start && at >= start && at < end) {
       return {
         key: `${previous.occurrenceId}::${next.occurrenceId}`,
         previous,
