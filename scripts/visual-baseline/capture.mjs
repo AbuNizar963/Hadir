@@ -250,9 +250,23 @@ await context.route("**/api/**", async (route) => {
 });
 
 const page = await context.newPage();
-page.on("pageerror", (e) => console.log("PAGEERROR:", e.message));
+const reportPageErrors = [];
+page.on("pageerror", (error) => {
+  reportPageErrors.push(error.message);
+  console.error("REPORT PAGE ERROR:", error.message);
+});
 await page.goto(`${BASE}/manager/reports`, { waitUntil: "networkidle" });
 await page.waitForTimeout(2500);
+const reportPageText = await page.locator("body").innerText();
+if (reportPageErrors.length > 0) {
+  throw new Error(`Daily reports page raised runtime errors: ${reportPageErrors.join("; ")}`);
+}
+if (reportPageText.includes("تعذر عرض هذه الصفحة")) {
+  throw new Error("Daily reports page rendered the application error boundary.");
+}
+if (!reportPageText.trim()) {
+  throw new Error("Daily reports page rendered an empty document.");
+}
 await page.screenshot({ path: path.join(OUT, "daily-report-baseline.png"), fullPage: true });
 await page.locator("main").first().screenshot({ path: path.join(OUT, "daily-report-main.png") });
 await page.pdf({ path: path.join(OUT, "daily-report-baseline.pdf"), format: "A4", printBackground: true });
