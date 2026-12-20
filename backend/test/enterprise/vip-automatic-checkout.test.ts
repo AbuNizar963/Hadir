@@ -7,6 +7,7 @@ import {
   runAutomaticAttendance,
 } from "../../src/attendance-engine-automatic-commands";
 import { materializeDay } from "../../src/professional-attendance-fact-builder";
+import { handleDailyStatus } from "../../src/attendance-engine";
 import {
   trustedAttendanceShift,
 } from "../../src/attendance-engine-commands";
@@ -201,8 +202,16 @@ test("VIP 24-hour administrative checkout is retained across the day boundary", 
 test("historical VIP report facts expose derived scheduled attendance times", async () => {
   const d1 = createTestDb();
   d1.DB.exec(
-    "INSERT INTO settings(key,value) VALUES('timezone','\"Asia/Damascus\"')",
+    "INSERT INTO settings(key,value) VALUES('timezone','\"Europe/Berlin\"')",
   );
+  d1.DB.exec(`
+    INSERT INTO timezone_history(
+      id,timezone,effective_from,effective_to,reason,changed_by,created_at
+    ) VALUES(
+      'vip-historical-timezone','Asia/Damascus','2026-01-01T00:00:00.000Z',
+      NULL,'historical VIP timezone regression','owner','2026-01-01T00:00:00.000Z'
+    );
+  `);
   d1.DB.exec(
     "CREATE TABLE audit(id TEXT PRIMARY KEY,employee_id TEXT,timestamp TEXT)",
   );
@@ -226,9 +235,67 @@ test("historical VIP report facts expose derived scheduled attendance times", as
     scheduleType: "ADMIN",
     workEndTime: "17:00",
   });
+  d1.DB.exec(`
+    INSERT INTO employee_lifecycle_events(
+      id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at
+    ) VALUES('vip-historical-hire','vip-historical','HIRE','2026-04-01','{}','hire','owner','2026-04-01T00:00:00.000Z');
+  `);
+  await d1.DB.prepare(
+    "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason) VALUES(?,?,?,?,?,?,?,?,?)",
+  ).bind(
+    "vip-historical-schedule",
+    "vip-historical",
+    "2026-04-01",
+    null,
+    JSON.stringify({
+      kind: "FIXED",
+      workDays: [0, 1, 2, 3, 4, 5, 6],
+      segments: [{ start: "09:00", end: "17:00" }],
+      graceMinutes: 10,
+    }),
+    "p1",
+    "2026-04-01T00:00:00.000Z",
+    "owner",
+    "historical VIP fixture",
+  ).run();
+  await d1.DB.prepare(
+    "INSERT INTO employee_lifecycle_events(id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
+  ).bind(
+    "vip-historical-identity",
+    "vip-historical",
+    "TRANSFER",
+    "2026-04-01",
+    JSON.stringify({
+      identityChanges: {
+        name: { from: "اختبار VIP", to: "اختبار VIP" },
+        job_number: { from: "100", to: "100" },
+      },
+    }),
+    "identity history fixture",
+    "owner",
+    "2026-04-01T00:00:00.000Z",
+  ).run();
   await d1.DB.prepare(
     "UPDATE employees SET location_id='main',specialties_json=? WHERE id=?",
   ).bind(JSON.stringify(["طوارئ"]), "vip-historical").run();
+
+  const diagnosticResponse = await handleDailyStatus(
+    new Request("https://hadir.test/api/manager/daily-status?date=2026-04-04&employeeId=vip-historical"),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" },
+    { id: "owner-test", name: "مالك الاختبار", role: "owner" },
+    false,
+    "Asia/Damascus",
+    new Date("2026-04-05T06:00:00.000Z"),
+  );
+  assert.equal(diagnosticResponse.status, 200);
+  const diagnosticPayload = await diagnosticResponse.json() as any;
+  const diagnosticEmployee = diagnosticPayload.employees.find(
+    (row: any) => row.employeeId === "vip-historical",
+  );
+  assert.ok(diagnosticEmployee, "historical VIP should be in the daily status result");
+  assert.equal(diagnosticEmployee.scheduleHistoryQuality, "effective-dated");
+  assert.equal(diagnosticEmployee.nameHistoryQuality, "lifecycle-reconstructed");
+  assert.equal(diagnosticEmployee.jobNumberHistoryQuality, "lifecycle-reconstructed");
 
   const written = await materializeDay(
     { DB: d1.DB as any } as any,
@@ -242,14 +309,15 @@ test("historical VIP report facts expose derived scheduled attendance times", as
   assert.equal(written, 1);
   const fact = await d1.DB
     .prepare(
-      "SELECT check_in_at AS checkInAt,check_out_at AS checkOutAt,attendance_event_ids_json AS eventIds FROM attendance_reporting_facts WHERE attendance_day=? AND employee_id=?",
+      "SELECT check_in_at AS checkInAt,check_out_at AS checkOutAt,attendance_event_ids_json AS eventIds,timezone FROM attendance_reporting_facts WHERE attendance_day=? AND employee_id=?",
     )
     .bind("2026-04-04", "vip-historical")
-    .first<{ checkInAt: string | null; checkOutAt: string | null; eventIds: string }>();
+    .first<{ checkInAt: string | null; checkOutAt: string | null; eventIds: string; timezone: string }>();
 
   assert.equal(fact?.checkInAt, "2026-04-04T06:00:00.000Z");
   assert.equal(fact?.checkOutAt, "2026-04-04T14:00:00.000Z");
   assert.equal(fact?.eventIds, "[]");
+  assert.equal(fact?.timezone, "Asia/Damascus");
 
   const baselineEvent = await d1.DB.prepare(
     "SELECT effective_date AS effectiveDate,data_json AS dataJson FROM employee_lifecycle_events WHERE employee_id=? AND event_type='TRANSFER' ORDER BY created_at DESC LIMIT 1",

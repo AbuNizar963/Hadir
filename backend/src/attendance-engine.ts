@@ -9,6 +9,7 @@ import {
   type ApprovedPermissionInterval,
 } from "./permission-intervals";
 import { getAdministrativeWorkDays, getRotationScheduleConfiguration, isAdministrativeWorkDaysConfigurationValid } from "./attendance-period";
+import { resolveTimeZoneAt } from "./enterprise/repository";
 type Env = {
   DB: D1Database;
   APP_ORIGIN?: string;
@@ -85,6 +86,7 @@ type EmployeeRow = {
   id: string;
   name: string;
   jobNumber: string;
+  phone?: string | null;
   status: string;
   scheduleType: string;
   workStartTime: string | null;
@@ -100,7 +102,244 @@ type EmployeeRow = {
   isVip: number | null;
   autoCheckIn: number | null;
   autoCheckOut: number | null;
+  scheduleHistoryQuality?: "current-day" | "effective-dated" | "unverified";
+  nameHistoryQuality?: "current-day" | "lifecycle-reconstructed" | "unverified";
+  jobNumberHistoryQuality?: "current-day" | "lifecycle-reconstructed" | "unverified";
+  phoneHistoryQuality?: "current-day" | "lifecycle-reconstructed" | "unverified";
 };
+/**
+ * Apply an effective-dated schedule snapshot without consulting mutable
+ * employee schedule columns. Invalid or incomplete snapshots are rejected so
+ * callers can distinguish missing history from a valid historical schedule.
+ */
+export function applyHistoricalScheduleAssignment<T extends EmployeeRow>(
+  employee: T,
+  scheduleJson: string,
+): T {
+  let snapshot: Record<string, any>;
+  try {
+    const parsed: unknown = JSON.parse(scheduleJson);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return employee;
+    snapshot = parsed as Record<string, any>;
+  } catch {
+    return employee;
+  }
+
+  const next = { ...employee };
+  const kind = String(snapshot.kind || "").trim().toUpperCase();
+  const segments = Array.isArray(snapshot.segments) ? snapshot.segments : [];
+  if (segments.length !== 1) return employee;
+  const firstSegment = segments[0] &&
+    typeof segments[0] === "object" &&
+    !Array.isArray(segments[0])
+      ? segments[0] as Record<string, unknown>
+      : undefined;
+  const validClockTime = (value: unknown) =>
+    typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+
+  if (kind === "ROTATION") {
+    const rotation = snapshot.rotation;
+    if (!rotation || typeof rotation !== "object" || Array.isArray(rotation)) return employee;
+    const anchorDate = String(rotation.anchorDate || "");
+    const startTime = rotation.startTime ?? firstSegment?.start;
+    const onDays = Number(rotation.onDays);
+    const offDays = Number(rotation.offDays);
+    const grace = Number(snapshot.graceMinutes);
+    const dailyAttendanceEnabled = rotation.dailyAttendanceEnabled;
+    const dailyAttendanceGrace = Number(rotation.dailyAttendanceGraceMinutes);
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(anchorDate) ||
+      !Number.isFinite(Date.parse(anchorDate + "T00:00:00.000Z")) ||
+      new Date(anchorDate + "T00:00:00.000Z").toISOString().slice(0, 10) !== anchorDate ||
+      !validClockTime(startTime) ||
+      !Number.isInteger(onDays) || onDays < 1 || onDays > 31 ||
+      !Number.isInteger(offDays) || offDays < 0 || offDays > 31 ||
+      !Number.isInteger(grace) || grace < 0 || grace > 180 ||
+      typeof dailyAttendanceEnabled !== "boolean" ||
+      !Number.isInteger(dailyAttendanceGrace) || dailyAttendanceGrace < 0 || dailyAttendanceGrace > 180
+    ) return employee;
+    next.scheduleType = "ROTATION";
+    next.rotationStartDate = anchorDate;
+    next.rotationDaysOn = onDays;
+    next.rotationDaysOff = offDays;
+    next.workStartTime = String(startTime);
+    next.gracePeriodMinutes = grace;
+    next.rotationDailyAttendanceEnabled = dailyAttendanceEnabled ? 1 : 0;
+    if (rotation.dailyAttendanceTime == null || rotation.dailyAttendanceTime === "") {
+      if (dailyAttendanceEnabled) return employee;
+      next.rotationDailyAttendanceTime = null;
+    } else if (validClockTime(rotation.dailyAttendanceTime)) {
+      next.rotationDailyAttendanceTime = String(rotation.dailyAttendanceTime);
+    } else {
+      return employee;
+    }
+    next.rotationDailyAttendanceGraceMinutes = dailyAttendanceGrace;
+    return next;
+  }
+
+  if (kind === "FIXED" || kind === "ADMIN") {
+    const start = firstSegment?.start;
+    const end = firstSegment?.end;
+    const grace = Number(snapshot.graceMinutes);
+    if (
+      !validClockTime(start) ||
+      !validClockTime(end) ||
+      !Array.isArray(snapshot.workDays) ||
+      !snapshot.workDays.length ||
+      !Number.isInteger(grace) || grace < 0 || grace > 180
+    ) {
+      return employee;
+    }
+    const workDays = snapshot.workDays.map(Number);
+    if (workDays.some((day: number) => !Number.isInteger(day) || day < 0 || day > 6)) {
+      return employee;
+    }
+    next.scheduleType = "ADMIN";
+    next.workStartTime = String(start);
+    next.workEndTime = String(end);
+    next.workDaysJson = JSON.stringify([...new Set(workDays)]);
+    if (Number.isFinite(grace) && grace >= 0 && grace <= 180) {
+      next.gracePeriodMinutes = grace;
+    }
+    return next;
+  }
+
+  return employee;
+}
+
+/**
+ * Resolve employment eligibility from the immutable lifecycle ledger.
+ * Unknown event types do not change status; missing history uses the stored
+ * status and is never backfilled with an invented employment date.
+ */
+export function resolveEmployeeStatusOnDay(
+  events: Array<{
+    id: string;
+    eventType: string;
+    effectiveDate: string;
+    createdAt?: string;
+  }>,
+  day: string,
+  fallback: string,
+  currentDay = day,
+): string {
+  const ordered = [...events].sort(
+    (a, b) =>
+      String(b.effectiveDate).localeCompare(String(a.effectiveDate)) ||
+      String(b.createdAt || "").localeCompare(String(a.createdAt || "")) ||
+      String(b.id || "").localeCompare(String(a.id || "")),
+  );
+  const statusFor = (eventType: string): string | null => {
+    const type = String(eventType || "").toUpperCase();
+    if (["HIRE", "START", "RESUME", "RETURN", "REHIRE"].includes(type)) return "active";
+    if (["SUSPEND", "LEAVE"].includes(type)) return "suspended";
+    if (type === "TERMINATE") return "terminated";
+    return null;
+  };
+  for (const event of ordered) {
+    if (String(event.effectiveDate || "") > day) continue;
+    const status = statusFor(event.eventType);
+    if (status) return status;
+  }
+  const firstStatusEvent = [...events]
+    .filter((event) => statusFor(event.eventType) !== null)
+    .sort(
+      (a, b) =>
+        String(a.effectiveDate).localeCompare(String(b.effectiveDate)) ||
+        String(a.createdAt || "").localeCompare(String(b.createdAt || "")) ||
+        String(a.id || "").localeCompare(String(b.id || "")),
+    )[0];
+  const firstType = String(firstStatusEvent?.eventType || "").toUpperCase();
+  if (["HIRE", "START", "RESUME", "RETURN"].includes(firstType)) return "suspended";
+  if (firstType === "REHIRE") return "terminated";
+  if (firstType === "TERMINATE") return fallback === "suspended" ? "suspended" : "active";
+  if (["SUSPEND", "LEAVE"].includes(firstType)) return "active";
+  // A current status is not evidence of employment eligibility on an earlier
+  // date. Without a status event, retain only the current-day fallback.
+  return day === currentDay ? fallback : "unverified";
+}
+
+/**
+ * Reconstruct display identity by reversing only identity changes that became
+ * effective after the requested day. Missing historical values remain unknown
+ * (empty) rather than being fabricated from today's employee record.
+ */
+export function reconstructEmployeeIdentityOnDay<
+  T extends { name: string; jobNumber: string; phone?: string | null },
+>(
+  employee: T,
+  events: Array<{ eventType: string; effectiveDate: string; dataJson: string; createdAt?: string; id?: string }>,
+  day: string,
+  currentDay: string,
+): T & {
+  nameHistoryQuality: "current-day" | "lifecycle-reconstructed" | "unverified";
+  jobNumberHistoryQuality: "current-day" | "lifecycle-reconstructed" | "unverified";
+  phoneHistoryQuality: "current-day" | "lifecycle-reconstructed" | "unverified";
+} {
+  const identity = { ...employee };
+  let hasNameHistory = false;
+  let hasJobNumberHistory = false;
+  let hasPhoneHistory = false;
+  const ordered = [...events].sort(
+    (a, b) =>
+      String(b.effectiveDate).localeCompare(String(a.effectiveDate)) ||
+      String(b.createdAt || "").localeCompare(String(a.createdAt || "")) ||
+      String(b.id || "").localeCompare(String(a.id || "")),
+  );
+  for (const event of ordered) {
+    const reverseChange = String(event.effectiveDate || "") > day;
+    let payload: unknown;
+    try {
+      payload = JSON.parse(String(event.dataJson || "{}"));
+    } catch {
+      continue;
+    }
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) continue;
+    const changes = (payload as Record<string, unknown>).identityChanges;
+    if (!changes || typeof changes !== "object" || Array.isArray(changes)) continue;
+    const identityChanges = changes as Record<string, unknown>;
+    const nameChange = identityChanges.name;
+    if (nameChange && typeof nameChange === "object" && !Array.isArray(nameChange)) {
+      hasNameHistory = true;
+    }
+    const jobNumberChangeForHistory = identityChanges.job_number;
+    if (jobNumberChangeForHistory && typeof jobNumberChangeForHistory === "object" &&
+        !Array.isArray(jobNumberChangeForHistory)) {
+      hasJobNumberHistory = true;
+    }
+    const phoneChange = identityChanges.phone;
+    if (phoneChange && typeof phoneChange === "object" && !Array.isArray(phoneChange)) {
+      hasPhoneHistory = true;
+    }
+    if (!reverseChange) continue;
+    if (nameChange && typeof nameChange === "object" && !Array.isArray(nameChange) &&
+        Object.prototype.hasOwnProperty.call(nameChange, "from")) {
+      identity.name = String((nameChange as Record<string, unknown>).from ?? "");
+    }
+    const jobNumberChange = identityChanges.job_number;
+    if (jobNumberChange && typeof jobNumberChange === "object" && !Array.isArray(jobNumberChange) &&
+        Object.prototype.hasOwnProperty.call(jobNumberChange, "from")) {
+      identity.jobNumber = String((jobNumberChange as Record<string, unknown>).from ?? "");
+    }
+    if (phoneChange && typeof phoneChange === "object" && !Array.isArray(phoneChange) &&
+        Object.prototype.hasOwnProperty.call(phoneChange, "from")) {
+      identity.phone = String((phoneChange as Record<string, unknown>).from ?? "");
+    }
+  }
+  return {
+    ...identity,
+    nameHistoryQuality: day === currentDay
+      ? "current-day"
+      : hasNameHistory ? "lifecycle-reconstructed" : "unverified",
+    jobNumberHistoryQuality: day === currentDay
+      ? "current-day"
+      : hasJobNumberHistory ? "lifecycle-reconstructed" : "unverified",
+    phoneHistoryQuality: day === currentDay
+      ? "current-day"
+      : hasPhoneHistory ? "lifecycle-reconstructed" : "unverified",
+  };
+}
+
 type DailyStatusStoredRow = {
   employeeId: string;
   status: string;
@@ -488,22 +727,45 @@ export async function handleDailyStatus(
     !["owner", "manager", "supervisor", "staff"].includes(String(actor.role))
   )
     return json({ error: "غير مصرح" }, 403);
-  const timezone =
+  const configuredTimezone =
     timezoneOverride ||
     (await getConfiguredSystemTimeZone(
       env.DB,
       env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
     ));
   const evaluationTime = asOfOverride || new Date();
-  const url = new URL(req.url),
-    requestedDay = String(url.searchParams.get("date") || "").trim(),
-    day = /^\d{4}-\d{2}-\d{2}$/.test(requestedDay)
-      ? requestedDay
-      : dayKey(evaluationTime, timezone),
-    nextDay = addDays(day, 1),
-    requestedEmployeeId = String(
-      url.searchParams.get("employeeId") || "",
-    ).trim();
+  const url = new URL(req.url);
+  const requestedDay = String(url.searchParams.get("date") || "").trim();
+  const hasRequestedDay = /^\d{4}-\d{2}-\d{2}$/.test(requestedDay);
+  let timezone = configuredTimezone;
+  // A date-only report needs one deterministic calendar zone. Resolve the
+  // zone effective at UTC noon on that date (or at evaluation time for today)
+  // so historical reports do not silently inherit today's system setting.
+  // Explicit test/caller overrides remain authoritative.
+  if (!timezoneOverride) {
+    const isCurrentRequestedDay =
+      hasRequestedDay && requestedDay === dayKey(evaluationTime, configuredTimezone);
+    const timezoneReference =
+      hasRequestedDay && !isCurrentRequestedDay
+        ? new Date(`${requestedDay}T12:00:00.000Z`)
+        : evaluationTime;
+    try {
+      const historicalZone = await resolveTimeZoneAt(
+        env.DB,
+        timezoneReference.toISOString(),
+        configuredTimezone,
+      );
+      timezone = historicalZone.timezone;
+    } catch {
+      // Older isolated databases may not yet have the enterprise history table.
+      timezone = configuredTimezone;
+    }
+  }
+  const day = hasRequestedDay ? requestedDay : dayKey(evaluationTime, timezone);
+  const nextDay = addDays(day, 1);
+  const requestedEmployeeId = String(
+    url.searchParams.get("employeeId") || "",
+  ).trim();
   try {
     const resetCutoff = await env.DB.prepare(
       "SELECT value FROM settings WHERE key='operational.reset_from_day' LIMIT 1",
@@ -514,16 +776,30 @@ export async function handleDailyStatus(
         total: 0, counts: {}, rosterCounts: {}, employees: [], restEmployees: [],
       });
     }
+    const employeeColumnRows = await env.DB.prepare(
+      "PRAGMA table_info(employees)",
+    ).all<{ name: string }>();
+    const hasPhoneColumn = (employeeColumnRows.results || []).some(
+      (column) => column.name === "phone",
+    );
     const employeeQuery = await env.DB.prepare(
-      "SELECT e.id,e.name,e.job_number AS jobNumber,e.status,e.schedule_type AS scheduleType,e.work_start_time AS workStartTime,e.work_end_time AS workEndTime,e.work_days_json AS workDaysJson,e.rotation_start_date AS rotationStartDate,e.rotation_days_on AS rotationDaysOn,e.rotation_days_off AS rotationDaysOff,e.rotation_daily_attendance_enabled AS rotationDailyAttendanceEnabled,e.rotation_daily_attendance_time AS rotationDailyAttendanceTime,e.rotation_daily_attendance_grace_minutes AS rotationDailyAttendanceGraceMinutes,e.grace_period_minutes AS gracePeriodMinutes,e.is_vip AS isVip,e.auto_check_in AS autoCheckIn,e.auto_check_out AS autoCheckOut FROM employees e WHERE (e.status='active' OR EXISTS (SELECT 1 FROM attendance a WHERE a.employee_id=e.id AND a.timestamp>=? AND a.timestamp<?)) AND (? != 'staff' OR e.id=?) AND e.id=COALESCE(NULLIF(?, ''), e.id) ORDER BY e.name",
+      `SELECT e.id,e.name,e.job_number AS jobNumber,
+              ${hasPhoneColumn ? "e.phone" : "NULL"} AS phone,
+              e.status,e.schedule_type AS scheduleType,
+              e.work_start_time AS workStartTime,e.work_end_time AS workEndTime,
+              e.work_days_json AS workDaysJson,e.rotation_start_date AS rotationStartDate,
+              e.rotation_days_on AS rotationDaysOn,e.rotation_days_off AS rotationDaysOff,
+              e.rotation_daily_attendance_enabled AS rotationDailyAttendanceEnabled,
+              e.rotation_daily_attendance_time AS rotationDailyAttendanceTime,
+              e.rotation_daily_attendance_grace_minutes AS rotationDailyAttendanceGraceMinutes,
+              e.grace_period_minutes AS gracePeriodMinutes,e.is_vip AS isVip,
+              e.auto_check_in AS autoCheckIn,e.auto_check_out AS autoCheckOut
+         FROM employees e
+        WHERE (? != 'staff' OR e.id=?)
+          AND e.id=COALESCE(NULLIF(?, ''), e.id)
+        ORDER BY e.name`,
     )
-      .bind(
-        localDateTimeUtc(day, "00:00", timezone).toISOString(),
-        localDateTimeUtc(nextDay, "00:00", timezone).toISOString(),
-        String(actor.role),
-        String(actor.id),
-        requestedEmployeeId,
-      )
+      .bind(String(actor.role), String(actor.id), requestedEmployeeId)
       .all<EmployeeRow>();
     const requestQuery = await env.DB.prepare(
       `
@@ -734,7 +1010,160 @@ export async function handleDailyStatus(
       if (id && !latestEscapeByEmployee.has(id))
         latestEscapeByEmployee.set(id, row);
     }
-    const employees = employeeQuery.results || [];
+    const currentEmployees = employeeQuery.results || [];
+    const employeeIds = currentEmployees.map((employee) => String(employee.id));
+    const lifecycleByEmployee = new Map<string, Array<{
+      id: string;
+      eventType: string;
+      effectiveDate: string;
+      dataJson: string;
+      createdAt: string;
+    }>>();
+    const lifecycleTable = await env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='employee_lifecycle_events' LIMIT 1",
+    ).first<{ name: string }>();
+    for (let offset = 0; lifecycleTable && offset < employeeIds.length; offset += 80) {
+      const chunk = employeeIds.slice(offset, offset + 80);
+      if (!chunk.length) continue;
+      const placeholders = chunk.map(() => "?").join(",");
+      const lifecycleRows = await env.DB.prepare(
+        `SELECT id,employee_id AS employeeId,event_type AS eventType,
+                effective_date AS effectiveDate,data_json AS dataJson,created_at AS createdAt
+           FROM employee_lifecycle_events
+          WHERE employee_id IN (${placeholders})
+            AND effective_date<=?
+          ORDER BY employee_id ASC,effective_date ASC,created_at ASC,id ASC`,
+      ).bind(...chunk, dayKey(evaluationTime, timezone)).all<{
+        id: string;
+        employeeId: string;
+        eventType: string;
+        effectiveDate: string;
+        dataJson: string;
+        createdAt: string;
+      }>();
+      for (const row of lifecycleRows.results || []) {
+        const id = String(row.employeeId);
+        const events = lifecycleByEmployee.get(id) || [];
+        events.push(row);
+        lifecycleByEmployee.set(id, events);
+      }
+    }
+    const attendanceOnDayRows = await env.DB.prepare(
+      `SELECT DISTINCT employee_id AS employeeId
+         FROM attendance
+        WHERE timestamp>=? AND timestamp<?
+          AND employee_id=COALESCE(NULLIF(?, ''), employee_id)`,
+    ).bind(
+      localDateTimeUtc(day, "00:00", timezone).toISOString(),
+      localDateTimeUtc(nextDay, "00:00", timezone).toISOString(),
+      requestedEmployeeId,
+    ).all<{ employeeId: string }>();
+    const attendanceOnDay = new Set(
+      (attendanceOnDayRows.results || []).map((row) => String(row.employeeId)),
+    );
+    // Immutable enterprise CHECK_IN/CHECK_OUT events are also evidence that
+    // an employee was present on a historical day, even when the legacy
+    // attendance compatibility table has no corresponding row.
+    const rawEventsTable = await env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='raw_time_events' LIMIT 1",
+    ).first<{ name: string }>();
+    if (rawEventsTable) {
+      const rangeStart = new Date(
+        localDateTimeUtc(day, "00:00", timezone).getTime() - 24 * 60 * 60 * 1000,
+      ).toISOString();
+      const rangeEnd = new Date(
+        localDateTimeUtc(nextDay, "00:00", timezone).getTime() + 24 * 60 * 60 * 1000,
+      ).toISOString();
+      const rawAttendanceRows = await env.DB.prepare(
+        `SELECT employee_id AS employeeId,occurred_at AS occurredAt,timezone
+           FROM raw_time_events
+          WHERE occurred_at>=? AND occurred_at<?
+            AND event_type IN ('CHECK_IN','CHECK_OUT')
+            AND employee_id=COALESCE(NULLIF(?, ''), employee_id)`,
+      ).bind(rangeStart, rangeEnd, requestedEmployeeId).all<{
+        employeeId: string;
+        occurredAt: string;
+        timezone: string;
+      }>();
+      for (const row of rawAttendanceRows.results || []) {
+        const timestamp = new Date(String(row.occurredAt || ""));
+        if (
+          Number.isFinite(timestamp.getTime()) &&
+          dayKey(timestamp, String(row.timezone || timezone)) === day
+        ) {
+          attendanceOnDay.add(String(row.employeeId));
+        }
+      }
+    }
+    const scheduleTable = await env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='schedule_assignments' LIMIT 1",
+    ).first<{ name: string }>();
+    const scheduleRows = scheduleTable
+      ? await env.DB.prepare(
+          `SELECT employee_id AS employeeId,schedule_json AS scheduleJson
+             FROM schedule_assignments
+            WHERE effective_from<=?
+              AND (effective_to IS NULL OR effective_to>=?)
+              AND employee_id=COALESCE(NULLIF(?, ''), employee_id)
+            ORDER BY employee_id ASC,effective_from DESC`,
+        ).bind(day, day, requestedEmployeeId).all<{
+          employeeId: string;
+          scheduleJson: string;
+        }>()
+      : { results: [] as Array<{ employeeId: string; scheduleJson: string }> };
+    const historicalScheduleByEmployee = new Map<string, string>();
+    for (const row of scheduleRows.results || []) {
+      const id = String(row.employeeId || "");
+      if (id && !historicalScheduleByEmployee.has(id)) {
+        historicalScheduleByEmployee.set(id, String(row.scheduleJson || ""));
+      }
+    }
+    const employees = currentEmployees
+      .map((employee) => {
+        const id = String(employee.id);
+        const fallbackStatus = String(employee.status || "").toLowerCase() === "inactive" ||
+          String(employee.status || "").toLowerCase() === "terminated"
+          ? "terminated"
+          : String(employee.status || "").toLowerCase() === "suspended"
+            ? "suspended"
+            : "active";
+        const status = resolveEmployeeStatusOnDay(
+          lifecycleByEmployee.get(id) || [],
+          day,
+          fallbackStatus,
+          dayKey(evaluationTime, timezone),
+        );
+        const scheduleJson = historicalScheduleByEmployee.get(id);
+        const scheduleCandidate = scheduleJson
+          ? applyHistoricalScheduleAssignment(employee, scheduleJson)
+          : employee;
+        const hasValidScheduleHistory = Boolean(scheduleJson) &&
+          scheduleCandidate !== employee;
+        const scheduleHistoryQuality = hasValidScheduleHistory
+          ? "effective-dated" as const
+          : !scheduleJson && day === dayKey(evaluationTime, timezone)
+            ? "current-day" as const
+            : "unverified" as const;
+        const scheduledEmployee = scheduleHistoryQuality === "unverified"
+          ? {
+              ...employee,
+              scheduleType: "UNVERIFIED",
+              workStartTime: null,
+              workEndTime: null,
+              workDaysJson: "[]",
+            }
+          : scheduleCandidate;
+        const historicalIdentity = reconstructEmployeeIdentityOnDay(
+          scheduledEmployee,
+          lifecycleByEmployee.get(id) || [],
+          day,
+          dayKey(evaluationTime, timezone),
+        );
+        return { ...historicalIdentity, status, scheduleHistoryQuality };
+      })
+      .filter((employee) =>
+        employee.status === "active" || attendanceOnDay.has(String(employee.id)),
+      );
     const requests = [...(requestQuery.results || []), ...hrLeaveRequests];
     const permissionIntervalsByEmployee = new Map<
       string,
@@ -838,6 +1267,7 @@ export async function handleDailyStatus(
       }
     }
     const reportEmployees = scopedEmployees.filter((employee) => {
+      if (employee.scheduleHistoryQuality === "unverified") return true;
       const currentSchedule = scheduleFor(employee, day, timezone);
       if (currentSchedule.work) return true;
       if (String(employee.scheduleType || "").toUpperCase() !== "ROTATION") {
@@ -1356,6 +1786,11 @@ export async function handleDailyStatus(
         status,
         statusLabel: statusLabel(status),
         scheduleType: String(employee.scheduleType || "ADMIN").toUpperCase(),
+        scheduleHistoryQuality: employee.scheduleHistoryQuality || "current-day",
+        nameHistoryQuality: employee.nameHistoryQuality || "current-day",
+        jobNumberHistoryQuality: employee.jobNumberHistoryQuality || "current-day",
+        phone: String(employee.phone || ""),
+        phoneHistoryQuality: employee.phoneHistoryQuality || "current-day",
         checkInAt: centralCheckInAt,
         checkOutAt: centralCheckOutAt,
         rotationPeriodCheckInAt,

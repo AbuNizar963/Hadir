@@ -1,5 +1,6 @@
-import { handleDailyStatus, isRotationVisibleDay } from "./attendance-engine";
+import { handleDailyStatus } from "./attendance-engine";
 import { localDateTime } from "./attendance-period";
+import { dayKey } from "./enterprise/time";
 import {
   DEFAULT_SYSTEM_TIME_ZONE,
   getConfiguredSystemTimeZone,
@@ -230,7 +231,7 @@ export type ScheduleMeta = {
   rotationDaysOff: number | null;
 };
 
-function shouldIncludeReportRow(
+export function shouldIncludeReportRow(
   row: Pick<
     FactRow,
     | "attendanceDay"
@@ -238,8 +239,9 @@ function shouldIncludeReportRow(
     | "scheduledStart"
     | "scheduledEnd"
     | "scheduleType"
+    | "timezone"
   >,
-  meta: ScheduleMeta | undefined,
+  _meta: ScheduleMeta | undefined,
   dailyReport: boolean,
   timeZone = DEFAULT_SYSTEM_TIME_ZONE,
   asOf = new Date(),
@@ -254,29 +256,27 @@ function shouldIncludeReportRow(
   )
     return false;
 
-  // Daily reports follow the canonical rotation visibility rule: a rotating
-  // employee is visible while the work block is active and on the local
-  // calendar day containing its actual end. The following day is not a
-  // reportable rotation day.
+  // A historical fact already carries the effective schedule interval for
+  // its report day. Never filter it using today's mutable employee schedule.
   if (
     dailyReport &&
-    meta &&
     String(row.scheduleType || "")
       .trim()
       .toUpperCase() === "ROTATION"
   ) {
-    return isRotationVisibleDay(
-      {
-        scheduleType: meta.scheduleType,
-        workStartTime: meta.workStartTime,
-        rotationStartDate: meta.rotationStartDate,
-        rotationDaysOn: meta.rotationDaysOn,
-        rotationDaysOff: meta.rotationDaysOff,
-      },
-      row.attendanceDay,
-      timeZone,
-      asOf,
-    );
+    if (!row.scheduledStart || !row.scheduledEnd) return false;
+    const shiftStart = new Date(row.scheduledStart);
+    const shiftEnd = new Date(row.scheduledEnd);
+    if (
+      !Number.isFinite(shiftStart.getTime()) ||
+      !Number.isFinite(shiftEnd.getTime()) ||
+      shiftEnd.getTime() < shiftStart.getTime() ||
+      asOf.getTime() < shiftStart.getTime()
+    ) return false;
+    const rowTimezone = String(row.timezone || timeZone);
+    const startDay = dayKey(shiftStart, rowTimezone);
+    const endDay = dayKey(shiftEnd, rowTimezone);
+    return row.attendanceDay >= startDay && row.attendanceDay <= endDay;
   }
 
   // Rest days, holidays, and days without a scheduled shift are not workdays.
@@ -305,6 +305,7 @@ export function isReportableEmployeeDay(
       scheduledStart,
       scheduledEnd,
       scheduleType: meta?.scheduleType || "",
+      timezone: timeZone,
     },
     meta,
     dailyReport,
@@ -314,7 +315,7 @@ export function isReportableEmployeeDay(
 }
 
 async function filterReportableRows(
-  env: Env,
+  _env: Env,
   rows: FactRow[],
   dailyReport: boolean,
   timeZone = DEFAULT_SYSTEM_TIME_ZONE,
@@ -322,43 +323,10 @@ async function filterReportableRows(
 ): Promise<FactRow[]> {
   if (!rows.length) return [];
 
-  const employeeIds = [...new Set(rows.map((row) => row.employeeId))];
-  const scheduleByEmployee = new Map<string, ScheduleMeta & { id: string }>();
-
-  // D1/SQLite has a finite bound-variable limit. A large monthly report can
-  // legitimately contain hundreds of employees, so never build one IN (...)
-  // clause containing every employee id.
-  const chunkSize = 80;
-
-  for (let offset = 0; offset < employeeIds.length; offset += chunkSize) {
-    const employeeChunk = employeeIds.slice(offset, offset + chunkSize);
-    const placeholders = employeeChunk.map(() => "?").join(",");
-
-    const result = await env.DB.prepare(
-      `SELECT
-        id,
-        schedule_type AS scheduleType,
-        work_days_json AS workDaysJson,
-        work_start_time AS workStartTime,
-        work_end_time AS workEndTime,
-        rotation_start_date AS rotationStartDate,
-        rotation_days_on AS rotationDaysOn,
-        rotation_days_off AS rotationDaysOff
-       FROM employees
-       WHERE id IN (${placeholders})`,
-    )
-      .bind(...employeeChunk)
-      .all<ScheduleMeta & { id: string }>();
-
-    for (const employee of result.results || []) {
-      scheduleByEmployee.set(String(employee.id), employee);
-    }
-  }
-
   return rows.filter((row) =>
     shouldIncludeReportRow(
       row,
-      scheduleByEmployee.get(row.employeeId),
+      undefined,
       dailyReport,
       timeZone,
       asOf,
@@ -1226,9 +1194,27 @@ export async function buildProfessionalAttendanceReport(
     options.liveStatusPayload !== undefined,
   );
   let sourceRows = await loadFacts(env, from, to, employeeId);
-  const employeeFilter = employeeId ? " AND employee_id=?" : "";
+  const employeeFilter = employeeId ? " AND fact.employee_id=?" : "";
   const staleQuery = env.DB.prepare(
-    `SELECT 1 AS stale FROM attendance_reporting_facts WHERE attendance_day>=? AND attendance_day<=? AND (COALESCE(timezone,'')<>? OR calculation_version<>?)${employeeFilter} LIMIT 1`,
+    `SELECT 1 AS stale
+       FROM attendance_reporting_facts AS fact
+      WHERE fact.attendance_day>=?
+        AND fact.attendance_day<=?
+        AND (
+          fact.calculation_version<>?
+          OR COALESCE(fact.timezone,'')<>COALESCE(
+            (
+              SELECT history.timezone
+                FROM timezone_history AS history
+               WHERE history.effective_from<=(fact.attendance_day || 'T12:00:00.000Z')
+                 AND (history.effective_to IS NULL OR history.effective_to>(fact.attendance_day || 'T12:00:00.000Z'))
+               ORDER BY history.effective_from DESC
+               LIMIT 1
+            ),
+            ?
+          )
+        )${employeeFilter}
+      LIMIT 1`,
   );
   // The current-day attendance-center report is built from its canonical
   // live snapshot. Do not block it because a persisted projection for today
@@ -1241,13 +1227,13 @@ export async function buildProfessionalAttendanceReport(
           .bind(
             from,
             to,
-            timezone,
             PROFESSIONAL_FACT_CALCULATION_VERSION,
+            timezone,
             employeeId,
           )
           .first<any>()
       : await staleQuery
-          .bind(from, to, timezone, PROFESSIONAL_FACT_CALCULATION_VERSION)
+          .bind(from, to, PROFESSIONAL_FACT_CALCULATION_VERSION, timezone)
           .first<any>();
   if (staleFact) {
     // Never delete the last known projection before its replacement has been
@@ -1272,22 +1258,39 @@ export async function buildProfessionalAttendanceReport(
     // The rebuild upserts current facts first. Only after every requested day
     // has completed successfully do we remove rows that are still stale
     // (for example, facts for employees no longer eligible on those dates).
+    const deleteEmployeeFilter = employeeId ? " AND employee_id=?" : "";
     const deleteQuery = env.DB.prepare(
-      `DELETE FROM attendance_reporting_facts WHERE attendance_day>=? AND attendance_day<=? AND (COALESCE(timezone,'')<>? OR calculation_version<>?)${employeeFilter}`,
+      `DELETE FROM attendance_reporting_facts
+        WHERE attendance_day>=?
+          AND attendance_day<=?
+          AND (
+            calculation_version<>?
+            OR COALESCE(timezone,'')<>COALESCE(
+              (
+                SELECT history.timezone
+                  FROM timezone_history AS history
+                 WHERE history.effective_from<=(attendance_reporting_facts.attendance_day || 'T12:00:00.000Z')
+                   AND (history.effective_to IS NULL OR history.effective_to>(attendance_reporting_facts.attendance_day || 'T12:00:00.000Z'))
+                 ORDER BY history.effective_from DESC
+                 LIMIT 1
+              ),
+              ?
+            )
+          )${deleteEmployeeFilter}`,
     );
     if (employeeId) {
       await deleteQuery
         .bind(
           from,
           to,
-          timezone,
           PROFESSIONAL_FACT_CALCULATION_VERSION,
+          timezone,
           employeeId,
         )
         .run();
     } else {
       await deleteQuery
-        .bind(from, to, timezone, PROFESSIONAL_FACT_CALCULATION_VERSION)
+        .bind(from, to, PROFESSIONAL_FACT_CALCULATION_VERSION, timezone)
         .run();
     }
 

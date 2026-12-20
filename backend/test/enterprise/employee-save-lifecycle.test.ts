@@ -956,6 +956,7 @@ test("employee location and specialty changes are captured together in immutable
       id TEXT PRIMARY KEY,name TEXT NOT NULL,lat REAL NOT NULL,lng REAL NOT NULL,radius_meters REAL NOT NULL
     );
     ALTER TABLE employees ADD COLUMN specialties_json TEXT NOT NULL DEFAULT '[]';
+    ALTER TABLE employees ADD COLUMN phone TEXT NOT NULL DEFAULT '';
     INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at)
       VALUES('owner-assignment-history','owner-assignment-history','x','مالك الاختبار','owner',1,'2026-01-01T00:00:00.000Z');
     INSERT INTO locations(id,name,lat,lng,radius_meters)
@@ -1002,7 +1003,13 @@ test("employee location and specialty changes are captured together in immutable
         authorization: `Bearer ${token}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify({ locationId: "main", specialties: [" طوارئ ", "طوارئ"] }),
+      body: JSON.stringify({
+        locationId: "main",
+        specialties: [" طوارئ ", "طوارئ"],
+        name: "موظف التاريخ بعد التعديل",
+        jobNumber: "7788",
+        phone: "0991234567",
+      }),
     }),
     { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" } as any,
     {} as ExecutionContext,
@@ -1019,6 +1026,14 @@ test("employee location and specialty changes are captured together in immutable
     "SELECT event_type AS eventType,data_json AS data FROM employee_lifecycle_events WHERE employee_id='emp-assignment-history' AND event_type='TRANSFER' ORDER BY created_at DESC LIMIT 1",
   ).first<any>();
   assert.equal(event?.eventType, "TRANSFER");
+  const transferEventCount = await d1.DB.prepare(
+    "SELECT COUNT(*) AS count FROM employee_lifecycle_events WHERE employee_id='emp-assignment-history' AND event_type='TRANSFER'",
+  ).first<any>();
+  assert.equal(Number(transferEventCount?.count || 0), 1, "one save must create one combined TRANSFER event");
+  const transferAuditCount = await d1.DB.prepare(
+    "SELECT COUNT(*) AS count FROM enterprise_audit_log WHERE subject='emp-assignment-history' AND action='employee:lifecycle:transfer'",
+  ).first<any>();
+  assert.equal(Number(transferAuditCount?.count || 0), 1, "one save must create one matching transfer audit entry");
   const data = JSON.parse(event?.data || "{}");
   assert.deepEqual(data.transferChanges.location_id, { from: "site-old", to: "main" });
   assert.deepEqual(data.transferChanges.specialties_json, {
@@ -1029,6 +1044,25 @@ test("employee location and specialty changes are captured together in immutable
     from: "الموقع السابق",
     to: "المقر الرئيسي",
   });
+  assert.deepEqual(data.identityChanges.name, {
+    from: "موظف التاريخ",
+    to: "موظف التاريخ بعد التعديل",
+  });
+  assert.deepEqual(data.identityChanges.job_number, {
+    from: "777",
+    to: "7788",
+  });
+  assert.deepEqual(data.identityChanges.phone, {
+    from: "",
+    to: "0991234567",
+  });
+  const identityAudit = await d1.DB.prepare(
+    "SELECT detail FROM enterprise_audit_log WHERE action='employee:lifecycle:transfer' AND subject='emp-assignment-history' ORDER BY timestamp DESC LIMIT 1",
+  ).first<{ detail: string }>();
+  assert.deepEqual(
+    JSON.parse(identityAudit?.detail || "{}").identityChanges,
+    data.identityChanges,
+  );
 
   // Verify the persisted employee-save event can be consumed by the same
   // reconstruction path used by attendance reporting.

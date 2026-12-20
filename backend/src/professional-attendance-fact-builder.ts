@@ -473,7 +473,7 @@ export async function materializeDay(
   ).first<{ value: string }>();
   if (resetCutoff?.value && day < String(resetCutoff.value).slice(0, 10)) return 0;
 
-  const timezone =
+  const configuredTimezone =
     configuredTimeZone ||
     (await getConfiguredSystemTimeZone(
       env.DB,
@@ -491,11 +491,14 @@ export async function materializeDay(
     env,
     actor,
     false,
-    timezone,
+    undefined,
     evaluationTime,
   );
   if (!response.ok) throw new Error(`تعذر حساب حالة الدوام لليوم ${day}`);
   const payload = (await response.json()) as any;
+  // Daily status resolves the effective zone for this report date from
+  // timezone_history; all event windows and persisted facts must use that zone.
+  const timezone = String(payload.timezone || configuredTimezone);
   const employees = Array.isArray(payload.employees) ? payload.employees : [];
   const filtered = employees.filter(
     (e: any) => !employeeId || String(e.employeeId) === employeeId,
@@ -618,7 +621,7 @@ export async function materializeDay(
     }
   }
 
-  const currentDay = localDayNow(timezone, evaluationTime);
+  const currentDay = localDayNow(configuredTimezone, evaluationTime);
 
   // Existing employees may predate lifecycle assignment snapshots. Capture
   // their current assignment once so future reports have a trustworthy starting
@@ -912,9 +915,30 @@ export async function materializeDay(
   }
   const eligible = filtered.filter((e: any) => {
     const createdDay = createdByEmployee.get(String(e.employeeId));
-    return !createdDay || day >= createdDay;
+    // Do not overwrite an existing historical fact with a result calculated
+    // from today's schedule when no effective-dated schedule evidence exists.
+    return (!createdDay || day >= createdDay) &&
+      e.scheduleHistoryQuality !== "unverified" &&
+      e.nameHistoryQuality !== "unverified" &&
+      e.jobNumberHistoryQuality !== "unverified";
   });
-  if (!eligible.length) return 0;
+  if (!eligible.length) {
+    const unverifiedHistoricalInputs = filtered.some((e: any) => {
+      const createdDay = createdByEmployee.get(String(e.employeeId));
+      const employeeExisted = !createdDay || day >= createdDay;
+      return employeeExisted && (
+        e.scheduleHistoryQuality === "unverified" ||
+        e.nameHistoryQuality === "unverified" ||
+        e.jobNumberHistoryQuality === "unverified"
+      );
+    });
+    if (unverifiedHistoricalInputs) {
+      throw new Error(
+        `تعذر إعادة بناء حقائق الحضور لليوم ${day}: سجل الجدول أو هوية الموظف التاريخية غير مكتمل`,
+      );
+    }
+    return 0;
+  }
   const start = localMidnightUtc(addDays(day, -7), timezone).toISOString();
   const end = localMidnightUtc(addDays(day, 8), timezone).toISOString();
   const eventsResult = employeeId
@@ -983,7 +1007,7 @@ export async function materializeDay(
     auditsByEmployee.set(id, list);
   }
   const statements: D1PreparedStatement[] = [];
-  const today = localDayNow(timezone, evaluationTime);
+  const today = localDayNow(configuredTimezone, evaluationTime);
   const quality = day === today ? "exact" : "reconstructed";
   const qualityReason =
     day === today

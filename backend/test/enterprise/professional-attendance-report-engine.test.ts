@@ -3,6 +3,7 @@ import { reconstructEmployeeAssignment } from "../../src/professional-attendance
 import assert from "node:assert/strict";
 import {
   classifyCheckOutOrigin,
+  shouldIncludeReportRow,
   resolveLiveCheckInLocation,
   findMissingFactEmployeeDays,
   findMissingFactRanges,
@@ -105,6 +106,67 @@ test("checkout origin distinguishes a real checkout event from a derived time", 
     "SCHEDULED_OR_DERIVED",
   );
   assert.equal(classifyCheckOutOrigin(null, [{ type: "check-out" }]), null);
+});
+
+test("historical rotation facts are filtered by their recorded schedule interval, not today's employee schedule", () => {
+  const fact = {
+    attendanceDay: "2026-03-04",
+    status: "PRESENT",
+    scheduledStart: "2026-03-01T06:00:00.000Z",
+    scheduledEnd: "2026-03-07T06:00:00.000Z",
+    scheduleType: "ROTATION",
+    timezone: "UTC",
+  };
+  const changedCurrentSchedule = {
+    scheduleType: "ROTATION",
+    workStartTime: "20:00",
+    workDaysJson: "[]",
+    workEndTime: null,
+    rotationStartDate: "2026-03-20",
+    rotationDaysOn: 2,
+    rotationDaysOff: 5,
+  };
+  assert.equal(
+    shouldIncludeReportRow(
+      fact,
+      changedCurrentSchedule,
+      true,
+      "UTC",
+      new Date("2026-03-08T00:00:00.000Z"),
+    ),
+    true,
+  );
+  assert.equal(
+    shouldIncludeReportRow(
+      { ...fact, attendanceDay: "2026-03-08" },
+      changedCurrentSchedule,
+      true,
+      "UTC",
+      new Date("2026-03-09T00:00:00.000Z"),
+    ),
+    false,
+  );
+});
+
+test("historical rotation visibility uses the timezone stored with the fact", () => {
+  const fact = {
+    attendanceDay: "2026-03-01",
+    status: "PRESENT",
+    scheduledStart: "2026-03-01T22:30:00.000Z",
+    scheduledEnd: "2026-03-02T01:30:00.000Z",
+    scheduleType: "ROTATION",
+    timezone: "Asia/Damascus",
+  };
+  assert.equal(
+    shouldIncludeReportRow(
+      fact,
+      undefined,
+      true,
+      "UTC",
+      new Date("2026-03-03T00:00:00.000Z"),
+    ),
+    false,
+  );
 });
 
 test("live rotation reports use the actual prior-day check-in location", () => {

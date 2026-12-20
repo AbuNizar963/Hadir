@@ -39,6 +39,216 @@ function request(path: string, init: RequestInit = {}) {
   });
 }
 
+test("daily attendance uses the schedule assignment effective on the report date", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec(`
+    INSERT INTO employee_lifecycle_events(
+      id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at
+    ) VALUES('emp-1-hire-history','emp-1','HIRE','2026-01-01','{}','hire','owner','2026-01-01T00:00:00.000Z');
+  `);
+  await d1.DB.prepare(
+    "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason) VALUES(?,?,?,?,?,?,?,?,?)",
+  ).bind(
+    "emp-1-schedule-2026",
+    "emp-1",
+    "2026-01-01",
+    null,
+    JSON.stringify({
+      kind: "FIXED",
+      workDays: [0, 1, 2, 3, 4, 5, 6],
+      segments: [{ start: "07:30", end: "15:30" }],
+      graceMinutes: 5,
+    }),
+    "p1",
+    "2026-01-01T00:00:00.000Z",
+    "owner",
+    "historical schedule regression",
+  ).run();
+
+  const response = await handleDailyStatus(
+    request("/api/manager/daily-status?date=2026-03-02"),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" },
+    owner,
+    false,
+    "Asia/Damascus",
+    new Date("2026-03-03T12:00:00.000Z"),
+  );
+  assert.equal(response.status, 200);
+  const payload = await response.json() as any;
+  const employee = payload.employees.find((row: any) => row.employeeId === "emp-1");
+  assert.ok(employee, "the employee should remain in the historical daily roster");
+  assert.equal(employee.scheduledStart, "2026-03-02T04:30:00.000Z");
+  assert.equal(employee.scheduledEnd, "2026-03-02T12:30:00.000Z");
+});
+
+test("daily attendance resolves the report timezone effective on the historical date", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec(`
+    INSERT INTO settings(key,value) VALUES('timezone','Europe/Berlin')
+      ON CONFLICT(key) DO UPDATE SET value=excluded.value;
+    INSERT INTO timezone_history(
+      id,timezone,effective_from,effective_to,reason,changed_by,created_at
+    ) VALUES(
+      'historical-report-zone','Asia/Damascus','2026-01-01T00:00:00.000Z',
+      NULL,'historical report timezone regression','owner','2026-01-01T00:00:00.000Z'
+    );
+    INSERT INTO timezone_history(
+      id,timezone,effective_from,effective_to,reason,changed_by,created_at
+    ) VALUES(
+      'current-report-zone','Europe/Berlin','2026-03-02T15:00:00.000Z',
+      NULL,'current day timezone regression','owner','2026-03-02T15:00:00.000Z'
+    );
+    INSERT INTO employee_lifecycle_events(
+      id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at
+    ) VALUES(
+      'emp-1-zone-hire','emp-1','HIRE','2026-01-01','{}','hire','owner',
+      '2026-01-01T00:00:00.000Z'
+    );
+    INSERT INTO schedule_assignments(
+      id,employee_id,effective_from,effective_to,schedule_json,policy_version,
+      created_at,created_by,reason
+    ) VALUES(
+      'emp-1-zone-schedule','emp-1','2026-01-01',NULL,
+      '{"kind":"FIXED","workDays":[0,1,2,3,4,5,6],"segments":[{"start":"07:30","end":"15:30"}],"graceMinutes":5}',
+      'p1','2026-01-01T00:00:00.000Z','owner','historical timezone regression'
+    );
+  `);
+
+  const response = await handleDailyStatus(
+    request("/api/manager/daily-status?date=2026-03-02"),
+    { DB: d1.DB as any, APP_TIMEZONE: "Europe/Berlin" },
+    owner,
+    false,
+    undefined,
+    new Date("2026-03-03T12:00:00.000Z"),
+  );
+  assert.equal(response.status, 200);
+  const payload = await response.json() as any;
+  const employee = payload.employees.find((row: any) => row.employeeId === "emp-1");
+  assert.equal(payload.timezone, "Asia/Damascus");
+  assert.equal(employee.scheduledStart, "2026-03-02T04:30:00.000Z");
+
+  const currentResponse = await handleDailyStatus(
+    request("/api/manager/daily-status?date=2026-03-03"),
+    { DB: d1.DB as any, APP_TIMEZONE: "Europe/Berlin" },
+    owner,
+    false,
+    undefined,
+    new Date("2026-03-03T12:00:00.000Z"),
+  );
+  assert.equal(currentResponse.status, 200);
+  const currentPayload = await currentResponse.json() as any;
+  assert.equal(currentPayload.timezone, "Europe/Berlin");
+  const currentEmployee = currentPayload.employees.find((row: any) => row.employeeId === "emp-1");
+  assert.equal(currentEmployee.scheduledStart, "2026-03-03T06:30:00.000Z");
+});
+
+test("daily attendance includes employees active on the report date despite current termination", async () => {
+  const d1 = createTestDb({ allowInactiveEmployeeStatus: true });
+  seed(d1);
+  d1.DB.exec(`
+    UPDATE employees SET status='inactive' WHERE id='emp-1';
+    INSERT INTO employee_lifecycle_events(
+      id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at
+    ) VALUES
+      ('emp-1-start','emp-1','START','2026-01-01','{}','start','owner','2026-01-01T00:00:00.000Z'),
+      ('emp-1-terminate','emp-1','TERMINATE','2026-03-10','{}','termination','owner','2026-03-10T00:00:00.000Z');
+  `);
+
+  const historical = await handleDailyStatus(
+    request("/api/manager/daily-status?date=2026-03-02"),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" },
+    owner,
+    false,
+    "Asia/Damascus",
+    new Date("2026-03-12T12:00:00.000Z"),
+  );
+  assert.equal(historical.status, 200);
+  const historicalPayload = await historical.json() as any;
+  assert.ok(
+    historicalPayload.employees.some((row: any) => row.employeeId === "emp-1"),
+    "employee should be included while the lifecycle ledger says active",
+  );
+
+  const afterTermination = await handleDailyStatus(
+    request("/api/manager/daily-status?date=2026-03-11"),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" },
+    owner,
+    false,
+    "Asia/Damascus",
+    new Date("2026-03-12T12:00:00.000Z"),
+  );
+  assert.equal(afterTermination.status, 200);
+  const afterTerminationPayload = await afterTermination.json() as any;
+  assert.ok(
+    !afterTerminationPayload.employees.some((row: any) => row.employeeId === "emp-1"),
+    "employee should be excluded after the effective termination date",
+  );
+});
+
+test("daily attendance reconstructs employee name and job number before later identity changes", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec(`
+    UPDATE employees SET name='الاسم الحالي',job_number='100' WHERE id='emp-1';
+    INSERT INTO employee_lifecycle_events(
+      id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at
+    ) VALUES
+      ('emp-1-start-identity','emp-1','START','2026-01-01','{}','start','owner','2026-01-01T00:00:00.000Z'),
+      ('emp-1-identity-change','emp-1','TRANSFER','2026-03-05',
+       '{"identityChanges":{"name":{"from":"الاسم السابق","to":"الاسم الحالي"},"job_number":{"from":"099","to":"100"},"phone":{"from":"0987654321","to":"0991234567"}}}',
+       'identity update','owner','2026-03-05T00:00:00.000Z');
+  `);
+
+  const response = await handleDailyStatus(
+    request("/api/manager/daily-status?date=2026-03-02"),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" },
+    owner,
+    false,
+    "Asia/Damascus",
+    new Date("2026-03-12T12:00:00.000Z"),
+  );
+  assert.equal(response.status, 200);
+  const payload = await response.json() as any;
+  const employee = payload.employees.find((row: any) => row.employeeId === "emp-1");
+  assert.ok(employee);
+  assert.equal(employee.employeeName, "الاسم السابق");
+  assert.equal(employee.jobNumber, "099");
+  assert.equal(employee.nameHistoryQuality, "lifecycle-reconstructed");
+  assert.equal(employee.jobNumberHistoryQuality, "lifecycle-reconstructed");
+  assert.equal(employee.phone, "0987654321");
+  assert.equal(employee.phoneHistoryQuality, "lifecycle-reconstructed");
+});
+
+test("historical daily status refuses to substitute today's schedule when no snapshot exists", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec(`
+    INSERT INTO employee_lifecycle_events(
+      id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at
+    ) VALUES('emp-1-hire-history','emp-1','HIRE','2026-01-01','{}','hire','owner','2026-01-01T00:00:00.000Z');
+  `);
+  const response = await handleDailyStatus(
+    request("/api/manager/daily-status?date=2026-03-02"),
+    { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" },
+    owner,
+    false,
+    "Asia/Damascus",
+    new Date("2026-03-12T12:00:00.000Z"),
+  );
+  assert.equal(response.status, 200);
+  const payload = await response.json() as any;
+  const employee = payload.employees.find((row: any) => row.employeeId === "emp-1");
+  assert.ok(employee, "keep the row visible so the missing evidence can be corrected");
+  assert.equal(employee.scheduleHistoryQuality, "unverified");
+  assert.equal(employee.nameHistoryQuality, "unverified");
+  assert.equal(employee.jobNumberHistoryQuality, "unverified");
+  assert.equal(employee.status, "INVALID");
+  assert.equal(employee.scheduledStart, null);
+});
+
 test("enterprise API rejects anonymous access", async () => {
   const d1 = createTestDb();
   seed(d1);

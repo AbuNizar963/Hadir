@@ -253,6 +253,15 @@ function scheduleSnapshot(employee: any, body: Record<string, any>) {
       offDays: Number(body.rotationDaysOff ?? employee.rotation_days_off ?? 4),
       startTime: start,
       shiftDurationMinutes: onDays * 24 * 60,
+      dailyAttendanceEnabled: Number(
+        body.rotationDailyAttendanceEnabled ?? employee.rotation_daily_attendance_enabled ?? 0,
+      ) === 1,
+      dailyAttendanceTime:
+        body.rotationDailyAttendanceTime ?? employee.rotation_daily_attendance_time ?? null,
+      dailyAttendanceGraceMinutes: Number(
+        body.rotationDailyAttendanceGraceMinutes ??
+          employee.rotation_daily_attendance_grace_minutes ?? 0,
+      ),
     };
   }
   return snapshot;
@@ -380,6 +389,18 @@ async function saveEmployee(
         (current.rotation_days_off == null
           ? null
           : Number(current.rotation_days_off))) ||
+    (rotationScheduleRelevant &&
+      body.rotationDailyAttendanceEnabled !== undefined &&
+      Number(body.rotationDailyAttendanceEnabled) !==
+        Number(current.rotation_daily_attendance_enabled || 0)) ||
+    (rotationScheduleRelevant &&
+      body.rotationDailyAttendanceTime !== undefined &&
+      String(body.rotationDailyAttendanceTime || "") !==
+        String(current.rotation_daily_attendance_time || "")) ||
+    (rotationScheduleRelevant &&
+      body.rotationDailyAttendanceGraceMinutes !== undefined &&
+      Number(body.rotationDailyAttendanceGraceMinutes) !==
+        Number(current.rotation_daily_attendance_grace_minutes || 0)) ||
     (body.gracePeriodMinutes !== undefined &&
       Number(body.gracePeriodMinutes) !==
         Number(current.grace_period_minutes ?? 10)) ||
@@ -681,6 +702,31 @@ async function saveEmployee(
   }
 
   const transferChanges: Record<string, { from: unknown; to: unknown }> = {};
+  const identityChanges: Record<string, { from: unknown; to: unknown }> = {};
+  for (const [bodyKey, column] of [
+    ["name", "name"],
+    ["jobNumber", "job_number"],
+    ["phone", "phone"],
+  ] as const) {
+    if (body[bodyKey] === undefined) continue;
+    const rawValue = body[bodyKey] == null ? "" : String(body[bodyKey]);
+    const nextValue = bodyKey === "phone"
+      ? rawValue.trim().slice(0, 32)
+      : rawValue.normalize("NFC").trim();
+    if (bodyKey === "name" && !nextValue) {
+      return json({ error: "اسم الموظف لا يمكن أن يكون فارغاً" }, 400, o);
+    }
+    const previousValue = current[column] == null ? "" : String(current[column]);
+    if (previousValue !== nextValue) {
+      identityChanges[column] = {
+        from: current[column] ?? null,
+        to: nextValue,
+      };
+    }
+    body[bodyKey] = nextValue;
+  }
+  // Queue one combined TRANSFER event after identity and assignment changes
+  // have both been collected, so a single save cannot duplicate the ledger row.
   for (const [bodyKey, column] of [
     ["organizationId", "organization_id"],
     ["branchId", "branch_id"],
@@ -797,7 +843,9 @@ async function saveEmployee(
       to: JSON.stringify(effectiveScheduleSnapshot),
     };
   }
-  if (Object.keys(transferChanges).length) lifecycleEventTypes.push("TRANSFER");
+  if (Object.keys(transferChanges).length || Object.keys(identityChanges).length) {
+    lifecycleEventTypes.push("TRANSFER");
+  }
   const textMap: Record<string, string> = {
     name: "name",
     status: "status",
@@ -1089,13 +1137,16 @@ async function saveEmployee(
 
       for (const eventType of lifecycleEventTypes) {
         const defaultReason = eventType === "TRANSFER"
-          ? "تحديث الارتباط المؤسسي للموظف"
+          ? Object.keys(identityChanges).length && !Object.keys(transferChanges).length
+            ? "تحديث بيانات هوية الموظف"
+            : "تحديث الارتباط المؤسسي للموظف"
           : "تغيير حالة الموظف من لوحة إدارة الموظفين";
         const lifecycleReason = String(body.lifecycleReason || body.reason || "").trim() || defaultReason;
         const eventData = {
           previousStatus: currentStatus,
           nextStatus: requestedStatus,
           transferChanges,
+          identityChanges,
           locationNames,
           organizationalScopeNames,
           source: "employee-save",
@@ -1123,7 +1174,12 @@ async function saveEmployee(
             a.name,
             `employee:lifecycle:${eventType.toLowerCase()}`,
             id,
-            JSON.stringify({ effectiveDate: systemDay, reason: lifecycleReason, transferChanges }),
+            JSON.stringify({
+              effectiveDate: systemDay,
+              reason: lifecycleReason,
+              transferChanges,
+              identityChanges,
+            }),
             timestamp,
           ),
         );

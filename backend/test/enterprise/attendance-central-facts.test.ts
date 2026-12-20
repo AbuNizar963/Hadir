@@ -160,6 +160,24 @@ test("missing daily-status facts are queued and rebuilt idempotently", async () 
      VALUES ('emp-recovery','900','Recovery employee','active','main','ADMIN','08:00','17:00','[0,1,2,3,4]','2026-01-01T00:00:00.000Z')`,
   );
   d1.db.exec(
+    `INSERT INTO schedule_assignments(
+      id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason
+    ) VALUES(
+      'schedule-recovery','emp-recovery','2026-01-01',NULL,
+      '{"kind":"FIXED","workDays":[0,1,2,3,4],"segments":[{"start":"08:00","end":"17:00"}],"graceMinutes":10}',
+      'p1','2026-01-01T00:00:00.000Z','owner','recovery fixture'
+    )`,
+  );
+  d1.db.exec(
+    `INSERT INTO employee_lifecycle_events(
+      id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at
+    ) VALUES(
+      'identity-recovery','emp-recovery','TRANSFER','2026-01-01',
+      '{"identityChanges":{"name":{"from":"Recovery employee","to":"Recovery employee"},"job_number":{"from":"900","to":"900"}}}',
+      'identity baseline fixture','owner','2026-01-01T00:00:00.000Z'
+    )`,
+  );
+  d1.db.exec(
     `INSERT INTO attendance
       (id,employee_id,job_number,employee_name,type,timestamp,lat,lng,distance_meters,device_id,ip,qr_code,location_id,challenge_id)
      VALUES ('attendance-recovery','emp-recovery','900','Recovery employee','check-in','${checkInAt}',0,0,0,'test-device','127.0.0.1','test','main',NULL)`,
@@ -222,6 +240,28 @@ test("missing daily-status facts are queued and rebuilt idempotently", async () 
 
   const repeated = await enqueueMissingAttendanceFactRebuilds({ DB: DB as any }, 10);
   assert.deepEqual(repeated, { scanned: 0, queued: 0 });
+});
+
+test("missing-fact discovery includes historical roster rows for employees terminated later", async () => {
+  const { DB, d1 } = createTestDb({ allowInactiveEmployeeStatus: true });
+  d1.db.exec(`
+    INSERT INTO employees
+      (id,job_number,name,status,location_id,schedule_type,work_start_time,work_end_time,work_days_json,created_at)
+    VALUES
+      ('emp-former','901','Former employee','inactive','main','ADMIN','08:00','17:00','[0,1,2,3,4]','2026-01-01T00:00:00.000Z');
+    INSERT INTO daily_attendance_status
+      (attendance_day,employee_id,status,check_in_at,check_out_at,schedule_type,computed_at)
+    VALUES
+      ('2026-12-10','emp-former','ABSENT',NULL,NULL,'ADMIN','2026-12-11T00:00:00.000Z');
+  `);
+
+  const discovered = await enqueueMissingAttendanceFactRebuilds({ DB: DB as any }, 10);
+  assert.deepEqual(discovered, { scanned: 1, queued: 1 });
+  const queued = d1.db.prepare(
+    "SELECT employee_id AS employeeId,attendance_day AS attendanceDay FROM attendance_derivative_rebuild_queue WHERE dedupe_key=?",
+  ).get("missing-fact:emp-former:2026-12-10") as any;
+  assert.equal(queued?.employeeId, "emp-former");
+  assert.equal(queued?.attendanceDay, "2026-12-10");
 });
 
 test("derivative rebuild queue records failed work durably and retries with backoff", async () => {

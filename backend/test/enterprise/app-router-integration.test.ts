@@ -191,6 +191,15 @@ test("settings writes append immutable audit history and redact secret values", 
   assert.equal(timezone.actor_id, "settings-owner");
   assert.equal(timezone.reason, "تحديث إعدادات الاختبار");
 
+  const timezoneHistory = await DB.prepare(
+    "SELECT timezone,effective_from AS effectiveFrom,effective_to AS effectiveTo FROM timezone_history ORDER BY effective_from",
+  ).all<any>();
+  assert.equal(timezoneHistory.results.length, 2);
+  assert.equal(timezoneHistory.results[0].timezone, "Asia/Damascus");
+  assert.equal(timezoneHistory.results[0].effectiveFrom, "2000-01-01T00:00:00.000Z");
+  assert.equal(timezoneHistory.results[0].effectiveTo, timezoneHistory.results[1].effectiveFrom);
+  assert.equal(timezoneHistory.results[1].timezone, "Europe/Paris");
+
   const history = await app.fetch(
     new Request("https://hadir.local/api/settings/history?key=weatherApiKey", {
       headers: { authorization: `Bearer ${token}` },
