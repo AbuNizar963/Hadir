@@ -171,9 +171,12 @@ const checks = [
       !factBuilder.includes('const TZ = "Asia/Damascus"'),
   ],
   [
-    "Historical reports retain the canonical rotation visibility rule",
-    reportEngine.includes("isRotationVisibleDay") &&
-      reportEngine.includes("shouldIncludeReportRow"),
+    "Historical reports use the persisted effective rotation interval, not the employee's current schedule",
+    reportEngine.includes("shouldIncludeReportRow") &&
+      reportEngine.includes("row.scheduledStart") &&
+      reportEngine.includes("row.scheduledEnd") &&
+      reportEngine.includes("const startDay = dayKey(shiftStart, timeZone)") &&
+      reportEngine.includes("const endDay = dayKey(shiftEnd, timeZone)"),
   ],
   [
     "Automatic VIP checkout recovers the just-ended rotation and overnight shift boundary",
