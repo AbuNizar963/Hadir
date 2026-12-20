@@ -1103,7 +1103,21 @@ export async function materializeDay(
       const startOfNextDay = localMidnightUtc(addDays(day, 1), eventTimezone).getTime();
       return timestamp >= startOfDay && timestamp < startOfNextDay;
     };
-    const dayUnassignedEvents = evaluated.pairing.unassigned.filter(belongsToReportingDay);
+    const daySegmentStart = dayEvaluations.reduce(
+      (minimum, item) => Math.min(minimum, Date.parse(item.scheduledStart)),
+      Number.POSITIVE_INFINITY,
+    );
+    const daySegmentEnd = dayEvaluations.reduce(
+      (maximum, item) => Math.max(maximum, Date.parse(item.scheduledEnd)),
+      Number.NEGATIVE_INFINITY,
+    );
+    const dayUnassignedEvents = evaluated.pairing.unassigned.filter((event) => {
+      const timestamp = Date.parse(event.effectiveOccurredAt);
+      return belongsToReportingDay(event) ||
+        (Number.isFinite(timestamp) &&
+          timestamp >= daySegmentStart &&
+          timestamp <= daySegmentEnd);
+    });
     const rawEventIds = [
       ...new Set([
         ...dayEvaluations.flatMap((item) => item.provenance.eventIds),
