@@ -125,9 +125,12 @@ export function applyHistoricalScheduleAssignment<T extends EmployeeRow>(
   const next = { ...employee };
   const kind = String(snapshot.kind || "").trim().toUpperCase();
   const segments = Array.isArray(snapshot.segments) ? snapshot.segments : [];
-  const firstSegment = segments.find(
-    (segment: unknown) => segment && typeof segment === "object" && !Array.isArray(segment),
-  ) as Record<string, unknown> | undefined;
+  if (segments.length !== 1) return employee;
+  const firstSegment = segments[0] &&
+    typeof segments[0] === "object" &&
+    !Array.isArray(segments[0])
+      ? segments[0] as Record<string, unknown>
+      : undefined;
   const validClockTime = (value: unknown) =>
     typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
 
@@ -143,10 +146,12 @@ export function applyHistoricalScheduleAssignment<T extends EmployeeRow>(
     const dailyAttendanceGrace = Number(rotation.dailyAttendanceGraceMinutes);
     if (
       !/^\d{4}-\d{2}-\d{2}$/.test(anchorDate) ||
+      !Number.isFinite(Date.parse(anchorDate + "T00:00:00.000Z")) ||
+      new Date(anchorDate + "T00:00:00.000Z").toISOString().slice(0, 10) !== anchorDate ||
       !validClockTime(startTime) ||
       !Number.isInteger(onDays) || onDays < 1 || onDays > 31 ||
       !Number.isInteger(offDays) || offDays < 0 || offDays > 31 ||
-      !Number.isFinite(grace) || grace < 0 || grace > 180 ||
+      !Number.isInteger(grace) || grace < 0 || grace > 180 ||
       typeof dailyAttendanceEnabled !== "boolean" ||
       !Number.isInteger(dailyAttendanceGrace) || dailyAttendanceGrace < 0 || dailyAttendanceGrace > 180
     ) return employee;
@@ -177,7 +182,8 @@ export function applyHistoricalScheduleAssignment<T extends EmployeeRow>(
       !validClockTime(start) ||
       !validClockTime(end) ||
       !Array.isArray(snapshot.workDays) ||
-      !Number.isFinite(grace) || grace < 0 || grace > 180
+      !snapshot.workDays.length ||
+      !Number.isInteger(grace) || grace < 0 || grace > 180
     ) {
       return employee;
     }
