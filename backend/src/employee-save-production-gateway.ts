@@ -391,7 +391,7 @@ async function saveEmployee(
           : Number(current.rotation_days_off))) ||
     (rotationScheduleRelevant &&
       body.rotationDailyAttendanceEnabled !== undefined &&
-      Number(Boolean(body.rotationDailyAttendanceEnabled)) !==
+      Number(body.rotationDailyAttendanceEnabled) !==
         Number(current.rotation_daily_attendance_enabled || 0)) ||
     (rotationScheduleRelevant &&
       body.rotationDailyAttendanceTime !== undefined &&
