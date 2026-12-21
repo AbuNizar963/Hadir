@@ -100,9 +100,9 @@ jobs:
                   {"name": "must-not-be-written"},
                   token,
               )
-              if status != 404:
-                  raise SystemExit(f"Authenticated update of nonexistent employee returned HTTP {status}, expected 404.")
-              print("PASS: Authenticated update of nonexistent employee returns 404 without writes.")
+              if status != 401:
+                  raise SystemExit(f"Bootstrap-only token unexpectedly reached employee update handler (HTTP {status}, expected 401).")
+              print("PASS: Bootstrap-only token cannot enter employee update handler; no write occurred.")
           else:
               print("SKIP: Authenticated bootstrap probes because Stage already has an owner.")
 
