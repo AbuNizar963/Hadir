@@ -38,8 +38,31 @@ test("full Worker route authenticates an owner and updates an employee in isolat
       'owner-full-worker', 'owner-full-worker', 'test-hash',
       'مالك اختبار معزول', 'owner', 1, '2026-01-01T00:00:00.000Z'
     );
-    INSERT INTO employees(id, job_number, name, status)
-      VALUES('employee-full-worker', 'FW-001', 'الاسم قبل التعديل', 'active');
+    INSERT INTO employees(
+      id, job_number, name, status, schedule_type, work_start_time,
+      work_end_time, work_days_json, grace_period_minutes, created_at
+    ) VALUES(
+      'employee-full-worker', 'FW-001', 'الاسم قبل التعديل', 'active',
+      'ADMIN', '08:00', '16:00', '[0,1,2,3,4]', 10,
+      '2026-01-01T00:00:00.000Z'
+    );
+    INSERT INTO schedule_assignments(
+      id, employee_id, effective_from, effective_to, schedule_json,
+      policy_version, created_at, created_by, reason, supersedes_id
+    ) VALUES(
+      'schedule-full-worker', 'employee-full-worker', '2026-01-01', NULL,
+      '{"kind":"FIXED","workDays":[0,1,2,3,4],"segments":[{"start":"08:00","end":"16:00"}],"graceMinutes":10}',
+      'p1', '2026-01-01T00:00:00.000Z', 'owner-full-worker',
+      'isolated Worker integration fixture', NULL
+    );
+    INSERT INTO employee_lifecycle_events(
+      id, employee_id, event_type, effective_date, data_json,
+      reason, created_by, created_at
+    ) VALUES(
+      'identity-full-worker', 'employee-full-worker', 'TRANSFER', '2026-01-01',
+      '{"identityChanges":{"name":{"from":"الاسم قبل التعديل","to":"الاسم قبل التعديل"},"job_number":{"from":"FW-001","to":"FW-001"}}}',
+      'initial identity snapshot', 'owner-full-worker', '2026-01-01T00:00:00.000Z'
+    );
   `);
 
   await DB.prepare(
