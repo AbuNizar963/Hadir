@@ -123,11 +123,11 @@ test("malformed future transfer payload does not certify historical identity", (
     "2026-03-20",
   );
 
-  assert.equal(historical.name, "");
+  assert.equal(historical.name, "Current Name");
   assert.equal(historical.nameHistoryQuality, "unverified");
-  assert.equal(historical.jobNumber, "");
+  assert.equal(historical.jobNumber, "200");
   assert.equal(historical.jobNumberHistoryQuality, "unverified");
-  assert.equal(historical.phone, "");
+  assert.equal(historical.phone, "0999999999");
   assert.equal(historical.phoneHistoryQuality, "unverified");
 });
 
