@@ -12,6 +12,16 @@ import {
 
 type Env = { DB: D1Database; APP_TIMEZONE?: string };
 
+function attendanceReportScopePredicate(actor: any, employeeIdExpression: string) {
+  if (!actor || !["manager", "supervisor"].includes(String(actor.role))) return { sql: "", bindings: [] as string[] };
+  const actorId = String(actor.id || "").trim();
+  if (!actorId) return { sql: " AND 1=0", bindings: [] as string[] };
+  return {
+    sql: " AND EXISTS (SELECT 1 FROM employees scoped_employee JOIN admin_accounts scoped_admin ON scoped_admin.id=? AND scoped_admin.active=1 AND scoped_admin.organization_id=scoped_employee.organization_id WHERE scoped_employee.id=" + employeeIdExpression + " AND (scoped_admin.branch_id IS NULL OR scoped_admin.branch_id=scoped_employee.branch_id) AND (scoped_admin.department_id IS NULL OR scoped_admin.department_id=scoped_employee.department_id))",
+    bindings: [actorId],
+  };
+}
+
 type FactRow = {
   attendanceDay: string;
   employeeId: string;
@@ -339,7 +349,9 @@ async function loadFacts(
   from: string,
   to: string,
   employeeId?: string,
+  actor?: any,
 ): Promise<FactRow[]> {
+  const scope = attendanceReportScopePredicate(actor, "f.employee_id");
   const sourceExpression = `(SELECT CASE
     WHEN EXISTS (
       SELECT 1
@@ -451,11 +463,11 @@ async function loadFacts(
 
   const query = employeeId
     ? env.DB.prepare(
-        `${select} AND f.employee_id = ? ORDER BY f.attendance_day ASC, f.employee_name ASC`,
-      ).bind(from, to, employeeId)
+        `${select} AND f.employee_id = ?${scope.sql} ORDER BY f.attendance_day ASC, f.employee_name ASC`,
+      ).bind(from, to, employeeId, ...scope.bindings)
     : env.DB.prepare(
-        `${select} ORDER BY f.attendance_day ASC, f.employee_name ASC`,
-      ).bind(from, to);
+        `${select}${scope.sql} ORDER BY f.attendance_day ASC, f.employee_name ASC`,
+      ).bind(from, to, ...scope.bindings);
 
   const result = await query.all<FactRow>();
   return result.results || [];
@@ -1193,8 +1205,9 @@ export async function buildProfessionalAttendanceReport(
     currentDay,
     options.liveStatusPayload !== undefined,
   );
-  let sourceRows = await loadFacts(env, from, to, employeeId);
+  let sourceRows = await loadFacts(env, from, to, employeeId, actor);
   const employeeFilter = employeeId ? " AND fact.employee_id=?" : "";
+  const staleScope = attendanceReportScopePredicate(actor, "fact.employee_id");
   const staleQuery = env.DB.prepare(
     `SELECT 1 AS stale
        FROM attendance_reporting_facts AS fact
@@ -1213,7 +1226,7 @@ export async function buildProfessionalAttendanceReport(
             ),
             ?
           )
-        )${employeeFilter}
+        )${employeeFilter}${staleScope.sql}
       LIMIT 1`,
   );
   // The current-day attendance-center report is built from its canonical
@@ -1222,19 +1235,9 @@ export async function buildProfessionalAttendanceReport(
   // below, while historical report requests still rebuild stale projections.
   const staleFact = liveCurrentDayOnly
     ? null
-    : employeeId
-      ? await staleQuery
-          .bind(
-            from,
-            to,
-            PROFESSIONAL_FACT_CALCULATION_VERSION,
-            timezone,
-            employeeId,
-          )
-          .first<any>()
-      : await staleQuery
-          .bind(from, to, PROFESSIONAL_FACT_CALCULATION_VERSION, timezone)
-          .first<any>();
+    : await staleQuery
+        .bind(from, to, PROFESSIONAL_FACT_CALCULATION_VERSION, timezone, ...(employeeId ? [employeeId] : []), ...staleScope.bindings)
+        .first<any>();
   if (staleFact) {
     // Never delete the last known projection before its replacement has been
     // built successfully. If rebuilding fails, the old facts remain intact
@@ -1259,6 +1262,7 @@ export async function buildProfessionalAttendanceReport(
     // has completed successfully do we remove rows that are still stale
     // (for example, facts for employees no longer eligible on those dates).
     const deleteEmployeeFilter = employeeId ? " AND employee_id=?" : "";
+    const deleteScope = attendanceReportScopePredicate(actor, "attendance_reporting_facts.employee_id");
     const deleteQuery = env.DB.prepare(
       `DELETE FROM attendance_reporting_facts
         WHERE attendance_day>=?
@@ -1276,29 +1280,18 @@ export async function buildProfessionalAttendanceReport(
               ),
               ?
             )
-          )${deleteEmployeeFilter}`,
+          )${deleteEmployeeFilter}${deleteScope.sql}`,
     );
-    if (employeeId) {
-      await deleteQuery
-        .bind(
-          from,
-          to,
-          PROFESSIONAL_FACT_CALCULATION_VERSION,
-          timezone,
-          employeeId,
-        )
-        .run();
-    } else {
-      await deleteQuery
-        .bind(from, to, PROFESSIONAL_FACT_CALCULATION_VERSION, timezone)
-        .run();
-    }
+    await deleteQuery
+      .bind(from, to, PROFESSIONAL_FACT_CALCULATION_VERSION, timezone, ...(employeeId ? [employeeId] : []), ...deleteScope.bindings)
+      .run();
 
-    sourceRows = await loadFacts(env, from, to, employeeId);
+    sourceRows = await loadFacts(env, from, to, employeeId, actor);
   }
 
   const skipCurrentDay =
     options.liveStatusPayload !== undefined ? currentDay : undefined;
+  const expectedScope = attendanceReportScopePredicate(actor, "s.employee_id");
   const expectedFactQuery = env.DB.prepare(
     `SELECT
       s.attendance_day AS attendanceDay,
@@ -1310,17 +1303,11 @@ export async function buildProfessionalAttendanceReport(
      WHERE s.attendance_day >= ?
        AND s.attendance_day <= ?
        AND f.employee_id IS NULL
-       ${employeeId ? "AND s.employee_id = ?" : ""}`,
+       ${employeeId ? "AND s.employee_id = ?" : ""}${expectedScope.sql}`,
   );
-  const expectedFactResult = employeeId
-    ? await expectedFactQuery.bind(from, to, employeeId).all<{
-        attendanceDay: string;
-        employeeId: string;
-      }>()
-    : await expectedFactQuery.bind(from, to).all<{
-        attendanceDay: string;
-        employeeId: string;
-      }>();
+  const expectedFactResult = await expectedFactQuery
+    .bind(from, to, ...(employeeId ? [employeeId] : []), ...expectedScope.bindings)
+    .all<{ attendanceDay: string; employeeId: string }>();
   const partialMissingDays = findMissingFactEmployeeDays(
     expectedFactResult.results || [],
     sourceRows,
