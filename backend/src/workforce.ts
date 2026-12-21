@@ -257,8 +257,38 @@ export async function handleWorkforce(
       ),
       rows(
         env.DB,
-        `SELECT l.*,e.name AS employeeName,e.job_number AS jobNumber
-           FROM leave_requests l
+        `SELECT l.id,
+                l.employee_id,
+                COALESCE(t.code,'other') AS type,
+                substr(l.start_at,1,10) AS start_date,
+                substr(COALESCE(l.effective_end_at,l.end_at),1,10) AS end_date,
+                l.reason,
+                CASE
+                  WHEN l.status IN ('rejected','cancelled') THEN 'rejected'
+                  WHEN l.status IN ('approved','partially_cancelled','extended','returned') THEN 'approved'
+                  ELSE 'pending'
+                END AS status,
+                (
+                  SELECT a.approver_id
+                    FROM hr_leave_approvals a
+                   WHERE a.request_id=l.id
+                     AND a.status IN ('approved','rejected')
+                   ORDER BY a.decided_at DESC,a.sequence DESC
+                   LIMIT 1
+                ) AS reviewer_id,
+                (
+                  SELECT a.decided_at
+                    FROM hr_leave_approvals a
+                   WHERE a.request_id=l.id
+                     AND a.status IN ('approved','rejected')
+                   ORDER BY a.decided_at DESC,a.sequence DESC
+                   LIMIT 1
+                ) AS reviewed_at,
+                l.created_at,
+                e.name AS employeeName,
+                e.job_number AS jobNumber
+           FROM hr_leave_requests l
+           LEFT JOIN hr_leave_types t ON t.id=l.leave_type_id
            LEFT JOIN employees e ON e.id=l.employee_id
           WHERE ${employeeScopePredicate}
           ORDER BY l.created_at DESC
