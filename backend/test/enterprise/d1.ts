@@ -196,6 +196,12 @@ export class TestD1 {
         "utf8",
       ),
     );
+    this.exec(
+      readFileSync(
+        resolve(process.cwd(), "migrations/0012_professional_reporting_snapshots.sql"),
+        "utf8",
+      ),
+    );
     // Apply the same additive request audit migration used by production.
     this.exec(
       readFileSync(
