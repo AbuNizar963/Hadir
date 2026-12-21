@@ -348,9 +348,9 @@ export function reconstructEmployeeIdentityOnDay<
   // Unknown historical identity must remain visibly unknown. Never leak a
   // mutable current value into a historical report when any relevant future
   // identity event is incomplete.
-  if (quality("name") === "unverified") identity.name = "";
-  if (quality("jobNumber") === "unverified") identity.jobNumber = "";
-  if (quality("phone") === "unverified") identity.phone = "";
+  if (history.name.hasEvidence && !history.name.complete) identity.name = "";
+  if (history.jobNumber.hasEvidence && !history.jobNumber.complete) identity.jobNumber = "";
+  if (history.phone.hasEvidence && !history.phone.complete) identity.phone = "";
 
   return {
     ...identity,
