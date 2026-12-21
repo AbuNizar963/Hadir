@@ -1336,7 +1336,7 @@ export async function buildProfessionalAttendanceReport(
         asOf,
       );
     }
-    sourceRows = await loadFacts(env, from, to, employeeId);
+    sourceRows = await loadFacts(env, from, to, employeeId, actor);
   }
 
   const reportRows = await filterReportableRows(
