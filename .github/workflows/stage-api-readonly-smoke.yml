@@ -53,7 +53,7 @@ jobs:
 
           status, health = request("/api/health")
           if status != 200 or health.get("ok") is not True or health.get("d1") is not True:
-              raise SystemExit(f"Stage health/D1 check failed (HTTP {status}).")
+              raise SystemExit(f"Stage health/D1 check failed (HTTP {status}); response={health!r}")
           print("PASS: Stage Worker health and D1 binding.")
 
           status, compatibility = request("/api/deployment/compatibility")
