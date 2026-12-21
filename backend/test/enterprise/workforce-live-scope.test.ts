@@ -166,6 +166,10 @@ test("workforce live filters every employee-linked dataset and keeps only the ma
   const payload = (await response.json()) as any;
   assert.deepEqual(payload.violations.map((item: any) => item.id), ["violation-visible"]);
   assert.deepEqual(payload.leaveRequests.map((item: any) => item.id), ["leave-visible"]);
+  assert.equal(payload.leaveRequests[0].type, "annual");
+  assert.equal(payload.leaveRequests[0].start_date, "2026-12-21");
+  assert.equal(payload.leaveRequests[0].end_date, "2026-12-22");
+  assert.equal(payload.leaveRequests[0].status, "pending");
   assert.deepEqual(payload.tasks.map((item: any) => item.id).sort(), ["task-own", "task-visible"]);
   assert.deepEqual(payload.performance.map((item: any) => item.id), ["review-visible"]);
   assert.deepEqual(payload.payroll.map((item: any) => item.id), ["pay-visible"]);
