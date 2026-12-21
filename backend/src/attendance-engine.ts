@@ -834,7 +834,13 @@ export async function handleDailyStatus(
           )
         ORDER BY e.name`,
     )
-      .bind(String(actor.role), String(actor.id), requestedEmployeeId, String(actor.role), String(actor.id))
+      .bind(
+        String(actor.role),
+        String(actor.id),
+        requestedEmployeeId,
+        String(actor.role),
+        String(actor.id),
+      )
       .all<EmployeeRow>();
     const requestQuery = await env.DB.prepare(
       `
