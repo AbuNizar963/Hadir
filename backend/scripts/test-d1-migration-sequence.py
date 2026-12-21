@@ -169,11 +169,12 @@ def verify_worker_deployment_migration_gate() -> None:
         "0062_attendance_derivative_queue_recovery.sql",
         "0063_profile_image_cleanup_queue.sql",
         "0064_employee_edit_concurrency.sql",
+        "0065_daily_roster_templates_scope.sql",
     ]
     require(
         configured == required,
         "deploy-api.yml migration preflight must require every runtime migration "
-        "from 0036 through 0050 plus 0052-0064, while leaving optional historical "
+        "from 0036 through 0050 plus 0052-0065, while leaving optional historical "
         "index cleanup 0051 outside the Worker runtime gate; "
         f"configured={configured}, required={required}",
     )
@@ -191,6 +192,7 @@ def verify_worker_deployment_migration_gate() -> None:
         "0062_attendance_derivative_queue_recovery.sql",
         "0063_profile_image_cleanup_queue.sql",
         "0064_employee_edit_concurrency.sql",
+        "0065_daily_roster_templates_scope.sql",
     ):
         require(
             production_migration_workflow.count(f'"{migration}"') == 2,
