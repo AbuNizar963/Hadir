@@ -214,9 +214,6 @@ test("historical VIP report facts expose derived scheduled attendance times", as
   d1.DB.exec(
     "CREATE TABLE audit(id TEXT PRIMARY KEY,employee_id TEXT,timestamp TEXT)",
   );
-  d1.DB.exec(
-    "ALTER TABLE attendance_reporting_facts ADD COLUMN schedule_snapshot_json TEXT NOT NULL DEFAULT '{}'; ALTER TABLE attendance_reporting_facts ADD COLUMN data_quality_reason TEXT",
-  );
   d1.DB.exec(`
 
     CREATE TABLE locations (

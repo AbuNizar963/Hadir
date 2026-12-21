@@ -554,12 +554,37 @@ test("editing employee details does not rewrite an unchanged schedule or collide
   `);
   d1.d1.exec("INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at) VALUES('owner-edit','owner-edit','x','مالك النظام','owner',1,'2026-01-01T00:00:00.000Z')");
   d1.d1.exec("INSERT INTO employees(id,job_number,name,phone,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes,rotation_days_on,rotation_days_off) VALUES('emp-edit','201','قبل التعديل','111','active','ADMIN','09:00','16:00','[0,1,2,3,4]',10,NULL,NULL)");
+  d1.d1.exec(`
+    INSERT INTO employee_lifecycle_events(
+      id,employee_id,event_type,effective_date,data_json,reason,created_by,created_at
+    ) VALUES(
+      'identity-edit','emp-edit','TRANSFER','2020-01-01',
+      '{"identityChanges":{"name":{"from":"قبل التعديل","to":"قبل التعديل"},"job_number":{"from":"201","to":"201"}}}',
+      'initial identity snapshot','owner-edit','2020-01-01T00:00:00.000Z'
+    );
+  `);
   const today = dayKey(new Date(), "Asia/Damascus");
   const future = addDays(today, 30);
   const futureMinusOne = addDays(future, -1);
   await d1.DB.prepare(
     "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason,supersedes_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
-  ).bind("edit-current", "emp-edit", "2020-01-01", futureMinusOne, JSON.stringify({ kind: "FIXED" }), "p1", "2026-01-01T00:00:00.000Z", "owner-edit", "جدول قائم", null).run();
+  ).bind(
+    "edit-current",
+    "emp-edit",
+    "2020-01-01",
+    futureMinusOne,
+    JSON.stringify({
+      kind: "FIXED",
+      workDays: [0, 1, 2, 3, 4],
+      segments: [{ start: "09:00", end: "16:00" }],
+      graceMinutes: 10,
+    }),
+    "p1",
+    "2026-01-01T00:00:00.000Z",
+    "owner-edit",
+    "جدول قائم",
+    null,
+  ).run();
   await d1.DB.prepare(
     "INSERT INTO schedule_assignments(id,employee_id,effective_from,effective_to,schedule_json,policy_version,created_at,created_by,reason,supersedes_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
   ).bind("edit-future", "emp-edit", future, null, JSON.stringify({ kind: "ROTATION" }), "p1", "2026-01-01T00:00:00.000Z", "owner-edit", "جدول مستقبلي", "edit-current").run();
