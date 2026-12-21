@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - ops/stage-api-readonly-smoke
+      - ops/stage-authenticated-smoke
     paths:
       - .github/workflows/stage-api-readonly-smoke.yml
   workflow_dispatch:
@@ -31,13 +32,20 @@ jobs:
 
           base = "https://hadir-api-rollout-stage.abunizar963.workers.dev"
 
-          def request(path, method="GET", body=None):
+          def request(path, method="GET", body=None, token=None):
               data = None if body is None else json.dumps(body).encode()
+              headers = {
+                  "content-type": "application/json",
+                  "user-agent": "curl/8.0 Hadir-Stage-Smoke",
+                  "accept": "application/json",
+              }
+              if token:
+                  headers["authorization"] = "Bearer " + token
               req = urllib.request.Request(
                   base + path,
                   data=data,
                   method=method,
-                  headers={"content-type": "application/json", "user-agent": "curl/8.0 Hadir-Stage-Smoke", "accept": "application/json"},
+                  headers=headers,
               )
               try:
                   with urllib.request.urlopen(req, timeout=20) as response:
@@ -64,6 +72,39 @@ jobs:
           if not compatibility.get("apiVersion") or not compatibility.get("capabilities"):
               raise SystemExit("Stage compatibility response is incomplete.")
           print("PASS: Stage API reports a complete compatible schema.")
+
+          # When Stage has no owner yet, its bootstrap token is read-only to
+          # obtain. Use it to verify authenticated route handling without
+          # creating an owner, employee, or any other database record.
+          status, bootstrap = request("/api/bootstrap")
+          if status != 200 or not isinstance(bootstrap.get("bootstrap"), bool):
+              raise SystemExit(f"Stage bootstrap status probe failed (HTTP {status}).")
+          if bootstrap.get("bootstrap") is True:
+              if not bootstrap.get("token"):
+                  raise SystemExit("Stage bootstrap probe did not return its temporary token.")
+              token = bootstrap["token"]
+
+              status, employees = request("/api/employees", token=token)
+              if status != 200 or not isinstance(employees, list):
+                  raise SystemExit(f"Authenticated employee listing failed (HTTP {status}).")
+              print("PASS: Bootstrap owner can read employee directory without creating an account.")
+
+              status, _ = request("/api/employees", "POST", {"name": "invalid-stage-smoke"}, token)
+              if status != 400:
+                  raise SystemExit(f"Invalid employee creation was not rejected before writes (HTTP {status}).")
+              print("PASS: Authenticated invalid employee creation rejected before database writes.")
+
+              status, _ = request(
+                  "/api/employees/stage-readonly-smoke-nonexistent",
+                  "PATCH",
+                  {"name": "must-not-be-written"},
+                  token,
+              )
+              if status != 401:
+                  raise SystemExit(f"Bootstrap-only token unexpectedly reached employee update handler (HTTP {status}, expected 401).")
+              print("PASS: Bootstrap-only token cannot enter employee update handler; no write occurred.")
+          else:
+              print("SKIP: Authenticated bootstrap probes because Stage already has an owner.")
 
           checks = [
               ("/api/employees", "GET", None),
