@@ -1168,7 +1168,7 @@ export async function handleEnterpriseApi(
                    ON CONFLICT(organization_id,branch_scope_id,department_scope_id,specialty)
                    DO UPDATE SET config_json=excluded.config_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by`,
                 ).bind(
-                  `template:${templateScope!.organizationId}:${templateScope!.branchId || ""}:${templateScope!.departmentId || ""}:${templateSpecialty}`,
+                  crypto.randomUUID(),
                   templateScope!.organizationId, templateScope!.branchId || "", templateScope!.departmentId || "",
                   templateSpecialty, JSON.stringify(input.template), now, currentActor.id,
                 ),
@@ -1230,7 +1230,7 @@ export async function handleEnterpriseApi(
            VALUES(?,?,?,?,?,?,?,?)
            ON CONFLICT(organization_id,branch_scope_id,department_scope_id,specialty)
            DO UPDATE SET config_json=excluded.config_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by`,
-        ).bind(`template:${scope.organizationId}:${scope.branchId || ""}:${scope.departmentId || ""}:${templateSpecialty}`,
+        ).bind(crypto.randomUUID(),
           scope.organizationId, scope.branchId || "", scope.departmentId || "", templateSpecialty,
           JSON.stringify(input.template), now, currentActor.id).run();
       }
@@ -1378,7 +1378,7 @@ export async function handleEnterpriseApi(
            VALUES(?,?,?,?,?,?,?,?)
            ON CONFLICT(organization_id,branch_scope_id,department_scope_id,specialty)
            DO UPDATE SET config_json=excluded.config_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by`,
-        ).bind(`template:${scope.organizationId}:${scope.branchId || ""}:${scope.departmentId || ""}:${specialty}`,
+        ).bind(crypto.randomUUID(),
           scope.organizationId, scope.branchId || "", scope.departmentId || "", specialty,
           JSON.stringify(input.template), now, currentActor.id).run();
       }
