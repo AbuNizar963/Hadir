@@ -6,7 +6,10 @@ import {
   ingestTimeEvent,
 } from "../../src/enterprise/repository";
 import { materializeDay } from "../../src/professional-attendance-fact-builder";
-import { handleDailyStatus, reconstructEmployeeIdentityOnDay } from "../../src/attendance-engine";
+import {
+  handleDailyStatus,
+  reconstructEmployeeIdentityOnDay,
+} from "../../src/attendance-engine";
 import { handleProfessionalAttendanceReport } from "../../src/professional-attendance-report-api";
 import { handleAttendanceCenter } from "../../src/attendance-center-api";
 import {
@@ -19,7 +22,6 @@ import {
   RAW_TIME_EVENT_SELECT,
   rawTimeEventFromRow,
 } from "../../src/attendance-engine-central";
-
 
 test("daily attendance and report detail endpoints enforce persisted organization, branch, and department scope", async () => {
   const { DB, d1 } = createTestDb();
@@ -48,8 +50,13 @@ test("daily attendance and report detail endpoints enforce persisted organizatio
     new Date("2026-12-10T12:00:00.000Z"),
   );
   assert.equal(daily.status, 200);
-  const payload = await daily.json() as { employees: Array<{ employeeId: string }> };
-  assert.deepEqual(payload.employees.map((row) => row.employeeId), ["scope-employee-a"]);
+  const payload = (await daily.json()) as {
+    employees: Array<{ employeeId: string }>;
+  };
+  assert.deepEqual(
+    payload.employees.map((row) => row.employeeId),
+    ["scope-employee-a"],
+  );
 
   const unassigned = await handleDailyStatus(
     new Request("https://internal/api/manager/daily-status?date=2026-12-10"),
@@ -60,18 +67,22 @@ test("daily attendance and report detail endpoints enforce persisted organizatio
     new Date("2026-12-10T12:00:00.000Z"),
   );
   assert.equal(unassigned.status, 200);
-  const unassignedPayload = await unassigned.json() as { employees: unknown[] };
+  const unassignedPayload = (await unassigned.json()) as { employees: unknown[] };
   assert.deepEqual(unassignedPayload.employees, []);
 
   const reportDetail = await handleProfessionalAttendanceReport(
-    new Request("https://internal/api/professional-attendance-report?from=2026-12-10&to=2026-12-10&employeeId=scope-employee-org-b&drilldown=1"),
+    new Request(
+      "https://internal/api/professional-attendance-report?from=2026-12-10&to=2026-12-10&employeeId=scope-employee-org-b&drilldown=1",
+    ),
     { DB: DB as any },
     manager,
   );
   assert.equal(reportDetail.status, 404);
 
   const centerDetail = await handleAttendanceCenter(
-    new Request("https://internal/api/attendance-center?date=2026-12-10&from=2026-12-10&to=2026-12-10&employeeId=scope-employee-branch-b&drilldown=1"),
+    new Request(
+      "https://internal/api/attendance-center?date=2026-12-10&from=2026-12-10&to=2026-12-10&employeeId=scope-employee-branch-b&drilldown=1",
+    ),
     { DB: DB as any },
     manager,
   );
