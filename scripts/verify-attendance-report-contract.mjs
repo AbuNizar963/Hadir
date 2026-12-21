@@ -163,7 +163,7 @@ const checks = [
     "Historical report ranges repair missing fact dates before aggregation",
     reportEngine.includes("findMissingFactRanges") &&
       reportEngine.includes("await ensureProfessionalAttendanceFacts(") &&
-      reportEngine.includes("sourceRows = await loadFacts(env, from, to, employeeId);"),
+      reportEngine.includes("sourceRows = await loadFacts(env, from, to, employeeId, actor);"),
   ],
   [
     "Fact materialization uses the centralized system timezone fallback",
