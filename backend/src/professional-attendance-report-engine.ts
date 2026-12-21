@@ -12,12 +12,28 @@ import {
 
 type Env = { DB: D1Database; APP_TIMEZONE?: string };
 
-function attendanceReportScopePredicate(actor: any, employeeIdExpression: string) {
-  if (!actor || !["manager", "supervisor"].includes(String(actor.role))) return { sql: "", bindings: [] as string[] };
+function attendanceReportScopePredicate(
+  actor: any,
+  employeeIdExpression: string,
+) {
+  if (!actor || !["manager", "supervisor"].includes(String(actor.role))) {
+    return { sql: "", bindings: [] as string[] };
+  }
   const actorId = String(actor.id || "").trim();
   if (!actorId) return { sql: " AND 1=0", bindings: [] as string[] };
   return {
-    sql: " AND EXISTS (SELECT 1 FROM employees scoped_employee JOIN admin_accounts scoped_admin ON scoped_admin.id=? AND scoped_admin.active=1 AND scoped_admin.organization_id=scoped_employee.organization_id WHERE scoped_employee.id=" + employeeIdExpression + " AND (scoped_admin.branch_id IS NULL OR scoped_admin.branch_id=scoped_employee.branch_id) AND (scoped_admin.department_id IS NULL OR scoped_admin.department_id=scoped_employee.department_id))",
+    sql:
+      " AND EXISTS (" +
+      "SELECT 1 FROM employees scoped_employee " +
+      "JOIN admin_accounts scoped_admin " +
+      "ON scoped_admin.id=? AND scoped_admin.active=1 " +
+      "AND scoped_admin.organization_id=scoped_employee.organization_id " +
+      "WHERE scoped_employee.id=" +
+      employeeIdExpression +
+      " AND (scoped_admin.branch_id IS NULL OR scoped_admin.branch_id=scoped_employee.branch_id)" +
+      " AND (scoped_admin.department_id IS NULL OR scoped_admin.department_id=scoped_employee.department_id)" +
+      ")",
+
     bindings: [actorId],
   };
 }
@@ -1236,7 +1252,14 @@ export async function buildProfessionalAttendanceReport(
   const staleFact = liveCurrentDayOnly
     ? null
     : await staleQuery
-        .bind(from, to, PROFESSIONAL_FACT_CALCULATION_VERSION, timezone, ...(employeeId ? [employeeId] : []), ...staleScope.bindings)
+        .bind(
+          from,
+          to,
+          PROFESSIONAL_FACT_CALCULATION_VERSION,
+          timezone,
+          ...(employeeId ? [employeeId] : []),
+          ...staleScope.bindings,
+        )
         .first<any>();
   if (staleFact) {
     // Never delete the last known projection before its replacement has been
@@ -1262,7 +1285,10 @@ export async function buildProfessionalAttendanceReport(
     // has completed successfully do we remove rows that are still stale
     // (for example, facts for employees no longer eligible on those dates).
     const deleteEmployeeFilter = employeeId ? " AND employee_id=?" : "";
-    const deleteScope = attendanceReportScopePredicate(actor, "attendance_reporting_facts.employee_id");
+    const deleteScope = attendanceReportScopePredicate(
+      actor,
+      "attendance_reporting_facts.employee_id",
+    );
     const deleteQuery = env.DB.prepare(
       `DELETE FROM attendance_reporting_facts
         WHERE attendance_day>=?
@@ -1283,7 +1309,14 @@ export async function buildProfessionalAttendanceReport(
           )${deleteEmployeeFilter}${deleteScope.sql}`,
     );
     await deleteQuery
-      .bind(from, to, PROFESSIONAL_FACT_CALCULATION_VERSION, timezone, ...(employeeId ? [employeeId] : []), ...deleteScope.bindings)
+      .bind(
+        from,
+        to,
+        PROFESSIONAL_FACT_CALCULATION_VERSION,
+        timezone,
+        ...(employeeId ? [employeeId] : []),
+        ...deleteScope.bindings,
+      )
       .run();
 
     sourceRows = await loadFacts(env, from, to, employeeId, actor);
@@ -1306,7 +1339,12 @@ export async function buildProfessionalAttendanceReport(
        ${employeeId ? "AND s.employee_id = ?" : ""}${expectedScope.sql}`,
   );
   const expectedFactResult = await expectedFactQuery
-    .bind(from, to, ...(employeeId ? [employeeId] : []), ...expectedScope.bindings)
+    .bind(
+      from,
+      to,
+      ...(employeeId ? [employeeId] : []),
+      ...expectedScope.bindings,
+    )
     .all<{ attendanceDay: string; employeeId: string }>();
   const partialMissingDays = findMissingFactEmployeeDays(
     expectedFactResult.results || [],
