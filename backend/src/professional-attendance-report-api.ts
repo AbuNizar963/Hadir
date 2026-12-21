@@ -1,5 +1,6 @@
 import { buildProfessionalAttendanceReport } from "./professional-attendance-report-engine";
 import { ensureProfessionalAttendanceFacts } from "./professional-attendance-fact-builder";
+import { administratorCanAccessEmployee } from "./organizational-scope";
 
 type Env = {
   DB: D1Database;
@@ -458,6 +459,13 @@ export async function handleProfessionalAttendanceReport(
 
   if (!DAY_RE.test(from) || !DAY_RE.test(to)) {
     return json({ error: "الفترة الزمنية غير صالحة" }, 400, origin);
+  }
+
+  if (
+    employeeId &&
+    !(await administratorCanAccessEmployee(env.DB, actor, employeeId))
+  ) {
+    return json({ error: "سجل التقرير المطلوب غير موجود" }, 404, origin);
   }
 
   try {
