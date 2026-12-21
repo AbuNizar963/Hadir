@@ -277,83 +277,86 @@ export function reconstructEmployeeIdentityOnDay<
   phoneHistoryQuality: "current-day" | "lifecycle-reconstructed" | "unverified";
 } {
   const identity = { ...employee };
-  let hasNameHistory = false;
-  let hasJobNumberHistory = false;
-  let hasPhoneHistory = false;
+  const history = {
+    name: { hasEvidence: false, complete: true },
+    jobNumber: { hasEvidence: false, complete: true },
+    phone: { hasEvidence: false, complete: true },
+  };
+  const fields = [
+    { key: "name" as const, eventKey: "name" },
+    { key: "jobNumber" as const, eventKey: "job_number" },
+    { key: "phone" as const, eventKey: "phone" },
+  ];
   const ordered = [...events].sort(
     (a, b) =>
       String(b.effectiveDate).localeCompare(String(a.effectiveDate)) ||
       String(b.createdAt || "").localeCompare(String(a.createdAt || "")) ||
       String(b.id || "").localeCompare(String(a.id || "")),
   );
+
   for (const event of ordered) {
     const reverseChange = String(event.effectiveDate || "") > day;
     let payload: unknown;
     try {
       payload = JSON.parse(String(event.dataJson || "{}"));
     } catch {
+      // A malformed future TRANSFER event may contain an identity change that
+      // cannot be inspected. Fail closed rather than presenting today's value
+      // as a verified historical identity.
+      if (reverseChange && String(event.eventType || "").toUpperCase() === "TRANSFER") {
+        for (const field of fields) history[field.key].complete = false;
+      }
       continue;
     }
     if (!payload || typeof payload !== "object" || Array.isArray(payload)) continue;
     const changes = (payload as Record<string, unknown>).identityChanges;
     if (!changes || typeof changes !== "object" || Array.isArray(changes)) continue;
     const identityChanges = changes as Record<string, unknown>;
-    const nameChange = identityChanges.name;
-    if (
-      nameChange &&
-      typeof nameChange === "object" &&
-      !Array.isArray(nameChange) &&
-      Object.prototype.hasOwnProperty.call(nameChange, "from") &&
-      Object.prototype.hasOwnProperty.call(nameChange, "to")
-    ) {
-      hasNameHistory = true;
-    }
-    const jobNumberChangeForHistory = identityChanges.job_number;
-    if (
-      jobNumberChangeForHistory &&
-      typeof jobNumberChangeForHistory === "object" &&
-      !Array.isArray(jobNumberChangeForHistory) &&
-      Object.prototype.hasOwnProperty.call(jobNumberChangeForHistory, "from") &&
-      Object.prototype.hasOwnProperty.call(jobNumberChangeForHistory, "to")
-    ) {
-      hasJobNumberHistory = true;
-    }
-    const phoneChange = identityChanges.phone;
-    if (
-      phoneChange &&
-      typeof phoneChange === "object" &&
-      !Array.isArray(phoneChange) &&
-      Object.prototype.hasOwnProperty.call(phoneChange, "from") &&
-      Object.prototype.hasOwnProperty.call(phoneChange, "to")
-    ) {
-      hasPhoneHistory = true;
-    }
-    if (!reverseChange) continue;
-    if (nameChange && typeof nameChange === "object" && !Array.isArray(nameChange) &&
-        Object.prototype.hasOwnProperty.call(nameChange, "from")) {
-      identity.name = String((nameChange as Record<string, unknown>).from ?? "");
-    }
-    const jobNumberChange = identityChanges.job_number;
-    if (jobNumberChange && typeof jobNumberChange === "object" && !Array.isArray(jobNumberChange) &&
-        Object.prototype.hasOwnProperty.call(jobNumberChange, "from")) {
-      identity.jobNumber = String((jobNumberChange as Record<string, unknown>).from ?? "");
-    }
-    if (phoneChange && typeof phoneChange === "object" && !Array.isArray(phoneChange) &&
-        Object.prototype.hasOwnProperty.call(phoneChange, "from")) {
-      identity.phone = String((phoneChange as Record<string, unknown>).from ?? "");
+
+    for (const field of fields) {
+      if (!Object.prototype.hasOwnProperty.call(identityChanges, field.eventKey)) continue;
+      const change = identityChanges[field.eventKey];
+      const validChange = Boolean(
+        change &&
+        typeof change === "object" &&
+        !Array.isArray(change) &&
+        Object.prototype.hasOwnProperty.call(change, "from") &&
+        Object.prototype.hasOwnProperty.call(change, "to"),
+      );
+
+      if (!validChange) {
+        if (reverseChange) history[field.key].complete = false;
+        continue;
+      }
+
+      history[field.key].hasEvidence = true;
+      if (reverseChange) {
+        const previousValue = (change as Record<string, unknown>).from;
+        (identity as Record<string, unknown>)[field.key] =
+          previousValue == null ? "" : String(previousValue);
+      }
     }
   }
+
+  const quality = (key: keyof typeof history) =>
+    day === currentDay
+      ? "current-day" as const
+      : history[key].hasEvidence && history[key].complete
+        ? "lifecycle-reconstructed" as const
+        : "unverified" as const;
+
+  // Unknown historical identity must remain visibly unknown. Never leak a
+  // mutable current value into a historical report when any relevant future
+  // identity event is incomplete.
+  if (quality("name") === "unverified") identity.name = "";
+  if (quality("jobNumber") === "unverified") identity.jobNumber = "";
+  if (quality("phone") === "unverified") identity.phone = "";
+
   return {
     ...identity,
-    nameHistoryQuality: day === currentDay
-      ? "current-day"
-      : hasNameHistory ? "lifecycle-reconstructed" : "unverified",
-    jobNumberHistoryQuality: day === currentDay
-      ? "current-day"
-      : hasJobNumberHistory ? "lifecycle-reconstructed" : "unverified",
-    phoneHistoryQuality: day === currentDay
-      ? "current-day"
-      : hasPhoneHistory ? "lifecycle-reconstructed" : "unverified",
+    nameHistoryQuality: quality("name"),
+    jobNumberHistoryQuality: quality("jobNumber"),
+    phoneHistoryQuality: quality("phone"),
   };
 }
 
