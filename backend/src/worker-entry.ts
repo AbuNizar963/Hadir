@@ -524,7 +524,10 @@ export default {
         ),
     );
 
-    if (!isMonthlyReportArchiveSchedule(controller.cron)) return;
+    if (
+      !isMonthlyReportArchiveSchedule(controller.cron, controller.scheduledTime)
+    )
+      return;
 
 
     ctx.waitUntil(
