@@ -56,6 +56,81 @@ test("historical identity quality requires complete from/to evidence for each fi
   assert.equal(historical.phoneHistoryQuality, "lifecycle-reconstructed");
 });
 
+test("mixed complete and partial future identity events remain unverified per field", () => {
+  const employee = {
+    id: "identity-mixed-evidence",
+    name: "Latest Name",
+    jobNumber: "300",
+    phone: "0977777777",
+  };
+  const events = [
+    {
+      eventType: "TRANSFER",
+      effectiveDate: "2026-03-05",
+      createdAt: "2026-03-05T08:00:00.000Z",
+      dataJson: JSON.stringify({
+        identityChanges: {
+          name: { from: "Previous Name", to: "Middle Name" },
+          job_number: { from: "100", to: "200" },
+          phone: { from: "0988888888", to: "0999999999" },
+        },
+      }),
+    },
+    {
+      eventType: "TRANSFER",
+      effectiveDate: "2026-03-12",
+      createdAt: "2026-03-12T08:00:00.000Z",
+      dataJson: JSON.stringify({
+        identityChanges: {
+          name: { to: "Latest Name" },
+          job_number: { from: "200", to: "300" },
+          phone: { from: "0999999999" },
+        },
+      }),
+    },
+  ];
+
+  const historical = reconstructEmployeeIdentityOnDay(
+    employee,
+    events,
+    "2026-03-10",
+    "2026-03-20",
+  );
+
+  assert.equal(historical.name, "");
+  assert.equal(historical.nameHistoryQuality, "unverified");
+  assert.equal(historical.jobNumber, "200");
+  assert.equal(historical.jobNumberHistoryQuality, "lifecycle-reconstructed");
+  assert.equal(historical.phone, "");
+  assert.equal(historical.phoneHistoryQuality, "unverified");
+});
+
+test("malformed future transfer payload does not certify historical identity", () => {
+  const employee = {
+    id: "identity-malformed-future",
+    name: "Current Name",
+    jobNumber: "200",
+    phone: "0999999999",
+  };
+  const historical = reconstructEmployeeIdentityOnDay(
+    employee,
+    [{
+      eventType: "TRANSFER",
+      effectiveDate: "2026-03-12",
+      dataJson: "{malformed",
+    }],
+    "2026-03-10",
+    "2026-03-20",
+  );
+
+  assert.equal(historical.name, "Current Name");
+  assert.equal(historical.nameHistoryQuality, "unverified");
+  assert.equal(historical.jobNumber, "200");
+  assert.equal(historical.jobNumberHistoryQuality, "unverified");
+  assert.equal(historical.phone, "0999999999");
+  assert.equal(historical.phoneHistoryQuality, "unverified");
+});
+
 test("raw event projection maps only required fields and uses the primary-key index", async () => {
   const { DB, d1 } = createTestDb();
   const occurredAt = "2026-12-10T06:00:00.000Z";
