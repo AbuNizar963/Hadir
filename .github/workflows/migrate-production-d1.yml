@@ -271,6 +271,7 @@ jobs:
               "0062_attendance_derivative_queue_recovery.sql",
               "0063_profile_image_cleanup_queue.sql",
               "0064_employee_edit_concurrency.sql",
+              "0065_daily_roster_templates_scope.sql",
           ]
           files = {path.name for path in Path("migrations").glob("*.sql")}
           missing_files = sorted(set(expected) - files)
@@ -331,6 +332,7 @@ jobs:
               "0062_attendance_derivative_queue_recovery.sql",
               "0063_profile_image_cleanup_queue.sql",
               "0064_employee_edit_concurrency.sql",
+              "0065_daily_roster_templates_scope.sql",
           ]
           missing = [name for name in expected if name not in applied]
           if missing:
@@ -347,7 +349,7 @@ jobs:
           set -euo pipefail
           npx wrangler d1 execute "$D1_DATABASE_NAME" --remote --json --command 'PRAGMA table_info(attendance_reporting_facts)' > /tmp/hadir-attendance-reporting-columns.json
           npx wrangler d1 execute "$D1_DATABASE_NAME" --remote --json --command 'PRAGMA table_info(employees)' > /tmp/hadir-employees-columns.json
-          npx wrangler d1 execute "$D1_DATABASE_NAME" --remote --json --command "SELECT name FROM sqlite_master WHERE name IN ('employee_passkeys', 'webauthn_challenges', 'idx_employee_device_fingerprint', 'idx_employees_device_fingerprint', 'idx_employee_passkeys_employee', 'idx_webauthn_challenges_employee_kind', 'idx_attendance_reporting_facts_source', 'idx_employees_directory_name_id', 'idx_employees_directory_org_name_id', 'idx_employees_directory_org_branch_name_id', 'idx_employees_directory_org_branch_department_name_id', 'trg_attendance_reporting_source_after_insert', 'trg_attendance_reporting_source_after_events_update', 'employee_profile_version_after_update', 'schedule_assignments_version_after_insert', 'schedule_assignments_version_after_update', 'schedule_assignments_version_after_delete', 'employee_checkout_policy_version_after_insert', 'employee_checkout_policy_version_after_update', 'employee_checkout_policy_version_after_delete') ORDER BY name" > /tmp/hadir-attendance-source-objects-post.json
+          npx wrangler d1 execute "$D1_DATABASE_NAME" --remote --json --command "SELECT name FROM sqlite_master WHERE name IN ('employee_passkeys', 'webauthn_challenges', 'idx_employee_device_fingerprint', 'idx_employees_device_fingerprint', 'idx_employee_passkeys_employee', 'idx_webauthn_challenges_employee_kind', 'idx_attendance_reporting_facts_source', 'idx_employees_directory_name_id', 'idx_employees_directory_org_name_id', 'idx_employees_directory_org_branch_name_id', 'idx_employees_directory_org_branch_department_name_id', 'trg_attendance_reporting_source_after_insert', 'trg_attendance_reporting_source_after_events_update', 'employee_profile_version_after_update', 'schedule_assignments_version_after_insert', 'schedule_assignments_version_after_update', 'schedule_assignments_version_after_delete', 'employee_checkout_policy_version_after_insert', 'employee_checkout_policy_version_after_update', 'employee_checkout_policy_version_after_delete', 'daily_roster_templates_scoped', 'idx_daily_roster_templates_scoped_lookup') ORDER BY name" > /tmp/hadir-attendance-source-objects-post.json
           python - <<'PY'
           import json
           from pathlib import Path
@@ -389,6 +391,8 @@ jobs:
               "employee_checkout_policy_version_after_insert",
               "employee_checkout_policy_version_after_update",
               "employee_checkout_policy_version_after_delete",
+              "daily_roster_templates_scoped",
+              "idx_daily_roster_templates_scoped_lookup",
           }
           missing = sorted(expected - objects)
           if missing:
@@ -397,7 +401,7 @@ jobs:
               raise SystemExit(
                   "Postflight failed: redundant idx_employees_device_fingerprint remains after migration 0060."
               )
-          print("Attendance-source, employee-directory, and employee concurrency schemas verified; canonical device-fingerprint index remains and duplicate is absent.")
+          print("Attendance-source, employee-directory, employee concurrency, and scoped daily-roster template schemas verified; canonical device-fingerprint index remains and duplicate is absent.")
           PY
           rm -f /tmp/hadir-attendance-reporting-columns.json /tmp/hadir-employees-columns.json /tmp/hadir-attendance-source-objects-post.json
 

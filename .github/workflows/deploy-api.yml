@@ -209,6 +209,7 @@ jobs:
               "0062_attendance_derivative_queue_recovery.sql",
               "0063_profile_image_cleanup_queue.sql",
               "0064_employee_edit_concurrency.sql",
+              "0065_daily_roster_templates_scope.sql",
           ]
           missing = [name for name in expected if name not in applied]
           if missing:
