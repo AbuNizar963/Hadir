@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - ops/stage-api-readonly-smoke
+      - ops/stage-authenticated-smoke
     paths:
       - .github/workflows/stage-api-readonly-smoke.yml
   workflow_dispatch:
