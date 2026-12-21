@@ -18,6 +18,16 @@ async function tokenHash(token: string): Promise<string> {
 
 test("full Worker route authenticates an owner and updates an employee in isolated D1", async () => {
   const { DB, d1 } = createTestDb();
+  // Match the production reporting-fact schema expected by the full save path.
+  // The shared test DB fixture intentionally keeps an older minimal schema for
+  // unrelated tests, so this end-to-end fixture adds the two current columns.
+  d1.exec(`
+    ALTER TABLE attendance_reporting_facts
+      ADD COLUMN schedule_snapshot_json TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE attendance_reporting_facts
+      ADD COLUMN data_quality_reason TEXT;
+  `);
+
   const token = "full-worker-employee-save-isolated-test-token";
   const timestamp = new Date().toISOString();
 
@@ -26,6 +36,7 @@ test("full Worker route authenticates an owner and updates an employee in isolat
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL,
       user_type TEXT NOT NULL,
+      role TEXT NOT NULL,
       token_hash TEXT NOT NULL UNIQUE,
       created_at TEXT NOT NULL,
       last_seen_at TEXT NOT NULL,
