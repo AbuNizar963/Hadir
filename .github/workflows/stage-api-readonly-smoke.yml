@@ -76,10 +76,12 @@ jobs:
           # When Stage has no owner yet, its bootstrap token is read-only to
           # obtain. Use it to verify authenticated route handling without
           # creating an owner, employee, or any other database record.
-          if health.get("ownerInitialized") is False:
-              status, bootstrap = request("/api/bootstrap")
-              if status != 200 or bootstrap.get("bootstrap") is not True or not bootstrap.get("token"):
-                  raise SystemExit(f"Stage bootstrap read-only probe failed (HTTP {status}).")
+          status, bootstrap = request("/api/bootstrap")
+          if status != 200 or not isinstance(bootstrap.get("bootstrap"), bool):
+              raise SystemExit(f"Stage bootstrap status probe failed (HTTP {status}).")
+          if bootstrap.get("bootstrap") is True:
+              if not bootstrap.get("token"):
+                  raise SystemExit("Stage bootstrap probe did not return its temporary token.")
               token = bootstrap["token"]
 
               status, employees = request("/api/employees", token=token)
