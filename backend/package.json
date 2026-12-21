@@ -22,7 +22,7 @@
   "devDependencies": {
     "fast-check": "3.23.2",
     "tsx": "^4.23.15",
-    "typescript": "5.5.3",
+    "typescript": "7.0.2",
     "wrangler": "4.171.0"
   },
   "overrides": {
