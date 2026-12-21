@@ -339,9 +339,6 @@ test("split-shift materialization preserves raw event provenance and excludes re
   const timezone = "Asia/Damascus";
   d1.db.exec("CREATE TABLE audit (id TEXT PRIMARY KEY, employee_id TEXT, timestamp TEXT)");
   d1.db.exec(
-    "ALTER TABLE attendance_reporting_facts ADD COLUMN schedule_snapshot_json TEXT; ALTER TABLE attendance_reporting_facts ADD COLUMN data_quality_reason TEXT;",
-  );
-  d1.db.exec(
     `INSERT INTO settings(key,value) VALUES('timezone','"Asia/Damascus"')`,
   );
   d1.db.exec(
@@ -635,9 +632,6 @@ test("split-shift facts keep day-offset segments on the base attendance day acro
   const timezone = "Asia/Damascus";
   d1.db.exec("CREATE TABLE audit (id TEXT PRIMARY KEY, employee_id TEXT, timestamp TEXT)");
   d1.db.exec(
-    "ALTER TABLE attendance_reporting_facts ADD COLUMN schedule_snapshot_json TEXT; ALTER TABLE attendance_reporting_facts ADD COLUMN data_quality_reason TEXT;",
-  );
-  d1.db.exec(
     `INSERT INTO settings(key,value) VALUES('timezone','"Asia/Damascus"')`,
   );
   d1.db.exec(
@@ -796,9 +790,6 @@ test("missing daily-status facts are queued and rebuilt idempotently", async () 
   const checkInAt = "2026-12-10T06:00:00.000Z";
   d1.db.exec(
     "CREATE TABLE audit (id TEXT PRIMARY KEY, employee_id TEXT, timestamp TEXT)",
-  );
-  d1.db.exec(
-    "ALTER TABLE attendance_reporting_facts ADD COLUMN schedule_snapshot_json TEXT; ALTER TABLE attendance_reporting_facts ADD COLUMN data_quality_reason TEXT;",
   );
   d1.db.exec(
     `INSERT INTO employees
