@@ -4,7 +4,7 @@ import { handleDailyStatus } from "./daily-status-canonical";
 import { handleAttendanceCenter } from "./attendance-center-api";
 import { handleProfessionalAttendanceReport } from "./professional-attendance-report-api";
 import { handleCompanyLogoRequest } from "./company-logo";
-import { runAutomaticVip } from "./automatic-vip";
+// The upstream canonical engine already handles VIP employees; avoid a duplicate alias import.
 import {
   DEFAULT_SYSTEM_TIME_ZONE,
   getConfiguredSystemTimeZone,
@@ -201,11 +201,8 @@ export default {
         await upstream(controller, env, ctx);
       }
 
-      // Keep the dedicated VIP engine as a second, idempotent pass so VIP rules
-      // continue to work even when the general automatic engine has no matching row.
-      const vipRun = runAutomaticVip(env);
-      ctx.waitUntil(vipRun);
-      await vipRun;
+      // automation-entry already runs the canonical automatic-attendance
+      // engine for VIP and non-VIP employees; repeating it here wastes CPU.
     } catch (error) {
       console.error("automatic attendance cron failed", error);
     }
