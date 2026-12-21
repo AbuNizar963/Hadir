@@ -819,9 +819,22 @@ export async function handleDailyStatus(
          FROM employees e
         WHERE (? != 'staff' OR e.id=?)
           AND e.id=COALESCE(NULLIF(?, ''), e.id)
+          AND (
+            ? NOT IN ('manager', 'supervisor')
+            OR EXISTS (
+              SELECT 1
+                FROM admin_accounts scoped_admin
+               WHERE scoped_admin.id=?
+                 AND scoped_admin.active=1
+                 AND scoped_admin.organization_id IS NOT NULL
+                 AND scoped_admin.organization_id=e.organization_id
+                 AND (scoped_admin.branch_id IS NULL OR scoped_admin.branch_id=e.branch_id)
+                 AND (scoped_admin.department_id IS NULL OR scoped_admin.department_id=e.department_id)
+            )
+          )
         ORDER BY e.name`,
     )
-      .bind(String(actor.role), String(actor.id), requestedEmployeeId)
+      .bind(String(actor.role), String(actor.id), requestedEmployeeId, String(actor.role), String(actor.id))
       .all<EmployeeRow>();
     const requestQuery = await env.DB.prepare(
       `
