@@ -1,6 +1,11 @@
 name: Hadir Stage API Read-only Smoke
 
 on:
+  push:
+    branches:
+      - ops/stage-api-readonly-smoke
+    paths:
+      - .github/workflows/stage-api-readonly-smoke.yml
   workflow_dispatch:
 
 permissions:
