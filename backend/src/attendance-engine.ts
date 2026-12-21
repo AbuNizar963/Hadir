@@ -332,8 +332,9 @@ export function reconstructEmployeeIdentityOnDay<
       history[field.key].hasEvidence = true;
       if (reverseChange) {
         const previousValue = (change as Record<string, unknown>).from;
-        (identity as Record<string, unknown>)[field.key] =
-          previousValue == null ? "" : String(previousValue);
+        Object.assign(identity, {
+          [field.key]: previousValue == null ? "" : String(previousValue),
+        });
       }
     }
   }
@@ -345,9 +346,10 @@ export function reconstructEmployeeIdentityOnDay<
         ? "lifecycle-reconstructed" as const
         : "unverified" as const;
 
-  // Unknown historical identity must remain visibly unknown. Never leak a
-  // mutable current value into a historical report when any relevant future
-  // identity event is incomplete.
+  // If valid evidence exists but another future change for the same field is
+  // incomplete, clear the reconstructed value. Fields with no usable history
+  // retain the legacy value but remain marked unverified; report builders must
+  // not treat that fallback as a historical fact.
   if (history.name.hasEvidence && !history.name.complete) identity.name = "";
   if (history.jobNumber.hasEvidence && !history.jobNumber.complete) identity.jobNumber = "";
   if (history.phone.hasEvidence && !history.phone.complete) identity.phone = "";
