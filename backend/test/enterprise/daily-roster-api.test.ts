@@ -224,6 +224,81 @@ test("monthly roster assignments, stale-row deletions, and templates roll back t
   assert.equal(retainedAssignment?.id, "2026-12-01:تمريض:employee-1");
 });
 
+test("daily roster templates are isolated by organization and branch while owner templates remain legacy", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec(`
+    INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,branch_id,department_id,created_at)
+      VALUES
+        ('manager-1','manager-1','hash','Manager 1','manager',1,'org-1','branch-1',NULL,'2026-12-01'),
+        ('manager-2','manager-2','hash','Manager 2','manager',1,'org-1','branch-2',NULL,'2026-12-01'),
+        ('manager-3','manager-3','hash','Manager 3','manager',1,'org-2','branch-1',NULL,'2026-12-01');
+    INSERT INTO daily_roster_templates(id,specialty,config_json,updated_at,updated_by)
+      VALUES('template:تمريض','تمريض','{"source":"owner"}','2026-12-01','owner-1');
+    INSERT INTO daily_roster_templates_scoped
+      (id,organization_id,branch_scope_id,department_scope_id,specialty,config_json,updated_at,updated_by)
+      VALUES
+        ('org1-branch1','org-1','branch-1','','تمريض','{"source":"org1-branch1"}','2026-12-01','manager-1'),
+        ('org1-branch2','org-1','branch-2','','تمريض','{"source":"org1-branch2"}','2026-12-01','manager-2'),
+        ('org2-branch1','org-2','branch-1','','تمريض','{"source":"org2-branch1"}','2026-12-01','manager-3');
+  `);
+  const read = async (actor: typeof manager) => {
+    const response = await handleEnterpriseApi(
+      new Request("https://hadir.test/api/enterprise/rosters/daily?month=2026-12&specialty=%D8%AA%D9%85%D8%B1%D9%8A%D8%B6"),
+      { DB: DB as any }, actor, origin,
+    );
+    assert.equal(response?.status, 200);
+    return (await response!.json()) as any;
+  };
+  assert.deepEqual((await read(manager)).templates.map((row: any) => JSON.parse(row.configJson).source), ["org1-branch1"]);
+  assert.deepEqual((await read({ ...manager, id: "manager-2" })).templates.map((row: any) => JSON.parse(row.configJson).source), ["org1-branch2"]);
+  assert.deepEqual((await read({ ...manager, id: "manager-3" })).templates.map((row: any) => JSON.parse(row.configJson).source), ["org2-branch1"]);
+  const ownerRead = await handleEnterpriseApi(
+    new Request("https://hadir.test/api/enterprise/rosters/daily?month=2026-12&specialty=%D8%AA%D9%85%D8%B1%D9%8A%D8%B6"),
+    { DB: DB as any }, owner, origin,
+  );
+  assert.equal(ownerRead?.status, 200);
+  assert.deepEqual(((await ownerRead!.json()) as any).templates.map((row: any) => JSON.parse(row.configJson).source), ["owner"]);
+
+  const save = await handleEnterpriseApi(
+    jsonRequest("https://hadir.test/api/enterprise/rosters/daily", "PUT", {
+      month: "2026-12", specialty: "تمريض", assignments: [],
+      template: { source: "manager-write" },
+    }),
+    { DB: DB as any }, manager, origin,
+  );
+  assert.equal(save?.status, 200);
+  const own = d1.db.prepare(
+    "SELECT config_json AS configJson FROM daily_roster_templates_scoped WHERE organization_id='org-1' AND branch_scope_id='branch-1' AND specialty='تمريض'",
+  ).get() as { configJson: string };
+  assert.equal(JSON.parse(own.configJson).source, "manager-write");
+  const otherBranch = d1.db.prepare(
+    "SELECT config_json AS configJson FROM daily_roster_templates_scoped WHERE organization_id='org-1' AND branch_scope_id='branch-2' AND specialty='تمريض'",
+  ).get() as { configJson: string };
+  assert.equal(JSON.parse(otherBranch.configJson).source, "org1-branch2");
+});
+
+test("manager without an active organizational scope cannot read or save daily roster templates", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec(`
+    INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,created_at)
+      VALUES('manager-1','manager-1','hash','Manager','manager',1,NULL,'2026-12-01');
+  `);
+  const read = await handleEnterpriseApi(
+    new Request("https://hadir.test/api/enterprise/rosters/daily?month=2026-12"),
+    { DB: DB as any }, manager, origin,
+  );
+  assert.equal(read?.status, 403);
+  assert.equal(((await read!.json()) as any).code, "ADMIN_SCOPE_REQUIRED");
+  const save = await handleEnterpriseApi(
+    jsonRequest("https://hadir.test/api/enterprise/rosters/daily", "PUT", {
+      month: "2026-12", specialty: "تمريض", assignments: [], template: { title: "x" },
+    }),
+    { DB: DB as any }, manager, origin,
+  );
+  assert.equal(save?.status, 403);
+  assert.equal(Number((d1.db.prepare("SELECT COUNT(*) AS count FROM daily_roster_templates_scoped").get() as any).count), 0);
+});
+
 test("daily roster API denies staff reads and writes", async () => {
   const { DB } = createTestDb();
   const staff = { id: "employee-1", name: "Employee", role: "staff" as const };

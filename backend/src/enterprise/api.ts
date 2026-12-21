@@ -900,11 +900,18 @@ export async function handleEnterpriseApi(
       if (!allowedEmployeeIds || allowedEmployeeIds.has(String(row.employeeId)))
         assignments.push(row);
     }
-    const templates = await env.DB.prepare(
-      "SELECT specialty,config_json AS configJson,updated_at AS updatedAt FROM daily_roster_templates WHERE ?='' OR specialty=? OR specialty='__default__' ORDER BY CASE WHEN specialty=? THEN 0 WHEN specialty='__default__' THEN 1 ELSE 2 END,specialty",
-    )
-      .bind(specialty, specialty, specialty)
-      .all();
+    let templates: any;
+    if (currentActor.role === "owner") {
+      templates = await env.DB.prepare(
+        "SELECT specialty,config_json AS configJson,updated_at AS updatedAt FROM daily_roster_templates WHERE ?='' OR specialty=? OR specialty='__default__' ORDER BY CASE WHEN specialty=? THEN 0 WHEN specialty='__default__' THEN 1 ELSE 2 END,specialty",
+      ).bind(specialty, specialty, specialty).all();
+    } else {
+      if (!actorScope)
+        return json({ error: "يلزم ربط حساب المدير بنطاق مؤسسة صالح.", code: "ADMIN_SCOPE_REQUIRED" }, 403, origin);
+      templates = await env.DB.prepare(
+        "SELECT specialty,config_json AS configJson,updated_at AS updatedAt FROM daily_roster_templates_scoped WHERE organization_id=? AND branch_scope_id=? AND department_scope_id=? AND (?='' OR specialty=? OR specialty='__default__') ORDER BY CASE WHEN specialty=? THEN 0 WHEN specialty='__default__' THEN 1 ELSE 2 END,specialty",
+      ).bind(actorScope.organizationId, actorScope.branchId || "", actorScope.departmentId || "", specialty, specialty, specialty).all();
+    }
     let documentsReady = true;
     let cancellationReady = true;
     const documents: any[] = [];
@@ -1016,6 +1023,9 @@ export async function handleEnterpriseApi(
         return json({ error: "الشهر والاختصاص أو قائمة الاختصاصات مطلوبة" }, 400, origin);
       const allowedSpecialties = hasSpecialties ? new Set<string>(specialties) : null;
       const allowedEmployeeIds = await scopedEmployeeIds(env, currentActor);
+      const templateScope = currentActor.role === "owner" ? null : await dailyRosterActorScope(env, currentActor);
+      if (currentActor.role !== "owner" && !templateScope)
+        return json({ error: "يلزم ربط حساب المدير بنطاق مؤسسة صالح.", code: "ADMIN_SCOPE_REQUIRED" }, 403, origin);
       const rows = input.assignments as Array<Record<string, unknown>>;
       const requestedDeleteRows = input.deleteAssignments;
       if (requestedDeleteRows !== undefined && !Array.isArray(requestedDeleteRows))
@@ -1146,16 +1156,22 @@ export async function handleEnterpriseApi(
         const now = new Date().toISOString();
         for (const templateSpecialty of templateTargets) {
           statements.push(
-            env.DB.prepare(
-              `INSERT INTO daily_roster_templates(id,specialty,config_json,updated_at,updated_by)
-               VALUES(?,?,?,?,?) ON CONFLICT(specialty) DO UPDATE SET config_json=excluded.config_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by`,
-            ).bind(
-              `template:${templateSpecialty}`,
-              templateSpecialty,
-              JSON.stringify(input.template),
-              now,
-              currentActor.id,
-            ),
+            currentActor.role === "owner"
+              ? env.DB.prepare(
+                  `INSERT INTO daily_roster_templates(id,specialty,config_json,updated_at,updated_by)
+                   VALUES(?,?,?,?,?) ON CONFLICT(specialty) DO UPDATE SET config_json=excluded.config_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by`,
+                ).bind(`template:${templateSpecialty}`, templateSpecialty, JSON.stringify(input.template), now, currentActor.id)
+              : env.DB.prepare(
+                  `INSERT INTO daily_roster_templates_scoped
+                    (id,organization_id,branch_scope_id,department_scope_id,specialty,config_json,updated_at,updated_by)
+                   VALUES(?,?,?,?,?,?,?,?)
+                   ON CONFLICT(organization_id,branch_scope_id,department_scope_id,specialty)
+                   DO UPDATE SET config_json=excluded.config_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by`,
+                ).bind(
+                  crypto.randomUUID(),
+                  templateScope!.organizationId, templateScope!.branchId || "", templateScope!.departmentId || "",
+                  templateSpecialty, JSON.stringify(input.template), now, currentActor.id,
+                ),
           );
         }
       }
@@ -1199,18 +1215,25 @@ export async function handleEnterpriseApi(
     if (!employeeId && input.template && typeof input.template === "object") {
       const now = new Date().toISOString();
       const templateSpecialty = specialty || "__default__";
-      await env.DB.prepare(
-        `INSERT INTO daily_roster_templates(id,specialty,config_json,updated_at,updated_by)
-         VALUES(?,?,?,?,?) ON CONFLICT(specialty) DO UPDATE SET config_json=excluded.config_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by`,
-      )
-        .bind(
-          `template:${templateSpecialty}`,
-          templateSpecialty,
-          JSON.stringify(input.template),
-          now,
-          currentActor.id,
-        )
-        .run();
+      if (currentActor.role === "owner") {
+        await env.DB.prepare(
+          `INSERT INTO daily_roster_templates(id,specialty,config_json,updated_at,updated_by)
+           VALUES(?,?,?,?,?) ON CONFLICT(specialty) DO UPDATE SET config_json=excluded.config_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by`,
+        ).bind(`template:${templateSpecialty}`, templateSpecialty, JSON.stringify(input.template), now, currentActor.id).run();
+      } else {
+        const scope = await dailyRosterActorScope(env, currentActor);
+        if (!scope)
+          return json({ error: "يلزم ربط حساب المدير بنطاق مؤسسة صالح.", code: "ADMIN_SCOPE_REQUIRED" }, 403, origin);
+        await env.DB.prepare(
+          `INSERT INTO daily_roster_templates_scoped
+            (id,organization_id,branch_scope_id,department_scope_id,specialty,config_json,updated_at,updated_by)
+           VALUES(?,?,?,?,?,?,?,?)
+           ON CONFLICT(organization_id,branch_scope_id,department_scope_id,specialty)
+           DO UPDATE SET config_json=excluded.config_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by`,
+        ).bind(crypto.randomUUID(),
+          scope.organizationId, scope.branchId || "", scope.departmentId || "", templateSpecialty,
+          JSON.stringify(input.template), now, currentActor.id).run();
+      }
       return json(
         { ok: true, id: `template:${templateSpecialty}`, rosterDate, specialty, employeeId: "" },
         200,
@@ -1340,18 +1363,25 @@ export async function handleEnterpriseApi(
       )
       .run();
     if (input.template && typeof input.template === "object") {
-      await env.DB.prepare(
-        `INSERT INTO daily_roster_templates(id,specialty,config_json,updated_at,updated_by)
-         VALUES(?,?,?,?,?) ON CONFLICT(specialty) DO UPDATE SET config_json=excluded.config_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by`,
-      )
-        .bind(
-          `template:${specialty}`,
-          specialty,
-          JSON.stringify(input.template),
-          now,
-          currentActor.id,
-        )
-        .run();
+      if (currentActor.role === "owner") {
+        await env.DB.prepare(
+          `INSERT INTO daily_roster_templates(id,specialty,config_json,updated_at,updated_by)
+           VALUES(?,?,?,?,?) ON CONFLICT(specialty) DO UPDATE SET config_json=excluded.config_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by`,
+        ).bind(`template:${specialty}`, specialty, JSON.stringify(input.template), now, currentActor.id).run();
+      } else {
+        const scope = await dailyRosterActorScope(env, currentActor);
+        if (!scope)
+          return json({ error: "يلزم ربط حساب المدير بنطاق مؤسسة صالح.", code: "ADMIN_SCOPE_REQUIRED" }, 403, origin);
+        await env.DB.prepare(
+          `INSERT INTO daily_roster_templates_scoped
+            (id,organization_id,branch_scope_id,department_scope_id,specialty,config_json,updated_at,updated_by)
+           VALUES(?,?,?,?,?,?,?,?)
+           ON CONFLICT(organization_id,branch_scope_id,department_scope_id,specialty)
+           DO UPDATE SET config_json=excluded.config_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by`,
+        ).bind(crypto.randomUUID(),
+          scope.organizationId, scope.branchId || "", scope.departmentId || "", specialty,
+          JSON.stringify(input.template), now, currentActor.id).run();
+      }
     }
     return json(
       { ok: true, id, rosterDate, specialty, employeeId },

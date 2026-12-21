@@ -312,6 +312,12 @@ export class TestD1 {
         "utf8",
       ),
     );
+    this.exec(
+      readFileSync(
+        resolve(process.cwd(), "migrations/0065_daily_roster_templates_scope.sql"),
+        "utf8",
+      ),
+    );
   }
 
   exec(sql: string): void {
