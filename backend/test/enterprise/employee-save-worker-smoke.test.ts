@@ -22,6 +22,15 @@ test("full Worker route authenticates an owner and updates an employee in isolat
   const timestamp = new Date().toISOString();
 
   d1.exec(`
+    CREATE TABLE auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_type TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
     INSERT INTO admin_accounts(
       id, username, password_hash, name, role, active, created_at
     ) VALUES (
