@@ -31,16 +31,23 @@ async function scopedDatabase() {
       reviewed_by TEXT, reviewed_at TEXT, created_at TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS hr_leave_types (
-      id TEXT PRIMARY KEY, code TEXT NOT NULL, name TEXT NOT NULL
+      id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+      effective_from TEXT NOT NULL, created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1
     );
     CREATE TABLE IF NOT EXISTS hr_leave_requests (
       id TEXT PRIMARY KEY, employee_id TEXT NOT NULL, leave_type_id TEXT NOT NULL,
-      start_at TEXT NOT NULL, end_at TEXT NOT NULL, effective_end_at TEXT,
-      reason TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL
+      start_at TEXT NOT NULL, end_at TEXT NOT NULL, requested_minutes INTEGER NOT NULL,
+      reason TEXT NOT NULL, status TEXT NOT NULL, idempotency_key TEXT NOT NULL UNIQUE,
+      version INTEGER NOT NULL DEFAULT 1, created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL, effective_end_at TEXT
     );
     CREATE TABLE IF NOT EXISTS hr_leave_approvals (
       id TEXT PRIMARY KEY, request_id TEXT NOT NULL, sequence INTEGER NOT NULL,
-      approver_id TEXT, status TEXT NOT NULL, decided_at TEXT
+      approver_role TEXT NOT NULL, approver_id TEXT, status TEXT NOT NULL DEFAULT 'pending',
+      decided_at TEXT, created_at TEXT NOT NULL,
+      UNIQUE(request_id,sequence)
     );
     CREATE TABLE IF NOT EXISTS tasks (
       id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT, assignee_id TEXT,
@@ -96,14 +103,16 @@ async function scopedDatabase() {
     VALUES
       ('violation-visible','employee-visible','late',datetime('now'),5,'open',datetime('now')),
       ('violation-other','employee-other-dept','late',datetime('now'),10,'open',datetime('now'));
-    INSERT INTO hr_leave_types(id,code,name)
-    VALUES ('leave-type-annual','annual','إجازة سنوية');
+    INSERT INTO hr_leave_types(
+      id,code,name,effective_from,created_by,created_at,updated_at
+    ) VALUES ('leave-type-annual','annual','إجازة سنوية','2026-01-01','owner-live',datetime('now'),datetime('now'));
     INSERT INTO hr_leave_requests(
-      id,employee_id,leave_type_id,start_at,end_at,effective_end_at,reason,status,created_at
+      id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,status,
+      idempotency_key,created_by,created_at,updated_at
     )
     VALUES
-      ('leave-visible','employee-visible','leave-type-annual','2026-12-21T08:00:00.000Z','2026-12-22T16:00:00.000Z',NULL,'طلب ضمن النطاق','pending',datetime('now')),
-      ('leave-other','employee-other-dept','leave-type-annual','2026-12-21T08:00:00.000Z','2026-12-22T16:00:00.000Z',NULL,'طلب خارج النطاق','pending',datetime('now'));
+      ('leave-visible','employee-visible','leave-type-annual','2026-12-21T08:00:00.000Z','2026-12-22T16:00:00.000Z',960,'طلب ضمن النطاق','pending','leave-key-visible','employee-visible',datetime('now'),datetime('now')),
+      ('leave-other','employee-other-dept','leave-type-annual','2026-12-21T08:00:00.000Z','2026-12-22T16:00:00.000Z',960,'طلب خارج النطاق','pending','leave-key-other','employee-other-dept',datetime('now'),datetime('now'));
     INSERT INTO tasks(id,title,assignee_id,created_by,status,priority,created_at,updated_at)
     VALUES
       ('task-visible','مهمة ضمن النطاق','employee-visible','manager-live','todo','normal',datetime('now'),datetime('now')),
