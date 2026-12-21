@@ -8,6 +8,7 @@ import {
   buildProfessionalAttendanceReport,
   isReportableEmployeeDay,
 } from "./professional-attendance-report-engine";
+import { administratorCanAccessEmployee } from "./organizational-scope";
 
 type Env = {
   DB: D1Database;
@@ -276,6 +277,13 @@ export async function handleAttendanceCenter(
 
   const employeeId =
     String(url.searchParams.get("employeeId") || "").trim() || undefined;
+
+  if (
+    employeeId &&
+    !(await administratorCanAccessEmployee(env.DB, actor, employeeId))
+  ) {
+    return json({ error: "سجل التقرير المطلوب غير موجود" }, 404, origin);
+  }
 
   try {
     if (url.searchParams.get("drilldown") === "1") {

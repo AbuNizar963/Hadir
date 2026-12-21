@@ -6,8 +6,12 @@ import {
   ingestTimeEvent,
 } from "../../src/enterprise/repository";
 import { materializeDay } from "../../src/professional-attendance-fact-builder";
-import { reconstructEmployeeIdentityOnDay } from "../../src/attendance-engine";
+import {
+  handleDailyStatus,
+  reconstructEmployeeIdentityOnDay,
+} from "../../src/attendance-engine";
 import { handleProfessionalAttendanceReport } from "../../src/professional-attendance-report-api";
+import { handleAttendanceCenter } from "../../src/attendance-center-api";
 import {
   enqueueMissingAttendanceFactRebuilds,
   getAttendanceDerivativeRebuildStatus,
@@ -18,6 +22,72 @@ import {
   RAW_TIME_EVENT_SELECT,
   rawTimeEventFromRow,
 } from "../../src/attendance-engine-central";
+
+test("daily attendance and report detail endpoints enforce persisted organization, branch, and department scope", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.db.exec(`
+    INSERT INTO admin_accounts
+      (id,username,password_hash,name,role,active,organization_id,branch_id,department_id,created_at)
+    VALUES
+      ('scope-manager','scope-manager','hash','Scoped manager','manager',1,'org-a','branch-a','dept-a','2026-01-01T00:00:00.000Z'),
+      ('scope-unassigned','scope-unassigned','hash','Unassigned manager','supervisor',1,NULL,NULL,NULL,'2026-01-01T00:00:00.000Z');
+    INSERT INTO employees
+      (id,job_number,name,status,location_id,organization_id,branch_id,department_id,schedule_type,work_start_time,work_end_time,work_days_json,created_at)
+    VALUES
+      ('scope-employee-a','scope-a','Employee A','active','main','org-a','branch-a','dept-a','ADMIN','08:00','17:00','[0,1,2,3,4,5,6]','2026-01-01T00:00:00.000Z'),
+      ('scope-employee-org-b','scope-b','Employee B','active','main','org-b','branch-a','dept-a','ADMIN','08:00','17:00','[0,1,2,3,4,5,6]','2026-01-01T00:00:00.000Z'),
+      ('scope-employee-branch-b','scope-c','Employee C','active','main','org-a','branch-b','dept-a','ADMIN','08:00','17:00','[0,1,2,3,4,5,6]','2026-01-01T00:00:00.000Z'),
+      ('scope-employee-dept-b','scope-d','Employee D','active','main','org-a','branch-a','dept-b','ADMIN','08:00','17:00','[0,1,2,3,4,5,6]','2026-01-01T00:00:00.000Z');
+  `);
+
+  const manager = { id: "scope-manager", role: "manager" };
+  const daily = await handleDailyStatus(
+    new Request("https://internal/api/manager/daily-status?date=2026-12-10"),
+    { DB: DB as any },
+    manager,
+    false,
+    "Asia/Damascus",
+    new Date("2026-12-10T12:00:00.000Z"),
+  );
+  assert.equal(daily.status, 200);
+  const payload = (await daily.json()) as {
+    employees: Array<{ employeeId: string }>;
+  };
+  assert.deepEqual(
+    payload.employees.map((row) => row.employeeId),
+    ["scope-employee-a"],
+  );
+
+  const unassigned = await handleDailyStatus(
+    new Request("https://internal/api/manager/daily-status?date=2026-12-10"),
+    { DB: DB as any },
+    { id: "scope-unassigned", role: "supervisor" },
+    false,
+    "Asia/Damascus",
+    new Date("2026-12-10T12:00:00.000Z"),
+  );
+  assert.equal(unassigned.status, 200);
+  const unassignedPayload = (await unassigned.json()) as { employees: unknown[] };
+  assert.deepEqual(unassignedPayload.employees, []);
+
+  const reportDetail = await handleProfessionalAttendanceReport(
+    new Request(
+      "https://internal/api/professional-attendance-report?from=2026-12-10&to=2026-12-10&employeeId=scope-employee-org-b&drilldown=1",
+    ),
+    { DB: DB as any },
+    manager,
+  );
+  assert.equal(reportDetail.status, 404);
+
+  const centerDetail = await handleAttendanceCenter(
+    new Request(
+      "https://internal/api/attendance-center?date=2026-12-10&from=2026-12-10&to=2026-12-10&employeeId=scope-employee-branch-b&drilldown=1",
+    ),
+    { DB: DB as any },
+    manager,
+  );
+  assert.equal(centerDetail.status, 404);
+});
 
 test("historical identity quality requires complete from/to evidence for each field", () => {
   const employee = {
