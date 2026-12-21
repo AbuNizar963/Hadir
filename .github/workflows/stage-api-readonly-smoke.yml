@@ -1,0 +1,80 @@
+name: Hadir Stage API Read-only Smoke
+
+on:
+  push:
+    branches:
+      - ops/stage-api-readonly-smoke
+    paths:
+      - .github/workflows/stage-api-readonly-smoke.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hadir-stage-api-readonly-smoke
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify isolated Stage API without changing data
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import urllib.error
+          import urllib.request
+
+          base = "https://hadir-api-rollout-stage.abunizar963.workers.dev"
+
+          def request(path, method="GET", body=None):
+              data = None if body is None else json.dumps(body).encode()
+              req = urllib.request.Request(
+                  base + path,
+                  data=data,
+                  method=method,
+                  headers={"content-type": "application/json", "user-agent": "curl/8.0 Hadir-Stage-Smoke", "accept": "application/json"},
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as response:
+                      raw = response.read()
+                      return response.status, json.loads(raw) if raw else {}
+              except urllib.error.HTTPError as error:
+                  raw = error.read()
+                  try:
+                      payload = json.loads(raw) if raw else {}
+                  except Exception:
+                      payload = {}
+                  return error.code, payload
+
+          status, health = request("/api/health")
+          if status != 200 or health.get("ok") is not True or health.get("d1") is not True:
+              raise SystemExit(f"Stage health/D1 check failed (HTTP {status}); response={health!r}")
+          print("PASS: Stage Worker health and D1 binding.")
+
+          status, compatibility = request("/api/deployment/compatibility")
+          if status != 200 or compatibility.get("ok") is not True:
+              raise SystemExit(f"Stage compatibility gate failed (HTTP {status}).")
+          if compatibility.get("missingSchema") != []:
+              raise SystemExit("Stage compatibility gate reports missing schema.")
+          if not compatibility.get("apiVersion") or not compatibility.get("capabilities"):
+              raise SystemExit("Stage compatibility response is incomplete.")
+          print("PASS: Stage API reports a complete compatible schema.")
+
+          checks = [
+              ("/api/employees", "GET", None),
+              ("/api/employees/stage-readonly-smoke-nonexistent", "PATCH", {"name": "must-not-be-written"}),
+              ("/api/employees", "POST", {"jobNumber": "STAGE-SMOKE-NO-WRITE", "name": "must-not-be-written", "pin": "0000"}),
+          ]
+          for path, method, body in checks:
+              status, _ = request(path, method, body)
+              if status not in (401, 403):
+                  raise SystemExit(f"Unauthenticated {method} {path} was not rejected (HTTP {status}).")
+              print(f"PASS: unauthenticated {method} {path} rejected (HTTP {status}).")
+
+          print("PASS: Read-only Stage API smoke checks completed; no records were created or modified.")
+          PY
