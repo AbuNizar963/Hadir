@@ -20,10 +20,10 @@
     "fflate": "^0.8.4"
   },
   "devDependencies": {
-    "fast-check": "3.23.2",
-    "tsx": "^4.23.15",
+    "fast-check": "4.11.0",
+    "tsx": "^4.23.16",
     "typescript": "5.5.3",
-    "wrangler": "4.171.0"
+    "wrangler": "4.173.1"
   },
   "overrides": {
     "sharp": "0.35.5",
