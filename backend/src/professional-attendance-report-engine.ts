@@ -825,13 +825,26 @@ async function loadLiveTodayFacts(
     const eventWindowStart = new Date(
       dayStart.getTime() - 7 * 24 * 60 * 60 * 1000,
     ).toISOString();
+    const liveScope = attendanceReportScopePredicate(
+      actor,
+      "attendance_event.employee_id",
+    );
     const attendanceQuery = employeeId
       ? env.DB.prepare(
-          "SELECT id,employee_id AS employeeId,type,timestamp,device_id AS deviceId,qr_code AS qrCode,location_id AS locationId FROM attendance WHERE employee_id=? AND timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
-        ).bind(employeeId, eventWindowStart, dayEnd.toISOString())
+          "SELECT attendance_event.id,attendance_event.employee_id AS employeeId,attendance_event.type,attendance_event.timestamp,attendance_event.device_id AS deviceId,attendance_event.qr_code AS qrCode,attendance_event.location_id AS locationId FROM attendance attendance_event WHERE attendance_event.employee_id=? AND attendance_event.timestamp>=? AND attendance_event.timestamp<?" +
+            liveScope.sql +
+            " ORDER BY attendance_event.timestamp ASC",
+        ).bind(
+          employeeId,
+          eventWindowStart,
+          dayEnd.toISOString(),
+          ...liveScope.bindings,
+        )
       : env.DB.prepare(
-          "SELECT id,employee_id AS employeeId,type,timestamp,device_id AS deviceId,qr_code AS qrCode,location_id AS locationId FROM attendance WHERE timestamp>=? AND timestamp<? ORDER BY timestamp ASC",
-        ).bind(eventWindowStart, dayEnd.toISOString());
+          "SELECT attendance_event.id,attendance_event.employee_id AS employeeId,attendance_event.type,attendance_event.timestamp,attendance_event.device_id AS deviceId,attendance_event.qr_code AS qrCode,attendance_event.location_id AS locationId FROM attendance attendance_event WHERE attendance_event.timestamp>=? AND attendance_event.timestamp<?" +
+            liveScope.sql +
+            " ORDER BY attendance_event.timestamp ASC",
+        ).bind(eventWindowStart, dayEnd.toISOString(), ...liveScope.bindings);
 
     const attendanceRows = await attendanceQuery.all<any>();
     const eventsByEmployee = new Map<string, any[]>();
