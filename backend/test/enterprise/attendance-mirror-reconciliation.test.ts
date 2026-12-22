@@ -10,8 +10,11 @@ test("scheduled attendance mirror reconciliation repairs missing legacy events o
   d1.DB.exec(
     "INSERT INTO attendance(id,employee_id,job_number,employee_name,type,timestamp,lat,lng,distance_meters,device_id,ip,qr_code,location_id,challenge_id) VALUES('legacy-repair-1','emp-1','100','أحمد','check-in','2026-03-02T06:00:00.000Z',0,0,0,'AUTO_VIP','1.2.3.4','AUTO_VIP','main',NULL)",
   );
+  d1.DB.exec(
+    "INSERT INTO timezone_history(id,timezone,effective_from,effective_to,reason,changed_by,created_at) VALUES('tz-1','Asia/Damascus','2026-03-01T00:00:00.000Z',NULL,'test','owner','2026-03-01T00:00:00.000Z')",
+  );
 
-  const env = { DB: d1.DB as any, APP_TIMEZONE: "Asia/Damascus" };
+  const env = { DB: d1.DB as any, APP_TIMEZONE: "UTC" };
   const first = await reconcileLegacyAttendanceEvents(env, {
     now: new Date("2026-03-03T00:00:00.000Z"),
   });
@@ -25,6 +28,7 @@ test("scheduled attendance mirror reconciliation repairs missing legacy events o
   assert.equal(events.length, 1);
   assert.equal(events[0].eventId, "legacy:legacy-repair-1");
   assert.equal(events[0].source, "VIP");
+  assert.equal(events[0].timezone, "Asia/Damascus");
   assert.equal(events[0].provenance.ruleId, "legacy-attendance-reconciliation");
 
   const second = await reconcileLegacyAttendanceEvents(env, {
