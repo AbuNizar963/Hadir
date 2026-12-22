@@ -1,5 +1,5 @@
 import { mirrorLegacyAttendanceEvent } from "./enterprise/mirror";
-import { resolveTimeZoneAt } from "./enterprise/repository";
+import { listTimeZoneHistory } from "./enterprise/repository";
 import { systemTimeZone } from "./enterprise/service";
 
 type Env = { DB: D1Database; APP_TIMEZONE?: string };
@@ -13,6 +13,24 @@ type LegacyAttendanceRow = {
   ip: string | null;
   qrCode: string | null;
 };
+
+function resolveTimeZoneFromHistory(
+  history: Awaited<ReturnType<typeof listTimeZoneHistory>>,
+  instant: string,
+  fallback: string,
+) {
+  let match: (typeof history)[number] | undefined;
+  for (const change of history) {
+    if (
+      change.effectiveFrom <= instant &&
+      (!change.effectiveTo || change.effectiveTo > instant) &&
+      (!match || change.effectiveFrom > match.effectiveFrom)
+    ) {
+      match = change;
+    }
+  }
+  return match?.timezone || fallback;
+}
 
 /**
  * Repairs write-through mirror gaps without rewriting legacy attendance.
@@ -52,12 +70,25 @@ export async function reconcileLegacyAttendanceEvents(
   if (!rows.length) return { scanned: 0, mirrored: 0, failed: 0 };
 
   const fallbackTimezone = await systemTimeZone(env);
+  let timezoneHistory: Awaited<ReturnType<typeof listTimeZoneHistory>>;
+  try {
+    // Load effective-dated timezone history once per batch instead of issuing
+    // one D1 lookup for every legacy attendance row.
+    timezoneHistory = await listTimeZoneHistory(env.DB);
+  } catch (error) {
+    console.warn(
+      "[attendance-mirror-reconciliation] timezone history unavailable",
+      error instanceof Error ? error.message : String(error),
+    );
+    return { scanned: rows.length, mirrored: 0, failed: rows.length, unavailable: true };
+  }
+
   let mirrored = 0;
   let failed = 0;
   for (const row of rows) {
     try {
-      const timezone = await resolveTimeZoneAt(
-        env.DB,
+      const timezone = resolveTimeZoneFromHistory(
+        timezoneHistory,
         row.timestamp,
         fallbackTimezone,
       );
@@ -70,7 +101,7 @@ export async function reconcileLegacyAttendanceEvents(
         employeeId: row.employeeId,
         type: row.type,
         timestamp: row.timestamp,
-        timezone: timezone.timezone,
+        timezone,
         sourceHint,
         internal,
         deviceId,
