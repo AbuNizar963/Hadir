@@ -19,6 +19,7 @@ import {
   buildShiftReport as buildEmployeeShiftReport,
   createEvaluationReadCache,
   evaluateEmployee,
+  preloadEvaluationScheduleAssignments,
   evaluateEmployees,
   systemTimeZone,
 } from "../../src/enterprise/service";
@@ -318,14 +319,27 @@ test("shared evaluation read cache reuses only batch-invariant D1 reads", async 
     "SELECT * FROM timezone_history ORDER BY effective_from ASC",
     "SELECT value FROM settings WHERE key='holidayCountry' LIMIT 1",
   ];
+  let scheduleBatchReads = 0;
+  let individualScheduleReads = 0;
   db.prepare = (sql: string) => {
     if (sharedQueries.includes(sql)) {
       counts.set(sql, (counts.get(sql) || 0) + 1);
+    }
+    if (sql.includes("FROM schedule_assignments") && sql.includes("employee_id IN (")) {
+      scheduleBatchReads += 1;
+    }
+    if (sql.includes("FROM schedule_assignments WHERE employee_id=?")) {
+      individualScheduleReads += 1;
     }
     return originalPrepare(sql);
   };
 
   const readCache = createEvaluationReadCache();
+  await preloadEvaluationScheduleAssignments(
+    { DB: db as any },
+    ["emp-1", "emp-2"],
+    readCache,
+  );
   const options = {
     asOf: new Date("2026-03-02T20:00:00.000Z"),
     timezone: "Asia/Damascus",
@@ -356,6 +370,8 @@ test("shared evaluation read cache reuses only batch-invariant D1 reads", async 
   for (const query of sharedQueries) {
     assert.equal(counts.get(query), 1, query);
   }
+  assert.equal(scheduleBatchReads, 1, "schedule assignments should be preloaded in one batch query");
+  assert.equal(individualScheduleReads, 0, "employee evaluations should not issue per-employee schedule reads");
 });
 
 test("daily activity uses the real occurrence day across midnight", async () => {
