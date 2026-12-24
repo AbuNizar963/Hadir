@@ -21,7 +21,6 @@ jobs:
       CLOUDFLARE_TOKEN_SOURCE: ${{ secrets.CLOUDFLARE_WORKER_DEPLOY_TOKEN != '' && 'dedicated' || 'legacy' }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       JWT_SECRET: ${{ secrets.JWT_SECRET }}
-      OWNER_RECOVERY_CODE: ${{ secrets.OWNER_RECOVERY_CODE }}
       VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
       VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
       VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
@@ -54,7 +53,6 @@ jobs:
           test -n "$CLOUDFLARE_ACCOUNT_ID"
           test "${#CLOUDFLARE_API_TOKEN}" -ge 20
           test "${#JWT_SECRET}" -ge 32
-          if [ "${#OWNER_RECOVERY_CODE}" -lt 20 ]; then echo "::warning::OWNER_RECOVERY_CODE is shorter than the recommended 20 characters; rotate it after confirming the owner recovery process."; fi
           if [ "$CLOUDFLARE_TOKEN_SOURCE" = "legacy" ]; then echo "::warning::Using the legacy shared Cloudflare token. Configure CLOUDFLARE_WORKER_DEPLOY_TOKEN with least-privilege permissions."; fi
 
       - name: Install backend dependencies
@@ -315,22 +313,48 @@ jobs:
           print("auth_sessions schema is compatible with session security.")
           PY
 
+      - name: Verify existing owner recovery binding by name only
+        working-directory: backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          bindings="$(npx wrangler secret list --config wrangler.jsonc)"
+          if ! printf '%s\n' "$bindings" | grep -Fq 'OWNER_RECOVERY_CODE'; then
+            echo '::error::The existing OWNER_RECOVERY_CODE binding is absent; refusing deployment.'
+            exit 1
+          fi
+          echo 'Existing OWNER_RECOVERY_CODE binding confirmed by name only; its value was not read.'
+
       - name: Prepare Worker secrets
         working-directory: backend
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$JWT_SECRET"; test -n "$OWNER_RECOVERY_CODE"; test -n "$VAPID_PUBLIC_KEY"; test -n "$VAPID_PRIVATE_KEY"; test -n "$VAPID_SUBJECT"
+          test -n "$JWT_SECRET"; test -n "$VAPID_PUBLIC_KEY"; test -n "$VAPID_PRIVATE_KEY"; test -n "$VAPID_SUBJECT"
           umask 077
           python - <<'PY'
           import json,os
-          values={"JWT_SECRET":os.environ["JWT_SECRET"],"OWNER_RECOVERY_CODE":os.environ["OWNER_RECOVERY_CODE"],"VAPID_PUBLIC_KEY":os.environ["VAPID_PUBLIC_KEY"],"VAPID_PRIVATE_KEY":os.environ["VAPID_PRIVATE_KEY"],"VAPID_SUBJECT":os.environ["VAPID_SUBJECT"]}
+          # Wrangler uploads secrets additively: omitted remote secrets remain attached.
+          # In particular, never read or re-upload OWNER_RECOVERY_CODE here.
+          values={"JWT_SECRET":os.environ["JWT_SECRET"],"VAPID_PUBLIC_KEY":os.environ["VAPID_PUBLIC_KEY"],"VAPID_PRIVATE_KEY":os.environ["VAPID_PRIVATE_KEY"],"VAPID_SUBJECT":os.environ["VAPID_SUBJECT"]}
           with open('.secrets.json','w',encoding='utf-8') as f: json.dump(values,f)
           PY
 
       - name: Deploy hadir-api once
         working-directory: backend
         run: npx wrangler deploy --secrets-file .secrets.json
+
+      - name: Verify owner recovery binding was retained
+        working-directory: backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          bindings="$(npx wrangler secret list --config wrangler.jsonc)"
+          if ! printf '%s\n' "$bindings" | grep -Fq 'OWNER_RECOVERY_CODE'; then
+            echo '::error::OWNER_RECOVERY_CODE binding is missing after deployment; investigate immediately.'
+            exit 1
+          fi
+          echo 'OWNER_RECOVERY_CODE binding remains present; its value was not read.'
 
       - name: Redact Worker query strings in observability
         shell: bash
