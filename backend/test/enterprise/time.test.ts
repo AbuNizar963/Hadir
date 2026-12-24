@@ -102,13 +102,13 @@ test("local wall-clock cache preserves exact, ambiguous, and nonexistent resolut
       resolution: "exact",
     },
     {
-      date: "2026-11-01",
+      date: "2028-11-05",
       time: "01:30",
       timezone: "America/New_York",
       resolution: "ambiguous",
     },
     {
-      date: "2026-03-08",
+      date: "2028-03-12",
       time: "02:30",
       timezone: "America/New_York",
       resolution: "nonexistent",
@@ -117,6 +117,7 @@ test("local wall-clock cache preserves exact, ambiguous, and nonexistent resolut
 
   try {
     for (const entry of cases) {
+      const callsBeforeMiss = formatCalls;
       const first = localDateTimeToInstant(
         entry.date,
         entry.time,
@@ -124,7 +125,10 @@ test("local wall-clock cache preserves exact, ambiguous, and nonexistent resolut
       );
       assert.equal(first.resolution, entry.resolution);
       const callsAfterMiss = formatCalls;
-      assert.ok(callsAfterMiss > 0);
+      assert.ok(
+        callsAfterMiss > callsBeforeMiss,
+        "each scenario must exercise the uncached DST resolution path",
+      );
 
       const expectedInstant = first.instant.toISOString();
       const expectedAlternatives = first.alternatives.map((value) =>
