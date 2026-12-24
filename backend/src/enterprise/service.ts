@@ -52,6 +52,7 @@ import {
   listEmployees,
   listEvaluations,
   listScheduleAssignments,
+  listScheduleAssignmentsForEmployees,
   listTimeEvents,
   listTimeZoneHistory,
   saveEvaluation,
@@ -73,6 +74,7 @@ export type EvaluationReadCache = {
     Promise<Awaited<ReturnType<typeof timeZoneResolver>>>
   >;
   holidayDates: Map<string, Promise<Set<string>>>;
+  scheduleAssignmentsByEmployee?: Map<string, ScheduleAssignment[]>;
 };
 
 export function createEvaluationReadCache(): EvaluationReadCache {
@@ -80,6 +82,20 @@ export function createEvaluationReadCache(): EvaluationReadCache {
     timeZoneResolvers: new Map(),
     holidayDates: new Map(),
   };
+}
+
+/**
+ * Preload schedule assignments once for a notification batch. The cache is
+ * scoped to one scheduler tick and is never reused by later evaluations.
+ */
+export async function preloadEvaluationScheduleAssignments(
+  env: EngineEnv,
+  employeeIds: string[],
+  readCache: EvaluationReadCache,
+): Promise<void> {
+  if (readCache.scheduleAssignmentsByEmployee) return;
+  const grouped = await listScheduleAssignmentsForEmployees(env.DB, employeeIds);
+  readCache.scheduleAssignmentsByEmployee = new Map(Object.entries(grouped));
 }
 
 export async function timeZoneResolver(env: EngineEnv, fallback: string) {
@@ -472,7 +488,9 @@ export async function evaluateEmployee(
   } else {
     resolver = await timeZoneResolver(env, timezone);
   }
-  const assignments = await listScheduleAssignments(env.DB, employeeId);
+  const assignments = options.readCache?.scheduleAssignmentsByEmployee
+    ? options.readCache.scheduleAssignmentsByEmployee.get(employeeId) || []
+    : await listScheduleAssignments(env.DB, employeeId);
   const effectiveAssignments = assignments.length
     ? assignments
     : [legacyAssignment(employee)];
