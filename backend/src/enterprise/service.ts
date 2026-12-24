@@ -442,7 +442,9 @@ export async function evaluateEmployee(
   let operationalStart: string;
   if (options.readCache) {
     options.readCache.resetFromDay ??= env.DB
-      .prepare("SELECT value FROM settings WHERE key='operational.reset_from_day' LIMIT 1")
+      .prepare(
+        "SELECT value FROM settings WHERE key='operational.reset_from_day' LIMIT 1",
+      )
       .first<{ value: string }>()
       .then((row) => String(row?.value || "").slice(0, 10));
     operationalStart = await options.readCache.resetFromDay;
