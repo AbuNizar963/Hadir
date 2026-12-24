@@ -35,7 +35,7 @@
   "migrations": [
     { "tag": "v1-realtime", "new_sqlite_classes": ["HadirRealtime"] },
   ],
-  "triggers": { "crons": ["* * * * *", "*/5 * * * *", "0 12 1 * *"] },
+  "triggers": { "crons": ["* * * * *", "*/5 * * * *"] },
   "observability": {
     "enabled": true,
     "redact_query_string": true,
