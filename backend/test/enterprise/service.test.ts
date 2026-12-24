@@ -306,6 +306,21 @@ test("read-only employee evaluations use bounded concurrency and preserve input 
 test("shared evaluation read cache reuses only batch-invariant D1 reads", async () => {
   const d1 = createTestDb();
   seedEmployee(d1);
+  await createScheduleAssignment(d1.DB as any, {
+    id: "batch-schedule-emp-1",
+    employeeId: "emp-1",
+    effectiveFrom: "2026-03-02",
+    effectiveTo: null,
+    schedule: {
+      kind: "WEEKLY",
+      timezone: "Asia/Damascus",
+      workDays: [1, 2, 3, 4, 5, 6, 0],
+      segments: [{ start: "09:00", end: "17:00", dayOffset: 0 }],
+    },
+    policyVersion: "p1",
+    createdBy: "owner",
+    reason: "اختبار تحميل تعيينات المناوبات دفعة واحدة",
+  });
   await seedDay(d1);
   d1.DB.exec(
     "INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes) VALUES('emp-2','101','سارة','active','ADMIN','09:00','17:00','[0,1,2,3,4,5,6]',10)",
@@ -362,6 +377,14 @@ test("shared evaluation read cache reuses only batch-invariant D1 reads", async 
 
   assert.ok(first);
   assert.ok(second);
+  assert.equal(
+    first!.evaluations[0].evaluation.scheduleAssignmentId,
+    "batch-schedule-emp-1",
+  );
+  assert.equal(
+    second!.evaluations[0].evaluation.scheduleAssignmentId,
+    "legacy:emp-2",
+  );
   assert.notDeepEqual(
     second!.evaluations.map((entry) => entry.evaluation),
     first!.evaluations.map((entry) => entry.evaluation),
