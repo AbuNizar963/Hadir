@@ -143,16 +143,37 @@ export async function preloadEvaluationTimeEvents(
     return;
   }
 
-  // Evaluation windows begin 10 days before fromDay and can extend by at
-  // most 31 schedule day-offset days plus the existing 3-day safety tail.
-  // This superset is deliberately wider than each employee's exact window.
+  // Every employee starts 10 days before fromDay. The batch end is based
+  // on the largest day offset actually assigned in this batch, plus the
+  // existing 3-day safety tail, rather than the theoretical 31-day maximum.
+  const scheduleAssignmentsByEmployee =
+    readCache.scheduleAssignmentsByEmployee;
+  let maxDayOffset = scheduleAssignmentsByEmployee ? 0 : 31;
+  if (scheduleAssignmentsByEmployee) {
+    for (const employeeId of employeeIds) {
+      const assignments =
+        scheduleAssignmentsByEmployee.get(employeeId) || [];
+      for (const assignment of assignments) {
+        for (const segment of assignment.schedule.segments || []) {
+          const offset = Number(segment.dayOffset || 0);
+          if (Number.isFinite(offset)) {
+            maxDayOffset = Math.max(
+              maxDayOffset,
+              Math.min(31, Math.max(0, Math.floor(offset))),
+            );
+          }
+        }
+      }
+    }
+  }
+
   const windowFrom = localDateTimeToInstant(
     addDays(fromDay, -10),
     "00:00",
     timezone,
   ).instant.toISOString();
   const windowTo = localDateTimeToInstant(
-    addDays(toDay, 34),
+    addDays(toDay, maxDayOffset + 3),
     "00:00",
     timezone,
   ).instant.toISOString();
