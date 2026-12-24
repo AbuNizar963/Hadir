@@ -55,6 +55,8 @@ jobs:
         run: bun run test:cloud-data-hydration-read-model
       - name: Test scoped offline cloud data cache
         run: bun run test:cloud-data-cache
+      - name: Test employee profile in-flight request refresh behavior
+        run: bun test scripts/employee-profile-request.test.ts
       - name: Test employee countdown display units
         run: bun test scripts/countdown-display.test.ts
       - name: Test manager pending request badge count
