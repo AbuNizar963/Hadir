@@ -22,6 +22,7 @@ import {
   preloadEvaluationLifecycleEvents,
   preloadEvaluationScheduleAssignments,
   preloadEvaluationTimeEvents,
+  preloadEvaluationLeaveData,
   evaluateEmployees,
   systemTimeZone,
 } from "../../src/enterprise/service";
@@ -1357,6 +1358,165 @@ test("notification batch event preload preserves exact employee windows and corr
   assert.equal(batchedCorrectionReads, 1);
   assert.equal(individualEventReads, 0);
   assert.equal(individualCorrectionReads, 0);
+});
+
+
+test("notification batch leave preload preserves employee windows and leave semantics", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  d1.DB.exec(`
+    INSERT INTO employees (
+      id, job_number, name, status, schedule_type, work_start_time,
+      work_end_time, work_days_json, grace_period_minutes
+    ) VALUES (
+      'emp-2', '101', 'سارة', 'active', 'ADMIN', '09:00',
+      '17:00', '[0,1,2,3,4,5,6]', 10
+    );
+    INSERT INTO requests (
+      id,employee_id,employee_name,job_number,type,status,created_at,start_date,end_date
+    ) VALUES (
+      'batch-legacy-day','emp-1','أحمد','100','leave','approved',
+      '2026-03-01T10:00:00.000Z','2026-03-02','2026-03-02'
+    );
+    INSERT INTO requests (
+      id,employee_id,employee_name,job_number,type,status,created_at,start_date,end_date
+    ) VALUES (
+      'batch-legacy-hour','emp-1','أحمد','100','permission','approved',
+      '2026-03-01T10:00:00.000Z','2026-03-02','2026-03-02'
+    );
+    INSERT INTO request_time_intervals (
+      id,request_id,employee_id,start_at,end_at,timezone,created_at
+    ) VALUES (
+      'batch-legacy-hour-interval','batch-legacy-hour','emp-1',
+      '2026-03-02T07:00:00.000Z','2026-03-02T08:00:00.000Z',
+      'Asia/Damascus','2026-03-01T10:00:00.000Z'
+    );
+    INSERT INTO hr_leave_types (
+      id,code,name,unit,paid,default_entitlement_minutes,min_request_minutes,
+      scope_type,effective_from,active,created_by,created_at,updated_at
+    ) VALUES
+      ('batch-day-type','batch-day','إجازة يومية','day',1,480,1,
+       'organization','2026-01-01',1,'system','2026-01-01','2026-01-01'),
+      ('batch-hour-type','batch-hour','استئذان بالساعات','hour',1,0,1,
+       'organization','2026-01-01',1,'system','2026-01-01','2026-01-01');
+    INSERT INTO hr_leave_requests (
+      id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,
+      status,idempotency_key,version,created_by,created_at,updated_at
+    ) VALUES
+      ('batch-hr-day','emp-2','batch-day-type',
+       '2026-03-02T00:00:00.000Z','2026-03-03T23:59:59.000Z',
+       960,'إجازة يومية','approved','batch-hr-day-key',1,'owner','2026-03-01','2026-03-01'),
+      ('batch-hr-hour','emp-2','batch-hour-type',
+       '2026-03-05T06:00:00.000Z','2026-03-05T07:00:00.000Z',
+       60,'استئذان بالساعات','approved','batch-hr-hour-key',1,'owner','2026-03-01','2026-03-01');
+  `);
+  await createScheduleAssignment(d1.DB as any, {
+    id: "batch-leave-offset-emp2",
+    employeeId: "emp-2",
+    effectiveFrom: "2026-03-02",
+    effectiveTo: null,
+    schedule: {
+      kind: "FIXED",
+      workDays: [0, 1, 2, 3, 4, 5, 6],
+      segments: [{ start: "09:00", end: "17:00", dayOffset: 2 }],
+      graceMinutes: 10,
+    },
+    policyVersion: "p1",
+    createdBy: "owner",
+    reason: "اختبار حدود نافذة الإجازات",
+  });
+
+  const env = { DB: d1.DB as any };
+  const asOf = new Date("2026-03-03T20:00:00.000Z");
+  const baselineFirst = await evaluateEmployee(
+    env,
+    "emp-1",
+    "2026-03-02",
+    "2026-03-03",
+    { asOf, timezone: "Asia/Damascus" },
+  );
+  const baselineSecond = await evaluateEmployee(
+    env,
+    "emp-2",
+    "2026-03-02",
+    "2026-03-03",
+    { asOf, timezone: "Asia/Damascus" },
+  );
+  assert.ok(baselineFirst);
+  assert.ok(baselineSecond);
+
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  let batchDailyLegacyReads = 0;
+  let batchDailyHrReads = 0;
+  let batchHourlyLegacyReads = 0;
+  let batchHourlyHrReads = 0;
+  let individualLeaveReads = 0;
+  db.prepare = (sql: string) => {
+    if (/FROM requests r/i.test(sql) && /r\.type='leave'/i.test(sql)) {
+      if (/r\.employee_id IN \(/i.test(sql)) batchDailyLegacyReads += 1;
+      if (/r\.employee_id=\?/i.test(sql)) individualLeaveReads += 1;
+    }
+    if (/FROM hr_leave_requests r/i.test(sql) && /t\.unit='day'/i.test(sql)) {
+      if (/r\.employee_id IN \(/i.test(sql)) batchDailyHrReads += 1;
+      if (/r\.employee_id=\?/i.test(sql)) individualLeaveReads += 1;
+    }
+    if (/FROM request_time_intervals interval/i.test(sql)) {
+      if (/request\.employee_id IN \(/i.test(sql)) batchHourlyLegacyReads += 1;
+      if (/request\.employee_id=\?/i.test(sql)) individualLeaveReads += 1;
+    }
+    if (/FROM hr_leave_requests r/i.test(sql) && /t\.unit='hour'/i.test(sql)) {
+      if (/r\.employee_id IN \(/i.test(sql)) batchHourlyHrReads += 1;
+      if (/r\.employee_id=\?/i.test(sql)) individualLeaveReads += 1;
+    }
+    return originalPrepare(sql);
+  };
+
+  const readCache = createEvaluationReadCache();
+  await preloadEvaluationScheduleAssignments(env, ["emp-1", "emp-2"], readCache);
+  await preloadEvaluationLeaveData(
+    env,
+    ["emp-1", "emp-2"],
+    "2026-03-02",
+    "2026-03-03",
+    "Asia/Damascus",
+    readCache,
+  );
+  const cachedFirst = await evaluateEmployee(
+    env,
+    "emp-1",
+    "2026-03-02",
+    "2026-03-03",
+    { asOf, timezone: "Asia/Damascus", readCache },
+  );
+  const cachedSecond = await evaluateEmployee(
+    env,
+    "emp-2",
+    "2026-03-02",
+    "2026-03-03",
+    { asOf, timezone: "Asia/Damascus", readCache },
+  );
+
+  assert.ok(cachedFirst);
+  assert.ok(cachedSecond);
+  assert.deepEqual(cachedFirst.approvedLeaveIntervals, baselineFirst.approvedLeaveIntervals);
+  assert.deepEqual(cachedSecond.approvedLeaveIntervals, baselineSecond.approvedLeaveIntervals);
+  assert.deepEqual(cachedFirst.evaluations, baselineFirst.evaluations);
+  assert.deepEqual(cachedSecond.evaluations, baselineSecond.evaluations);
+  assert.ok(cachedFirst.approvedLeaveIntervals.some(
+    (interval) => interval.requestId === "batch-legacy-hour-interval",
+  ));
+  assert.ok(cachedSecond.approvedLeaveIntervals.some(
+    (interval) => interval.requestId === "batch-hr-hour",
+  ));
+  assert.equal(cachedFirst.approvedLeaveIntervals.some(
+    (interval) => interval.requestId === "batch-hr-hour",
+  ), false, "employee 1 must not receive employee 2 leave intervals");
+  assert.equal(batchDailyLegacyReads, 1);
+  assert.equal(batchDailyHrReads, 1);
+  assert.equal(batchHourlyLegacyReads, 1);
+  assert.equal(batchHourlyHrReads, 1);
+  assert.equal(individualLeaveReads, 0);
 });
 
 test("split-shift day status evaluates each segment independently and aggregates worked time", async () => {
