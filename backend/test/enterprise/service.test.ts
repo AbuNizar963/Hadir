@@ -17,6 +17,7 @@ import {
   buildDayStatus,
   buildHoursReportForRange,
   buildShiftReport as buildEmployeeShiftReport,
+  createEvaluationReadCache,
   evaluateEmployee,
   evaluateEmployees,
   systemTimeZone,
@@ -299,6 +300,58 @@ test("read-only employee evaluations use bounded concurrency and preserve input 
   );
   assert.ok(maximumActiveEvaluations > 1);
   assert.ok(maximumActiveEvaluations <= 4);
+});
+
+test("shared evaluation read cache reuses only batch-invariant D1 reads", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  await seedDay(d1);
+
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  const counts = new Map<string, number>();
+  const sharedQueries = [
+    "SELECT value FROM settings WHERE key='operational.reset_from_day' LIMIT 1",
+    "SELECT * FROM timezone_history ORDER BY effective_from ASC",
+    "SELECT value FROM settings WHERE key='holidayCountry' LIMIT 1",
+  ];
+  db.prepare = (sql: string) => {
+    if (sharedQueries.includes(sql)) {
+      counts.set(sql, (counts.get(sql) || 0) + 1);
+    }
+    return originalPrepare(sql);
+  };
+
+  const readCache = createEvaluationReadCache();
+  const options = {
+    asOf: new Date("2026-03-02T20:00:00.000Z"),
+    timezone: "Asia/Damascus",
+    readCache,
+  };
+  const first = await evaluateEmployee(
+    { DB: db as any },
+    "emp-1",
+    "2026-03-02",
+    "2026-03-02",
+    options,
+  );
+  const second = await evaluateEmployee(
+    { DB: db as any },
+    "emp-1",
+    "2026-03-02",
+    "2026-03-02",
+    options,
+  );
+
+  assert.ok(first);
+  assert.ok(second);
+  assert.deepEqual(
+    second!.evaluations.map((entry) => entry.evaluation),
+    first!.evaluations.map((entry) => entry.evaluation),
+  );
+  for (const query of sharedQueries) {
+    assert.equal(counts.get(query), 1, query);
+  }
 });
 
 test("daily activity uses the real occurrence day across midnight", async () => {
