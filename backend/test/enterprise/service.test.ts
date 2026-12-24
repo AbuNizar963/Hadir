@@ -19,6 +19,7 @@ import {
   buildShiftReport as buildEmployeeShiftReport,
   createEvaluationReadCache,
   evaluateEmployee,
+  preloadEvaluationLifecycleEvents,
   preloadEvaluationScheduleAssignments,
   evaluateEmployees,
   systemTimeZone,
@@ -403,6 +404,79 @@ test("shared evaluation read cache reuses only batch-invariant D1 reads", async 
     0,
     "employee evaluations should not issue per-employee schedule reads",
   );
+});
+
+test("notification batch preloads lifecycle history without cross-employee leakage", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  d1.DB.exec(
+    "INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes) VALUES('emp-2','101','سارة','active','ADMIN','09:00','17:00','[0,1,2,3,4,5,6]',10)",
+  );
+  await appendEmployeeLifecycleEvent(d1.DB as any, {
+    employeeId: "emp-1",
+    eventType: "SUSPEND",
+    effectiveDate: "2026-03-03",
+    reason: "اختبار عزل سجل الحالة الوظيفية",
+    createdBy: "owner",
+  });
+
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  let lifecycleBatchReads = 0;
+  let individualLifecycleReads = 0;
+  db.prepare = (sql: string) => {
+    if (
+      sql.includes("FROM employee_lifecycle_events") &&
+      sql.includes("employee_id IN (")
+    ) {
+      lifecycleBatchReads += 1;
+    }
+    if (
+      sql.includes("FROM employee_lifecycle_events WHERE employee_id=?")
+    ) {
+      individualLifecycleReads += 1;
+    }
+    return originalPrepare(sql);
+  };
+
+  const readCache = createEvaluationReadCache();
+  const env = { DB: db as any };
+  await Promise.all([
+    preloadEvaluationScheduleAssignments(env, ["emp-1", "emp-2"], readCache),
+    preloadEvaluationLifecycleEvents(env, ["emp-1", "emp-2"], readCache),
+  ]);
+  const options = {
+    asOf: new Date("2026-03-03T20:00:00.000Z"),
+    timezone: "Asia/Damascus",
+    readCache,
+  };
+  const suspended = await evaluateEmployee(
+    env,
+    "emp-1",
+    "2026-03-03",
+    "2026-03-03",
+    options,
+  );
+  const unaffected = await evaluateEmployee(
+    env,
+    "emp-2",
+    "2026-03-03",
+    "2026-03-03",
+    options,
+  );
+
+  assert.equal(
+    suspended?.evaluations[0]?.evaluation.status,
+    "INVALID",
+    "the suspended employee must retain the effective lifecycle status",
+  );
+  assert.equal(
+    unaffected?.evaluations[0]?.evaluation.status,
+    "ABSENT",
+    "one employee's lifecycle event must not affect another employee",
+  );
+  assert.equal(lifecycleBatchReads, 1);
+  assert.equal(individualLifecycleReads, 0);
 });
 
 test("daily activity uses the real occurrence day across midnight", async () => {
