@@ -48,6 +48,7 @@ import {
 import {
   employeeStatusFromLifecycle,
   listEmployeeLifecycleEvents,
+  listEmployeeLifecycleEventsForEmployees,
   listCorrections,
   listEmployees,
   listEvaluations,
@@ -75,6 +76,10 @@ export type EvaluationReadCache = {
   >;
   holidayDates: Map<string, Promise<Set<string>>>;
   scheduleAssignmentsByEmployee?: Map<string, ScheduleAssignment[]>;
+  lifecycleEventsByEmployee?: Map<
+    string,
+    Awaited<ReturnType<typeof listEmployeeLifecycleEvents>>
+  >;
 };
 
 export function createEvaluationReadCache(): EvaluationReadCache {
@@ -96,6 +101,23 @@ export async function preloadEvaluationScheduleAssignments(
   if (readCache.scheduleAssignmentsByEmployee) return;
   const grouped = await listScheduleAssignmentsForEmployees(env.DB, employeeIds);
   readCache.scheduleAssignmentsByEmployee = new Map(Object.entries(grouped));
+}
+
+/**
+ * Preload lifecycle history for a notification batch. The repository helper
+ * groups every event by employee and preserves the full effective-date history.
+ */
+export async function preloadEvaluationLifecycleEvents(
+  env: EngineEnv,
+  employeeIds: string[],
+  readCache: EvaluationReadCache,
+): Promise<void> {
+  if (readCache.lifecycleEventsByEmployee) return;
+  const grouped = await listEmployeeLifecycleEventsForEmployees(
+    env.DB,
+    employeeIds,
+  );
+  readCache.lifecycleEventsByEmployee = new Map(Object.entries(grouped));
 }
 
 export async function timeZoneResolver(env: EngineEnv, fallback: string) {
@@ -593,7 +615,9 @@ export async function evaluateEmployee(
     evaluation: ShiftEvaluation;
   }> = [];
   const saved: EvaluationRecord[] = [];
-  const lifecycleEvents = await listEmployeeLifecycleEvents(env.DB, employeeId);
+  const lifecycleEvents = options.readCache?.lifecycleEventsByEmployee
+    ? options.readCache.lifecycleEventsByEmployee.get(employeeId) || []
+    : await listEmployeeLifecycleEvents(env.DB, employeeId);
   const eventsById = new Map(events.map((event) => [event.eventId, event]));
 
   for (const shift of pairing.shifts) {
