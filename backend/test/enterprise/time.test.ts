@@ -82,3 +82,84 @@ test("duration and overlap helpers round fractional minutes", () => {
   assert.equal(overlapMinutes(start, end, start, end), 1);
   assert.equal(minutesBetween(start, new Date(start.getTime() + 29_000)), 0);
 });
+
+test("local wall-clock cache preserves exact, ambiguous, and nonexistent resolutions", () => {
+  const originalFormatToParts = Intl.DateTimeFormat.prototype.formatToParts;
+  let formatCalls = 0;
+  Intl.DateTimeFormat.prototype.formatToParts = function (
+    this: Intl.DateTimeFormat,
+    date?: Date,
+  ) {
+    formatCalls += 1;
+    return originalFormatToParts.call(this, date);
+  };
+
+  const cases = [
+    {
+      date: "2040-05-17",
+      time: "08:43",
+      timezone: "Europe/London",
+      resolution: "exact",
+    },
+    {
+      date: "2028-11-05",
+      time: "01:30",
+      timezone: "America/New_York",
+      resolution: "ambiguous",
+    },
+    {
+      date: "2028-03-12",
+      time: "02:30",
+      timezone: "America/New_York",
+      resolution: "nonexistent",
+    },
+  ] as const;
+
+  try {
+    for (const entry of cases) {
+      const callsBeforeMiss = formatCalls;
+      const first = localDateTimeToInstant(
+        entry.date,
+        entry.time,
+        entry.timezone,
+      );
+      assert.equal(first.resolution, entry.resolution);
+      const callsAfterMiss = formatCalls;
+      assert.ok(
+        callsAfterMiss > callsBeforeMiss,
+        "each scenario must exercise the uncached DST resolution path",
+      );
+
+      const expectedInstant = first.instant.toISOString();
+      const expectedAlternatives = first.alternatives.map((value) =>
+        value.toISOString(),
+      );
+
+      first.instant.setTime(0);
+      for (const alternative of first.alternatives) alternative.setTime(0);
+
+      const second = localDateTimeToInstant(
+        entry.date,
+        entry.time,
+        entry.timezone,
+      );
+      assert.equal(
+        formatCalls,
+        callsAfterMiss,
+        "a cache hit must not repeat Intl wall-clock resolution",
+      );
+      assert.equal(second.resolution, entry.resolution);
+      assert.equal(second.instant.toISOString(), expectedInstant);
+      assert.deepEqual(
+        second.alternatives.map((value) => value.toISOString()),
+        expectedAlternatives,
+      );
+      assert.notEqual(first.instant, second.instant);
+      if (second.alternatives.length) {
+        assert.notEqual(first.alternatives[0], second.alternatives[0]);
+      }
+    }
+  } finally {
+    Intl.DateTimeFormat.prototype.formatToParts = originalFormatToParts;
+  }
+});
