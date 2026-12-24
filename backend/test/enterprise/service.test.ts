@@ -1016,6 +1016,73 @@ test("daily status evaluates requested employees with bounded concurrency and no
   assert.equal(employeeProfileReads, 3);
 });
 
+
+test("employees with the same organizational scope share one in-flight policy history read", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  d1.DB.exec(`
+    UPDATE employees
+       SET organization_id='org-shared',branch_id='branch-shared',
+           department_id='dept-shared'
+     WHERE id='emp-1';
+    INSERT INTO employees (
+      id,job_number,name,status,schedule_type,work_start_time,work_end_time,
+      work_days_json,grace_period_minutes,organization_id,branch_id,department_id
+    ) VALUES (
+      'emp-2','101','سارة','active','ADMIN','09:00','17:00',
+      '[0,1,2,3,4,5,6]',10,'org-shared','branch-shared','dept-shared'
+    );
+    CREATE TABLE enterprise_policies (
+      id TEXT PRIMARY KEY,
+      organization_id TEXT NOT NULL,
+      branch_id TEXT,
+      department_id TEXT,
+      version TEXT NOT NULL,
+      policy_json TEXT NOT NULL,
+      effective_from TEXT NOT NULL,
+      effective_to TEXT,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    INSERT INTO enterprise_policies (
+      id,organization_id,branch_id,department_id,version,policy_json,
+      effective_from,effective_to,active,created_by,created_at,updated_at
+    ) VALUES (
+      'shared-scope-policy','org-shared','branch-shared','dept-shared',
+      'shared-v1', '{"graceMinutes":25}',
+      '2026-01-01',NULL,1,'test','2026-01-01','2026-01-01'
+    );
+  `);
+
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  let policyQueries = 0;
+  db.prepare = (sql: string) => {
+    if (/FROM enterprise_policies/i.test(sql)) policyQueries += 1;
+    return originalPrepare(sql);
+  };
+
+  const readCache = createEvaluationReadCache();
+  const options = {
+    asOf: new Date("2026-03-02T20:00:00.000Z"),
+    timezone: "Asia/Damascus",
+    readCache,
+  };
+  const [first, second] = await Promise.all([
+    evaluateEmployee({ DB: db }, "emp-1", "2026-03-02", "2026-03-02", options),
+    evaluateEmployee({ DB: db }, "emp-2", "2026-03-02", "2026-03-02", options),
+  ]);
+
+  assert.ok(first);
+  assert.ok(second);
+  assert.equal(first.evaluations.length, 1);
+  assert.equal(second.evaluations.length, 1);
+  assert.equal(policyQueries, 1);
+  assert.equal(readCache.policiesByScope.size, 1);
+});
+
 test("daily status applies the employee's department policy from the preloaded scope", async () => {
   const d1 = createTestDb();
   seedEmployee(d1);
