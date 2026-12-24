@@ -222,7 +222,7 @@ export async function enqueueMissingAttendanceFactRebuilds(
   const statements = rows.flatMap((row) => {
     const attendanceDay = String(row.attendanceDay || "");
     const employeeId = String(row.employeeId || "");
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(attendanceDay) || !employeeId)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(attendanceDay) || !employeeId)
       return [];
     const key = `missing-fact:${employeeId}:${attendanceDay}`;
     return [
