@@ -216,37 +216,38 @@ export async function enqueueMissingAttendanceFactRebuilds(
     .bind(boundedLimit)
     .all<{ attendanceDay: string; employeeId: string }>();
   const rows = missing.results || [];
-  let queued = 0;
-  for (const row of rows) {
+  if (!rows.length) return { scanned: 0, queued: 0 };
+
+  const now = new Date().toISOString();
+  const statements = rows.flatMap((row) => {
     const attendanceDay = String(row.attendanceDay || "");
     const employeeId = String(row.employeeId || "");
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(attendanceDay) || !employeeId)
-      continue;
-    const now = new Date().toISOString();
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(attendanceDay) || !employeeId)
+      return [];
     const key = `missing-fact:${employeeId}:${attendanceDay}`;
-    const result = await env.DB.prepare(
-      `INSERT INTO attendance_derivative_rebuild_queue
-       (id,dedupe_key,event_id,employee_id,attendance_day,reason,actor_id,actor_name,actor_role,provenance_json,status,attempts,available_at,claimed_at,completed_at,last_error,created_at,updated_at)
-       VALUES(?,?,?,?,?,'missing-reporting-fact',NULL,NULL,NULL,'{}','PENDING',0,?,NULL,NULL,NULL,?,?)
-       ON CONFLICT(dedupe_key) DO UPDATE SET
-         status=CASE
-           WHEN attendance_derivative_rebuild_queue.status='RUNNING' THEN 'RUNNING'
-           WHEN attendance_derivative_rebuild_queue.status='FAILED'
-             AND (attendance_derivative_rebuild_queue.attempts>=${ATTENDANCE_REBUILD_MAX_ATTEMPTS}
-               OR attendance_derivative_rebuild_queue.available_at>excluded.available_at) THEN 'FAILED'
-           ELSE 'PENDING'
-         END,
-         available_at=CASE
-           WHEN attendance_derivative_rebuild_queue.status='RUNNING'
-             OR (attendance_derivative_rebuild_queue.status='FAILED'
+    return [
+      env.DB.prepare(
+        `INSERT INTO attendance_derivative_rebuild_queue
+         (id,dedupe_key,event_id,employee_id,attendance_day,reason,actor_id,actor_name,actor_role,provenance_json,status,attempts,available_at,claimed_at,completed_at,last_error,created_at,updated_at)
+         VALUES(?,?,?,?,?,'missing-reporting-fact',NULL,NULL,NULL,'{}','PENDING',0,?,NULL,NULL,NULL,?,?)
+         ON CONFLICT(dedupe_key) DO UPDATE SET
+           status=CASE
+             WHEN attendance_derivative_rebuild_queue.status='RUNNING' THEN 'RUNNING'
+             WHEN attendance_derivative_rebuild_queue.status='FAILED'
                AND (attendance_derivative_rebuild_queue.attempts>=${ATTENDANCE_REBUILD_MAX_ATTEMPTS}
-                 OR attendance_derivative_rebuild_queue.available_at>excluded.available_at))
-           THEN attendance_derivative_rebuild_queue.available_at
-           ELSE excluded.available_at
-         END,
-         updated_at=excluded.updated_at`,
-    )
-      .bind(
+                 OR attendance_derivative_rebuild_queue.available_at>excluded.available_at) THEN 'FAILED'
+             ELSE 'PENDING'
+           END,
+           available_at=CASE
+             WHEN attendance_derivative_rebuild_queue.status='RUNNING'
+               OR (attendance_derivative_rebuild_queue.status='FAILED'
+                 AND (attendance_derivative_rebuild_queue.attempts>=${ATTENDANCE_REBUILD_MAX_ATTEMPTS}
+                   OR attendance_derivative_rebuild_queue.available_at>excluded.available_at))
+             THEN attendance_derivative_rebuild_queue.available_at
+             ELSE excluded.available_at
+           END,
+           updated_at=excluded.updated_at`,
+      ).bind(
         crypto.randomUUID(),
         key,
         `fact:${employeeId}:${attendanceDay}`,
@@ -255,10 +256,16 @@ export async function enqueueMissingAttendanceFactRebuilds(
         now,
         now,
         now,
-      )
-      .run();
-    queued += Number(result.meta?.changes || 0);
-  }
+      ),
+    ];
+  });
+  if (!statements.length) return { scanned: rows.length, queued: 0 };
+
+  const results = await env.DB.batch(statements);
+  const queued = results.reduce(
+    (total, result) => total + Number(result.meta?.changes || 0),
+    0,
+  );
   return { scanned: rows.length, queued };
 }
 
