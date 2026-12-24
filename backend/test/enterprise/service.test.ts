@@ -409,9 +409,15 @@ test("shared evaluation read cache reuses only batch-invariant D1 reads", async 
 test("notification batch preloads lifecycle history without cross-employee leakage", async () => {
   const d1 = createTestDb();
   seedEmployee(d1);
-  d1.DB.exec(
-    "INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes) VALUES('emp-2','101','سارة','active','ADMIN','09:00','17:00','[0,1,2,3,4,5,6]',10)",
-  );
+  d1.DB.exec(`
+    INSERT INTO employees (
+      id, job_number, name, status, schedule_type, work_start_time,
+      work_end_time, work_days_json, grace_period_minutes
+    ) VALUES (
+      'emp-2', '101', 'سارة', 'active', 'ADMIN', '09:00',
+      '17:00', '[0,1,2,3,4,5,6]', 10
+    )
+  `);
   await appendEmployeeLifecycleEvent(d1.DB as any, {
     employeeId: "emp-1",
     eventType: "SUSPEND",
