@@ -784,6 +784,54 @@ test("split-shift facts keep day-offset segments on the base attendance day acro
   ]);
 });
 
+test("missing-fact discovery batches queue upserts without changing per-row idempotency", async () => {
+  const { DB, d1 } = createTestDb();
+  const now = "2026-12-10T12:00:00.000Z";
+  d1.db.exec(`
+    INSERT INTO employees
+      (id,job_number,name,status,location_id,schedule_type,work_start_time,work_end_time,work_days_json,created_at)
+    VALUES
+      ('emp-batch-a','901','Batch A','active','main','ADMIN','08:00','17:00','[0,1,2,3,4]','2026-01-01T00:00:00.000Z'),
+      ('emp-batch-b','902','Batch B','active','main','ADMIN','08:00','17:00','[0,1,2,3,4]','2026-01-01T00:00:00.000Z');
+    INSERT INTO daily_attendance_status
+      (attendance_day,employee_id,status,check_in_at,check_out_at,schedule_type,computed_at)
+    VALUES
+      ('2026-12-10','emp-batch-a','PRESENT','2026-12-10T06:00:00.000Z',NULL,'ADMIN','${now}'),
+      ('2026-12-10','emp-batch-b','LATE','2026-12-10T06:20:00.000Z',NULL,'ADMIN','${now}');
+  `);
+
+  const db = DB as any;
+  const originalBatch = db.batch.bind(db);
+  let batchCalls = 0;
+  db.batch = (statements: unknown[]) => {
+    batchCalls += 1;
+    return originalBatch(statements);
+  };
+
+  const discovered = await enqueueMissingAttendanceFactRebuilds({ DB: db }, 10);
+  assert.deepEqual(discovered, { scanned: 2, queued: 2 });
+  assert.equal(batchCalls, 1);
+
+  const queuedRows = d1.db.prepare(
+    "SELECT employee_id AS employeeId,attendance_day AS attendanceDay,dedupe_key AS dedupeKey FROM attendance_derivative_rebuild_queue WHERE reason='missing-reporting-fact' ORDER BY employee_id",
+  ).all() as any[];
+  assert.deepEqual(
+    queuedRows.map((row) => [row.employeeId, row.attendanceDay, row.dedupeKey]),
+    [
+      ["emp-batch-a", "2026-12-10", "missing-fact:emp-batch-a:2026-12-10"],
+      ["emp-batch-b", "2026-12-10", "missing-fact:emp-batch-b:2026-12-10"],
+    ],
+  );
+
+  const repeated = await enqueueMissingAttendanceFactRebuilds({ DB: db }, 10);
+  assert.deepEqual(repeated, { scanned: 2, queued: 2 });
+  assert.equal(batchCalls, 2);
+  assert.equal(
+    d1.db.prepare("SELECT COUNT(*) AS count FROM attendance_derivative_rebuild_queue WHERE reason='missing-reporting-fact'").get()?.count,
+    2,
+  );
+});
+
 test("missing daily-status facts are queued and rebuilt idempotently", async () => {
   const { DB, d1 } = createTestDb();
   const day = "2026-12-10";
