@@ -84,12 +84,14 @@ export type EvaluationReadCache = {
   timeEventsByEmployee?: Map<string, RawTimeEvent[]>;
   correctionsByEmployee?: Map<string, EventCorrection[]>;
   leaveDataByEmployee?: Map<string, EvaluationLeaveData>;
+  policiesByScope: Map<string, Promise<Map<string, AttendancePolicy>>>;
 };
 
 export function createEvaluationReadCache(): EvaluationReadCache {
   return {
     timeZoneResolvers: new Map(),
     holidayDates: new Map(),
+    policiesByScope: new Map(),
   };
 }
 
@@ -954,9 +956,37 @@ export async function evaluateEmployee(
       ),
     ]),
   ];
-  const policyByDate = options.policy
-    ? new Map(policyDates.map((date) => [date, options.policy!] as const))
-    : await resolveEffectiveAttendancePolicies(env.DB, employee, policyDates);
+  let policyByDate: Map<string, AttendancePolicy>;
+  if (options.policy) {
+    policyByDate = new Map(
+      policyDates.map((date) => [date, options.policy!] as const),
+    );
+  } else if (options.readCache) {
+    // Employees with the same organization/branch/department share identical
+    // policy history. Reuse one in-flight read per exact scope and date set.
+    const scopeKey = JSON.stringify([
+      employee.organizationId,
+      employee.branchId,
+      employee.departmentId,
+      [...policyDates].sort(),
+    ]);
+    let policyPromise = options.readCache.policiesByScope.get(scopeKey);
+    if (!policyPromise) {
+      policyPromise = resolveEffectiveAttendancePolicies(
+        env.DB,
+        employee,
+        policyDates,
+      );
+      options.readCache.policiesByScope.set(scopeKey, policyPromise);
+    }
+    policyByDate = await policyPromise;
+  } else {
+    policyByDate = await resolveEffectiveAttendancePolicies(
+      env.DB,
+      employee,
+      policyDates,
+    );
+  }
   const fallbackPolicy = policyByDate.get(fromDay) || DEFAULT_POLICY;
   const policiesForPairing = [...policyByDate.values()];
   const pairingPolicy: AttendancePolicy = {
