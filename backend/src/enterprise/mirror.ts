@@ -33,6 +33,8 @@ export async function mirrorLegacyAttendanceEvent(
     ip: string;
     qrCode: string;
     reconciliation?: boolean;
+    scheduleAssignmentId?: string | null;
+    scheduleAssignmentResolved?: boolean;
   },
 ): Promise<boolean> {
   try {
@@ -57,6 +59,9 @@ export async function mirrorLegacyAttendanceEvent(
           : input.qrCode,
       },
       idempotencyKey: `legacy-attendance:${input.id}`,
+      scheduleAssignmentId: input.scheduleAssignmentId,
+    }, {
+      scheduleAssignmentResolved: input.scheduleAssignmentResolved,
     });
     return !("ok" in result && result.ok === false);
   } catch (error) {
