@@ -82,3 +82,33 @@ test("duration and overlap helpers round fractional minutes", () => {
   assert.equal(overlapMinutes(start, end, start, end), 1);
   assert.equal(minutesBetween(start, new Date(start.getTime() + 29_000)), 0);
 });
+
+test("local wall-clock resolution caches repeated conversions without sharing mutable Dates", () => {
+  const originalFormatToParts = Intl.DateTimeFormat.prototype.formatToParts;
+  let formatCalls = 0;
+  Intl.DateTimeFormat.prototype.formatToParts = function (...args) {
+    formatCalls += 1;
+    return originalFormatToParts.apply(this, args);
+  };
+  try {
+    const first = localDateTimeToInstant("2040-05-17", "08:43", "Europe/London");
+    const firstCallCount = formatCalls;
+    assert.ok(firstCallCount > 0);
+    const expectedInstant = first.instant.toISOString();
+    const expectedAlternatives = first.alternatives.map((value) => value.toISOString());
+
+    first.instant.setTime(0);
+    for (const alternative of first.alternatives) alternative.setTime(0);
+
+    const second = localDateTimeToInstant("2040-05-17", "08:43", "Europe/London");
+    assert.equal(formatCalls, firstCallCount);
+    assert.equal(second.instant.toISOString(), expectedInstant);
+    assert.deepEqual(
+      second.alternatives.map((value) => value.toISOString()),
+      expectedAlternatives,
+    );
+    assert.notEqual(first.instant, second.instant);
+  } finally {
+    Intl.DateTimeFormat.prototype.formatToParts = originalFormatToParts;
+  }
+});
