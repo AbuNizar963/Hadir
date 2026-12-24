@@ -12,6 +12,7 @@ import {
   preloadEvaluationScheduleAssignments,
   preloadEvaluationTimeEvents,
   preloadEvaluationLeaveData,
+  preloadEvaluationEmployeeRows,
   systemTimeZone,
 } from "./enterprise/service";
 import { addDays, dayKey } from "./enterprise/time";
@@ -229,6 +230,7 @@ async function processEmployeeShifts(env: Env, now: Date): Promise<number> {
   // across employees without caching employee-specific attendance or policy data.
   const evaluationReadCache = createEvaluationReadCache();
   const batchEmployeeIds = employees.map((employee) => employee.id);
+  await preloadEvaluationEmployeeRows(env, batchEmployeeIds, evaluationReadCache);
   await preloadEvaluationScheduleAssignments(
     env,
     batchEmployeeIds,
