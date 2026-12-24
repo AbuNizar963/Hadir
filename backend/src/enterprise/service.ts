@@ -748,12 +748,17 @@ export async function preloadEvaluationLeaveData(
       start < exactTo &&
       end > exactFrom
     ) {
-      employeeData.hourlyIntervals.push({
-        requestId: row.requestId,
-        startAt: row.startAt,
-        endAt: row.endAt,
-        kind: row.kind,
-      });
+      employeeData.hourlyIntervals.push(
+        Object.assign(
+          Object.create(null) as ApprovedLeaveInterval,
+          {
+            requestId: row.requestId,
+            startAt: row.startAt,
+            endAt: row.endAt,
+            kind: row.kind,
+          },
+        ),
+      );
     }
   }
 
