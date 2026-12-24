@@ -370,8 +370,16 @@ test("shared evaluation read cache reuses only batch-invariant D1 reads", async 
   for (const query of sharedQueries) {
     assert.equal(counts.get(query), 1, query);
   }
-  assert.equal(scheduleBatchReads, 1, "schedule assignments should be preloaded in one batch query");
-  assert.equal(individualScheduleReads, 0, "employee evaluations should not issue per-employee schedule reads");
+  assert.equal(
+    scheduleBatchReads,
+    1,
+    "schedule assignments should be preloaded in one batch query",
+  );
+  assert.equal(
+    individualScheduleReads,
+    0,
+    "employee evaluations should not issue per-employee schedule reads",
+  );
 });
 
 test("daily activity uses the real occurrence day across midnight", async () => {
