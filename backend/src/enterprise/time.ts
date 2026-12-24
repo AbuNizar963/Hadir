@@ -8,6 +8,11 @@
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
 const formatterCache = new Map<string, Intl.DateTimeFormat>();
+const localInstantCache = new Map<
+  string,
+  { instantMs: number; resolution: LocalResolution; alternativesMs: number[] }
+>();
+const LOCAL_INSTANT_CACHE_LIMIT = 2048;
 
 export type LocalParts = {
   year: number;
@@ -145,11 +150,44 @@ export function parseTimeOfDay(value: string | null | undefined, fallback = "00:
  * - nonexistent (clock moved forward): the wall time is shifted forward by the
  *   size of the gap, which is the behaviour of SAP/Oracle time evaluation.
  */
+function cloneLocalInstant(
+  value: { instantMs: number; resolution: LocalResolution; alternativesMs: number[] },
+): LocalInstant {
+  return {
+    instant: new Date(value.instantMs),
+    resolution: value.resolution,
+    alternatives: value.alternativesMs.map((instant) => new Date(instant)),
+  };
+}
+
+function cacheLocalInstant(key: string, value: LocalInstant): LocalInstant {
+  if (!localInstantCache.has(key) && localInstantCache.size >= LOCAL_INSTANT_CACHE_LIMIT) {
+    const oldestKey = localInstantCache.keys().next().value;
+    if (oldestKey !== undefined) localInstantCache.delete(oldestKey);
+  }
+  const cached = {
+    instantMs: value.instant.getTime(),
+    resolution: value.resolution,
+    alternativesMs: value.alternatives.map((instant) => instant.getTime()),
+  };
+  localInstantCache.set(key, cached);
+  return cloneLocalInstant(cached);
+}
+
 export function localDateTimeToInstant(
   date: string,
   time: string,
   timeZone: string,
 ): LocalInstant {
+  const cacheKey = `${timeZone}\\u0000${date}\\u0000${time}`;
+  const cached = localInstantCache.get(cacheKey);
+  if (cached) {
+    // Refresh insertion order to keep frequently used schedule times hot.
+    localInstantCache.delete(cacheKey);
+    localInstantCache.set(cacheKey, cached);
+    return cloneLocalInstant(cached);
+  }
+
   const { hour, minute } = parseTimeOfDay(time);
   const wall = Date.UTC(
     Number(date.slice(0, 4)),
@@ -172,10 +210,18 @@ export function localDateTimeToInstant(
     );
   });
   if (exact.length === 1) {
-    return { instant: exact[0], resolution: "exact", alternatives: exact };
+    return cacheLocalInstant(cacheKey, {
+      instant: exact[0],
+      resolution: "exact",
+      alternatives: exact,
+    });
   }
   if (exact.length > 1) {
-    return { instant: exact[0], resolution: "ambiguous", alternatives: exact };
+    return cacheLocalInstant(cacheKey, {
+      instant: exact[0],
+      resolution: "ambiguous",
+      alternatives: exact,
+    });
   }
   const forward = candidates
     .map((candidate) => {
@@ -187,11 +233,11 @@ export function localDateTimeToInstant(
     })
     .filter((item) => item.wall > wall)
     .sort((a, b) => a.wall - b.wall || a.candidate.getTime() - b.candidate.getTime());
-  return {
+  return cacheLocalInstant(cacheKey, {
     instant: forward[0]?.candidate || new Date(wall),
     resolution: "nonexistent",
     alternatives: forward.map((item) => item.candidate),
-  };
+  });
 }
 
 export function startOfLocalDay(date: string, timeZone: string): Date {
