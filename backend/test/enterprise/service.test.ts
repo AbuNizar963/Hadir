@@ -21,6 +21,7 @@ import {
   evaluateEmployee,
   preloadEvaluationLifecycleEvents,
   preloadEvaluationScheduleAssignments,
+  preloadEvaluationTimeEvents,
   evaluateEmployees,
   systemTimeZone,
 } from "../../src/enterprise/service";
@@ -1149,6 +1150,191 @@ test("employee evaluation resolves timezone change IDs from one effective-histor
     statements.filter((sql) => /FROM timezone_history/i.test(sql)).length,
     1,
   );
+});
+
+
+test("notification batch event preload preserves exact employee windows and correction history", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  d1.DB.exec(`
+    INSERT INTO employees (
+      id, job_number, name, status, schedule_type, work_start_time,
+      work_end_time, work_days_json, grace_period_minutes
+    ) VALUES (
+      'emp-2', '101', 'سارة', 'active', 'ADMIN', '09:00',
+      '17:00', '[0,1,2,3,4,5,6]', 10
+    )
+  `);
+
+  const insertEvent = async (
+    employeeId: string,
+    occurredAt: string,
+    idempotencyKey: string,
+  ) => {
+    const result = await ingestTimeEvent(d1.DB as any, {
+      employeeId,
+      type: "CHECK_IN",
+      occurredAt,
+      source: "WEB",
+      idempotencyKey,
+      timezone: "Asia/Damascus",
+    });
+    if (!("event" in result)) {
+      throw new Error("Unable to seed attendance event for batch test");
+    }
+    return result.event;
+  };
+
+  const inWindowThenAmendedOut = await insertEvent(
+    "emp-1",
+    "2026-03-02T06:00:00.000Z",
+    "batch-event-in-then-out",
+  );
+  const outOfWindowThenAmendedIn = await insertEvent(
+    "emp-1",
+    "2026-03-10T06:10:00.000Z",
+    "batch-event-out-then-in",
+  );
+  const alwaysOutOfWindow = await insertEvent(
+    "emp-1",
+    "2026-03-10T07:00:00.000Z",
+    "batch-event-outside-only",
+  );
+  await insertEvent(
+    "emp-2",
+    "2026-03-02T06:05:00.000Z",
+    "batch-event-second-employee",
+  );
+
+  const addAmendment = async (
+    eventId: string,
+    correctionId: string,
+    occurredAt: string,
+  ) => {
+    const result = await appendCorrection(d1.DB as any, {
+      correctionId,
+      eventId,
+      action: "AMEND",
+      reason: "اختبار حدود نافذة تجميع الأحداث",
+      actorId: "owner-1",
+      actorName: "Owner",
+      replacement: { occurredAt },
+      createdAt: "2026-03-02T18:00:00.000Z",
+    });
+    assert.ok("correction" in result);
+  };
+
+  await addAmendment(
+    inWindowThenAmendedOut.eventId,
+    "batch-correction-in-then-out",
+    "2026-03-10T06:00:00.000Z",
+  );
+  await addAmendment(
+    outOfWindowThenAmendedIn.eventId,
+    "batch-correction-out-then-in",
+    "2026-03-02T06:30:00.000Z",
+  );
+  await addAmendment(
+    alwaysOutOfWindow.eventId,
+    "batch-correction-outside-only",
+    "2026-03-12T07:00:00.000Z",
+  );
+
+  const env = { DB: d1.DB as any };
+  const asOf = new Date("2026-03-02T20:00:00.000Z");
+  const baselineFirst = await evaluateEmployee(
+    env,
+    "emp-1",
+    "2026-03-02",
+    "2026-03-02",
+    { asOf, timezone: "Asia/Damascus" },
+  );
+  const baselineSecond = await evaluateEmployee(
+    env,
+    "emp-2",
+    "2026-03-02",
+    "2026-03-02",
+    { asOf, timezone: "Asia/Damascus" },
+  );
+  assert.ok(baselineFirst);
+  assert.ok(baselineSecond);
+
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  let batchedEventReads = 0;
+  let batchedCorrectionReads = 0;
+  let individualEventReads = 0;
+  let individualCorrectionReads = 0;
+  db.prepare = (sql: string) => {
+    if (/FROM raw_time_events e/i.test(sql)) {
+      if (/employee_id IN \(/i.test(sql)) batchedEventReads += 1;
+      if (/employee_id=\?/i.test(sql)) individualEventReads += 1;
+    }
+    if (/FROM event_corrections c JOIN raw_time_events e/i.test(sql)) {
+      if (/e\.employee_id IN \(/i.test(sql)) batchedCorrectionReads += 1;
+      if (/e\.employee_id=\?/i.test(sql)) individualCorrectionReads += 1;
+    }
+    return originalPrepare(sql);
+  };
+
+  const readCache = createEvaluationReadCache();
+  await Promise.all([
+    preloadEvaluationScheduleAssignments(env, ["emp-1", "emp-2"], readCache),
+    preloadEvaluationLifecycleEvents(env, ["emp-1", "emp-2"], readCache),
+    preloadEvaluationTimeEvents(
+      env,
+      ["emp-1", "emp-2"],
+      "2026-03-02",
+      "2026-03-02",
+      "Asia/Damascus",
+      readCache,
+    ),
+  ]);
+
+  const cachedFirst = await evaluateEmployee(
+    env,
+    "emp-1",
+    "2026-03-02",
+    "2026-03-02",
+    { asOf, timezone: "Asia/Damascus", readCache },
+  );
+  const cachedSecond = await evaluateEmployee(
+    env,
+    "emp-2",
+    "2026-03-02",
+    "2026-03-02",
+    { asOf, timezone: "Asia/Damascus", readCache },
+  );
+
+  assert.ok(cachedFirst);
+  assert.ok(cachedSecond);
+  assert.deepEqual(cachedFirst.events, baselineFirst.events);
+  assert.deepEqual(cachedFirst.evaluations, baselineFirst.evaluations);
+  assert.deepEqual(cachedSecond.events, baselineSecond.events);
+  assert.deepEqual(cachedSecond.evaluations, baselineSecond.evaluations);
+  assert.ok(
+    cachedFirst.events.some(
+      (event) => event.eventId === inWindowThenAmendedOut.eventId,
+    ),
+    "an event originally inside the exact window remains eligible after an amendment outside it",
+  );
+  assert.ok(
+    cachedFirst.events.some(
+      (event) => event.eventId === outOfWindowThenAmendedIn.eventId,
+    ),
+    "an event amended into the exact window remains eligible",
+  );
+  assert.equal(
+    cachedFirst.events.some(
+      (event) => event.eventId === alwaysOutOfWindow.eventId,
+    ),
+    false,
+    "an event amended only within the broad batch window but outside the employee window is excluded",
+  );
+  assert.equal(batchedEventReads, 1);
+  assert.equal(batchedCorrectionReads, 1);
+  assert.equal(individualEventReads, 0);
+  assert.equal(individualCorrectionReads, 0);
 });
 
 test("split-shift day status evaluates each segment independently and aggregates worked time", async () => {
