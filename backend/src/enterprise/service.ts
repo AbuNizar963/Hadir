@@ -6,6 +6,7 @@ import {
   DEFAULT_POLICY,
   type AttendancePolicy,
   type DayStatusRow,
+  type EventCorrection,
   type EffectiveTimeEvent,
   type EvaluationRecord,
   type RawTimeEvent,
@@ -80,6 +81,8 @@ export type EvaluationReadCache = {
     string,
     Awaited<ReturnType<typeof listEmployeeLifecycleEvents>>
   >;
+  timeEventsByEmployee?: Map<string, RawTimeEvent[]>;
+  correctionsByEmployee?: Map<string, EventCorrection[]>;
 };
 
 export function createEvaluationReadCache(): EvaluationReadCache {
@@ -118,6 +121,75 @@ export async function preloadEvaluationLifecycleEvents(
     employeeIds,
   );
   readCache.lifecycleEventsByEmployee = new Map(Object.entries(grouped));
+}
+
+/**
+ * Load a conservative superset of attendance events and correction history
+ * for one notification batch. Each employee is narrowed back to the exact
+ * evaluation window inside evaluateEmployee before corrections are applied.
+ */
+export async function preloadEvaluationTimeEvents(
+  env: EngineEnv,
+  employeeIds: string[],
+  fromDay: string,
+  toDay: string,
+  timezone: string,
+  readCache: EvaluationReadCache,
+): Promise<void> {
+  if (
+    readCache.timeEventsByEmployee &&
+    readCache.correctionsByEmployee
+  ) {
+    return;
+  }
+
+  // Evaluation windows begin 10 days before fromDay and can extend by at
+  // most 31 schedule day-offset days plus the existing 3-day safety tail.
+  // This superset is deliberately wider than each employee's exact window.
+  const windowFrom = localDateTimeToInstant(
+    addDays(fromDay, -10),
+    "00:00",
+    timezone,
+  ).instant.toISOString();
+  const windowTo = localDateTimeToInstant(
+    addDays(toDay, 34),
+    "00:00",
+    timezone,
+  ).instant.toISOString();
+
+  const [rawEvents, corrections] = await Promise.all([
+    listTimeEvents(env.DB, {
+      employeeIds,
+      from: windowFrom,
+      to: windowTo,
+    }),
+    listCorrections(env.DB, {
+      employeeIds,
+      from: windowFrom,
+      to: windowTo,
+    }),
+  ]);
+
+  const eventsByEmployee = new Map<string, RawTimeEvent[]>();
+  const employeeByEventId = new Map<string, string>();
+  for (const event of rawEvents) {
+    const events = eventsByEmployee.get(event.employeeId) || [];
+    events.push(event);
+    eventsByEmployee.set(event.employeeId, events);
+    employeeByEventId.set(event.eventId, event.employeeId);
+  }
+
+  const correctionsByEmployee = new Map<string, EventCorrection[]>();
+  for (const correction of corrections) {
+    const employeeId = employeeByEventId.get(correction.eventId);
+    if (!employeeId) continue;
+    const history = correctionsByEmployee.get(employeeId) || [];
+    history.push(correction);
+    correctionsByEmployee.set(employeeId, history);
+  }
+
+  readCache.timeEventsByEmployee = eventsByEmployee;
+  readCache.correctionsByEmployee = correctionsByEmployee;
 }
 
 export async function timeZoneResolver(env: EngineEnv, fallback: string) {
@@ -542,16 +614,49 @@ export async function evaluateEmployee(
     "00:00",
     timezone,
   ).instant.toISOString();
-  const raw = await listTimeEvents(env.DB, {
-    employeeId,
-    from: windowFrom,
-    to: windowTo,
-  });
-  const corrections = await listCorrections(env.DB, {
-    employeeId,
-    from: windowFrom,
-    to: windowTo,
-  });
+  let raw: RawTimeEvent[];
+  let corrections: EventCorrection[];
+  if (
+    options.readCache?.timeEventsByEmployee &&
+    options.readCache.correctionsByEmployee
+  ) {
+    const batchRaw =
+      options.readCache.timeEventsByEmployee.get(employeeId) || [];
+    const batchCorrections =
+      options.readCache.correctionsByEmployee.get(employeeId) || [];
+    const correctionsByEvent = new Map<string, EventCorrection[]>();
+    for (const correction of batchCorrections) {
+      const history = correctionsByEvent.get(correction.eventId) || [];
+      history.push(correction);
+      correctionsByEvent.set(correction.eventId, history);
+    }
+
+    const isInEvaluationWindow = (value: string | null | undefined) =>
+      Boolean(value && value >= windowFrom && value < windowTo);
+    raw = batchRaw.filter((event) => {
+      if (isInEvaluationWindow(event.occurredAt)) return true;
+      return (correctionsByEvent.get(event.eventId) || []).some(
+        (correction) =>
+          correction.action === "AMEND" &&
+          isInEvaluationWindow(correction.replacement?.occurredAt),
+      );
+    });
+    const includedEventIds = new Set(raw.map((event) => event.eventId));
+    corrections = batchCorrections.filter((correction) =>
+      includedEventIds.has(correction.eventId),
+    );
+  } else {
+    raw = await listTimeEvents(env.DB, {
+      employeeId,
+      from: windowFrom,
+      to: windowTo,
+    });
+    corrections = await listCorrections(env.DB, {
+      employeeId,
+      from: windowFrom,
+      to: windowTo,
+    });
+  }
   const events = applyCorrections(raw, corrections);
   const occurrences = expandScheduleOccurrences(
     effectiveAssignments,
