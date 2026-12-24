@@ -261,11 +261,15 @@ export async function enqueueMissingAttendanceFactRebuilds(
   });
   if (!statements.length) return { scanned: rows.length, queued: 0 };
 
-  const results = await env.DB.batch(statements);
-  const queued = results.reduce(
-    (total, result) => total + Number(result.meta?.changes || 0),
-    0,
-  );
+  let queued = 0;
+  // Keep each D1 batch comfortably below provider statement-count limits.
+  for (let offset = 0; offset < statements.length; offset += 50) {
+    const results = await env.DB.batch(statements.slice(offset, offset + 50));
+    queued += results.reduce(
+      (total, result) => total + Number(result.meta?.changes || 0),
+      0,
+    );
+  }
   return { scanned: rows.length, queued };
 }
 
