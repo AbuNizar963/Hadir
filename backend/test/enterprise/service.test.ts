@@ -312,7 +312,7 @@ test("shared evaluation read cache reuses only batch-invariant D1 reads", async 
     effectiveFrom: "2026-03-02",
     effectiveTo: null,
     schedule: {
-      kind: "WEEKLY",
+      kind: "FIXED",
       timezone: "Asia/Damascus",
       workDays: [1, 2, 3, 4, 5, 6, 0],
       segments: [{ start: "09:00", end: "17:00", dayOffset: 0 }],
