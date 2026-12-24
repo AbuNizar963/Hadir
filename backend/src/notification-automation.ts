@@ -11,6 +11,7 @@ import {
   preloadEvaluationLifecycleEvents,
   preloadEvaluationScheduleAssignments,
   preloadEvaluationTimeEvents,
+  preloadEvaluationLeaveData,
   systemTimeZone,
 } from "./enterprise/service";
 import { addDays, dayKey } from "./enterprise/time";
@@ -240,6 +241,14 @@ async function processEmployeeShifts(env: Env, now: Date): Promise<number> {
       evaluationReadCache,
     ),
     preloadEvaluationTimeEvents(
+      env,
+      batchEmployeeIds,
+      today,
+      tomorrow,
+      timeZone,
+      evaluationReadCache,
+    ),
+    preloadEvaluationLeaveData(
       env,
       batchEmployeeIds,
       today,
