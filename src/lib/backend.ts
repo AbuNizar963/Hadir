@@ -1,3 +1,4 @@
+import { createSingleFlightRequest } from "./employeeProfileRequest";
 import { getBackendApiUrl } from "@/lib/apiUrl";
 import type {
   AdminAccount,
@@ -1779,31 +1780,20 @@ export async function getBackendEmployeeLocation(): Promise<{
     },
   };
 }
-let employeeProfilePromise: Promise<Employee> | null = null;
-let employeeProfileToken = "";
+const requestEmployeeProfile = createSingleFlightRequest<Employee>();
 export async function getBackendEmployeeProfile() {
   const currentToken = tokenForRole("employee");
   if (!currentToken)
     throw new Error("جلسة الموظف غير موجودة. يرجى تسجيل الدخول مرة أخرى.");
-  if (employeeProfilePromise && employeeProfileToken === currentToken)
-    return employeeProfilePromise;
-  employeeProfileToken = currentToken;
-  const promise = requestWithRetry<Employee>(
-    "/api/employee/profile",
-    {},
-    5,
-    "employee",
+
+  return requestEmployeeProfile(currentToken, () =>
+    requestWithRetry<Employee>(
+      "/api/employee/profile",
+      {},
+      5,
+      "employee",
+    ),
   );
-  employeeProfilePromise = promise;
-  try {
-    return await promise;
-  } catch (error) {
-    if (employeeProfilePromise === promise) {
-      employeeProfilePromise = null;
-      employeeProfileToken = "";
-    }
-    throw error;
-  }
 }
 
 export interface EmployeeAttendancePolicy {
