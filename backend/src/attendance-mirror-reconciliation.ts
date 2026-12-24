@@ -1,5 +1,10 @@
 import { mirrorLegacyAttendanceEvent } from "./enterprise/mirror";
-import { listTimeZoneHistory } from "./enterprise/repository";
+import {
+  listScheduleAssignmentsForEmployees,
+  listTimeZoneHistory,
+} from "./enterprise/repository";
+import { resolveScheduleAssignment } from "./enterprise/schedules";
+import { dayKey } from "./enterprise/time";
 import { systemTimeZone } from "./enterprise/service";
 
 type Env = { DB: D1Database; APP_TIMEZONE?: string };
@@ -83,6 +88,22 @@ export async function reconcileLegacyAttendanceEvents(
     return { scanned: rows.length, mirrored: 0, failed: rows.length, unavailable: true };
   }
 
+  let scheduleAssignments: Awaited<ReturnType<typeof listScheduleAssignmentsForEmployees>>;
+  try {
+    // Resolve each employee's effective schedule from one bounded batch read,
+    // rather than repeating the same assignment query for every attendance row.
+    scheduleAssignments = await listScheduleAssignmentsForEmployees(
+      env.DB,
+      [...new Set(rows.map((row) => row.employeeId))],
+    );
+  } catch (error) {
+    console.warn(
+      "[attendance-mirror-reconciliation] schedule assignments unavailable",
+      error instanceof Error ? error.message : String(error),
+    );
+    return { scanned: rows.length, mirrored: 0, failed: rows.length, unavailable: true };
+  }
+
   let mirrored = 0;
   let failed = 0;
   for (const row of rows) {
@@ -92,6 +113,11 @@ export async function reconcileLegacyAttendanceEvents(
         row.timestamp,
         fallbackTimezone,
       );
+      const scheduleAssignmentId =
+        resolveScheduleAssignment(
+          scheduleAssignments[row.employeeId] || [],
+          dayKey(row.timestamp, timezone),
+        ).assignment?.id || null;
       const deviceId = String(row.deviceId || "unknown");
       const qrCode = String(row.qrCode || "");
       const sourceHint = `${deviceId} ${qrCode}`;
@@ -108,6 +134,8 @@ export async function reconcileLegacyAttendanceEvents(
         ip: String(row.ip || "unknown"),
         qrCode,
         reconciliation: true,
+        scheduleAssignmentId,
+        scheduleAssignmentResolved: true,
       });
       if (ok) mirrored += 1;
       else failed += 1;
