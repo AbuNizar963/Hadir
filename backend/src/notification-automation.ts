@@ -8,6 +8,7 @@ import { dailyRosterApprovalDeadline, dailyRosterEmployeeIds, dailyRosterSnapsho
 import {
   createEvaluationReadCache,
   evaluateEmployee,
+  preloadEvaluationScheduleAssignments,
   systemTimeZone,
 } from "./enterprise/service";
 import { addDays, dayKey } from "./enterprise/time";
@@ -224,6 +225,11 @@ async function processEmployeeShifts(env: Env, now: Date): Promise<number> {
   // These reads are invariant for this scheduler tick. Share their promises
   // across employees without caching employee-specific attendance or policy data.
   const evaluationReadCache = createEvaluationReadCache();
+  await preloadEvaluationScheduleAssignments(
+    env,
+    employees.map((employee) => employee.id),
+    evaluationReadCache,
+  );
 
   const batchCompleted = await mapLimit(employees, 6, async (employee) => {
     const evaluation = await evaluateEmployee(env, employee.id, today, tomorrow, {
