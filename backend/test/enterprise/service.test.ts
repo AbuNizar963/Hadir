@@ -306,6 +306,9 @@ test("shared evaluation read cache reuses only batch-invariant D1 reads", async 
   const d1 = createTestDb();
   seedEmployee(d1);
   await seedDay(d1);
+  d1.DB.exec(
+    "INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes) VALUES('emp-2','101','سارة','active','ADMIN','09:00','17:00','[0,1,2,3,4,5,6]',10)",
+  );
 
   const db = d1.DB as any;
   const originalPrepare = db.prepare.bind(db);
@@ -337,7 +340,7 @@ test("shared evaluation read cache reuses only batch-invariant D1 reads", async 
   );
   const second = await evaluateEmployee(
     { DB: db as any },
-    "emp-1",
+    "emp-2",
     "2026-03-02",
     "2026-03-02",
     options,
@@ -345,9 +348,10 @@ test("shared evaluation read cache reuses only batch-invariant D1 reads", async 
 
   assert.ok(first);
   assert.ok(second);
-  assert.deepEqual(
+  assert.notDeepEqual(
     second!.evaluations.map((entry) => entry.evaluation),
     first!.evaluations.map((entry) => entry.evaluation),
+    "employee-specific evaluations must not be shared across employees",
   );
   for (const query of sharedQueries) {
     assert.equal(counts.get(query), 1, query);
