@@ -84,6 +84,7 @@ export type EvaluationReadCache = {
   timeEventsByEmployee?: Map<string, RawTimeEvent[]>;
   correctionsByEmployee?: Map<string, EventCorrection[]>;
   leaveDataByEmployee?: Map<string, EvaluationLeaveData>;
+  employeeRowsById?: Map<string, EmployeeRow>;
   policiesByScope: Map<string, Promise<Map<string, AttendancePolicy>>>;
 };
 
@@ -367,6 +368,37 @@ async function employeeRow(
     .bind(employeeId)
     .first<EmployeeRow>();
   return row || null;
+}
+
+/**
+ * Preload the employee profiles for one bounded scheduler batch. This avoids
+ * one identical profile query per employee while preserving the full row
+ * required by legacy schedule and organizational-policy evaluation.
+ */
+export async function preloadEvaluationEmployeeRows(
+  env: EngineEnv,
+  employeeIds: string[],
+  readCache: EvaluationReadCache,
+): Promise<void> {
+  if (readCache.employeeRowsById) return;
+  const uniqueIds = [
+    ...new Set(employeeIds.map((id) => String(id || "").trim()).filter(Boolean)),
+  ];
+  const rowsById = new Map<string, EmployeeRow>();
+  for (let offset = 0; offset < uniqueIds.length; offset += 80) {
+    const batch = uniqueIds.slice(offset, offset + 80);
+    if (!batch.length) continue;
+    const placeholders = batch.map(() => "?").join(",");
+    const rows = await env.DB.prepare(
+      `${EMPLOYEE_ROW_SELECT} WHERE id IN (${placeholders})`,
+    )
+      .bind(...batch)
+      .all<EmployeeRow>();
+    for (const row of rows.results || []) {
+      rowsById.set(row.id, row);
+    }
+  }
+  readCache.employeeRowsById = rowsById;
 }
 
 async function listEmployeeRows(env: EngineEnv): Promise<EmployeeRow[]> {
@@ -851,7 +883,11 @@ export async function evaluateEmployee(
   if (operationalStart && toDay < operationalStart) return null;
   if (operationalStart && fromDay < operationalStart) fromDay = operationalStart;
 
-  const employee = preloadedEmployee ?? (await employeeRow(env, employeeId));
+  const employee =
+    preloadedEmployee ??
+    (options.readCache?.employeeRowsById
+      ? options.readCache.employeeRowsById.get(employeeId) || null
+      : await employeeRow(env, employeeId));
   if (!employee) return null;
   const asOf = options.asOf || new Date();
   const timezone = options.timezone || (await systemTimeZone(env));
