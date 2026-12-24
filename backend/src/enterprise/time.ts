@@ -179,7 +179,7 @@ export function localDateTimeToInstant(
   time: string,
   timeZone: string,
 ): LocalInstant {
-  const cacheKey = `${timeZone}\\u0000${date}\\u0000${time}`;
+  const cacheKey = JSON.stringify([timeZone, date, time]);
   const cached = localInstantCache.get(cacheKey);
   if (cached) {
     // Refresh insertion order to keep frequently used schedule times hot.
