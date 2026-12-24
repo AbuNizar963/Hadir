@@ -5,7 +5,16 @@ import {
   type NotificationRole,
 } from "./notification-settings-api";
 import { dailyRosterApprovalDeadline, dailyRosterEmployeeIds, dailyRosterSnapshot } from "./daily-roster-approval";
-import { evaluateEmployee, systemTimeZone } from "./enterprise/service";
+import {
+  createEvaluationReadCache,
+  evaluateEmployee,
+  preloadEvaluationLifecycleEvents,
+  preloadEvaluationScheduleAssignments,
+  preloadEvaluationTimeEvents,
+  preloadEvaluationLeaveData,
+  preloadEvaluationEmployeeRows,
+  systemTimeZone,
+} from "./enterprise/service";
 import { addDays, dayKey } from "./enterprise/time";
 
 export type NotificationAutomationEnv = { DB: D1Database; APP_TIMEZONE?: string };
@@ -217,10 +226,45 @@ async function processEmployeeShifts(env: Env, now: Date): Promise<number> {
   ]);
   const [reminderRule, checkoutRule, absenceRule] = rules;
   let sent = 0;
+  // These reads are invariant for this scheduler tick. Share their promises
+  // across employees without caching employee-specific attendance or policy data.
+  const evaluationReadCache = createEvaluationReadCache();
+  const batchEmployeeIds = employees.map((employee) => employee.id);
+  await preloadEvaluationEmployeeRows(env, batchEmployeeIds, evaluationReadCache);
+  await preloadEvaluationScheduleAssignments(
+    env,
+    batchEmployeeIds,
+    evaluationReadCache,
+  );
+  await Promise.all([
+    preloadEvaluationLifecycleEvents(
+      env,
+      batchEmployeeIds,
+      evaluationReadCache,
+    ),
+    preloadEvaluationTimeEvents(
+      env,
+      batchEmployeeIds,
+      today,
+      tomorrow,
+      timeZone,
+      evaluationReadCache,
+    ),
+    preloadEvaluationLeaveData(
+      env,
+      batchEmployeeIds,
+      today,
+      tomorrow,
+      timeZone,
+      evaluationReadCache,
+    ),
+  ]);
 
   const batchCompleted = await mapLimit(employees, 6, async (employee) => {
     const evaluation = await evaluateEmployee(env, employee.id, today, tomorrow, {
       asOf: now,
+      timezone: timeZone,
+      readCache: evaluationReadCache,
     });
     if (!evaluation) return;
     const shifts = evaluation.shifts || [];

@@ -17,7 +17,13 @@ import {
   buildDayStatus,
   buildHoursReportForRange,
   buildShiftReport as buildEmployeeShiftReport,
+  createEvaluationReadCache,
   evaluateEmployee,
+  preloadEvaluationLifecycleEvents,
+  preloadEvaluationScheduleAssignments,
+  preloadEvaluationTimeEvents,
+  preloadEvaluationLeaveData,
+  preloadEvaluationEmployeeRows,
   evaluateEmployees,
   systemTimeZone,
 } from "../../src/enterprise/service";
@@ -299,6 +305,187 @@ test("read-only employee evaluations use bounded concurrency and preserve input 
   );
   assert.ok(maximumActiveEvaluations > 1);
   assert.ok(maximumActiveEvaluations <= 4);
+});
+
+test("shared evaluation read cache reuses only batch-invariant D1 reads", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  await createScheduleAssignment(d1.DB as any, {
+    id: "batch-schedule-emp-1",
+    employeeId: "emp-1",
+    effectiveFrom: "2026-03-02",
+    effectiveTo: null,
+    schedule: {
+      kind: "FIXED",
+      timezone: "Asia/Damascus",
+      workDays: [1, 2, 3, 4, 5, 6, 0],
+      segments: [{ start: "09:00", end: "17:00", dayOffset: 0 }],
+    },
+    policyVersion: "p1",
+    createdBy: "owner",
+    reason: "اختبار تحميل تعيينات المناوبات دفعة واحدة",
+  });
+  await seedDay(d1);
+  d1.DB.exec(
+    "INSERT INTO employees(id,job_number,name,status,schedule_type,work_start_time,work_end_time,work_days_json,grace_period_minutes) VALUES('emp-2','101','سارة','active','ADMIN','09:00','17:00','[0,1,2,3,4,5,6]',10)",
+  );
+
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  const counts = new Map<string, number>();
+  const sharedQueries = [
+    "SELECT value FROM settings WHERE key='operational.reset_from_day' LIMIT 1",
+    "SELECT * FROM timezone_history ORDER BY effective_from ASC",
+    "SELECT value FROM settings WHERE key='holidayCountry' LIMIT 1",
+  ];
+  let scheduleBatchReads = 0;
+  let individualScheduleReads = 0;
+  db.prepare = (sql: string) => {
+    if (sharedQueries.includes(sql)) {
+      counts.set(sql, (counts.get(sql) || 0) + 1);
+    }
+    if (sql.includes("FROM schedule_assignments") && sql.includes("employee_id IN (")) {
+      scheduleBatchReads += 1;
+    }
+    if (sql.includes("FROM schedule_assignments WHERE employee_id=?")) {
+      individualScheduleReads += 1;
+    }
+    return originalPrepare(sql);
+  };
+
+  const readCache = createEvaluationReadCache();
+  await preloadEvaluationScheduleAssignments(
+    { DB: db as any },
+    ["emp-1", "emp-2"],
+    readCache,
+  );
+  const options = {
+    asOf: new Date("2026-03-02T20:00:00.000Z"),
+    timezone: "Asia/Damascus",
+    readCache,
+  };
+  const first = await evaluateEmployee(
+    { DB: db as any },
+    "emp-1",
+    "2026-03-02",
+    "2026-03-02",
+    options,
+  );
+  const second = await evaluateEmployee(
+    { DB: db as any },
+    "emp-2",
+    "2026-03-02",
+    "2026-03-02",
+    options,
+  );
+
+  assert.ok(first);
+  assert.ok(second);
+  assert.equal(
+    first!.evaluations[0].evaluation.scheduleAssignmentId,
+    "batch-schedule-emp-1",
+  );
+  assert.equal(
+    second!.evaluations[0].evaluation.scheduleAssignmentId,
+    "legacy:emp-2",
+  );
+  assert.notDeepEqual(
+    second!.evaluations.map((entry) => entry.evaluation),
+    first!.evaluations.map((entry) => entry.evaluation),
+    "employee-specific evaluations must not be shared across employees",
+  );
+  for (const query of sharedQueries) {
+    assert.equal(counts.get(query), 1, query);
+  }
+  assert.equal(
+    scheduleBatchReads,
+    1,
+    "schedule assignments should be preloaded in one batch query",
+  );
+  assert.equal(
+    individualScheduleReads,
+    0,
+    "employee evaluations should not issue per-employee schedule reads",
+  );
+});
+
+test("notification batch preloads lifecycle history without cross-employee leakage", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  d1.DB.exec(`
+    INSERT INTO employees (
+      id, job_number, name, status, schedule_type, work_start_time,
+      work_end_time, work_days_json, grace_period_minutes
+    ) VALUES (
+      'emp-2', '101', 'سارة', 'active', 'ADMIN', '09:00',
+      '17:00', '[0,1,2,3,4,5,6]', 10
+    )
+  `);
+  await appendEmployeeLifecycleEvent(d1.DB as any, {
+    employeeId: "emp-1",
+    eventType: "SUSPEND",
+    effectiveDate: "2026-03-03",
+    reason: "اختبار عزل سجل الحالة الوظيفية",
+    createdBy: "owner",
+  });
+
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  let lifecycleBatchReads = 0;
+  let individualLifecycleReads = 0;
+  db.prepare = (sql: string) => {
+    if (
+      sql.includes("FROM employee_lifecycle_events") &&
+      sql.includes("employee_id IN (")
+    ) {
+      lifecycleBatchReads += 1;
+    }
+    if (
+      sql.includes("FROM employee_lifecycle_events WHERE employee_id=?")
+    ) {
+      individualLifecycleReads += 1;
+    }
+    return originalPrepare(sql);
+  };
+
+  const readCache = createEvaluationReadCache();
+  const env = { DB: db as any };
+  await Promise.all([
+    preloadEvaluationScheduleAssignments(env, ["emp-1", "emp-2"], readCache),
+    preloadEvaluationLifecycleEvents(env, ["emp-1", "emp-2"], readCache),
+  ]);
+  const options = {
+    asOf: new Date("2026-03-03T20:00:00.000Z"),
+    timezone: "Asia/Damascus",
+    readCache,
+  };
+  const suspended = await evaluateEmployee(
+    env,
+    "emp-1",
+    "2026-03-03",
+    "2026-03-03",
+    options,
+  );
+  const unaffected = await evaluateEmployee(
+    env,
+    "emp-2",
+    "2026-03-03",
+    "2026-03-03",
+    options,
+  );
+
+  assert.equal(
+    suspended?.evaluations[0]?.evaluation.status,
+    "INVALID",
+    "the suspended employee must retain the effective lifecycle status",
+  );
+  assert.equal(
+    unaffected?.evaluations[0]?.evaluation.status,
+    "ABSENT",
+    "one employee's lifecycle event must not affect another employee",
+  );
+  assert.equal(lifecycleBatchReads, 1);
+  assert.equal(individualLifecycleReads, 0);
 });
 
 test("daily activity uses the real occurrence day across midnight", async () => {
@@ -830,6 +1017,124 @@ test("daily status evaluates requested employees with bounded concurrency and no
   assert.equal(employeeProfileReads, 3);
 });
 
+
+test("notification batch employee profile preload replaces per-employee profile reads", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  d1.DB.exec(`
+    INSERT INTO employees (
+      id,job_number,name,status,schedule_type,work_start_time,work_end_time,
+      work_days_json,grace_period_minutes
+    ) VALUES (
+      'emp-2','101','سارة','active','ADMIN','09:00','17:00',
+      '[0,1,2,3,4,5,6]',10
+    );
+  `);
+
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  let employeeProfileReads = 0;
+  db.prepare = (sql: string) => {
+    if (/schedule_type AS scheduleType/i.test(sql) && /FROM employees/i.test(sql)) {
+      employeeProfileReads += 1;
+    }
+    return originalPrepare(sql);
+  };
+
+  const readCache = createEvaluationReadCache();
+  await preloadEvaluationEmployeeRows(
+    { DB: db },
+    ["emp-1", "emp-2", "emp-1"],
+    readCache,
+  );
+
+  assert.equal(employeeProfileReads, 1);
+  assert.equal(readCache.employeeRowsById?.size, 2);
+  assert.equal(readCache.employeeRowsById?.get("emp-1")?.name, "أحمد");
+  assert.equal(readCache.employeeRowsById?.get("emp-2")?.name, "سارة");
+
+  const options = {
+    asOf: new Date("2026-03-02T20:00:00.000Z"),
+    timezone: "Asia/Damascus",
+    readCache,
+  };
+  const [first, second] = await Promise.all([
+    evaluateEmployee({ DB: db }, "emp-1", "2026-03-02", "2026-03-02", options),
+    evaluateEmployee({ DB: db }, "emp-2", "2026-03-02", "2026-03-02", options),
+  ]);
+  assert.ok(first);
+  assert.ok(second);
+  assert.equal(first.employee.name, "أحمد");
+  assert.equal(second.employee.name, "سارة");
+  assert.equal(employeeProfileReads, 1);
+});
+
+test("employees with the same organizational scope share one in-flight policy history read", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  d1.DB.exec(`
+    UPDATE employees
+       SET organization_id='org-shared',branch_id='branch-shared',
+           department_id='dept-shared'
+     WHERE id='emp-1';
+    INSERT INTO employees (
+      id,job_number,name,status,schedule_type,work_start_time,work_end_time,
+      work_days_json,grace_period_minutes,organization_id,branch_id,department_id
+    ) VALUES (
+      'emp-2','101','سارة','active','ADMIN','09:00','17:00',
+      '[0,1,2,3,4,5,6]',10,'org-shared','branch-shared','dept-shared'
+    );
+    CREATE TABLE enterprise_policies (
+      id TEXT PRIMARY KEY,
+      organization_id TEXT NOT NULL,
+      branch_id TEXT,
+      department_id TEXT,
+      version TEXT NOT NULL,
+      policy_json TEXT NOT NULL,
+      effective_from TEXT NOT NULL,
+      effective_to TEXT,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    INSERT INTO enterprise_policies (
+      id,organization_id,branch_id,department_id,version,policy_json,
+      effective_from,effective_to,active,created_by,created_at,updated_at
+    ) VALUES (
+      'shared-scope-policy','org-shared','branch-shared','dept-shared',
+      'shared-v1', '{"graceMinutes":25}',
+      '2026-01-01',NULL,1,'test','2026-01-01','2026-01-01'
+    );
+  `);
+
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  let policyQueries = 0;
+  db.prepare = (sql: string) => {
+    if (/FROM enterprise_policies/i.test(sql)) policyQueries += 1;
+    return originalPrepare(sql);
+  };
+
+  const readCache = createEvaluationReadCache();
+  const options = {
+    asOf: new Date("2026-03-02T20:00:00.000Z"),
+    timezone: "Asia/Damascus",
+    readCache,
+  };
+  const [first, second] = await Promise.all([
+    evaluateEmployee({ DB: db }, "emp-1", "2026-03-02", "2026-03-02", options),
+    evaluateEmployee({ DB: db }, "emp-2", "2026-03-02", "2026-03-02", options),
+  ]);
+
+  assert.ok(first);
+  assert.ok(second);
+  assert.equal(first.evaluations.length, 1);
+  assert.equal(second.evaluations.length, 1);
+  assert.equal(policyQueries, 1);
+  assert.equal(readCache.policiesByScope.size, 1);
+});
+
 test("daily status applies the employee's department policy from the preloaded scope", async () => {
   const d1 = createTestDb();
   seedEmployee(d1);
@@ -965,6 +1270,372 @@ test("employee evaluation resolves timezone change IDs from one effective-histor
     statements.filter((sql) => /FROM timezone_history/i.test(sql)).length,
     1,
   );
+});
+
+
+test("notification batch event preload preserves exact employee windows and correction history", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  d1.DB.exec(`
+    INSERT INTO employees (
+      id, job_number, name, status, schedule_type, work_start_time,
+      work_end_time, work_days_json, grace_period_minutes
+    ) VALUES (
+      'emp-2', '101', 'سارة', 'active', 'ADMIN', '09:00',
+      '17:00', '[0,1,2,3,4,5,6]', 10
+    )
+  `);
+  await createScheduleAssignment(d1.DB as any, {
+    id: "batch-offset-emp2",
+    employeeId: "emp-2",
+    effectiveFrom: "2026-03-02",
+    effectiveTo: null,
+    schedule: {
+      kind: "FIXED",
+      workDays: [0, 1, 2, 3, 4, 5, 6],
+      segments: [{ start: "09:00", end: "17:00", dayOffset: 2 }],
+      graceMinutes: 10,
+    },
+    policyVersion: "p1",
+    createdBy: "owner",
+    reason: "اختبار حد نافذة الدفعة",
+  });
+
+  const insertEvent = async (
+    employeeId: string,
+    occurredAt: string,
+    idempotencyKey: string,
+  ) => {
+    const result = await ingestTimeEvent(d1.DB as any, {
+      employeeId,
+      type: "CHECK_IN",
+      occurredAt,
+      source: "WEB",
+      idempotencyKey,
+      timezone: "Asia/Damascus",
+    });
+    if (!("event" in result)) {
+      throw new Error("Unable to seed attendance event for batch test");
+    }
+    return result.event;
+  };
+
+  const inWindowThenAmendedOut = await insertEvent(
+    "emp-1",
+    "2026-03-02T06:00:00.000Z",
+    "batch-event-in-then-out",
+  );
+  const outOfWindowThenAmendedIn = await insertEvent(
+    "emp-1",
+    "2026-03-10T06:10:00.000Z",
+    "batch-event-out-then-in",
+  );
+  const alwaysOutOfWindow = await insertEvent(
+    "emp-1",
+    "2026-03-06T07:00:00.000Z",
+    "batch-event-outside-only",
+  );
+  await insertEvent(
+    "emp-2",
+    "2026-03-02T06:05:00.000Z",
+    "batch-event-second-employee",
+  );
+
+  const addAmendment = async (
+    eventId: string,
+    correctionId: string,
+    occurredAt: string,
+  ) => {
+    const result = await appendCorrection(d1.DB as any, {
+      correctionId,
+      eventId,
+      action: "AMEND",
+      reason: "اختبار حدود نافذة تجميع الأحداث",
+      actorId: "owner-1",
+      actorName: "Owner",
+      replacement: { occurredAt },
+      createdAt: "2026-03-02T18:00:00.000Z",
+    });
+    assert.ok("correction" in result);
+  };
+
+  await addAmendment(
+    inWindowThenAmendedOut.eventId,
+    "batch-correction-in-then-out",
+    "2026-03-10T06:00:00.000Z",
+  );
+  await addAmendment(
+    outOfWindowThenAmendedIn.eventId,
+    "batch-correction-out-then-in",
+    "2026-03-02T06:30:00.000Z",
+  );
+  await addAmendment(
+    alwaysOutOfWindow.eventId,
+    "batch-correction-outside-only",
+    "2026-03-06T08:00:00.000Z",
+  );
+
+  const env = { DB: d1.DB as any };
+  const asOf = new Date("2026-03-02T20:00:00.000Z");
+  const baselineFirst = await evaluateEmployee(
+    env,
+    "emp-1",
+    "2026-03-02",
+    "2026-03-02",
+    { asOf, timezone: "Asia/Damascus" },
+  );
+  const baselineSecond = await evaluateEmployee(
+    env,
+    "emp-2",
+    "2026-03-02",
+    "2026-03-02",
+    { asOf, timezone: "Asia/Damascus" },
+  );
+  assert.ok(baselineFirst);
+  assert.ok(baselineSecond);
+
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  let batchedEventReads = 0;
+  let batchedCorrectionReads = 0;
+  let individualEventReads = 0;
+  let individualCorrectionReads = 0;
+  db.prepare = (sql: string) => {
+    if (/FROM raw_time_events e/i.test(sql)) {
+      if (/employee_id IN \(/i.test(sql)) batchedEventReads += 1;
+      if (/employee_id=\?/i.test(sql)) individualEventReads += 1;
+    }
+    if (/FROM event_corrections c JOIN raw_time_events e/i.test(sql)) {
+      if (/e\.employee_id IN \(/i.test(sql)) batchedCorrectionReads += 1;
+      if (/e\.employee_id=\?/i.test(sql)) individualCorrectionReads += 1;
+    }
+    return originalPrepare(sql);
+  };
+
+  const readCache = createEvaluationReadCache();
+  await preloadEvaluationScheduleAssignments(
+    env,
+    ["emp-1", "emp-2"],
+    readCache,
+  );
+  await Promise.all([
+    preloadEvaluationLifecycleEvents(env, ["emp-1", "emp-2"], readCache),
+    preloadEvaluationTimeEvents(
+      env,
+      ["emp-1", "emp-2"],
+      "2026-03-02",
+      "2026-03-02",
+      "Asia/Damascus",
+      readCache,
+    ),
+  ]);
+
+  const cachedFirst = await evaluateEmployee(
+    env,
+    "emp-1",
+    "2026-03-02",
+    "2026-03-02",
+    { asOf, timezone: "Asia/Damascus", readCache },
+  );
+  const cachedSecond = await evaluateEmployee(
+    env,
+    "emp-2",
+    "2026-03-02",
+    "2026-03-02",
+    { asOf, timezone: "Asia/Damascus", readCache },
+  );
+
+  assert.ok(cachedFirst);
+  assert.ok(cachedSecond);
+  assert.deepEqual(cachedFirst.events, baselineFirst.events);
+  assert.deepEqual(cachedFirst.evaluations, baselineFirst.evaluations);
+  assert.deepEqual(cachedSecond.events, baselineSecond.events);
+  assert.deepEqual(cachedSecond.evaluations, baselineSecond.evaluations);
+  assert.ok(
+    cachedFirst.events.some(
+      (event) => event.eventId === inWindowThenAmendedOut.eventId,
+    ),
+    "an event originally inside the exact window remains eligible",
+  );
+  assert.ok(
+    cachedFirst.events.some(
+      (event) => event.eventId === outOfWindowThenAmendedIn.eventId,
+    ),
+    "an event amended into the exact window remains eligible",
+  );
+  assert.equal(
+    cachedFirst.events.some(
+      (event) => event.eventId === alwaysOutOfWindow.eventId,
+    ),
+    false,
+    [
+      "an event amended within the batch window but outside the employee",
+      "window is excluded",
+    ].join(" "),
+  );
+  assert.equal(batchedEventReads, 1);
+  assert.equal(batchedCorrectionReads, 1);
+  assert.equal(individualEventReads, 0);
+  assert.equal(individualCorrectionReads, 0);
+});
+
+
+test("notification batch leave preload preserves employee windows and leave semantics", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  d1.DB.exec(`
+    INSERT INTO employees (
+      id, job_number, name, status, schedule_type, work_start_time,
+      work_end_time, work_days_json, grace_period_minutes
+    ) VALUES (
+      'emp-2', '101', 'سارة', 'active', 'ADMIN', '09:00',
+      '17:00', '[0,1,2,3,4,5,6]', 10
+    );
+    INSERT INTO requests (
+      id,employee_id,employee_name,job_number,type,status,created_at,start_date,end_date
+    ) VALUES (
+      'batch-legacy-day','emp-1','أحمد','100','leave','approved',
+      '2026-03-01T10:00:00.000Z','2026-03-02','2026-03-02'
+    );
+    INSERT INTO requests (
+      id,employee_id,employee_name,job_number,type,status,created_at,start_date,end_date
+    ) VALUES (
+      'batch-legacy-hour','emp-1','أحمد','100','permission','approved',
+      '2026-03-01T10:00:00.000Z','2026-03-02','2026-03-02'
+    );
+    INSERT INTO request_time_intervals (
+      id,request_id,employee_id,start_at,end_at,timezone,created_at
+    ) VALUES (
+      'batch-legacy-hour-interval','batch-legacy-hour','emp-1',
+      '2026-03-02T07:00:00.000Z','2026-03-02T08:00:00.000Z',
+      'Asia/Damascus','2026-03-01T10:00:00.000Z'
+    );
+    INSERT INTO hr_leave_types (
+      id,code,name,unit,paid,default_entitlement_minutes,min_request_minutes,
+      scope_type,effective_from,active,created_by,created_at,updated_at
+    ) VALUES
+      ('batch-day-type','batch-day','إجازة يومية','day',1,480,1,
+       'organization','2026-01-01',1,'system','2026-01-01','2026-01-01'),
+      ('batch-hour-type','batch-hour','استئذان بالساعات','hour',1,0,1,
+       'organization','2026-01-01',1,'system','2026-01-01','2026-01-01');
+    INSERT INTO hr_leave_requests (
+      id,employee_id,leave_type_id,start_at,end_at,requested_minutes,reason,
+      status,idempotency_key,version,created_by,created_at,updated_at
+    ) VALUES
+      ('batch-hr-day','emp-2','batch-day-type',
+       '2026-03-02T00:00:00.000Z','2026-03-03T23:59:59.000Z',
+       960,'إجازة يومية','approved','batch-hr-day-key',1,'owner','2026-03-01','2026-03-01'),
+      ('batch-hr-hour','emp-2','batch-hour-type',
+       '2026-03-05T06:00:00.000Z','2026-03-05T07:00:00.000Z',
+       60,'استئذان بالساعات','approved','batch-hr-hour-key',1,'owner','2026-03-01','2026-03-01');
+  `);
+  await createScheduleAssignment(d1.DB as any, {
+    id: "batch-leave-offset-emp2",
+    employeeId: "emp-2",
+    effectiveFrom: "2026-03-02",
+    effectiveTo: null,
+    schedule: {
+      kind: "FIXED",
+      workDays: [0, 1, 2, 3, 4, 5, 6],
+      segments: [{ start: "09:00", end: "17:00", dayOffset: 2 }],
+      graceMinutes: 10,
+    },
+    policyVersion: "p1",
+    createdBy: "owner",
+    reason: "اختبار حدود نافذة الإجازات",
+  });
+
+  const env = { DB: d1.DB as any };
+  const asOf = new Date("2026-03-03T20:00:00.000Z");
+  const baselineFirst = await evaluateEmployee(
+    env,
+    "emp-1",
+    "2026-03-02",
+    "2026-03-03",
+    { asOf, timezone: "Asia/Damascus" },
+  );
+  const baselineSecond = await evaluateEmployee(
+    env,
+    "emp-2",
+    "2026-03-02",
+    "2026-03-03",
+    { asOf, timezone: "Asia/Damascus" },
+  );
+  assert.ok(baselineFirst);
+  assert.ok(baselineSecond);
+
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  let batchDailyLegacyReads = 0;
+  let batchDailyHrReads = 0;
+  let batchHourlyLegacyReads = 0;
+  let batchHourlyHrReads = 0;
+  let individualLeaveReads = 0;
+  db.prepare = (sql: string) => {
+    if (/FROM requests r/i.test(sql) && /r\.type='leave'/i.test(sql)) {
+      if (/r\.employee_id IN \(/i.test(sql)) batchDailyLegacyReads += 1;
+      if (/r\.employee_id=\?/i.test(sql)) individualLeaveReads += 1;
+    }
+    if (/FROM hr_leave_requests r/i.test(sql) && /t\.unit='day'/i.test(sql)) {
+      if (/r\.employee_id IN \(/i.test(sql)) batchDailyHrReads += 1;
+      if (/r\.employee_id=\?/i.test(sql)) individualLeaveReads += 1;
+    }
+    if (/FROM request_time_intervals interval/i.test(sql)) {
+      if (/request\.employee_id IN \(/i.test(sql)) batchHourlyLegacyReads += 1;
+      if (/request\.employee_id=\?/i.test(sql)) individualLeaveReads += 1;
+    }
+    if (/FROM hr_leave_requests r/i.test(sql) && /t\.unit='hour'/i.test(sql)) {
+      if (/r\.employee_id IN \(/i.test(sql)) batchHourlyHrReads += 1;
+      if (/r\.employee_id=\?/i.test(sql)) individualLeaveReads += 1;
+    }
+    return originalPrepare(sql);
+  };
+
+  const readCache = createEvaluationReadCache();
+  await preloadEvaluationScheduleAssignments(env, ["emp-1", "emp-2"], readCache);
+  await preloadEvaluationLeaveData(
+    env,
+    ["emp-1", "emp-2"],
+    "2026-03-02",
+    "2026-03-03",
+    "Asia/Damascus",
+    readCache,
+  );
+  const cachedFirst = await evaluateEmployee(
+    env,
+    "emp-1",
+    "2026-03-02",
+    "2026-03-03",
+    { asOf, timezone: "Asia/Damascus", readCache },
+  );
+  const cachedSecond = await evaluateEmployee(
+    env,
+    "emp-2",
+    "2026-03-02",
+    "2026-03-03",
+    { asOf, timezone: "Asia/Damascus", readCache },
+  );
+
+  assert.ok(cachedFirst);
+  assert.ok(cachedSecond);
+  assert.deepEqual(cachedFirst.approvedLeaveIntervals, baselineFirst.approvedLeaveIntervals);
+  assert.deepEqual(cachedSecond.approvedLeaveIntervals, baselineSecond.approvedLeaveIntervals);
+  assert.deepEqual(cachedFirst.evaluations, baselineFirst.evaluations);
+  assert.deepEqual(cachedSecond.evaluations, baselineSecond.evaluations);
+  assert.ok(cachedFirst.approvedLeaveIntervals.some(
+    (interval) => interval.requestId === "batch-legacy-hour",
+  ));
+  assert.ok(cachedSecond.approvedLeaveIntervals.some(
+    (interval) => interval.requestId === "batch-hr-hour",
+  ));
+  assert.equal(cachedFirst.approvedLeaveIntervals.some(
+    (interval) => interval.requestId === "batch-hr-hour",
+  ), false, "employee 1 must not receive employee 2 leave intervals");
+  assert.equal(batchDailyLegacyReads, 1);
+  assert.equal(batchDailyHrReads, 1);
+  assert.equal(batchHourlyLegacyReads, 1);
+  assert.equal(batchHourlyHrReads, 1);
+  assert.equal(individualLeaveReads, 0);
 });
 
 test("split-shift day status evaluates each segment independently and aggregates worked time", async () => {

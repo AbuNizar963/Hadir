@@ -6,6 +6,7 @@ import {
   DEFAULT_POLICY,
   type AttendancePolicy,
   type DayStatusRow,
+  type EventCorrection,
   type EffectiveTimeEvent,
   type EvaluationRecord,
   type RawTimeEvent,
@@ -48,10 +49,12 @@ import {
 import {
   employeeStatusFromLifecycle,
   listEmployeeLifecycleEvents,
+  listEmployeeLifecycleEventsForEmployees,
   listCorrections,
   listEmployees,
   listEvaluations,
   listScheduleAssignments,
+  listScheduleAssignmentsForEmployees,
   listTimeEvents,
   listTimeZoneHistory,
   saveEvaluation,
@@ -64,6 +67,154 @@ export async function systemTimeZone(env: EngineEnv): Promise<string> {
     env.DB,
     env.APP_TIMEZONE || DEFAULT_SYSTEM_TIME_ZONE,
   );
+}
+
+export type EvaluationReadCache = {
+  resetFromDay?: Promise<string>;
+  timeZoneResolvers: Map<
+    string,
+    Promise<Awaited<ReturnType<typeof timeZoneResolver>>>
+  >;
+  holidayDates: Map<string, Promise<Set<string>>>;
+  scheduleAssignmentsByEmployee?: Map<string, ScheduleAssignment[]>;
+  lifecycleEventsByEmployee?: Map<
+    string,
+    Awaited<ReturnType<typeof listEmployeeLifecycleEvents>>
+  >;
+  timeEventsByEmployee?: Map<string, RawTimeEvent[]>;
+  correctionsByEmployee?: Map<string, EventCorrection[]>;
+  leaveDataByEmployee?: Map<string, EvaluationLeaveData>;
+  employeeRowsById?: Map<string, EmployeeRow>;
+  policiesByScope: Map<string, Promise<Map<string, AttendancePolicy>>>;
+};
+
+export function createEvaluationReadCache(): EvaluationReadCache {
+  return {
+    timeZoneResolvers: new Map(),
+    holidayDates: new Map(),
+    policiesByScope: new Map(),
+  };
+}
+
+/**
+ * Preload schedule assignments once for a notification batch. The cache is
+ * scoped to one scheduler tick and is never reused by later evaluations.
+ */
+export async function preloadEvaluationScheduleAssignments(
+  env: EngineEnv,
+  employeeIds: string[],
+  readCache: EvaluationReadCache,
+): Promise<void> {
+  if (readCache.scheduleAssignmentsByEmployee) return;
+  const grouped = await listScheduleAssignmentsForEmployees(env.DB, employeeIds);
+  readCache.scheduleAssignmentsByEmployee = new Map(Object.entries(grouped));
+}
+
+/**
+ * Preload lifecycle history for a notification batch. The repository helper
+ * groups every event by employee and preserves the full effective-date history.
+ */
+export async function preloadEvaluationLifecycleEvents(
+  env: EngineEnv,
+  employeeIds: string[],
+  readCache: EvaluationReadCache,
+): Promise<void> {
+  if (readCache.lifecycleEventsByEmployee) return;
+  const grouped = await listEmployeeLifecycleEventsForEmployees(
+    env.DB,
+    employeeIds,
+  );
+  readCache.lifecycleEventsByEmployee = new Map(Object.entries(grouped));
+}
+
+/**
+ * Load a conservative superset of attendance events and correction history
+ * for one notification batch. Each employee is narrowed back to the exact
+ * evaluation window inside evaluateEmployee before corrections are applied.
+ */
+export async function preloadEvaluationTimeEvents(
+  env: EngineEnv,
+  employeeIds: string[],
+  fromDay: string,
+  toDay: string,
+  timezone: string,
+  readCache: EvaluationReadCache,
+): Promise<void> {
+  if (
+    readCache.timeEventsByEmployee &&
+    readCache.correctionsByEmployee
+  ) {
+    return;
+  }
+
+  // Every employee starts 10 days before fromDay. The batch end is based
+  // on the largest day offset actually assigned in this batch, plus the
+  // existing 3-day safety tail, rather than the theoretical 31-day maximum.
+  const scheduleAssignmentsByEmployee =
+    readCache.scheduleAssignmentsByEmployee;
+  let maxDayOffset = scheduleAssignmentsByEmployee ? 0 : 31;
+  if (scheduleAssignmentsByEmployee) {
+    for (const employeeId of employeeIds) {
+      const assignments =
+        scheduleAssignmentsByEmployee.get(employeeId) || [];
+      for (const assignment of assignments) {
+        for (const segment of assignment.schedule.segments || []) {
+          const offset = Number(segment.dayOffset || 0);
+          if (Number.isFinite(offset)) {
+            maxDayOffset = Math.max(
+              maxDayOffset,
+              Math.min(31, Math.max(0, Math.floor(offset))),
+            );
+          }
+        }
+      }
+    }
+  }
+
+  const windowFrom = localDateTimeToInstant(
+    addDays(fromDay, -10),
+    "00:00",
+    timezone,
+  ).instant.toISOString();
+  const windowTo = localDateTimeToInstant(
+    addDays(toDay, maxDayOffset + 3),
+    "00:00",
+    timezone,
+  ).instant.toISOString();
+
+  const [rawEvents, corrections] = await Promise.all([
+    listTimeEvents(env.DB, {
+      employeeIds,
+      from: windowFrom,
+      to: windowTo,
+    }),
+    listCorrections(env.DB, {
+      employeeIds,
+      from: windowFrom,
+      to: windowTo,
+    }),
+  ]);
+
+  const eventsByEmployee = new Map<string, RawTimeEvent[]>();
+  const employeeByEventId = new Map<string, string>();
+  for (const event of rawEvents) {
+    const events = eventsByEmployee.get(event.employeeId) || [];
+    events.push(event);
+    eventsByEmployee.set(event.employeeId, events);
+    employeeByEventId.set(event.eventId, event.employeeId);
+  }
+
+  const correctionsByEmployee = new Map<string, EventCorrection[]>();
+  for (const correction of corrections) {
+    const employeeId = employeeByEventId.get(correction.eventId);
+    if (!employeeId) continue;
+    const history = correctionsByEmployee.get(employeeId) || [];
+    history.push(correction);
+    correctionsByEmployee.set(employeeId, history);
+  }
+
+  readCache.timeEventsByEmployee = eventsByEmployee;
+  readCache.correctionsByEmployee = correctionsByEmployee;
 }
 
 export async function timeZoneResolver(env: EngineEnv, fallback: string) {
@@ -219,6 +370,37 @@ async function employeeRow(
   return row || null;
 }
 
+/**
+ * Preload the employee profiles for one bounded scheduler batch. This avoids
+ * one identical profile query per employee while preserving the full row
+ * required by legacy schedule and organizational-policy evaluation.
+ */
+export async function preloadEvaluationEmployeeRows(
+  env: EngineEnv,
+  employeeIds: string[],
+  readCache: EvaluationReadCache,
+): Promise<void> {
+  if (readCache.employeeRowsById) return;
+  const uniqueIds = [
+    ...new Set(employeeIds.map((id) => String(id || "").trim()).filter(Boolean)),
+  ];
+  const rowsById = new Map<string, EmployeeRow>();
+  for (let offset = 0; offset < uniqueIds.length; offset += 80) {
+    const batch = uniqueIds.slice(offset, offset + 80);
+    if (!batch.length) continue;
+    const placeholders = batch.map(() => "?").join(",");
+    const rows = await env.DB.prepare(
+      `${EMPLOYEE_ROW_SELECT} WHERE id IN (${placeholders})`,
+    )
+      .bind(...batch)
+      .all<EmployeeRow>();
+    for (const row of rows.results || []) {
+      rowsById.set(row.id, row);
+    }
+  }
+  readCache.employeeRowsById = rowsById;
+}
+
 async function listEmployeeRows(env: EngineEnv): Promise<EmployeeRow[]> {
   const rows = await env.DB.prepare(
     `${EMPLOYEE_ROW_SELECT} ORDER BY name`,
@@ -357,6 +539,266 @@ export type ApprovedLeaveInterval = {
   kind: "permission" | "hourly-leave" | "full-day-leave";
 };
 
+type EvaluationLeaveData = {
+  days: Set<string>;
+  dayIntervals: Array<{ date: string; requestId: string }>;
+  hourlyIntervals: ApprovedLeaveInterval[];
+};
+
+
+/**
+ * Preload approved leave records for one bounded scheduler batch. Daily leave
+ * history is grouped by employee; hourly intervals are fetched over a safe
+ * superset and then narrowed to each employee's exact local-date window.
+ */
+export async function preloadEvaluationLeaveData(
+  env: EngineEnv,
+  employeeIds: string[],
+  fromDay: string,
+  toDay: string,
+  timezone: string,
+  readCache: EvaluationReadCache,
+): Promise<void> {
+  if (readCache.leaveDataByEmployee) return;
+
+  const uniqueIds = [
+    ...new Set(employeeIds.map((id) => String(id || "").trim()).filter(Boolean)),
+  ];
+  const maxOffsetByEmployee = new Map<string, number>();
+  let maxDayOffset = readCache.scheduleAssignmentsByEmployee ? 0 : 31;
+  for (const employeeId of uniqueIds) {
+    const assignments =
+      readCache.scheduleAssignmentsByEmployee?.get(employeeId) || [];
+    let employeeOffset = 0;
+    for (const assignment of assignments) {
+      for (const segment of assignment.schedule.segments || []) {
+        const offset = Number(segment.dayOffset || 0);
+        if (Number.isFinite(offset)) {
+          employeeOffset = Math.max(
+            employeeOffset,
+            Math.min(31, Math.max(0, Math.floor(offset))),
+          );
+        }
+      }
+    }
+    maxOffsetByEmployee.set(employeeId, employeeOffset);
+    maxDayOffset = Math.max(maxDayOffset, employeeOffset);
+  }
+
+  const broadFromDay = addDays(fromDay, -7);
+  const broadToDay = addDays(toDay, maxDayOffset + 1);
+  const broadFrom = localDateTimeToInstant(
+    broadFromDay,
+    "00:00",
+    timezone,
+  ).instant.toISOString();
+  const broadTo = localDateTimeToInstant(
+    addDays(broadToDay, 1),
+    "00:00",
+    timezone,
+  ).instant.toISOString();
+
+  type LegacyDayRow = {
+    employeeId: string;
+    requestId: string;
+    startDate: string | null;
+    endDate: string | null;
+    createdAt: string;
+  };
+  type HrDayRow = {
+    employeeId: string;
+    requestId: string;
+    startAt: string;
+    originalEndAt: string;
+    endAt: string;
+    effectiveEndAt: string | null;
+    actualReturnAt: string | null;
+  };
+  type HourlyRow = ApprovedLeaveInterval & { employeeId: string };
+
+  const legacyDayRows: LegacyDayRow[] = [];
+  const hrDayRows: HrDayRow[] = [];
+  const legacyHourlyRows: HourlyRow[] = [];
+  const hrHourlyRows: HourlyRow[] = [];
+
+  for (let offset = 0; offset < uniqueIds.length; offset += 80) {
+    const batch = uniqueIds.slice(offset, offset + 80);
+    if (!batch.length) continue;
+    const placeholders = batch.map(() => "?").join(",");
+    const [legacyDays, hrDays, legacyHours, hrHours] = await Promise.all([
+      env.DB.prepare(
+        `SELECT r.employee_id AS employeeId,r.id AS requestId,
+                r.start_date AS startDate,r.end_date AS endDate,
+                r.created_at AS createdAt
+           FROM requests r
+          WHERE r.employee_id IN (${placeholders})
+            AND r.status IN ('approved','confirmed')
+            AND (r.type='leave' OR (
+              r.type='permission'
+              AND NOT EXISTS (
+                SELECT 1 FROM request_time_intervals interval
+                 WHERE interval.request_id=r.id
+              )
+            ))
+            AND (r.start_date IS NOT NULL OR r.created_at IS NOT NULL)`,
+      ).bind(...batch).all<LegacyDayRow>(),
+      env.DB.prepare(
+        `SELECT r.employee_id AS employeeId,r.id AS requestId,
+                r.start_at AS startAt,r.end_at AS originalEndAt,
+                COALESCE(r.effective_end_at,r.actual_return_at,r.end_at) AS endAt,
+                r.effective_end_at AS effectiveEndAt,
+                r.actual_return_at AS actualReturnAt
+           FROM hr_leave_requests r
+           INNER JOIN hr_leave_types t ON t.id=r.leave_type_id
+          WHERE r.employee_id IN (${placeholders})
+            AND t.unit='day'
+            AND (r.status IN ('approved','extended','partially_cancelled')
+                 OR r.completed_at IS NOT NULL OR r.actual_return_at IS NOT NULL)`,
+      ).bind(...batch).all<HrDayRow>(),
+      env.DB.prepare(
+        `SELECT request.employee_id AS employeeId,
+                interval.request_id AS requestId,
+                interval.start_at AS startAt,interval.end_at AS endAt,
+                'permission' AS kind
+           FROM request_time_intervals interval
+           INNER JOIN requests request ON request.id=interval.request_id
+          WHERE request.employee_id IN (${placeholders})
+            AND request.type='permission'
+            AND request.status IN ('approved','confirmed')
+            AND interval.start_at < ? AND interval.end_at > ?
+          ORDER BY interval.start_at,interval.request_id`,
+      ).bind(...batch, broadTo, broadFrom).all<HourlyRow>(),
+      env.DB.prepare(
+        `SELECT r.employee_id AS employeeId,r.id AS requestId,
+                r.start_at AS startAt,
+                COALESCE(r.effective_end_at,r.actual_return_at,r.end_at) AS endAt,
+                'hourly-leave' AS kind
+           FROM hr_leave_requests r
+           INNER JOIN hr_leave_types t ON t.id=r.leave_type_id
+          WHERE r.employee_id IN (${placeholders})
+            AND t.unit='hour'
+            AND (r.status IN ('approved','extended','partially_cancelled')
+                 OR r.completed_at IS NOT NULL OR r.actual_return_at IS NOT NULL)
+            AND r.start_at < ?
+            AND COALESCE(r.effective_end_at,r.actual_return_at,r.end_at) > ?
+          ORDER BY r.start_at,r.id`,
+      ).bind(...batch, broadTo, broadFrom).all<HourlyRow>(),
+    ]);
+    legacyDayRows.push(...(legacyDays.results || []));
+    hrDayRows.push(...(hrDays.results || []));
+    legacyHourlyRows.push(...(legacyHours.results || []));
+    hrHourlyRows.push(...(hrHours.results || []));
+  }
+
+  const dataByEmployee = new Map<string, EvaluationLeaveData>();
+  for (const employeeId of uniqueIds) {
+    dataByEmployee.set(employeeId, {
+      days: new Set<string>(),
+      dayIntervals: [],
+      hourlyIntervals: [],
+    });
+  }
+
+  const requestIdsByEmployeeAndDay = new Map<string, Map<string, Set<string>>>();
+  const addRange = (
+    employeeId: string,
+    startValue: string,
+    endValue: string,
+    requestId: string,
+  ) => {
+    if (!isDateKey(startValue) || !isDateKey(endValue)) return;
+    const exactFrom = broadFromDay;
+    const exactTo = addDays(
+      toDay,
+      (maxOffsetByEmployee.get(employeeId) || 0) + 1,
+    );
+    let cursor = startValue;
+    let guard = 0;
+    while (cursor <= endValue && guard < 370) {
+      if (cursor >= exactFrom && cursor <= exactTo) {
+        const employeeData = dataByEmployee.get(employeeId);
+        if (employeeData) employeeData.days.add(cursor);
+        const byDay =
+          requestIdsByEmployeeAndDay.get(employeeId) || new Map();
+        const ids = byDay.get(cursor) || new Set<string>();
+        ids.add(requestId);
+        byDay.set(cursor, ids);
+        requestIdsByEmployeeAndDay.set(employeeId, byDay);
+      }
+      cursor = addDays(cursor, 1);
+      guard += 1;
+    }
+  };
+
+  for (const row of legacyDayRows) {
+    const start = String(row.startDate || row.createdAt || "").slice(0, 10);
+    const end = String(
+      row.endDate || row.startDate || row.createdAt || "",
+    ).slice(0, 10);
+    addRange(row.employeeId, start, end, String(row.requestId));
+  }
+  for (const row of hrDayRows) {
+    const start = row.startAt.endsWith("T00:00:00.000Z")
+      ? row.startAt.slice(0, 10)
+      : dayKey(row.startAt, timezone);
+    const hasAdjustedEnd =
+      row.actualReturnAt !== null ||
+      (row.effectiveEndAt !== null && row.effectiveEndAt !== row.originalEndAt);
+    const end =
+      !hasAdjustedEnd && row.endAt.endsWith("T23:59:59.000Z")
+        ? row.endAt.slice(0, 10)
+        : dayKey(row.endAt, timezone);
+    addRange(row.employeeId, start, end, String(row.requestId));
+  }
+
+  for (const [employeeId, byDay] of requestIdsByEmployeeAndDay) {
+    const employeeData = dataByEmployee.get(employeeId);
+    if (!employeeData) continue;
+    employeeData.dayIntervals = [...byDay.entries()].flatMap(
+      ([date, requestIds]) =>
+        [...requestIds].map((requestId) => ({ date, requestId })),
+    );
+  }
+
+  for (const row of [...legacyHourlyRows, ...hrHourlyRows]) {
+    const employeeData = dataByEmployee.get(row.employeeId);
+    if (!employeeData) continue;
+    const exactFrom = localDateTimeToInstant(
+      broadFromDay,
+      "00:00",
+      timezone,
+    ).instant.getTime();
+    const exactTo = localDateTimeToInstant(
+      addDays(toDay, (maxOffsetByEmployee.get(row.employeeId) || 0) + 2),
+      "00:00",
+      timezone,
+    ).instant.getTime();
+    const start = Date.parse(row.startAt);
+    const end = Date.parse(row.endAt);
+    if (
+      Number.isFinite(start) &&
+      Number.isFinite(end) &&
+      end > start &&
+      start < exactTo &&
+      end > exactFrom
+    ) {
+      employeeData.hourlyIntervals.push(
+        Object.assign(
+          Object.create(null) as ApprovedLeaveInterval,
+          {
+            requestId: row.requestId,
+            startAt: row.startAt,
+            endAt: row.endAt,
+            kind: row.kind,
+          },
+        ),
+      );
+    }
+  }
+
+  readCache.leaveDataByEmployee = dataByEmployee;
+}
+
 async function leaveIntervalsFor(
   env: EngineEnv,
   employeeId: string,
@@ -419,22 +861,50 @@ export async function evaluateEmployee(
     persist?: boolean;
     reason?: string;
     timezone?: string;
+    readCache?: EvaluationReadCache;
   } = {},
   preloadedEmployee?: EmployeeRow,
 ): Promise<EmployeeEvaluation | null> {
-  const resetCutoff = await env.DB.prepare(
-    "SELECT value FROM settings WHERE key='operational.reset_from_day' LIMIT 1",
-  ).first<{ value: string }>();
-  const operationalStart = String(resetCutoff?.value || "").slice(0, 10);
+  let operationalStart: string;
+  if (options.readCache) {
+    options.readCache.resetFromDay ??= env.DB
+      .prepare(
+        "SELECT value FROM settings WHERE key='operational.reset_from_day' LIMIT 1",
+      )
+      .first<{ value: string }>()
+      .then((row) => String(row?.value || "").slice(0, 10));
+    operationalStart = await options.readCache.resetFromDay;
+  } else {
+    const resetCutoff = await env.DB.prepare(
+      "SELECT value FROM settings WHERE key='operational.reset_from_day' LIMIT 1",
+    ).first<{ value: string }>();
+    operationalStart = String(resetCutoff?.value || "").slice(0, 10);
+  }
   if (operationalStart && toDay < operationalStart) return null;
   if (operationalStart && fromDay < operationalStart) fromDay = operationalStart;
 
-  const employee = preloadedEmployee ?? (await employeeRow(env, employeeId));
+  const employee =
+    preloadedEmployee ??
+    (options.readCache?.employeeRowsById
+      ? options.readCache.employeeRowsById.get(employeeId) || null
+      : await employeeRow(env, employeeId));
   if (!employee) return null;
   const asOf = options.asOf || new Date();
   const timezone = options.timezone || (await systemTimeZone(env));
-  const resolver = await timeZoneResolver(env, timezone);
-  const assignments = await listScheduleAssignments(env.DB, employeeId);
+  let resolver: Awaited<ReturnType<typeof timeZoneResolver>>;
+  if (options.readCache) {
+    let resolverPromise = options.readCache.timeZoneResolvers.get(timezone);
+    if (!resolverPromise) {
+      resolverPromise = timeZoneResolver(env, timezone);
+      options.readCache.timeZoneResolvers.set(timezone, resolverPromise);
+    }
+    resolver = await resolverPromise;
+  } else {
+    resolver = await timeZoneResolver(env, timezone);
+  }
+  const assignments = options.readCache?.scheduleAssignmentsByEmployee
+    ? options.readCache.scheduleAssignmentsByEmployee.get(employeeId) || []
+    : await listScheduleAssignments(env.DB, employeeId);
   const effectiveAssignments = assignments.length
     ? assignments
     : [legacyAssignment(employee)];
@@ -464,16 +934,49 @@ export async function evaluateEmployee(
     "00:00",
     timezone,
   ).instant.toISOString();
-  const raw = await listTimeEvents(env.DB, {
-    employeeId,
-    from: windowFrom,
-    to: windowTo,
-  });
-  const corrections = await listCorrections(env.DB, {
-    employeeId,
-    from: windowFrom,
-    to: windowTo,
-  });
+  let raw: RawTimeEvent[];
+  let corrections: EventCorrection[];
+  if (
+    options.readCache?.timeEventsByEmployee &&
+    options.readCache.correctionsByEmployee
+  ) {
+    const batchRaw =
+      options.readCache.timeEventsByEmployee.get(employeeId) || [];
+    const batchCorrections =
+      options.readCache.correctionsByEmployee.get(employeeId) || [];
+    const correctionsByEvent = new Map<string, EventCorrection[]>();
+    for (const correction of batchCorrections) {
+      const history = correctionsByEvent.get(correction.eventId) || [];
+      history.push(correction);
+      correctionsByEvent.set(correction.eventId, history);
+    }
+
+    const isInEvaluationWindow = (value: string | null | undefined) =>
+      Boolean(value && value >= windowFrom && value < windowTo);
+    raw = batchRaw.filter((event) => {
+      if (isInEvaluationWindow(event.occurredAt)) return true;
+      return (correctionsByEvent.get(event.eventId) || []).some(
+        (correction) =>
+          correction.action === "AMEND" &&
+          isInEvaluationWindow(correction.replacement?.occurredAt),
+      );
+    });
+    const includedEventIds = new Set(raw.map((event) => event.eventId));
+    corrections = batchCorrections.filter((correction) =>
+      includedEventIds.has(correction.eventId),
+    );
+  } else {
+    raw = await listTimeEvents(env.DB, {
+      employeeId,
+      from: windowFrom,
+      to: windowTo,
+    });
+    corrections = await listCorrections(env.DB, {
+      employeeId,
+      from: windowFrom,
+      to: windowTo,
+    });
+  }
   const events = applyCorrections(raw, corrections);
   const occurrences = expandScheduleOccurrences(
     effectiveAssignments,
@@ -489,9 +992,37 @@ export async function evaluateEmployee(
       ),
     ]),
   ];
-  const policyByDate = options.policy
-    ? new Map(policyDates.map((date) => [date, options.policy!] as const))
-    : await resolveEffectiveAttendancePolicies(env.DB, employee, policyDates);
+  let policyByDate: Map<string, AttendancePolicy>;
+  if (options.policy) {
+    policyByDate = new Map(
+      policyDates.map((date) => [date, options.policy!] as const),
+    );
+  } else if (options.readCache) {
+    // Employees with the same organization/branch/department share identical
+    // policy history. Reuse one in-flight read per exact scope and date set.
+    const scopeKey = JSON.stringify([
+      employee.organizationId,
+      employee.branchId,
+      employee.departmentId,
+      [...policyDates].sort(),
+    ]);
+    let policyPromise = options.readCache.policiesByScope.get(scopeKey);
+    if (!policyPromise) {
+      policyPromise = resolveEffectiveAttendancePolicies(
+        env.DB,
+        employee,
+        policyDates,
+      );
+      options.readCache.policiesByScope.set(scopeKey, policyPromise);
+    }
+    policyByDate = await policyPromise;
+  } else {
+    policyByDate = await resolveEffectiveAttendancePolicies(
+      env.DB,
+      employee,
+      policyDates,
+    );
+  }
   const fallbackPolicy = policyByDate.get(fromDay) || DEFAULT_POLICY;
   const policiesForPairing = [...policyByDate.values()];
   const pairingPolicy: AttendancePolicy = {
@@ -501,15 +1032,36 @@ export async function evaluateEmployee(
     absenceAfterMinutes: Math.min(...policiesForPairing.map((policy) => policy.absenceAfterMinutes)),
   };
   const pairing = pairEvents(occurrences, activeEvents(events), asOf, pairingPolicy);
-  const holidays = await holidayDatesFor(
-    env,
-    leaveQueryFromDay,
-    leaveQueryToDay,
-  );
-  const [leaveDayData, intervalLeaveRequests] = await Promise.all([
-    leaveDaysFor(env, employeeId, leaveQueryFromDay, leaveQueryToDay, timezone),
-    leaveIntervalsFor(env, employeeId, leaveQueryFromDay, leaveQueryToDay, timezone),
-  ]);
+  const holidayCacheKey = `${leaveQueryFromDay}:${leaveQueryToDay}`;
+  let holidays: Set<string>;
+  if (options.readCache) {
+    let holidaysPromise = options.readCache.holidayDates.get(holidayCacheKey);
+    if (!holidaysPromise) {
+      holidaysPromise = holidayDatesFor(env, leaveQueryFromDay, leaveQueryToDay);
+      options.readCache.holidayDates.set(holidayCacheKey, holidaysPromise);
+    }
+    holidays = await holidaysPromise;
+  } else {
+    holidays = await holidayDatesFor(env, leaveQueryFromDay, leaveQueryToDay);
+  }
+  let leaveDayData: {
+    days: Set<string>;
+    intervals: Array<{ date: string; requestId: string }>;
+  };
+  let intervalLeaveRequests: ApprovedLeaveInterval[];
+  const preloadedLeave = options.readCache?.leaveDataByEmployee?.get(employeeId);
+  if (preloadedLeave) {
+    leaveDayData = {
+      days: preloadedLeave.days,
+      intervals: preloadedLeave.dayIntervals,
+    };
+    intervalLeaveRequests = preloadedLeave.hourlyIntervals;
+  } else {
+    [leaveDayData, intervalLeaveRequests] = await Promise.all([
+      leaveDaysFor(env, employeeId, leaveQueryFromDay, leaveQueryToDay, timezone),
+      leaveIntervalsFor(env, employeeId, leaveQueryFromDay, leaveQueryToDay, timezone),
+    ]);
+  }
   const leaves = leaveDayData.days;
   const fullDayLeaveIntervals: ApprovedLeaveInterval[] =
     leaveDayData.intervals.map(({ date, requestId }) => ({
@@ -530,7 +1082,9 @@ export async function evaluateEmployee(
     evaluation: ShiftEvaluation;
   }> = [];
   const saved: EvaluationRecord[] = [];
-  const lifecycleEvents = await listEmployeeLifecycleEvents(env.DB, employeeId);
+  const lifecycleEvents = options.readCache?.lifecycleEventsByEmployee
+    ? options.readCache.lifecycleEventsByEmployee.get(employeeId) || []
+    : await listEmployeeLifecycleEvents(env.DB, employeeId);
   const eventsById = new Map(events.map((event) => [event.eventId, event]));
 
   for (const shift of pairing.shifts) {
