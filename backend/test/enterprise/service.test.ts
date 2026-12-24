@@ -1165,6 +1165,21 @@ test("notification batch event preload preserves exact employee windows and corr
       '17:00', '[0,1,2,3,4,5,6]', 10
     )
   `);
+  await createScheduleAssignment(d1.DB as any, {
+    id: "batch-offset-emp2",
+    employeeId: "emp-2",
+    effectiveFrom: "2026-03-02",
+    effectiveTo: null,
+    schedule: {
+      kind: "FIXED",
+      workDays: [0, 1, 2, 3, 4, 5, 6],
+      segments: [{ start: "09:00", end: "17:00", dayOffset: 2 }],
+      graceMinutes: 10,
+    },
+    policyVersion: "p1",
+    createdBy: "owner",
+    reason: "اختبار حد نافذة الدفعة",
+  });
 
   const insertEvent = async (
     employeeId: string,
@@ -1197,7 +1212,7 @@ test("notification batch event preload preserves exact employee windows and corr
   );
   const alwaysOutOfWindow = await insertEvent(
     "emp-1",
-    "2026-03-10T07:00:00.000Z",
+    "2026-03-06T07:00:00.000Z",
     "batch-event-outside-only",
   );
   await insertEvent(
@@ -1237,7 +1252,7 @@ test("notification batch event preload preserves exact employee windows and corr
   await addAmendment(
     alwaysOutOfWindow.eventId,
     "batch-correction-outside-only",
-    "2026-03-12T07:00:00.000Z",
+    "2026-03-06T08:00:00.000Z",
   );
 
   const env = { DB: d1.DB as any };
@@ -1278,8 +1293,12 @@ test("notification batch event preload preserves exact employee windows and corr
   };
 
   const readCache = createEvaluationReadCache();
+  await preloadEvaluationScheduleAssignments(
+    env,
+    ["emp-1", "emp-2"],
+    readCache,
+  );
   await Promise.all([
-    preloadEvaluationScheduleAssignments(env, ["emp-1", "emp-2"], readCache),
     preloadEvaluationLifecycleEvents(env, ["emp-1", "emp-2"], readCache),
     preloadEvaluationTimeEvents(
       env,
@@ -1316,7 +1335,7 @@ test("notification batch event preload preserves exact employee windows and corr
     cachedFirst.events.some(
       (event) => event.eventId === inWindowThenAmendedOut.eventId,
     ),
-    "an event originally inside the exact window remains eligible after an amendment outside it",
+    "an event originally inside the exact window remains eligible",
   );
   assert.ok(
     cachedFirst.events.some(
@@ -1329,7 +1348,10 @@ test("notification batch event preload preserves exact employee windows and corr
       (event) => event.eventId === alwaysOutOfWindow.eventId,
     ),
     false,
-    "an event amended only within the broad batch window but outside the employee window is excluded",
+    [
+      "an event amended within the batch window but outside the employee",
+      "window is excluded",
+    ].join(" "),
   );
   assert.equal(batchedEventReads, 1);
   assert.equal(batchedCorrectionReads, 1);
