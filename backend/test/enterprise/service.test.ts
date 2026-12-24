@@ -23,6 +23,7 @@ import {
   preloadEvaluationScheduleAssignments,
   preloadEvaluationTimeEvents,
   preloadEvaluationLeaveData,
+  preloadEvaluationEmployeeRows,
   evaluateEmployees,
   systemTimeZone,
 } from "../../src/enterprise/service";
@@ -1016,6 +1017,57 @@ test("daily status evaluates requested employees with bounded concurrency and no
   assert.equal(employeeProfileReads, 3);
 });
 
+
+test("notification batch employee profile preload replaces per-employee profile reads", async () => {
+  const d1 = createTestDb();
+  seedEmployee(d1);
+  d1.DB.exec(`
+    INSERT INTO employees (
+      id,job_number,name,status,schedule_type,work_start_time,work_end_time,
+      work_days_json,grace_period_minutes
+    ) VALUES (
+      'emp-2','101','سارة','active','ADMIN','09:00','17:00',
+      '[0,1,2,3,4,5,6]',10
+    );
+  `);
+
+  const db = d1.DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  let employeeProfileReads = 0;
+  db.prepare = (sql: string) => {
+    if (/schedule_type AS scheduleType/i.test(sql) && /FROM employees/i.test(sql)) {
+      employeeProfileReads += 1;
+    }
+    return originalPrepare(sql);
+  };
+
+  const readCache = createEvaluationReadCache();
+  await preloadEvaluationEmployeeRows(
+    { DB: db },
+    ["emp-1", "emp-2", "emp-1"],
+    readCache,
+  );
+
+  assert.equal(employeeProfileReads, 1);
+  assert.equal(readCache.employeeRowsById?.size, 2);
+  assert.equal(readCache.employeeRowsById?.get("emp-1")?.name, "أحمد");
+  assert.equal(readCache.employeeRowsById?.get("emp-2")?.name, "سارة");
+
+  const options = {
+    asOf: new Date("2026-03-02T20:00:00.000Z"),
+    timezone: "Asia/Damascus",
+    readCache,
+  };
+  const [first, second] = await Promise.all([
+    evaluateEmployee({ DB: db }, "emp-1", "2026-03-02", "2026-03-02", options),
+    evaluateEmployee({ DB: db }, "emp-2", "2026-03-02", "2026-03-02", options),
+  ]);
+  assert.ok(first);
+  assert.ok(second);
+  assert.equal(first.employee.name, "أحمد");
+  assert.equal(second.employee.name, "سارة");
+  assert.equal(employeeProfileReads, 1);
+});
 
 test("employees with the same organizational scope share one in-flight policy history read", async () => {
   const d1 = createTestDb();
