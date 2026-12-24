@@ -8,7 +8,11 @@ describe("employee profile in-flight request", () => {
     let calls = 0;
     const request = () => {
       calls += 1;
-      if (calls === 1) return new Promise<number>((resolve) => { resolveFirst = resolve; });
+      if (calls === 1) {
+        return new Promise<number>((resolve) => {
+          resolveFirst = resolve;
+        });
+      }
       return Promise.resolve(calls);
     };
 
@@ -30,9 +34,22 @@ describe("employee profile in-flight request", () => {
     const requestProfile = createSingleFlightRequest<number>();
     let resolveOld!: (value: number) => void;
     let resolveNew!: (value: number) => void;
-    const oldRequest = requestProfile("old-session", () => new Promise((resolve) => { resolveOld = resolve; }));
-    const newRequest = requestProfile("new-session", () => new Promise((resolve) => { resolveNew = resolve; }));
+    const oldRequest = requestProfile(
+      "old-session",
+      () =>
+        new Promise<number>((resolve) => {
+          resolveOld = resolve;
+        }),
+    );
+    const newRequest = requestProfile(
+      "new-session",
+      () =>
+        new Promise<number>((resolve) => {
+          resolveNew = resolve;
+        }),
+    );
 
+    await Promise.resolve();
     resolveOld(1);
     await expect(oldRequest).resolves.toBe(1);
 
@@ -46,7 +63,11 @@ describe("employee profile in-flight request", () => {
 
   it("clears a rejected request so the next refresh can retry", async () => {
     const requestProfile = createSingleFlightRequest<number>();
-    await expect(requestProfile("employee-session", () => Promise.reject(new Error("network")))).rejects.toThrow("network");
-    await expect(requestProfile("employee-session", () => Promise.resolve(7))).resolves.toBe(7);
+    await expect(
+      requestProfile("employee-session", () => Promise.reject(new Error("network"))),
+    ).rejects.toThrow("network");
+    await expect(
+      requestProfile("employee-session", () => Promise.resolve(7)),
+    ).resolves.toBe(7);
   });
 });
