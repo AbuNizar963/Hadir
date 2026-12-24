@@ -83,6 +83,7 @@ export type EvaluationReadCache = {
   >;
   timeEventsByEmployee?: Map<string, RawTimeEvent[]>;
   correctionsByEmployee?: Map<string, EventCorrection[]>;
+  leaveDataByEmployee?: Map<string, EvaluationLeaveData>;
 };
 
 export function createEvaluationReadCache(): EvaluationReadCache {
@@ -504,6 +505,261 @@ export type ApprovedLeaveInterval = {
   kind: "permission" | "hourly-leave" | "full-day-leave";
 };
 
+type EvaluationLeaveData = {
+  days: Set<string>;
+  dayIntervals: Array<{ date: string; requestId: string }>;
+  hourlyIntervals: ApprovedLeaveInterval[];
+};
+
+
+/**
+ * Preload approved leave records for one bounded scheduler batch. Daily leave
+ * history is grouped by employee; hourly intervals are fetched over a safe
+ * superset and then narrowed to each employee's exact local-date window.
+ */
+export async function preloadEvaluationLeaveData(
+  env: EngineEnv,
+  employeeIds: string[],
+  fromDay: string,
+  toDay: string,
+  timezone: string,
+  readCache: EvaluationReadCache,
+): Promise<void> {
+  if (readCache.leaveDataByEmployee) return;
+
+  const uniqueIds = [
+    ...new Set(employeeIds.map((id) => String(id || "").trim()).filter(Boolean)),
+  ];
+  const maxOffsetByEmployee = new Map<string, number>();
+  let maxDayOffset = readCache.scheduleAssignmentsByEmployee ? 0 : 31;
+  for (const employeeId of uniqueIds) {
+    const assignments =
+      readCache.scheduleAssignmentsByEmployee?.get(employeeId) || [];
+    let employeeOffset = 0;
+    for (const assignment of assignments) {
+      for (const segment of assignment.schedule.segments || []) {
+        const offset = Number(segment.dayOffset || 0);
+        if (Number.isFinite(offset)) {
+          employeeOffset = Math.max(
+            employeeOffset,
+            Math.min(31, Math.max(0, Math.floor(offset))),
+          );
+        }
+      }
+    }
+    maxOffsetByEmployee.set(employeeId, employeeOffset);
+    maxDayOffset = Math.max(maxDayOffset, employeeOffset);
+  }
+
+  const broadFromDay = addDays(fromDay, -7);
+  const broadToDay = addDays(toDay, maxDayOffset + 1);
+  const broadFrom = localDateTimeToInstant(
+    broadFromDay,
+    "00:00",
+    timezone,
+  ).instant.toISOString();
+  const broadTo = localDateTimeToInstant(
+    addDays(broadToDay, 1),
+    "00:00",
+    timezone,
+  ).instant.toISOString();
+
+  type LegacyDayRow = {
+    employeeId: string;
+    requestId: string;
+    startDate: string | null;
+    endDate: string | null;
+    createdAt: string;
+  };
+  type HrDayRow = {
+    employeeId: string;
+    requestId: string;
+    startAt: string;
+    originalEndAt: string;
+    endAt: string;
+    effectiveEndAt: string | null;
+    actualReturnAt: string | null;
+  };
+  type HourlyRow = ApprovedLeaveInterval & { employeeId: string };
+
+  const legacyDayRows: LegacyDayRow[] = [];
+  const hrDayRows: HrDayRow[] = [];
+  const legacyHourlyRows: HourlyRow[] = [];
+  const hrHourlyRows: HourlyRow[] = [];
+
+  for (let offset = 0; offset < uniqueIds.length; offset += 80) {
+    const batch = uniqueIds.slice(offset, offset + 80);
+    if (!batch.length) continue;
+    const placeholders = batch.map(() => "?").join(",");
+    const [legacyDays, hrDays, legacyHours, hrHours] = await Promise.all([
+      env.DB.prepare(
+        `SELECT r.employee_id AS employeeId,r.id AS requestId,
+                r.start_date AS startDate,r.end_date AS endDate,
+                r.created_at AS createdAt
+           FROM requests r
+          WHERE r.employee_id IN (${placeholders})
+            AND r.status IN ('approved','confirmed')
+            AND (r.type='leave' OR (
+              r.type='permission'
+              AND NOT EXISTS (
+                SELECT 1 FROM request_time_intervals interval
+                 WHERE interval.request_id=r.id
+              )
+            ))
+            AND (r.start_date IS NOT NULL OR r.created_at IS NOT NULL)`,
+      ).bind(...batch).all<LegacyDayRow>(),
+      env.DB.prepare(
+        `SELECT r.employee_id AS employeeId,r.id AS requestId,
+                r.start_at AS startAt,r.end_at AS originalEndAt,
+                COALESCE(r.effective_end_at,r.actual_return_at,r.end_at) AS endAt,
+                r.effective_end_at AS effectiveEndAt,
+                r.actual_return_at AS actualReturnAt
+           FROM hr_leave_requests r
+           INNER JOIN hr_leave_types t ON t.id=r.leave_type_id
+          WHERE r.employee_id IN (${placeholders})
+            AND t.unit='day'
+            AND (r.status IN ('approved','extended','partially_cancelled')
+                 OR r.completed_at IS NOT NULL OR r.actual_return_at IS NOT NULL)`,
+      ).bind(...batch).all<HrDayRow>(),
+      env.DB.prepare(
+        `SELECT request.employee_id AS employeeId,
+                interval.request_id AS requestId,
+                interval.start_at AS startAt,interval.end_at AS endAt,
+                'permission' AS kind
+           FROM request_time_intervals interval
+           INNER JOIN requests request ON request.id=interval.request_id
+          WHERE request.employee_id IN (${placeholders})
+            AND request.type='permission'
+            AND request.status IN ('approved','confirmed')
+            AND interval.start_at < ? AND interval.end_at > ?
+          ORDER BY interval.start_at,interval.request_id`,
+      ).bind(...batch, broadTo, broadFrom).all<HourlyRow>(),
+      env.DB.prepare(
+        `SELECT r.employee_id AS employeeId,r.id AS requestId,
+                r.start_at AS startAt,
+                COALESCE(r.effective_end_at,r.actual_return_at,r.end_at) AS endAt,
+                'hourly-leave' AS kind
+           FROM hr_leave_requests r
+           INNER JOIN hr_leave_types t ON t.id=r.leave_type_id
+          WHERE r.employee_id IN (${placeholders})
+            AND t.unit='hour'
+            AND (r.status IN ('approved','extended','partially_cancelled')
+                 OR r.completed_at IS NOT NULL OR r.actual_return_at IS NOT NULL)
+            AND r.start_at < ?
+            AND COALESCE(r.effective_end_at,r.actual_return_at,r.end_at) > ?
+          ORDER BY r.start_at,r.id`,
+      ).bind(...batch, broadTo, broadFrom).all<HourlyRow>(),
+    ]);
+    legacyDayRows.push(...(legacyDays.results || []));
+    hrDayRows.push(...(hrDays.results || []));
+    legacyHourlyRows.push(...(legacyHours.results || []));
+    hrHourlyRows.push(...(hrHours.results || []));
+  }
+
+  const dataByEmployee = new Map<string, EvaluationLeaveData>();
+  for (const employeeId of uniqueIds) {
+    dataByEmployee.set(employeeId, {
+      days: new Set<string>(),
+      dayIntervals: [],
+      hourlyIntervals: [],
+    });
+  }
+
+  const requestIdsByEmployeeAndDay = new Map<string, Map<string, Set<string>>>();
+  const addRange = (
+    employeeId: string,
+    startValue: string,
+    endValue: string,
+    requestId: string,
+  ) => {
+    if (!isDateKey(startValue) || !isDateKey(endValue)) return;
+    const exactFrom = broadFromDay;
+    const exactTo = addDays(
+      toDay,
+      (maxOffsetByEmployee.get(employeeId) || 0) + 1,
+    );
+    let cursor = startValue;
+    let guard = 0;
+    while (cursor <= endValue && guard < 370) {
+      if (cursor >= exactFrom && cursor <= exactTo) {
+        const employeeData = dataByEmployee.get(employeeId);
+        if (employeeData) employeeData.days.add(cursor);
+        const byDay =
+          requestIdsByEmployeeAndDay.get(employeeId) || new Map();
+        const ids = byDay.get(cursor) || new Set<string>();
+        ids.add(requestId);
+        byDay.set(cursor, ids);
+        requestIdsByEmployeeAndDay.set(employeeId, byDay);
+      }
+      cursor = addDays(cursor, 1);
+      guard += 1;
+    }
+  };
+
+  for (const row of legacyDayRows) {
+    const start = String(row.startDate || row.createdAt || "").slice(0, 10);
+    const end = String(
+      row.endDate || row.startDate || row.createdAt || "",
+    ).slice(0, 10);
+    addRange(row.employeeId, start, end, String(row.requestId));
+  }
+  for (const row of hrDayRows) {
+    const start = row.startAt.endsWith("T00:00:00.000Z")
+      ? row.startAt.slice(0, 10)
+      : dayKey(row.startAt, timezone);
+    const hasAdjustedEnd =
+      row.actualReturnAt !== null ||
+      (row.effectiveEndAt !== null && row.effectiveEndAt !== row.originalEndAt);
+    const end =
+      !hasAdjustedEnd && row.endAt.endsWith("T23:59:59.000Z")
+        ? row.endAt.slice(0, 10)
+        : dayKey(row.endAt, timezone);
+    addRange(row.employeeId, start, end, String(row.requestId));
+  }
+
+  for (const [employeeId, byDay] of requestIdsByEmployeeAndDay) {
+    const employeeData = dataByEmployee.get(employeeId);
+    if (!employeeData) continue;
+    employeeData.dayIntervals = [...byDay.entries()].flatMap(
+      ([date, requestIds]) =>
+        [...requestIds].map((requestId) => ({ date, requestId })),
+    );
+  }
+
+  for (const row of [...legacyHourlyRows, ...hrHourlyRows]) {
+    const employeeData = dataByEmployee.get(row.employeeId);
+    if (!employeeData) continue;
+    const exactFrom = localDateTimeToInstant(
+      broadFromDay,
+      "00:00",
+      timezone,
+    ).instant.getTime();
+    const exactTo = localDateTimeToInstant(
+      addDays(toDay, (maxOffsetByEmployee.get(row.employeeId) || 0) + 2),
+      "00:00",
+      timezone,
+    ).instant.getTime();
+    const start = Date.parse(row.startAt);
+    const end = Date.parse(row.endAt);
+    if (
+      Number.isFinite(start) &&
+      Number.isFinite(end) &&
+      end > start &&
+      start < exactTo &&
+      end > exactFrom
+    ) {
+      employeeData.hourlyIntervals.push({
+        requestId: row.requestId,
+        startAt: row.startAt,
+        endAt: row.endAt,
+        kind: row.kind,
+      });
+    }
+  }
+
+  readCache.leaveDataByEmployee = dataByEmployee;
+}
+
 async function leaveIntervalsFor(
   env: EngineEnv,
   employeeId: string,
@@ -717,10 +973,24 @@ export async function evaluateEmployee(
   } else {
     holidays = await holidayDatesFor(env, leaveQueryFromDay, leaveQueryToDay);
   }
-  const [leaveDayData, intervalLeaveRequests] = await Promise.all([
-    leaveDaysFor(env, employeeId, leaveQueryFromDay, leaveQueryToDay, timezone),
-    leaveIntervalsFor(env, employeeId, leaveQueryFromDay, leaveQueryToDay, timezone),
-  ]);
+  let leaveDayData: {
+    days: Set<string>;
+    intervals: Array<{ date: string; requestId: string }>;
+  };
+  let intervalLeaveRequests: ApprovedLeaveInterval[];
+  const preloadedLeave = options.readCache?.leaveDataByEmployee?.get(employeeId);
+  if (preloadedLeave) {
+    leaveDayData = {
+      days: preloadedLeave.days,
+      intervals: preloadedLeave.dayIntervals,
+    };
+    intervalLeaveRequests = preloadedLeave.hourlyIntervals;
+  } else {
+    [leaveDayData, intervalLeaveRequests] = await Promise.all([
+      leaveDaysFor(env, employeeId, leaveQueryFromDay, leaveQueryToDay, timezone),
+      leaveIntervalsFor(env, employeeId, leaveQueryFromDay, leaveQueryToDay, timezone),
+    ]);
+  }
   const leaves = leaveDayData.days;
   const fullDayLeaveIntervals: ApprovedLeaveInterval[] =
     leaveDayData.intervals.map(({ date, requestId }) => ({
