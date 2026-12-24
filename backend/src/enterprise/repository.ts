@@ -137,11 +137,12 @@ export function rowToEvent(row: EventRow): RawTimeEvent {
 export async function ingestTimeEvent(
   db: D1Database,
   input: IngestEventInput,
+  options: { scheduleAssignmentResolved?: boolean } = {},
 ): Promise<{ inserted: boolean; event: RawTimeEvent } | ValidationFailure> {
   const validated = validateEventInput(input);
-  if (!validated.ok) return validated;
+  if (validated.ok === false) return validated;
   const event = validated.value;
-  if (!event.scheduleAssignmentId) {
+  if (!options.scheduleAssignmentResolved && !event.scheduleAssignmentId) {
     const eventDay = dayKey(event.occurredAt, event.timezone);
     const assignments = await listScheduleAssignments(db, event.employeeId);
     event.scheduleAssignmentId =
