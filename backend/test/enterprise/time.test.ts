@@ -83,7 +83,7 @@ test("duration and overlap helpers round fractional minutes", () => {
   assert.equal(minutesBetween(start, new Date(start.getTime() + 29_000)), 0);
 });
 
-test("local wall-clock resolution caches repeated conversions without sharing mutable Dates", () => {
+test("local wall-clock cache preserves exact, ambiguous, and nonexistent resolutions", () => {
   const originalFormatToParts = Intl.DateTimeFormat.prototype.formatToParts;
   let formatCalls = 0;
   Intl.DateTimeFormat.prototype.formatToParts = function (
@@ -93,24 +93,68 @@ test("local wall-clock resolution caches repeated conversions without sharing mu
     formatCalls += 1;
     return originalFormatToParts.call(this, date);
   };
+
+  const cases = [
+    {
+      date: "2040-05-17",
+      time: "08:43",
+      timezone: "Europe/London",
+      resolution: "exact",
+    },
+    {
+      date: "2026-11-01",
+      time: "01:30",
+      timezone: "America/New_York",
+      resolution: "ambiguous",
+    },
+    {
+      date: "2026-03-08",
+      time: "02:30",
+      timezone: "America/New_York",
+      resolution: "nonexistent",
+    },
+  ] as const;
+
   try {
-    const first = localDateTimeToInstant("2040-05-17", "08:43", "Europe/London");
-    const firstCallCount = formatCalls;
-    assert.ok(firstCallCount > 0);
-    const expectedInstant = first.instant.toISOString();
-    const expectedAlternatives = first.alternatives.map((value) => value.toISOString());
+    for (const entry of cases) {
+      const first = localDateTimeToInstant(
+        entry.date,
+        entry.time,
+        entry.timezone,
+      );
+      assert.equal(first.resolution, entry.resolution);
+      const callsAfterMiss = formatCalls;
+      assert.ok(callsAfterMiss > 0);
 
-    first.instant.setTime(0);
-    for (const alternative of first.alternatives) alternative.setTime(0);
+      const expectedInstant = first.instant.toISOString();
+      const expectedAlternatives = first.alternatives.map((value) =>
+        value.toISOString(),
+      );
 
-    const second = localDateTimeToInstant("2040-05-17", "08:43", "Europe/London");
-    assert.equal(formatCalls, firstCallCount);
-    assert.equal(second.instant.toISOString(), expectedInstant);
-    assert.deepEqual(
-      second.alternatives.map((value) => value.toISOString()),
-      expectedAlternatives,
-    );
-    assert.notEqual(first.instant, second.instant);
+      first.instant.setTime(0);
+      for (const alternative of first.alternatives) alternative.setTime(0);
+
+      const second = localDateTimeToInstant(
+        entry.date,
+        entry.time,
+        entry.timezone,
+      );
+      assert.equal(
+        formatCalls,
+        callsAfterMiss,
+        "a cache hit must not repeat Intl wall-clock resolution",
+      );
+      assert.equal(second.resolution, entry.resolution);
+      assert.equal(second.instant.toISOString(), expectedInstant);
+      assert.deepEqual(
+        second.alternatives.map((value) => value.toISOString()),
+        expectedAlternatives,
+      );
+      assert.notEqual(first.instant, second.instant);
+      if (second.alternatives.length) {
+        assert.notEqual(first.alternatives[0], second.alternatives[0]);
+      }
+    }
   } finally {
     Intl.DateTimeFormat.prototype.formatToParts = originalFormatToParts;
   }
