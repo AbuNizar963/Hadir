@@ -1504,7 +1504,7 @@ test("notification batch leave preload preserves employee windows and leave sema
   assert.deepEqual(cachedFirst.evaluations, baselineFirst.evaluations);
   assert.deepEqual(cachedSecond.evaluations, baselineSecond.evaluations);
   assert.ok(cachedFirst.approvedLeaveIntervals.some(
-    (interval) => interval.requestId === "batch-legacy-hour-interval",
+    (interval) => interval.requestId === "batch-legacy-hour",
   ));
   assert.ok(cachedSecond.approvedLeaveIntervals.some(
     (interval) => interval.requestId === "batch-hr-hour",
