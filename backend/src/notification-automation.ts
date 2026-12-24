@@ -228,12 +228,12 @@ async function processEmployeeShifts(env: Env, now: Date): Promise<number> {
   // across employees without caching employee-specific attendance or policy data.
   const evaluationReadCache = createEvaluationReadCache();
   const batchEmployeeIds = employees.map((employee) => employee.id);
+  await preloadEvaluationScheduleAssignments(
+    env,
+    batchEmployeeIds,
+    evaluationReadCache,
+  );
   await Promise.all([
-    preloadEvaluationScheduleAssignments(
-      env,
-      batchEmployeeIds,
-      evaluationReadCache,
-    ),
     preloadEvaluationLifecycleEvents(
       env,
       batchEmployeeIds,
