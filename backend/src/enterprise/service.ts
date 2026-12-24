@@ -66,6 +66,22 @@ export async function systemTimeZone(env: EngineEnv): Promise<string> {
   );
 }
 
+export type EvaluationReadCache = {
+  resetFromDay?: Promise<string>;
+  timeZoneResolvers: Map<
+    string,
+    Promise<Awaited<ReturnType<typeof timeZoneResolver>>>
+  >;
+  holidayDates: Map<string, Promise<Set<string>>>;
+};
+
+export function createEvaluationReadCache(): EvaluationReadCache {
+  return {
+    timeZoneResolvers: new Map(),
+    holidayDates: new Map(),
+  };
+}
+
 export async function timeZoneResolver(env: EngineEnv, fallback: string) {
   const history = await listTimeZoneHistory(env.DB);
   return (instant: string): { timezone: string; changeId: string | null } => {
@@ -419,13 +435,23 @@ export async function evaluateEmployee(
     persist?: boolean;
     reason?: string;
     timezone?: string;
+    readCache?: EvaluationReadCache;
   } = {},
   preloadedEmployee?: EmployeeRow,
 ): Promise<EmployeeEvaluation | null> {
-  const resetCutoff = await env.DB.prepare(
-    "SELECT value FROM settings WHERE key='operational.reset_from_day' LIMIT 1",
-  ).first<{ value: string }>();
-  const operationalStart = String(resetCutoff?.value || "").slice(0, 10);
+  let operationalStart: string;
+  if (options.readCache) {
+    options.readCache.resetFromDay ??= env.DB
+      .prepare("SELECT value FROM settings WHERE key='operational.reset_from_day' LIMIT 1")
+      .first<{ value: string }>()
+      .then((row) => String(row?.value || "").slice(0, 10));
+    operationalStart = await options.readCache.resetFromDay;
+  } else {
+    const resetCutoff = await env.DB.prepare(
+      "SELECT value FROM settings WHERE key='operational.reset_from_day' LIMIT 1",
+    ).first<{ value: string }>();
+    operationalStart = String(resetCutoff?.value || "").slice(0, 10);
+  }
   if (operationalStart && toDay < operationalStart) return null;
   if (operationalStart && fromDay < operationalStart) fromDay = operationalStart;
 
@@ -433,7 +459,17 @@ export async function evaluateEmployee(
   if (!employee) return null;
   const asOf = options.asOf || new Date();
   const timezone = options.timezone || (await systemTimeZone(env));
-  const resolver = await timeZoneResolver(env, timezone);
+  let resolver: Awaited<ReturnType<typeof timeZoneResolver>>;
+  if (options.readCache) {
+    let resolverPromise = options.readCache.timeZoneResolvers.get(timezone);
+    if (!resolverPromise) {
+      resolverPromise = timeZoneResolver(env, timezone);
+      options.readCache.timeZoneResolvers.set(timezone, resolverPromise);
+    }
+    resolver = await resolverPromise;
+  } else {
+    resolver = await timeZoneResolver(env, timezone);
+  }
   const assignments = await listScheduleAssignments(env.DB, employeeId);
   const effectiveAssignments = assignments.length
     ? assignments
@@ -501,11 +537,18 @@ export async function evaluateEmployee(
     absenceAfterMinutes: Math.min(...policiesForPairing.map((policy) => policy.absenceAfterMinutes)),
   };
   const pairing = pairEvents(occurrences, activeEvents(events), asOf, pairingPolicy);
-  const holidays = await holidayDatesFor(
-    env,
-    leaveQueryFromDay,
-    leaveQueryToDay,
-  );
+  const holidayCacheKey = `${leaveQueryFromDay}:${leaveQueryToDay}`;
+  let holidays: Set<string>;
+  if (options.readCache) {
+    let holidaysPromise = options.readCache.holidayDates.get(holidayCacheKey);
+    if (!holidaysPromise) {
+      holidaysPromise = holidayDatesFor(env, leaveQueryFromDay, leaveQueryToDay);
+      options.readCache.holidayDates.set(holidayCacheKey, holidaysPromise);
+    }
+    holidays = await holidaysPromise;
+  } else {
+    holidays = await holidayDatesFor(env, leaveQueryFromDay, leaveQueryToDay);
+  }
   const [leaveDayData, intervalLeaveRequests] = await Promise.all([
     leaveDaysFor(env, employeeId, leaveQueryFromDay, leaveQueryToDay, timezone),
     leaveIntervalsFor(env, employeeId, leaveQueryFromDay, leaveQueryToDay, timezone),
