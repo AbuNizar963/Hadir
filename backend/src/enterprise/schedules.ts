@@ -252,10 +252,10 @@ function segmentBounds(
 ): { start: Date; end: Date; warnings: string[] } {
   const warnings: string[] = [];
   const baseDate = addDays(date, Math.max(0, Math.floor(Number(segment.dayOffset || 0))));
-  const resolution: LocalResolution = localDateTimeToInstant(baseDate, segment.start, timezone).resolution;
-  if (resolution === "nonexistent") warnings.push("NONEXISTENT_LOCAL_TIME");
-  if (resolution === "ambiguous") warnings.push("AMBIGUOUS_LOCAL_TIME");
-  const start = localDateTimeToInstant(baseDate, segment.start, timezone).instant;
+  const resolvedStart = localDateTimeToInstant(baseDate, segment.start, timezone);
+  if (resolvedStart.resolution === "nonexistent") warnings.push("NONEXISTENT_LOCAL_TIME");
+  if (resolvedStart.resolution === "ambiguous") warnings.push("AMBIGUOUS_LOCAL_TIME");
+  const start = resolvedStart.instant;
   const duration = Number(segment.durationMinutes);
   let end: Date;
   if (Number.isFinite(duration) && duration > 0) {
