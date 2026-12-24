@@ -5,7 +5,7 @@ import {
   type NotificationRole,
 } from "./notification-settings-api";
 import { dailyRosterApprovalDeadline, dailyRosterEmployeeIds, dailyRosterSnapshot } from "./daily-roster-approval";
-import { evaluateEmployee, systemTimeZone } from "./enterprise/service";
+import { createEvaluationReadCache, evaluateEmployee, systemTimeZone } from "./enterprise/service";
 import { addDays, dayKey } from "./enterprise/time";
 
 export type NotificationAutomationEnv = { DB: D1Database; APP_TIMEZONE?: string };
@@ -217,10 +217,15 @@ async function processEmployeeShifts(env: Env, now: Date): Promise<number> {
   ]);
   const [reminderRule, checkoutRule, absenceRule] = rules;
   let sent = 0;
+  // These reads are invariant for this scheduler tick. Share their promises
+  // across employees without caching employee-specific attendance or policy data.
+  const evaluationReadCache = createEvaluationReadCache();
 
   const batchCompleted = await mapLimit(employees, 6, async (employee) => {
     const evaluation = await evaluateEmployee(env, employee.id, today, tomorrow, {
       asOf: now,
+      timezone: timeZone,
+      readCache: evaluationReadCache,
     });
     if (!evaluation) return;
     const shifts = evaluation.shifts || [];
