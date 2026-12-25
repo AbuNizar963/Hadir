@@ -6,19 +6,29 @@ type DiagnosticEnv = { DB: D1Database };
 const allowedRoles = new Set(["owner", "manager", "supervisor", "staff"]);
 const requestIdPattern = /^req_[a-zA-Z0-9_-]{8,64}$/;
 const codePattern = /^[A-Z0-9_.:-]{1,80}$/;
+const requestRate = new Map<string, { start: number; count: number }>();
 const STATIC_ROUTE_SEGMENTS = new Set(["api","manager","employee","employees","hr-reports","reports","attendance","requests","dashboard","settings","login","workforce","audit","daily-roster","notifications","health","leave","leaves","profile","time-clock","system"]);
 
 function boundedText(value: unknown, max: number): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
+const STATIC_ROUTE_SEGMENTS = new Set(["api","manager","employee","employees","hr-reports","reports","attendance","requests","dashboard","settings","login","workforce","audit","daily-roster","notifications","health","leave","leaves","profile","time-clock","system"]);
 function safeRoute(value: unknown): string {
   const raw = boundedText(value, 500);
   if (!raw) return "/";
   try {
-    return new URL(raw, "https://hadir.invalid").pathname.replace(/\/{2,}/g, "/").slice(0, 240) || "/";
+    const segments = new URL(raw, "https://hadir.invalid").pathname.split("/").filter(Boolean).slice(0, 8);
+    return "/" + segments.map((segment) =>
+      STATIC_ROUTE_SEGMENTS.has(segment.toLowerCase()) ? segment.toLowerCase() : ":id"
+    ).join("/");
   } catch {
     return "/";
   }
+}
+function safeOperation(value: unknown): string {
+  const raw = boundedText(value, 180);
+  const match = /^([A-Z]{3,8})\\s+(.+)$/.exec(raw);
+  return match ? `${match[1]} ${safeRoute(match[2])}` : raw.replace(/[^A-Za-z0-9_.:-]/g, "").slice(0, 80);
 }
 async function fingerprint(parts: string[]): Promise<string> {
   const bytes = new TextEncoder().encode(parts.join("|"));
@@ -81,6 +91,13 @@ export async function handleDiagnosticEvents(
     return json(rows.results || []);
   }
   if (req.method !== "POST") return json({ error: "طريقة غير مدعومة" }, 405);
+  const rateKey = actor.id;
+  const rateNow = Date.now();
+  const rate = requestRate.get(rateKey);
+  if (!rate || rateNow - rate.start >= 60000) requestRate.set(rateKey, { start: rateNow, count: 1 });
+  else if (rate.count >= 30) return json({ error: "تم تجاوز معدل إرسال التشخيص" }, 429);
+  else rate.count += 1;
+
   const declaredLength = Number(req.headers.get("content-length") || 0);
   if (declaredLength > 8192) return json({ error: "حجم الطلب كبير" }, 413);
   const raw = await req.text();
@@ -96,12 +113,10 @@ export async function handleDiagnosticEvents(
   if (!codePattern.test(code) || !Object.prototype.hasOwnProperty.call(DIAGNOSTIC_CODES, code)) return json({ error: "رمز التشخيص غير معتمد" }, 400);
   const definition = DIAGNOSTIC_CODES[code as keyof typeof DIAGNOSTIC_CODES];
   const phase = boundedText(body.phase, 80) || "frontend";
-  const operation = boundedText(body.operation, 120) || "unknown";
+  const operation = safeOperation(body.operation) || "unknown";
   const route = safeRoute(body.route);
   const requestId = boundedText(body.requestId, 80);
   const safeRequestId = requestIdPattern.test(requestId) ? requestId : null;
-  const duration = Number(body.durationMs);
-  const durationMs = Number.isFinite(duration) ? Math.max(0, Math.min(Math.floor(duration), 86400000)) : null;
   const now = new Date().toISOString();
   const org = actor.role === "owner" ? "__global__" : await (async () => {
     const recipients = await recipientIds(env.DB, actor);
