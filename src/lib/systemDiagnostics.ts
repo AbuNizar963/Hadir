@@ -112,16 +112,30 @@ function read(): DiagnosticEntry[] {
     const parsed: unknown = JSON.parse(localStorage.getItem(KEY) || "[]");
     if (!Array.isArray(parsed)) return [];
     // Drop legacy stack traces and component paths from previously persisted diagnostics.
-    const safeEntries = parsed.slice(0, MAX_ENTRIES).map((entry) => {
-      if (!entry || typeof entry !== "object") return entry;
-      const { stack: _stack, componentStack: _componentStack, ...safeEntry } = entry as Record<string, unknown>;
-      if (safeEntry.context && typeof safeEntry.context === "object") {
-        const { stack: _contextStack, componentStack: _contextComponentStack, ...safeContext } =
-          safeEntry.context as Record<string, unknown>;
-        safeEntry.context = safeContext;
-      }
-      return safeEntry as DiagnosticEntry;
-    });
+    const safeEntries = parsed
+      .slice(0, MAX_ENTRIES)
+      .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object" && !Array.isArray(entry))
+      .map((entry) => {
+        const sanitized = redact(entry) as Record<string, unknown>;
+        delete sanitized.stack;
+        delete sanitized.componentStack;
+        sanitized.message = safeText(String(sanitized.message || "Diagnostic event"));
+        if (typeof sanitized.errorMessage === "string")
+          sanitized.errorMessage = safeText(sanitized.errorMessage);
+        if (typeof sanitized.name === "string")
+          sanitized.name = safeText(sanitized.name).slice(0, 120);
+        if (typeof sanitized.errorName === "string")
+          sanitized.errorName = safeText(sanitized.errorName).slice(0, 120);
+        if (typeof sanitized.code !== "string" || !/^[A-Z0-9_.:-]{1,80}$/i.test(sanitized.code))
+          sanitized.code = "UNKNOWN_ERROR";
+        sanitized.route = safeRoute(sanitized.route);
+        sanitized.context = sanitizeContext(
+          sanitized.context && typeof sanitized.context === "object"
+            ? sanitized.context as DiagnosticContext
+            : undefined,
+        );
+        return sanitized as unknown as DiagnosticEntry;
+      });
     // Rewrite old records immediately so stack traces are not left at rest.
     if (JSON.stringify(safeEntries) !== JSON.stringify(parsed)) {
       try {
