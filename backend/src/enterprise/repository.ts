@@ -21,7 +21,7 @@ import {
   type EventCorrection,
 } from "./types";
 import { dayKey, isDateKey, isValidTimeZone } from "./time";
-import { resolveScheduleAssignment, validateSchedule, validateScheduleAssignment } from "./schedules";
+import { normalizeScheduleForAssignment, resolveScheduleAssignment, validateSchedule, validateScheduleAssignment } from "./schedules";
 
 export type ValidationFailure = { ok: false; code: string; error: string };
 export type ValidationSuccess<T> = { ok: true; value: T };
