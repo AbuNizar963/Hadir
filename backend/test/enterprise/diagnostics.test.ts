@@ -57,3 +57,34 @@ test("provider diagnostics retain only known safe error markers", () => {
   assert.equal(safeErrorSummary(new Error("D1_ERROR: not authorized: SQLITE_AUTH")), "SQLITE_AUTH");
   assert.equal(safeErrorSummary(new Error("failed SQL: INSERT INTO users VALUES('private')")), "PROVIDER_OPERATION_FAILED");
 });
+
+
+test("backend diagnostics redact personal identifiers as well as credentials", () => {
+  const event = createDiagnosticEvent({
+    level: "error",
+    code: "REQUEST_FAILED",
+    service: "worker",
+    phase: "api.request",
+    operation: "create-request",
+    requestId: "req_12345678",
+    actorRole: "owner",
+    outcome: "failed",
+    errorMessage: "Contact person@example.com at 192.168.1.20 or +90 532 123 45 67",
+  });
+  const serialized = JSON.stringify(event);
+  assert.doesNotMatch(serialized, /person@example.com|192\\.168\\.1\\.20|532 123 45 67/);
+  assert.match(serialized, /REDACTED/);
+  assert.equal(event.requestId, "req_12345678");
+});
+
+test("backend diagnostic context redacts employee and device identifiers by key", () => {
+  const value = redactDiagnosticValue({
+    employeeId: "employee-private",
+    employeeName: "اسم موظف",
+    deviceFingerprint: "fingerprint-private",
+    operation: "attendance.evaluate",
+  });
+  const serialized = JSON.stringify(value);
+  assert.doesNotMatch(serialized, /employee-private|اسم موظف|fingerprint-private/);
+  assert.match(serialized, /attendance.evaluate/);
+});
