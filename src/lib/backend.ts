@@ -283,9 +283,10 @@ async function request<T>(
         (error.message === "Failed to fetch" ||
           error.message === "Load failed" ||
           error.message === "NetworkError when attempting to fetch resource."));
-    if (isAbort || isNetwork || status === 408 || status === 429 || (status !== undefined && status >= 500)) {
+    const isActionableHttpFailure = status === 401 || status === 403 || status === 408 || status === 409 || status === 429 || (status !== undefined && status >= 500);
+    if (isAbort || isNetwork || isActionableHttpFailure) {
       recordDiagnostic(
-        status === 429 || status === 408 ? "warning" : "error",
+        status === 401 || status === 403 || status === 408 || status === 409 || status === 429 ? "warning" : "error",
         isAbort ? "API_REQUEST_TIMEOUT" : isNetwork ? "API_NETWORK_UNAVAILABLE" : `API_HTTP_${status}`,
         isAbort ? "انتهت مهلة طلب الخادم." : isNetwork ? "تعذر الوصول إلى خادم حاضر." : "رفض الخادم إكمال الطلب.",
         error,
