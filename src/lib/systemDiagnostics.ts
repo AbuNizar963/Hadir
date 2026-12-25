@@ -198,16 +198,27 @@ function reportDiagnosticSafely(entry: DiagnosticEntry): void {
     requestId: entry.requestId,
     durationMs: entry.durationMs,
   };
-  void fetch(`${apiUrl.replace(/\/$/, "")}/api/diagnostics/events`, {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${authToken}` },
-    credentials: "include",
-    cache: "no-store",
-    body: JSON.stringify(payload),
-    keepalive: true,
-  }).catch(() => {
-    // Local diagnostics remain available; reporting must never recurse or break the app.
-  });
+  const endpoint = `${apiUrl.replace(/\/$/, "")}/api/diagnostics/events`;
+  void (async () => {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${authToken}` },
+          credentials: "include",
+          cache: "no-store",
+          body: JSON.stringify(payload),
+          keepalive: true,
+        });
+        if (response.ok || (response.status >= 400 && response.status < 500 && response.status !== 429)) return;
+      } catch {
+        // A failed reporting request must not recurse into diagnostics.
+      }
+      if (attempt < 2) {
+        await new Promise((resolve) => window.setTimeout(resolve, 750 * 2 ** attempt));
+      }
+    }
+  })().catch(() => undefined);
   } catch {
     // Diagnostics must remain non-blocking even when browser storage or fetch is unavailable.
   }
