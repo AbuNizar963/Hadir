@@ -1152,6 +1152,8 @@ def main() -> None:
         "settings_audit_log_immutable_delete",
         "request_review_audit_immutable_update",
         "request_review_audit_immutable_delete",
+        "request_review_audit_context_immutable_update",
+        "request_review_audit_context_immutable_delete",
         "hr_leave_request_events_immutable_update",
         "hr_leave_request_events_immutable_delete",
         "request_time_intervals_immutable_update",
