@@ -170,6 +170,7 @@ test("settings writes append immutable audit history, redact secrets, and reject
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify({
         weatherApiKey: "must-not-be-recorded",
+        workStartTime: "08:00",
         reason: "تحديث إعدادات الاختبار",
       }),
     }),
@@ -180,13 +181,44 @@ test("settings writes append immutable audit history, redact secrets, and reject
   const auditRows = await DB.prepare(
     "SELECT setting_key,previous_value,new_value,redacted,actor_id,reason FROM settings_audit_log ORDER BY setting_key",
   ).all<any>();
-  assert.equal(auditRows.results.length, 1);
+  assert.equal(auditRows.results.length, 2);
   const secret = auditRows.results.find((row: any) => row.setting_key === "weatherApiKey");
   assert.equal(secret.redacted, 1);
   assert.equal(secret.previous_value, null);
   assert.equal(secret.new_value, null);
   assert.equal(secret.actor_id, "settings-owner");
   assert.equal(secret.reason, "تحديث إعدادات الاختبار");
+
+  const secondSettingsPut = await app.fetch(
+    new Request("https://hadir.local/api/settings", {
+      method: "PUT",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ workStartTime: "09:00", reason: "تحديث ثانٍ" }),
+    }),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(secondSettingsPut.status, 200);
+  const changedSettingAudit = await DB.prepare(
+    "SELECT previous_value,new_value FROM settings_audit_log WHERE setting_key='workStartTime' ORDER BY changed_at DESC,id DESC LIMIT 1",
+  ).first<any>();
+  assert.equal(changedSettingAudit?.previous_value, '"08:00"');
+  assert.equal(changedSettingAudit?.new_value, '"09:00"');
+
+  const unchangedSettingsPut = await app.fetch(
+    new Request("https://hadir.local/api/settings", {
+      method: "PUT",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ workStartTime: "09:00", reason: "لا تغيير" }),
+    }),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(unchangedSettingsPut.status, 200);
+  const workStartAuditCount = await DB.prepare(
+    "SELECT COUNT(*) AS count FROM settings_audit_log WHERE setting_key='workStartTime'",
+  ).first<any>();
+  assert.equal(Number(workStartAuditCount?.count || 0), 2);
 
   const timezonePut = await app.fetch(
     new Request("https://hadir.local/api/settings", {
