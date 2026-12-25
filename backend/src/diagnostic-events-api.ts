@@ -6,6 +6,7 @@ type DiagnosticEnv = { DB: D1Database };
 const allowedRoles = new Set(["owner", "manager", "supervisor", "staff"]);
 const requestIdPattern = /^req_[a-zA-Z0-9_-]{8,64}$/;
 const codePattern = /^[A-Z0-9_.:-]{1,80}$/;
+const STATIC_ROUTE_SEGMENTS = new Set(["api","manager","employee","employees","hr-reports","reports","attendance","requests","dashboard","settings","login","workforce","audit","daily-roster","notifications","health","leave","leaves","profile","time-clock","system"]);
 
 function boundedText(value: unknown, max: number): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
@@ -92,7 +93,7 @@ export async function handleDiagnosticEvents(
     return json({ error: "JSON غير صالح" }, 400);
   }
   const code = boundedText(body.code, 80);
-  if (!codePattern.test(code) || !(code in DIAGNOSTIC_CODES)) return json({ error: "رمز التشخيص غير معتمد" }, 400);
+  if (!codePattern.test(code) || !Object.prototype.hasOwnProperty.call(DIAGNOSTIC_CODES, code)) return json({ error: "رمز التشخيص غير معتمد" }, 400);
   const definition = DIAGNOSTIC_CODES[code as keyof typeof DIAGNOSTIC_CODES];
   const phase = boundedText(body.phase, 80) || "frontend";
   const operation = boundedText(body.operation, 120) || "unknown";
@@ -133,7 +134,7 @@ export async function handleDiagnosticEvents(
       await enqueueNotification(
         env.DB,
         recipientId,
-        { title, body: message, url: "/manager/system-health", tag: `hadir-diagnostic-${key}`, type: "error" },
+        { title, body: message, url: "/manager/audit", tag: `hadir-diagnostic-${key}`, type: "error" },
         `diagnostic-incident:${key}`,
         "error",
       );
