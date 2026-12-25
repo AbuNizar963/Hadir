@@ -1047,7 +1047,7 @@ def main() -> None:
         "INSERT INTO request_review_audit(id,request_id,decision,reviewer_id,reviewed_at) VALUES(?,?,?,?,?)",
         ("review-audit-legacy", "review-audit-legacy-request", "approved", "legacy-reviewer", "2026-12-01T00:00:00.000Z"),
     )
-    db.exec((MIGRATIONS / "0066_request_review_audit_context.sql").read_text(encoding="utf-8"))
+    db.executescript((MIGRATIONS / "0066_request_review_audit_context.sql").read_text(encoding="utf-8"))
     preserved_review = db.execute(
         "SELECT decision,reviewer_id,reviewed_at FROM request_review_audit WHERE id=?",
         ("review-audit-legacy",),
