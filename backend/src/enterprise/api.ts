@@ -1598,6 +1598,9 @@ export async function handleEnterpriseApi(
       return json({ error: "EMPLOYEE_NOT_FOUND" }, 404, origin);
     if (!(await canAccessEmployee(env, currentActor, employeeId)))
       return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
+    if (!input.schedule || typeof input.schedule !== "object" || Array.isArray(input.schedule)) {
+      return json({ error: "بيانات جدول الدوام غير صالحة.", code: "SCHEDULE_PAYLOAD_INVALID" }, 400, origin);
+    }
     let normalizedSchedule;
     try {
       normalizedSchedule = normalizeScheduleForAssignment(input.schedule, {
@@ -1606,7 +1609,11 @@ export async function handleEnterpriseApi(
         dailyAttendanceGraceMinutes: employee.rotationDailyAttendanceGraceMinutes,
       });
     } catch {
-      return json({ error: "تعذر توحيد إعدادات جدول المناوبة؛ أعد تحميل بيانات الموظف." , code: "SCHEDULE_NORMALIZATION_FAILED" }, 400, origin);
+      return json(
+        { error: "تعذر توحيد إعدادات جدول المناوبة؛ أعد تحميل بيانات الموظف.", code: "SCHEDULE_NORMALIZATION_FAILED" },
+        400,
+        origin,
+      );
     }
     const result = await createScheduleAssignment(env.DB, {
       id: input.id || crypto.randomUUID(),
