@@ -264,6 +264,8 @@ export default function ManagerLayout({
   const [theme, setTheme] = useState<"light" | "dark" | "system">(readTheme());
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [diagnostics, setDiagnostics] = useState<DiagnosticEntry[]>([]);
+  const [diagnosticFilter, setDiagnosticFilter] = useState<"all" | "error" | "warning" | "info">("all");
+  const [diagnosticSearch, setDiagnosticSearch] = useState("");
 
   useEffect(() => {
     if (!showNotifications) return;
@@ -615,6 +617,23 @@ export default function ManagerLayout({
         : orderedNotifications,
     [notificationFilter, orderedNotifications],
   );
+
+  const filteredDiagnostics = useMemo(() => {
+    const query = diagnosticSearch.trim().toLocaleLowerCase();
+    return diagnostics.filter((entry) => {
+      if (diagnosticFilter !== "all" && entry.level !== diagnosticFilter) return false;
+      if (!query) return true;
+      return [
+        entry.code,
+        entry.message,
+        entry.operation,
+        entry.phase,
+        entry.route,
+        entry.requestId,
+        entry.errorName,
+      ].some((value) => String(value || "").toLocaleLowerCase().includes(query));
+    });
+  }, [diagnostics, diagnosticFilter, diagnosticSearch]);
 
   const closeTransient = () => {
     setMenuOpen(false);
@@ -1299,14 +1318,41 @@ export default function ManagerLayout({
                 <div className="mt-1 text-lg font-black tabular-nums">{diagnostics.length}</div>
               </div>
             </div>
-            <div className="mb-3 flex flex-wrap items-center gap-2">
+            <div className="mb-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_180px_auto]">
+              <input
+                value={diagnosticSearch}
+                onChange={(event) => setDiagnosticSearch(event.target.value)}
+                placeholder="ابحث بالرمز أو العملية أو المسار أو رقم المتابعة"
+                aria-label="البحث في تشخيصات النظام"
+                className="min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm"
+              />
+              <select
+                value={diagnosticFilter}
+                onChange={(event) => setDiagnosticFilter(event.target.value as typeof diagnosticFilter)}
+                aria-label="تصفية مستوى الخطأ"
+                className="rounded-lg border border-border bg-background px-3 py-2 text-sm"
+              >
+                <option value="all">كل المستويات</option>
+                <option value="error">الأخطاء</option>
+                <option value="warning">التحذيرات</option>
+                <option value="info">المعلومات</option>
+              </select>
               <button
                 type="button"
                 className="btn-secondary text-xs"
-                onClick={() => setDiagnostics(getDiagnostics())}
+                onClick={() => {
+                  setDiagnosticFilter("all");
+                  setDiagnosticSearch("");
+                  setDiagnostics(getDiagnostics());
+                }}
               >
-                تحديث السجل
+                تحديث وإعادة ضبط
               </button>
+            </div>
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <span className="text-[11px] text-muted-foreground">
+                عرض {filteredDiagnostics.length} من {diagnostics.length} سجلاً
+              </span>
               <span className="mr-auto text-[11px] text-muted-foreground">
                 التخزين محلي في هذا المتصفح، ولا يُرسل إلى سجل التدقيق التجاري.
               </span>
@@ -1326,9 +1372,13 @@ export default function ManagerLayout({
               <div className="rounded-xl border p-5 text-sm text-muted-foreground">
                 لا توجد أخطاء مسجلة حاليًا.
               </div>
+            ) : filteredDiagnostics.length === 0 ? (
+              <div className="rounded-xl border p-5 text-sm text-muted-foreground">
+                لا توجد سجلات تطابق البحث أو مستوى الخطورة المحدد.
+              </div>
             ) : (
               <div className="max-h-[65vh] space-y-2 overflow-auto">
-                {diagnostics.map((diagnostic) => (
+                {filteredDiagnostics.map((diagnostic) => (
                   <details
                     key={diagnostic.id}
                     className="rounded-xl border bg-secondary/20 p-3"
