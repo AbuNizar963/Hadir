@@ -789,6 +789,55 @@ test("leave approval workflow advances through multiple levels idempotently", as
   assert.equal((await d1.DB.prepare("SELECT status FROM hr_leave_requests WHERE id=?").bind(createdData.id).first<any>())?.status, "approved");
 });
 
+test("concurrent leave rejection records exactly one terminal decision", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-reject','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  const created = await handleHrLeaveApi(
+    request("/api/hr/leave-requests", {
+      method: "POST",
+      body: JSON.stringify({
+        leaveTypeId: "lt-reject",
+        startAt: "2026-05-01T06:00:00Z",
+        endAt: "2026-05-01T14:00:00Z",
+        reason: "اختبار تنافس الرفض",
+        idempotencyKey: "concurrent-reject-create",
+        approvalSteps: [{ role: "manager" }, { role: "owner" }],
+      }),
+    }),
+    { DB: d1.DB as any },
+    staff,
+    "*",
+  );
+  assert.equal(created?.status, 201);
+  const createdData = await created!.json() as { id: string };
+  const decide = () =>
+    handleHrLeaveApi(
+      request(`/api/hr/leave-requests/${createdData.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: "rejected", reason: "رفض موثق" }),
+      }),
+      { DB: d1.DB as any },
+      manager,
+      "*",
+    );
+  const responses = await Promise.all([decide(), decide()]);
+  assert.equal(responses.filter((response) => response?.status === 200).length, 1);
+  assert.equal(responses.filter((response) => response?.status === 409).length, 1);
+  const requestRow = await d1.DB.prepare(
+    "SELECT status FROM hr_leave_requests WHERE id=?",
+  ).bind(createdData.id).first<any>();
+  assert.equal(requestRow?.status, "rejected");
+  const approvalRows = await d1.DB.prepare(
+    "SELECT COUNT(*) AS count FROM hr_leave_approvals WHERE request_id=? AND status='rejected'",
+  ).bind(createdData.id).first<any>();
+  assert.equal(approvalRows?.count, 1);
+  const eventRows = await d1.DB.prepare(
+    "SELECT COUNT(*) AS count FROM hr_leave_request_events WHERE request_id=? AND to_status='rejected'",
+  ).bind(createdData.id).first<any>();
+  assert.equal(eventRows?.count, 1);
+});
+
 test("approved leave can be split without changing total scheduled minutes and is idempotent", async () => {
   const d1 = createTestDb();
   seed(d1);
