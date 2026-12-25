@@ -150,3 +150,33 @@ test("diagnostic codes are constrained to stable machine-readable identifiers", 
   const entry = recordDiagnostic("error", "failure with user input", "تعذر التنفيذ");
   assert.equal(entry.code, "UNKNOWN_ERROR");
 });
+
+
+test("legacy persisted diagnostics are scrubbed when read", () => {
+  const legacy = [{
+    schemaVersion: 1,
+    service: "frontend",
+    id: "legacy-entry",
+    timestamp: "2026-12-01T00:00:00.000Z",
+    level: "error",
+    code: "LEGACY_ERROR",
+    message: "failed for old@example.com",
+    errorMessage: "contact 192.168.1.5",
+    route: "/manager/audit?employeeId=legacy-private",
+    stack: "secret stack",
+    context: {
+      operation: "legacy.operation",
+      employeeId: "legacy-private",
+      componentStack: "secret component stack",
+    },
+  }];
+  storage.set("hadir_diagnostics_v1", JSON.stringify(legacy));
+  const entries = getDiagnostics();
+  const serialized = JSON.stringify(entries);
+  assert.doesNotMatch(serialized, /old@example.com|192\\.168\\.1\\.5|legacy-private|secret stack|secret component stack/);
+  assert.equal(entries[0]?.route, "/manager/audit");
+  assert.equal(entries[0]?.context?.operation, "legacy.operation");
+  assert.equal("employeeId" in (entries[0]?.context || {}), false);
+  const persisted = storage.get("hadir_diagnostics_v1") || "";
+  assert.doesNotMatch(persisted, /old@example.com|legacy-private|secret stack/);
+});
