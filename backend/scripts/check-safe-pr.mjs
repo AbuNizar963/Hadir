@@ -340,8 +340,8 @@ DROP TRIGGER IF EXISTS trg_attendance_reporting_source_after_events_update;
         && notificationApprovalTriggerEnds === notificationApprovalTriggerStatements.length
         && notificationApprovalTriggerStatements.every((expected) => actualNotificationApprovalTriggers.includes(expected));
       const requestReviewContextTriggerStatements = [
-        "CREATE TRIGGER IF NOT EXISTS request_review_audit_context_immutable_update BEFORE UPDATE ON request_review_audit_context FOR EACH ROW BEGIN SELECT RAISE(ABORT, 'request review audit context is append-only')",
-        "CREATE TRIGGER IF NOT EXISTS request_review_audit_context_immutable_delete BEFORE DELETE ON request_review_audit_context FOR EACH ROW BEGIN SELECT RAISE(ABORT, 'request review audit context is append-only')",
+        "CREATE TRIGGER IF NOT EXISTS request_review_audit_context_immutable_update BEFORE UPDATE ON request_review_audit_context BEGIN SELECT RAISE(ABORT, 'request review audit context is append-only')",
+        "CREATE TRIGGER IF NOT EXISTS request_review_audit_context_immutable_delete BEFORE DELETE ON request_review_audit_context BEGIN SELECT RAISE(ABORT, 'request review audit context is append-only')",
       ];
       const actualRequestReviewContextTriggers = statements
         .map(normalizeStatement)
