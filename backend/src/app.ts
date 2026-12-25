@@ -232,10 +232,12 @@ export default {
           "settings_audit_log_immutable_delete",
           "request_review_audit_immutable_update",
           "request_review_audit_immutable_delete",
+          "request_review_audit_context_immutable_update",
+          "request_review_audit_context_immutable_delete",
         ] as const;
         const triggerRows = await env.DB
           .prepare(
-            "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (?,?,?,?,?,?)",
+            "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (?,?,?,?,?,?,?,?)",
           )
           .bind(...requiredTriggers)
           .all<{ name: string }>();
