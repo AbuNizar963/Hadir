@@ -2976,3 +2976,33 @@ test("manager HR leave listing reports a database failure instead of returning a
   assert.equal(JSON.stringify(body).includes("forced scoped leave query failure"), false);
 });
 
+
+
+test("employee confirmation is an atomic, auditable request status transition", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec(
+    "INSERT INTO requests(id,employee_id,employee_name,job_number,type,reason,status,created_at,start_date,end_date) VALUES('request-confirm-audit','emp-1','أحمد','100','permission','موعد','approved','2026-12-01T08:00:00.000Z','2026-12-01','2026-12-01')",
+  );
+
+  const response = await handleRequests(
+    new Request("https://hadir.local/api/requests/request-confirm-audit/confirm", { method: "POST" }),
+    { DB: d1.DB as any } as any,
+    { id: "emp-1", role: "staff" },
+    "https://hadir.local",
+  );
+  assert.equal(response?.status, 200);
+  const requestRow = await d1.DB.prepare(
+    "SELECT status FROM requests WHERE id='request-confirm-audit'",
+  ).first<{ status: string }>();
+  assert.equal(requestRow?.status, "confirmed");
+  const event = await d1.DB.prepare(
+    "SELECT previous_status,next_status,actor_id,actor_role FROM request_review_audit_context WHERE request_id='request-confirm-audit' ORDER BY created_at DESC,id DESC LIMIT 1",
+  ).first<any>();
+  assert.deepEqual(event, {
+    previous_status: "approved",
+    next_status: "confirmed",
+    actor_id: "emp-1",
+    actor_role: "staff",
+  });
+});
