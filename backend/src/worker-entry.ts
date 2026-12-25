@@ -423,8 +423,8 @@ export default {
       await (base as any).scheduled(controller, env, ctx);
 
     // Keep user-facing notification checks on the five-minute lane.
-    // Maintenance work below is staggered across three lanes so a single
-    // invocation does not compete with every queue and reconciliation task.
+    // Maintenance work is staggered across three lanes to avoid stacking
+    // queue scans, D1 batches and R2 operations in one CPU-limited invocation.
     ctx.waitUntil(
       runSecondaryAttendanceNotifications(env)
         .then((result) => {
@@ -436,7 +436,6 @@ export default {
         ),
     );
 
-    // Durable push delivery is polled on every five-minute cron tick.
     ctx.waitUntil(
       runNotificationOutbox(env)
         .then(async (result) => {
@@ -455,84 +454,78 @@ export default {
     const maintenanceMinute = new Date(controller.scheduledTime).getUTCMinutes();
     const maintenanceLane = maintenanceMinute % 15;
 
-    // Lane 0: low-priority object cleanup. The queues remain durable and retryable.
     if (maintenanceLane === 0) {
       ctx.waitUntil(
         processProfileImageCleanupQueue(env, 3)
-        .then(async (result) => {
-          const queue = await getProfileImageCleanupQueueStatus(env);
-          if (
-            result.processed > 0 || !queue.available || queue.pending > 0 ||
-            queue.processing > 0 || queue.deadLettered > 0 || queue.expiredLeases > 0
-          )
-            console.log("[profile-image-cleanup]", JSON.stringify({ ...result, queue }));
-        })
-        .catch((error) =>
-          console.error("[profile-image-cleanup] failed", error instanceof Error ? error.name : "UnknownError"),
-        ),
-    );
+          .then(async (result) => {
+            const queue = await getProfileImageCleanupQueueStatus(env);
+            if (
+              result.processed > 0 || !queue.available || queue.pending > 0 ||
+              queue.processing > 0 || queue.deadLettered > 0 || queue.expiredLeases > 0
+            )
+              console.log("[profile-image-cleanup]", JSON.stringify({ ...result, queue }));
+          })
+          .catch((error) =>
+            console.error("[profile-image-cleanup] failed", error instanceof Error ? error.name : "UnknownError"),
+          ),
+      );
 
-      // Expired leave attachments are checked once per 15-minute maintenance cycle.
       ctx.waitUntil(
         cleanupExpiredHrLeaveAttachments(env, new Date(), 25)
-        .then((result) => {
-          if (result.scanned > 0 || result.failed > 0)
-            console.log("[hr-leave-attachments-retention]", JSON.stringify(result));
-        })
-        .catch((error) =>
-          console.error("[hr-leave-attachments-retention] failed", error),
-        ),
-    );
-
+          .then((result) => {
+            if (result.scanned > 0 || result.failed > 0)
+              console.log("[hr-leave-attachments-retention]", JSON.stringify(result));
+          })
+          .catch((error) =>
+            console.error("[hr-leave-attachments-retention] failed", error),
+          ),
+      );
     }
 
-    // Lane 5: reconcile recent legacy attendance and complete ended leave requests.
     if (maintenanceLane === 5) {
       ctx.waitUntil(
         reconcileLegacyAttendanceEvents(env, { limit: 25 })
-        .then((result) => {
-          if (result.scanned > 0 || result.failed > 0)
-            console.log("[attendance-mirror-reconciliation]", JSON.stringify(result));
-        })
-        .catch((error) =>
-          console.error("[attendance-mirror-reconciliation] failed", error),
-        ),
-    );
+          .then((result) => {
+            if (result.scanned > 0 || result.failed > 0)
+              console.log("[attendance-mirror-reconciliation]", JSON.stringify(result));
+          })
+          .catch((error) =>
+            console.error("[attendance-mirror-reconciliation] failed", error),
+          ),
+      );
 
+      ctx.waitUntil(
+        completeExpiredHrLeaves(env, new Date(), 20)
+          .then((result) => {
+            if (result.completed > 0)
+              console.log("[hr-leave-completion]", JSON.stringify(result));
+          })
+          .catch((error) =>
+            console.error("[hr-leave-completion] failed", error),
+          ),
+      );
     }
 
-    // Lane 10: recover a small number of missing reporting facts. The durable
-    // queue preserves remaining work for subsequent cycles.
     if (maintenanceLane === 10) {
       ctx.waitUntil(
         enqueueMissingAttendanceFactRebuilds(env, 10)
           .then(async (recovery) => {
             const result = await processAttendanceDerivativeRebuildQueue(env, 2);
-          const queue = await getAttendanceDerivativeRebuildStatus(env);
-          if (
-            recovery.scanned > 0 || result.processed > 0 ||
-            !queue.available || queue.outstanding > 0 || queue.deadLettered > 0
-          )
-            console.log(
-              "[attendance-derivative-rebuild]",
-              JSON.stringify({ recovery, ...result, queue }),
-            );
-        })
-        .catch((error) =>
-          console.error("[attendance-derivative-rebuild] failed", error),
-        ),
-    );
-
-      ctx.waitUntil(
-        completeExpiredHrLeaves(env, new Date(), 20)
-        .then((result) => {
-          if (result.completed > 0)
-            console.log("[hr-leave-completion]", JSON.stringify(result));
-        })
-        .catch((error) =>
-          console.error("[hr-leave-completion] failed", error),
-        ),
-    );
+            const queue = await getAttendanceDerivativeRebuildStatus(env);
+            if (
+              recovery.scanned > 0 || result.processed > 0 ||
+              !queue.available || queue.outstanding > 0 || queue.deadLettered > 0
+            )
+              console.log(
+                "[attendance-derivative-rebuild]",
+                JSON.stringify({ recovery, ...result, queue }),
+              );
+          })
+          .catch((error) =>
+            console.error("[attendance-derivative-rebuild] failed", error),
+          ),
+      );
+    }
 
     if (
       !isMonthlyReportArchiveSchedule(controller.cron, controller.scheduledTime)
