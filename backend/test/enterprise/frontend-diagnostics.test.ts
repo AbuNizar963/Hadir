@@ -109,3 +109,44 @@ test("frontend errors extract only the bounded request correlation ID", () => {
   );
   assert.equal(entry.requestId, "req_12345678");
 });
+
+
+test("diagnostics remove personal identifiers, URL query data, and unapproved context", () => {
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    },
+  });
+  clearDiagnostics();
+  const entry = recordDiagnostic(
+    "error",
+    "PRIVACY_BOUNDARY",
+    "تعذر الاتصال",
+    new Error("contact person@example.com from 192.168.1.20 or +90 532 123 45 67"),
+    {
+      route: "/manager/audit?employeeId=employee-secret&token=secret",
+      operation: "backend.request",
+      requestId: "req_12345678",
+      employeeName: "اسم موظف خاص",
+      employeeId: "employee-secret",
+      arbitraryPayload: { note: "must-not-persist" },
+      httpStatus: 503,
+    },
+  );
+  const serialized = JSON.stringify(entry);
+  assert.doesNotMatch(serialized, /person@example.com|192\\.168\\.1\\.20|532 123 45 67|employee-secret|اسم موظف خاص|must-not-persist/);
+  assert.equal(entry.route, "/manager/audit");
+  assert.equal(entry.context?.httpStatus, 503);
+  assert.equal("employeeName" in (entry.context || {}), false);
+  assert.equal("arbitraryPayload" in (entry.context || {}), false);
+  assert.equal(entry.requestId, "req_12345678");
+});
+
+test("diagnostic codes are constrained to stable machine-readable identifiers", () => {
+  clearDiagnostics();
+  const entry = recordDiagnostic("error", "failure with user input", "تعذر التنفيذ");
+  assert.equal(entry.code, "UNKNOWN_ERROR");
+});
