@@ -2999,10 +2999,8 @@ test("employee confirmation is an atomic, auditable request status transition", 
   const event = await d1.DB.prepare(
     "SELECT previous_status,next_status,actor_id,actor_role FROM request_review_audit_context WHERE request_id='request-confirm-audit' ORDER BY created_at DESC,id DESC LIMIT 1",
   ).first<any>();
-  assert.deepEqual(event, {
-    previous_status: "approved",
-    next_status: "confirmed",
-    actor_id: "emp-1",
-    actor_role: "staff",
-  });
+  assert.equal(event?.previous_status, "approved");
+  assert.equal(event?.next_status, "confirmed");
+  assert.equal(event?.actor_id, "emp-1");
+  assert.equal(event?.actor_role, "staff");
 });
