@@ -21,6 +21,15 @@ export const DIAGNOSTIC_CODES = {
   AUTH_SESSION_EXPIRED: { level: "warning" as const, action: "reauthenticate" },
   AUTH_FORBIDDEN: { level: "warning" as const, action: "manual_review" },
   NETWORK_UNAVAILABLE: { level: "warning" as const, action: "retry" },
+  API_SLOW_RESPONSE: { level: "warning" as const, action: "retry" },
+  API_REQUEST_TIMEOUT: { level: "warning" as const, action: "retry" },
+  API_NETWORK_UNAVAILABLE: { level: "warning" as const, action: "retry" },
+  API_AUTH_REQUIRED: { level: "warning" as const, action: "reauthenticate" },
+  API_FORBIDDEN: { level: "warning" as const, action: "manual_review" },
+  API_CONCURRENCY_CONFLICT: { level: "warning" as const, action: "retry" },
+  WORKER_UNHANDLED_ERROR: { level: "error" as const, action: "manual_review" },
+  D1_OPERATION_FAILED: { level: "error" as const, action: "manual_review" },
+  R2_OPERATION_FAILED: { level: "error" as const, action: "manual_review" },
   APP_RENDER_ERROR: { level: "error" as const, action: "manual_review" },
 } as const;
 
