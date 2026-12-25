@@ -118,12 +118,19 @@ export async function transitionPendingRequest(
     db
       .prepare(
         `INSERT INTO request_review_audit
-          (id,request_id,decision,reviewer_id,reviewed_at,previous_status,next_status,reason,reviewer_role)
-         SELECT ?,?,?,?,?, 'pending',?,?,?
+          (id,request_id,decision,reviewer_id,reviewed_at)
+         SELECT ?,?,?,?,?
          WHERE changes() = 1
          ON CONFLICT(request_id) DO NOTHING`,
       )
-      .bind(uid(), requestId, status, reviewerId, reviewedAt, status, reason.slice(0, 500), reviewerRole),
+      .bind(uid(), requestId, status, reviewerId, reviewedAt),
+    db
+      .prepare(
+        `INSERT INTO request_review_audit_context
+          (request_id,previous_status,next_status,reason,reviewer_role,created_at)
+         SELECT ?,'pending',?,?,?,? WHERE changes() = 1`,
+      )
+      .bind(requestId, status, reason.slice(0, 500), reviewerRole, reviewedAt),
   ]);
 
   return Number(results[0]?.meta.changes || 0) === 1;
@@ -481,8 +488,13 @@ export async function handleRequests(
     if (createdByManager) {
       insertStatements.push(
         env.DB.prepare(
-          "INSERT INTO request_review_audit(id,request_id,decision,reviewer_id,reviewed_at,previous_status,next_status,reason,reviewer_role) VALUES(?,?,?,?,?,NULL,'approved',?,?)",
-        ).bind(uid(), requestId, "approved", actor.id, createdAt, reason.slice(0, 500), actor.role),
+          "INSERT INTO request_review_audit(id,request_id,decision,reviewer_id,reviewed_at) VALUES(?,?,?,?,?)",
+        ).bind(uid(), requestId, "approved", actor.id, createdAt),
+      );
+      insertStatements.push(
+        env.DB.prepare(
+          "INSERT INTO request_review_audit_context(request_id,previous_status,next_status,reason,reviewer_role,created_at) VALUES(?,NULL,'approved',?,?,?)",
+        ).bind(requestId, reason.slice(0, 500), actor.role, createdAt),
       );
     }
     await env.DB.batch(insertStatements);
