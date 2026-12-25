@@ -53,8 +53,8 @@ export type RotationAttendanceDefaults = {
 /**
  * Build a complete, immutable attendance snapshot before it is persisted.
  * Explicit schedule values win; omitted values are copied from the employee's
- * current settings at assignment time. Safe defaults are only used by internal
- * callers that do not have an employee settings record.
+ * current settings at assignment time. Missing defaults are rejected rather than
+ * silently inventing an attendance policy.
  */
 export function normalizeScheduleForAssignment(
   schedule: WorkSchedule,
