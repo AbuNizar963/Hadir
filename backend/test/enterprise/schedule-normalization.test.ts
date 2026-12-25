@@ -77,3 +77,10 @@ test("normalization does not change fixed schedules", () => {
   };
   assert.deepEqual(normalizeScheduleForAssignment(fixed), fixed);
 });
+
+test("fails closed when employee attendance defaults are unavailable", () => {
+  assert.throws(
+    () => normalizeScheduleForAssignment(rotationSchedule),
+    /ROTATION_DAILY_ATTENDANCE_DEFAULTS_MISSING/,
+  );
+});
