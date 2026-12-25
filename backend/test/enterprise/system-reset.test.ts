@@ -348,6 +348,7 @@ test("operational and full resets preserve append-only historical tables", async
     "request_time_intervals",
     "settings_audit_log",
     "request_review_audit",
+    "request_review_audit_context",
     "enterprise_audit_log",
   ];
 
