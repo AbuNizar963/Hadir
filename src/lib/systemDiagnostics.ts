@@ -172,6 +172,7 @@ const REPORTABLE_CODES = new Set([
 ]);
 const reportCooldown = new Map<string, number>();
 function reportDiagnosticSafely(entry: DiagnosticEntry): void {
+  try {
   if (entry.level !== "error" || !REPORTABLE_CODES.has(entry.code) || typeof window === "undefined") return;
   const apiUrl = getBackendApiUrl();
   if (!apiUrl) return;
@@ -206,7 +207,9 @@ function reportDiagnosticSafely(entry: DiagnosticEntry): void {
     keepalive: true,
   }).catch(() => {
     // Local diagnostics remain available; reporting must never recurse or break the app.
-  });
+  });  } catch {
+    // Diagnostics must remain non-blocking even when browser storage or fetch is unavailable.
+  }
 }
 
 export function recordDiagnostic(
