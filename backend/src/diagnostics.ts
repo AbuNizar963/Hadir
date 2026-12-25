@@ -39,7 +39,7 @@ const SECRET_VALUE = /(?:bearer\s+|token\s*[=:]\s*|password\s*[=:]\s*|passwd\s*[
 
 export function redactDiagnosticValue(value: unknown, seen = new WeakSet<object>()): unknown {
   if (value === null || value === undefined || typeof value === "number" || typeof value === "boolean") return value;
-  if (typeof value === "string") return value.slice(0, 4000).replace(SECRET_VALUE, "[REDACTED]");
+  if (typeof value === "string") return sanitizeDiagnosticText(value);
   if (typeof value === "bigint") return String(value);
   if (typeof value !== "object") return String(value);
   if (seen.has(value)) return "[circular]";
