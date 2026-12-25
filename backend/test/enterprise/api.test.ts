@@ -2112,7 +2112,11 @@ test("concurrent request reviewers cannot both transition the same pending reque
     "SELECT status FROM requests WHERE id='request-review-race'",
   ).first<{ status: string }>();
   const auditRows = await d1.DB.prepare(
-    "SELECT request_id,decision,reviewer_id,reviewed_at,previous_status,next_status,reason,reviewer_role FROM request_review_audit WHERE request_id='request-review-race'",
+    `SELECT a.request_id,a.decision,a.reviewer_id,a.reviewed_at,
+            c.previous_status,c.next_status,c.reason,c.reviewer_role
+       FROM request_review_audit a
+       LEFT JOIN request_review_audit_context c ON c.request_id=a.request_id
+      WHERE a.request_id='request-review-race'`,
   ).all<{
     request_id: string;
     decision: string;
