@@ -7,7 +7,6 @@ const allowedRoles = new Set(["owner", "manager", "supervisor", "staff"]);
 const requestIdPattern = /^req_[a-zA-Z0-9_-]{8,64}$/;
 const codePattern = /^[A-Z0-9_.:-]{1,80}$/;
 const requestRate = new Map<string, { start: number; count: number }>();
-const STATIC_ROUTE_SEGMENTS = new Set(["api","manager","employee","employees","hr-reports","reports","attendance","requests","dashboard","settings","login","workforce","audit","daily-roster","notifications","health","leave","leaves","profile","time-clock","system"]);
 
 function boundedText(value: unknown, max: number): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
@@ -27,7 +26,7 @@ function safeRoute(value: unknown): string {
 }
 function safeOperation(value: unknown): string {
   const raw = boundedText(value, 180);
-  const match = /^([A-Z]{3,8})\\s+(.+)$/.exec(raw);
+  const match = /^([A-Z]{3,8})\s+(.+)$/.exec(raw);
   return match ? `${match[1]} ${safeRoute(match[2])}` : raw.replace(/[^A-Za-z0-9_.:-]/g, "").slice(0, 80);
 }
 async function fingerprint(parts: string[]): Promise<string> {
