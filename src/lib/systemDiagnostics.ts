@@ -1,4 +1,4 @@
-import { getBackendApiUrl } from "@/lib/apiUrl";
+import { getBackendApiUrl } from "./apiUrl";
 export type DiagnosticLevel = "error" | "warning" | "info";
 export type DiagnosticEntry = {
   schemaVersion: 1;
