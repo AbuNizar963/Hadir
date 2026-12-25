@@ -168,7 +168,7 @@ function createId(): string {
 const REPORTABLE_CODES = new Set([
   "API_NETWORK_UNAVAILABLE", "API_SLOW_RESPONSE", "API_REQUEST_TIMEOUT",
   "WORKER_UNHANDLED_ERROR", "D1_OPERATION_FAILED", "R2_OPERATION_FAILED",
-  "APP_RENDER_ERROR",
+  "APP_RENDER_ERROR", "JS_RUNTIME_ERROR", "UNHANDLED_PROMISE",
 ]);
 const reportCooldown = new Map<string, number>();
 function reportDiagnosticSafely(entry: DiagnosticEntry): void {
