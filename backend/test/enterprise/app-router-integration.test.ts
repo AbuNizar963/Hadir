@@ -353,6 +353,7 @@ test("worker app exposes a public compatibility gate for ordered frontend deploy
   assert.ok(body.capabilities?.includes("organization-server-clock-v1"));
   assert.ok(body.capabilities?.includes("versioned-settings-audit-v1"));
   assert.ok(body.capabilities?.includes("request-review-audit-v1"));
+  assert.ok(body.capabilities?.includes("request-review-audit-context-v1"));
   assert.ok(body.capabilities?.includes("permission-time-intervals-v1"));
   assert.ok(body.capabilities?.includes("employee-attendance-policy-v1"));
 });
