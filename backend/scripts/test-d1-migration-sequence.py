@@ -1093,6 +1093,15 @@ def main() -> None:
             """,
         ),
         (
+            "request_review_audit_context",
+            "request-review-context-test",
+            """
+            INSERT INTO request_review_audit_context (
+                id, request_id, previous_status, next_status, reason, actor_id, actor_role, created_at
+            ) VALUES (?, 'synthetic-request-review-context', 'pending', 'approved', 'test', 'test', 'owner', '2026-12-04')
+            """,
+        ),
+        (
             "hr_leave_request_events",
             "hr-leave-event-test",
             """
