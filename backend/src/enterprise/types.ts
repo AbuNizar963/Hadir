@@ -134,6 +134,10 @@ export type RotationRule = {
   startTime: string;
   /** Length of every rotation shift; supports 24/36/48/72h and longer. */
   shiftDurationMinutes: number;
+  /** Snapshot of daily-attendance options used by the legacy attendance adapter. */
+  dailyAttendanceEnabled?: boolean;
+  dailyAttendanceTime?: string | null;
+  dailyAttendanceGraceMinutes?: number;
 };
 
 export type FlexibleRule = {
