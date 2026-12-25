@@ -69,10 +69,10 @@ test("backend diagnostics redact personal identifiers as well as credentials", (
     requestId: "req_12345678",
     actorRole: "owner",
     outcome: "failed",
-    errorMessage: "Contact person@example.com at 192.168.1.20 or +90 532 123 45 67",
+    errorMessage: "Contact person@example.com at 192.168.1.20 or +90 532 123 45 67 or ٠٥٣٢١٢٣٤٥٦",
   });
   const serialized = JSON.stringify(event);
-  assert.doesNotMatch(serialized, /person@example.com|192\\.168\\.1\\.20|532 123 45 67/);
+  assert.doesNotMatch(serialized, /person@example.com|192\\.168\\.1\\.20|532 123 45 67|٠٥٣٢١٢٣٤٥٦/);
   assert.match(serialized, /REDACTED/);
   assert.equal(event.requestId, "req_12345678");
 });
