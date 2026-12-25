@@ -83,15 +83,20 @@ test("scheduled employee batches rotate through all eligible employees", async (
   await saveEmployeeShiftCursor({ DB: DB as any }, second);
   const wrapped = await getEmployeeShiftBatch({ DB: DB as any }, "2026-12-18", "2026-12-19");
 
-  assert.equal(first.length, 25);
+  assert.equal(first.length, 15);
   assert.deepEqual(
     first.map((employee) => employee.id),
-    Array.from({ length: 25 }, (_, index) =>
+    Array.from({ length: 15 }, (_, index) =>
       `employee-${String(index + 1).padStart(3, "0")}`,
     ),
   );
-  assert.deepEqual(second.map((employee) => employee.id), ["employee-026"]);
-  assert.equal(wrapped.length, 25);
+  assert.deepEqual(
+    second.map((employee) => employee.id),
+    Array.from({ length: 11 }, (_, index) =>
+      `employee-${String(index + 16).padStart(3, "0")}`,
+    ),
+  );
+  assert.equal(wrapped.length, 15);
   assert.equal(wrapped[0].id, "employee-001");
 });
 
