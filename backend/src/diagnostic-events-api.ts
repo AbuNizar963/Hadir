@@ -94,6 +94,11 @@ export async function handleDiagnosticEvents(
   const rateNow = Date.now();
   const rate = requestRate.get(rateKey);
   if (!rate || rateNow - rate.start >= 60000) requestRate.set(rateKey, { start: rateNow, count: 1 });
+  if (requestRate.size > 500) {
+    for (const [key, value] of requestRate) {
+      if (rateNow - value.start >= 60000) requestRate.delete(key);
+    }
+  }
   else if (rate.count >= 30) return json({ error: "تم تجاوز معدل إرسال التشخيص" }, 429);
   else rate.count += 1;
 
