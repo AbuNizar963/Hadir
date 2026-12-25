@@ -2095,6 +2095,8 @@ test("concurrent request reviewers cannot both transition the same pending reque
       "approved",
       "manager-1",
       reviewedAt,
+      "manager",
+      "قرار مراجعة موثق",
     ),
     transitionPendingRequest(
       d1.DB as unknown as D1Database,
@@ -2102,18 +2104,24 @@ test("concurrent request reviewers cannot both transition the same pending reque
       "rejected",
       "manager-2",
       reviewedAt,
+      "manager",
+      "قرار مراجعة موثق",
     ),
   ]);
   const requestRow = await d1.DB.prepare(
     "SELECT status FROM requests WHERE id='request-review-race'",
   ).first<{ status: string }>();
   const auditRows = await d1.DB.prepare(
-    "SELECT request_id,decision,reviewer_id,reviewed_at FROM request_review_audit WHERE request_id='request-review-race'",
+    "SELECT request_id,decision,reviewer_id,reviewed_at,previous_status,next_status,reason,reviewer_role FROM request_review_audit WHERE request_id='request-review-race'",
   ).all<{
     request_id: string;
     decision: string;
     reviewer_id: string;
     reviewed_at: string;
+    previous_status: string | null;
+    next_status: string | null;
+    reason: string | null;
+    reviewer_role: string | null;
   }>();
 
   assert.equal(outcomes.filter(Boolean).length, 1);
@@ -2124,6 +2132,10 @@ test("concurrent request reviewers cannot both transition the same pending reque
   assert.equal(auditRows.results[0].decision, requestRow.status);
   assert.ok(["manager-1", "manager-2"].includes(auditRows.results[0].reviewer_id));
   assert.equal(auditRows.results[0].reviewed_at, reviewedAt);
+  assert.equal(auditRows.results[0].previous_status, "pending");
+  assert.equal(auditRows.results[0].next_status, requestRow.status);
+  assert.equal(auditRows.results[0].reason, "قرار مراجعة موثق");
+  assert.equal(auditRows.results[0].reviewer_role, "manager");
 });
 
 test("request notifications are limited to managers in the employee scope and global owners", async () => {
