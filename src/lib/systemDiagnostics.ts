@@ -197,7 +197,7 @@ function reportDiagnosticSafely(entry: DiagnosticEntry): void {
     requestId: entry.requestId,
     durationMs: entry.durationMs,
   };
-  void fetch(`${apiUrl.replace(/\\/$/, "")}/api/diagnostics/events`, {
+  void fetch(`${apiUrl.replace(/\/$/, "")}/api/diagnostics/events`, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${authToken}` },
     credentials: "include",
