@@ -106,6 +106,8 @@ export async function transitionPendingRequest(
   status: "approved" | "rejected",
   reviewerId: string,
   reviewedAt: string,
+  reviewerRole = "manager",
+  reason = "",
 ): Promise<boolean> {
   const results = await db.batch([
     db
@@ -116,12 +118,12 @@ export async function transitionPendingRequest(
     db
       .prepare(
         `INSERT INTO request_review_audit
-          (id, request_id, decision, reviewer_id, reviewed_at)
-         SELECT ?, ?, ?, ?, ?
+          (id,request_id,decision,reviewer_id,reviewed_at,previous_status,next_status,reason,reviewer_role)
+         SELECT ?,?,?,?,?, 'pending',?,?,?
          WHERE changes() = 1
          ON CONFLICT(request_id) DO NOTHING`,
       )
-      .bind(uid(), requestId, status, reviewerId, reviewedAt),
+      .bind(uid(), requestId, status, reviewerId, reviewedAt, status, reason.slice(0, 500), reviewerRole),
   ]);
 
   return Number(results[0]?.meta.changes || 0) === 1;
@@ -479,8 +481,8 @@ export async function handleRequests(
     if (createdByManager) {
       insertStatements.push(
         env.DB.prepare(
-          "INSERT INTO request_review_audit(id,request_id,decision,reviewer_id,reviewed_at) VALUES(?,?,?,?,?)",
-        ).bind(uid(), requestId, "approved", actor.id, createdAt),
+          "INSERT INTO request_review_audit(id,request_id,decision,reviewer_id,reviewed_at,previous_status,next_status,reason,reviewer_role) VALUES(?,?,?,?,?,NULL,'approved',?,?)",
+        ).bind(uid(), requestId, "approved", actor.id, createdAt, reason.slice(0, 500), actor.role),
       );
     }
     await env.DB.batch(insertStatements);
@@ -612,6 +614,8 @@ export async function handleRequests(
       status,
       actor.id,
       now(),
+      actor.role,
+      String(body.reason || "").trim(),
     );
     if (!reviewed) {
       return json(
