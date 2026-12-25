@@ -21,7 +21,7 @@ import {
   type EventCorrection,
 } from "./types";
 import { dayKey, isDateKey, isValidTimeZone } from "./time";
-import { normalizeScheduleForAssignment, resolveScheduleAssignment, validateSchedule, validateScheduleAssignment } from "./schedules";
+import { resolveScheduleAssignment, validateSchedule, validateScheduleAssignment } from "./schedules";
 
 export type ValidationFailure = { ok: false; code: string; error: string };
 export type ValidationSuccess<T> = { ok: true; value: T };
@@ -520,7 +520,6 @@ export async function createScheduleAssignment(
   const existing = await listScheduleAssignments(db, scheduleInput.employeeId);
   const assignment: ScheduleAssignment = {
     ...scheduleInput,
-    schedule: normalizeScheduleForAssignment(scheduleInput.schedule),
     effectiveTo: input.effectiveTo || null,
     createdAt: input.createdAt || new Date().toISOString(),
     reason: String(input.reason || "").trim(),
