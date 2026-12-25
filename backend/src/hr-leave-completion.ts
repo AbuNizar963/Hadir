@@ -18,12 +18,14 @@ const uid = () => crypto.randomUUID();
 export async function completeExpiredHrLeaves(
   env: { DB: CompletionDb },
   clock: Date = new Date(),
+  limit = 20,
 ) {
   const completedAt = clock.toISOString();
+  const boundedLimit = Math.max(1, Math.min(100, Math.floor(Number.isFinite(limit) ? limit : 20)));
   const rows = await env.DB.prepare(
-    "SELECT id,status FROM hr_leave_requests WHERE status IN ('approved','extended') AND completed_at IS NULL AND end_at <= ? ORDER BY end_at,id LIMIT 100",
+    "SELECT id,status FROM hr_leave_requests WHERE status IN ('approved','extended') AND completed_at IS NULL AND end_at <= ? ORDER BY end_at,id LIMIT ?",
   )
-    .bind(completedAt)
+    .bind(completedAt, boundedLimit)
     .all<ExpiredLeave>();
 
   let completed = 0;
