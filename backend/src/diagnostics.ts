@@ -31,6 +31,8 @@ export const DIAGNOSTIC_CODES = {
   D1_OPERATION_FAILED: { level: "error" as const, action: "manual_review" },
   R2_OPERATION_FAILED: { level: "error" as const, action: "manual_review" },
   APP_RENDER_ERROR: { level: "error" as const, action: "manual_review" },
+  JS_RUNTIME_ERROR: { level: "error" as const, action: "manual_review" },
+  UNHANDLED_PROMISE: { level: "error" as const, action: "manual_review" },
 } as const;
 
 export type DiagnosticCode = keyof typeof DIAGNOSTIC_CODES;
