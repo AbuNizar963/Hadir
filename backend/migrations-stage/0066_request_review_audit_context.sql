@@ -14,3 +14,15 @@ CREATE TABLE IF NOT EXISTS request_review_audit_context (
 
 CREATE INDEX IF NOT EXISTS idx_request_review_audit_context_request
   ON request_review_audit_context(request_id, created_at, id);
+
+CREATE TRIGGER IF NOT EXISTS request_review_audit_context_immutable_update
+BEFORE UPDATE ON request_review_audit_context
+BEGIN
+  SELECT RAISE(ABORT, 'request review audit context is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS request_review_audit_context_immutable_delete
+BEFORE DELETE ON request_review_audit_context
+BEGIN
+  SELECT RAISE(ABORT, 'request review audit context is append-only');
+END;
