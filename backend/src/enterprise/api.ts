@@ -45,6 +45,7 @@ import {
 import { evaluateEmployee, systemTimeZone, timeZoneResolver } from "./service";
 import { applyCorrections } from "./corrections";
 import { validateAttendancePolicy } from "./policies";
+import { normalizeScheduleForAssignment } from "./schedules";
 import { DEFAULT_SYSTEM_TIME_ZONE } from "../system-timezone";
 import {
   getDailyRosterScheduleEligibleDates,
@@ -1592,16 +1593,34 @@ export async function handleEnterpriseApi(
       return json({ error: "غير مصرح" }, 403, origin);
     const input = await body(req);
     const employeeId = String(input.employeeId || "").trim();
-    if (!(await requireEmployee(env, employeeId)))
+    const employee = await requireEmployee(env, employeeId);
+    if (!employee)
       return json({ error: "EMPLOYEE_NOT_FOUND" }, 404, origin);
     if (!(await canAccessEmployee(env, currentActor, employeeId)))
       return json({ error: "الموظف خارج نطاقك الإداري" }, 403, origin);
+    if (!input.schedule || typeof input.schedule !== "object" || Array.isArray(input.schedule)) {
+      return json({ error: "بيانات جدول الدوام غير صالحة.", code: "SCHEDULE_PAYLOAD_INVALID" }, 400, origin);
+    }
+    let normalizedSchedule;
+    try {
+      normalizedSchedule = normalizeScheduleForAssignment(input.schedule, {
+        dailyAttendanceEnabled: employee.rotationDailyAttendanceEnabled,
+        dailyAttendanceTime: employee.rotationDailyAttendanceTime,
+        dailyAttendanceGraceMinutes: employee.rotationDailyAttendanceGraceMinutes,
+      });
+    } catch {
+      return json(
+        { error: "تعذر توحيد إعدادات جدول المناوبة؛ أعد تحميل بيانات الموظف.", code: "SCHEDULE_NORMALIZATION_FAILED" },
+        400,
+        origin,
+      );
+    }
     const result = await createScheduleAssignment(env.DB, {
       id: input.id || crypto.randomUUID(),
       employeeId,
       effectiveFrom: input.effectiveFrom,
       effectiveTo: input.effectiveTo || null,
-      schedule: input.schedule,
+      schedule: normalizedSchedule,
       policyVersion: String(input.policyVersion || DEFAULT_POLICY.version),
       createdBy: currentActor.id,
       reason: String(input.reason || ""),

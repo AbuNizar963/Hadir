@@ -44,6 +44,70 @@ function positiveInteger(value: unknown, fallback: number): number {
   return Number.isFinite(number) && number >= 0 ? number : fallback;
 }
 
+export type RotationAttendanceDefaults = {
+  dailyAttendanceEnabled?: boolean | number | null;
+  dailyAttendanceTime?: string | null;
+  dailyAttendanceGraceMinutes?: number | null;
+};
+
+/**
+ * Build a complete, immutable attendance snapshot before it is persisted.
+ * Explicit schedule values win; omitted values are copied from the employee's
+ * current settings at assignment time. Missing defaults are rejected rather than
+ * silently inventing an attendance policy.
+ */
+export function normalizeScheduleForAssignment(
+  schedule: WorkSchedule,
+  defaults: RotationAttendanceDefaults = {},
+): WorkSchedule {
+  if (schedule?.kind !== "ROTATION" || !schedule.rotation) return schedule;
+
+  const rotation = schedule.rotation;
+  const hasOwn = (key: keyof typeof rotation) =>
+    Object.prototype.hasOwnProperty.call(rotation, key);
+  const hasDefault = (key: keyof RotationAttendanceDefaults) =>
+    Object.prototype.hasOwnProperty.call(defaults, key);
+
+  // Never infer an employee's attendance policy from an absent database value.
+  // The API must supply a complete employee snapshot when the schedule omits it.
+  if (
+    typeof rotation.dailyAttendanceEnabled !== "boolean" &&
+    !hasDefault("dailyAttendanceEnabled")
+  ) {
+    throw new Error("ROTATION_DAILY_ATTENDANCE_DEFAULTS_MISSING");
+  }
+  if (
+    !hasOwn("dailyAttendanceGraceMinutes") &&
+    !hasDefault("dailyAttendanceGraceMinutes")
+  ) {
+    throw new Error("ROTATION_DAILY_ATTENDANCE_DEFAULTS_MISSING");
+  }
+  if (!hasOwn("dailyAttendanceTime") && !hasDefault("dailyAttendanceTime")) {
+    throw new Error("ROTATION_DAILY_ATTENDANCE_DEFAULTS_MISSING");
+  }
+
+  const dailyAttendanceEnabled =
+    typeof rotation.dailyAttendanceEnabled === "boolean"
+      ? rotation.dailyAttendanceEnabled
+      : Number(defaults.dailyAttendanceEnabled) === 1;
+  const dailyAttendanceGraceMinutes = hasOwn("dailyAttendanceGraceMinutes")
+    ? Number(rotation.dailyAttendanceGraceMinutes)
+    : Number(defaults.dailyAttendanceGraceMinutes);
+  const dailyAttendanceTime = hasOwn("dailyAttendanceTime")
+    ? rotation.dailyAttendanceTime ?? null
+    : defaults.dailyAttendanceTime ?? null;
+
+  return {
+    ...schedule,
+    rotation: {
+      ...rotation,
+      dailyAttendanceEnabled,
+      dailyAttendanceTime,
+      dailyAttendanceGraceMinutes,
+    },
+  };
+}
+
 export function validateSchedule(schedule: WorkSchedule): ScheduleIssue[] {
   const issues: ScheduleIssue[] = [];
   if (!["FIXED", "FLEXIBLE", "ROTATION", "SPLIT", "ON_CALL"].includes(schedule.kind)) {
@@ -86,6 +150,25 @@ export function validateSchedule(schedule: WorkSchedule): ScheduleIssue[] {
         rotation.shiftDurationMinutes > MAX_SHIFT_MINUTES
       ) {
         issues.push({ code: "ROTATION_DURATION_INVALID", message: "مدة مناوبة التناوب غير صالحة", severity: "ERROR" });
+      }
+      if (typeof rotation.dailyAttendanceEnabled !== "boolean") {
+        issues.push({ code: "ROTATION_DAILY_ATTENDANCE_FLAG_INVALID", message: "حالة الحضور اليومي في نسخة المناوبة غير محددة", severity: "ERROR" });
+      }
+      if (
+        !Number.isInteger(rotation.dailyAttendanceGraceMinutes) ||
+        Number(rotation.dailyAttendanceGraceMinutes) < 0 ||
+        Number(rotation.dailyAttendanceGraceMinutes) > 180
+      ) {
+        issues.push({ code: "ROTATION_DAILY_ATTENDANCE_GRACE_INVALID", message: "سماحية الحضور اليومي في نسخة المناوبة غير صالحة", severity: "ERROR" });
+      }
+      if (
+        rotation.dailyAttendanceTime != null &&
+        !isTime(rotation.dailyAttendanceTime)
+      ) {
+        issues.push({ code: "ROTATION_DAILY_ATTENDANCE_TIME_INVALID", message: "وقت الحضور اليومي في نسخة المناوبة غير صالح", severity: "ERROR" });
+      }
+      if (rotation.dailyAttendanceEnabled === true && !isTime(rotation.dailyAttendanceTime)) {
+        issues.push({ code: "ROTATION_DAILY_ATTENDANCE_TIME_REQUIRED", message: "وقت الحضور اليومي مطلوب عند تفعيل الحضور اليومي", severity: "ERROR" });
       }
     }
   } else {

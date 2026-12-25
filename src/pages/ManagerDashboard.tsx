@@ -73,6 +73,14 @@ function statusLabel(row: DailyStatusRow) {
   }
 }
 
+function scheduleTypeLabel(value: unknown) {
+  const scheduleType = String(value || "").trim().toUpperCase();
+  if (scheduleType === "ROTATION") return "تناوبي";
+  if (scheduleType === "ADMIN" || scheduleType === "FIXED") return "ثابت";
+  if (scheduleType === "UNVERIFIED") return "غير موثق";
+  return "نوع الدوام غير محدد";
+}
+
 function isNotStarted(row: DailyStatusRow) {
   return row.status === "NOT_STARTED";
 }
@@ -481,7 +489,7 @@ const EmployeeRow = memo(function EmployeeRow({
           {row.employeeName}
         </span>
         <span className="mt-0.5 block text-[10px] opacity-70">
-          {row.scheduleType === "ROTATION" ? "تناوبي" : "ثابت"}
+          {scheduleTypeLabel(row.scheduleType)}
           {row.jobNumber ? ` · ${row.jobNumber}` : ""}
         </span>
       </div>

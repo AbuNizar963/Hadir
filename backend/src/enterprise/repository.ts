@@ -1175,6 +1175,10 @@ export type EmployeeRecord = {
   jobNumber: string;
   status: "active" | "suspended" | "terminated";
   locationId: string | null;
+  scheduleType?: string;
+  rotationDailyAttendanceEnabled?: number;
+  rotationDailyAttendanceTime?: string | null;
+  rotationDailyAttendanceGraceMinutes?: number;
 };
 
 export async function listEmployees(
@@ -1208,7 +1212,7 @@ export async function getEmployee(
 ): Promise<EmployeeRecord | null> {
   const row = await db
     .prepare(
-      "SELECT id,name,job_number AS jobNumber,CASE WHEN status='inactive' THEN 'terminated' WHEN status='suspended' THEN 'suspended' WHEN status='terminated' THEN 'terminated' ELSE 'active' END AS status,location_id AS locationId FROM employees WHERE id=? LIMIT 1",
+      "SELECT id,name,job_number AS jobNumber,CASE WHEN status='inactive' THEN 'terminated' WHEN status='suspended' THEN 'suspended' WHEN status='terminated' THEN 'terminated' ELSE 'active' END AS status,location_id AS locationId,schedule_type AS scheduleType,rotation_daily_attendance_enabled AS rotationDailyAttendanceEnabled,rotation_daily_attendance_time AS rotationDailyAttendanceTime,rotation_daily_attendance_grace_minutes AS rotationDailyAttendanceGraceMinutes FROM employees WHERE id=? LIMIT 1",
     )
     .bind(employeeId)
     .first<EmployeeRecord>();
