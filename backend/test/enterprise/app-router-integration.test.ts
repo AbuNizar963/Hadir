@@ -1171,3 +1171,57 @@ test("manager specialty rename and deletion mutate only employees inside persist
   ]);
 });
 
+
+
+test("global settings are read-only to managers and never expose secret settings", async () => {
+  const { DB, d1 } = createTestDb();
+  d1.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_type TEXT NOT NULL,
+      role TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+    INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,created_at)
+      VALUES('settings-manager','settings-manager','hash','مدير الإعدادات','manager',1,'org-settings','2026-01-01T00:00:00.000Z');
+    INSERT INTO settings(key,value) VALUES
+      ('workStartTime','"08:00"'),
+      ('weatherApiKey','"private-weather-key"'),
+      ('ownerPasswordHash','"private-owner-hash"');
+  `);
+  const token = "manager-global-settings-readonly-token";
+  const now = new Date().toISOString();
+  await DB.prepare(
+    "INSERT INTO auth_sessions(id,user_id,user_type,role,token_hash,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)",
+  ).bind("manager-global-settings-session", "settings-manager", "admin", "manager", await tokenHash(token), now, now).run();
+
+  const get = await app.fetch(
+    new Request("https://hadir.local/api/settings", {
+      headers: { authorization: `Bearer ${token}` },
+    }),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(get.status, 200);
+  const visible = await get.json() as Record<string, unknown>;
+  assert.equal(visible.workStartTime, "08:00");
+  assert.equal("weatherApiKey" in visible, false);
+  assert.equal("ownerPasswordHash" in visible, false);
+
+  const put = await app.fetch(
+    new Request("https://hadir.local/api/settings", {
+      method: "PUT",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ workStartTime: "09:00" }),
+    }),
+    { DB: DB as any } as any,
+    {} as ExecutionContext,
+  );
+  assert.equal(put.status, 403);
+  const stored = await DB.prepare("SELECT value FROM settings WHERE key='workStartTime'").first<any>();
+  assert.equal(stored?.value, '"08:00"');
+});
