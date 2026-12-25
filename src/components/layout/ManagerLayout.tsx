@@ -1360,6 +1360,30 @@ export default function ManagerLayout({
                 type="button"
                 className="btn-secondary text-xs"
                 onClick={() => {
+                  const payload = {
+                    schema: "hadir.frontend-diagnostics-export.v1",
+                    exportedAt: new Date().toISOString(),
+                    filters: { level: diagnosticFilter, search: diagnosticSearch.trim() || null },
+                    count: filteredDiagnostics.length,
+                    entries: filteredDiagnostics,
+                  };
+                  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+                    type: "application/json;charset=utf-8",
+                  });
+                  const objectUrl = URL.createObjectURL(blob);
+                  const link = document.createElement("a");
+                  link.href = objectUrl;
+                  link.download = `hadir-diagnostics-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
+                  link.click();
+                  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+                }}
+              >
+                تصدير السجلات المعروضة
+              </button>
+              <button
+                type="button"
+                className="btn-secondary text-xs"
+                onClick={() => {
                   clearDiagnostics();
                   setDiagnostics([]);
                 }}
