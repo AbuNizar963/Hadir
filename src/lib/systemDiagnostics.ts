@@ -74,7 +74,7 @@ function sanitizeContext(context?: DiagnosticContext): DiagnosticContext | undef
     if (!SAFE_CONTEXT_KEYS.has(key) || key === "stack" || key === "componentStack") continue;
     if (key === "route" || key === "source") {
       const route = safeRoute(value);
-      if (route) output.route = route;
+      if (route) output[key] = route;
       continue;
     }
     if (key === "durationMs" || key === "line" || key === "column" || key === "httpStatus" || key === "retryCount") {
