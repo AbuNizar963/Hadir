@@ -23,7 +23,7 @@ export const DIAGNOSTIC_CODES = {
   NETWORK_UNAVAILABLE: { level: "warning" as const, action: "retry" },
   API_SLOW_RESPONSE: { level: "warning" as const, action: "retry" },
   API_REQUEST_TIMEOUT: { level: "warning" as const, action: "retry" },
-  API_NETWORK_UNAVAILABLE: { level: "warning" as const, action: "retry" },
+  API_NETWORK_UNAVAILABLE: { level: "error" as const, action: "retry" },
   API_AUTH_REQUIRED: { level: "warning" as const, action: "reauthenticate" },
   API_FORBIDDEN: { level: "warning" as const, action: "manual_review" },
   API_CONCURRENCY_CONFLICT: { level: "warning" as const, action: "retry" },
