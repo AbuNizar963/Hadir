@@ -85,7 +85,7 @@ export async function handleDiagnosticEvents(
     const rows = actor.role === "owner"
       ? await env.DB.prepare("SELECT code,level,phase,operation,route,request_id AS requestId,first_seen AS firstSeen,last_seen AS lastSeen,event_count AS count,status FROM diagnostic_incidents ORDER BY last_seen DESC LIMIT 100").all()
       : organizationId
-        ? await env.DB.prepare("SELECT code,level,phase,operation,route,request_id AS requestId,first_seen AS firstSeen,last_seen AS lastSeen,event_count AS count,status FROM diagnostic_incidents WHERE organization_id=? ORDER BY last_seen DESC LIMIT 100").bind(organizationId).all()
+        ? await env.DB.prepare("SELECT code,level,phase,operation,route,request_id AS requestId,first_seen AS firstSeen,last_seen AS lastSeen,event_count AS count,status FROM diagnostic_incidents WHERE organization_id IN (?, '__global__') ORDER BY last_seen DESC LIMIT 100").bind(organizationId).all()
         : { results: [] };
     return json(rows.results || []);
   }
