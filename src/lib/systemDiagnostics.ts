@@ -207,7 +207,8 @@ function reportDiagnosticSafely(entry: DiagnosticEntry): void {
     keepalive: true,
   }).catch(() => {
     // Local diagnostics remain available; reporting must never recurse or break the app.
-  });  } catch {
+  });
+  } catch {
     // Diagnostics must remain non-blocking even when browser storage or fetch is unavailable.
   }
 }
