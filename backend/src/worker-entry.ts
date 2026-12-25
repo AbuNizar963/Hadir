@@ -422,8 +422,9 @@ export default {
     if (typeof (base as any).scheduled === "function")
       await (base as any).scheduled(controller, env, ctx);
 
-    // Anomalies and overdue roster approvals run separately from the more
-    // expensive per-employee shift evaluation.
+    // Keep user-facing notification checks on the five-minute lane.
+    // Maintenance work below is staggered across three lanes so a single
+    // invocation does not compete with every queue and reconciliation task.
     ctx.waitUntil(
       runSecondaryAttendanceNotifications(env)
         .then((result) => {
@@ -451,9 +452,13 @@ export default {
         ),
     );
 
-    // Detached employee profile images are deleted through a durable, bounded cleanup queue.
-    ctx.waitUntil(
-      processProfileImageCleanupQueue(env, 10)
+    const maintenanceMinute = new Date(controller.scheduledTime).getUTCMinutes();
+    const maintenanceLane = maintenanceMinute % 15;
+
+    // Lane 0: low-priority object cleanup. The queues remain durable and retryable.
+    if (maintenanceLane === 0) {
+      ctx.waitUntil(
+        processProfileImageCleanupQueue(env, 3)
         .then(async (result) => {
           const queue = await getProfileImageCleanupQueueStatus(env);
           if (
@@ -467,9 +472,9 @@ export default {
         ),
     );
 
-    // Expired R2 leave attachments are cleaned in bounded batches on every cron tick.
-    ctx.waitUntil(
-      cleanupExpiredHrLeaveAttachments(env)
+      // Expired leave attachments are checked once per 15-minute maintenance cycle.
+      ctx.waitUntil(
+        cleanupExpiredHrLeaveAttachments(env, new Date(), 25)
         .then((result) => {
           if (result.scanned > 0 || result.failed > 0)
             console.log("[hr-leave-attachments-retention]", JSON.stringify(result));
@@ -479,9 +484,12 @@ export default {
         ),
     );
 
-    // Repair best-effort legacy-to-enterprise event mirror gaps on every cron tick.
-    ctx.waitUntil(
-      reconcileLegacyAttendanceEvents(env)
+    }
+
+    // Lane 5: reconcile recent legacy attendance and complete ended leave requests.
+    if (maintenanceLane === 5) {
+      ctx.waitUntil(
+        reconcileLegacyAttendanceEvents(env, { limit: 25 })
         .then((result) => {
           if (result.scanned > 0 || result.failed > 0)
             console.log("[attendance-mirror-reconciliation]", JSON.stringify(result));
@@ -491,12 +499,15 @@ export default {
         ),
     );
 
-    // Discover missing daily-status projections, enqueue them durably, then
-    // retry both central-event and legacy fact-only rebuilds in bounded batches.
-    ctx.waitUntil(
-      enqueueMissingAttendanceFactRebuilds(env, 50)
-        .then(async (recovery) => {
-          const result = await processAttendanceDerivativeRebuildQueue(env, 10);
+    }
+
+    // Lane 10: recover a small number of missing reporting facts. The durable
+    // queue preserves remaining work for subsequent cycles.
+    if (maintenanceLane === 10) {
+      ctx.waitUntil(
+        enqueueMissingAttendanceFactRebuilds(env, 10)
+          .then(async (recovery) => {
+            const result = await processAttendanceDerivativeRebuildQueue(env, 2);
           const queue = await getAttendanceDerivativeRebuildStatus(env);
           if (
             recovery.scanned > 0 || result.processed > 0 ||
@@ -512,9 +523,8 @@ export default {
         ),
     );
 
-    // Leave completion is checked on every configured five-minute cron tick.
-    ctx.waitUntil(
-      completeExpiredHrLeaves(env)
+      ctx.waitUntil(
+        completeExpiredHrLeaves(env, new Date(), 20)
         .then((result) => {
           if (result.completed > 0)
             console.log("[hr-leave-completion]", JSON.stringify(result));
