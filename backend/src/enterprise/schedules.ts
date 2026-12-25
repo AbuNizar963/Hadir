@@ -44,6 +44,49 @@ function positiveInteger(value: unknown, fallback: number): number {
   return Number.isFinite(number) && number >= 0 ? number : fallback;
 }
 
+export type RotationAttendanceDefaults = {
+  dailyAttendanceEnabled?: boolean | number | null;
+  dailyAttendanceTime?: string | null;
+  dailyAttendanceGraceMinutes?: number | null;
+};
+
+/**
+ * Build a complete, immutable attendance snapshot before it is persisted.
+ * Explicit schedule values win; omitted values are copied from the employee's
+ * current settings at assignment time. Safe defaults are only used by internal
+ * callers that do not have an employee settings record.
+ */
+export function normalizeScheduleForAssignment(
+  schedule: WorkSchedule,
+  defaults: RotationAttendanceDefaults = {},
+): WorkSchedule {
+  if (schedule?.kind !== "ROTATION" || !schedule.rotation) return schedule;
+
+  const rotation = schedule.rotation;
+  const hasOwn = (key: keyof typeof rotation) =>
+    Object.prototype.hasOwnProperty.call(rotation, key);
+  const dailyAttendanceEnabled =
+    typeof rotation.dailyAttendanceEnabled === "boolean"
+      ? rotation.dailyAttendanceEnabled
+      : Number(defaults.dailyAttendanceEnabled ?? 0) === 1;
+  const dailyAttendanceGraceMinutes = hasOwn("dailyAttendanceGraceMinutes")
+    ? Number(rotation.dailyAttendanceGraceMinutes)
+    : Number(defaults.dailyAttendanceGraceMinutes ?? 0);
+  const dailyAttendanceTime = hasOwn("dailyAttendanceTime")
+    ? rotation.dailyAttendanceTime ?? null
+    : defaults.dailyAttendanceTime ?? null;
+
+  return {
+    ...schedule,
+    rotation: {
+      ...rotation,
+      dailyAttendanceEnabled,
+      dailyAttendanceTime,
+      dailyAttendanceGraceMinutes,
+    },
+  };
+}
+
 export function validateSchedule(schedule: WorkSchedule): ScheduleIssue[] {
   const issues: ScheduleIssue[] = [];
   if (!["FIXED", "FLEXIBLE", "ROTATION", "SPLIT", "ON_CALL"].includes(schedule.kind)) {
