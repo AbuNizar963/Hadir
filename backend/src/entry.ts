@@ -12,7 +12,7 @@ import {
 import { handleWorkforce } from "./workforce";
 import { handleEmployeeAttendance } from "./employee-attendance-gateway";
 import { handleAdministrativeAttendancePreparation } from "./attendance-engine-admin-commands";
-import { normalizeRequestId } from "./diagnostics";
+import { createDiagnosticEvent, normalizeRequestId, safeErrorSummary } from "./diagnostics";
 import { rejectUntrustedOrigin, resolveAllowedOrigin } from "./cors";
 import { isSessionExpired } from "./session-expiry";
 import { getAttendanceDerivativeRebuildStatus } from "./attendance-engine-central";
@@ -258,16 +258,34 @@ function addDeviceCookie(
     headers,
   });
 }
-function errorResponse(error: unknown, origin: string) {
-  console.error(
-    "worker request failed",
-    error instanceof Error ? error.name : "UnknownError",
-  );
-  return new Response(JSON.stringify({ ok: false, error: "Internal Worker error" }), {
+function errorResponse(error: unknown, origin: string, request: Request, durationMs: number) {
+  const requestId = normalizeRequestId(request.headers.get("x-request-id"));
+  const pathname = new URL(request.url).pathname;
+  const event = createDiagnosticEvent({
+    level: "error",
+    code: "WORKER_UNHANDLED_ERROR",
+    service: "worker",
+    phase: "worker.fetch",
+    operation: `${request.method} ${pathname}`,
+    requestId,
+    actorRole: "unknown",
+    durationMs: Math.max(0, Math.min(durationMs, 86400000)),
+    outcome: "failed",
+    errorName: error instanceof Error ? error.name : "UnknownError",
+    errorMessage: safeErrorSummary(error),
+  });
+  console.error(JSON.stringify(event));
+  return new Response(JSON.stringify({
+    ok: false,
+    error: "Internal Worker error",
+    code: event.code,
+    requestId,
+  }), {
     status: 500,
     headers: {
       ...cors(origin),
       "content-type": "application/json; charset=utf-8",
+      "x-request-id": requestId,
     },
   });
 }
@@ -278,6 +296,7 @@ async function handleRequest(
     env: Env,
     ctx: ExecutionContext,
   ): Promise<Response> {
+    const startedAt = Date.now();
     const origin = responseOrigin(request, env);
     const originRejection = rejectUntrustedOrigin(request, env, true);
     if (originRejection) return originRejection;
@@ -707,7 +726,7 @@ async function handleRequest(
         origin,
       );
     } catch (error) {
-      return errorResponse(error, origin);
+      return errorResponse(error, origin, request, Date.now() - startedAt);
     }
 }
 

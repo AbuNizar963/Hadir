@@ -324,6 +324,12 @@ export class TestD1 {
         "utf8",
       ),
     );
+    this.exec(
+      readFileSync(
+        resolve(process.cwd(), "migrations/0066_request_review_audit_context.sql"),
+        "utf8",
+      ),
+    );
   }
 
   exec(sql: string): void {

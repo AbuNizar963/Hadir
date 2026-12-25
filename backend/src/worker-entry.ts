@@ -422,10 +422,14 @@ export default {
     if (typeof (base as any).scheduled === "function")
       await (base as any).scheduled(controller, env, ctx);
 
-    // Anomalies and overdue roster approvals run separately from the more
-    // expensive per-employee shift evaluation.
+    // Keep anomaly notifications on the five-minute lane. Roster snapshots
+    // are more expensive, so refresh them only on the first 15-minute lane.
+    const maintenanceMinute = new Date(controller.scheduledTime).getUTCMinutes();
+    const maintenanceLane = maintenanceMinute % 15;
     ctx.waitUntil(
-      runSecondaryAttendanceNotifications(env)
+      runSecondaryAttendanceNotifications(env, new Date(), {
+        includeRoster: maintenanceLane === 0,
+      })
         .then((result) => {
           if (result.anomalyNotifications + result.rosterNotifications > 0)
             console.log("[attendance-notifications:secondary]", JSON.stringify(result));
@@ -435,7 +439,6 @@ export default {
         ),
     );
 
-    // Durable push delivery is polled on every five-minute cron tick.
     ctx.waitUntil(
       runNotificationOutbox(env)
         .then(async (result) => {
@@ -451,78 +454,78 @@ export default {
         ),
     );
 
-    // Detached employee profile images are deleted through a durable, bounded cleanup queue.
-    ctx.waitUntil(
-      processProfileImageCleanupQueue(env, 10)
-        .then(async (result) => {
-          const queue = await getProfileImageCleanupQueueStatus(env);
-          if (
-            result.processed > 0 || !queue.available || queue.pending > 0 ||
-            queue.processing > 0 || queue.deadLettered > 0 || queue.expiredLeases > 0
-          )
-            console.log("[profile-image-cleanup]", JSON.stringify({ ...result, queue }));
-        })
-        .catch((error) =>
-          console.error("[profile-image-cleanup] failed", error instanceof Error ? error.name : "UnknownError"),
-        ),
-    );
+    if (maintenanceLane === 0) {
+      ctx.waitUntil(
+        processProfileImageCleanupQueue(env, 3)
+          .then(async (result) => {
+            const queue = await getProfileImageCleanupQueueStatus(env);
+            if (
+              result.processed > 0 || !queue.available || queue.pending > 0 ||
+              queue.processing > 0 || queue.deadLettered > 0 || queue.expiredLeases > 0
+            )
+              console.log("[profile-image-cleanup]", JSON.stringify({ ...result, queue }));
+          })
+          .catch((error) =>
+            console.error("[profile-image-cleanup] failed", error instanceof Error ? error.name : "UnknownError"),
+          ),
+      );
 
-    // Expired R2 leave attachments are cleaned in bounded batches on every cron tick.
-    ctx.waitUntil(
-      cleanupExpiredHrLeaveAttachments(env)
-        .then((result) => {
-          if (result.scanned > 0 || result.failed > 0)
-            console.log("[hr-leave-attachments-retention]", JSON.stringify(result));
-        })
-        .catch((error) =>
-          console.error("[hr-leave-attachments-retention] failed", error),
-        ),
-    );
+      ctx.waitUntil(
+        cleanupExpiredHrLeaveAttachments(env, new Date(), 25)
+          .then((result) => {
+            if (result.scanned > 0 || result.failed > 0)
+              console.log("[hr-leave-attachments-retention]", JSON.stringify(result));
+          })
+          .catch((error) =>
+            console.error("[hr-leave-attachments-retention] failed", error),
+          ),
+      );
+    }
 
-    // Repair best-effort legacy-to-enterprise event mirror gaps on every cron tick.
-    ctx.waitUntil(
-      reconcileLegacyAttendanceEvents(env)
-        .then((result) => {
-          if (result.scanned > 0 || result.failed > 0)
-            console.log("[attendance-mirror-reconciliation]", JSON.stringify(result));
-        })
-        .catch((error) =>
-          console.error("[attendance-mirror-reconciliation] failed", error),
-        ),
-    );
+    if (maintenanceLane === 5) {
+      ctx.waitUntil(
+        reconcileLegacyAttendanceEvents(env, { limit: 25 })
+          .then((result) => {
+            if (result.scanned > 0 || result.failed > 0)
+              console.log("[attendance-mirror-reconciliation]", JSON.stringify(result));
+          })
+          .catch((error) =>
+            console.error("[attendance-mirror-reconciliation] failed", error),
+          ),
+      );
 
-    // Discover missing daily-status projections, enqueue them durably, then
-    // retry both central-event and legacy fact-only rebuilds in bounded batches.
-    ctx.waitUntil(
-      enqueueMissingAttendanceFactRebuilds(env, 50)
-        .then(async (recovery) => {
-          const result = await processAttendanceDerivativeRebuildQueue(env, 10);
-          const queue = await getAttendanceDerivativeRebuildStatus(env);
-          if (
-            recovery.scanned > 0 || result.processed > 0 ||
-            !queue.available || queue.outstanding > 0 || queue.deadLettered > 0
-          )
-            console.log(
-              "[attendance-derivative-rebuild]",
-              JSON.stringify({ recovery, ...result, queue }),
-            );
-        })
-        .catch((error) =>
-          console.error("[attendance-derivative-rebuild] failed", error),
-        ),
-    );
+      ctx.waitUntil(
+        completeExpiredHrLeaves(env, new Date(), 20)
+          .then((result) => {
+            if (result.completed > 0)
+              console.log("[hr-leave-completion]", JSON.stringify(result));
+          })
+          .catch((error) =>
+            console.error("[hr-leave-completion] failed", error),
+          ),
+      );
+    }
 
-    // Leave completion is checked on every configured five-minute cron tick.
-    ctx.waitUntil(
-      completeExpiredHrLeaves(env)
-        .then((result) => {
-          if (result.completed > 0)
-            console.log("[hr-leave-completion]", JSON.stringify(result));
-        })
-        .catch((error) =>
-          console.error("[hr-leave-completion] failed", error),
-        ),
-    );
+    if (maintenanceLane === 10) {
+      ctx.waitUntil(
+        enqueueMissingAttendanceFactRebuilds(env, 10)
+          .then(async (recovery) => {
+            const result = await processAttendanceDerivativeRebuildQueue(env, 2);
+            const queue = await getAttendanceDerivativeRebuildStatus(env);
+            if (
+              recovery.scanned > 0 || result.processed > 0 ||
+              !queue.available || queue.outstanding > 0 || queue.deadLettered > 0
+            )
+              console.log(
+                "[attendance-derivative-rebuild]",
+                JSON.stringify({ recovery, ...result, queue }),
+              );
+          })
+          .catch((error) =>
+            console.error("[attendance-derivative-rebuild] failed", error),
+          ),
+      );
+    }
 
     if (
       !isMonthlyReportArchiveSchedule(controller.cron, controller.scheduledTime)

@@ -210,6 +210,7 @@ export default {
           "employee_lifecycle_events",
           "settings_audit_log",
           "request_review_audit",
+          "request_review_audit_context",
           "request_time_intervals",
         ].filter((table) => !tables.has(table));
         for (const [table, column] of columnChecks) {
@@ -231,10 +232,12 @@ export default {
           "settings_audit_log_immutable_delete",
           "request_review_audit_immutable_update",
           "request_review_audit_immutable_delete",
+          "request_review_audit_context_immutable_update",
+          "request_review_audit_context_immutable_delete",
         ] as const;
         const triggerRows = await env.DB
           .prepare(
-            "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (?,?,?,?,?,?)",
+            "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (?,?,?,?,?,?,?,?)",
           )
           .bind(...requiredTriggers)
           .all<{ name: string }>();
@@ -256,6 +259,7 @@ export default {
               "organization-server-clock-v1",
               "versioned-settings-audit-v1",
               "request-review-audit-v1",
+              "request-review-audit-context-v1",
               "permission-time-intervals-v1",
               "employee-attendance-policy-v1",
             ],
@@ -840,6 +844,11 @@ export default {
       ]);
       const out: any = {};
       for (const r of rows.results || []) {
+        if (r.key === "ownerPasswordHash") continue;
+        if (
+          actor.role !== "owner" &&
+          /(password|secret|token|api[_-]?key|private[_-]?key|credential)/i.test(String(r.key))
+        ) continue;
         try {
           out[r.key] = JSON.parse(r.value);
         } catch {
@@ -854,8 +863,8 @@ export default {
       return json(normalizedSettings, 200, origin);
     }
     if (path === "/api/settings" && req.method === "PUT") {
-      if (!actor || !["owner", "manager"].includes(actor.role))
-        return json({ error: "المالك أو المدير فقط" }, 403, origin);
+      if (!actor || actor.role !== "owner")
+        return json({ error: "تعديل إعدادات النظام العامة متاح لمالك النظام فقط." }, 403, origin);
       const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
       if (Object.prototype.hasOwnProperty.call(b, "timezone"))
         return json(
@@ -875,37 +884,52 @@ export default {
       const reason = String(b.reason || "تحديث إعدادات النظام").trim().slice(0, 500) || "تحديث إعدادات النظام";
       const changedAt = new Date().toISOString();
       const statements: D1PreparedStatement[] = [];
-      let changed = 0;
       for (const [key, value] of entries) {
         const serialized = JSON.stringify(value);
-        const previous = await env.DB.prepare(
-          "SELECT value FROM settings WHERE key=? LIMIT 1",
-        ).bind(key).first<{ value: string }>();
-        if (previous?.value === serialized) continue;
         const redacted = /password|secret|token|api[_-]?key|private[_-]?key|credential/i.test(key);
+        // Read the previous value at statement execution time, inside the same
+        // D1 batch as the write. This prevents a concurrent settings save from
+        // producing an audit row whose "before" value never preceded its write.
         statements.push(
           env.DB.prepare(
-            "INSERT INTO settings_audit_log(id,setting_key,previous_value,new_value,actor_id,actor_role,reason,redacted,changed_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            `INSERT INTO settings_audit_log
+              (id,setting_key,previous_value,new_value,actor_id,actor_role,reason,redacted,changed_at)
+             SELECT ?,?,
+                    CASE WHEN ?=1 THEN NULL ELSE (SELECT value FROM settings WHERE key=?) END,
+                    CASE WHEN ?=1 THEN NULL ELSE ? END,
+                    ?,?,?,?,?
+              WHERE (SELECT value FROM settings WHERE key=?) IS NOT ?`,
           ).bind(
             uid(),
             key,
-            redacted ? null : previous?.value ?? null,
-            redacted ? null : serialized,
+            redacted ? 1 : 0,
+            key,
+            redacted ? 1 : 0,
+            serialized,
             actor.id,
             actor.role,
             reason,
             redacted ? 1 : 0,
             changedAt,
+            key,
+            serialized,
           ),
         );
         statements.push(
           env.DB.prepare(
-            "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-          ).bind(key, serialized),
+            `INSERT INTO settings(key,value)
+             SELECT ?,?
+              WHERE (SELECT value FROM settings WHERE key=?) IS NOT ?
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
+          ).bind(key, serialized, key, serialized),
         );
-        changed += 1;
       }
-      if (statements.length) await env.DB.batch(statements);
+      const results = statements.length ? await env.DB.batch(statements) : [];
+      const changed = results.reduce(
+        (total, result, index) =>
+          total + (index % 2 === 1 && Number(result?.meta?.changes || 0) > 0 ? 1 : 0),
+        0,
+      );
       return json({ ok: true, changed }, 200, origin);
     }
     if (path === "/api/holiday-countries" && req.method === "GET") {

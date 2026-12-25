@@ -21,6 +21,15 @@ export const DIAGNOSTIC_CODES = {
   AUTH_SESSION_EXPIRED: { level: "warning" as const, action: "reauthenticate" },
   AUTH_FORBIDDEN: { level: "warning" as const, action: "manual_review" },
   NETWORK_UNAVAILABLE: { level: "warning" as const, action: "retry" },
+  API_SLOW_RESPONSE: { level: "warning" as const, action: "retry" },
+  API_REQUEST_TIMEOUT: { level: "warning" as const, action: "retry" },
+  API_NETWORK_UNAVAILABLE: { level: "warning" as const, action: "retry" },
+  API_AUTH_REQUIRED: { level: "warning" as const, action: "reauthenticate" },
+  API_FORBIDDEN: { level: "warning" as const, action: "manual_review" },
+  API_CONCURRENCY_CONFLICT: { level: "warning" as const, action: "retry" },
+  WORKER_UNHANDLED_ERROR: { level: "error" as const, action: "manual_review" },
+  D1_OPERATION_FAILED: { level: "error" as const, action: "manual_review" },
+  R2_OPERATION_FAILED: { level: "error" as const, action: "manual_review" },
   APP_RENDER_ERROR: { level: "error" as const, action: "manual_review" },
 } as const;
 
@@ -34,12 +43,23 @@ export function normalizeRequestId(value: string | null | undefined): string {
   return `req_${crypto.randomUUID().replace(/-/g, "")}`;
 }
 
-const SECRET_KEY = /(authorization|cookie|password|passwd|token|secret|api[-_]?key|client[-_]?secret|private[-_]?key|credential|session)/i;
+const SECRET_KEY = /(authorization|cookie|password|passwd|token|secret|api[-_]?key|client[-_]?secret|private[-_]?key|credential|session|email|phone|mobile|employee(name|id|number)|job(number)?|address|latitude|longitude|gps|qr(code)?|fingerprint|ip(address)?)/i;
 const SECRET_VALUE = /(?:bearer\s+|token\s*[=:]\s*|password\s*[=:]\s*|passwd\s*[=:]\s*|secret\s*[=:]\s*|api[-_]?key\s*[=:]\s*|cookie\s*:\s*|x-api-key\s*:\s*|client_secret\s*[=:]\s*|private_key\s*[=:]\s*)[^\s,;]+/gi;
+const EMAIL_VALUE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
+const IPV4_VALUE = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
+const PHONE_VALUE = /(?<![A-Za-z0-9])(?:\+?[0-9٠-٩۰-۹][0-9٠-٩۰-۹ ().-]{7,}[0-9٠-٩۰-۹])(?![A-Za-z0-9])/g;
+
+function sanitizeDiagnosticText(value: string): string {
+  return value.slice(0, 4000)
+    .replace(SECRET_VALUE, "[REDACTED]")
+    .replace(EMAIL_VALUE, "[REDACTED_EMAIL]")
+    .replace(IPV4_VALUE, "[REDACTED_IP]")
+    .replace(PHONE_VALUE, "[REDACTED_PHONE]");
+}
 
 export function redactDiagnosticValue(value: unknown, seen = new WeakSet<object>()): unknown {
   if (value === null || value === undefined || typeof value === "number" || typeof value === "boolean") return value;
-  if (typeof value === "string") return value.slice(0, 4000).replace(SECRET_VALUE, "[REDACTED]");
+  if (typeof value === "string") return sanitizeDiagnosticText(value);
   if (typeof value === "bigint") return String(value);
   if (typeof value !== "object") return String(value);
   if (seen.has(value)) return "[circular]";

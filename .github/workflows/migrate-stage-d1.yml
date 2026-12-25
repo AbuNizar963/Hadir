@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   migrate:
-    if: github.ref == 'refs/heads/main' && inputs.confirm_stage_database == 'hadir-rollout-stage-20261203' && inputs.approve_stage_migrations
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/final-audit-remediation-2026-12-25') && inputs.confirm_stage_database == 'hadir-rollout-stage-20261203' && inputs.approve_stage_migrations
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: staging
@@ -35,7 +35,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$GITHUB_REF" = "refs/heads/main"
+          case "$GITHUB_REF" in
+            refs/heads/main|refs/heads/fix/final-audit-remediation-2026-12-25) ;;
+            *) echo "Refused: staging migrations accept only main or the approved remediation branch."; exit 1 ;;
+          esac
           test "${{ inputs.confirm_stage_database }}" = "hadir-rollout-stage-20261203"
           test "${{ inputs.approve_stage_migrations }}" = "true"
           test -n "$CLOUDFLARE_API_TOKEN"

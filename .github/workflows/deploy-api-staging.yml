@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging-cron-limit-fix') && inputs.confirmation == 'DEPLOY_STAGING'
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging-cron-limit-fix' || github.ref == 'refs/heads/fix/final-audit-remediation-2026-12-25') && inputs.confirmation == 'DEPLOY_STAGING'
     runs-on: ubuntu-latest
     environment: staging
     env:
@@ -33,8 +33,8 @@ jobs:
         run: |
           set -euo pipefail
           case "$GITHUB_REF" in
-            refs/heads/main|refs/heads/staging-cron-limit-fix) ;;
-            *) echo "Refused: this workflow accepts only main or the isolated staging fix branch."; exit 1 ;;
+            refs/heads/main|refs/heads/staging-cron-limit-fix|refs/heads/fix/final-audit-remediation-2026-12-25) ;;
+            *) echo "Refused: this workflow accepts only main or explicitly approved staging branches."; exit 1 ;;
           esac
           test "${{ inputs.confirmation }}" = "DEPLOY_STAGING"
           test -n "$CLOUDFLARE_API_TOKEN"

@@ -170,11 +170,12 @@ def verify_worker_deployment_migration_gate() -> None:
         "0063_profile_image_cleanup_queue.sql",
         "0064_employee_edit_concurrency.sql",
         "0065_daily_roster_templates_scope.sql",
+        "0066_request_review_audit_context.sql",
     ]
     require(
         configured == required,
         "deploy-api.yml migration preflight must require every runtime migration "
-        "from 0036 through 0050 plus 0052-0065, while leaving optional historical "
+        "from 0036 through 0050 plus 0052-0066, while leaving optional historical "
         "index cleanup 0051 outside the Worker runtime gate; "
         f"configured={configured}, required={required}",
     )
@@ -193,6 +194,7 @@ def verify_worker_deployment_migration_gate() -> None:
         "0063_profile_image_cleanup_queue.sql",
         "0064_employee_edit_concurrency.sql",
         "0065_daily_roster_templates_scope.sql",
+        "0066_request_review_audit_context.sql",
     ):
         require(
             production_migration_workflow.count(f'"{migration}"') == 2,
@@ -1034,6 +1036,33 @@ def main() -> None:
     )
     print("0044 attendance excused-minute columns: OK.")
 
+    stage_review_context = stage_dir / "0066_request_review_audit_context.sql"
+    require(stage_review_context.is_file(), "Missing staged 0066 request review audit context migration")
+    require(
+        stage_review_context.read_text(encoding="utf-8")
+        == (MIGRATIONS / "0066_request_review_audit_context.sql").read_text(encoding="utf-8"),
+        "0066 production and stage migrations differ",
+    )
+    db.execute(
+        "INSERT INTO request_review_audit(id,request_id,decision,reviewer_id,reviewed_at) VALUES(?,?,?,?,?)",
+        ("review-audit-legacy", "review-audit-legacy-request", "approved", "legacy-reviewer", "2026-12-01T00:00:00.000Z"),
+    )
+    db.executescript((MIGRATIONS / "0066_request_review_audit_context.sql").read_text(encoding="utf-8"))
+    preserved_review = db.execute(
+        "SELECT decision,reviewer_id,reviewed_at FROM request_review_audit WHERE id=?",
+        ("review-audit-legacy",),
+    ).fetchone()
+    require(
+        preserved_review == ("approved", "legacy-reviewer", "2026-12-01T00:00:00.000Z"),
+        f"0066 rewrote existing request review history: {preserved_review}",
+    )
+    review_context_columns = set(table_columns(db, "request_review_audit_context"))
+    require(
+        {"id", "request_id", "previous_status", "next_status", "reason", "actor_id", "actor_role", "created_at"}
+        <= review_context_columns,
+        "0066 request review audit context columns are incomplete",
+    )
+
     # Seed rows and prove all immutability triggers introduced by the tail work.
     immutable_rows = [
         (
@@ -1061,6 +1090,15 @@ def main() -> None:
             INSERT INTO request_review_audit (
                 id, request_id, decision, reviewer_id, reviewed_at
             ) VALUES (?, 'synthetic-request-review', 'approved', 'test', '2026-12-04')
+            """,
+        ),
+        (
+            "request_review_audit_context",
+            "request-review-context-test",
+            """
+            INSERT INTO request_review_audit_context (
+                id, request_id, previous_status, next_status, reason, actor_id, actor_role, created_at
+            ) VALUES (?, 'synthetic-request-review-context', 'pending', 'approved', 'test', 'test', 'owner', '2026-12-04')
             """,
         ),
         (
@@ -1123,6 +1161,8 @@ def main() -> None:
         "settings_audit_log_immutable_delete",
         "request_review_audit_immutable_update",
         "request_review_audit_immutable_delete",
+        "request_review_audit_context_immutable_update",
+        "request_review_audit_context_immutable_delete",
         "hr_leave_request_events_immutable_update",
         "hr_leave_request_events_immutable_delete",
         "request_time_intervals_immutable_update",

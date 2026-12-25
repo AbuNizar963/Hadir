@@ -158,7 +158,7 @@ async function notifyEmployeeAndManagers(
   }
 }
 
-const SHIFT_NOTIFICATION_BATCH_SIZE = 25;
+const SHIFT_NOTIFICATION_BATCH_SIZE = 15;
 const SHIFT_NOTIFICATION_CURSOR_KEY = "notification_automation.shift_employee_cursor";
 
 export async function getEmployeeShiftBatch(
@@ -260,7 +260,7 @@ async function processEmployeeShifts(env: Env, now: Date): Promise<number> {
     ),
   ]);
 
-  const batchCompleted = await mapLimit(employees, 6, async (employee) => {
+  const batchCompleted = await mapLimit(employees, 3, async (employee) => {
     const evaluation = await evaluateEmployee(env, employee.id, today, tomorrow, {
       asOf: now,
       timezone: timeZone,
@@ -602,11 +602,12 @@ export async function runShiftNotifications(
 export async function runSecondaryAttendanceNotifications(
   env: Env,
   now = new Date(),
+  options: { includeRoster?: boolean } = {},
 ): Promise<{ anomalyNotifications: number; rosterNotifications: number }> {
-  const [anomalyNotifications, rosterNotifications] = await Promise.all([
-    processAnomalies(env, now),
-    processLateRosterApprovals(env, now),
-  ]);
+  const anomalyNotifications = await processAnomalies(env, now);
+  const rosterNotifications = options.includeRoster === false
+    ? 0
+    : await processLateRosterApprovals(env, now);
   return { anomalyNotifications, rosterNotifications };
 }
 

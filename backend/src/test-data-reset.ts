@@ -102,6 +102,7 @@ const IMMUTABLE_HISTORY_TABLES = new Set([
   "request_time_intervals",
   "settings_audit_log",
   "request_review_audit",
+  "request_review_audit_context",
   "enterprise_audit_log",
   "audit",
   "employee_device_events",

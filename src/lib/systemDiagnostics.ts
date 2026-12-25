@@ -31,8 +31,16 @@ const KEY = "hadir_diagnostics_v1";
 const MAX_ENTRIES = 300;
 const MAX_TEXT = 4000;
 const DEDUPE_WINDOW_MS = 60_000;
-const SENSITIVE_KEY = /(authorization|bearer|cookie|password|passwd|token|secret|api[-_]?key|session|credential|private[-_]?key)/i;
+const SENSITIVE_KEY = /(authorization|bearer|cookie|password|passwd|token|secret|api[-_]?key|session|credential|private[-_]?key|email|phone|mobile|employee(name|id|number)|job(number)?|address|latitude|longitude|gps|qr(code)?|fingerprint|ip(address)?)/i;
 const SENSITIVE_VALUE = /(?:bearer\s+|token\s*[=:]\s*|password\s*[=:]\s*|passwd\s*[=:]\s*|secret\s*[=:]\s*|api[-_]?key\s*[=:]\s*|cookie\s*:\s*|x-api-key\s*:\s*|client_secret\s*[=:]\s*|private_key\s*[=:]\s*)[^\s,;]+/gi;
+const EMAIL_VALUE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
+const IPV4_VALUE = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
+const PHONE_VALUE = /(?<![A-Za-z0-9])(?:\+?[0-9٠-٩۰-۹][0-9٠-٩۰-۹ ().-]{7,}[0-9٠-٩۰-۹])(?![A-Za-z0-9])/g;
+const SAFE_CONTEXT_KEYS = new Set([
+  "phase", "operation", "route", "page", "requestId", "durationMs",
+  "actorRole", "service", "status", "httpStatus", "retryCount",
+  "online", "visibilityState", "workerVersion", "source", "line", "column",
+]);
 let installed = false;
 
 function clip(value: string): string {
@@ -40,7 +48,43 @@ function clip(value: string): string {
 }
 
 function safeText(value: string): string {
-  return clip(value.replace(SENSITIVE_VALUE, "[REDACTED]"));
+  return clip(value
+    .replace(SENSITIVE_VALUE, "[REDACTED]")
+    .replace(EMAIL_VALUE, "[REDACTED_EMAIL]")
+    .replace(IPV4_VALUE, "[REDACTED_IP]")
+    .replace(PHONE_VALUE, "[REDACTED_PHONE]"));
+}
+
+function safeRoute(value: unknown): string | undefined {
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  const raw = value.trim();
+  try {
+    const parsed = new URL(raw, typeof window !== "undefined" ? window.location.origin : "https://hadir.invalid");
+    return clip(parsed.pathname.replace(/\/{2,}/g, "/").slice(0, 300));
+  } catch {
+    return clip(raw.split(/[?#]/, 1)[0].replace(/[^\p{L}\p{N}/._-]/gu, "").slice(0, 300));
+  }
+}
+
+function sanitizeContext(context?: DiagnosticContext): DiagnosticContext | undefined {
+  if (!context) return undefined;
+  const sanitized = redact(context) as DiagnosticContext;
+  const output: DiagnosticContext = {};
+  for (const [key, value] of Object.entries(sanitized)) {
+    if (!SAFE_CONTEXT_KEYS.has(key) || key === "stack" || key === "componentStack") continue;
+    if (key === "route" || key === "source") {
+      const route = safeRoute(value);
+      if (route) output[key] = route;
+      continue;
+    }
+    if (key === "durationMs" || key === "line" || key === "column" || key === "httpStatus" || key === "retryCount") {
+      if (typeof value === "number" && Number.isFinite(value)) output[key] = Math.max(0, Math.min(value, 86400000));
+      continue;
+    }
+    if (typeof value === "string") output[key] = safeText(value).slice(0, 300);
+    else if (typeof value === "boolean") output[key] = value;
+  }
+  return output;
 }
 
 function redact(value: unknown, seen = new WeakSet<object>()): unknown {
@@ -76,16 +120,30 @@ function read(): DiagnosticEntry[] {
     const parsed: unknown = JSON.parse(localStorage.getItem(KEY) || "[]");
     if (!Array.isArray(parsed)) return [];
     // Drop legacy stack traces and component paths from previously persisted diagnostics.
-    const safeEntries = parsed.slice(0, MAX_ENTRIES).map((entry) => {
-      if (!entry || typeof entry !== "object") return entry;
-      const { stack: _stack, componentStack: _componentStack, ...safeEntry } = entry as Record<string, unknown>;
-      if (safeEntry.context && typeof safeEntry.context === "object") {
-        const { stack: _contextStack, componentStack: _contextComponentStack, ...safeContext } =
-          safeEntry.context as Record<string, unknown>;
-        safeEntry.context = safeContext;
-      }
-      return safeEntry as DiagnosticEntry;
-    });
+    const safeEntries = parsed
+      .slice(0, MAX_ENTRIES)
+      .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object" && !Array.isArray(entry))
+      .map((entry) => {
+        const sanitized = redact(entry) as Record<string, unknown>;
+        delete sanitized.stack;
+        delete sanitized.componentStack;
+        sanitized.message = safeText(String(sanitized.message || "Diagnostic event"));
+        if (typeof sanitized.errorMessage === "string")
+          sanitized.errorMessage = safeText(sanitized.errorMessage);
+        if (typeof sanitized.name === "string")
+          sanitized.name = safeText(sanitized.name).slice(0, 120);
+        if (typeof sanitized.errorName === "string")
+          sanitized.errorName = safeText(sanitized.errorName).slice(0, 120);
+        if (typeof sanitized.code !== "string" || !/^[A-Z0-9_.:-]{1,80}$/i.test(sanitized.code))
+          sanitized.code = "UNKNOWN_ERROR";
+        sanitized.route = safeRoute(sanitized.route);
+        sanitized.context = sanitizeContext(
+          sanitized.context && typeof sanitized.context === "object"
+            ? sanitized.context as DiagnosticContext
+            : undefined,
+        );
+        return sanitized as unknown as DiagnosticEntry;
+      });
     // Rewrite old records immediately so stack traces are not left at rest.
     if (JSON.stringify(safeEntries) !== JSON.stringify(parsed)) {
       try {
@@ -113,14 +171,7 @@ export function recordDiagnostic(
   context?: DiagnosticContext,
 ): DiagnosticEntry {
   const normalized = normalizeError(error);
-  const redactedContext = context ? (redact(context) as DiagnosticContext) : undefined;
-  const safeContext = redactedContext
-    ? Object.fromEntries(
-        Object.entries(redactedContext).filter(
-          ([key]) => key !== "stack" && key !== "componentStack",
-        ),
-      )
-    : undefined;
+  const safeContext = sanitizeContext(context);
   const entry: DiagnosticEntry = {
     schemaVersion: 1,
     service: "frontend",
@@ -130,10 +181,11 @@ export function recordDiagnostic(
     outcome: level === "error" ? "failed" : level === "warning" ? "partial" : "success",
     errorName: normalized.name,
     id: createId(), timestamp: new Date().toISOString(), level,
-    code: clip(String(code || "UNKNOWN_ERROR")), message: clip(String(message || normalized.message)),
+    code: /^[A-Z0-9_.:-]{1,80}$/i.test(String(code || "")) ? String(code) : "UNKNOWN_ERROR",
+    message: safeText(String(message || normalized.message)),
     errorMessage: normalized.message,
     name: normalized.name,
-    route: typeof safeContext?.route === "string" ? safeContext.route : undefined,
+    route: safeRoute(safeContext?.route),
     page: typeof safeContext?.page === "string" ? safeContext.page : undefined,
     operation: typeof safeContext?.operation === "string" ? safeContext.operation : undefined,
     requestId: typeof safeContext?.requestId === "string" ? safeContext.requestId : normalized.message.match(/\breq_[a-zA-Z0-9_-]{8,64}\b/)?.[0],

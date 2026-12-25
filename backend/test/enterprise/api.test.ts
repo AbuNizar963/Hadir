@@ -789,6 +789,55 @@ test("leave approval workflow advances through multiple levels idempotently", as
   assert.equal((await d1.DB.prepare("SELECT status FROM hr_leave_requests WHERE id=?").bind(createdData.id).first<any>())?.status, "approved");
 });
 
+test("concurrent leave rejection records exactly one terminal decision", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec("INSERT INTO hr_leave_types(id,code,name,effective_from,created_by,created_at,updated_at) VALUES('lt-reject','annual','سنوية','2026-01-01','own-1','2026-01-01','2026-01-01')");
+  const created = await handleHrLeaveApi(
+    request("/api/hr/leave-requests", {
+      method: "POST",
+      body: JSON.stringify({
+        leaveTypeId: "lt-reject",
+        startAt: "2026-05-01T06:00:00Z",
+        endAt: "2026-05-01T14:00:00Z",
+        reason: "اختبار تنافس الرفض",
+        idempotencyKey: "concurrent-reject-create",
+        approvalSteps: [{ role: "manager" }, { role: "owner" }],
+      }),
+    }),
+    { DB: d1.DB as any },
+    staff,
+    "*",
+  );
+  assert.equal(created?.status, 201);
+  const createdData = await created!.json() as { id: string };
+  const decide = () =>
+    handleHrLeaveApi(
+      request(`/api/hr/leave-requests/${createdData.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: "rejected", reason: "رفض موثق" }),
+      }),
+      { DB: d1.DB as any },
+      manager,
+      "*",
+    );
+  const responses = await Promise.all([decide(), decide()]);
+  assert.equal(responses.filter((response) => response?.status === 200).length, 1);
+  assert.equal(responses.filter((response) => response?.status === 409).length, 1);
+  const requestRow = await d1.DB.prepare(
+    "SELECT status FROM hr_leave_requests WHERE id=?",
+  ).bind(createdData.id).first<any>();
+  assert.equal(requestRow?.status, "rejected");
+  const approvalRows = await d1.DB.prepare(
+    "SELECT COUNT(*) AS count FROM hr_leave_approvals WHERE request_id=? AND status='rejected'",
+  ).bind(createdData.id).first<any>();
+  assert.equal(approvalRows?.count, 1);
+  const eventRows = await d1.DB.prepare(
+    "SELECT COUNT(*) AS count FROM hr_leave_request_events WHERE request_id=? AND to_status='rejected'",
+  ).bind(createdData.id).first<any>();
+  assert.equal(eventRows?.count, 1);
+});
+
 test("approved leave can be split without changing total scheduled minutes and is idempotent", async () => {
   const d1 = createTestDb();
   seed(d1);
@@ -2095,6 +2144,8 @@ test("concurrent request reviewers cannot both transition the same pending reque
       "approved",
       "manager-1",
       reviewedAt,
+      "manager",
+      "قرار مراجعة موثق",
     ),
     transitionPendingRequest(
       d1.DB as unknown as D1Database,
@@ -2102,18 +2153,28 @@ test("concurrent request reviewers cannot both transition the same pending reque
       "rejected",
       "manager-2",
       reviewedAt,
+      "manager",
+      "قرار مراجعة موثق",
     ),
   ]);
   const requestRow = await d1.DB.prepare(
     "SELECT status FROM requests WHERE id='request-review-race'",
   ).first<{ status: string }>();
   const auditRows = await d1.DB.prepare(
-    "SELECT request_id,decision,reviewer_id,reviewed_at FROM request_review_audit WHERE request_id='request-review-race'",
+    `SELECT a.request_id,a.decision,a.reviewer_id,a.reviewed_at,
+            c.previous_status,c.next_status,c.reason,c.actor_role AS reviewer_role
+       FROM request_review_audit a
+       LEFT JOIN request_review_audit_context c ON c.request_id=a.request_id
+      WHERE a.request_id='request-review-race'`,
   ).all<{
     request_id: string;
     decision: string;
     reviewer_id: string;
     reviewed_at: string;
+    previous_status: string | null;
+    next_status: string | null;
+    reason: string | null;
+    reviewer_role: string | null;
   }>();
 
   assert.equal(outcomes.filter(Boolean).length, 1);
@@ -2124,6 +2185,10 @@ test("concurrent request reviewers cannot both transition the same pending reque
   assert.equal(auditRows.results[0].decision, requestRow.status);
   assert.ok(["manager-1", "manager-2"].includes(auditRows.results[0].reviewer_id));
   assert.equal(auditRows.results[0].reviewed_at, reviewedAt);
+  assert.equal(auditRows.results[0].previous_status, "pending");
+  assert.equal(auditRows.results[0].next_status, requestRow.status);
+  assert.equal(auditRows.results[0].reason, "قرار مراجعة موثق");
+  assert.equal(auditRows.results[0].reviewer_role, "manager");
 });
 
 test("request notifications are limited to managers in the employee scope and global owners", async () => {
@@ -2960,3 +3025,31 @@ test("manager HR leave listing reports a database failure instead of returning a
   assert.equal(JSON.stringify(body).includes("forced scoped leave query failure"), false);
 });
 
+
+
+test("employee confirmation is an atomic, auditable request status transition", async () => {
+  const d1 = createTestDb();
+  seed(d1);
+  d1.DB.exec(
+    "INSERT INTO requests(id,employee_id,employee_name,job_number,type,reason,status,created_at,start_date,end_date) VALUES('request-confirm-audit','emp-1','أحمد','100','permission','موعد','approved','2026-12-01T08:00:00.000Z','2026-12-01','2026-12-01')",
+  );
+
+  const response = await handleRequests(
+    new Request("https://hadir.local/api/requests/request-confirm-audit/confirm", { method: "POST" }),
+    { DB: d1.DB as any } as any,
+    { id: "emp-1", role: "staff" },
+    "https://hadir.local",
+  );
+  assert.equal(response?.status, 200);
+  const requestRow = await d1.DB.prepare(
+    "SELECT status FROM requests WHERE id='request-confirm-audit'",
+  ).first<{ status: string }>();
+  assert.equal(requestRow?.status, "confirmed");
+  const event = await d1.DB.prepare(
+    "SELECT previous_status,next_status,actor_id,actor_role FROM request_review_audit_context WHERE request_id='request-confirm-audit' ORDER BY created_at DESC,id DESC LIMIT 1",
+  ).first<any>();
+  assert.equal(event?.previous_status, "approved");
+  assert.equal(event?.next_status, "confirmed");
+  assert.equal(event?.actor_id, "emp-1");
+  assert.equal(event?.actor_role, "staff");
+});

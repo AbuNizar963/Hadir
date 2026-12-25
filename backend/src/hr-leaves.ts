@@ -138,15 +138,17 @@ export function calculateHrLeaveAttachmentExpiry(
 export async function cleanupExpiredHrLeaveAttachments(
   env: Env,
   at = new Date(),
+  limit = 25,
 ) {
   if (!env.LEAVE_ATTACHMENTS)
     return { scanned: 0, deleted: 0, failed: 0, skipped: "R2_NOT_CONFIGURED" };
   const cutoff = at.toISOString();
+  const boundedLimit = Math.max(1, Math.min(200, Math.floor(Number.isFinite(limit) ? limit : 25)));
   let rows: { id: string; objectKey: string }[];
   try {
     const result = await env.DB.prepare(
-      "SELECT id,object_key AS objectKey FROM hr_leave_attachments WHERE deleted_at IS NULL AND expires_at IS NOT NULL AND expires_at<=? ORDER BY expires_at,id LIMIT 200",
-    ).bind(cutoff).all<{ id: string; objectKey: string }>();
+      "SELECT id,object_key AS objectKey FROM hr_leave_attachments WHERE deleted_at IS NULL AND expires_at IS NOT NULL AND expires_at<=? ORDER BY expires_at,id LIMIT ?",
+    ).bind(cutoff, boundedLimit).all<{ id: string; objectKey: string }>();
     rows = result.results || [];
   } catch (error) {
     console.error("[hr-leave-attachments] retention scan failed", error);
@@ -170,7 +172,7 @@ export async function cleanupExpiredHrLeaveAttachments(
       });
     }
   }
-  return { scanned: rows.length, deleted, failed, hasMore: rows.length === 200 };
+  return { scanned: rows.length, deleted, failed, hasMore: rows.length === boundedLimit };
 }
 
 const json = (data: unknown, status = 200, origin = "*") =>
@@ -2028,33 +2030,45 @@ export async function handleHrLeaveApi(
     if (currentApproval.approver_id && currentApproval.approver_id !== actor.id)
       return json({ error: "هذا الطلب موجه لموافق آخر" }, 403, origin);
     if (decision === "rejected") {
-      await env.DB.batch([
+      const rejectionReason = String(body.reason || "").trim() || "تم الرفض";
+      const rejected = await env.DB.batch([
         env.DB.prepare(
-          "UPDATE hr_leave_requests SET status='rejected',version=version+1,updated_at=? WHERE id=? AND status='pending'",
-        ).bind(timestamp, request.id),
+          `UPDATE hr_leave_requests
+              SET status='rejected',version=version+1,updated_at=?
+            WHERE id=? AND status='pending'
+              AND EXISTS (
+                SELECT 1 FROM hr_leave_approvals
+                 WHERE request_id=? AND sequence=? AND status='pending'
+              )`,
+        ).bind(timestamp, request.id, request.id, currentApproval.sequence),
         env.DB.prepare(
-          "UPDATE hr_leave_approvals SET status='rejected',decision_reason=?,approver_id=?,decided_at=? WHERE request_id=? AND sequence=? AND status='pending'",
+          `UPDATE hr_leave_approvals
+              SET status='rejected',decision_reason=?,approver_id=?,decided_at=?
+            WHERE request_id=? AND sequence=? AND status='pending'
+              AND EXISTS (SELECT 1 FROM hr_leave_requests WHERE id=? AND status='rejected')`,
         ).bind(
-          String(body.reason || "").trim() || "تم الرفض",
+          rejectionReason,
           actor.id,
           timestamp,
           request.id,
           currentApproval.sequence,
+          request.id,
         ),
         env.DB.prepare(
-          "INSERT INTO hr_leave_request_events(id,request_id,from_status,to_status,reason,actor_id,idempotency_key,created_at) VALUES(?,?,?,?,?,?,?,?)",
+          `INSERT INTO hr_leave_request_events(id,request_id,from_status,to_status,reason,actor_id,idempotency_key,created_at)
+           SELECT ?,?,'pending','rejected',?,?,?,? WHERE changes()=1`,
         ).bind(
           uid(),
           request.id,
-          "pending",
-          "rejected",
-          String(body.reason || "").trim() || "تم الرفض",
+          rejectionReason,
           actor.id,
           `request-rejected:${request.id}:${request.version}`,
           timestamp,
         ),
       ]);
-      await notifyLeaveDecision(env, request, "rejected", String(body.reason || "").trim() || "تم الرفض");
+      if (!rejected[0]?.meta?.changes || !rejected[1]?.meta?.changes)
+        return json({ error: "تمت معالجة الطلب بواسطة مستخدم آخر؛ حدّث البيانات قبل المحاولة." }, 409, origin);
+      await notifyLeaveDecision(env, request, "rejected", rejectionReason);
       return json({ ok: true, status: "rejected" }, 200, origin);
     }
     const remainingApprovals = await env.DB.prepare(
@@ -2063,31 +2077,34 @@ export async function handleHrLeaveApi(
       .bind(request.id)
       .first<any>();
     if (Number(remainingApprovals?.count || 0) > 1) {
-      await env.DB.prepare(
-        "UPDATE hr_leave_approvals SET status='approved',approver_id=COALESCE(approver_id,?),decided_at=?,decision_reason=? WHERE request_id=? AND sequence=? AND status='pending'",
-      )
-        .bind(
+      const stageApproval = await env.DB.batch([
+        env.DB.prepare(
+          `UPDATE hr_leave_approvals
+              SET status='approved',approver_id=COALESCE(approver_id,?),decided_at=?,decision_reason=?
+            WHERE request_id=? AND sequence=? AND status='pending'
+              AND EXISTS (SELECT 1 FROM hr_leave_requests WHERE id=? AND status='pending')`,
+        ).bind(
           actor.id,
           timestamp,
           String(body.reason || "تمت الموافقة على المرحلة").trim(),
           request.id,
           currentApproval.sequence,
-        )
-        .run();
-      await env.DB.prepare(
-        "INSERT INTO hr_leave_request_events(id,request_id,from_status,to_status,reason,actor_id,idempotency_key,created_at) VALUES(?,?,?,?,?,?,?,?)",
-      )
-        .bind(
+          request.id,
+        ),
+        env.DB.prepare(
+          `INSERT INTO hr_leave_request_events(id,request_id,from_status,to_status,reason,actor_id,idempotency_key,created_at)
+           SELECT ?,?,'pending','pending',?,?,?,? WHERE changes()=1`,
+        ).bind(
           uid(),
           request.id,
-          "pending",
-          "pending",
           `تم اعتماد المرحلة ${currentApproval.sequence}`,
           actor.id,
           `approval:${request.id}:${currentApproval.sequence}:${request.version}`,
           timestamp,
-        )
-        .run();
+        ),
+      ]);
+      if (!stageApproval[0]?.meta?.changes)
+        return json({ error: "تم اعتماد هذه المرحلة مسبقاً أو تغير الطلب؛ حدّث البيانات." }, 409, origin);
       return json(
         {
           ok: true,

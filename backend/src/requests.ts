@@ -106,6 +106,8 @@ export async function transitionPendingRequest(
   status: "approved" | "rejected",
   reviewerId: string,
   reviewedAt: string,
+  reviewerRole = "manager",
+  reason = "",
 ): Promise<boolean> {
   const results = await db.batch([
     db
@@ -116,12 +118,19 @@ export async function transitionPendingRequest(
     db
       .prepare(
         `INSERT INTO request_review_audit
-          (id, request_id, decision, reviewer_id, reviewed_at)
-         SELECT ?, ?, ?, ?, ?
+          (id,request_id,decision,reviewer_id,reviewed_at)
+         SELECT ?,?,?,?,?
          WHERE changes() = 1
          ON CONFLICT(request_id) DO NOTHING`,
       )
       .bind(uid(), requestId, status, reviewerId, reviewedAt),
+    db
+      .prepare(
+        `INSERT INTO request_review_audit_context
+          (id,request_id,previous_status,next_status,reason,actor_id,actor_role,created_at)
+         SELECT ?,?,'pending',?,?,?,?,? WHERE changes() = 1`,
+      )
+      .bind(uid(), requestId, status, reason.slice(0, 500), reviewerId, reviewerRole, reviewedAt),
   ]);
 
   return Number(results[0]?.meta.changes || 0) === 1;
@@ -483,6 +492,11 @@ export async function handleRequests(
         ).bind(uid(), requestId, "approved", actor.id, createdAt),
       );
     }
+    insertStatements.push(
+      env.DB.prepare(
+        "INSERT INTO request_review_audit_context(id,request_id,previous_status,next_status,reason,actor_id,actor_role,created_at) VALUES(?,?,NULL,?,?,?,?,?)",
+      ).bind(uid(), requestId, initialStatus, reason.slice(0, 500), actor.id, actor.role, createdAt),
+    );
     await env.DB.batch(insertStatements);
     if (createdByManager) {
       await refreshEmployeeDailyStatus(env, employee.id, timezone);
@@ -612,6 +626,8 @@ export async function handleRequests(
       status,
       actor.id,
       now(),
+      actor.role,
+      String(body.reason || "").trim(),
     );
     if (!reviewed) {
       return json(
@@ -670,12 +686,18 @@ export async function handleRequests(
       .first<{ startDate: string | null; endDate: string | null }>();
     if (!requestRow)
       return json({ error: "لا يمكن التأكيد قبل موافقة المدير" }, 403, origin);
-    const result = await env.DB.prepare(
-      "UPDATE requests SET status='confirmed' WHERE id=? AND employee_id=? AND status='approved'",
-    )
-      .bind(confirmMatch[1], actor.id)
-      .run();
-    if (!result.meta.changes)
+    const confirmedAt = now();
+    const results = await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE requests SET status='confirmed' WHERE id=? AND employee_id=? AND status='approved'",
+      ).bind(confirmMatch[1], actor.id),
+      env.DB.prepare(
+        `INSERT INTO request_review_audit_context
+          (id,request_id,previous_status,next_status,reason,actor_id,actor_role,created_at)
+         SELECT ?,?,'approved','confirmed','',?,'staff',? WHERE changes()=1`,
+      ).bind(uid(), confirmMatch[1], actor.id, confirmedAt),
+    ]);
+    if (!Number(results[0]?.meta.changes || 0))
       return json({ error: "لا يمكن التأكيد قبل موافقة المدير" }, 403, origin);
     await refreshEmployeeReportFacts(
       env,

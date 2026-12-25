@@ -25,6 +25,7 @@ import { compressProfileImageDataUrl } from "@/lib/imageCompression";
 import { employeeAvatarUrl } from "@/lib/avatarUrl";
 import { resolveEmployeeAttendanceLocation } from "@/lib/attendanceLocation";
 import { normalizeMainLocationSettings } from "@/lib/mainLocationSettings";
+import { recordDiagnostic } from "@/lib/systemDiagnostics";
 
 const API_URL = getBackendApiUrl();
 export const backendEnabled = true;
@@ -218,7 +219,11 @@ async function request<T>(
   const role = roleHint || activeRole();
   const authToken = role ? tokenForRole(role) : token();
   if (authToken) headers.set("authorization", `Bearer ${authToken}`);
-  headers.set("x-request-id", createRequestId());
+  const requestId = createRequestId();
+  const startedAt = Date.now();
+  const method = String(init.method || "GET").toUpperCase();
+  const safePath = path.split(/[?#]/, 1)[0].slice(0, 300);
+  headers.set("x-request-id", requestId);
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 20000);
   try {
@@ -229,6 +234,18 @@ async function request<T>(
       credentials: "include",
       cache: "no-store",
     });
+    const durationMs = Date.now() - startedAt;
+    const responseRequestId = response.headers.get("x-request-id") || requestId;
+    if (durationMs >= 5000) {
+      recordDiagnostic("warning", "API_SLOW_RESPONSE", "استجاب الخادم ببطء.", undefined, {
+        phase: "api.request",
+        operation: `${method} ${safePath}`,
+        route: window.location.pathname,
+        requestId: responseRequestId,
+        durationMs,
+        httpStatus: response.status,
+      });
+    }
     const data: unknown = await response.json().catch(() => ({}));
     if (!response.ok) {
       const error = data as {
@@ -257,18 +274,38 @@ async function request<T>(
     }
     return data as T;
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError")
+    const status = typeof (error as { status?: unknown })?.status === "number"
+      ? Number((error as { status: number }).status)
+      : undefined;
+    const isAbort = error instanceof DOMException && error.name === "AbortError";
+    const isNetwork = error instanceof TypeError ||
+      (error instanceof Error &&
+        (error.message === "Failed to fetch" ||
+          error.message === "Load failed" ||
+          error.message === "NetworkError when attempting to fetch resource."));
+    const isActionableHttpFailure = status === 401 || status === 403 || status === 408 || status === 409 || status === 429 || (status !== undefined && status >= 500);
+    if (isAbort || isNetwork || isActionableHttpFailure) {
+      recordDiagnostic(
+        status === 401 || status === 403 || status === 408 || status === 409 || status === 429 ? "warning" : "error",
+        isAbort ? "API_REQUEST_TIMEOUT" : isNetwork ? "API_NETWORK_UNAVAILABLE" : `API_HTTP_${status}`,
+        isAbort ? "انتهت مهلة طلب الخادم." : isNetwork ? "تعذر الوصول إلى خادم حاضر." : "رفض الخادم إكمال الطلب.",
+        error,
+        {
+          phase: "api.request",
+          operation: `${method} ${safePath}`,
+          route: window.location.pathname,
+          requestId: (error as { requestId?: string })?.requestId || requestId,
+          durationMs: Date.now() - startedAt,
+          httpStatus: status,
+        },
+      );
+    }
+    if (isAbort)
       throw new Error(
         "انتهت مهلة الاتصال بخادم حاضر. سيتم إعادة المحاولة تلقائيًا عند عودة الاتصال.",
         { cause: error },
       );
-    if (
-      error instanceof TypeError ||
-      (error instanceof Error &&
-        (error.message === "Failed to fetch" ||
-          error.message === "Load failed" ||
-          error.message === "NetworkError when attempting to fetch resource."))
-    )
+    if (isNetwork)
       throw new Error(
         `تعذر الاتصال بخادم حاضر (${API_URL}). تحقق من اتصال الإنترنت وCloudflare Worker.`,
         { cause: error },
