@@ -35,7 +35,7 @@ const SENSITIVE_KEY = /(authorization|bearer|cookie|password|passwd|token|secret
 const SENSITIVE_VALUE = /(?:bearer\s+|token\s*[=:]\s*|password\s*[=:]\s*|passwd\s*[=:]\s*|secret\s*[=:]\s*|api[-_]?key\s*[=:]\s*|cookie\s*:\s*|x-api-key\s*:\s*|client_secret\s*[=:]\s*|private_key\s*[=:]\s*)[^\s,;]+/gi;
 const EMAIL_VALUE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
 const IPV4_VALUE = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
-const PHONE_VALUE = /(?<![A-Za-z0-9])(?:\+?\d[\d ().-]{7,}\d)(?![A-Za-z0-9])/g;
+const PHONE_VALUE = /(?<![A-Za-z0-9])(?:\\+?[0-9٠-٩۰-۹][0-9٠-٩۰-۹ ().-]{7,}[0-9٠-٩۰-۹])(?![A-Za-z0-9])/g;
 const SAFE_CONTEXT_KEYS = new Set([
   "phase", "operation", "route", "page", "requestId", "durationMs",
   "actorRole", "service", "status", "httpStatus", "retryCount",
