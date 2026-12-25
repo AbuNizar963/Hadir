@@ -134,12 +134,14 @@ test("diagnostics remove personal identifiers, URL query data, and unapproved co
       employeeId: "employee-secret",
       arbitraryPayload: { note: "must-not-persist" },
       httpStatus: 503,
+      source: "https://hadir.local/assets/main.js?employeeId=employee-secret",
     },
   );
   const serialized = JSON.stringify(entry);
   assert.doesNotMatch(serialized, /person@example.com|192\\.168\\.1\\.20|532 123 45 67|٠٥٣٢١٢٣٤٥٦|employee-secret|اسم موظف خاص|must-not-persist/);
   assert.equal(entry.route, "/manager/audit");
   assert.equal(entry.context?.httpStatus, 503);
+  assert.equal(entry.context?.source, "/assets/main.js");
   assert.equal("employeeName" in (entry.context || {}), false);
   assert.equal("arbitraryPayload" in (entry.context || {}), false);
   assert.equal(entry.requestId, "req_12345678");
