@@ -481,7 +481,13 @@ const EmployeeRow = memo(function EmployeeRow({
           {row.employeeName}
         </span>
         <span className="mt-0.5 block text-[10px] opacity-70">
-          {row.scheduleType === "ROTATION" ? "تناوبي" : "ثابت"}
+          {(() => {
+            const scheduleType = String(row.scheduleType || "").trim().toUpperCase();
+            if (scheduleType === "ROTATION") return "تناوبي";
+            if (scheduleType === "ADMIN" || scheduleType === "FIXED") return "ثابت";
+            if (scheduleType === "UNVERIFIED") return "غير موثق";
+            return "نوع الدوام غير محدد";
+          })()}
           {row.jobNumber ? ` · ${row.jobNumber}` : ""}
         </span>
       </div>
