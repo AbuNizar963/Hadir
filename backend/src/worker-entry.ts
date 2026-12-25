@@ -422,11 +422,14 @@ export default {
     if (typeof (base as any).scheduled === "function")
       await (base as any).scheduled(controller, env, ctx);
 
-    // Keep user-facing notification checks on the five-minute lane.
-    // Maintenance work is staggered across three lanes to avoid stacking
-    // queue scans, D1 batches and R2 operations in one CPU-limited invocation.
+    // Keep anomaly notifications on the five-minute lane. Roster snapshots
+    // are more expensive, so refresh them only on the first 15-minute lane.
+    const maintenanceMinute = new Date(controller.scheduledTime).getUTCMinutes();
+    const maintenanceLane = maintenanceMinute % 15;
     ctx.waitUntil(
-      runSecondaryAttendanceNotifications(env)
+      runSecondaryAttendanceNotifications(env, new Date(), {
+        includeRoster: maintenanceLane === 0,
+      })
         .then((result) => {
           if (result.anomalyNotifications + result.rosterNotifications > 0)
             console.log("[attendance-notifications:secondary]", JSON.stringify(result));
@@ -450,9 +453,6 @@ export default {
           console.error("[notification-outbox] failed", error),
         ),
     );
-
-    const maintenanceMinute = new Date(controller.scheduledTime).getUTCMinutes();
-    const maintenanceLane = maintenanceMinute % 15;
 
     if (maintenanceLane === 0) {
       ctx.waitUntil(
