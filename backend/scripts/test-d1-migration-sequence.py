@@ -170,11 +170,12 @@ def verify_worker_deployment_migration_gate() -> None:
         "0063_profile_image_cleanup_queue.sql",
         "0064_employee_edit_concurrency.sql",
         "0065_daily_roster_templates_scope.sql",
+        "0066_request_review_audit_context.sql",
     ]
     require(
         configured == required,
         "deploy-api.yml migration preflight must require every runtime migration "
-        "from 0036 through 0050 plus 0052-0065, while leaving optional historical "
+        "from 0036 through 0050 plus 0052-0066, while leaving optional historical "
         "index cleanup 0051 outside the Worker runtime gate; "
         f"configured={configured}, required={required}",
     )
@@ -193,6 +194,7 @@ def verify_worker_deployment_migration_gate() -> None:
         "0063_profile_image_cleanup_queue.sql",
         "0064_employee_edit_concurrency.sql",
         "0065_daily_roster_templates_scope.sql",
+        "0066_request_review_audit_context.sql",
     ):
         require(
             production_migration_workflow.count(f'"{migration}"') == 2,
@@ -1033,6 +1035,21 @@ def main() -> None:
         f"0044 attendance fact columns missing: {sorted(required_fact_columns - fact_columns)}",
     )
     print("0044 attendance excused-minute columns: OK.")
+
+    stage_review_context = stage_dir / "0066_request_review_audit_context.sql"
+    require(stage_review_context.is_file(), "Missing staged 0066 request review audit context migration")
+    require(
+        stage_review_context.read_text(encoding="utf-8")
+        == (MIGRATIONS / "0066_request_review_audit_context.sql").read_text(encoding="utf-8"),
+        "0066 production and stage migrations differ",
+    )
+    db.exec((MIGRATIONS / "0066_request_review_audit_context.sql").read_text(encoding="utf-8"))
+    review_context_columns = set(table_columns(db, "request_review_audit_context"))
+    require(
+        {"request_id", "previous_status", "next_status", "reason", "reviewer_role", "created_at"}
+        <= review_context_columns,
+        "0066 request review audit context columns are incomplete",
+    )
 
     # Seed rows and prove all immutability triggers introduced by the tail work.
     immutable_rows = [
