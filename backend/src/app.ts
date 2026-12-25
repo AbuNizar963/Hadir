@@ -888,7 +888,7 @@ export default {
              SELECT ?,?,
                     CASE WHEN ?=1 THEN NULL ELSE (SELECT value FROM settings WHERE key=?) END,
                     CASE WHEN ?=1 THEN NULL ELSE ? END,
-                    ?,?,?,?,?,?
+                    ?,?,?,?,?
               WHERE (SELECT value FROM settings WHERE key=?) IS NOT ?`,
           ).bind(
             uid(),
