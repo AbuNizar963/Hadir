@@ -257,6 +257,7 @@ export function recordDiagnostic(
         };
         existing.splice(duplicateIndex, 1);
         localStorage.setItem(KEY, JSON.stringify([aggregated, ...existing].slice(0, MAX_ENTRIES)));
+        reportDiagnosticSafely(aggregated);
         return aggregated;
       }
       entry.count = 1;
