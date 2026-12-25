@@ -1058,7 +1058,7 @@ def main() -> None:
     )
     review_context_columns = set(table_columns(db, "request_review_audit_context"))
     require(
-        {"request_id", "previous_status", "next_status", "reason", "reviewer_role", "created_at"}
+        {"id", "request_id", "previous_status", "next_status", "reason", "actor_id", "actor_role", "created_at"}
         <= review_context_columns,
         "0066 request review audit context columns are incomplete",
     )
