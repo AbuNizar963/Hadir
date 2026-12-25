@@ -31,8 +31,16 @@ const KEY = "hadir_diagnostics_v1";
 const MAX_ENTRIES = 300;
 const MAX_TEXT = 4000;
 const DEDUPE_WINDOW_MS = 60_000;
-const SENSITIVE_KEY = /(authorization|bearer|cookie|password|passwd|token|secret|api[-_]?key|session|credential|private[-_]?key)/i;
+const SENSITIVE_KEY = /(authorization|bearer|cookie|password|passwd|token|secret|api[-_]?key|session|credential|private[-_]?key|email|phone|mobile|employee(name|id|number)|job(number)?|address|latitude|longitude|gps|qr(code)?|fingerprint|ip(address)?)/i;
 const SENSITIVE_VALUE = /(?:bearer\s+|token\s*[=:]\s*|password\s*[=:]\s*|passwd\s*[=:]\s*|secret\s*[=:]\s*|api[-_]?key\s*[=:]\s*|cookie\s*:\s*|x-api-key\s*:\s*|client_secret\s*[=:]\s*|private_key\s*[=:]\s*)[^\s,;]+/gi;
+const EMAIL_VALUE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
+const IPV4_VALUE = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
+const PHONE_VALUE = /(?<![A-Za-z0-9])(?:\+?\d[\d ().-]{7,}\d)(?![A-Za-z0-9])/g;
+const SAFE_CONTEXT_KEYS = new Set([
+  "phase", "operation", "route", "page", "requestId", "durationMs",
+  "actorRole", "service", "status", "httpStatus", "retryCount",
+  "online", "visibilityState", "workerVersion", "source", "line", "column",
+]);
 let installed = false;
 
 function clip(value: string): string {
@@ -52,9 +60,9 @@ function safeRoute(value: unknown): string | undefined {
   const raw = value.trim();
   try {
     const parsed = new URL(raw, typeof window !== "undefined" ? window.location.origin : "https://hadir.invalid");
-    return clip(parsed.pathname.replace(/\\/{2,}/g, "/").slice(0, 300));
+    return clip(parsed.pathname.replace(/\/{2,}/g, "/").slice(0, 300));
   } catch {
-    return clip(raw.split(/[?#]/, 1)[0].replace(/[^\\p{L}\\p{N}/._-]/gu, "").slice(0, 300));
+    return clip(raw.split(/[?#]/, 1)[0].replace(/[^\p{L}\p{N}/._-]/gu, "").slice(0, 300));
   }
 }
 
