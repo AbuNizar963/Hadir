@@ -34,8 +34,19 @@ export function normalizeRequestId(value: string | null | undefined): string {
   return `req_${crypto.randomUUID().replace(/-/g, "")}`;
 }
 
-const SECRET_KEY = /(authorization|cookie|password|passwd|token|secret|api[-_]?key|client[-_]?secret|private[-_]?key|credential|session)/i;
+const SECRET_KEY = /(authorization|cookie|password|passwd|token|secret|api[-_]?key|client[-_]?secret|private[-_]?key|credential|session|email|phone|mobile|employee(name|id|number)|job(number)?|address|latitude|longitude|gps|qr(code)?|fingerprint|ip(address)?)/i;
 const SECRET_VALUE = /(?:bearer\s+|token\s*[=:]\s*|password\s*[=:]\s*|passwd\s*[=:]\s*|secret\s*[=:]\s*|api[-_]?key\s*[=:]\s*|cookie\s*:\s*|x-api-key\s*:\s*|client_secret\s*[=:]\s*|private_key\s*[=:]\s*)[^\s,;]+/gi;
+const EMAIL_VALUE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
+const IPV4_VALUE = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
+const PHONE_VALUE = /(?<![A-Za-z0-9])(?:\+?\d[\d ().-]{7,}\d)(?![A-Za-z0-9])/g;
+
+function sanitizeDiagnosticText(value: string): string {
+  return value.slice(0, 4000)
+    .replace(SECRET_VALUE, "[REDACTED]")
+    .replace(EMAIL_VALUE, "[REDACTED_EMAIL]")
+    .replace(IPV4_VALUE, "[REDACTED_IP]")
+    .replace(PHONE_VALUE, "[REDACTED_PHONE]");
+}
 
 export function redactDiagnosticValue(value: unknown, seen = new WeakSet<object>()): unknown {
   if (value === null || value === undefined || typeof value === "number" || typeof value === "boolean") return value;
