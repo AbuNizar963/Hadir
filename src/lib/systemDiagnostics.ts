@@ -40,7 +40,43 @@ function clip(value: string): string {
 }
 
 function safeText(value: string): string {
-  return clip(value.replace(SENSITIVE_VALUE, "[REDACTED]"));
+  return clip(value
+    .replace(SENSITIVE_VALUE, "[REDACTED]")
+    .replace(EMAIL_VALUE, "[REDACTED_EMAIL]")
+    .replace(IPV4_VALUE, "[REDACTED_IP]")
+    .replace(PHONE_VALUE, "[REDACTED_PHONE]"));
+}
+
+function safeRoute(value: unknown): string | undefined {
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  const raw = value.trim();
+  try {
+    const parsed = new URL(raw, typeof window !== "undefined" ? window.location.origin : "https://hadir.invalid");
+    return clip(parsed.pathname.replace(/\\/{2,}/g, "/").slice(0, 300));
+  } catch {
+    return clip(raw.split(/[?#]/, 1)[0].replace(/[^\\p{L}\\p{N}/._-]/gu, "").slice(0, 300));
+  }
+}
+
+function sanitizeContext(context?: DiagnosticContext): DiagnosticContext | undefined {
+  if (!context) return undefined;
+  const sanitized = redact(context) as DiagnosticContext;
+  const output: DiagnosticContext = {};
+  for (const [key, value] of Object.entries(sanitized)) {
+    if (!SAFE_CONTEXT_KEYS.has(key) || key === "stack" || key === "componentStack") continue;
+    if (key === "route") {
+      const route = safeRoute(value);
+      if (route) output.route = route;
+      continue;
+    }
+    if (key === "durationMs" || key === "line" || key === "column" || key === "httpStatus" || key === "retryCount") {
+      if (typeof value === "number" && Number.isFinite(value)) output[key] = Math.max(0, Math.min(value, 86400000));
+      continue;
+    }
+    if (typeof value === "string") output[key] = safeText(value).slice(0, 300);
+    else if (typeof value === "boolean") output[key] = value;
+  }
+  return output;
 }
 
 function redact(value: unknown, seen = new WeakSet<object>()): unknown {
@@ -113,14 +149,7 @@ export function recordDiagnostic(
   context?: DiagnosticContext,
 ): DiagnosticEntry {
   const normalized = normalizeError(error);
-  const redactedContext = context ? (redact(context) as DiagnosticContext) : undefined;
-  const safeContext = redactedContext
-    ? Object.fromEntries(
-        Object.entries(redactedContext).filter(
-          ([key]) => key !== "stack" && key !== "componentStack",
-        ),
-      )
-    : undefined;
+  const safeContext = sanitizeContext(context);
   const entry: DiagnosticEntry = {
     schemaVersion: 1,
     service: "frontend",
@@ -130,10 +159,11 @@ export function recordDiagnostic(
     outcome: level === "error" ? "failed" : level === "warning" ? "partial" : "success",
     errorName: normalized.name,
     id: createId(), timestamp: new Date().toISOString(), level,
-    code: clip(String(code || "UNKNOWN_ERROR")), message: clip(String(message || normalized.message)),
+    code: /^[A-Z0-9_.:-]{1,80}$/i.test(String(code || "")) ? String(code) : "UNKNOWN_ERROR",
+    message: safeText(String(message || normalized.message)),
     errorMessage: normalized.message,
     name: normalized.name,
-    route: typeof safeContext?.route === "string" ? safeContext.route : undefined,
+    route: safeRoute(safeContext?.route),
     page: typeof safeContext?.page === "string" ? safeContext.page : undefined,
     operation: typeof safeContext?.operation === "string" ? safeContext.operation : undefined,
     requestId: typeof safeContext?.requestId === "string" ? safeContext.requestId : normalized.message.match(/\breq_[a-zA-Z0-9_-]{8,64}\b/)?.[0],
