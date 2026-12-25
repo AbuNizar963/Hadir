@@ -1043,7 +1043,19 @@ def main() -> None:
         == (MIGRATIONS / "0066_request_review_audit_context.sql").read_text(encoding="utf-8"),
         "0066 production and stage migrations differ",
     )
+    db.execute(
+        "INSERT INTO request_review_audit(id,request_id,decision,reviewer_id,reviewed_at) VALUES(?,?,?,?,?)",
+        ("review-audit-legacy", "review-audit-legacy-request", "approved", "legacy-reviewer", "2026-12-01T00:00:00.000Z"),
+    )
     db.exec((MIGRATIONS / "0066_request_review_audit_context.sql").read_text(encoding="utf-8"))
+    preserved_review = db.execute(
+        "SELECT decision,reviewer_id,reviewed_at FROM request_review_audit WHERE id=?",
+        ("review-audit-legacy",),
+    ).fetchone()
+    require(
+        preserved_review == ("approved", "legacy-reviewer", "2026-12-01T00:00:00.000Z"),
+        f"0066 rewrote existing request review history: {preserved_review}",
+    )
     review_context_columns = set(table_columns(db, "request_review_audit_context"))
     require(
         {"request_id", "previous_status", "next_status", "reason", "reviewer_role", "created_at"}
