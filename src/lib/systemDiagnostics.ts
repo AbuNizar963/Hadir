@@ -1,3 +1,4 @@
+import { getBackendApiUrl } from "@/lib/apiUrl";
 export type DiagnosticLevel = "error" | "warning" | "info";
 export type DiagnosticEntry = {
   schemaVersion: 1;
@@ -163,6 +164,51 @@ function createId(): string {
   catch { return String(Date.now()); }
 }
 
+
+const REPORTABLE_CODES = new Set([
+  "API_NETWORK_UNAVAILABLE", "API_SLOW_RESPONSE", "API_REQUEST_TIMEOUT",
+  "WORKER_UNHANDLED_ERROR", "D1_OPERATION_FAILED", "R2_OPERATION_FAILED",
+  "APP_RENDER_ERROR",
+]);
+const reportCooldown = new Map<string, number>();
+function reportDiagnosticSafely(entry: DiagnosticEntry): void {
+  if (entry.level !== "error" || !REPORTABLE_CODES.has(entry.code) || typeof window === "undefined") return;
+  const apiUrl = getBackendApiUrl();
+  if (!apiUrl) return;
+  const adminToken = localStorage.getItem("hadir.api.token.admin") || "";
+  const employeeToken = localStorage.getItem("hadir.api.token.employee") || "";
+  const authToken = adminToken || employeeToken;
+  if (!authToken) return;
+  const key = [entry.code, entry.phase, entry.operation || "", entry.route || ""].join("|");
+  const now = Date.now();
+  const previous = reportCooldown.get(key) || 0;
+  if (now - previous < DEDUPE_WINDOW_MS) return;
+  reportCooldown.set(key, now);
+  if (reportCooldown.size > 200) {
+    for (const [storedKey, timestamp] of reportCooldown) {
+      if (now - timestamp > DEDUPE_WINDOW_MS) reportCooldown.delete(storedKey);
+    }
+  }
+  const payload = {
+    code: entry.code,
+    phase: entry.phase,
+    operation: entry.operation || "unknown",
+    route: entry.route || window.location.pathname,
+    requestId: entry.requestId,
+    durationMs: entry.durationMs,
+  };
+  void fetch(`${apiUrl.replace(/\\/$/, "")}/api/diagnostics/events`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${authToken}` },
+    credentials: "include",
+    cache: "no-store",
+    body: JSON.stringify(payload),
+    keepalive: true,
+  }).catch(() => {
+    // Local diagnostics remain available; reporting must never recurse or break the app.
+  });
+}
+
 export function recordDiagnostic(
   level: DiagnosticLevel,
   code: string,
@@ -222,6 +268,7 @@ export function recordDiagnostic(
   } catch {
     // Diagnostics must never become a second application failure.
   }
+  reportDiagnosticSafely(entry);
   return entry;
 }
 
