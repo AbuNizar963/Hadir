@@ -130,6 +130,25 @@ export function validateSchedule(schedule: WorkSchedule): ScheduleIssue[] {
       ) {
         issues.push({ code: "ROTATION_DURATION_INVALID", message: "مدة مناوبة التناوب غير صالحة", severity: "ERROR" });
       }
+      if (typeof rotation.dailyAttendanceEnabled !== "boolean") {
+        issues.push({ code: "ROTATION_DAILY_ATTENDANCE_FLAG_INVALID", message: "حالة الحضور اليومي في نسخة المناوبة غير محددة", severity: "ERROR" });
+      }
+      if (
+        !Number.isInteger(rotation.dailyAttendanceGraceMinutes) ||
+        Number(rotation.dailyAttendanceGraceMinutes) < 0 ||
+        Number(rotation.dailyAttendanceGraceMinutes) > 180
+      ) {
+        issues.push({ code: "ROTATION_DAILY_ATTENDANCE_GRACE_INVALID", message: "سماحية الحضور اليومي في نسخة المناوبة غير صالحة", severity: "ERROR" });
+      }
+      if (
+        rotation.dailyAttendanceTime != null &&
+        !isTime(rotation.dailyAttendanceTime)
+      ) {
+        issues.push({ code: "ROTATION_DAILY_ATTENDANCE_TIME_INVALID", message: "وقت الحضور اليومي في نسخة المناوبة غير صالح", severity: "ERROR" });
+      }
+      if (rotation.dailyAttendanceEnabled === true && !isTime(rotation.dailyAttendanceTime)) {
+        issues.push({ code: "ROTATION_DAILY_ATTENDANCE_TIME_REQUIRED", message: "وقت الحضور اليومي مطلوب عند تفعيل الحضور اليومي", severity: "ERROR" });
+      }
     }
   } else {
     if (!Array.isArray(schedule.segments) || schedule.segments.length === 0) {
