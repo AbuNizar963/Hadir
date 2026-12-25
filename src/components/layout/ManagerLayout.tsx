@@ -1256,6 +1256,10 @@ export default function ManagerLayout({
                         onClick={async () => {
                           await handleReadNotification(notification.id);
                           setShowNotifications(false);
+                          if (notification.title === "تنبيه صحة النظام") {
+                            openDiagnostics();
+                            return;
+                          }
                           const route = notificationRoute(notification);
                           if (route) nav(route);
                         }}
@@ -1319,7 +1323,7 @@ export default function ManagerLayout({
             <div className="mb-4 flex items-center justify-between gap-3">
               <div>
                 <div className="text-xs font-bold mono text-primary">
-                  DIAGNOSTICS · OWNER ONLY
+                  DIAGNOSTICS · MANAGER ACCESS
                 </div>
                 <h2 id="manager-diagnostics-title" className="mt-1 text-xl font-extrabold">
                   سجل أخطاء النظام
