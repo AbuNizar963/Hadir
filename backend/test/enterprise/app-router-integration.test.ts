@@ -1186,6 +1186,13 @@ test("global settings are read-only to managers and never expose secret settings
       last_seen_at TEXT NOT NULL,
       revoked_at TEXT
     );
+    CREATE TABLE IF NOT EXISTS locations (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      lat REAL,
+      lng REAL,
+      radius_meters INTEGER
+    );
     INSERT INTO admin_accounts(id,username,password_hash,name,role,active,organization_id,created_at)
       VALUES('settings-manager','settings-manager','hash','مدير الإعدادات','manager',1,'org-settings','2026-01-01T00:00:00.000Z');
     INSERT INTO settings(key,value) VALUES
