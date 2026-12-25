@@ -210,6 +210,7 @@ export default {
           "employee_lifecycle_events",
           "settings_audit_log",
           "request_review_audit",
+          "request_review_audit_context",
           "request_time_intervals",
         ].filter((table) => !tables.has(table));
         for (const [table, column] of columnChecks) {
@@ -256,6 +257,7 @@ export default {
               "organization-server-clock-v1",
               "versioned-settings-audit-v1",
               "request-review-audit-v1",
+              "request-review-audit-context-v1",
               "permission-time-intervals-v1",
               "employee-attendance-policy-v1",
             ],
