@@ -842,6 +842,11 @@ export default {
       ]);
       const out: any = {};
       for (const r of rows.results || []) {
+        if (r.key === "ownerPasswordHash") continue;
+        if (
+          actor.role !== "owner" &&
+          /(password|secret|token|api[_-]?key|private[_-]?key|credential)/i.test(String(r.key))
+        ) continue;
         try {
           out[r.key] = JSON.parse(r.value);
         } catch {
@@ -856,8 +861,8 @@ export default {
       return json(normalizedSettings, 200, origin);
     }
     if (path === "/api/settings" && req.method === "PUT") {
-      if (!actor || !["owner", "manager"].includes(actor.role))
-        return json({ error: "المالك أو المدير فقط" }, 403, origin);
+      if (!actor || actor.role !== "owner")
+        return json({ error: "تعديل إعدادات النظام العامة متاح لمالك النظام فقط." }, 403, origin);
       const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
       if (Object.prototype.hasOwnProperty.call(b, "timezone"))
         return json(
