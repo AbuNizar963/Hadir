@@ -72,7 +72,7 @@ function sanitizeContext(context?: DiagnosticContext): DiagnosticContext | undef
   const output: DiagnosticContext = {};
   for (const [key, value] of Object.entries(sanitized)) {
     if (!SAFE_CONTEXT_KEYS.has(key) || key === "stack" || key === "componentStack") continue;
-    if (key === "route") {
+    if (key === "route" || key === "source") {
       const route = safeRoute(value);
       if (route) output.route = route;
       continue;
