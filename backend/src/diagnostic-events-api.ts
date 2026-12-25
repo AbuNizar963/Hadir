@@ -112,7 +112,7 @@ export async function handleDiagnosticEvents(
   const code = boundedText(body.code, 80);
   if (!codePattern.test(code) || !Object.prototype.hasOwnProperty.call(DIAGNOSTIC_CODES, code)) return json({ error: "رمز التشخيص غير معتمد" }, 400);
   const definition = DIAGNOSTIC_CODES[code as keyof typeof DIAGNOSTIC_CODES];
-  const phase = boundedText(body.phase, 80) || "frontend";
+  const phase = boundedText(body.phase, 80).replace(/[^A-Za-z0-9_.:-]/g, "").slice(0, 80) || "frontend";
   const operation = safeOperation(body.operation) || "unknown";
   const route = safeRoute(body.route);
   const requestId = boundedText(body.requestId, 80);
