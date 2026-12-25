@@ -664,7 +664,7 @@ export default function ManagerLayout({
     const apiUrl = getBackendApiUrl();
     const authToken = localStorage.getItem("hadir.api.token.admin") || "";
     if (!apiUrl || !authToken) return;
-    void fetch(`${apiUrl.replace(/\\/$/, "")}/api/diagnostics/events`, {
+    void fetch(`${apiUrl.replace(/\/$/, "")}/api/diagnostics/events`, {
       headers: { authorization: `Bearer ${authToken}` },
       credentials: "include",
       cache: "no-store",
