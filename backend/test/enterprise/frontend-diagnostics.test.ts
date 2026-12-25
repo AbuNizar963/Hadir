@@ -125,7 +125,7 @@ test("diagnostics remove personal identifiers, URL query data, and unapproved co
     "error",
     "PRIVACY_BOUNDARY",
     "تعذر الاتصال",
-    new Error("contact person@example.com from 192.168.1.20 or +90 532 123 45 67"),
+    new Error("contact person@example.com from 192.168.1.20 or +90 532 123 45 67 or ٠٥٣٢١٢٣٤٥٦"),
     {
       route: "/manager/audit?employeeId=employee-secret&token=secret",
       operation: "backend.request",
@@ -137,7 +137,7 @@ test("diagnostics remove personal identifiers, URL query data, and unapproved co
     },
   );
   const serialized = JSON.stringify(entry);
-  assert.doesNotMatch(serialized, /person@example.com|192\\.168\\.1\\.20|532 123 45 67|employee-secret|اسم موظف خاص|must-not-persist/);
+  assert.doesNotMatch(serialized, /person@example.com|192\\.168\\.1\\.20|532 123 45 67|٠٥٣٢١٢٣٤٥٦|employee-secret|اسم موظف خاص|must-not-persist/);
   assert.equal(entry.route, "/manager/audit");
   assert.equal(entry.context?.httpStatus, 503);
   assert.equal("employeeName" in (entry.context || {}), false);
