@@ -1,4 +1,4 @@
-import { DIAGNOSTIC_CODES, redactDiagnosticValue } from "./diagnostics";
+import { DIAGNOSTIC_CODES } from "./diagnostics";
 import { enqueueNotification } from "./notification-outbox";
 
 type DiagnosticActor = { id: string; role: string; organizationId?: string | null };
