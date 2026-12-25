@@ -71,7 +71,7 @@ export async function handleDiagnosticEvents(
   if (url.pathname.replace(/\/$/, "") !== "/api/diagnostics/events") return null;
   const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": origin },
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": origin, "access-control-allow-credentials": "true", "access-control-allow-headers": "content-type, authorization, x-device-id", "access-control-allow-methods": "GET,POST,PATCH,PUT,DELETE,OPTIONS", "vary": "Origin" },
   });
   if (!actor || !allowedRoles.has(actor.role)) return json({ error: "غير مصرح" }, 401);
   if (req.method === "GET") {
