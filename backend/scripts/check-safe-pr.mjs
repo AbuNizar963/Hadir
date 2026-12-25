@@ -339,6 +339,22 @@ DROP TRIGGER IF EXISTS trg_attendance_reporting_source_after_events_update;
         && actualNotificationApprovalTriggers.length === notificationApprovalTriggerStatements.length
         && notificationApprovalTriggerEnds === notificationApprovalTriggerStatements.length
         && notificationApprovalTriggerStatements.every((expected) => actualNotificationApprovalTriggers.includes(expected));
+      const requestReviewContextTriggerStatements = [
+        "CREATE TRIGGER IF NOT EXISTS request_review_audit_context_immutable_update BEFORE UPDATE ON request_review_audit_context FOR EACH ROW BEGIN SELECT RAISE(ABORT, 'request review audit context is append-only')",
+        "CREATE TRIGGER IF NOT EXISTS request_review_audit_context_immutable_delete BEFORE DELETE ON request_review_audit_context FOR EACH ROW BEGIN SELECT RAISE(ABORT, 'request review audit context is append-only')",
+      ];
+      const actualRequestReviewContextTriggers = statements
+        .map(normalizeStatement)
+        .filter((statement) => statement.startsWith("CREATE TRIGGER IF NOT EXISTS request_review_audit_context_"));
+      const requestReviewContextTriggerEnds = statements
+        .map(normalizeStatement)
+        .filter((statement) => statement === "END").length;
+      const safeRequestReviewContextTriggers = productionName === "0066_request_review_audit_context.sql"
+        && stageName === productionName
+        && productionSql === stageSql
+        && actualRequestReviewContextTriggers.length === requestReviewContextTriggerStatements.length
+        && requestReviewContextTriggerEnds === requestReviewContextTriggerStatements.length
+        && requestReviewContextTriggerStatements.every((expected) => actualRequestReviewContextTriggers.includes(expected));
       const notificationSeedStatements = statements
         .map(normalizeStatement)
         .filter((statement) =>
@@ -425,6 +441,8 @@ DROP TRIGGER IF EXISTS trg_attendance_reporting_source_after_events_update;
             && (cancellationTriggerStatements.includes(normalized) || normalized === "END"))
           || (safeNotificationApprovalTriggers
             && (notificationApprovalTriggerStatements.includes(normalized) || normalized === "END"))
+          || (safeRequestReviewContextTriggers
+            && (requestReviewContextTriggerStatements.includes(normalized) || normalized === "END"))
           || (safeNotificationSeed
             && notificationSeedStatements.includes(normalized))
           || (safeEmployeeEditConcurrency
