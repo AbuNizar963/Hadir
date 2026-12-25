@@ -1,14 +1,16 @@
--- Store complete request-review transition context additively. The existing
+-- Store complete request status-transition context additively. The existing
 -- request_review_audit table remains the immutable decision ledger; this
--- companion table avoids altering legacy schemas or rewriting prior decisions.
+-- companion event table records creation, review and employee confirmation.
 CREATE TABLE IF NOT EXISTS request_review_audit_context (
-  request_id TEXT PRIMARY KEY,
+  id TEXT PRIMARY KEY,
+  request_id TEXT NOT NULL,
   previous_status TEXT,
-  next_status TEXT NOT NULL CHECK (next_status IN ('approved','rejected')),
+  next_status TEXT NOT NULL CHECK (next_status IN ('pending','approved','rejected','confirmed')),
   reason TEXT NOT NULL DEFAULT '',
-  reviewer_role TEXT NOT NULL,
+  actor_id TEXT NOT NULL,
+  actor_role TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_request_review_audit_context_created
-  ON request_review_audit_context(created_at DESC, request_id);
+CREATE INDEX IF NOT EXISTS idx_request_review_audit_context_request
+  ON request_review_audit_context(request_id, created_at, id);
