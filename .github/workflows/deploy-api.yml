@@ -208,6 +208,7 @@ jobs:
               "0063_profile_image_cleanup_queue.sql",
               "0064_employee_edit_concurrency.sql",
               "0065_daily_roster_templates_scope.sql",
+              "0066_request_review_audit_context.sql",
           ]
           missing = [name for name in expected if name not in applied]
           if missing:
