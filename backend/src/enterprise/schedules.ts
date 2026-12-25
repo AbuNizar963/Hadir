@@ -65,13 +65,34 @@ export function normalizeScheduleForAssignment(
   const rotation = schedule.rotation;
   const hasOwn = (key: keyof typeof rotation) =>
     Object.prototype.hasOwnProperty.call(rotation, key);
+  const hasDefault = (key: keyof RotationAttendanceDefaults) =>
+    Object.prototype.hasOwnProperty.call(defaults, key);
+
+  // Never infer an employee's attendance policy from an absent database value.
+  // The API must supply a complete employee snapshot when the schedule omits it.
+  if (
+    typeof rotation.dailyAttendanceEnabled !== "boolean" &&
+    !hasDefault("dailyAttendanceEnabled")
+  ) {
+    throw new Error("ROTATION_DAILY_ATTENDANCE_DEFAULTS_MISSING");
+  }
+  if (
+    !hasOwn("dailyAttendanceGraceMinutes") &&
+    !hasDefault("dailyAttendanceGraceMinutes")
+  ) {
+    throw new Error("ROTATION_DAILY_ATTENDANCE_DEFAULTS_MISSING");
+  }
+  if (!hasOwn("dailyAttendanceTime") && !hasDefault("dailyAttendanceTime")) {
+    throw new Error("ROTATION_DAILY_ATTENDANCE_DEFAULTS_MISSING");
+  }
+
   const dailyAttendanceEnabled =
     typeof rotation.dailyAttendanceEnabled === "boolean"
       ? rotation.dailyAttendanceEnabled
-      : Number(defaults.dailyAttendanceEnabled ?? 0) === 1;
+      : Number(defaults.dailyAttendanceEnabled) === 1;
   const dailyAttendanceGraceMinutes = hasOwn("dailyAttendanceGraceMinutes")
     ? Number(rotation.dailyAttendanceGraceMinutes)
-    : Number(defaults.dailyAttendanceGraceMinutes ?? 0);
+    : Number(defaults.dailyAttendanceGraceMinutes);
   const dailyAttendanceTime = hasOwn("dailyAttendanceTime")
     ? rotation.dailyAttendanceTime ?? null
     : defaults.dailyAttendanceTime ?? null;
