@@ -173,7 +173,7 @@ const REPORTABLE_CODES = new Set([
 const reportCooldown = new Map<string, number>();
 function reportDiagnosticSafely(entry: DiagnosticEntry): void {
   try {
-  if (entry.level !== "error" || !REPORTABLE_CODES.has(entry.code) || typeof window === "undefined") return;
+  if (entry.level === "info" || !REPORTABLE_CODES.has(entry.code) || typeof window === "undefined") return;
   const apiUrl = getBackendApiUrl();
   if (!apiUrl) return;
   const adminToken = localStorage.getItem("hadir.api.token.admin") || "";
