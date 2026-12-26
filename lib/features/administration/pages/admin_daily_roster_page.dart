@@ -204,6 +204,18 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
     }
     final activeIds = _employees.where(_isActive).map((row) => row['id'].toString()).toSet();
     final stale = _assignments.where((row) => _selectedSpecialties.contains(row['specialty']) && activeIds.contains(row['employeeId'].toString()) && !targetKeys.contains(row['rosterDate'].toString() + '|' + row['specialty'].toString() + '|' + row['employeeId'].toString())).map((row) => {'rosterDate': row['rosterDate'], 'specialty': row['specialty'], 'employeeId': row['employeeId'].toString()}).toList();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('تأكيد حفظ جدول الشهر'),
+        content: Text('سيتم حفظ ' + target.length.toString() + ' تكليفاً وحذف ' + stale.length.toString() + ' تكليفاً قديماً للموظفين النشطين ضمن الاختصاصات المحددة. لا يشمل ذلك الموظفين غير النشطين.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('مراجعة')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('تأكيد الحفظ')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
     setState(() { _saving = true; _error = null; });
     try {
       await api.saveDailyRosterMonth(month: _monthKey, specialties: _selectedSpecialties, assignments: target, deleteAssignments: stale, template: {..._template, 'savedSpecialties': _selectedSpecialties, 'savedEmployeesBySpecialty': _selectedEmployees});
@@ -525,6 +537,13 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
             if (_approval?['rejectionReason'] != null &&
                 '${_approval?['rejectionReason']}'.trim().isNotEmpty)
               Text('سبب الرفض: ${_approval?['rejectionReason']}'),
+            Wrap(spacing: 8, children: [
+              OutlinedButton(onPressed: _saving || _selectedSpecialties.isEmpty ? null : _submitRoster, child: const Text('إرسال للاعتماد')),
+              if (_isOwner && status == 'pending') ...[
+                FilledButton(onPressed: _saving ? null : () => _decideRoster(true), child: const Text('اعتماد')),
+                OutlinedButton(onPressed: _saving ? null : () => _decideRoster(false), child: const Text('رفض')),
+              ],
+            ]),
             if (_approval == null)
               Text(
                 'تعذر تحميل حالة الاعتماد؛ ما زال عرض المناوبات متاحاً.',
