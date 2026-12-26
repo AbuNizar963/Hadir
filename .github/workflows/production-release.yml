@@ -62,7 +62,43 @@ jobs:
           test "$CLOUDFLARE_ACCOUNT_ID" = "7c2f371786ada855f514d223e48daa72"
           test "$PROD_DB_ID" = "c9a96776-fcaa-4ae0-befa-b8c5a9345ebe"
 
+      - name: Detect pending Production migrations
+        id: migration_status
+        working-directory: backend
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_MIGRATION_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          ledger="$(npx wrangler d1 execute "$PROD_DB_NAME" --remote --json --command 'SELECT name FROM d1_migrations ORDER BY name')"
+          python3 - "$ledger" "$GITHUB_OUTPUT" <<'PY'
+          import json,sys
+          from pathlib import Path
+          payload=json.loads(sys.argv[1])
+          items=payload if isinstance(payload,list) else [payload]
+          applied=[]
+          for item in items:
+              if not isinstance(item,dict) or not isinstance(item.get("results"),list):
+                  raise SystemExit("Malformed Production D1 migration ledger; refusing to continue.")
+              applied.extend(str(row.get("name","")).strip() for row in item["results"] if isinstance(row,dict))
+          if not applied or any(not name for name in applied) or len(applied)!=len(set(applied)):
+              raise SystemExit("Production D1 migration ledger is empty, malformed or duplicated.")
+          expected={p.name for p in Path("migrations").glob("*.sql")}
+          if not expected:
+              raise SystemExit("No checked-in Production migrations found.")
+          unexpected=sorted(set(applied)-expected)
+          if unexpected:
+              raise SystemExit("Unexpected Production migration ledger entries: "+", ".join(unexpected))
+          pending=sorted(expected-set(applied))
+          with open(sys.argv[2],"a",encoding="utf-8") as out:
+              out.write("pending="+("true" if pending else "false")+"\n")
+          print("Pending Production migrations: "+(", ".join(pending) if pending else "none"))
+          PY
+
       - name: Backup Production D1 and verify restore before migration
+        if: steps.migration_status.outputs.pending == 'true'
         working-directory: backend
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_BACKUP_TOKEN }}
@@ -89,10 +125,21 @@ jobs:
           assert not db.execute('PRAGMA foreign_key_check').fetchall()
           print('Production backup local restore validation passed.')
           PY
+          manifest="/tmp/hadir-production.manifest.json"
+          python3 - "$manifest" "$key" "$sha" "$RELEASE_SHA" <<'PY'
+          import json,sys
+          path,key,digest,commit=sys.argv[1:]
+          with open(path,"w",encoding="utf-8") as f:
+              json.dump({"schema":"hadir.production-d1-backup-manifest.v1","database":"hadir","database_id":"c9a96776-fcaa-4ae0-befa-b8c5a9345ebe","object_key":key,"sha256":digest,"source_commit":commit,"restore_validation":"integrity_check=ok;foreign_key_check=clean"},f,indent=2)
+          PY
+          npx wrangler r2 object put "hadir-d1-backups/${key%.sql}.manifest.json" --file "$manifest" --content-type application/json --remote --jurisdiction eu --config wrangler.jsonc
+          npx wrangler r2 object get "hadir-d1-backups/${key%.sql}.manifest.json" --file /tmp/hadir-production.manifest.verify.json --remote --jurisdiction eu --config wrangler.jsonc
+          cmp "$manifest" /tmp/hadir-production.manifest.verify.json
           echo "Production backup persisted and verified; SHA-256=$sha." >> "$GITHUB_STEP_SUMMARY"
-          rm -f "$backup" "$verify"
+          rm -f "$backup" "$verify" "$manifest" /tmp/hadir-production.manifest.verify.json
 
       - name: Apply pending Production migrations and verify schema
+        if: steps.migration_status.outputs.pending == 'true'
         working-directory: backend
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_MIGRATION_TOKEN }}
