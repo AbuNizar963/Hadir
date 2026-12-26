@@ -1,5 +1,9 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 
 import '../../../core/api.dart';
 import '../../../core/hadir_time.dart';
@@ -310,32 +314,142 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
 
   Future<void> _editTemplate() async {
     final title = TextEditingController(text: _template['title']?.toString() ?? 'جدول المناوبات اليومية');
-    final header = TextEditingController(text: _template['headerRight']?.toString() ?? '');
+    final headerRight = TextEditingController(text: _template['headerRight']?.toString() ?? '');
+    final headerLeft = TextEditingController(text: _template['headerLeft']?.toString() ?? '');
     final recipient = TextEditingController(text: _template['recipient']?.toString() ?? '');
-    final signer = TextEditingController(text: _template['signerName']?.toString() ?? '');
+    final signerRank = TextEditingController(text: _template['signerRank']?.toString() ?? '');
+    final signerName = TextEditingController(text: _template['signerName']?.toString() ?? '');
     final signerRole = TextEditingController(text: _template['signerRole']?.toString() ?? '');
-    final watermark = TextEditingController(text: _template['watermarkText']?.toString() ?? 'وزارة الداخلية');
+    final signerUnit = TextEditingController(text: _template['signerUnit']?.toString() ?? '');
+    final watermarkText = TextEditingController(text: _template['watermarkText']?.toString() ?? 'وزارة الداخلية');
+    const labels = {'name': 'اسم الموظف', 'jobRole': 'الرتبة - الدور', 'position': 'الاختصاص', 'phone': 'الهاتف', 'notes': 'ملاحظات'};
+    var columns = Set<String>.from(_template['columns'] is List ? (_template['columns'] as List).map((v) => v.toString()) : labels.keys);
     var watermarkEnabled = _template['watermark'] != false;
-    final saved = await showDialog<bool>(context: context, builder: (dialogContext) => StatefulBuilder(
-      builder: (context, refresh) => AlertDialog(
-        title: const Text('قالب وثيقة المناوبات'),
-        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: title, decoration: const InputDecoration(labelText: 'عنوان الوثيقة')),
-          TextField(controller: header, decoration: const InputDecoration(labelText: 'الترويسة')),
-          TextField(controller: recipient, decoration: const InputDecoration(labelText: 'الجهة المرسل إليها')),
-          TextField(controller: signer, decoration: const InputDecoration(labelText: 'اسم الموقّع')),
-          TextField(controller: signerRole, decoration: const InputDecoration(labelText: 'صفة الموقّع')),
-          TextField(controller: watermark, decoration: const InputDecoration(labelText: 'نص العلامة المائية')),
-          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('إظهار العلامة المائية'), value: watermarkEnabled, onChanged: (value) => refresh(() => watermarkEnabled = value)),
-        ])),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('حفظ القالب')),
-        ],
+    var showWatermarkText = _template['showWatermarkText'] != false;
+    var showLogo = _template['showLogo'] != false;
+    var watermarkOpacity = (num.tryParse(_template['watermarkOpacity']?.toString() ?? '') ?? 12).toDouble().clamp(0, 30).toDouble();
+    var watermarkScale = (num.tryParse(_template['watermarkScale']?.toString() ?? '') ?? 100).toDouble().clamp(40, 180).toDouble();
+    final typography = <String, Map<String, dynamic>>{};
+    final rawTypography = _template['sectionTypography'];
+    if (rawTypography is Map) {
+      for (final entry in rawTypography.entries) {
+        if (entry.value is Map) typography[entry.key.toString()] = Map<String, dynamic>.from(entry.value as Map);
+      }
+    }
+    const sections = {'header': 'الترويسة', 'table': 'الجدول', 'text': 'النص', 'date': 'التاريخ', 'watermark': 'العلامة المائية'};
+    const defaults = {'header': 10.0, 'table': 10.5, 'text': 16.0, 'date': 14.0, 'watermark': 11.0};
+    var selectedSection = 'header';
+    Map<String, dynamic> styleFor(String key) => {
+      'fontFamily': 'Amiri',
+      'fontSize': defaults[key] ?? 10.0,
+      'fontWeight': '400',
+      ...?typography[key],
+    };
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, refresh) {
+          final style = styleFor(selectedSection);
+          return AlertDialog(
+            title: const Text('إعدادات قالب المناوبات'),
+            content: SizedBox(
+              width: 560,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(controller: title, decoration: const InputDecoration(labelText: 'عنوان التقرير')),
+                    TextField(controller: headerRight, maxLines: 2, decoration: const InputDecoration(labelText: 'الترويسة العربية')),
+                    TextField(controller: headerLeft, maxLines: 2, textDirection: TextDirection.ltr, decoration: const InputDecoration(labelText: 'الترويسة الإنجليزية')),
+                    TextField(controller: recipient, decoration: const InputDecoration(labelText: 'الجهة المرسل إليها')),
+                    const Divider(),
+                    const Text('التوقيع', style: TextStyle(fontWeight: FontWeight.w900)),
+                    TextField(controller: signerRank, decoration: const InputDecoration(labelText: 'رتبة المسؤول')),
+                    TextField(controller: signerName, decoration: const InputDecoration(labelText: 'اسم المسؤول')),
+                    TextField(controller: signerRole, decoration: const InputDecoration(labelText: 'صفة المسؤول')),
+                    TextField(controller: signerUnit, decoration: const InputDecoration(labelText: 'اسم الوحدة')),
+                    const Divider(),
+                    const Text('أعمدة التقرير', style: TextStyle(fontWeight: FontWeight.w900)),
+                    for (final entry in labels.entries)
+                      CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(entry.value),
+                        value: columns.contains(entry.key),
+                        onChanged: (value) => refresh(() {
+                          if (value == true) { columns.add(entry.key); } else { columns.remove(entry.key); }
+                          columns.add('name');
+                        }),
+                      ),
+                    const Divider(),
+                    TextField(controller: watermarkText, decoration: const InputDecoration(labelText: 'نص العلامة المائية')),
+                    SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('تفعيل العلامة المائية'), value: watermarkEnabled, onChanged: (value) => refresh(() => watermarkEnabled = value)),
+                    SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('إظهار نص العلامة المائية'), value: showWatermarkText, onChanged: (value) => refresh(() => showWatermarkText = value)),
+                    SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('إظهار شعار المؤسسة'), value: showLogo, onChanged: (value) => refresh(() => showLogo = value)),
+                    Text('شفافية العلامة المائية: \${watermarkOpacity.round()}%'),
+                    Slider(value: watermarkOpacity, min: 0, max: 30, divisions: 30, onChanged: (value) => refresh(() => watermarkOpacity = value)),
+                    Text('مقياس العلامة المائية: \${watermarkScale.round()}%'),
+                    Slider(value: watermarkScale, min: 40, max: 180, divisions: 28, onChanged: (value) => refresh(() => watermarkScale = value)),
+                    const Divider(),
+                    const Text('تنسيق الخط', style: TextStyle(fontWeight: FontWeight.w900)),
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedSection,
+                      decoration: const InputDecoration(labelText: 'القسم'),
+                      items: sections.entries.map((e) => DropdownMenuItem(value: e.key, child: Text(e.value))).toList(),
+                      onChanged: (value) => refresh(() => selectedSection = value ?? 'header'),
+                    ),
+                    DropdownButtonFormField<String>(
+                      initialValue: style['fontFamily']?.toString() == 'Aref Ruqaa' ? 'Aref Ruqaa' : 'Amiri',
+                      decoration: const InputDecoration(labelText: 'نوع الخط'),
+                      items: const [DropdownMenuItem(value: 'Amiri', child: Text('Amiri')), DropdownMenuItem(value: 'Aref Ruqaa', child: Text('Aref Ruqaa'))],
+                      onChanged: (value) => refresh(() => typography[selectedSection] = {...style, 'fontFamily': value ?? 'Amiri'}),
+                    ),
+                    Text('حجم الخط: \${(num.tryParse(style['fontSize'].toString()) ?? 10).toStringAsFixed(1)} pt'),
+                    Slider(
+                      value: (num.tryParse(style['fontSize'].toString()) ?? 10).toDouble().clamp(8, 24).toDouble(),
+                      min: 8, max: 24, divisions: 32,
+                      onChanged: (value) => refresh(() => typography[selectedSection] = {...style, 'fontSize': value}),
+                    ),
+                    DropdownButtonFormField<String>(
+                      initialValue: style['fontWeight']?.toString() == '700' ? '700' : '400',
+                      decoration: const InputDecoration(labelText: 'سماكة الخط'),
+                      items: const [DropdownMenuItem(value: '400', child: Text('عادي')), DropdownMenuItem(value: '700', child: Text('عريض'))],
+                      onChanged: (value) => refresh(() => typography[selectedSection] = {...style, 'fontWeight': value ?? '400'}),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('إلغاء')),
+              FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('حفظ القالب')),
+            ],
+          );
+        },
       ),
-    ));
+    );
     if (saved == true && _api != null) {
-      final next = {..._template, 'title': title.text.trim(), 'headerRight': header.text.trim(), 'recipient': recipient.text.trim(), 'signerName': signer.text.trim(), 'signerRole': signerRole.text.trim(), 'watermarkText': watermark.text.trim(), 'watermark': watermarkEnabled, 'dailyPages': true};
+      final next = {
+        ..._template,
+        'title': title.text.trim(),
+        'headerRight': headerRight.text.trim(),
+        'headerLeft': headerLeft.text.trim(),
+        'recipient': recipient.text.trim(),
+        'signerRank': signerRank.text.trim(),
+        'signerName': signerName.text.trim(),
+        'signerRole': signerRole.text.trim(),
+        'signerUnit': signerUnit.text.trim(),
+        'watermarkText': watermarkText.text.trim(),
+        'watermark': watermarkEnabled,
+        'showWatermarkText': showWatermarkText,
+        'showLogo': showLogo,
+        'watermarkOpacity': watermarkOpacity,
+        'watermarkScale': watermarkScale,
+        'columns': columns.toList(),
+        'sectionTypography': {for (final key in sections.keys) key: styleFor(key)},
+        'dailyPages': true,
+      };
       setState(() { _template = next; _saving = true; _error = null; });
       try {
         await _api!.saveDailyRosterAssignment(rosterDate: '', specialty: '', employeeId: '', template: next);
@@ -345,7 +459,126 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
         if (mounted) setState(() => _saving = false);
       }
     }
-    for (final controller in [title, header, recipient, signer, signerRole, watermark]) { controller.dispose(); }
+    for (final controller in [title, headerRight, headerLeft, recipient, signerRank, signerName, signerRole, signerUnit, watermarkText]) {
+      controller.dispose();
+    }
+  }
+
+  Future<Uint8List> _buildRosterPdf() async {
+    final api = _api;
+    if (api == null) throw StateError('انتهت جلسة الإدارة.');
+    final rows = _assignments.where((row) => _selectedSpecialties.contains(row['specialty'])).toList();
+    if (rows.isEmpty) throw StateError('لا توجد تكليفات لطباعة التقرير.');
+    final settings = await api.settings();
+    final regular = await PdfGoogleFonts.amiriRegular();
+    final bold = await PdfGoogleFonts.amiriBold();
+    final pdf = pw.Document();
+    final days = DateTime(_month.year, _month.month + 1, 0).day;
+    const labels = {'name': 'اسم الموظف', 'jobRole': 'الرتبة - الدور', 'position': 'الاختصاص', 'phone': 'الهاتف', 'notes': 'ملاحظات'};
+    final columns = _template['columns'] is List
+        ? (_template['columns'] as List).map((value) => value.toString()).where(labels.containsKey).toList()
+        : <String>['name', 'jobRole', 'position', 'phone', 'notes'];
+    final typography = _template['sectionTypography'] is Map
+        ? Map<String, dynamic>.from(_template['sectionTypography'] as Map)
+        : <String, dynamic>{};
+    double fontSize(String section, double fallback) {
+      final value = typography[section];
+      if (value is Map) {
+        final parsed = num.tryParse(value['fontSize']?.toString() ?? '');
+        if (parsed != null) return parsed.toDouble().clamp(8, 24).toDouble();
+      }
+      return fallback;
+    }
+    pw.Widget cell(String value, pw.Font font, {bool header = false}) => pw.Container(
+      alignment: pw.Alignment.center,
+      padding: const pw.EdgeInsets.all(5),
+      color: header ? PdfColor.fromInt(0xffe2e8f0) : null,
+      child: pw.Text(value, textDirection: pw.TextDirection.rtl, textAlign: pw.TextAlign.center, style: pw.TextStyle(
+        font: font,
+        fontSize: fontSize(header ? 'header' : 'table', header ? 9 : 8),
+        fontWeight: header ? pw.FontWeight.bold : pw.FontWeight.normal,
+      )),
+    );
+    for (var day = 1; day <= days; day++) {
+      final date = '\$_monthKey-\${day.toString().padLeft(2, '0')}';
+      final daily = rows.where((row) => row['rosterDate'] == date).toList();
+      final tableRows = <pw.TableRow>[
+        pw.TableRow(children: [cell('م', bold, header: true), ...columns.map((column) => cell(labels[column]!, bold, header: true))]),
+        ...daily.asMap().entries.map((entry) {
+          final row = entry.value;
+          final values = <String>[
+            (entry.key + 1).toString(),
+            ...columns.map((column) {
+              if (column == 'name') return row['employeeName']?.toString() ?? row['employeeId'].toString();
+              if (column == 'jobRole') return row['jobRole']?.toString() ?? '';
+              if (column == 'position') return row['position']?.toString() ?? row['specialty']?.toString() ?? '';
+              if (column == 'phone') return row['phone']?.toString() ?? '';
+              return row['notes']?.toString() ?? '';
+            }),
+          ];
+          return pw.TableRow(children: values.map((value) => cell(value, regular)).toList());
+        }),
+      ];
+      pdf.addPage(pw.Page(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(28),
+        build: (_) => pw.Stack(children: [
+          if (_template['watermark'] != false && _template['showWatermarkText'] != false)
+            pw.Positioned.fill(child: pw.Center(child: pw.Transform.rotate(angle: -0.5, child: pw.Text(
+              _template['watermarkText']?.toString() ?? 'وزارة الداخلية',
+              style: pw.TextStyle(font: bold, fontSize: fontSize('watermark', 32) * ((num.tryParse(_template['watermarkScale']?.toString() ?? '100') ?? 100) / 100), color: PdfColor.fromInt(0xfff0f0f0)),
+            )))),
+          pw.Directionality(textDirection: pw.TextDirection.rtl, child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: [
+              pw.Text(settings['companyName']?.toString() ?? settings['brandName']?.toString() ?? 'حاضر', textAlign: pw.TextAlign.center, style: pw.TextStyle(font: bold, fontSize: fontSize('header', 13))),
+              if ((_template['headerRight']?.toString() ?? '').trim().isNotEmpty)
+                pw.Text(_template['headerRight'].toString(), textAlign: pw.TextAlign.center, style: pw.TextStyle(font: regular, fontSize: fontSize('text', 10))),
+              if ((_template['headerLeft']?.toString() ?? '').trim().isNotEmpty)
+                pw.Directionality(textDirection: pw.TextDirection.ltr, child: pw.Text(_template['headerLeft'].toString(), textAlign: pw.TextAlign.center, style: pw.TextStyle(font: regular, fontSize: fontSize('text', 10)))),
+              pw.SizedBox(height: 8),
+              pw.Text(_template['title']?.toString() ?? 'جدول المناوبات اليومية', textAlign: pw.TextAlign.center, style: pw.TextStyle(font: bold, fontSize: fontSize('text', 18))),
+              pw.Text('التاريخ: $date', textAlign: pw.TextAlign.center, style: pw.TextStyle(font: regular, fontSize: fontSize('date', 14))),
+              pw.SizedBox(height: 12),
+              pw.Table(border: pw.TableBorder.all(color: PdfColors.blueGrey700, width: .5), children: tableRows),
+              pw.Spacer(),
+              pw.Text([
+                _template['recipient']?.toString() ?? '',
+                '\${_template['signerRank'] ?? ''} \${_template['signerName'] ?? ''}'.trim(),
+                '\${_template['signerRole'] ?? ''} \${_template['signerUnit'] ?? ''}'.trim(),
+              ].where((value) => value.trim().isNotEmpty).join('\n'), textAlign: pw.TextAlign.center, style: pw.TextStyle(font: regular, fontSize: fontSize('text', 11))),
+            ],
+          )),
+        ]),
+      ));
+    }
+    return Uint8List.fromList(await pdf.save());
+  }
+
+  Future<void> _previewRosterPdf() async {
+    if (_saving) return;
+    setState(() { _saving = true; _error = null; });
+    try {
+      final bytes = await _buildRosterPdf();
+      await Printing.layoutPdf(onLayout: (_) async => bytes);
+    } catch (error) {
+      if (mounted) setState(() => _error = HadirApi.errorMessage(error));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _shareRosterPdf() async {
+    if (_saving) return;
+    setState(() { _saving = true; _error = null; });
+    try {
+      final bytes = await _buildRosterPdf();
+      await Printing.sharePdf(bytes: bytes, filename: 'daily-roster-$_monthKey.pdf');
+    } catch (error) {
+      if (mounted) setState(() => _error = HadirApi.errorMessage(error));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   Future<void> _editAssignment({Map<String, dynamic>? existing}) async {
@@ -621,6 +854,8 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
               Text('سبب الرفض: ${_approval?['rejectionReason']}'),
             Wrap(spacing: 8, children: [
               OutlinedButton(onPressed: _saving || _selectedSpecialties.isEmpty ? null : _submitRoster, child: const Text('إرسال للاعتماد')),
+              OutlinedButton.icon(onPressed: _saving || _selectedSpecialties.isEmpty ? null : _previewRosterPdf, icon: const Icon(Icons.print_outlined), label: const Text('معاينة وطباعة PDF')),
+              OutlinedButton.icon(onPressed: _saving || _selectedSpecialties.isEmpty ? null : _shareRosterPdf, icon: const Icon(Icons.download_outlined), label: const Text('تنزيل PDF')),
               if (_isOwner && status == 'pending') ...[
                 FilledButton(onPressed: _saving ? null : () => _decideRoster(true), child: const Text('اعتماد')),
                 OutlinedButton(onPressed: _saving ? null : () => _decideRoster(false), child: const Text('رفض')),
