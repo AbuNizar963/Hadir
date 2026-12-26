@@ -121,7 +121,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
       Map<String, dynamic>? approval;
       try {
         approval = await api.dailyRosterApproval(
-          month: _monthKey,
+          month: requestedMonth,
           specialties: selectedSpecialties,
         );
       } catch (_) {
@@ -314,7 +314,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
         for (final employee in _employees.where((row) => _isActive(row) && _employeeSpecialties(row).contains(specialty)))
           CheckboxListTile(title: Text(employee['name']?.toString() ?? employee['id'].toString()), value: (_selectedEmployees[specialty] ?? const []).contains(employee['id'].toString()), onChanged: _saving ? null : (value) => _toggleEmployee(specialty, employee['id'].toString(), value == true)),
       ]),
-      FilledButton.icon(onPressed: _saving || _eligibilityError != null ? null : _saveMonth, icon: const Icon(Icons.save_rounded), label: const Text('حفظ المناوبات للشهر دفعة واحدة')),
+      FilledButton.icon(onPressed: _saving || _eligibilityError != null || _eligibleDates.isEmpty ? null : _saveMonth, icon: const Icon(Icons.save_rounded), label: const Text('حفظ المناوبات للشهر دفعة واحدة')),
     ])));
   }
 
