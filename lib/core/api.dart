@@ -739,7 +739,7 @@ class HadirApi {
       for (var index = 0; index < concurrency; index++) {
         final start = offset + index * batchSize;
         if (start >= ids.length) break;
-        final end = (start + batchSize).clamp(0, ids.length);
+        final end = (start + batchSize).clamp(0, ids.length).toInt();
         batches.add(ids.sublist(start, end));
       }
       final responses = await Future.wait(batches.map((batch) async {
