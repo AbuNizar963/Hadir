@@ -76,7 +76,8 @@ void main() {
     expect(adminMobileNavigationIndexForLocation('/manager/attendance-policies'), 7);
     expect(adminMobileNavigationIndexForLocation('/manager/attendance-ledger'), 8);
     expect(adminMobileNavigationIndexForLocation('/manager/report-archive'), 9);
-    expect(adminMobileNavigationIndexForLocation('/manager/settings'), 10);
+    expect(adminMobileNavigationIndexForLocation('/manager/daily-roster'), 10);
+    expect(adminMobileNavigationIndexForLocation('/manager/settings'), 11);
 
     final router = buildAppRouter();
     final paths = router.configuration.routes
@@ -120,6 +121,7 @@ void main() {
       '/manager/attendance-policies',
       '/manager/attendance-ledger',
       '/manager/report-archive',
+      '/manager/daily-roster',
       '/manager/settings',
       '/employee',
       '/employee/center',
@@ -207,6 +209,10 @@ void main() {
       '/manager',
     );
     expect(
+      resolveAdminRoleRedirect(location: '/manager/daily-roster', role: null),
+      '/manager',
+    );
+    expect(
       resolveAdminRoleRedirect(location: '/manager/hr-reports', role: null),
       '/manager',
     );
@@ -224,6 +230,14 @@ void main() {
     expect(
       resolveAdminRoleRedirect(location: '/manager/reports', role: 'supervisor'),
       '/manager',
+    );
+    expect(
+      resolveAdminRoleRedirect(location: '/manager/daily-roster', role: 'supervisor'),
+      '/manager',
+    );
+    expect(
+      resolveAdminRoleRedirect(location: '/manager/daily-roster', role: 'manager'),
+      isNull,
     );
     expect(
       resolveAdminRoleRedirect(location: '/manager/hr-reports', role: 'supervisor'),
