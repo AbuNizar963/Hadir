@@ -41,4 +41,5 @@ test("diagnostic ingestion rejects unsupported methods", async () => {
 test("API network failures are classified as actionable errors by the server catalog", () => {
   assert.equal(DIAGNOSTIC_CODES.API_NETWORK_UNAVAILABLE.level, "error");
   assert.equal(DIAGNOSTIC_CODES.API_NETWORK_UNAVAILABLE.action, "retry");
+  assert.equal(DIAGNOSTIC_CODES.API_SERVER_ERROR.level, "error");
 });
