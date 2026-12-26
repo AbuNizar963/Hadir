@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/api.dart';
 
@@ -134,8 +135,8 @@ class _EmployeeVerifyPageState extends State<EmployeeVerifyPage> {
                           ),
                           const SizedBox(height: 24),
                           OutlinedButton(
-                            onPressed: () => Navigator.of(context).maybePop(),
-                            child: const Text('إغلاق'),
+                            onPressed: () => context.go('/'),
+                            child: const Text('العودة إلى حاضر'),
                           ),
                         ],
                       );
