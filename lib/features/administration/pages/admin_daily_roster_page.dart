@@ -96,7 +96,11 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
         employees = (await api.employees()).whereType<Map>().map((row) => Map<String, dynamic>.from(row)).toList();
         eligible = await api.dailyRosterEligibility(month: _monthKey, employeeIds: employees.map((row) => row['id'].toString()).toList());
       } catch (error) { eligibilityError = HadirApi.errorMessage(error); }
-      try { isOwner = (await api.me())['role']?.toString().toLowerCase() == 'owner'; } catch (_) {}
+      try {
+        final identity = await api.me();
+        final user = identity['user'];
+        isOwner = user is Map && user['role']?.toString().toLowerCase() == 'owner';
+      } catch (_) {}
       final defaultTemplates = _maps(result['templates']).where((row) => row['specialty'] == '__default__').toList();
       final rawTemplate = defaultTemplates.isEmpty ? null : defaultTemplates.first['configJson']?.toString();
       final template = <String, dynamic>{'title': 'جدول المناوبات اليومية', 'dailyPages': true, 'watermark': true, 'watermarkText': 'وزارة الداخلية', 'savedSpecialties': <String>[], 'savedEmployeesBySpecialty': <String, dynamic>{}};
