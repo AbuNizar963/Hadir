@@ -22,6 +22,9 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
   bool _loading = true;
   String? _error;
   List<Map<String, dynamic>> _assignments = [];
+  List<Map<String, dynamic>> _documents = [];
+  List<Map<String, dynamic>> _cancelledDocuments = [];
+  Map<String, dynamic>? _approval;
   List<String> _specialties = [];
 
   String get _monthKey =>
@@ -78,6 +81,17 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
         if (specialty.isNotEmpty) configured.add(specialty);
       }
       final templates = _maps(result['templates']);
+      final documents = _maps(result['documents']);
+      final cancelledDocuments = _maps(result['cancelledDocuments']);
+      Map<String, dynamic>? approval;
+      try {
+        approval = await api.dailyRosterApproval(
+          month: _monthKey,
+          specialties: _specialty.isEmpty ? const [] : [_specialty],
+        );
+      } catch (_) {
+        // Approval availability is independent from the roster read endpoint.
+      }
       for (final row in templates) {
         final specialty = _value(row['specialty'], '');
         if (specialty.isNotEmpty) configured.add(specialty);
@@ -85,6 +99,9 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
       if (!mounted) return;
       setState(() {
         _assignments = rows;
+        _documents = documents;
+        _cancelledDocuments = cancelledDocuments;
+        _approval = approval;
         _specialties = configured.toList()..sort();
         _loading = false;
       });
@@ -202,6 +219,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
                   ),
                 ),
               ),
+              if (!_loading && _error == null) _statusCard(),
               if (_loading)
                 const Padding(
                   padding: EdgeInsets.all(36),
@@ -238,7 +256,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
                   _dayCard(entry.key, entry.value),
               const SizedBox(height: 12),
               Text(
-                'عرض للقراءة فقط. إدارة التكليفات والاعتماد وإصدار المستندات تتم حالياً من موقع الويب حتى اكتمال نقل ضوابطها إلى التطبيق.',
+                'هذه الشاشة تعرض المناوبات وحالة الاعتماد والمستندات للقراءة فقط. عمليات التعديل والاعتماد وإصدار المستندات ستُفعّل بعد نقل ضوابط الموقع واختبارها.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: colors.onSurfaceVariant,
@@ -247,6 +265,63 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _statusCard() {
+    final colors = Theme.of(context).colorScheme;
+    final status = _value(_approval?['status'], 'غير متاح');
+    final statusLabel = switch (status) {
+      'draft' => 'مسودة',
+      'pending' => 'بانتظار الاعتماد',
+      'approved' => 'معتمدة',
+      'rejected' => 'مرفوضة',
+      _ => status,
+    };
+    final stale = _approval?['stale'] == true;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.fact_check_outlined, color: colors.primary),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'حالة الاعتماد والمستندات',
+                    style: TextStyle(fontWeight: FontWeight.w900),
+                  ),
+                ),
+                Chip(label: Text(statusLabel)),
+              ],
+            ),
+            if (stale)
+              const Padding(
+                padding: EdgeInsets.only(top: 4),
+                child: Text(
+                  'تنبيه: تغيّرت التكليفات بعد آخر حالة اعتماد.',
+                  style: TextStyle(color: Colors.orange),
+                ),
+              ),
+            const SizedBox(height: 6),
+            Text('عدد التكليفات في الاعتماد: ${_value(_approval?['assignmentCount'], '—')}'),
+            Text('المستندات الصادرة: ${_documents.length}'),
+            if (_cancelledDocuments.isNotEmpty)
+              Text('المستندات الملغاة: ${_cancelledDocuments.length}'),
+            if (_approval?['rejectionReason'] != null &&
+                '${_approval?['rejectionReason']}'.trim().isNotEmpty)
+              Text('سبب الرفض: ${_approval?['rejectionReason']}'),
+            if (_approval == null)
+              Text(
+                'تعذر تحميل حالة الاعتماد؛ ما زال عرض المناوبات متاحاً.',
+                style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12),
+              ),
+          ],
         ),
       ),
     );
