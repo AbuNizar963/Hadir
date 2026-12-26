@@ -1,5 +1,8 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 
 import '../../../core/api.dart';
 import '../../../core/hadir_time.dart';
@@ -264,6 +267,156 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
     ])));
   }
 
+
+
+  Future<void> _editTemplate() async {
+    final title = TextEditingController(text: _template['title']?.toString() ?? 'جدول المناوبات اليومية');
+    final header = TextEditingController(text: _template['headerRight']?.toString() ?? '');
+    final recipient = TextEditingController(text: _template['recipient']?.toString() ?? '');
+    final signer = TextEditingController(text: _template['signerName']?.toString() ?? '');
+    final signerRole = TextEditingController(text: _template['signerRole']?.toString() ?? '');
+    final watermark = TextEditingController(text: _template['watermarkText']?.toString() ?? 'وزارة الداخلية');
+    var watermarkEnabled = _template['watermark'] != false;
+    final saved = await showDialog<bool>(context: context, builder: (dialogContext) => StatefulBuilder(
+      builder: (context, refresh) => AlertDialog(
+        title: const Text('قالب وثيقة المناوبات'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: title, decoration: const InputDecoration(labelText: 'عنوان الوثيقة')),
+          TextField(controller: header, decoration: const InputDecoration(labelText: 'الترويسة')),
+          TextField(controller: recipient, decoration: const InputDecoration(labelText: 'الجهة المرسل إليها')),
+          TextField(controller: signer, decoration: const InputDecoration(labelText: 'اسم الموقّع')),
+          TextField(controller: signerRole, decoration: const InputDecoration(labelText: 'صفة الموقّع')),
+          TextField(controller: watermark, decoration: const InputDecoration(labelText: 'نص العلامة المائية')),
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('إظهار العلامة المائية'), value: watermarkEnabled, onChanged: (value) => refresh(() => watermarkEnabled = value)),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('حفظ القالب')),
+        ],
+      ),
+    ));
+    if (saved == true && _api != null) {
+      final next = {..._template, 'title': title.text.trim(), 'headerRight': header.text.trim(), 'recipient': recipient.text.trim(), 'signerName': signer.text.trim(), 'signerRole': signerRole.text.trim(), 'watermarkText': watermark.text.trim(), 'watermark': watermarkEnabled, 'dailyPages': true};
+      setState(() { _template = next; _saving = true; _error = null; });
+      try {
+        await _api!.saveDailyRosterAssignment(rosterDate: '', specialty: '', employeeId: '', template: next);
+      } catch (error) {
+        if (mounted) setState(() => _error = HadirApi.errorMessage(error));
+      } finally {
+        if (mounted) setState(() => _saving = false);
+      }
+    }
+    for (final controller in [title, header, recipient, signer, signerRole, watermark]) { controller.dispose(); }
+  }
+
+  Future<void> _issueAndPrint() async {
+    final api = _api;
+    if (api == null || _saving || _selectedSpecialties.isEmpty) return;
+    final rows = _assignments.where((row) => _selectedSpecialties.contains(row['specialty'])).toList();
+    if (rows.isEmpty) { setState(() => _error = 'لا توجد تكليفات لإصدار الوثيقة.'); return; }
+    setState(() { _saving = true; _error = null; });
+    try {
+      final settings = await api.settings();
+      final issued = await api.issueDailyRosterDocument(
+        month: _monthKey,
+        specialties: _selectedSpecialties,
+        assignments: rows.map((row) => {'rosterDate': row['rosterDate'], 'specialty': row['specialty'], 'employeeId': row['employeeId']}).toList(),
+        dailyPages: true,
+        template: _template,
+        branding: {
+          'brandName': settings['brandName'] ?? settings['companyName'] ?? 'حاضر',
+          'brandLogo': settings['brandLogo'],
+          'companyName': settings['companyName'] ?? '',
+          'departmentName': settings['departmentName'] ?? '',
+          'timezone': settings['timezone'] ?? 'Asia/Damascus',
+        },
+      );
+      final document = issued['document'] is Map ? Map<String, dynamic>.from(issued['document']) : <String, dynamic>{};
+      final regular = await PdfGoogleFonts.amiriRegular();
+      final bold = await PdfGoogleFonts.amiriBold();
+      final pdf = pw.Document();
+      final days = DateTime(_month.year, _month.month + 1, 0).day;
+      const labels = {'name': 'اسم الموظف', 'jobRole': 'الرتبة - الدور', 'position': 'الاختصاص', 'phone': 'الهاتف', 'notes': 'ملاحظات'};
+      final columns = _template['columns'] is List ? (_template['columns'] as List).map((value) => value.toString()).where(labels.containsKey).toList() : <String>['name', 'jobRole', 'position', 'phone', 'notes'];
+      pw.Widget cell(String value, pw.Font font, {bool header = false}) => pw.Container(
+        alignment: pw.Alignment.center,
+        padding: const pw.EdgeInsets.all(5),
+        color: header ? PdfColor.fromInt(0xffe2e8f0) : null,
+        child: pw.Text(value, textDirection: pw.TextDirection.rtl, textAlign: pw.TextAlign.center, style: pw.TextStyle(font: font, fontSize: header ? 9 : 8)),
+      );
+      for (var day = 1; day <= days; day++) {
+        final date = _monthKey + '-' + day.toString().padLeft(2, '0');
+        final daily = rows.where((row) => row['rosterDate'] == date).toList();
+        final tableRows = <pw.TableRow>[
+          pw.TableRow(children: [cell('م', bold, header: true), ...columns.map((column) => cell(labels[column]!, bold, header: true))]),
+          ...daily.asMap().entries.map((entry) {
+            final row = entry.value;
+            final values = <String>[
+              (entry.key + 1).toString(),
+              ...columns.map((column) {
+                if (column == 'name') return row['employeeName']?.toString() ?? row['employeeId'].toString();
+                if (column == 'jobRole') return row['jobRole']?.toString() ?? '';
+                if (column == 'position') return row['position']?.toString() ?? row['specialty']?.toString() ?? '';
+                if (column == 'phone') return row['phone']?.toString() ?? '';
+                return row['notes']?.toString() ?? '';
+              }),
+            ];
+            return pw.TableRow(children: values.map((value) => cell(value, regular)).toList());
+          }),
+        ];
+        pdf.addPage(pw.Page(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.all(28),
+          build: (_) => pw.Stack(children: [
+            if (_template['watermark'] != false)
+              pw.Positioned.fill(child: pw.Center(child: pw.Transform.rotate(angle: -0.5, child: pw.Text(
+                _template['watermarkText']?.toString() ?? 'وزارة الداخلية',
+                style: pw.TextStyle(font: bold, fontSize: 42, color: PdfColor.fromInt(0xfff0f0f0)),
+              )))),
+            pw.Directionality(textDirection: pw.TextDirection.rtl, child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+              children: [
+                pw.Text(settings['companyName']?.toString() ?? settings['brandName']?.toString() ?? 'حاضر', textAlign: pw.TextAlign.center, style: pw.TextStyle(font: bold, fontSize: 13)),
+                pw.SizedBox(height: 8),
+                pw.Text(_template['headerRight']?.toString() ?? '', textAlign: pw.TextAlign.center, style: pw.TextStyle(font: regular, fontSize: 10)),
+                pw.SizedBox(height: 8),
+                pw.Text(_template['title']?.toString() ?? 'جدول المناوبات اليومية', textAlign: pw.TextAlign.center, style: pw.TextStyle(font: bold, fontSize: 18)),
+                pw.Text('التاريخ: ' + date + '    رقم الوثيقة: ' + (document['documentNumber']?.toString() ?? '—'), textAlign: pw.TextAlign.center, style: pw.TextStyle(font: regular, fontSize: 10)),
+                pw.SizedBox(height: 12),
+                pw.Table(border: pw.TableBorder.all(color: PdfColors.blueGrey700, width: .5), children: tableRows),
+                pw.Spacer(),
+                pw.Text([_template['recipient']?.toString() ?? '', (_template['signerName']?.toString() ?? '') + ' ' + (_template['signerRole']?.toString() ?? '')].where((value) => value.trim().isNotEmpty).join('\n'), textAlign: pw.TextAlign.center, style: pw.TextStyle(font: regular, fontSize: 11)),
+              ],
+            )),
+          ]),
+        ));
+      }
+      await Printing.layoutPdf(onLayout: (_) async => pdf.save());
+      await _load();
+    } catch (error) {
+      if (mounted) setState(() => _error = HadirApi.errorMessage(error));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _cancelDocument(Map<String, dynamic> document) async {
+    final id = int.tryParse(document['id']?.toString() ?? '');
+    if (id == null || _api == null) return;
+    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: const Text('إلغاء إصدار الوثيقة'),
+      content: const Text('سيُسجل الإلغاء كسجل مستقل ولن تُحذف الوثيقة الأصلية.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('رجوع')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('تأكيد الإلغاء')),
+      ],
+    ));
+    if (confirmed != true) return;
+    setState(() { _saving = true; _error = null; });
+    try { await _api!.cancelDailyRosterDocument(id); await _load(); }
+    catch (error) { if (mounted) setState(() => _error = HadirApi.errorMessage(error)); }
+    finally { if (mounted) setState(() => _saving = false); }
+  }
 
   Future<void> _editAssignment({Map<String, dynamic>? existing}) async {
     final api = _api;
@@ -546,6 +699,17 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
                 OutlinedButton(onPressed: _saving ? null : () => _decideRoster(false), child: const Text('رفض')),
               ],
             ]),
+            OutlinedButton.icon(onPressed: _saving || !_documentsReady ? null : _issueAndPrint, icon: const Icon(Icons.picture_as_pdf_outlined), label: const Text('إصدار وطباعة الوثيقة')),
+            if (_documents.isNotEmpty) ...[
+              const Divider(),
+              const Text('الإصدارات المحفوظة', style: TextStyle(fontWeight: FontWeight.w800)),
+              for (final document in _documents) ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text('وثيقة رقم ' + (document['documentNumber']?.toString() ?? document['id'].toString())),
+                subtitle: Text((document['issuedAt']?.toString() ?? '') + ' · ' + (document['specialty']?.toString() ?? '')),
+                trailing: _cancellationReady ? IconButton(tooltip: 'إلغاء الإصدار', onPressed: _saving ? null : () => _cancelDocument(document), icon: const Icon(Icons.cancel_outlined)) : null,
+              ),
+            ],
             if (_approval == null)
               Text(
                 'تعذر تحميل حالة الاعتماد؛ ما زال عرض المناوبات متاحاً.',
