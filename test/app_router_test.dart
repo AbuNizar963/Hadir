@@ -43,6 +43,10 @@ void main() {
       }
     });
 
+    test('keeps public employee verification reachable without a session', () {
+      expect(resolveAuthenticatedRedirect(location: '/employee/verify/employee-123'), isNull);
+    });
+
     test('protects employee routes', () {
       expect(
         resolveAuthenticatedRedirect(location: '/employee/history'),
@@ -124,6 +128,7 @@ void main() {
       '/manager/daily-roster',
       '/manager/settings',
       '/employee',
+      '/employee/verify/:employeeId',
       '/employee/center',
       '/employee/history',
       '/employee/profile',
