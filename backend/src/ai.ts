@@ -27,17 +27,24 @@ function norm(v: unknown) {
     .toLowerCase();
 }
 function cors(env: Env) {
-  return {
+  const headers: Record<string, string> = {
     "content-type": "application/json; charset=utf-8",
-    "access-control-allow-origin": String(env.APP_ORIGIN || "*").replace(
-      /\/$/,
-      "",
-    ),
-    "access-control-allow-credentials": "true",
     "access-control-allow-methods": "POST,OPTIONS",
     "access-control-allow-headers": "Content-Type, Authorization",
     "cache-control": "no-store",
+    vary: "Origin",
   };
+  const allowedOrigin = String(env.APP_ORIGIN || "")
+    .trim()
+    .replace(/\/$/, "");
+
+  // Credentialed CORS cannot use '*'. Fail closed when APP_ORIGIN is missing
+  // rather than reflecting an arbitrary caller or emitting an invalid policy.
+  if (allowedOrigin) {
+    headers["access-control-allow-origin"] = allowedOrigin;
+    headers["access-control-allow-credentials"] = "true";
+  }
+  return headers;
 }
 function reply(data: unknown, status: number, env: Env) {
   return new Response(JSON.stringify(data), { status, headers: cors(env) });
