@@ -287,7 +287,7 @@ async function request<T>(
     if (isAbort || isNetwork || isActionableHttpFailure) {
       recordDiagnostic(
         status === 401 || status === 403 || status === 408 || status === 409 || status === 429 ? "warning" : "error",
-        isAbort ? "API_REQUEST_TIMEOUT" : isNetwork ? "API_NETWORK_UNAVAILABLE" : status !== undefined && status >= 500 ? "API_SERVER_ERROR" : `API_HTTP_${status}`,
+        isAbort || status === 408 ? "API_REQUEST_TIMEOUT" : isNetwork ? "API_NETWORK_UNAVAILABLE" : status !== undefined && status >= 500 ? "API_SERVER_ERROR" : `API_HTTP_${status}`,
         isAbort ? "انتهت مهلة طلب الخادم." : isNetwork ? "تعذر الوصول إلى خادم حاضر." : "رفض الخادم إكمال الطلب.",
         error,
         {
