@@ -69,7 +69,10 @@ class _EmployeeVerifyPageState extends State<EmployeeVerifyPage> {
                       }
                       if (snapshot.hasError) {
                         final message = snapshot.error is FormatException
-                            ? snapshot.error.toString().replaceFirst('FormatException: ', '')
+                            ? snapshot.error.toString().replaceFirst(
+                                'FormatException: ',
+                                '',
+                              )
                             : 'تعذر الاتصال بخدمة التحقق. حاول مرة أخرى لاحقًا.';
                         return _failure(message, colors);
                       }
@@ -96,7 +99,13 @@ class _EmployeeVerifyPageState extends State<EmployeeVerifyPage> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text('حاضر · التحقق من بطاقة الموظف'),
-                                    Text('بطاقة الموظف الرقمية', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+                                    Text(
+                                      'بطاقة الموظف الرقمية',
+                                      style: TextStyle(
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
                                   ],
                                 ),
                               ),
@@ -116,7 +125,9 @@ class _EmployeeVerifyPageState extends State<EmployeeVerifyPage> {
                                 Expanded(
                                   child: Text(
                                     'تم العثور على سجل الموظف',
-                                    style: TextStyle(fontWeight: FontWeight.w800),
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -124,14 +135,26 @@ class _EmployeeVerifyPageState extends State<EmployeeVerifyPage> {
                           ),
                           const Padding(
                             padding: EdgeInsets.only(top: 8),
-                            child: Text('البيانات التالية مطابقة لسجل حاضر الحالي.', style: TextStyle(fontSize: 12)),
+                            child: Text(
+                              'البيانات التالية مطابقة لسجل حاضر الحالي.',
+                              style: TextStyle(fontSize: 12),
+                            ),
                           ),
                           const SizedBox(height: 18),
-                          Text('اسم الموظف', style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12)),
+                          Text(
+                            'اسم الموظف',
+                            style: TextStyle(
+                              color: colors.onSurfaceVariant,
+                              fontSize: 12,
+                            ),
+                          ),
                           const SizedBox(height: 4),
                           Text(
                             row['name']?.toString() ?? '—',
-                            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900),
+                            style: const TextStyle(
+                              fontSize: 24,
+                              fontWeight: FontWeight.w900,
+                            ),
                           ),
                           const SizedBox(height: 18),
                           Row(
@@ -171,29 +194,35 @@ class _EmployeeVerifyPageState extends State<EmployeeVerifyPage> {
   }
 
   Widget _detail(String label, String value, ColorScheme colors) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12)),
-          const SizedBox(height: 4),
-          Text(value, style: const TextStyle(fontWeight: FontWeight.w800)),
-        ],
-      );
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        label,
+        style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12),
+      ),
+      const SizedBox(height: 4),
+      Text(value, style: const TextStyle(fontWeight: FontWeight.w800)),
+    ],
+  );
 
   Widget _failure(String message, ColorScheme colors) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.error_outline_rounded, color: colors.error, size: 42),
-          const SizedBox(height: 12),
-          const Text('لم يكتمل التحقق', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 20)),
-          const SizedBox(height: 8),
-          Text(message, textAlign: TextAlign.center),
-          const SizedBox(height: 20),
-          OutlinedButton(
-            onPressed: () => setState(() {
-              _verification = _verify();
-            }),
-            child: const Text('إعادة المحاولة'),
-          ),
-        ],
-      );
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Icon(Icons.error_outline_rounded, color: colors.error, size: 42),
+      const SizedBox(height: 12),
+      const Text(
+        'لم يكتمل التحقق',
+        style: TextStyle(fontWeight: FontWeight.w900, fontSize: 20),
+      ),
+      const SizedBox(height: 8),
+      Text(message, textAlign: TextAlign.center),
+      const SizedBox(height: 20),
+      OutlinedButton(
+        onPressed: () => setState(() {
+          _verification = _verify();
+        }),
+        child: const Text('إعادة المحاولة'),
+      ),
+    ],
+  );
 }

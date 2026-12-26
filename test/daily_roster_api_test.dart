@@ -18,14 +18,25 @@ class _RosterAdapter implements HttpClientAdapter {
     requests.add(options);
     if (options.path.endsWith('/verification')) {
       return ResponseBody.fromString(
-        jsonEncode({'verified': true, 'employee': {'name': 'موظف تجريبي', 'jobNumber': '1001', 'status': 'active'}}),
+        jsonEncode({
+          'verified': true,
+          'employee': {
+            'name': 'موظف تجريبي',
+            'jobNumber': '1001',
+            'status': 'active',
+          },
+        }),
         200,
-        headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+        headers: {
+          Headers.contentTypeHeader: [Headers.jsonContentType],
+        },
       );
     }
     if (options.path.endsWith('/eligibility')) {
       final body = options.data as Map;
-      final ids = (body['employeeIds'] as List).map((value) => value.toString());
+      final ids = (body['employeeIds'] as List).map(
+        (value) => value.toString(),
+      );
       return ResponseBody.fromString(
         jsonEncode({
           'month': body['month'],
@@ -36,13 +47,17 @@ class _RosterAdapter implements HttpClientAdapter {
           },
         }),
         200,
-        headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+        headers: {
+          Headers.contentTypeHeader: [Headers.jsonContentType],
+        },
       );
     }
     return ResponseBody.fromString(
       jsonEncode({'ok': true}),
       200,
-      headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
     );
   }
 
@@ -59,7 +74,10 @@ void main() {
 
     final result = await api.publicEmployeeVerification('employee/123');
 
-    expect(adapter.requests.single.path, '/api/public/employees/employee%2F123/verification');
+    expect(
+      adapter.requests.single.path,
+      '/api/public/employees/employee%2F123/verification',
+    );
     expect(adapter.requests.single.headers['Authorization'], isNull);
     expect(result['verified'], isTrue);
     expect((result['employee'] as Map)['jobNumber'], '1001');
@@ -82,7 +100,9 @@ void main() {
         .toList();
     expect(eligibilityRequests, hasLength(3));
     expect(
-      eligibilityRequests.map((request) => (request.data as Map)['employeeIds'].length),
+      eligibilityRequests.map(
+        (request) => (request.data as Map)['employeeIds'].length,
+      ),
       [4, 4, 2],
     );
     expect(result, hasLength(10));
@@ -90,45 +110,54 @@ void main() {
     dio.close();
   });
 
-  test('daily roster eligibility rejects incomplete server responses', () async {
-    final adapter = _RosterAdapter()
-      ..omittedEligibilityIds.add('employee-missing');
-    final dio = Dio(BaseOptions(baseUrl: HadirApi.baseUrl))
-      ..httpClientAdapter = adapter;
-    final api = HadirApi(client: dio);
+  test(
+    'daily roster eligibility rejects incomplete server responses',
+    () async {
+      final adapter = _RosterAdapter()
+        ..omittedEligibilityIds.add('employee-missing');
+      final dio = Dio(BaseOptions(baseUrl: HadirApi.baseUrl))
+        ..httpClientAdapter = adapter;
+      final api = HadirApi(client: dio);
 
-    await expectLater(
-      api.dailyRosterEligibility(
-        month: '2026-12',
-        employeeIds: ['employee-missing'],
-      ),
-      throwsA(isA<FormatException>()),
-    );
+      await expectLater(
+        api.dailyRosterEligibility(
+          month: '2026-12',
+          employeeIds: ['employee-missing'],
+        ),
+        throwsA(isA<FormatException>()),
+      );
 
-    dio.close();
-  });
+      dio.close();
+    },
+  );
 
-  test('roster template saves through the shared default-template route', () async {
-    final adapter = _RosterAdapter();
-    final dio = Dio(BaseOptions(baseUrl: HadirApi.baseUrl))
-      ..httpClientAdapter = adapter;
-    final api = HadirApi(client: dio);
+  test(
+    'roster template saves through the shared default-template route',
+    () async {
+      final adapter = _RosterAdapter();
+      final dio = Dio(BaseOptions(baseUrl: HadirApi.baseUrl))
+        ..httpClientAdapter = adapter;
+      final api = HadirApi(client: dio);
 
-    await api.saveDailyRosterAssignment(
-      rosterDate: '',
-      specialty: '',
-      employeeId: '',
-      template: {'title': 'قالب اختبار'},
-    );
+      await api.saveDailyRosterAssignment(
+        rosterDate: '',
+        specialty: '',
+        employeeId: '',
+        template: {'title': 'قالب اختبار'},
+      );
 
-    expect(adapter.requests.single.method, 'PUT');
-    expect(adapter.requests.single.path, '/api/enterprise/rosters/daily');
-    expect((adapter.requests.single.data as Map)['template']['title'], 'قالب اختبار');
-    expect((adapter.requests.single.data as Map)['rosterDate'], '');
-    expect((adapter.requests.single.data as Map)['specialty'], '');
-    expect((adapter.requests.single.data as Map)['employeeId'], '');
-    dio.close();
-  });
+      expect(adapter.requests.single.method, 'PUT');
+      expect(adapter.requests.single.path, '/api/enterprise/rosters/daily');
+      expect(
+        (adapter.requests.single.data as Map)['template']['title'],
+        'قالب اختبار',
+      );
+      expect((adapter.requests.single.data as Map)['rosterDate'], '');
+      expect((adapter.requests.single.data as Map)['specialty'], '');
+      expect((adapter.requests.single.data as Map)['employeeId'], '');
+      dio.close();
+    },
+  );
 
   test('monthly save and approval use shared API routes', () async {
     final adapter = _RosterAdapter();
@@ -140,15 +169,32 @@ void main() {
       month: '2026-12',
       specialties: ['التمريض'],
       assignments: [
-        {'rosterDate': '2026-12-01', 'specialty': 'التمريض', 'employeeId': 'employee-1'},
+        {
+          'rosterDate': '2026-12-01',
+          'specialty': 'التمريض',
+          'employeeId': 'employee-1',
+        },
       ],
     );
-    await api.submitDailyRosterForApproval(month: '2026-12', specialties: ['التمريض']);
+    await api.submitDailyRosterForApproval(
+      month: '2026-12',
+      specialties: ['التمريض'],
+    );
     await api.approveDailyRoster('2026-12');
-    expect(adapter.requests.map((request) => request.method), ['PUT', 'POST', 'POST']);
+    expect(adapter.requests.map((request) => request.method), [
+      'PUT',
+      'POST',
+      'POST',
+    ]);
     expect(adapter.requests[0].path, '/api/enterprise/rosters/daily');
-    expect(adapter.requests[1].path, '/api/enterprise/rosters/daily/approval/submit');
-    expect(adapter.requests[2].path, '/api/enterprise/rosters/daily/approval/approve');
+    expect(
+      adapter.requests[1].path,
+      '/api/enterprise/rosters/daily/approval/submit',
+    );
+    expect(
+      adapter.requests[2].path,
+      '/api/enterprise/rosters/daily/approval/approve',
+    );
     dio.close();
   });
 }
