@@ -357,7 +357,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
     const defaultWeights = {'header': '700', 'table': '400', 'text': '700', 'date': '700', 'watermark': '400'};
     var selectedSection = 'header';
     Map<String, dynamic> styleFor(String key) => {
-      'fontFamily': 'Amiri',
+      'fontFamily': key == 'watermark' ? 'Aref Ruqaa' : 'Amiri',
       'fontSize': defaults[key] ?? 10.0,
       'fontWeight': defaultWeights[key] ?? '400',
       ...?typography[key],
@@ -506,8 +506,21 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
         : <String, dynamic>{};
     pw.Font fontFor(String section, {bool bold = false}) {
       final value = typography[section];
-      final ruqaa = value is Map && value['fontFamily']?.toString() == 'Aref Ruqaa';
-      final heavy = value is Map ? value['fontWeight']?.toString() == '700' : bold;
+      final family = value is Map
+          ? value['fontFamily']?.toString()
+          : (section == 'watermark' ? 'Aref Ruqaa' : 'Amiri');
+      const fallbackWeights = {
+        'header': '700',
+        'table': '400',
+        'text': '700',
+        'date': '700',
+        'watermark': '400',
+      };
+      final weight = value is Map
+          ? value['fontWeight']?.toString()
+          : fallbackWeights[section];
+      final ruqaa = family == 'Aref Ruqaa';
+      final heavy = weight == null ? bold : weight == '700';
       if (ruqaa) return heavy ? ruqaaBold : ruqaaRegular;
       return heavy ? amiriBold : amiriRegular;
     }
