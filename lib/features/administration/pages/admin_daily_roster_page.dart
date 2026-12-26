@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -588,7 +589,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
                     ),
                   ),
                   if (logo != null) pw.SizedBox(width: 8),
-                  if (logo != null) pw.SizedBox(width: 64, height: 64, child: pw.Image(logo!, fit: pw.BoxFit.contain)),
+                  if (logo != null) pw.SizedBox(width: 64, height: 64, child: pw.Image(logo, fit: pw.BoxFit.contain)),
                   if (logo != null) pw.SizedBox(width: 8),
                   pw.Expanded(
                     child: pw.Directionality(
