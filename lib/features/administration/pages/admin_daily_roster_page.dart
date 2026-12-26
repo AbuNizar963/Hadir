@@ -387,9 +387,9 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
                     SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('تفعيل العلامة المائية'), value: watermarkEnabled, onChanged: (value) => refresh(() => watermarkEnabled = value)),
                     SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('إظهار نص العلامة المائية'), value: showWatermarkText, onChanged: (value) => refresh(() => showWatermarkText = value)),
                     SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('إظهار شعار المؤسسة'), value: showLogo, onChanged: (value) => refresh(() => showLogo = value)),
-                    Text('شفافية العلامة المائية: \${watermarkOpacity.round()}%'),
+                    Text('شفافية العلامة المائية: ${watermarkOpacity.round()}%'),
                     Slider(value: watermarkOpacity, min: 0, max: 30, divisions: 30, onChanged: (value) => refresh(() => watermarkOpacity = value)),
-                    Text('مقياس العلامة المائية: \${watermarkScale.round()}%'),
+                    Text('مقياس العلامة المائية: ${watermarkScale.round()}%'),
                     Slider(value: watermarkScale, min: 40, max: 180, divisions: 28, onChanged: (value) => refresh(() => watermarkScale = value)),
                     const Divider(),
                     const Text('تنسيق الخط', style: TextStyle(fontWeight: FontWeight.w900)),
@@ -405,7 +405,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
                       items: const [DropdownMenuItem(value: 'Amiri', child: Text('Amiri')), DropdownMenuItem(value: 'Aref Ruqaa', child: Text('Aref Ruqaa'))],
                       onChanged: (value) => refresh(() => typography[selectedSection] = {...style, 'fontFamily': value ?? 'Amiri'}),
                     ),
-                    Text('حجم الخط: \${(num.tryParse(style['fontSize'].toString()) ?? 10).toStringAsFixed(1)} pt'),
+                    Text('حجم الخط: ${(num.tryParse(style['fontSize'].toString()) ?? 10).toStringAsFixed(1)} pt'),
                     Slider(
                       value: (num.tryParse(style['fontSize'].toString()) ?? 10).toDouble().clamp(8, 24).toDouble(),
                       min: 8, max: 24, divisions: 32,
@@ -519,7 +519,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
       )),
     );
     for (var day = 1; day <= days; day++) {
-      final date = '\$_monthKey-\${day.toString().padLeft(2, '0')}';
+      final date = '\$_monthKey-${day.toString().padLeft(2, '0')}';
       final daily = rows.where((row) => row['rosterDate'] == date).toList();
       final tableRows = <pw.TableRow>[
         pw.TableRow(children: [cell('م', header: true), ...columns.map((column) => cell(labels[column]!, header: true))]),
@@ -567,8 +567,8 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
               pw.Spacer(),
               pw.Text([
                 _template['recipient']?.toString() ?? '',
-                '\${_template['signerRank'] ?? ''} \${_template['signerName'] ?? ''}'.trim(),
-                '\${_template['signerRole'] ?? ''} \${_template['signerUnit'] ?? ''}'.trim(),
+                '${_template['signerRank'] ?? ''} ${_template['signerName'] ?? ''}'.trim(),
+                '${_template['signerRole'] ?? ''} ${_template['signerUnit'] ?? ''}'.trim(),
               ].where((value) => value.trim().isNotEmpty).join('\n'), textAlign: pw.TextAlign.center, style: pw.TextStyle(font: fontFor('text'), fontSize: fontSize('text', 11))),
             ],
           )),
