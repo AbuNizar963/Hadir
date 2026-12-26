@@ -138,7 +138,7 @@ jobs:
           echo "Production backup persisted and verified; SHA-256=$sha." >> "$GITHUB_STEP_SUMMARY"
           rm -f "$backup" "$verify" "$manifest" /tmp/hadir-production.manifest.verify.json
 
-      - name: Apply pending Production migrations and verify schema
+      - name: Apply pending Production migrations
         if: steps.migration_status.outputs.pending == 'true'
         working-directory: backend
         env:
@@ -148,6 +148,14 @@ jobs:
           set -euo pipefail
           test -n "$CLOUDFLARE_API_TOKEN"
           npx wrangler d1 migrations apply "$PROD_DB_NAME" --remote
+
+      - name: Verify Production migration ledger and schema postflight
+        working-directory: backend
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_MIGRATION_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
           ledger="$(npx wrangler d1 execute "$PROD_DB_NAME" --remote --json --command 'SELECT name FROM d1_migrations ORDER BY name')"
           python3 scripts/verify_d1_migration_ledger.py "$ledger"
           objects="$(npx wrangler d1 execute "$PROD_DB_NAME" --remote --json --command "SELECT name,type FROM sqlite_master WHERE name IN ('diagnostic_incidents','employees','attendance_reporting_facts','idx_diagnostic_incidents_org_last_seen','idx_diagnostic_incidents_status_level')")"
