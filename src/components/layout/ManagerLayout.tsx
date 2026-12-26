@@ -1387,7 +1387,7 @@ export default function ManagerLayout({
                 onClick={() => {
                   setDiagnosticFilter("all");
                   setDiagnosticSearch("");
-                  setDiagnostics(getDiagnostics());
+                  openDiagnostics();
                 }}
               >
                 تحديث وإعادة ضبط
