@@ -190,6 +190,14 @@ class HadirApi {
     return _asMap((await dio.get('/api/me')).data);
   }
 
+  Future<Map<String, dynamic>> publicEmployeeVerification(String employeeId) async {
+    final response = await dio.get(
+      '/api/public/employees/${Uri.encodeComponent(employeeId)}/verification',
+      options: Options(headers: const {'Cache-Control': 'no-store'}),
+    );
+    return _asMap(response.data);
+  }
+
   Future<Map<String, dynamic>> employeeProfile() async {
     return _asMap((await dio.get('/api/employee/profile')).data);
   }
