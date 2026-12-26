@@ -53,10 +53,22 @@ async function actorFromBase(
   probeUrl.pathname = "/api/me";
   probeUrl.search = "";
 
+  const probeHeaders = new Headers(request.headers);
+  for (const header of [
+    "connection",
+    "upgrade",
+    "sec-websocket-key",
+    "sec-websocket-version",
+    "sec-websocket-protocol",
+    "sec-websocket-extensions",
+  ]) {
+    probeHeaders.delete(header);
+  }
+
   const probe = await base.fetch(
     new Request(probeUrl, {
       method: "GET",
-      headers: request.headers,
+      headers: probeHeaders,
     }),
     env,
     ctx,
@@ -132,6 +144,11 @@ export default {
       }
 
       const realtimeHeaders = new Headers(request.headers);
+      // The Durable Object only needs the WebSocket handshake, not the
+      // browser's authentication secrets. Authorization is already resolved
+      // and scoped before this internal hop.
+      realtimeHeaders.delete("authorization");
+      realtimeHeaders.delete("cookie");
       const realtimeRequest = new Request(
         `https://realtime/connect?userId=${encodeURIComponent(String(actor.id))}` +
           `&organizationId=${encodeURIComponent(scope.organizationId)}` +
