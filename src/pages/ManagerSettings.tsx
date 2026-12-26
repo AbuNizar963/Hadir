@@ -9,6 +9,7 @@ import OwnerBulkSettingsPanel from "@/components/OwnerBulkSettingsPanel";
 import LocationPicker from "@/components/settings/LocationPicker";
 import NotificationSettingsPanel from "@/components/settings/NotificationSettingsPanel";
 import ReleaseDownloadStatsPanel from "@/components/settings/ReleaseDownloadStatsPanel";
+import SystemDiagnosticsPanel from "@/components/settings/SystemDiagnosticsPanel";
 import { getCurrentPosition } from "@/lib/geo";
 import {
   getSettings,
@@ -30,11 +31,6 @@ import {
   refreshHolidayCalendar,
 } from "@/lib/backend";
 import { setD1View } from "@/lib/d1View";
-import {
-  getDiagnostics,
-  clearDiagnostics,
-  type DiagnosticEntry,
-} from "@/lib/systemDiagnostics";
 import type { Settings, Location } from "@/types";
 import {
   DEFAULT_SYSTEM_TIME_ZONE,
@@ -374,8 +370,6 @@ export default function ManagerSettings() {
   const printRef = useRef<HTMLDivElement>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
   const [loginUrl, setLoginUrl] = useState("");
-  const [showDiagnostics, setShowDiagnostics] = useState(false);
-  const [diagnostics, setDiagnostics] = useState<DiagnosticEntry[]>([]);
   const [resettingCloud, setResettingCloud] = useState(false);
   const [resetCloudResult, setResetCloudResult] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
@@ -2266,136 +2260,7 @@ export default function ManagerSettings() {
               {section(
                 "advanced",
                 <div className="space-y-6">
-                  {isOwner && (
-                    <div className="rounded-3xl border border-border/70 bg-card shadow-sm">
-                      <div className="border-b border-border/60 px-5 py-5 sm:px-6">
-                        <div className="flex items-center justify-between gap-4">
-                          <div className="flex items-center gap-3">
-                            <span className="grid h-11 w-11 place-items-center rounded-2xl bg-primary/10 text-primary">
-                              <SectionIcon type="diagnostics" />
-                            </span>
-                            <div>
-                              <div className="text-[10px] font-black text-primary mono">
-                                05 · SYSTEM HEALTH
-                              </div>
-                              <h2 className="mt-0.5 text-lg font-black">
-                                سجل التشخيص
-                              </h2>
-                              <p className="mt-1 text-xs text-muted-foreground">
-                                استعراض الأخطاء المسجلة وفتح تفاصيلها أو تنظيف
-                                السجل.
-                              </p>
-                            </div>
-                          </div>
-                          <span className="rounded-full border border-border/70 bg-muted px-2.5 py-1 text-[10px] font-black mono">
-                            {
-                              getDiagnostics().filter(
-                                (x) => x.level === "error",
-                              ).length
-                            }{" "}
-                            ERRORS
-                          </span>
-                        </div>
-                      </div>
-                      <div className="p-4 sm:p-6">
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            className="btn-secondary inline-flex items-center gap-2"
-                            onClick={() => {
-                              setDiagnostics(getDiagnostics());
-                              setShowDiagnostics(true);
-                            }}
-                          >
-                            <svg
-                              viewBox="0 0 24 24"
-                              aria-hidden="true"
-                              className="h-4 w-4"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="1.8"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            >
-                              <path d="M12 3v4M12 17v4M3 12h4M17 12h4" />
-                              <circle cx="12" cy="12" r="5" />
-                              <path d="m9.5 12 1.7 1.7 3.5-3.5" />
-                            </svg>
-                            فتح سجل التشخيص
-                          </button>
-                          <button
-                            type="button"
-                            className="btn-secondary inline-flex items-center gap-2"
-                            onClick={() => {
-                              clearDiagnostics();
-                              setDiagnostics([]);
-                            }}
-                          >
-                            <svg
-                              viewBox="0 0 24 24"
-                              aria-hidden="true"
-                              className="h-4 w-4"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="1.8"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            >
-                              <path d="M4 7h16M9 7V4h6v3M7 7v13h10V7" />
-                              <path d="M10 11v5M14 11v5" />
-                            </svg>
-                            مسح السجل
-                          </button>
-                        </div>
-                        {showDiagnostics && (
-                          <div className="mt-5 space-y-2 rounded-2xl border border-border/60 bg-muted/20 p-3 max-h-[520px] overflow-auto">
-                            {diagnostics.length === 0 ? (
-                              <div className="p-4 text-sm text-muted-foreground">
-                                لا توجد أخطاء مسجلة.
-                              </div>
-                            ) : (
-                              diagnostics.map((d) => (
-                                <details
-                                  key={d.id}
-                                  className="rounded-xl border border-border/70 bg-background p-3"
-                                >
-                                  <summary className="cursor-pointer text-sm">
-                                    <b>{d.code}</b>{d.count && d.count > 1 ? ` · ×${d.count}` : ""} ·{" "}
-                                    {new Date(d.timestamp).toLocaleString(
-                                      "ar-SA",
-                                      { timeZone: getSystemTimeZone() },
-                                    )}{" "}
-                                    · {d.message}
-                                  </summary>
-                                  <pre className="mt-3 whitespace-pre-wrap break-words text-[11px] mono overflow-auto">
-                                    {JSON.stringify(
-                                      {
-                                        level: d.level,
-                                        code: d.code,
-                                        timestamp: d.timestamp,
-                                        firstSeen: d.firstSeen,
-                                        lastSeen: d.lastSeen,
-                                        count: d.count || 1,
-                                        lastRequestId: d.lastRequestId,
-                                        requestId: d.requestId,
-                                        operation: d.operation,
-                                        page: d.page,
-                                        message: d.message,
-                                        errorMessage: d.errorMessage,
-                                        context: d.context,
-                                      },
-                                      null,
-                                      2,
-                                    )}
-                                  </pre>
-                                </details>
-                              ))
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
+                  {isOwner && <SystemDiagnosticsPanel />}
                   {isOwner && (
                     <div className="overflow-hidden rounded-3xl border border-destructive/30 bg-card shadow-sm">
                       <div className="border-b border-destructive/20 bg-destructive/[0.045] px-5 py-5 sm:px-6">
