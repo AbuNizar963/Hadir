@@ -85,6 +85,26 @@ void main() {
     dio.close();
   });
 
+  test('roster template saves through the shared default-template route', () async {
+    final adapter = _RosterAdapter();
+    final dio = Dio(BaseOptions(baseUrl: HadirApi.baseUrl))
+      ..httpClientAdapter = adapter;
+    final api = HadirApi(client: dio);
+
+    await api.saveDailyRosterAssignment(
+      rosterDate: '',
+      specialty: '',
+      employeeId: '',
+      template: {'title': 'قالب اختبار'},
+    );
+
+    expect(adapter.requests.single.method, 'PUT');
+    expect(adapter.requests.single.path, '/api/enterprise/rosters/daily');
+    expect((adapter.requests.single.data as Map)['template']['title'], 'قالب اختبار');
+    expect((adapter.requests.single.data as Map)['employeeId'], '');
+    dio.close();
+  });
+
   test('monthly save and approval use shared API routes', () async {
     final adapter = _RosterAdapter();
     final dio = Dio(BaseOptions(baseUrl: HadirApi.baseUrl))
