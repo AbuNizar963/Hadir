@@ -248,9 +248,9 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
       for (final employee in _employees.where((row) => _isActive(row) && selected.contains(row['id'].toString()) && _employeeSpecialties(row).contains(specialty))) {
         final employeeId = employee['id'].toString();
         for (var day = 1; day <= days; day++) {
-          final date = _monthKey + '-' + day.toString().padLeft(2, '0');
+          final date = '$_monthKey-${day.toString().padLeft(2, '0')}';
           if (!(_eligibleDates[employeeId] ?? const []).contains(date)) continue;
-          final key = date + '|' + specialty + '|' + employeeId;
+          final key = '$date|$specialty|$employeeId';
           targetKeys.add(key);
           final matchingRows = _assignments.where((row) => row['rosterDate'] == date && row['specialty'] == specialty && row['employeeId'].toString() == employeeId).toList();
           final old = matchingRows.isEmpty ? null : matchingRows.first;
@@ -259,12 +259,12 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
       }
     }
     final activeIds = _employees.where(_isActive).map((row) => row['id'].toString()).toSet();
-    final stale = _assignments.where((row) => _selectedSpecialties.contains(row['specialty']) && activeIds.contains(row['employeeId'].toString()) && !targetKeys.contains(row['rosterDate'].toString() + '|' + row['specialty'].toString() + '|' + row['employeeId'].toString())).map((row) => {'rosterDate': row['rosterDate'], 'specialty': row['specialty'], 'employeeId': row['employeeId'].toString()}).toList();
+    final stale = _assignments.where((row) => _selectedSpecialties.contains(row['specialty']) && activeIds.contains(row['employeeId'].toString()) && !targetKeys.contains('${row['rosterDate']}|${row['specialty']}|${row['employeeId']}')).map((row) => {'rosterDate': row['rosterDate'], 'specialty': row['specialty'], 'employeeId': row['employeeId'].toString()}).toList();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('تأكيد حفظ جدول الشهر'),
-        content: Text('سيتم حفظ ' + target.length.toString() + ' تكليفاً وحذف ' + stale.length.toString() + ' تكليفاً قديماً للموظفين النشطين ضمن الاختصاصات المحددة. لا يشمل ذلك الموظفين غير النشطين.'),
+        content: Text('سيتم حفظ ${target.length} تكليفاً وحذف ${stale.length} تكليفاً قديماً للموظفين النشطين ضمن الاختصاصات المحددة. لا يشمل ذلك الموظفين غير النشطين.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('مراجعة')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('تأكيد الحفظ')),
@@ -308,12 +308,13 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
     final selected = _selectedSpecialties.toSet();
     return Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const Text('اختيار الاختصاصات والموظفين', style: TextStyle(fontWeight: FontWeight.w900)),
-      if (_eligibilityError != null) Text('تعذر التحقق من الأهلية: ' + _eligibilityError!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+      if (_eligibilityError != null) Text('تعذر التحقق من الأهلية: $_eligibilityError', style: TextStyle(color: Theme.of(context).colorScheme.error)),
       for (final specialty in _specialties) CheckboxListTile(contentPadding: EdgeInsets.zero, title: Text(specialty), value: selected.contains(specialty), onChanged: _saving ? null : (value) => setState(() { _selectedSpecialties = value == true ? [..._selectedSpecialties, specialty] : _selectedSpecialties.where((item) => item != specialty).toList(); })),
-      for (final specialty in _selectedSpecialties) ExpansionTile(tilePadding: EdgeInsets.zero, title: Text('موظفو ' + specialty), children: [
+      for (final specialty in _selectedSpecialties) ExpansionTile(tilePadding: EdgeInsets.zero, title: Text('موظفو $specialty'), children: [
         for (final employee in _employees.where((row) => _isActive(row) && _employeeSpecialties(row).contains(specialty)))
           CheckboxListTile(title: Text(employee['name']?.toString() ?? employee['id'].toString()), value: (_selectedEmployees[specialty] ?? const []).contains(employee['id'].toString()), onChanged: _saving ? null : (value) => _toggleEmployee(specialty, employee['id'].toString(), value == true)),
       ]),
+      OutlinedButton.icon(onPressed: _saving ? null : _editTemplate, icon: const Icon(Icons.description_outlined), label: const Text('إعداد قالب الوثيقة')),
       FilledButton.icon(onPressed: _saving || _eligibilityError != null || _eligibleDates.isEmpty ? null : _saveMonth, icon: const Icon(Icons.save_rounded), label: const Text('حفظ المناوبات للشهر دفعة واحدة')),
     ])));
   }
@@ -432,11 +433,11 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
                 pw.Text(_template['headerRight']?.toString() ?? '', textAlign: pw.TextAlign.center, style: pw.TextStyle(font: regular, fontSize: 10)),
                 pw.SizedBox(height: 8),
                 pw.Text(_template['title']?.toString() ?? 'جدول المناوبات اليومية', textAlign: pw.TextAlign.center, style: pw.TextStyle(font: bold, fontSize: 18)),
-                pw.Text('التاريخ: ' + date + '    رقم الوثيقة: ' + (document['documentNumber']?.toString() ?? '—'), textAlign: pw.TextAlign.center, style: pw.TextStyle(font: regular, fontSize: 10)),
+                pw.Text('التاريخ: $date    رقم الوثيقة: ${document['documentNumber'] ?? '—'}', textAlign: pw.TextAlign.center, style: pw.TextStyle(font: regular, fontSize: 10)),
                 pw.SizedBox(height: 12),
                 pw.Table(border: pw.TableBorder.all(color: PdfColors.blueGrey700, width: .5), children: tableRows),
                 pw.Spacer(),
-                pw.Text([_template['recipient']?.toString() ?? '', (_template['signerName']?.toString() ?? '') + ' ' + (_template['signerRole']?.toString() ?? '')].where((value) => value.trim().isNotEmpty).join('\n'), textAlign: pw.TextAlign.center, style: pw.TextStyle(font: regular, fontSize: 11)),
+                pw.Text([_template['recipient']?.toString() ?? '', '${_template['signerName'] ?? ''} ${_template['signerRole'] ?? ''}'].where((value) => value.trim().isNotEmpty).join('\n'), textAlign: pw.TextAlign.center, style: pw.TextStyle(font: regular, fontSize: 11)),
               ],
             )),
           ]),
@@ -472,7 +473,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
   Future<void> _editAssignment({Map<String, dynamic>? existing}) async {
     final api = _api;
     if (api == null || _saving) return;
-    final date = TextEditingController(text: existing?['rosterDate']?.toString() ?? (_monthKey + '-01'));
+    final date = TextEditingController(text: existing?['rosterDate']?.toString() ?? '$_monthKey-01');
     final notes = TextEditingController(text: existing?['notes']?.toString() ?? '');
     var specialty = existing?['specialty']?.toString() ?? (_selectedSpecialties.isNotEmpty ? _selectedSpecialties.first : '');
     var employeeId = existing?['employeeId']?.toString() ?? '';
@@ -758,8 +759,8 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
               const Text('الإصدارات المحفوظة', style: TextStyle(fontWeight: FontWeight.w800)),
               for (final document in _documents) ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text('وثيقة رقم ' + (document['documentNumber']?.toString() ?? document['id'].toString())),
-                subtitle: Text((document['issuedAt']?.toString() ?? '') + ' · ' + (document['specialty']?.toString() ?? '')),
+                title: Text('وثيقة رقم ${document['documentNumber'] ?? document['id']}'),
+                subtitle: Text('${document['issuedAt'] ?? ''} · ${document['specialty'] ?? ''}'),
                 trailing: _cancellationReady ? IconButton(tooltip: 'إلغاء الإصدار', onPressed: _saving ? null : () => _cancelDocument(document), icon: const Icon(Icons.cancel_outlined)) : null,
               ),
             ],
