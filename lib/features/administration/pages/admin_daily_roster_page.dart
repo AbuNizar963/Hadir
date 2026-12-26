@@ -190,7 +190,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
                       ),
                       const SizedBox(height: 8),
                       DropdownButtonFormField<String>(
-                        value: _specialty,
+                        initialValue: _specialty,
                         isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'الاختصاص',
