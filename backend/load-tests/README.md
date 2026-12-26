@@ -54,7 +54,7 @@ Run separately so HTTP and WebSocket results can be attributed independently:
 k6 run --summary-export=load-tests/realtime-summary.json load-tests/realtime-staging.k6.js
 ```
 
-Each VU opens an authenticated `/api/realtime` WebSocket using its own manager account, holds it for the configured interval, then closes it. Setup and teardown create/revoke those sessions in bounded batches of at most 10/25.
+Each VU opens an authenticated `/api/realtime` WebSocket using its own manager account's HttpOnly session cookie (never a query-string token), holds it for the configured interval, then closes it. Setup and teardown create/revoke those sessions in bounded batches of at most 10/25.
 
 ## Ramp sequence and stop conditions
 
