@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { DEFAULT_SYSTEM_TIME_ZONE, getSystemTimeZone } from "@/lib/systemTimezone";
+import { getSystemTimeZone } from "@/lib/systemTimezone";
 import {
   createBackendEnterprisePolicy,
   createBackendOrganizationalReference,
@@ -106,7 +106,7 @@ export default function ManagerAttendancePolicies() {
   const [newEntityType, setNewEntityType] = useState<"organization" | "branch" | "department">("branch");
   const [newCode, setNewCode] = useState("");
   const [newName, setNewName] = useState("");
-  const [newTimezone, setNewTimezone] = useState(DEFAULT_SYSTEM_TIME_ZONE);
+  const [newTimezone, setNewTimezone] = useState(getSystemTimeZone());
 
 
   const load = useCallback(async () => {
