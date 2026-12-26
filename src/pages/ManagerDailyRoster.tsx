@@ -17,6 +17,9 @@ import {
   saveBackendDailyRosterAssignment,
   deleteBackendDailyRosterAssignment,
   saveBackendDailyRosterMonth,
+  issueBackendDailyRosterDocument,
+  cancelBackendDailyRosterDocument,
+  type DailyRosterIssuedDocument,
   type DailyRosterAssignment,
   type BackendDailyRosterApproval,
 } from "@/lib/backend";
@@ -272,6 +275,10 @@ export default function ManagerDailyRoster() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [approval, setApproval] = useState<BackendDailyRosterApproval | null>(null);
+  const [issuedDocuments, setIssuedDocuments] = useState<DailyRosterIssuedDocument[]>([]);
+  const [cancelledDocuments, setCancelledDocuments] = useState<DailyRosterIssuedDocument[]>([]);
+  const [documentsReady, setDocumentsReady] = useState(false);
+  const [cancellationReady, setCancellationReady] = useState(false);
   const [approvalBusy, setApprovalBusy] = useState(false);
   const isOwner = currentManager()?.role === "owner";
   const [specialtySearch, setSpecialtySearch] = useState("");
@@ -439,6 +446,10 @@ export default function ManagerDailyRoster() {
       if (sequence !== loadSequence.current) return;
       const loadedAssignments = result.assignments || [];
       setAssignments(loadedAssignments);
+      setIssuedDocuments(result.documents || []);
+      setCancelledDocuments(result.cancelledDocuments || []);
+      setDocumentsReady(result.documentsReady === true);
+      setCancellationReady(result.cancellationReady === true);
       const savedTemplate = result.templates?.find((item) => item.specialty === "__default__")?.configJson;
       let normalizedTemplate = defaultTemplate;
       try {
@@ -760,6 +771,57 @@ export default function ManagerDailyRoster() {
     }
   };
 
+  const issueDocument = async () => {
+    if (!scheduleEligibilityReady || !selectedSpecialties.length || !assignmentsForDocument.length || !documentsReady) {
+      setError("تعذر إصدار الوثيقة قبل اكتمال الأهلية ووجود تكليفات صالحة.");
+      return;
+    }
+    setApprovalBusy(true);
+    setError("");
+    try {
+      const result = await issueBackendDailyRosterDocument({
+        month,
+        specialties: selectedSpecialties,
+        assignments: assignmentsForDocument.map((row) => ({
+          rosterDate: row.rosterDate,
+          specialty: row.specialty,
+          employeeId: String(row.employeeId),
+        })),
+        dailyPages: true,
+        template: { ...template, dailyPages: true },
+        branding: getBranding(),
+      });
+      const document = result.document;
+      setNotice("تم حفظ نسخة الوثيقة برقم " + document.documentNumber + ".");
+      await downloadDailyRosterPdf({
+        ...buildPreviewContent(),
+        documentNumber: document.documentNumber,
+        issuedAt: document.issuedAt,
+      });
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر إصدار وثيقة المناوبات.");
+    } finally {
+      setApprovalBusy(false);
+    }
+  };
+
+  const cancelIssuedDocument = async (documentId: number) => {
+    if (approvalBusy || !cancellationReady) return;
+    if (!window.confirm("سيُسجل إلغاء الإصدار كسجل مستقل ولن تُحذف الوثيقة الأصلية. هل تريد المتابعة؟")) return;
+    setApprovalBusy(true);
+    setError("");
+    try {
+      await cancelBackendDailyRosterDocument(documentId);
+      setNotice("تم تسجيل إلغاء الوثيقة دون حذف سجل الإصدار الأصلي.");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر إلغاء إصدار الوثيقة.");
+    } finally {
+      setApprovalBusy(false);
+    }
+  };
+
   const submitForApproval = async () => {
     if (approvalBusy || !selectedSpecialties.length || !calculatedAssignments.length) {
       setError("اختر اختصاصاً وتأكد من وجود تكليفات قبل إرسال الجدول للاعتماد.");
@@ -1016,6 +1078,44 @@ export default function ManagerDailyRoster() {
                 تحديث حالة الاعتماد
               </Button>
             </div>
+          </CardContent>
+        </Card>
+
+        <Card className="min-w-0">
+          <CardHeader>
+            <CardTitle>إصدارات وثائق المناوبات</CardTitle>
+            <CardDescription>تُحفظ نسخة ثابتة من بيانات الوثيقة وإعداداتها عند الإصدار. الإلغاء يسجل حدثاً مستقلاً ولا يحذف النسخة.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                onClick={() => void issueDocument()}
+                disabled={approvalBusy || loading || !documentsReady || !scheduleEligibilityReady || !selectedSpecialties.length || !assignmentsForDocument.length}
+              >
+                إصدار الوثيقة وتنزيل PDF
+              </Button>
+              {!documentsReady && <span className="text-sm text-muted-foreground">ميزة حفظ الإصدارات غير متاحة حتى تكتمل تهيئة قاعدة البيانات.</span>}
+            </div>
+            {issuedDocuments.length === 0 ? (
+              <p className="text-sm text-muted-foreground">لا توجد وثائق صادرة لهذا الشهر.</p>
+            ) : (
+              <div className="divide-y rounded-xl border">
+                {issuedDocuments.map((document) => (
+                  <div key={document.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
+                    <div className="min-w-0">
+                      <div className="font-semibold">وثيقة رقم {document.documentNumber}</div>
+                      <div className="text-xs text-muted-foreground">{document.specialty} · {document.issuedAt ? new Date(document.issuedAt).toLocaleString("ar", { timeZone: getSystemTimeZone() }) : "—"}</div>
+                    </div>
+                    <Button size="sm" variant="outline" disabled={approvalBusy || !cancellationReady} onClick={() => void cancelIssuedDocument(document.id)}>
+                      إلغاء الإصدار
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+            {cancelledDocuments.length > 0 && (
+              <p className="text-xs text-muted-foreground">عدد الإصدارات الملغاة المسجلة: {cancelledDocuments.length}</p>
+            )}
           </CardContent>
         </Card>
 
