@@ -208,6 +208,23 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
     }
     return const [];
   }
+  bool _assignmentIsEligible(Map<String, dynamic> row) {
+    final employeeId = row['employeeId']?.toString() ?? '';
+    final rosterDate = row['rosterDate']?.toString() ?? '';
+    final specialty = row['specialty']?.toString() ?? '';
+    Map<String, dynamic>? employee;
+    for (final candidate in _employees) {
+      if (candidate['id']?.toString() == employeeId) {
+        employee = candidate;
+        break;
+      }
+    }
+    return employee != null &&
+        _isActive(employee) &&
+        _employeeSpecialties(employee).contains(specialty) &&
+        (_eligibleDates[employeeId] ?? const <String>[]).contains(rosterDate);
+  }
+
   Future<void> _toggleEmployee(String specialty, String employeeId, bool selected) async {
     final next = <String, List<String>>{..._selectedEmployees};
     final ids = <String>{...(next[specialty] ?? const <String>[])};
@@ -468,7 +485,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
   Future<Uint8List> _buildRosterPdf() async {
     final api = _api;
     if (api == null) throw StateError('انتهت جلسة الإدارة.');
-    final rows = _assignments.where((row) => _selectedSpecialties.contains(row['specialty'])).toList();
+    final rows = _assignments.where((row) => _selectedSpecialties.contains(row['specialty']) && _assignmentIsEligible(row)).toList();
     if (rows.isEmpty) throw StateError('لا توجد تكليفات لطباعة التقرير.');
     final settings = await api.settings();
     pw.MemoryImage? logo;
@@ -688,6 +705,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
     final result = <String, List<Map<String, dynamic>>>{};
     for (final row in _assignments) {
       if (_specialty.isNotEmpty && row['specialty'] != _specialty) continue;
+      if (!_assignmentIsEligible(row)) continue;
       final day = _value(row['rosterDate'], 'غير محدد');
       result.putIfAbsent(day, () => []).add(row);
     }
