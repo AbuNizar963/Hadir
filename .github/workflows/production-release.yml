@@ -19,7 +19,6 @@ concurrency:
 env:
   PROD_DB_NAME: hadir
   PROD_DB_ID: c9a96776-fcaa-4ae0-befa-b8c5a9345ebe
-  PROD_WORKER_URL: https://hadir-api.abunizar963.workers.dev
   PROD_PAGES_PROJECT: hadir-9rq
   PROD_PAGES_URL: https://hadir-9rq.pages.dev
 
@@ -117,6 +116,7 @@ jobs:
       - name: Production post-deploy checks and release summary
         run: |
           set -euo pipefail
+          PROD_WORKER_URL="$(node --input-type=module -e 'import { HADIR_PRODUCTION_API_ORIGIN } from "./shared/deployment-origins.mjs"; process.stdout.write(HADIR_PRODUCTION_API_ORIGIN)')"
           curl -fsS --retry 8 --retry-all-errors "$PROD_WORKER_URL/api/health" | grep -q '"ok":true'
           curl -fsS --retry 8 --retry-all-errors "$PROD_PAGES_URL/build-version.json" -o /tmp/build-version.json
           grep -q "${{ inputs.sha }}" /tmp/build-version.json
