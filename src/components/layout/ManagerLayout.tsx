@@ -1,3 +1,4 @@
+import { getBackendApiUrl } from "@/lib/apiUrl";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { NavLink, useLocation, useNavigate, Link } from "react-router-dom";
 import {
@@ -660,6 +661,45 @@ export default function ManagerLayout({
     setMenuOpen(false);
     setThemeMenuOpen(false);
     setShowNotifications(false);
+    const apiUrl = getBackendApiUrl();
+    const authToken = localStorage.getItem("hadir.api.token.admin") || "";
+    if (!apiUrl || !authToken) return;
+    void fetch(`${apiUrl.replace(/\/$/, "")}/api/diagnostics/events`, {
+      headers: { authorization: `Bearer ${authToken}` },
+      credentials: "include",
+      cache: "no-store",
+    }).then(async (response) => {
+      if (!response.ok) return [];
+      const rows = await response.json() as Array<{
+        code: string; level: DiagnosticEntry["level"]; phase: string;
+        operation: string; route: string; requestId?: string | null;
+        firstSeen: string; lastSeen: string; count: number;
+      }>;
+      return rows.map((row): DiagnosticEntry => ({
+        schemaVersion: 1,
+        service: "frontend",
+        phase: row.phase || "frontend",
+        outcome: "failed",
+        id: `server:${row.code}:${row.operation}:${row.route}`,
+        timestamp: row.lastSeen,
+        level: row.level,
+        code: row.code,
+        message: `حادثة خادمية مجمعة · ${row.count} مرة`,
+        operation: row.operation,
+        route: row.route,
+        requestId: row.requestId || undefined,
+        count: row.count,
+        firstSeen: row.firstSeen,
+        lastSeen: row.lastSeen,
+      }));
+    }).then((remote) => {
+      if (remote.length) setDiagnostics((current) => [
+        ...remote,
+        ...current.filter((entry) => !entry.id.startsWith("server:")),
+      ]);
+    }).catch(() => {
+      // The local diagnostic log remains available when the API is offline.
+    });
   };
 
   const notificationRoute = (notification: AppNotification) => {
@@ -1216,6 +1256,10 @@ export default function ManagerLayout({
                         onClick={async () => {
                           await handleReadNotification(notification.id);
                           setShowNotifications(false);
+                          if (notification.title === "تنبيه صحة النظام") {
+                            openDiagnostics();
+                            return;
+                          }
                           const route = notificationRoute(notification);
                           if (route) nav(route);
                         }}
@@ -1279,7 +1323,7 @@ export default function ManagerLayout({
             <div className="mb-4 flex items-center justify-between gap-3">
               <div>
                 <div className="text-xs font-bold mono text-primary">
-                  DIAGNOSTICS · OWNER ONLY
+                  DIAGNOSTICS · MANAGER ACCESS
                 </div>
                 <h2 id="manager-diagnostics-title" className="mt-1 text-xl font-extrabold">
                   سجل أخطاء النظام
@@ -1343,7 +1387,7 @@ export default function ManagerLayout({
                 onClick={() => {
                   setDiagnosticFilter("all");
                   setDiagnosticSearch("");
-                  setDiagnostics(getDiagnostics());
+                  openDiagnostics();
                 }}
               >
                 تحديث وإعادة ضبط
@@ -1354,7 +1398,7 @@ export default function ManagerLayout({
                 عرض {filteredDiagnostics.length} من {diagnostics.length} سجلاً
               </span>
               <span className="mr-auto text-[11px] text-muted-foreground">
-                التخزين محلي في هذا المتصفح، ولا يُرسل إلى سجل التدقيق التجاري.
+                يعرض السجل المحلي والحوادث المجمعة المحفوظة في الخادم؛ ولا يخلطها بسجل التدقيق التجاري.
               </span>
               <button
                 type="button"

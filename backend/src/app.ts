@@ -1,4 +1,5 @@
 import { handleEmployeeAttendance } from "./employee-attendance-gateway";
+import { handleDiagnosticEvents } from "./diagnostic-events-api";
 import { buildEmployeeTransferHistoryStatements, getLifecycleWriteMetadata, type LifecycleWriteMetadata } from "./employee-assignment-history";
 import { handleEnterpriseApi } from "./enterprise/api";
 import { handleHrLeaveApi } from "./hr-leaves";
@@ -281,6 +282,8 @@ export default {
       }
     }
     const actor = await actorFromOriginal(req, env);
+    const diagnosticResponse = await handleDiagnosticEvents(req, env, actor, origin);
+    if (diagnosticResponse) return diagnosticResponse;
     if (path === "/api/employee/attendance-policy" && req.method === "GET") {
       if (!actor || actor.role !== "staff")
         return json({ error: "هذا المسار مخصص للموظفين" }, 403, origin);

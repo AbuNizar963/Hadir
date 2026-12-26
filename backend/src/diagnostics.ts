@@ -23,7 +23,8 @@ export const DIAGNOSTIC_CODES = {
   NETWORK_UNAVAILABLE: { level: "warning" as const, action: "retry" },
   API_SLOW_RESPONSE: { level: "warning" as const, action: "retry" },
   API_REQUEST_TIMEOUT: { level: "warning" as const, action: "retry" },
-  API_NETWORK_UNAVAILABLE: { level: "warning" as const, action: "retry" },
+  API_NETWORK_UNAVAILABLE: { level: "error" as const, action: "retry" },
+  API_SERVER_ERROR: { level: "error" as const, action: "manual_review" },
   API_AUTH_REQUIRED: { level: "warning" as const, action: "reauthenticate" },
   API_FORBIDDEN: { level: "warning" as const, action: "manual_review" },
   API_CONCURRENCY_CONFLICT: { level: "warning" as const, action: "retry" },
@@ -31,6 +32,8 @@ export const DIAGNOSTIC_CODES = {
   D1_OPERATION_FAILED: { level: "error" as const, action: "manual_review" },
   R2_OPERATION_FAILED: { level: "error" as const, action: "manual_review" },
   APP_RENDER_ERROR: { level: "error" as const, action: "manual_review" },
+  JS_RUNTIME_ERROR: { level: "error" as const, action: "manual_review" },
+  UNHANDLED_PROMISE: { level: "error" as const, action: "manual_review" },
 } as const;
 
 export type DiagnosticCode = keyof typeof DIAGNOSTIC_CODES;
