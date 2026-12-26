@@ -338,11 +338,12 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
     }
     const sections = {'header': 'الترويسة', 'table': 'الجدول', 'text': 'النص', 'date': 'التاريخ', 'watermark': 'العلامة المائية'};
     const defaults = {'header': 10.0, 'table': 10.5, 'text': 16.0, 'date': 14.0, 'watermark': 11.0};
+    const defaultWeights = {'header': '700', 'table': '400', 'text': '700', 'date': '700', 'watermark': '400'};
     var selectedSection = 'header';
     Map<String, dynamic> styleFor(String key) => {
       'fontFamily': 'Amiri',
       'fontSize': defaults[key] ?? 10.0,
-      'fontWeight': '400',
+      'fontWeight': defaultWeights[key] ?? '400',
       ...?typography[key],
     };
     final saved = await showDialog<bool>(
@@ -472,7 +473,13 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
     final settings = await api.settings();
     pw.MemoryImage? logo;
     final logoUrl = _template['showLogo'] == false ? '' : (settings['brandLogo'] ?? settings['logoUrl'] ?? '').toString();
-    if (logoUrl.startsWith('https://') || logoUrl.startsWith('http://')) {
+    if (logoUrl.startsWith('data:image/') && logoUrl.contains(',')) {
+      try {
+        logo = pw.MemoryImage(base64Decode(logoUrl.substring(logoUrl.indexOf(',') + 1)));
+      } catch (_) {
+        // Ignore malformed optional logo data.
+      }
+    } else if (logoUrl.isNotEmpty) {
       try {
         final response = await api.dio.get<List<int>>(logoUrl, options: Options(responseType: ResponseType.bytes));
         final bytes = response.data;
