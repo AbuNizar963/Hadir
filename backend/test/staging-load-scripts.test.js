@@ -55,7 +55,9 @@ test("Realtime workload opens the authenticated realtime endpoint and holds the 
   assert.ok(start >= 0 && end > start);
   const vuWorkload = realtimeScript.slice(start, end);
   assert.match(vuWorkload, /ws\.connect\s*\(/);
-  assert.match(vuWorkload, /\/api\/realtime\?token=/);
+  assert.match(vuWorkload, /"\/api\/realtime"/);
+  assert.match(vuWorkload, /cookie:\s*"hadir_session="\s*\+\s*encodeURIComponent\(token\)/);
+  assert.doesNotMatch(vuWorkload, /\/api\/realtime\?token=/);
   assert.match(vuWorkload, /socket\.setTimeout/);
   assert.doesNotMatch(vuWorkload, /http\.(?:post|put|patch|del)\s*\(/);
 });
