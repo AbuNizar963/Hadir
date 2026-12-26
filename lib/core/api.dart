@@ -190,6 +190,14 @@ class HadirApi {
     return _asMap((await dio.get('/api/me')).data);
   }
 
+  Future<Map<String, dynamic>> publicEmployeeVerification(String employeeId) async {
+    final response = await dio.get(
+      '/api/public/employees/${Uri.encodeComponent(employeeId)}/verification',
+      options: Options(headers: const {'Cache-Control': 'no-store'}),
+    );
+    return _asMap(response.data);
+  }
+
   Future<Map<String, dynamic>> employeeProfile() async {
     return _asMap((await dio.get('/api/employee/profile')).data);
   }
@@ -722,6 +730,142 @@ class HadirApi {
       },
     );
     return _asMap(response.data);
+  }
+
+  /// Calculates the dates on which each employee may be rostered.
+  /// Keep batches small to bound CPU time on the shared Worker.
+  Future<Map<String, List<String>>> dailyRosterEligibility({
+    required String month,
+    required List<String> employeeIds,
+  }) async {
+    final ids = employeeIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet()
+        .toList();
+    final eligible = <String, List<String>>{};
+
+    const batchSize = 4;
+    const concurrency = 2;
+
+    for (var offset = 0; offset < ids.length; offset += batchSize * concurrency) {
+      final batches = <List<String>>[];
+      for (var index = 0; index < concurrency; index++) {
+        final start = offset + index * batchSize;
+        if (start >= ids.length) break;
+        final end = (start + batchSize).clamp(0, ids.length).toInt();
+        batches.add(ids.sublist(start, end));
+      }
+
+      final responses = await Future.wait(
+        batches.map((batch) async {
+          final response = await dio.post(
+            '/api/enterprise/rosters/daily/eligibility',
+            data: {'month': month, 'employeeIds': batch},
+          );
+          return _asMap(response.data);
+        }),
+      );
+
+      for (var index = 0; index < responses.length; index++) {
+        final response = responses[index];
+        if (response['month'] != month) {
+          throw const FormatException(
+            'أعاد الخادم شهراً مختلفاً أثناء التحقق من أهلية المناوبات.',
+          );
+        }
+
+        final dates = response['eligibleDates'];
+        if (dates is! Map) {
+          throw const FormatException(
+            'استجابة أهلية المناوبات غير مكتملة.',
+          );
+        }
+
+        for (final employeeId in batches[index]) {
+          if (!dates.containsKey(employeeId)) {
+            throw FormatException(
+              'لم تكتمل نتيجة أهلية الموظف: $employeeId',
+            );
+          }
+
+          final employeeDates = dates[employeeId];
+          if (employeeDates is! List ||
+              employeeDates.any((date) => date is! String)) {
+            throw FormatException(
+              'صيغة نتيجة أهلية الموظف غير صالحة: $employeeId',
+            );
+          }
+
+          eligible[employeeId] = employeeDates.cast<String>();
+        }
+      }
+    }
+
+    return eligible;
+  }
+
+  Future<Map<String, dynamic>> saveDailyRosterMonth({
+    required String month,
+    String? specialty,
+    List<String>? specialties,
+    required List<Map<String, dynamic>> assignments,
+    List<Map<String, dynamic>> deleteAssignments = const [],
+    Map<String, dynamic>? template,
+  }) async {
+    return _asMap((await dio.put(
+      '/api/enterprise/rosters/daily',
+      data: {
+        'month': month,
+        if (specialty != null) 'specialty': specialty,
+        if (specialties != null) 'specialties': specialties,
+        'assignments': assignments,
+        if (deleteAssignments.isNotEmpty) 'deleteAssignments': deleteAssignments,
+        if (template != null) 'template': template,
+      },
+    )).data);
+  }
+
+  Future<void> deleteDailyRosterAssignment({
+    required String rosterDate,
+    required String specialty,
+    required String employeeId,
+  }) async {
+    await dio.delete(
+      '/api/enterprise/rosters/daily',
+      queryParameters: {
+        'rosterDate': rosterDate,
+        'specialty': specialty,
+        'employeeId': employeeId,
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> submitDailyRosterForApproval({
+    required String month,
+    required List<String> specialties,
+  }) async {
+    return _asMap((await dio.post(
+      '/api/enterprise/rosters/daily/approval/submit',
+      data: {'month': month, 'specialties': specialties},
+    )).data);
+  }
+
+  Future<Map<String, dynamic>> approveDailyRoster(String month) async {
+    return _asMap((await dio.post(
+      '/api/enterprise/rosters/daily/approval/approve',
+      data: {'month': month},
+    )).data);
+  }
+
+  Future<Map<String, dynamic>> rejectDailyRoster({
+    required String month,
+    required String reason,
+  }) async {
+    return _asMap((await dio.post(
+      '/api/enterprise/rosters/daily/approval/reject',
+      data: {'month': month, 'reason': reason},
+    )).data);
   }
 
   Future<List<dynamic>> archivedReports({int limit = 25}) async {

@@ -443,6 +443,12 @@ GoRouter buildAppRouter() => GoRouter(
           ),
         ),
         GoRoute(
+          path: '/employee/verify/:employeeId',
+          builder: (_, state) => EmployeeVerifyPage(
+            employeeId: state.pathParameters['employeeId'] ?? '',
+          ),
+        ),
+        GoRoute(
           path: '/employee',
           builder: (_, __) => const SwipeBackPage(
             child: HadirWorkspacePage(),
