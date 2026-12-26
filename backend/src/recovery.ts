@@ -518,6 +518,7 @@ async function recovery(req: Request, env: Env, origin: string) {
     ).first<{ id: string; username: string; name: string }>();
     const passwordHash = await hashPassword(password);
     const timestamp = new Date().toISOString();
+    const codeHash = await sha256(code);
 
     // Claim the one-time recovery credential and perform the account write in
     // one D1 batch transaction. The conditional claim is the concurrency
@@ -533,7 +534,7 @@ async function recovery(req: Request, env: Env, origin: string) {
          ON CONFLICT(key) DO UPDATE SET value=excluded.value
          WHERE COALESCE(settings.value,'')=''
          RETURNING key`,
-      ).bind(timestamp, environmentCodeMatches ? 1 : 0, await sha256(code));
+      ).bind(timestamp, environmentCodeMatches ? 1 : 0, codeHash);
 
     if (owner) {
       const results = await env.DB.batch([
