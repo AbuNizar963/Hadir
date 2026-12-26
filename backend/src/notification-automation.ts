@@ -160,6 +160,46 @@ async function notifyEmployeeAndManagers(
 
 const SHIFT_NOTIFICATION_BATCH_SIZE = 15;
 const SHIFT_NOTIFICATION_CURSOR_KEY = "notification_automation.shift_employee_cursor";
+const SHIFT_NOTIFICATION_LEASE_KEY = "notification_automation.shift_lease";
+const SHIFT_NOTIFICATION_LEASE_MS = 2 * 60 * 1000;
+
+async function acquireShiftNotificationLease(
+  env: Env,
+  now: Date,
+): Promise<string | null> {
+  const token = crypto.randomUUID();
+  const value = JSON.stringify({
+    token,
+    expiresAt: now.getTime() + SHIFT_NOTIFICATION_LEASE_MS,
+  });
+  const acquired = await env.DB
+    .prepare(
+      `INSERT INTO settings(key,value) VALUES(?,?)
+       ON CONFLICT(key) DO UPDATE SET value=excluded.value
+       WHERE CASE WHEN json_valid(settings.value)
+         THEN COALESCE(CAST(json_extract(settings.value,'$.expiresAt') AS INTEGER),0)
+         ELSE 0 END <= ?
+       RETURNING value`,
+    )
+    .bind(SHIFT_NOTIFICATION_LEASE_KEY, value, now.getTime())
+    .first<{ value: string }>();
+  return acquired?.value === value ? token : null;
+}
+
+async function releaseShiftNotificationLease(
+  env: Env,
+  token: string,
+): Promise<void> {
+  await env.DB
+    .prepare(
+      `UPDATE settings
+          SET value=?
+        WHERE key=? AND json_valid(value)
+          AND json_extract(value,'$.token')=?`,
+    )
+    .bind(JSON.stringify({ token, expiresAt: 0 }), SHIFT_NOTIFICATION_LEASE_KEY, token)
+    .run();
+}
 
 export async function getEmployeeShiftBatch(
   env: Env,
@@ -596,7 +636,20 @@ export async function runShiftNotifications(
   env: Env,
   now = new Date(),
 ): Promise<number> {
-  return processEmployeeShifts(env, now);
+  const leaseToken = await acquireShiftNotificationLease(env, now);
+  if (!leaseToken) return 0;
+  try {
+    return await processEmployeeShifts(env, now);
+  } finally {
+    try {
+      await releaseShiftNotificationLease(env, leaseToken);
+    } catch (error) {
+      console.error(
+        "[notification-automation] shift lease release failed",
+        notificationAutomationErrorDetails(error),
+      );
+    }
+  }
 }
 
 export async function runSecondaryAttendanceNotifications(
