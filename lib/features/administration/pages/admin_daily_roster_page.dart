@@ -65,6 +65,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
         throw StateError('انتهت جلسة الإدارة.');
       }
       _api = HadirApi(token: token);
+      await _loadDirectoryAndEligibility();
       await _load();
     } catch (error) {
       if (!mounted) return;
@@ -85,19 +86,6 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
     try {
       final result = await api.dailyRoster(month: _monthKey);
       final rows = _maps(result['assignments']);
-      List<Map<String, dynamic>> employees = [];
-      Map<String, List<String>> eligible = {};
-      String? eligibilityError;
-      var isOwner = false;
-      try {
-        employees = (await api.employees()).whereType<Map>().map((row) => Map<String, dynamic>.from(row)).toList();
-        eligible = await api.dailyRosterEligibility(month: _monthKey, employeeIds: employees.map((row) => row['id'].toString()).toList());
-      } catch (error) { eligibilityError = HadirApi.errorMessage(error); }
-      try {
-        final identity = await api.me();
-        final user = identity['user'];
-        isOwner = user is Map && user['role']?.toString().toLowerCase() == 'owner';
-      } catch (_) {}
       final defaultTemplates = _maps(result['templates']).where((row) => row['specialty'] == '__default__').toList();
       final rawTemplate = defaultTemplates.isEmpty ? null : defaultTemplates.first['configJson']?.toString();
       final template = <String, dynamic>{'title': 'جدول المناوبات اليومية', 'dailyPages': true, 'watermark': true, 'watermarkText': 'وزارة الداخلية', 'savedSpecialties': <String>[], 'savedEmployeesBySpecialty': <String, dynamic>{}};
@@ -148,15 +136,11 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
         _cancelledDocuments = cancelledDocuments;
         _approval = approval;
         final employeeSpecialties = <String>{};
-        for (final employee in employees) {
+        for (final employee in _employees) {
           final raw = employee['specialties'] ?? employee['specialtiesJson'];
           if (raw is List) employeeSpecialties.addAll(raw.map((value) => value.toString()));
           if (raw is String && raw.trim().isNotEmpty) { try { final decoded = jsonDecode(raw); if (decoded is List) employeeSpecialties.addAll(decoded.map((value) => value.toString())); } catch (_) {} }
         }
-        _employees = employees;
-        _eligibleDates = eligible;
-        _eligibilityError = eligibilityError;
-        _isOwner = isOwner;
         _template = template;
         _selectedSpecialties = selectedSpecialties;
         _selectedEmployees = selectedEmployees;
@@ -175,6 +159,48 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
 
 
   bool _isActive(Map<String, dynamic> employee) => employee['status']?.toString().trim().toLowerCase() == 'active';
+  Future<void> _loadDirectoryAndEligibility() async {
+    final api = _api;
+    if (api == null) return;
+    try {
+      final rows = await api.employees();
+      final employees = rows.whereType<Map>().map((row) => Map<String, dynamic>.from(row)).toList();
+      final identity = await api.me();
+      final user = identity['user'];
+      if (!mounted) return;
+      setState(() {
+        _employees = employees;
+        _isOwner = user is Map && user['role']?.toString().toLowerCase() == 'owner';
+        _eligibilityError = null;
+      });
+      await _loadEligibility();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _employees = [];
+        _eligibleDates = {};
+        _eligibilityError = HadirApi.errorMessage(error);
+      });
+    }
+  }
+
+  Future<void> _loadEligibility() async {
+    final api = _api;
+    if (api == null) return;
+    final ids = _employees.map((row) => row['id'].toString()).where((id) => id.isNotEmpty).toList();
+    if (ids.isEmpty) {
+      if (mounted) setState(() => _eligibleDates = {});
+      return;
+    }
+    if (mounted) setState(() { _eligibleDates = {}; _eligibilityError = null; });
+    try {
+      final result = await api.dailyRosterEligibility(month: _monthKey, employeeIds: ids);
+      if (mounted) setState(() => _eligibleDates = result);
+    } catch (error) {
+      if (mounted) setState(() => _eligibilityError = HadirApi.errorMessage(error));
+    }
+  }
+
   List<String> _employeeSpecialties(Map<String, dynamic> employee) {
     final raw = employee['specialties'] ?? employee['specialtiesJson'];
     if (raw is List) return raw.map((value) => value.toString()).toList();
@@ -505,6 +531,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
   void _changeMonth(int delta) {
     setState(() => _month = DateTime(_month.year, _month.month + delta));
     _load();
+    _loadEligibility();
   }
 
   Map<String, List<Map<String, dynamic>>> get _grouped {
