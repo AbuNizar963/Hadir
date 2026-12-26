@@ -250,6 +250,74 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
     ])));
   }
 
+
+  Future<void> _editAssignment({Map<String, dynamic>? existing}) async {
+    final api = _api;
+    if (api == null || _saving) return;
+    final date = TextEditingController(text: existing?['rosterDate']?.toString() ?? (_monthKey + '-01'));
+    final notes = TextEditingController(text: existing?['notes']?.toString() ?? '');
+    var specialty = existing?['specialty']?.toString() ?? (_selectedSpecialties.isNotEmpty ? _selectedSpecialties.first : '');
+    var employeeId = existing?['employeeId']?.toString() ?? '';
+    final saved = await showDialog<bool>(context: context, builder: (dialogContext) => StatefulBuilder(
+      builder: (context, refresh) {
+        final choices = _employees.where((employee) => _isActive(employee) &&
+          _employeeSpecialties(employee).contains(specialty) &&
+          (_eligibleDates[employee['id'].toString()] ?? const []).contains(date.text)).toList();
+        return AlertDialog(
+          title: Text(existing == null ? 'إضافة مناوبة' : 'تعديل مناوبة'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: date, decoration: const InputDecoration(labelText: 'التاريخ YYYY-MM-DD'), onChanged: (_) => refresh(() {})),
+            DropdownButtonFormField<String>(
+              initialValue: _specialties.contains(specialty) ? specialty : null,
+              decoration: const InputDecoration(labelText: 'الاختصاص'),
+              items: _specialties.map((value) => DropdownMenuItem(value: value, child: Text(value))).toList(),
+              onChanged: (value) => refresh(() { specialty = value ?? ''; employeeId = ''; }),
+            ),
+            DropdownButtonFormField<String>(
+              initialValue: choices.any((row) => row['id'].toString() == employeeId) ? employeeId : null,
+              decoration: const InputDecoration(labelText: 'الموظف المؤهل'),
+              items: choices.map((row) => DropdownMenuItem(value: row['id'].toString(), child: Text(row['name']?.toString() ?? row['id'].toString()))).toList(),
+              onChanged: (value) => refresh(() => employeeId = value ?? ''),
+            ),
+            TextField(controller: notes, decoration: const InputDecoration(labelText: 'ملاحظات')),
+            if (choices.isEmpty) const Text('لا يوجد موظف نشط ومؤهل لهذا التاريخ.'),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('إلغاء')),
+            FilledButton(onPressed: choices.isEmpty || employeeId.isEmpty ? null : () => Navigator.pop(dialogContext, true), child: const Text('حفظ')),
+          ],
+        );
+      },
+    ));
+    if (saved == true) {
+      setState(() { _saving = true; _error = null; });
+      try {
+        await api.saveDailyRosterAssignment(rosterDate: date.text.trim(), specialty: specialty, employeeId: employeeId, id: existing?['id']?.toString(), position: specialty, notes: notes.text.trim());
+        await _load();
+      } catch (error) { if (mounted) setState(() => _error = HadirApi.errorMessage(error)); }
+      finally { if (mounted) setState(() => _saving = false); }
+    }
+    date.dispose(); notes.dispose();
+  }
+
+  Future<void> _deleteAssignment(Map<String, dynamic> row) async {
+    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: const Text('حذف التكليف'),
+      content: const Text('سيُحذف هذا التكليف فقط من جدول المناوبات.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('حذف')),
+      ],
+    ));
+    if (confirmed != true || _api == null) return;
+    setState(() { _saving = true; _error = null; });
+    try {
+      await _api!.deleteDailyRosterAssignment(rosterDate: row['rosterDate'].toString(), specialty: row['specialty'].toString(), employeeId: row['employeeId'].toString());
+      await _load();
+    } catch (error) { if (mounted) setState(() => _error = HadirApi.errorMessage(error)); }
+    finally { if (mounted) setState(() => _saving = false); }
+  }
+
   void _changeMonth(int delta) {
     setState(() => _month = DateTime(_month.year, _month.month + delta));
     _load();
@@ -357,6 +425,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
               ),
               if (!_loading && _error == null) _statusCard(),
               if (!_loading && _error == null) _editorCard(),
+              if (!_loading && _error == null) OutlinedButton.icon(onPressed: _saving ? null : () => _editAssignment(), icon: const Icon(Icons.add_rounded), label: const Text('إضافة تكليف يدوي')),
               if (_loading)
                 const Padding(
                   padding: EdgeInsets.all(36),
