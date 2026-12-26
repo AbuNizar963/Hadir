@@ -1,8 +1,5 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
-import 'package:printing/printing.dart';
 
 import '../../../core/api.dart';
 import '../../../core/hadir_time.dart';
@@ -24,10 +21,6 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
   String? _error;
   List<Map<String, dynamic>> _assignments = [];
   List<Map<String, dynamic>> _templates = [];
-  List<Map<String, dynamic>> _documents = [];
-  List<Map<String, dynamic>> _cancelledDocuments = [];
-  bool _documentsReady = false;
-  bool _cancellationReady = false;
   Map<String, dynamic>? _approval;
   List<String> _specialties = [];
   List<Map<String, dynamic>> _employees = [];
@@ -116,8 +109,6 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
         if (specialty.isNotEmpty) configured.add(specialty);
       }
       final templates = _maps(result['templates']);
-      final documents = _maps(result['documents']);
-      final cancelledDocuments = _maps(result['cancelledDocuments']);
       Map<String, dynamic>? approval;
       try {
         approval = await api.dailyRosterApproval(
@@ -136,10 +127,6 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
       setState(() {
         _assignments = rows;
         _templates = templates;
-        _documents = documents;
-        _documentsReady = result['documentsReady'] == true;
-        _cancellationReady = result['cancellationReady'] == true;
-        _cancelledDocuments = cancelledDocuments;
         _approval = approval;
         final employeeSpecialties = <String>{};
         for (final employee in _employees) {
@@ -359,115 +346,6 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
       }
     }
     for (final controller in [title, header, recipient, signer, signerRole, watermark]) { controller.dispose(); }
-  }
-
-  Future<void> _issueAndPrint() async {
-    final api = _api;
-    if (api == null || _saving || _selectedSpecialties.isEmpty) return;
-    final rows = _assignments.where((row) => _selectedSpecialties.contains(row['specialty'])).toList();
-    if (rows.isEmpty) { setState(() => _error = 'لا توجد تكليفات لإصدار الوثيقة.'); return; }
-    setState(() { _saving = true; _error = null; });
-    try {
-      final settings = await api.settings();
-      final issued = await api.issueDailyRosterDocument(
-        month: _monthKey,
-        specialties: _selectedSpecialties,
-        assignments: rows.map((row) => {'rosterDate': row['rosterDate'], 'specialty': row['specialty'], 'employeeId': row['employeeId']}).toList(),
-        dailyPages: true,
-        template: _template,
-        branding: {
-          'brandName': settings['brandName'] ?? settings['companyName'] ?? 'حاضر',
-          'brandLogo': settings['brandLogo'],
-          'companyName': settings['companyName'] ?? '',
-          'departmentName': settings['departmentName'] ?? '',
-          'timezone': settings['timezone'] ?? 'Asia/Damascus',
-        },
-      );
-      final document = issued['document'] is Map ? Map<String, dynamic>.from(issued['document']) : <String, dynamic>{};
-      final regular = await PdfGoogleFonts.amiriRegular();
-      final bold = await PdfGoogleFonts.amiriBold();
-      final pdf = pw.Document();
-      final days = DateTime(_month.year, _month.month + 1, 0).day;
-      const labels = {'name': 'اسم الموظف', 'jobRole': 'الرتبة - الدور', 'position': 'الاختصاص', 'phone': 'الهاتف', 'notes': 'ملاحظات'};
-      final columns = _template['columns'] is List ? (_template['columns'] as List).map((value) => value.toString()).where(labels.containsKey).toList() : <String>['name', 'jobRole', 'position', 'phone', 'notes'];
-      pw.Widget cell(String value, pw.Font font, {bool header = false}) => pw.Container(
-        alignment: pw.Alignment.center,
-        padding: const pw.EdgeInsets.all(5),
-        color: header ? PdfColor.fromInt(0xffe2e8f0) : null,
-        child: pw.Text(value, textDirection: pw.TextDirection.rtl, textAlign: pw.TextAlign.center, style: pw.TextStyle(font: font, fontSize: header ? 9 : 8)),
-      );
-      for (var day = 1; day <= days; day++) {
-        final date = '$_monthKey-${day.toString().padLeft(2, '0')}';
-        final daily = rows.where((row) => row['rosterDate'] == date).toList();
-        final tableRows = <pw.TableRow>[
-          pw.TableRow(children: [cell('م', bold, header: true), ...columns.map((column) => cell(labels[column]!, bold, header: true))]),
-          ...daily.asMap().entries.map((entry) {
-            final row = entry.value;
-            final values = <String>[
-              (entry.key + 1).toString(),
-              ...columns.map((column) {
-                if (column == 'name') return row['employeeName']?.toString() ?? row['employeeId'].toString();
-                if (column == 'jobRole') return row['jobRole']?.toString() ?? '';
-                if (column == 'position') return row['position']?.toString() ?? row['specialty']?.toString() ?? '';
-                if (column == 'phone') return row['phone']?.toString() ?? '';
-                return row['notes']?.toString() ?? '';
-              }),
-            ];
-            return pw.TableRow(children: values.map((value) => cell(value, regular)).toList());
-          }),
-        ];
-        pdf.addPage(pw.Page(
-          pageFormat: PdfPageFormat.a4,
-          margin: const pw.EdgeInsets.all(28),
-          build: (_) => pw.Stack(children: [
-            if (_template['watermark'] != false)
-              pw.Positioned.fill(child: pw.Center(child: pw.Transform.rotate(angle: -0.5, child: pw.Text(
-                _template['watermarkText']?.toString() ?? 'وزارة الداخلية',
-                style: pw.TextStyle(font: bold, fontSize: 42, color: PdfColor.fromInt(0xfff0f0f0)),
-              )))),
-            pw.Directionality(textDirection: pw.TextDirection.rtl, child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-              children: [
-                pw.Text(settings['companyName']?.toString() ?? settings['brandName']?.toString() ?? 'حاضر', textAlign: pw.TextAlign.center, style: pw.TextStyle(font: bold, fontSize: 13)),
-                pw.SizedBox(height: 8),
-                pw.Text(_template['headerRight']?.toString() ?? '', textAlign: pw.TextAlign.center, style: pw.TextStyle(font: regular, fontSize: 10)),
-                pw.SizedBox(height: 8),
-                pw.Text(_template['title']?.toString() ?? 'جدول المناوبات اليومية', textAlign: pw.TextAlign.center, style: pw.TextStyle(font: bold, fontSize: 18)),
-                pw.Text('التاريخ: $date    رقم الوثيقة: ${document['documentNumber'] ?? '—'}', textAlign: pw.TextAlign.center, style: pw.TextStyle(font: regular, fontSize: 10)),
-                pw.SizedBox(height: 12),
-                pw.Table(border: pw.TableBorder.all(color: PdfColors.blueGrey700, width: .5), children: tableRows),
-                pw.Spacer(),
-                pw.Text([_template['recipient']?.toString() ?? '', '${_template['signerName'] ?? ''} ${_template['signerRole'] ?? ''}'].where((value) => value.trim().isNotEmpty).join('\n'), textAlign: pw.TextAlign.center, style: pw.TextStyle(font: regular, fontSize: 11)),
-              ],
-            )),
-          ]),
-        ));
-      }
-      await Printing.layoutPdf(onLayout: (_) async => pdf.save());
-      await _load();
-    } catch (error) {
-      if (mounted) setState(() => _error = HadirApi.errorMessage(error));
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  Future<void> _cancelDocument(Map<String, dynamic> document) async {
-    final id = int.tryParse(document['id']?.toString() ?? '');
-    if (id == null || _api == null) return;
-    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: const Text('إلغاء إصدار الوثيقة'),
-      content: const Text('سيُسجل الإلغاء كسجل مستقل ولن تُحذف الوثيقة الأصلية.'),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('رجوع')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('تأكيد الإلغاء')),
-      ],
-    ));
-    if (confirmed != true) return;
-    setState(() { _saving = true; _error = null; });
-    try { await _api!.cancelDailyRosterDocument(id); await _load(); }
-    catch (error) { if (mounted) setState(() => _error = HadirApi.errorMessage(error)); }
-    finally { if (mounted) setState(() => _saving = false); }
   }
 
   Future<void> _editAssignment({Map<String, dynamic>? existing}) async {
@@ -738,11 +616,6 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
             const SizedBox(height: 6),
             Text('عدد التكليفات في الاعتماد: ${_value(_approval?['assignmentCount'], '—')}'),
             Text('قوالب الاختصاصات: ${_templates.length}'),
-            Text('المستندات الصادرة: ${_documents.length}'),
-            Text('حالة إصدار المستندات: ${_documentsReady ? 'متاح' : 'غير مفعّل'}'),
-            Text('حالة إلغاء المستندات: ${_cancellationReady ? 'متاح' : 'غير مفعّل'}'),
-            if (_cancelledDocuments.isNotEmpty)
-              Text('المستندات الملغاة: ${_cancelledDocuments.length}'),
             if (_approval?['rejectionReason'] != null &&
                 '${_approval?['rejectionReason']}'.trim().isNotEmpty)
               Text('سبب الرفض: ${_approval?['rejectionReason']}'),
@@ -753,17 +626,6 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
                 OutlinedButton(onPressed: _saving ? null : () => _decideRoster(false), child: const Text('رفض')),
               ],
             ]),
-            OutlinedButton.icon(onPressed: _saving || !_documentsReady ? null : _issueAndPrint, icon: const Icon(Icons.picture_as_pdf_outlined), label: const Text('إصدار وطباعة الوثيقة')),
-            if (_documents.isNotEmpty) ...[
-              const Divider(),
-              const Text('الإصدارات المحفوظة', style: TextStyle(fontWeight: FontWeight.w800)),
-              for (final document in _documents) ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text('وثيقة رقم ${document['documentNumber'] ?? document['id']}'),
-                subtitle: Text('${document['issuedAt'] ?? ''} · ${document['specialty'] ?? ''}'),
-                trailing: _cancellationReady ? IconButton(tooltip: 'إلغاء الإصدار', onPressed: _saving ? null : () => _cancelDocument(document), icon: const Icon(Icons.cancel_outlined)) : null,
-              ),
-            ],
             if (_approval == null)
               Text(
                 'تعذر تحميل حالة الاعتماد؛ ما زال عرض المناوبات متاحاً.',
