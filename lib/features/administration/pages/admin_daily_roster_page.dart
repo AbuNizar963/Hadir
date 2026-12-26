@@ -22,8 +22,11 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
   bool _loading = true;
   String? _error;
   List<Map<String, dynamic>> _assignments = [];
+  List<Map<String, dynamic>> _templates = [];
   List<Map<String, dynamic>> _documents = [];
   List<Map<String, dynamic>> _cancelledDocuments = [];
+  bool _documentsReady = false;
+  bool _cancellationReady = false;
   Map<String, dynamic>? _approval;
   List<String> _specialties = [];
 
@@ -99,7 +102,10 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
       if (!mounted) return;
       setState(() {
         _assignments = rows;
+        _templates = templates;
         _documents = documents;
+        _documentsReady = result['documentsReady'] == true;
+        _cancellationReady = result['cancellationReady'] == true;
         _cancelledDocuments = cancelledDocuments;
         _approval = approval;
         _specialties = configured.toList()..sort();
@@ -310,7 +316,10 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
               ),
             const SizedBox(height: 6),
             Text('عدد التكليفات في الاعتماد: ${_value(_approval?['assignmentCount'], '—')}'),
+            Text('قوالب الاختصاصات: ${_templates.length}'),
             Text('المستندات الصادرة: ${_documents.length}'),
+            Text('حالة إصدار المستندات: ${_documentsReady ? 'متاح' : 'غير مفعّل'}'),
+            Text('حالة إلغاء المستندات: ${_cancellationReady ? 'متاح' : 'غير مفعّل'}'),
             if (_cancelledDocuments.isNotEmpty)
               Text('المستندات الملغاة: ${_cancelledDocuments.length}'),
             if (_approval?['rejectionReason'] != null &&
@@ -334,7 +343,9 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
         _value(b['specialty'], ''),
       );
       if (specialty != 0) return specialty;
-      return (_value(a['sortOrder'], '0')).compareTo(_value(b['sortOrder'], '0'));
+      final leftOrder = int.tryParse('${a['sortOrder'] ?? 0}') ?? 0;
+      final rightOrder = int.tryParse('${b['sortOrder'] ?? 0}') ?? 0;
+      return leftOrder.compareTo(rightOrder);
     });
     return Card(
       child: Padding(
