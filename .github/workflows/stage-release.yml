@@ -35,48 +35,113 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
+          fetch-depth: 0
+
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22
+
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: 1.2.15
-      - name: Validate stage-only credentials and identity
+
+      - name: Detect whether D1 migrations changed
+        id: migration_changes
         env:
-          CF_TOKEN: ${{ secrets.CLOUDFLARE_STAGE_D1_MIGRATION_TOKEN }}
-          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BEFORE_SHA: ${{ github.event.before || '' }}
+        shell: bash
         run: |
           set -euo pipefail
-          test -n "$CF_TOKEN"; test -n "$CF_ACCOUNT"
-          test "$STAGE_DB_ID" = '6a7af98f-96de-4300-8401-3876626c8fcf'
-      - name: Install dependencies
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" || -z "$BEFORE_SHA" || "$BEFORE_SHA" =~ ^0+$ ]]; then
+            changed=true
+          elif git diff --name-only "$BEFORE_SHA" "$GITHUB_SHA" -- backend/migrations backend/migrations-stage | grep -q .; then
+            changed=true
+          else
+            changed=false
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          echo "D1 migration files changed: $changed"
+
+      - name: Validate isolated Stage credentials and target identity
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_STAGE_D1_MIGRATION_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          STAGE_WORKER_TOKEN: ${{ secrets.CLOUDFLARE_STAGE_WORKER_DEPLOY_TOKEN || secrets.CLOUDFLARE_WORKER_DEPLOY_TOKEN || secrets.CLOUDFLARE_API_DEPLOY_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          STAGE_PAGES_TOKEN: ${{ secrets.CLOUDFLARE_STAGE_PAGES_DEPLOY_TOKEN || secrets.CLOUDFLARE_PAGES_DEPLOY_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing staging D1 migration credential."; exit 1; }
+          test -n "$STAGE_WORKER_TOKEN" || { echo "::error::No Stage Worker deployment token found. Configure CLOUDFLARE_STAGE_WORKER_DEPLOY_TOKEN or the legacy Stage deployment secret used by the previous successful Stage workflow."; exit 1; }
+          test -n "$STAGE_PAGES_TOKEN" || { echo "::error::No Pages deployment token found. Configure CLOUDFLARE_STAGE_PAGES_DEPLOY_TOKEN or the existing Pages deployment secret."; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test "$CLOUDFLARE_ACCOUNT_ID" = "7c2f371786ada855f514d223e48daa72"
+          test "$STAGE_DB_ID" = "6a7af98f-96de-4300-8401-3876626c8fcf"
+          echo "Stage target and credential presence verified; secret values were not printed."
+
+      - name: Install backend dependencies
         working-directory: backend
         run: npm ci --no-audit --no-fund
-      - name: Export and verify stage backup locally
+
+      - name: Export, restore-verify and fingerprint Stage D1 backup
+        if: steps.migration_changes.outputs.changed == 'true'
         working-directory: backend
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_STAGE_D1_MIGRATION_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-          npx wrangler d1 export "$STAGE_DB_NAME" --remote --output /tmp/hadir-stage.sql --config wrangler.stage.jsonc
-          test -s /tmp/hadir-stage.sql
-          python3 - /tmp/hadir-stage.sql <<'PY'
-          import sqlite3, sys
-          db = sqlite3.connect(':memory:')
-          db.executescript(open(sys.argv[1], encoding='utf-8').read())
-          db.execute('PRAGMA foreign_keys=ON')
-          assert db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
-          assert not db.execute('PRAGMA foreign_key_check').fetchall()
-          print('Stage backup restore validation passed.')
+          backup_file="/tmp/hadir-stage-before-migrations.sql"
+          manifest_file="/tmp/hadir-stage-before-migrations.manifest.json"
+          npx wrangler d1 export "$STAGE_DB_NAME" --remote --output "$backup_file" --config wrangler.stage.jsonc
+          test -s "$backup_file"
+          python3 - "$backup_file" "$manifest_file" "$STAGE_DB_ID" "$GITHUB_SHA" <<'PY'
+          import hashlib, json, pathlib, sqlite3, sys
+          from datetime import datetime, timezone
+          backup_path, manifest_path, database_id, commit_sha = sys.argv[1:]
+          source = pathlib.Path(backup_path)
+          sql = source.read_text(encoding="utf-8")
+          db = sqlite3.connect(":memory:")
+          db.executescript(sql)
+          db.execute("PRAGMA foreign_keys=ON")
+          assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+          assert not db.execute("PRAGMA foreign_key_check").fetchall()
+          digest = hashlib.sha256(source.read_bytes()).hexdigest()
+          manifest = {
+              "schema":"hadir.stage-d1-backup-manifest.v1",
+              "database_name":"hadir-rollout-stage-20261203",
+              "database_id":database_id,
+              "source_commit_sha":commit_sha,
+              "backup_time_utc":datetime.now(timezone.utc).isoformat(),
+              "backup_file":source.name,
+              "size_bytes":source.stat().st_size,
+              "sha256":digest,
+              "restore_validation":{"integrity_check":"ok","foreign_key_check":"clean"}
+          }
+          pathlib.Path(manifest_path).write_text(json.dumps(manifest,indent=2)+"\n",encoding="utf-8")
+          print(f"Stage backup verified; SHA-256={digest}; integrity_check=ok; foreign_key_check=clean.")
           PY
-      - name: Apply stage migrations only
+
+      - name: Preserve verified Stage backup as a workflow artifact
+        if: steps.migration_changes.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: hadir-stage-d1-backup-${{ github.run_id }}
+          path: |
+            /tmp/hadir-stage-before-migrations.sql
+            /tmp/hadir-stage-before-migrations.manifest.json
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Apply pending Stage migrations
+        if: steps.migration_changes.outputs.changed == 'true'
         working-directory: backend
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_STAGE_D1_MIGRATION_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx wrangler d1 migrations apply "$STAGE_DB_NAME" --remote --config wrangler.stage.jsonc
-      - name: Verify complete stage ledger and schema postflight
+
+      - name: Verify complete Stage migration ledger and schema
         working-directory: backend
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_STAGE_D1_MIGRATION_TOKEN }}
@@ -87,34 +152,45 @@ jobs:
           python3 scripts/verify_stage_migration_ledger.py "$ledger"
           objects="$(npx wrangler d1 execute "$STAGE_DB_NAME" --remote --json --command "SELECT name,type FROM sqlite_master WHERE name IN ('diagnostic_incidents','employees','attendance_reporting_facts','idx_diagnostic_incidents_org_last_seen','idx_diagnostic_incidents_status_level')" --config wrangler.stage.jsonc)"
           python3 scripts/verify_schema_postflight.py "$objects"
-      - name: Deploy stage Worker and Pages
+
+      - name: Deploy Stage Worker and Pages
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_STAGE_WORKER_DEPLOY_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_STAGE_WORKER_DEPLOY_TOKEN || secrets.CLOUDFLARE_WORKER_DEPLOY_TOKEN || secrets.CLOUDFLARE_API_DEPLOY_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           JWT_SECRET: ${{ secrets.HADIR_STAGE_JWT_SECRET }}
-          CLOUDFLARE_PAGES_TOKEN: ${{ secrets.CLOUDFLARE_STAGE_PAGES_DEPLOY_TOKEN }}
+          CLOUDFLARE_PAGES_TOKEN: ${{ secrets.CLOUDFLARE_STAGE_PAGES_DEPLOY_TOKEN || secrets.CLOUDFLARE_PAGES_DEPLOY_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+        shell: bash
         run: |
           set -euo pipefail
-          test -n "$CLOUDFLARE_API_TOKEN"; test -n "$CLOUDFLARE_PAGES_TOKEN"; test "${#JWT_SECRET}" -ge 32
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_PAGES_TOKEN"
+          test "${#JWT_SECRET}" -ge 32
           cd backend
-          printf '{"JWT_SECRET":"%s"}\n' "$JWT_SECRET" > .stage-secrets.json
+          umask 077
+          trap 'rm -f .stage-secrets.json' EXIT
+          python3 - <<'PY'
+          import json, os
+          with open(".stage-secrets.json","w",encoding="utf-8") as f:
+              json.dump({"JWT_SECRET":os.environ["JWT_SECRET"]},f)
+          PY
           npx wrangler deploy --config wrangler.stage.jsonc --secrets-file .stage-secrets.json
-          rm -f .stage-secrets.json
           cd ..
           bun install --frozen-lockfile
           bun run build
           CLOUDFLARE_API_TOKEN="$CLOUDFLARE_PAGES_TOKEN" npx wrangler@4 pages deploy dist --project-name "$STAGE_PAGES_PROJECT" --commit-hash "$GITHUB_SHA"
-      - name: Read-only stage smoke and SHA summary
+
+      - name: Read-only Stage smoke checks and release summary
         run: |
           set -euo pipefail
           curl -fsS --retry 5 --retry-all-errors "$STAGE_WORKER_URL/api/health" | grep -q '"ok":true'
           curl -fsS --retry 5 --retry-all-errors "$STAGE_WORKER_URL/api/deployment/compatibility" -o /tmp/compat.json
           python3 - <<'PY'
           import json
-          data=json.load(open('/tmp/compat.json', encoding='utf-8'))
+          data=json.load(open('/tmp/compat.json',encoding='utf-8'))
           assert data.get('ok') is True and data.get('missingSchema') == []
           print('Stage read-only compatibility smoke passed.')
           PY
           echo "### Stage release passed" >> "$GITHUB_STEP_SUMMARY"
           echo "- SHA: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Stage Worker health, compatibility, ledger, schema and Pages deploy completed." >> "$GITHUB_STEP_SUMMARY"
+          echo "- Stage D1 backup/migration ran only when migration files changed." >> "$GITHUB_STEP_SUMMARY"
+          echo "- Worker health, compatibility, ledger, schema and Pages deploy completed." >> "$GITHUB_STEP_SUMMARY"
