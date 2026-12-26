@@ -101,6 +101,8 @@ void main() {
     expect(adapter.requests.single.method, 'PUT');
     expect(adapter.requests.single.path, '/api/enterprise/rosters/daily');
     expect((adapter.requests.single.data as Map)['template']['title'], 'قالب اختبار');
+    expect((adapter.requests.single.data as Map)['rosterDate'], '');
+    expect((adapter.requests.single.data as Map)['specialty'], '');
     expect((adapter.requests.single.data as Map)['employeeId'], '');
     dio.close();
   });
