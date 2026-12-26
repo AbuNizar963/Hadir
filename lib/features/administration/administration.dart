@@ -11,6 +11,7 @@ export 'pages/admin_audit_page.dart';
 export 'pages/admin_management_page.dart';
 export 'pages/admin_operations_page.dart';
 export 'pages/admin_reports_page.dart';
+export 'pages/admin_daily_roster_page.dart';
 export 'pages/admin_hr_reports_page.dart';
 export 'pages/admin_attendance_policies_page.dart';
 export 'pages/enterprise_attendance_page.dart';
