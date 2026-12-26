@@ -161,6 +161,95 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
     }
   }
 
+
+  bool _isActive(Map<String, dynamic> employee) => employee['status']?.toString().trim().toLowerCase() == 'active';
+  List<String> _employeeSpecialties(Map<String, dynamic> employee) {
+    final raw = employee['specialties'] ?? employee['specialtiesJson'];
+    if (raw is List) return raw.map((value) => value.toString()).toList();
+    if (raw is String && raw.trim().isNotEmpty) {
+      try { final decoded = jsonDecode(raw); if (decoded is List) return decoded.map((value) => value.toString()).toList(); } catch (_) {}
+    }
+    return const [];
+  }
+  Future<void> _toggleEmployee(String specialty, String employeeId, bool selected) async {
+    final next = <String, List<String>>{..._selectedEmployees};
+    final ids = <String>{...(next[specialty] ?? const <String>[])};
+    if (selected) { ids.add(employeeId); } else { ids.remove(employeeId); }
+    next[specialty] = ids.toList()..sort();
+    setState(() => _selectedEmployees = next);
+  }
+  Future<void> _saveMonth() async {
+    final api = _api;
+    if (api == null || _saving) return;
+    if (_eligibilityError != null || _eligibleDates.isEmpty || _selectedSpecialties.isEmpty) {
+      setState(() => _error = 'تعذر التحقق من أهلية الموظفين أو لم يتم اختيار اختصاص.');
+      return;
+    }
+    final days = DateTime(_month.year, _month.month + 1, 0).day;
+    final target = <Map<String, dynamic>>[];
+    final targetKeys = <String>{};
+    for (final specialty in _selectedSpecialties) {
+      final selected = (_selectedEmployees[specialty] ?? const <String>[]).toSet();
+      for (final employee in _employees.where((row) => _isActive(row) && selected.contains(row['id'].toString()) && _employeeSpecialties(row).contains(specialty))) {
+        final employeeId = employee['id'].toString();
+        for (var day = 1; day <= days; day++) {
+          final date = _monthKey + '-' + day.toString().padLeft(2, '0');
+          if (!(_eligibleDates[employeeId] ?? const []).contains(date)) continue;
+          final key = date + '|' + specialty + '|' + employeeId;
+          targetKeys.add(key);
+          final old = _assignments.where((row) => row['rosterDate'] == date && row['specialty'] == specialty && row['employeeId'].toString() == employeeId).firstOrNull;
+          target.add({'rosterDate': date, 'specialty': specialty, 'employeeId': employeeId, 'position': old?['position'] ?? specialty, 'phone': employee['phone'] ?? '', 'notes': old?['notes'] ?? '', 'sortOrder': old?['sortOrder'] ?? target.length});
+        }
+      }
+    }
+    final activeIds = _employees.where(_isActive).map((row) => row['id'].toString()).toSet();
+    final stale = _assignments.where((row) => _selectedSpecialties.contains(row['specialty']) && activeIds.contains(row['employeeId'].toString()) && !targetKeys.contains(row['rosterDate'].toString() + '|' + row['specialty'].toString() + '|' + row['employeeId'].toString())).map((row) => {'rosterDate': row['rosterDate'], 'specialty': row['specialty'], 'employeeId': row['employeeId'].toString()}).toList();
+    setState(() { _saving = true; _error = null; });
+    try {
+      await api.saveDailyRosterMonth(month: _monthKey, specialties: _selectedSpecialties, assignments: target, deleteAssignments: stale, template: {..._template, 'savedSpecialties': _selectedSpecialties, 'savedEmployeesBySpecialty': _selectedEmployees});
+      await _load();
+    } catch (error) { if (mounted) setState(() => _error = HadirApi.errorMessage(error)); }
+    finally { if (mounted) setState(() => _saving = false); }
+  }
+  Future<void> _submitRoster() async {
+    if (_api == null || _selectedSpecialties.isEmpty) return;
+    setState(() { _saving = true; _error = null; });
+    try { await _api!.submitDailyRosterForApproval(month: _monthKey, specialties: _selectedSpecialties); await _load(); }
+    catch (error) { if (mounted) setState(() => _error = HadirApi.errorMessage(error)); }
+    finally { if (mounted) setState(() => _saving = false); }
+  }
+  Future<void> _decideRoster(bool approve) async {
+    if (_api == null || !_isOwner) return;
+    String reason = '';
+    if (!approve) {
+      final controller = TextEditingController();
+      final answer = await showDialog<String>(context: context, builder: (context) => AlertDialog(
+        title: const Text('سبب رفض المناوبات'), content: TextField(controller: controller, maxLines: 3),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(context, controller.text.trim()), child: const Text('تأكيد'))]));
+      reason = answer ?? ''; controller.dispose(); if (reason.isEmpty) return;
+    }
+    setState(() { _saving = true; _error = null; });
+    try {
+      if (approve) { await _api!.approveDailyRoster(_monthKey); }
+      else { await _api!.rejectDailyRoster(month: _monthKey, reason: reason); }
+      await _load();
+    } catch (error) { if (mounted) setState(() => _error = HadirApi.errorMessage(error)); }
+    finally { if (mounted) setState(() => _saving = false); }
+  }
+  Widget _editorCard() {
+    final selected = _selectedSpecialties.toSet();
+    return Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Text('اختيار الاختصاصات والموظفين', style: TextStyle(fontWeight: FontWeight.w900)),
+      if (_eligibilityError != null) Text('تعذر التحقق من الأهلية: ' + _eligibilityError!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+      for (final specialty in _specialties) CheckboxListTile(contentPadding: EdgeInsets.zero, title: Text(specialty), value: selected.contains(specialty), onChanged: _saving ? null : (value) => setState(() { _selectedSpecialties = value == true ? [..._selectedSpecialties, specialty] : _selectedSpecialties.where((item) => item != specialty).toList(); })),
+      for (final specialty in _selectedSpecialties) ExpansionTile(tilePadding: EdgeInsets.zero, title: Text('موظفو ' + specialty), children: [
+        for (final employee in _employees.where((row) => _isActive(row) && _employeeSpecialties(row).contains(specialty)))
+          CheckboxListTile(title: Text(employee['name']?.toString() ?? employee['id'].toString()), value: (_selectedEmployees[specialty] ?? const []).contains(employee['id'].toString()), onChanged: _saving ? null : (value) => _toggleEmployee(specialty, employee['id'].toString(), value == true)),
+      ]),
+      FilledButton.icon(onPressed: _saving || _eligibilityError != null ? null : _saveMonth, icon: const Icon(Icons.save_rounded), label: const Text('حفظ المناوبات للشهر دفعة واحدة')),
+    ])));
+  }
+
   void _changeMonth(int delta) {
     setState(() => _month = DateTime(_month.year, _month.month + delta));
     _load();
@@ -267,6 +356,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
                 ),
               ),
               if (!_loading && _error == null) _statusCard(),
+              if (!_loading && _error == null) _editorCard(),
               if (_loading)
                 const Padding(
                   padding: EdgeInsets.all(36),
