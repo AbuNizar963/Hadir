@@ -20,7 +20,8 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/main'
+    # Superseded by production-release.yml; retained for audit history only.
+    if: false && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production
     steps:

@@ -17,7 +17,8 @@ concurrency:
 
 jobs:
   deploy:
-    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging-cron-limit-fix' || github.ref == 'refs/heads/fix/final-audit-remediation-2026-12-25') && inputs.confirmation == 'DEPLOY_STAGING'
+    # Superseded by stage-release.yml; retained for audit history only.
+    if: false && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging-cron-limit-fix' || github.ref == 'refs/heads/fix/final-audit-remediation-2026-12-25') && inputs.confirmation == 'DEPLOY_STAGING'
     runs-on: ubuntu-latest
     environment: staging
     env:

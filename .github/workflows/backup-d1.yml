@@ -1,6 +1,8 @@
 name: Backup Hadir Production D1 (Backup Only)
 
 on:
+  schedule:
+    - cron: "23 2 * * *"
   workflow_dispatch:
     inputs:
       confirm_production_backup:
@@ -21,13 +23,12 @@ concurrency:
 
 jobs:
   backup:
-    if: github.ref == 'refs/heads/main' && inputs.confirm_production_backup == 'YES'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.confirm_production_backup == 'YES')
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 45
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_BACKUP_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_TOKEN_SOURCE: ${{ secrets.CLOUDFLARE_D1_BACKUP_TOKEN != '' && 'dedicated' || 'legacy' }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_BACKUP_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -41,7 +42,6 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
           test "${#CLOUDFLARE_API_TOKEN}" -ge 20
-          if [ "$CLOUDFLARE_TOKEN_SOURCE" = "legacy" ]; then echo "::warning::Using the legacy shared Cloudflare token. Configure CLOUDFLARE_D1_BACKUP_TOKEN with D1-read/R2-object permissions."; fi
 
       - name: Install backend dependencies
         working-directory: backend

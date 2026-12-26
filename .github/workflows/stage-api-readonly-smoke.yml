@@ -18,6 +18,8 @@ concurrency:
 
 jobs:
   smoke:
+    # Superseded by stage-release.yml; retained for audit history only.
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -1,0 +1,125 @@
+name: Hadir Unified Production Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full commit SHA that is already on main and passed Stage
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: hadir-production-release
+  cancel-in-progress: false
+
+env:
+  PROD_DB_NAME: hadir
+  PROD_DB_ID: c9a96776-fcaa-4ae0-befa-b8c5a9345ebe
+  PROD_WORKER_URL: https://hadir-api.abunizar963.workers.dev
+  PROD_PAGES_PROJECT: hadir-9rq
+  PROD_PAGES_URL: https://hadir-9rq.pages.dev
+
+jobs:
+  release:
+    name: release (single Production approval)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: Production
+    steps:
+      - name: Validate SHA is on main and Stage passed for the same SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          test "$RELEASE_SHA" = "${RELEASE_SHA//[^0-9a-f]/}"
+          test "${#RELEASE_SHA}" = 40
+          gh api "repos/${GITHUB_REPOSITORY}/commits/$RELEASE_SHA/branches-where-head" --jq '.[].name' | grep -Fxq main
+          run_id="$(gh run list --workflow stage-release.yml --commit "$RELEASE_SHA" --json databaseId,conclusion --jq '.[] | select(.conclusion == "success") | .databaseId' | head -n1)"
+          test -n "$run_id" || { echo 'No successful Stage release exists for this SHA.'; exit 1; }
+          echo "Stage success verified for $RELEASE_SHA (run $run_id)."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.sha }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.2.15
+      - name: Validate least-privilege Production credentials and D1 identity
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_BACKUP_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"; test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test "$PROD_DB_ID" = 'c9a96776-fcaa-4ae0-befa-b8c5a9345ebe'
+      - name: Backup Production D1 and verify local restore before any migration
+        working-directory: backend
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_BACKUP_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          npx wrangler d1 export "$PROD_DB_NAME" --remote --output /tmp/hadir-production.sql
+          test -s /tmp/hadir-production.sql
+          sha256sum /tmp/hadir-production.sql > /tmp/hadir-production.sha256
+          key="production/hadir-${GITHUB_RUN_ID}-${GITHUB_SHA}.sql"
+          npx wrangler r2 object put "hadir-d1-backups/$key" --file /tmp/hadir-production.sql --content-type application/sql --remote --jurisdiction eu --config wrangler.jsonc
+          npx wrangler r2 object get "hadir-d1-backups/$key" --file /tmp/hadir-production-verify.sql --remote --jurisdiction eu --config wrangler.jsonc
+          cmp /tmp/hadir-production.sql /tmp/hadir-production-verify.sql
+          python3 - /tmp/hadir-production.sql <<'PY'
+          import sqlite3, sys
+          db=sqlite3.connect(':memory:')
+          db.executescript(open(sys.argv[1], encoding='utf-8').read())
+          db.execute('PRAGMA foreign_keys=ON')
+          assert db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
+          assert not db.execute('PRAGMA foreign_key_check').fetchall()
+          print('Production backup local restore validation passed.')
+          PY
+          rm -f /tmp/hadir-production.sql /tmp/hadir-production-verify.sql /tmp/hadir-production.sha256
+      - name: Verify Production migration ledger and apply pending migrations only
+        working-directory: backend
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_MIGRATION_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          npx wrangler d1 migrations apply "$PROD_DB_NAME" --remote
+          ledger="$(npx wrangler d1 execute "$PROD_DB_NAME" --remote --json --command 'SELECT name FROM d1_migrations ORDER BY name')"
+          python3 scripts/verify_d1_migration_ledger.py "$ledger"
+          objects="$(npx wrangler d1 execute "$PROD_DB_NAME" --remote --json --command "SELECT name,type FROM sqlite_master WHERE name IN ('diagnostic_incidents','employees','attendance_reporting_facts','idx_diagnostic_incidents_org_last_seen','idx_diagnostic_incidents_status_level')")"
+          python3 scripts/verify_schema_postflight.py "$objects"
+      - name: Deploy Production Worker and Pages for the approved SHA
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKER_DEPLOY_TOKEN }}
+          CLOUDFLARE_PAGES_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"; test -n "$CLOUDFLARE_PAGES_TOKEN"; test "${#JWT_SECRET}" -ge 32
+          cd backend
+          printf '{"JWT_SECRET":"%s"}\n' "$JWT_SECRET" > .prod-secrets.json
+          npx wrangler deploy --config wrangler.jsonc --secrets-file .prod-secrets.json
+          rm -f .prod-secrets.json
+          cd ..
+          bun install --frozen-lockfile
+          bun run build
+          CLOUDFLARE_API_TOKEN="$CLOUDFLARE_PAGES_TOKEN" npx wrangler@4 pages deploy dist --project-name "$PROD_PAGES_PROJECT" --commit-hash "$GITHUB_SHA"
+      - name: Production post-deploy checks and release summary
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 8 --retry-all-errors "$PROD_WORKER_URL/api/health" | grep -q '"ok":true'
+          curl -fsS --retry 8 --retry-all-errors "$PROD_PAGES_URL/build-version.json" -o /tmp/build-version.json
+          grep -q "${{ inputs.sha }}" /tmp/build-version.json
+          echo "### Production release passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Approved SHA: ${{ inputs.sha }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Backup restore, D1 ledger/schema postflight, Worker health and Pages build-version passed." >> "$GITHUB_STEP_SUMMARY"

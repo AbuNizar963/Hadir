@@ -171,11 +171,12 @@ def verify_worker_deployment_migration_gate() -> None:
         "0064_employee_edit_concurrency.sql",
         "0065_daily_roster_templates_scope.sql",
         "0066_request_review_audit_context.sql",
+        "0067_diagnostic_incidents.sql",
     ]
     require(
         configured == required,
         "deploy-api.yml migration preflight must require every runtime migration "
-        "from 0036 through 0050 plus 0052-0066, while leaving optional historical "
+        "from 0036 through 0050 plus 0052-0067, while leaving optional historical "
         "index cleanup 0051 outside the Worker runtime gate; "
         f"configured={configured}, required={required}",
     )
