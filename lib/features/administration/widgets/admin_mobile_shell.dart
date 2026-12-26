@@ -17,6 +17,7 @@ const adminMobileNavigationPaths = <String>[
   '/manager/attendance-policies',
   '/manager/attendance-ledger',
   '/manager/report-archive',
+  '/manager/daily-roster',
   '/manager/settings',
 ];
 
@@ -108,6 +109,13 @@ const _adminNavigationItems = <_AdminNavigationItem>[
     {'owner', 'manager'},
   ),
   _AdminNavigationItem(
+    Icons.calendar_month_outlined,
+    Icons.calendar_month_rounded,
+    'المناوبات اليومية',
+    'عرض تكليفات المناوبات حسب الشهر والاختصاص',
+    {'owner', 'manager'},
+  ),
+  _AdminNavigationItem(
     Icons.settings_outlined,
     Icons.settings_rounded,
     'الإعدادات',
@@ -133,7 +141,8 @@ int adminMobileNavigationIndexForLocation(String path) {
   if (path == '/admin/reports/archive' || path == '/manager/report-archive') {
     return 9;
   }
-  if (path == '/admin/settings' || path == '/manager/settings') return 10;
+  if (path == '/manager/daily-roster') return 10;
+  if (path == '/admin/settings' || path == '/manager/settings') return 11;
   return -1;
 }
 
