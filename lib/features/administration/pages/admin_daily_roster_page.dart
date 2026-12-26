@@ -37,6 +37,8 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
   bool _isOwner = false;
   bool _saving = false;
   String? _eligibilityError;
+  int _loadSequence = 0;
+  int _eligibilitySequence = 0;
   Map<String, dynamic> _template = {'title': 'جدول المناوبات اليومية', 'dailyPages': true, 'watermark': true, 'watermarkText': 'وزارة الداخلية'};
 
 
@@ -79,12 +81,15 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
   Future<void> _load() async {
     final api = _api;
     if (api == null) return;
+    final sequence = ++_loadSequence;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final result = await api.dailyRoster(month: _monthKey);
+      final requestedMonth = _monthKey;
+      final result = await api.dailyRoster(month: requestedMonth);
+      if (sequence != _loadSequence || requestedMonth != _monthKey) return;
       final rows = _maps(result['assignments']);
       final defaultTemplates = _maps(result['templates']).where((row) => row['specialty'] == '__default__').toList();
       final rawTemplate = defaultTemplates.isEmpty ? null : defaultTemplates.first['configJson']?.toString();
@@ -122,6 +127,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
       } catch (_) {
         // Approval availability is independent from the roster read endpoint.
       }
+      if (sequence != _loadSequence || requestedMonth != _monthKey) return;
       for (final row in templates) {
         final specialty = _value(row['specialty'], '');
         if (specialty.isNotEmpty) configured.add(specialty);
@@ -149,7 +155,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
         _loading = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || sequence != _loadSequence) return;
       setState(() {
         _loading = false;
         _error = HadirApi.errorMessage(error);
@@ -187,6 +193,8 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
   Future<void> _loadEligibility() async {
     final api = _api;
     if (api == null) return;
+    final sequence = ++_eligibilitySequence;
+    final requestedMonth = _monthKey;
     final ids = _employees.map((row) => row['id'].toString()).where((id) => id.isNotEmpty).toList();
     if (ids.isEmpty) {
       if (mounted) setState(() => _eligibleDates = {});
@@ -194,10 +202,10 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
     }
     if (mounted) setState(() { _eligibleDates = {}; _eligibilityError = null; });
     try {
-      final result = await api.dailyRosterEligibility(month: _monthKey, employeeIds: ids);
-      if (mounted) setState(() => _eligibleDates = result);
+      final result = await api.dailyRosterEligibility(month: requestedMonth, employeeIds: ids);
+      if (mounted && sequence == _eligibilitySequence && requestedMonth == _monthKey) setState(() => _eligibleDates = result);
     } catch (error) {
-      if (mounted) setState(() => _eligibilityError = HadirApi.errorMessage(error));
+      if (mounted && sequence == _eligibilitySequence && requestedMonth == _monthKey) setState(() => _eligibilityError = HadirApi.errorMessage(error));
     }
   }
 
