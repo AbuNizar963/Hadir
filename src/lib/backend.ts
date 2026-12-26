@@ -2161,6 +2161,23 @@ export async function createBackendEscapeEvent(input: {
     "admin",
   );
 }
+export type BackendDiagnosticIncident = {
+  code: string;
+  level: "error" | "warning" | "info";
+  phase: string;
+  operation: string;
+  route: string;
+  requestId: string | null;
+  firstSeen: string;
+  lastSeen: string;
+  count: number;
+  status: string;
+};
+
+export async function getBackendDiagnosticIncidents(): Promise<BackendDiagnosticIncident[]> {
+  return request<BackendDiagnosticIncident[]>("/api/diagnostics/events", {}, "admin");
+}
+
 export async function backendHealth() {
   return request<{
     ok: boolean;
