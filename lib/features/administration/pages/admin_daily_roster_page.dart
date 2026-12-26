@@ -470,6 +470,17 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
     final rows = _assignments.where((row) => _selectedSpecialties.contains(row['specialty'])).toList();
     if (rows.isEmpty) throw StateError('لا توجد تكليفات لطباعة التقرير.');
     final settings = await api.settings();
+    pw.MemoryImage? logo;
+    final logoUrl = _template['showLogo'] == false ? '' : (settings['brandLogo'] ?? settings['logoUrl'] ?? '').toString();
+    if (logoUrl.startsWith('https://') || logoUrl.startsWith('http://')) {
+      try {
+        final response = await api.dio.get<List<int>>(logoUrl, options: Options(responseType: ResponseType.bytes));
+        final bytes = response.data;
+        if (bytes != null && bytes.isNotEmpty) logo = pw.MemoryImage(Uint8List.fromList(bytes));
+      } catch (_) {
+        // The report remains printable if the optional company logo is unavailable.
+      }
+    }
     final regular = await PdfGoogleFonts.amiriRegular();
     final bold = await PdfGoogleFonts.amiriBold();
     final pdf = pw.Document();
@@ -526,12 +537,16 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
           if (_template['watermark'] != false && _template['showWatermarkText'] != false)
             pw.Positioned.fill(child: pw.Center(child: pw.Transform.rotate(angle: -0.5, child: pw.Text(
               _template['watermarkText']?.toString() ?? 'وزارة الداخلية',
-              style: pw.TextStyle(font: bold, fontSize: fontSize('watermark', 32) * ((num.tryParse(_template['watermarkScale']?.toString() ?? '100') ?? 100) / 100), color: PdfColor.fromInt(0xfff0f0f0)),
+              style: pw.TextStyle(font: bold, fontSize: fontSize('watermark', 32) * ((num.tryParse(_template['watermarkScale']?.toString() ?? '100') ?? 100) / 100), color: PdfColor(0.94, 0.94, 0.94, ((num.tryParse(_template['watermarkOpacity']?.toString() ?? '12') ?? 12) / 100).clamp(0, 1))),
             )))),
           pw.Directionality(textDirection: pw.TextDirection.rtl, child: pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.stretch,
             children: [
-              pw.Text(settings['companyName']?.toString() ?? settings['brandName']?.toString() ?? 'حاضر', textAlign: pw.TextAlign.center, style: pw.TextStyle(font: bold, fontSize: fontSize('header', 13))),
+              pw.Row(mainAxisAlignment: pw.MainAxisAlignment.center, children: [
+                if (logo != null) pw.SizedBox(width: 44, height: 44, child: pw.Image(logo!, fit: pw.BoxFit.contain)),
+                if (logo != null) pw.SizedBox(width: 10),
+                pw.Expanded(child: pw.Text(settings['companyName']?.toString() ?? settings['brandName']?.toString() ?? 'حاضر', textAlign: pw.TextAlign.center, style: pw.TextStyle(font: bold, fontSize: fontSize('header', 13)))),
+              ]),
               if ((_template['headerRight']?.toString() ?? '').trim().isNotEmpty)
                 pw.Text(_template['headerRight'].toString(), textAlign: pw.TextAlign.center, style: pw.TextStyle(font: regular, fontSize: fontSize('text', 10))),
               if ((_template['headerLeft']?.toString() ?? '').trim().isNotEmpty)
