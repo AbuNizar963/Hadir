@@ -17,3 +17,5 @@ export 'pages/notifications_page_implementation.dart';
 export 'pages/profile_page_implementation.dart';
 export 'pages/services_page_implementation.dart';
 export 'pages/ai_assistant_page_implementation.dart';
+
+export 'pages/employee_verify_page.dart';
