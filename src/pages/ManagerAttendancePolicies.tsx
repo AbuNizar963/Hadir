@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { DEFAULT_SYSTEM_TIME_ZONE } from "@/lib/systemTimezone";
+import { getSystemTimeZone } from "@/lib/systemTimezone";
 import {
   createBackendEnterprisePolicy,
   createBackendOrganizationalReference,
@@ -16,7 +16,17 @@ import {
   type BackendOrganizationalReference,
 } from "@/lib/backend";
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: getSystemTimeZone(),
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const get = (type: string) =>
+    parts.find((part) => part.type === type)?.value || "00";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+};
 
 type ReferenceEntity = "organization" | "branch" | "department";
 type ReferenceItem = { id: string; name: string; code: string };
