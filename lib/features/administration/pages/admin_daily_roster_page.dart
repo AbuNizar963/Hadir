@@ -537,7 +537,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
           if (_template['watermark'] != false && _template['showWatermarkText'] != false)
             pw.Positioned.fill(child: pw.Center(child: pw.Transform.rotate(angle: -0.5, child: pw.Text(
               _template['watermarkText']?.toString() ?? 'وزارة الداخلية',
-              style: pw.TextStyle(font: bold, fontSize: fontSize('watermark', 32) * ((num.tryParse(_template['watermarkScale']?.toString() ?? '100') ?? 100) / 100), color: PdfColor(0.94, 0.94, 0.94, ((num.tryParse(_template['watermarkOpacity']?.toString() ?? '12') ?? 12) / 100).clamp(0, 1))),
+              style: pw.TextStyle(font: bold, fontSize: fontSize('watermark', 32) * ((num.tryParse(_template['watermarkScale']?.toString() ?? '100') ?? 100) / 100), color: PdfColor(0.94, 0.94, 0.94, ((num.tryParse(_template['watermarkOpacity']?.toString() ?? '12') ?? 12) / 100).clamp(0, 1).toDouble())),
             )))),
           pw.Directionality(textDirection: pw.TextDirection.rtl, child: pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.stretch,
