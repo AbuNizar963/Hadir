@@ -273,6 +273,7 @@ jobs:
               "0064_employee_edit_concurrency.sql",
               "0065_daily_roster_templates_scope.sql",
               "0066_request_review_audit_context.sql",
+              "0067_diagnostic_incidents.sql",
           ]
           files = {path.name for path in Path("migrations").glob("*.sql")}
           missing_files = sorted(set(expected) - files)
@@ -335,6 +336,7 @@ jobs:
               "0064_employee_edit_concurrency.sql",
               "0065_daily_roster_templates_scope.sql",
               "0066_request_review_audit_context.sql",
+              "0067_diagnostic_incidents.sql",
           ]
           missing = [name for name in expected if name not in applied]
           if missing:
@@ -406,6 +408,39 @@ jobs:
           print("Attendance-source, employee-directory, employee concurrency, and scoped daily-roster template schemas verified; canonical device-fingerprint index remains and duplicate is absent.")
           PY
           rm -f /tmp/hadir-attendance-reporting-columns.json /tmp/hadir-employees-columns.json /tmp/hadir-attendance-source-objects-post.json
+
+      - name: Verify request audit context and diagnostic incident schema after migration
+        working-directory: backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx wrangler d1 execute "$D1_DATABASE_NAME" --remote --json --command "SELECT type, name FROM sqlite_master WHERE name IN ('request_review_audit_context', 'idx_request_review_audit_context_request', 'request_review_audit_context_immutable_update', 'request_review_audit_context_immutable_delete', 'diagnostic_incidents', 'idx_diagnostic_incidents_org_last_seen', 'idx_diagnostic_incidents_status_level') ORDER BY type, name" > /tmp/hadir-audit-diagnostics-objects.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          payload = json.loads(Path("/tmp/hadir-audit-diagnostics-objects.json").read_text(encoding="utf-8"))
+          rows = []
+          for item in payload if isinstance(payload, list) else [payload]:
+              if item.get("success") is False:
+                  raise SystemExit(f"Postflight schema query failed: {item.get('error') or item.get('errors')}")
+              rows.extend(item.get("results") or [])
+          actual = {(str(row.get("type")), str(row.get("name"))) for row in rows}
+          expected = {
+              ("table", "request_review_audit_context"),
+              ("index", "idx_request_review_audit_context_request"),
+              ("trigger", "request_review_audit_context_immutable_update"),
+              ("trigger", "request_review_audit_context_immutable_delete"),
+              ("table", "diagnostic_incidents"),
+              ("index", "idx_diagnostic_incidents_org_last_seen"),
+              ("index", "idx_diagnostic_incidents_status_level"),
+          }
+          missing = sorted(expected - actual)
+          if missing:
+              raise SystemExit(f"Postflight failed: request audit/diagnostic schema objects are missing: {missing}")
+          print("Request audit context table/index/immutability triggers and diagnostic incident table/indexes verified.")
+          PY
+          rm -f /tmp/hadir-audit-diagnostics-objects.json
 
       - name: Verify Production D1 quick and foreign-key checks
         working-directory: backend
