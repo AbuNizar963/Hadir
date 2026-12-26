@@ -2499,8 +2499,9 @@ export async function handleHrLeaveApi(
     const leaveTypeId = String(body.leaveTypeId || "").trim();
     const amount = Number(body.amountMinutes);
     const key = lifecycleKey(body.idempotencyKey);
+    const timezone = await systemTimeZone(env);
     const periodStart = String(
-      body.periodStart || new Date().toISOString().slice(0, 10),
+      body.periodStart || dateKey(new Date(), timezone),
     ).slice(0, 10);
     const periodEnd = String(
       body.periodEnd || `${periodStart.slice(0, 4)}-12-31`,
