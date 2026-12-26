@@ -340,7 +340,6 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
     final signerUnit = TextEditingController(text: _template['signerUnit']?.toString() ?? '');
     final watermarkText = TextEditingController(text: _template['watermarkText']?.toString() ?? 'وزارة الداخلية');
     const labels = {'name': 'اسم الموظف', 'jobRole': 'الرتبة - الدور', 'position': 'الاختصاص', 'phone': 'الهاتف', 'notes': 'ملاحظات'};
-    var columns = Set<String>.from(_template['columns'] is List ? (_template['columns'] as List).map((v) => v.toString()) : labels.keys);
     var watermarkEnabled = _template['watermark'] != false;
     var showWatermarkText = _template['showWatermarkText'] != false;
     var showLogo = _template['showLogo'] != false;
@@ -388,18 +387,6 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
                     TextField(controller: signerRole, decoration: const InputDecoration(labelText: 'صفة المسؤول')),
                     TextField(controller: signerUnit, decoration: const InputDecoration(labelText: 'اسم الوحدة')),
                     const Divider(),
-                    const Text('أعمدة التقرير', style: TextStyle(fontWeight: FontWeight.w900)),
-                    for (final entry in labels.entries)
-                      CheckboxListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(entry.value),
-                        value: columns.contains(entry.key),
-                        onChanged: (value) => refresh(() {
-                          if (value == true) { columns.add(entry.key); } else { columns.remove(entry.key); }
-                          columns.add('name');
-                        }),
-                      ),
                     const Divider(),
                     TextField(controller: watermarkText, decoration: const InputDecoration(labelText: 'نص العلامة المائية')),
                     SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('تفعيل العلامة المائية'), value: watermarkEnabled, onChanged: (value) => refresh(() => watermarkEnabled = value)),
@@ -464,7 +451,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
         'showLogo': showLogo,
         'watermarkOpacity': watermarkOpacity,
         'watermarkScale': watermarkScale,
-        'columns': columns.toList(),
+        'columns': labels.keys.toList(),
         'sectionTypography': {for (final key in sections.keys) key: styleFor(key)},
         'dailyPages': true,
       };
@@ -512,9 +499,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
     final pdf = pw.Document();
     final days = DateTime(_month.year, _month.month + 1, 0).day;
     const labels = {'name': 'اسم الموظف', 'jobRole': 'الرتبة - الدور', 'position': 'الاختصاص', 'phone': 'الهاتف', 'notes': 'ملاحظات'};
-    final columns = _template['columns'] is List
-        ? (_template['columns'] as List).map((value) => value.toString()).where(labels.containsKey).toList()
-        : <String>['name', 'jobRole', 'position', 'phone', 'notes'];
+    const columns = ['name', 'jobRole', 'position', 'phone', 'notes'];
     final typography = _template['sectionTypography'] is Map
         ? Map<String, dynamic>.from(_template['sectionTypography'] as Map)
         : <String, dynamic>{};
@@ -574,26 +559,49 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
           pw.Directionality(textDirection: pw.TextDirection.rtl, child: pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.stretch,
             children: [
-              pw.Row(mainAxisAlignment: pw.MainAxisAlignment.center, children: [
-                if (logo != null) pw.SizedBox(width: 44, height: 44, child: pw.Image(logo!, fit: pw.BoxFit.contain)),
-                if (logo != null) pw.SizedBox(width: 10),
-                pw.Expanded(child: pw.Text(settings['companyName']?.toString() ?? settings['brandName']?.toString() ?? 'حاضر', textAlign: pw.TextAlign.center, style: pw.TextStyle(font: fontFor('header', bold: true), fontSize: fontSize('header', 13)))),
-              ]),
-              if ((_template['headerRight']?.toString() ?? '').trim().isNotEmpty)
-                pw.Text(_template['headerRight'].toString(), textAlign: pw.TextAlign.center, style: pw.TextStyle(font: fontFor('text'), fontSize: fontSize('text', 10))),
-              if ((_template['headerLeft']?.toString() ?? '').trim().isNotEmpty)
-                pw.Directionality(textDirection: pw.TextDirection.ltr, child: pw.Text(_template['headerLeft'].toString(), textAlign: pw.TextAlign.center, style: pw.TextStyle(font: fontFor('text'), fontSize: fontSize('text', 10)))),
+              pw.Row(
+                crossAxisAlignment: pw.CrossAxisAlignment.center,
+                children: [
+                  pw.Expanded(
+                    child: pw.Text(
+                      (_template['headerRight']?.toString().trim().isNotEmpty ?? false)
+                          ? _template['headerRight'].toString()
+                          : [settings['companyName'], settings['departmentName'], settings['brandName']].where((value) => value != null && value.toString().trim().isNotEmpty).join(' · '),
+                      textDirection: pw.TextDirection.rtl,
+                      textAlign: pw.TextAlign.center,
+                      style: pw.TextStyle(font: fontFor('header', bold: true), fontSize: fontSize('header', 10)),
+                    ),
+                  ),
+                  if (logo != null) pw.SizedBox(width: 8),
+                  if (logo != null) pw.SizedBox(width: 64, height: 64, child: pw.Image(logo!, fit: pw.BoxFit.contain)),
+                  if (logo != null) pw.SizedBox(width: 8),
+                  pw.Expanded(
+                    child: pw.Directionality(
+                      textDirection: pw.TextDirection.ltr,
+                      child: pw.Text(
+                        _template['headerLeft']?.toString() ?? '',
+                        textAlign: pw.TextAlign.center,
+                        style: pw.TextStyle(font: fontFor('header'), fontSize: fontSize('header', 10)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if ((_template['recipient']?.toString() ?? '').trim().isNotEmpty)
+                pw.Text(_template['recipient'].toString(), textAlign: pw.TextAlign.center, style: pw.TextStyle(font: fontFor('text'), fontSize: fontSize('text', 12))),
               pw.SizedBox(height: 8),
               pw.Text(_template['title']?.toString() ?? 'جدول المناوبات اليومية', textAlign: pw.TextAlign.center, style: pw.TextStyle(font: fontFor('text', bold: true), fontSize: fontSize('text', 18))),
-              pw.Text('التاريخ: $date', textAlign: pw.TextAlign.center, style: pw.TextStyle(font: fontFor('date'), fontSize: fontSize('date', 14))),
+              pw.Text('يوم ${['', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد'][HadirTime.date(_month.year, _month.month, day).weekday]} الموافق ${date.replaceAll('-', '/') } م', textAlign: pw.TextAlign.center, style: pw.TextStyle(font: fontFor('date'), fontSize: fontSize('date', 14))),
               pw.SizedBox(height: 12),
               pw.Table(border: pw.TableBorder.all(color: PdfColors.blueGrey700, width: .5), children: tableRows),
               pw.Spacer(),
-              pw.Text([
-                _template['recipient']?.toString() ?? '',
-                '${_template['signerRank'] ?? ''} ${_template['signerName'] ?? ''}'.trim(),
-                '${_template['signerRole'] ?? ''} ${_template['signerUnit'] ?? ''}'.trim(),
-              ].where((value) => value.trim().isNotEmpty).join('\n'), textAlign: pw.TextAlign.center, style: pw.TextStyle(font: fontFor('text'), fontSize: fontSize('text', 11))),
+              pw.Align(
+                alignment: pw.Alignment.centerLeft,
+                child: pw.Text([
+                  '${_template['signerRank'] ?? ''} ${_template['signerName'] ?? ''}'.trim(),
+                  '${_template['signerRole'] ?? ''} ${_template['signerUnit'] ?? ''}'.trim(),
+                ].where((value) => value.trim().isNotEmpty).join('\n'), textAlign: pw.TextAlign.left, style: pw.TextStyle(font: fontFor('text'), fontSize: fontSize('text', 11))),
+              ),
             ],
           )),
         ]),
