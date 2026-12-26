@@ -66,7 +66,7 @@ class HadirBrand {
   static const radiusMd = 16.0;
   static const radiusLg = 20.0;
   static const radiusXl = 24.0;
-  static const controlHeight = 42.0;
+  static const controlHeight = 40.0;
 
   static ThemeData theme({
     Brightness brightness = Brightness.light,
