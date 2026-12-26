@@ -8,10 +8,7 @@ import '../../../core/api.dart';
 import '../../../core/hadir_time.dart';
 import '../../../core/session.dart';
 
-/// Read-only mobile view of the shared daily roster.
-///
-/// Mutations are intentionally not exposed until the complete web template,
-/// eligibility, approval and document-issuance workflow is ported.
+/// Mobile daily-roster workspace aligned with the shared web workflow.
 class AdminDailyRosterPage extends StatefulWidget {
   const AdminDailyRosterPage({super.key});
 
@@ -121,7 +118,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
       try {
         approval = await api.dailyRosterApproval(
           month: _monthKey,
-          specialties: _specialty.isEmpty ? const [] : [_specialty],
+          specialties: selectedSpecialties,
         );
       } catch (_) {
         // Approval availability is independent from the roster read endpoint.
@@ -139,7 +136,6 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
         _cancellationReady = result['cancellationReady'] == true;
         _cancelledDocuments = cancelledDocuments;
         _approval = approval;
-        _specialties = configured.toList()..sort();
         final employeeSpecialties = <String>{};
         for (final employee in employees) {
           final raw = employee['specialties'] ?? employee['specialtiesJson'];
@@ -153,6 +149,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
         _template = template;
         _selectedSpecialties = selectedSpecialties;
         _selectedEmployees = selectedEmployees;
+        _specialties = {...configured, ...employeeSpecialties}.toList()..sort();
 
         _loading = false;
       });
@@ -629,7 +626,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
                   _dayCard(entry.key, entry.value),
               const SizedBox(height: 12),
               Text(
-                'هذه الشاشة تعرض المناوبات وحالة الاعتماد والمستندات للقراءة فقط. عمليات التعديل والاعتماد وإصدار المستندات ستُفعّل بعد نقل ضوابط الموقع واختبارها.',
+                'تُطبق أهلية الموظفين والصلاحيات على الخادم، وتُحفظ تغييرات الشهر دفعة واحدة مع سجل تدقيق.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: colors.onSurfaceVariant,
