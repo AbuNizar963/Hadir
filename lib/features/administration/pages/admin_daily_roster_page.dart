@@ -532,6 +532,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
       final daily = rows.where((row) => row['rosterDate'] == date).toList();
       final tableRows = <pw.TableRow>[
         pw.TableRow(children: [cell('م', header: true), ...columns.map((column) => cell(labels[column]!, header: true))]),
+        if (daily.isEmpty) pw.TableRow(children: [cell(''), ...columns.map((_) => cell(''))]),
         ...daily.asMap().entries.map((entry) {
           final row = entry.value;
           final values = <String>[
