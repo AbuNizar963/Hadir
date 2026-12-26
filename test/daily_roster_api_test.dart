@@ -15,6 +15,13 @@ class _RosterAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     requests.add(options);
+    if (options.path.endsWith('/verification')) {
+      return ResponseBody.fromString(
+        jsonEncode({'verified': true, 'employee': {'name': 'موظف تجريبي', 'jobNumber': '1001', 'status': 'active'}}),
+        200,
+        headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+      );
+    }
     if (options.path.endsWith('/eligibility')) {
       final body = options.data as Map;
       final ids = (body['employeeIds'] as List).map((value) => value.toString());
@@ -39,6 +46,21 @@ class _RosterAdapter implements HttpClientAdapter {
 }
 
 void main() {
+  test('public employee verification uses the public endpoint without an admin session', () async {
+    final adapter = _RosterAdapter();
+    final dio = Dio(BaseOptions(baseUrl: HadirApi.baseUrl))
+      ..httpClientAdapter = adapter;
+    final api = HadirApi(client: dio);
+
+    final result = await api.publicEmployeeVerification('employee/123');
+
+    expect(adapter.requests.single.path, '/api/public/employees/employee%2F123/verification');
+    expect(adapter.requests.single.headers['Authorization'], isNull);
+    expect(result['verified'], isTrue);
+    expect((result['employee'] as Map)['jobNumber'], '1001');
+    dio.close();
+  });
+
   test('daily roster eligibility is batched into bounded requests', () async {
     final adapter = _RosterAdapter();
     final dio = Dio(BaseOptions(baseUrl: HadirApi.baseUrl))
