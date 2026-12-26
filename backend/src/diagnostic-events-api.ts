@@ -34,13 +34,8 @@ async function fingerprint(parts: string[]): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
-async function recipientIds(db: D1Database, actor: DiagnosticActor): Promise<string[]> {
-  if (actor.role === "owner") {
-    const rows = await db.prepare(
-      "SELECT id FROM admin_accounts WHERE active=1 AND role IN ('owner','manager') ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END LIMIT 50",
-    ).all<{ id: string }>();
-    return (rows.results || []).map((row) => row.id);
-  }
+async function organizationForActor(db: D1Database, actor: DiagnosticActor): Promise<string> {
+  if (actor.role === "owner") return "__global__";
   let organizationId = boundedText(actor.organizationId, 120);
   if (!organizationId && actor.role === "staff") {
     const employee = await db.prepare(
@@ -54,10 +49,16 @@ async function recipientIds(db: D1Database, actor: DiagnosticActor): Promise<str
     ).bind(actor.id).first<{ organizationId: string | null }>();
     organizationId = boundedText(admin?.organizationId, 120);
   }
-  if (!organizationId) return [];
-  const rows = await db.prepare(
-    "SELECT id FROM admin_accounts WHERE active=1 AND role IN ('owner','manager') AND organization_id=? ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END LIMIT 50",
-  ).bind(organizationId).all<{ id: string }>();
+  return organizationId;
+}
+async function recipientIds(db: D1Database, actor: DiagnosticActor, organizationId: string): Promise<string[]> {
+  const rows = actor.role === "owner"
+    ? await db.prepare(
+        "SELECT id FROM admin_accounts WHERE active=1 AND role IN ('owner','manager') ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END LIMIT 50",
+      ).all<{ id: string }>()
+    : await db.prepare(
+        "SELECT id FROM admin_accounts WHERE active=1 AND role IN ('owner','manager') AND organization_id=? ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END LIMIT 50",
+      ).bind(organizationId).all<{ id: string }>();
   return (rows.results || []).map((row) => row.id);
 }
 
@@ -131,18 +132,7 @@ export async function handleDiagnosticEvents(
   const requestId = boundedText(body.requestId, 80);
   const safeRequestId = requestIdPattern.test(requestId) ? requestId : null;
   const now = new Date().toISOString();
-  const org = actor.role === "owner" ? "__global__" : await (async () => {
-    const recipients = await recipientIds(env.DB, actor);
-    if (!recipients.length) return "";
-    if (actor.role === "staff") {
-      const row = await env.DB.prepare("SELECT organization_id AS organizationId FROM employees WHERE id=? LIMIT 1")
-        .bind(actor.id).first<{ organizationId: string | null }>();
-      return boundedText(row?.organizationId, 120);
-    }
-    const row = await env.DB.prepare("SELECT organization_id AS organizationId FROM admin_accounts WHERE id=? LIMIT 1")
-      .bind(actor.id).first<{ organizationId: string | null }>();
-    return boundedText(row?.organizationId, 120);
-  })();
+  const org = await organizationForActor(env.DB, actor);
   if (!org) return json({ error: "تعذر تحديد نطاق المؤسسة" }, 403);
   const key = await fingerprint([org, code, phase, operation, route]);
   await env.DB.prepare(
@@ -155,7 +145,7 @@ export async function handleDiagnosticEvents(
   ).bind(key, org, code, definition.level, "frontend", phase, operation, route, safeRequestId, now, now).run();
 
   if (definition.level === "error") {
-    const recipients = await recipientIds(env.DB, actor);
+    const recipients = await recipientIds(env.DB, actor, org);
     const title = "تنبيه صحة النظام";
     const message = `تم رصد حادث تقني (${code}) في ${route}. افتح مركز التشخيص لمراجعة التفاصيل.`;
     for (const recipientId of recipients) {
