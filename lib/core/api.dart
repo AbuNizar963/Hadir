@@ -833,34 +833,6 @@ class HadirApi {
     )).data);
   }
 
-  Future<Map<String, dynamic>> issueDailyRosterDocument({
-    required String month,
-    required Map<String, dynamic> template,
-    required Map<String, dynamic> branding,
-    List<String>? specialties,
-    List<Map<String, dynamic>>? assignments,
-    bool dailyPages = true,
-  }) async {
-    return _asMap((await dio.post(
-      '/api/enterprise/rosters/daily/documents',
-      data: {
-        'month': month,
-        if (specialties != null) 'specialties': specialties,
-        if (assignments != null) 'assignments': assignments,
-        'dailyPages': dailyPages,
-        'template': template,
-        'branding': branding,
-      },
-    )).data);
-  }
-
-  Future<void> cancelDailyRosterDocument(int documentId, {String reason = ''}) async {
-    await dio.post(
-      '/api/enterprise/rosters/daily/documents/${Uri.encodeComponent('$documentId')}/cancel',
-      data: {'reason': reason},
-    );
-  }
-
   Future<List<dynamic>> archivedReports({int limit = 25}) async {
     final data = _asMap(
       (await dio.get(
