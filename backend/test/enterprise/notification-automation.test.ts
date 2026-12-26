@@ -10,6 +10,7 @@ import {
   notificationAutomationErrorDetails,
   saveEmployeeShiftCursor,
   runAttendanceNotifications,
+  runShiftNotifications,
 } from "../../src/notification-automation";
 
 test("scheduled shift reminders use effective schedules and deduplicate repeated cron ticks", async () => {
@@ -98,6 +99,56 @@ test("scheduled employee batches rotate through all eligible employees", async (
   );
   assert.equal(wrapped.length, 15);
   assert.equal(wrapped[0].id, "employee-001");
+});
+
+test("concurrent shift notification runs are serialized by an atomic D1 lease", async () => {
+  const { DB } = createTestDb();
+  const db = DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  let employeeBatchQueries = 0;
+  db.prepare = (sql: string) => {
+    if (/FROM employees e/i.test(sql)) employeeBatchQueries += 1;
+    return originalPrepare(sql);
+  };
+
+  const now = new Date("2026-12-18T09:00:00.000Z");
+  const results = await Promise.all([
+    runShiftNotifications({ DB: db }, now),
+    runShiftNotifications({ DB: db }, now),
+  ]);
+
+  assert.deepEqual(results, [0, 0]);
+  assert.equal(employeeBatchQueries, 1);
+  const lease = await originalPrepare(
+    "SELECT value FROM settings WHERE key=?",
+  ).bind("notification_automation.shift_lease").first<any>();
+  assert.equal(JSON.parse(lease.value).expiresAt, 0);
+});
+
+test("a failed shift batch releases its lease so the next cron tick can resume", async () => {
+  const { DB } = createTestDb();
+  const db = DB as any;
+  const originalPrepare = db.prepare.bind(db);
+  let failBatchQuery = true;
+  db.prepare = (sql: string) => {
+    if (failBatchQuery && /FROM employees e/i.test(sql)) {
+      failBatchQuery = false;
+      throw new Error("synthetic D1 batch failure");
+    }
+    return originalPrepare(sql);
+  };
+
+  const now = new Date("2026-12-18T09:00:00.000Z");
+  await assert.rejects(
+    runShiftNotifications({ DB: db }, now),
+    /synthetic D1 batch failure/,
+  );
+  const lease = await originalPrepare(
+    "SELECT value FROM settings WHERE key=?",
+  ).bind("notification_automation.shift_lease").first<any>();
+  assert.equal(JSON.parse(lease.value).expiresAt, 0);
+
+  assert.equal(await runShiftNotifications({ DB: db }, now), 0);
 });
 
 test("notification automation errors preserve safe diagnostic fields", () => {
