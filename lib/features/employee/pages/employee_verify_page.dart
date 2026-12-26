@@ -29,6 +29,14 @@ class _EmployeeVerifyPageState extends State<EmployeeVerifyPage> {
   }
 
   @override
+  void didUpdateWidget(covariant EmployeeVerifyPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.employeeId != widget.employeeId) {
+      _verification = _verify();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Directionality(

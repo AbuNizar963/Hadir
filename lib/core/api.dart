@@ -738,10 +738,16 @@ class HadirApi {
     required String month,
     required List<String> employeeIds,
   }) async {
-    final ids = employeeIds.map((id) => id.trim()).where((id) => id.isNotEmpty).toSet().toList();
+    final ids = employeeIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet()
+        .toList();
     final eligible = <String, List<String>>{};
+
     const batchSize = 4;
     const concurrency = 2;
+
     for (var offset = 0; offset < ids.length; offset += batchSize * concurrency) {
       final batches = <List<String>>[];
       for (var index = 0; index < concurrency; index++) {
@@ -750,23 +756,52 @@ class HadirApi {
         final end = (start + batchSize).clamp(0, ids.length).toInt();
         batches.add(ids.sublist(start, end));
       }
-      final responses = await Future.wait(batches.map((batch) async {
-        final response = await dio.post(
-          '/api/enterprise/rosters/daily/eligibility',
-          data: {'month': month, 'employeeIds': batch},
-        );
-        return _asMap(response.data);
-      }));
-      for (final response in responses) {
+
+      final responses = await Future.wait(
+        batches.map((batch) async {
+          final response = await dio.post(
+            '/api/enterprise/rosters/daily/eligibility',
+            data: {'month': month, 'employeeIds': batch},
+          );
+          return _asMap(response.data);
+        }),
+      );
+
+      for (var index = 0; index < responses.length; index++) {
+        final response = responses[index];
+        if (response['month'] != month) {
+          throw const FormatException(
+            'أعاد الخادم شهراً مختلفاً أثناء التحقق من أهلية المناوبات.',
+          );
+        }
+
         final dates = response['eligibleDates'];
-        if (dates is! Map) continue;
-        for (final entry in dates.entries) {
-          eligible['${entry.key}'] = entry.value is List
-              ? (entry.value as List).map((value) => value.toString()).toList()
-              : <String>[];
+        if (dates is! Map) {
+          throw const FormatException(
+            'استجابة أهلية المناوبات غير مكتملة.',
+          );
+        }
+
+        for (final employeeId in batches[index]) {
+          if (!dates.containsKey(employeeId)) {
+            throw FormatException(
+              'لم تكتمل نتيجة أهلية الموظف: $employeeId',
+            );
+          }
+
+          final employeeDates = dates[employeeId];
+          if (employeeDates is! List ||
+              employeeDates.any((date) => date is! String)) {
+            throw FormatException(
+              'صيغة نتيجة أهلية الموظف غير صالحة: $employeeId',
+            );
+          }
+
+          eligible[employeeId] = employeeDates.cast<String>();
         }
       }
     }
+
     return eligible;
   }
 

@@ -7,6 +7,7 @@ import 'package:hadir/core/api.dart';
 
 class _RosterAdapter implements HttpClientAdapter {
   final requests = <RequestOptions>[];
+  final omittedEligibilityIds = <String>{};
 
   @override
   Future<ResponseBody> fetch(
@@ -28,7 +29,11 @@ class _RosterAdapter implements HttpClientAdapter {
       return ResponseBody.fromString(
         jsonEncode({
           'month': body['month'],
-          'eligibleDates': {for (final id in ids) id: ['2026-12-01', '2026-12-02']},
+          'eligibleDates': {
+            for (final id in ids)
+              if (!omittedEligibilityIds.contains(id))
+                id: ['2026-12-01', '2026-12-02'],
+          },
         }),
         200,
         headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
@@ -82,6 +87,24 @@ void main() {
     );
     expect(result, hasLength(10));
     expect(result['employee-0'], ['2026-12-01', '2026-12-02']);
+    dio.close();
+  });
+
+  test('daily roster eligibility rejects incomplete server responses', () async {
+    final adapter = _RosterAdapter()
+      ..omittedEligibilityIds.add('employee-missing');
+    final dio = Dio(BaseOptions(baseUrl: HadirApi.baseUrl))
+      ..httpClientAdapter = adapter;
+    final api = HadirApi(client: dio);
+
+    await expectLater(
+      api.dailyRosterEligibility(
+        month: '2026-12',
+        employeeIds: ['employee-missing'],
+      ),
+      throwsA(isA<FormatException>()),
+    );
+
     dio.close();
   });
 

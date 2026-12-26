@@ -187,7 +187,11 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
     if (api == null) return;
     final sequence = ++_eligibilitySequence;
     final requestedMonth = _monthKey;
-    final ids = _employees.map((row) => row['id'].toString()).where((id) => id.isNotEmpty).toList();
+    final ids = _employees
+        .where((employee) => _isActive(employee) && _employeeSpecialties(employee).isNotEmpty)
+        .map((employee) => employee['id']?.toString().trim() ?? '')
+        .where((id) => id.isNotEmpty)
+        .toList();
     if (ids.isEmpty) {
       if (mounted) setState(() => _eligibleDates = {});
       return;
@@ -473,8 +477,16 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
   Future<Uint8List> _buildRosterPdf() async {
     final api = _api;
     if (api == null) throw StateError('انتهت جلسة الإدارة.');
-    final rows = _assignments.where((row) => _selectedSpecialties.contains(row['specialty']) && _assignmentIsEligible(row)).toList();
-    if (rows.isEmpty) throw StateError('لا توجد تكليفات لطباعة التقرير.');
+    if (_selectedSpecialties.isEmpty) {
+      throw StateError('حدد اختصاصاً واحداً على الأقل لطباعة التقرير.');
+    }
+    final rows = _assignments
+        .where(
+          (row) =>
+              _selectedSpecialties.contains(row['specialty']) &&
+              _assignmentIsEligible(row),
+        )
+        .toList();
     final settings = await api.settings();
     final defaultHeader = [settings['companyName'], settings['departmentName'], settings['brandName']].where((value) => value != null && value.toString().trim().isNotEmpty).join(' · ');
     pw.MemoryImage? logo;
@@ -903,7 +915,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
                 const SizedBox(width: 8),
                 const Expanded(
                   child: Text(
-                    'حالة الاعتماد والمستندات',
+                    'حالة اعتماد المناوبات',
                     style: TextStyle(fontWeight: FontWeight.w900),
                   ),
                 ),
