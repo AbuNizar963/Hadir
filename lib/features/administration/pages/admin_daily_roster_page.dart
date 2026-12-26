@@ -83,10 +83,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
       _error = null;
     });
     try {
-      final result = await api.dailyRoster(
-        month: _monthKey,
-        specialty: _specialty,
-      );
+      final result = await api.dailyRoster(month: _monthKey);
       final rows = _maps(result['assignments']);
       List<Map<String, dynamic>> employees = [];
       Map<String, List<String>> eligible = {};
@@ -494,6 +491,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
   Map<String, List<Map<String, dynamic>>> get _grouped {
     final result = <String, List<Map<String, dynamic>>>{};
     for (final row in _assignments) {
+      if (_specialty.isNotEmpty && row['specialty'] != _specialty) continue;
       final day = _value(row['rosterDate'], 'غير محدد');
       result.putIfAbsent(day, () => []).add(row);
     }
