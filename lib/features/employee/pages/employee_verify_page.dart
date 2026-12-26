@@ -18,7 +18,14 @@ class _EmployeeVerifyPageState extends State<EmployeeVerifyPage> {
   @override
   void initState() {
     super.initState();
-    _verification = HadirApi().publicEmployeeVerification(widget.employeeId);
+    _verification = _verify();
+  }
+
+  Future<Map<String, dynamic>> _verify() {
+    if (widget.employeeId.trim().isEmpty) {
+      return Future.error(FormatException('رابط التحقق غير مكتمل.'));
+    }
+    return HadirApi().publicEmployeeVerification(widget.employeeId);
   }
 
   @override
@@ -53,10 +60,10 @@ class _EmployeeVerifyPageState extends State<EmployeeVerifyPage> {
                         );
                       }
                       if (snapshot.hasError) {
-                        return _failure(
-                          'تعذر الاتصال بخدمة التحقق. حاول مرة أخرى لاحقًا.',
-                          colors,
-                        );
+                        final message = snapshot.error is FormatException
+                            ? snapshot.error.toString().replaceFirst('FormatException: ', '')
+                            : 'تعذر الاتصال بخدمة التحقق. حاول مرة أخرى لاحقًا.';
+                        return _failure(message, colors);
                       }
                       final data = snapshot.data ?? <String, dynamic>{};
                       final employee = data['employee'];
@@ -106,6 +113,10 @@ class _EmployeeVerifyPageState extends State<EmployeeVerifyPage> {
                                 ),
                               ],
                             ),
+                          ),
+                          const Padding(
+                            padding: EdgeInsets.only(top: 8),
+                            child: Text('البيانات التالية مطابقة لسجل حاضر الحالي.', style: TextStyle(fontSize: 12)),
                           ),
                           const SizedBox(height: 18),
                           Text('اسم الموظف', style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12)),
@@ -171,7 +182,7 @@ class _EmployeeVerifyPageState extends State<EmployeeVerifyPage> {
           const SizedBox(height: 20),
           OutlinedButton(
             onPressed: () => setState(() {
-              _verification = HadirApi().publicEmployeeVerification(widget.employeeId);
+              _verification = _verify();
             }),
             child: const Text('إعادة المحاولة'),
           ),
