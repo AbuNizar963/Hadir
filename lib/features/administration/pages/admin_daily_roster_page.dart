@@ -106,6 +106,16 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
       final selectedEmployees = <String, List<String>>{};
       final saved = template['savedEmployeesBySpecialty'];
       if (saved is Map) { for (final entry in saved.entries) { selectedEmployees[entry.key.toString()] = entry.value is List ? (entry.value as List).map((value) => value.toString()).toList() : <String>[]; } }
+      if (selectedEmployees.isEmpty && rows.isNotEmpty) {
+        for (final row in rows) {
+          final specialty = row['specialty']?.toString().trim() ?? '';
+          final employeeId = row['employeeId']?.toString().trim() ?? '';
+          if (specialty.isEmpty || employeeId.isEmpty) continue;
+          final ids = <String>{...(selectedEmployees[specialty] ?? const <String>[]), employeeId};
+          selectedEmployees[specialty] = ids.toList();
+        }
+        selectedSpecialties.addAll(selectedEmployees.keys.where((value) => !selectedSpecialties.contains(value)));
+      }
 
       final configured = <String>{};
       for (final row in rows) {
@@ -185,6 +195,15 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
     if (api == null || _saving) return;
     if (_eligibilityError != null || _eligibleDates.isEmpty || _selectedSpecialties.isEmpty) {
       setState(() => _error = 'تعذر التحقق من أهلية الموظفين أو لم يتم اختيار اختصاص.');
+      return;
+    }
+    final availableEmployeeIds = _employees.map((row) => row['id'].toString()).toSet();
+    final unresolvedEmployeeIds = _selectedSpecialties
+        .expand((specialty) => _selectedEmployees[specialty] ?? const <String>[])
+        .where((employeeId) => !availableEmployeeIds.contains(employeeId))
+        .toSet();
+    if (unresolvedEmployeeIds.isNotEmpty) {
+      setState(() => _error = 'تعذر مطابقة بعض الموظفين المحددين مع دليل الموظفين؛ أوقفنا المزامنة لحماية التكليفات الحالية.');
       return;
     }
     final days = DateTime(_month.year, _month.month + 1, 0).day;
