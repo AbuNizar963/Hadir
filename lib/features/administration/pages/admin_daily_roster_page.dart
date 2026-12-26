@@ -481,8 +481,10 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
         // The report remains printable if the optional company logo is unavailable.
       }
     }
-    final regular = await PdfGoogleFonts.amiriRegular();
-    final bold = await PdfGoogleFonts.amiriBold();
+    final amiriRegular = await PdfGoogleFonts.amiriRegular();
+    final amiriBold = await PdfGoogleFonts.amiriBold();
+    final ruqaaRegular = await PdfGoogleFonts.arefRuqaaRegular();
+    final ruqaaBold = await PdfGoogleFonts.arefRuqaaBold();
     final pdf = pw.Document();
     final days = DateTime(_month.year, _month.month + 1, 0).day;
     const labels = {'name': 'اسم الموظف', 'jobRole': 'الرتبة - الدور', 'position': 'الاختصاص', 'phone': 'الهاتف', 'notes': 'ملاحظات'};
@@ -492,6 +494,13 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
     final typography = _template['sectionTypography'] is Map
         ? Map<String, dynamic>.from(_template['sectionTypography'] as Map)
         : <String, dynamic>{};
+    pw.Font fontFor(String section, {bool bold = false}) {
+      final value = typography[section];
+      final ruqaa = value is Map && value['fontFamily']?.toString() == 'Aref Ruqaa';
+      final heavy = value is Map ? value['fontWeight']?.toString() == '700' : bold;
+      if (ruqaa) return heavy ? ruqaaBold : ruqaaRegular;
+      return heavy ? amiriBold : amiriRegular;
+    }
     double fontSize(String section, double fallback) {
       final value = typography[section];
       if (value is Map) {
@@ -500,12 +509,12 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
       }
       return fallback;
     }
-    pw.Widget cell(String value, pw.Font font, {bool header = false}) => pw.Container(
+    pw.Widget cell(String value, {bool header = false}) => pw.Container(
       alignment: pw.Alignment.center,
       padding: const pw.EdgeInsets.all(5),
       color: header ? PdfColor.fromInt(0xffe2e8f0) : null,
       child: pw.Text(value, textDirection: pw.TextDirection.rtl, textAlign: pw.TextAlign.center, style: pw.TextStyle(
-        font: font,
+        font: fontFor(header ? 'header' : 'table', bold: header),
         fontSize: fontSize(header ? 'header' : 'table', header ? 9 : 8),
         fontWeight: header ? pw.FontWeight.bold : pw.FontWeight.normal,
       )),
@@ -514,7 +523,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
       final date = '\$_monthKey-\${day.toString().padLeft(2, '0')}';
       final daily = rows.where((row) => row['rosterDate'] == date).toList();
       final tableRows = <pw.TableRow>[
-        pw.TableRow(children: [cell('م', bold, header: true), ...columns.map((column) => cell(labels[column]!, bold, header: true))]),
+        pw.TableRow(children: [cell('م', header: true), ...columns.map((column) => cell(labels[column]!, header: true))]),
         ...daily.asMap().entries.map((entry) {
           final row = entry.value;
           final values = <String>[
@@ -527,7 +536,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
               return row['notes']?.toString() ?? '';
             }),
           ];
-          return pw.TableRow(children: values.map((value) => cell(value, regular)).toList());
+          return pw.TableRow(children: values.map((value) => cell(value)).toList());
         }),
       ];
       pdf.addPage(pw.Page(
@@ -537,7 +546,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
           if (_template['watermark'] != false && _template['showWatermarkText'] != false)
             pw.Positioned.fill(child: pw.Center(child: pw.Transform.rotate(angle: -0.5, child: pw.Text(
               _template['watermarkText']?.toString() ?? 'وزارة الداخلية',
-              style: pw.TextStyle(font: bold, fontSize: fontSize('watermark', 32) * ((num.tryParse(_template['watermarkScale']?.toString() ?? '100') ?? 100) / 100), color: PdfColor(0.94, 0.94, 0.94, ((num.tryParse(_template['watermarkOpacity']?.toString() ?? '12') ?? 12) / 100).clamp(0, 1).toDouble())),
+              style: pw.TextStyle(font: fontFor('watermark'), fontSize: fontSize('watermark', 32) * ((num.tryParse(_template['watermarkScale']?.toString() ?? '100') ?? 100) / 100), color: PdfColor(0.94, 0.94, 0.94, ((num.tryParse(_template['watermarkOpacity']?.toString() ?? '12') ?? 12) / 100).clamp(0, 1).toDouble())),
             )))),
           pw.Directionality(textDirection: pw.TextDirection.rtl, child: pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.stretch,
@@ -545,15 +554,15 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
               pw.Row(mainAxisAlignment: pw.MainAxisAlignment.center, children: [
                 if (logo != null) pw.SizedBox(width: 44, height: 44, child: pw.Image(logo!, fit: pw.BoxFit.contain)),
                 if (logo != null) pw.SizedBox(width: 10),
-                pw.Expanded(child: pw.Text(settings['companyName']?.toString() ?? settings['brandName']?.toString() ?? 'حاضر', textAlign: pw.TextAlign.center, style: pw.TextStyle(font: bold, fontSize: fontSize('header', 13)))),
+                pw.Expanded(child: pw.Text(settings['companyName']?.toString() ?? settings['brandName']?.toString() ?? 'حاضر', textAlign: pw.TextAlign.center, style: pw.TextStyle(font: fontFor('header', bold: true), fontSize: fontSize('header', 13)))),
               ]),
               if ((_template['headerRight']?.toString() ?? '').trim().isNotEmpty)
-                pw.Text(_template['headerRight'].toString(), textAlign: pw.TextAlign.center, style: pw.TextStyle(font: regular, fontSize: fontSize('text', 10))),
+                pw.Text(_template['headerRight'].toString(), textAlign: pw.TextAlign.center, style: pw.TextStyle(font: fontFor('text'), fontSize: fontSize('text', 10))),
               if ((_template['headerLeft']?.toString() ?? '').trim().isNotEmpty)
                 pw.Directionality(textDirection: pw.TextDirection.ltr, child: pw.Text(_template['headerLeft'].toString(), textAlign: pw.TextAlign.center, style: pw.TextStyle(font: regular, fontSize: fontSize('text', 10)))),
               pw.SizedBox(height: 8),
-              pw.Text(_template['title']?.toString() ?? 'جدول المناوبات اليومية', textAlign: pw.TextAlign.center, style: pw.TextStyle(font: bold, fontSize: fontSize('text', 18))),
-              pw.Text('التاريخ: $date', textAlign: pw.TextAlign.center, style: pw.TextStyle(font: regular, fontSize: fontSize('date', 14))),
+              pw.Text(_template['title']?.toString() ?? 'جدول المناوبات اليومية', textAlign: pw.TextAlign.center, style: pw.TextStyle(font: fontFor('text', bold: true), fontSize: fontSize('text', 18))),
+              pw.Text('التاريخ: $date', textAlign: pw.TextAlign.center, style: pw.TextStyle(font: fontFor('date'), fontSize: fontSize('date', 14))),
               pw.SizedBox(height: 12),
               pw.Table(border: pw.TableBorder.all(color: PdfColors.blueGrey700, width: .5), children: tableRows),
               pw.Spacer(),
@@ -561,7 +570,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
                 _template['recipient']?.toString() ?? '',
                 '\${_template['signerRank'] ?? ''} \${_template['signerName'] ?? ''}'.trim(),
                 '\${_template['signerRole'] ?? ''} \${_template['signerUnit'] ?? ''}'.trim(),
-              ].where((value) => value.trim().isNotEmpty).join('\n'), textAlign: pw.TextAlign.center, style: pw.TextStyle(font: regular, fontSize: fontSize('text', 11))),
+              ].where((value) => value.trim().isNotEmpty).join('\n'), textAlign: pw.TextAlign.center, style: pw.TextStyle(font: fontFor('text'), fontSize: fontSize('text', 11))),
             ],
           )),
         ]),
