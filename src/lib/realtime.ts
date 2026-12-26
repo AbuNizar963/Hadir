@@ -110,8 +110,7 @@ function connect() {
 
   const wsUrl =
     API_URL.replace(/^https:/i, "wss:").replace(/^http:/i, "ws:") +
-    "/api/realtime?token=" +
-    encodeURIComponent(token);
+    "/api/realtime";
 
   try {
     const ws = new WebSocket(wsUrl);
