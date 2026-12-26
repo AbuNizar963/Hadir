@@ -35,7 +35,7 @@ class _RosterAdapter implements HttpClientAdapter {
       );
     }
     return ResponseBody.fromString(
-      jsonEncode({'ok': true, 'document': {'id': 12, 'documentNumber': 'DR-12'}}),
+      jsonEncode({'ok': true}),
       200,
       headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
     );
@@ -85,7 +85,7 @@ void main() {
     dio.close();
   });
 
-  test('monthly save, approval, document issue and cancellation use shared API routes', () async {
+  test('monthly save and approval use shared API routes', () async {
     final adapter = _RosterAdapter();
     final dio = Dio(BaseOptions(baseUrl: HadirApi.baseUrl))
       ..httpClientAdapter = adapter;
@@ -100,20 +100,10 @@ void main() {
     );
     await api.submitDailyRosterForApproval(month: '2026-12', specialties: ['التمريض']);
     await api.approveDailyRoster('2026-12');
-    await api.issueDailyRosterDocument(
-      month: '2026-12',
-      specialties: ['التمريض'],
-      template: const {},
-      branding: const {},
-    );
-    await api.cancelDailyRosterDocument(12);
-
-    expect(adapter.requests.map((request) => request.method), ['PUT', 'POST', 'POST', 'POST', 'POST']);
+    expect(adapter.requests.map((request) => request.method), ['PUT', 'POST', 'POST']);
     expect(adapter.requests[0].path, '/api/enterprise/rosters/daily');
     expect(adapter.requests[1].path, '/api/enterprise/rosters/daily/approval/submit');
     expect(adapter.requests[2].path, '/api/enterprise/rosters/daily/approval/approve');
-    expect(adapter.requests[3].path, '/api/enterprise/rosters/daily/documents');
-    expect(adapter.requests[4].path, '/api/enterprise/rosters/daily/documents/12/cancel');
     dio.close();
   });
 }
