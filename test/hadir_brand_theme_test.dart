@@ -7,6 +7,10 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('HadirBrand theme parity', () {
+    test('shared controls match the website 40px minimum height', () {
+      expect(HadirBrand.controlHeight, 40.0);
+    });
+
     test('light theme exposes readable light surfaces and controls', () {
       final theme = HadirBrand.theme(brightness: Brightness.light, loadRemoteFonts: false);
 
