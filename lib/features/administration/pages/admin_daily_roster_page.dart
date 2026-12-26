@@ -543,7 +543,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
       )),
     );
     for (var day = 1; day <= days; day++) {
-      final date = '\$_monthKey-${day.toString().padLeft(2, '0')}';
+      final date = '$_monthKey-${day.toString().padLeft(2, '0')}';
       final daily = rows.where((row) => row['rosterDate'] == date).toList();
       final tableRows = <pw.TableRow>[
         pw.TableRow(children: [cell('م', header: true), ...columns.map((column) => cell(labels[column]!, header: true))]),
