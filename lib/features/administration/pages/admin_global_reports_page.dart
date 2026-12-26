@@ -1100,8 +1100,8 @@ class _AdminGlobalReportsPageState extends State<AdminGlobalReportsPage> {
           '${settings['rosterSignature'] ?? settings['managerName'] ?? 'رئيس القسم'}'
               .trim();
       final logoUrl = '${settings['brandLogo'] ?? ''}'.trim();
-      final regular = await PdfGoogleFonts.cairoRegular();
-      final bold = await PdfGoogleFonts.cairoBold();
+      final regular = await PdfGoogleFonts.amiriRegular();
+      final bold = await PdfGoogleFonts.amiriBold();
       pw.MemoryImage? logo;
       if (logoUrl.isNotEmpty) {
         final response = await api.dio.get<List<int>>(
