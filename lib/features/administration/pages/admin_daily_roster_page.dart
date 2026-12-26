@@ -97,7 +97,8 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
         eligible = await api.dailyRosterEligibility(month: _monthKey, employeeIds: employees.map((row) => row['id'].toString()).toList());
       } catch (error) { eligibilityError = HadirApi.errorMessage(error); }
       try { isOwner = (await api.me())['role']?.toString().toLowerCase() == 'owner'; } catch (_) {}
-      final rawTemplate = _maps(result['templates']).where((row) => row['specialty'] == '__default__').map((row) => row['configJson']).whereType<String>().firstOrNull;
+      final defaultTemplates = _maps(result['templates']).where((row) => row['specialty'] == '__default__').toList();
+      final rawTemplate = defaultTemplates.isEmpty ? null : defaultTemplates.first['configJson']?.toString();
       final template = <String, dynamic>{'title': 'جدول المناوبات اليومية', 'dailyPages': true, 'watermark': true, 'watermarkText': 'وزارة الداخلية', 'savedSpecialties': <String>[], 'savedEmployeesBySpecialty': <String, dynamic>{}};
       if (rawTemplate != null) { try { final parsed = jsonDecode(rawTemplate); if (parsed is Map) template.addAll(Map<String, dynamic>.from(parsed)); } catch (_) {} }
       final selectedSpecialties = template['savedSpecialties'] is List ? (template['savedSpecialties'] as List).map((value) => value.toString()).toList() : <String>[];
@@ -197,7 +198,8 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
           if (!(_eligibleDates[employeeId] ?? const []).contains(date)) continue;
           final key = date + '|' + specialty + '|' + employeeId;
           targetKeys.add(key);
-          final old = _assignments.where((row) => row['rosterDate'] == date && row['specialty'] == specialty && row['employeeId'].toString() == employeeId).firstOrNull;
+          final matchingRows = _assignments.where((row) => row['rosterDate'] == date && row['specialty'] == specialty && row['employeeId'].toString() == employeeId).toList();
+          final old = matchingRows.isEmpty ? null : matchingRows.first;
           target.add({'rosterDate': date, 'specialty': specialty, 'employeeId': employeeId, 'position': old?['position'] ?? specialty, 'phone': employee['phone'] ?? '', 'notes': old?['notes'] ?? '', 'sortOrder': old?['sortOrder'] ?? target.length});
         }
       }
@@ -605,9 +607,10 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
                     _value(row['phone'], ''),
                   ].where((part) => part.isNotEmpty).join(' • '),
                 ),
-                trailing: row['notes'] == null || '${row['notes']}'.trim().isEmpty
-                    ? null
-                    : const Icon(Icons.notes_rounded, size: 18),
+                trailing: Wrap(children: [
+                  IconButton(tooltip: 'تعديل', onPressed: _saving ? null : () => _editAssignment(existing: row), icon: const Icon(Icons.edit_outlined, size: 19)),
+                  IconButton(tooltip: 'حذف', onPressed: _saving ? null : () => _deleteAssignment(row), icon: const Icon(Icons.delete_outline_rounded, size: 19)),
+                ]),
               ),
           ],
         ),
