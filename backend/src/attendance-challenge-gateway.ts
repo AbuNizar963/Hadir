@@ -108,21 +108,10 @@ export default {
         );
       }
 
-      const token = String(url.searchParams.get("token") || "").trim();
-      if (!token) {
-        return json(
-          { ok: false, error: "غير مصرح" },
-          401,
-          request,
-          env,
-        );
-      }
-
-      const authRequest = new Request(request.url, {
-        method: "GET",
-        headers: { authorization: `Bearer ${token}` },
-      });
-      const actor = await actorFromBase(authRequest, env, ctx);
+      // Browser WebSocket handshakes automatically include the HttpOnly
+      // session cookie for this API origin. Never accept bearer credentials
+      // from query strings, where URLs may be retained by logs or proxies.
+      const actor = await actorFromBase(request, env, ctx);
       if (!actor?.id) {
         return json(
           { ok: false, error: "غير مصرح" },
