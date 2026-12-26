@@ -186,7 +186,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
                         onChanged: _loading
                             ? null
                             : (value) {
-                                setState(() => _specialty = value ?? '';
+                                setState(() => _specialty = value ?? '');
                                 _load();
                               },
                       ),
