@@ -22,7 +22,8 @@ concurrency:
 
 jobs:
   migrate:
-    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/final-audit-remediation-2026-12-25') && inputs.confirm_stage_database == 'hadir-rollout-stage-20261203' && inputs.approve_stage_migrations
+    # Superseded by stage-release.yml; retained for audit history only.
+    if: false && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/final-audit-remediation-2026-12-25') && inputs.confirm_stage_database == 'hadir-rollout-stage-20261203' && inputs.approve_stage_migrations
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: staging

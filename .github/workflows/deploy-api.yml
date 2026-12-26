@@ -13,7 +13,8 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/main'
+    # Superseded by production-release.yml; retained for audit history only.
+    if: false && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production
     env:
@@ -209,6 +210,7 @@ jobs:
               "0064_employee_edit_concurrency.sql",
               "0065_daily_roster_templates_scope.sql",
               "0066_request_review_audit_context.sql",
+              "0067_diagnostic_incidents.sql",
           ]
           missing = [name for name in expected if name not in applied]
           if missing:

@@ -1,0 +1,120 @@
+name: Hadir Unified Stage Release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hadir-stage-release
+  cancel-in-progress: false
+
+env:
+  STAGE_DB_NAME: hadir-rollout-stage-20261203
+  STAGE_DB_ID: 6a7af98f-96de-4300-8401-3876626c8fcf
+  STAGE_WORKER_URL: https://hadir-api-rollout-stage.abunizar963.workers.dev
+  STAGE_PAGES_PROJECT: hadir-stage
+  STAGE_PAGES_URL: https://hadir-stage.pages.dev
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci-reusable.yml
+
+  stage:
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: staging
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.2.15
+      - name: Validate stage-only credentials and identity
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_STAGE_D1_MIGRATION_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$CF_TOKEN"; test -n "$CF_ACCOUNT"
+          test "$STAGE_DB_ID" = '6a7af98f-96de-4300-8401-3876626c8fcf'
+      - name: Install dependencies
+        working-directory: backend
+        run: npm ci --no-audit --no-fund
+      - name: Export and verify stage backup locally
+        working-directory: backend
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_STAGE_D1_MIGRATION_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          npx wrangler d1 export "$STAGE_DB_NAME" --remote --output /tmp/hadir-stage.sql --config wrangler.stage.jsonc
+          test -s /tmp/hadir-stage.sql
+          python3 - /tmp/hadir-stage.sql <<'PY'
+          import sqlite3, sys
+          db = sqlite3.connect(':memory:')
+          db.executescript(open(sys.argv[1], encoding='utf-8').read())
+          db.execute('PRAGMA foreign_keys=ON')
+          assert db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
+          assert not db.execute('PRAGMA foreign_key_check').fetchall()
+          print('Stage backup restore validation passed.')
+          PY
+      - name: Apply stage migrations only
+        working-directory: backend
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_STAGE_D1_MIGRATION_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler d1 migrations apply "$STAGE_DB_NAME" --remote --config wrangler.stage.jsonc
+      - name: Verify complete stage ledger and schema postflight
+        working-directory: backend
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_STAGE_D1_MIGRATION_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          ledger="$(npx wrangler d1 execute "$STAGE_DB_NAME" --remote --json --command 'SELECT name FROM d1_migrations ORDER BY name' --config wrangler.stage.jsonc)"
+          python3 scripts/verify_stage_migration_ledger.py "$ledger"
+          objects="$(npx wrangler d1 execute "$STAGE_DB_NAME" --remote --json --command "SELECT name,type FROM sqlite_master WHERE name IN ('diagnostic_incidents','employees','attendance_reporting_facts','idx_diagnostic_incidents_org_last_seen','idx_diagnostic_incidents_status_level')" --config wrangler.stage.jsonc)"
+          python3 scripts/verify_schema_postflight.py "$objects"
+      - name: Deploy stage Worker and Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_STAGE_WORKER_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          JWT_SECRET: ${{ secrets.HADIR_STAGE_JWT_SECRET }}
+          CLOUDFLARE_PAGES_TOKEN: ${{ secrets.CLOUDFLARE_STAGE_PAGES_DEPLOY_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"; test -n "$CLOUDFLARE_PAGES_TOKEN"; test "${#JWT_SECRET}" -ge 32
+          cd backend
+          printf '{"JWT_SECRET":"%s"}\n' "$JWT_SECRET" > .stage-secrets.json
+          npx wrangler deploy --config wrangler.stage.jsonc --secrets-file .stage-secrets.json
+          rm -f .stage-secrets.json
+          cd ..
+          bun install --frozen-lockfile
+          bun run build
+          CLOUDFLARE_API_TOKEN="$CLOUDFLARE_PAGES_TOKEN" npx wrangler@4 pages deploy dist --project-name "$STAGE_PAGES_PROJECT" --commit-hash "$GITHUB_SHA"
+      - name: Read-only stage smoke and SHA summary
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 5 --retry-all-errors "$STAGE_WORKER_URL/api/health" | grep -q '"ok":true'
+          curl -fsS --retry 5 --retry-all-errors "$STAGE_WORKER_URL/api/deployment/compatibility" -o /tmp/compat.json
+          python3 - <<'PY'
+          import json
+          data=json.load(open('/tmp/compat.json', encoding='utf-8'))
+          assert data.get('ok') is True and data.get('missingSchema') == []
+          print('Stage read-only compatibility smoke passed.')
+          PY
+          echo "### Stage release passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- SHA: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Stage Worker health, compatibility, ledger, schema and Pages deploy completed." >> "$GITHUB_STEP_SUMMARY"

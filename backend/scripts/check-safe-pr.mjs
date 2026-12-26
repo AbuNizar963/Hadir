@@ -503,6 +503,20 @@ const safeStageDeployCommand = /^\s*(?:run:\s*)?npx\s+wrangler\s+deploy\s+--conf
 const safeStageMigrationLedgerRead = /^\s*raw="\$\(npx\s+wrangler\s+d1\s+execute\s+hadir-rollout-stage-20261203\s+--remote\s+--json\s+--command\s+'SELECT\s+name\s+FROM\s+d1_migrations\s+ORDER\s+BY\s+name'\s+--config\s+wrangler\.stage\.jsonc\)"\s*$/i;
 const safeStageMigrationBackup = /^\s*npx\s+wrangler\s+d1\s+export\s+hadir-rollout-stage-20261203\s+--remote\s+--output\s+\/tmp\/hadir-stage-before-migrations\.sql\s+--config\s+wrangler\.stage\.jsonc\s*$/i;
 const safeStageMigrationsApply = /^\s*npx\s+wrangler\s+d1\s+migrations\s+apply\s+hadir-rollout-stage-20261203\s+--remote\s+--config\s+wrangler\.stage\.jsonc\s*$/i;
+const safeUnifiedStageCommands = [
+  /^\s*npx\s+wrangler\s+d1\s+export\s+"\$STAGE_DB_NAME"\s+--remote\s+--output\s+\/tmp\/hadir-stage\.sql\s+--config\s+wrangler\.stage\.jsonc\s*$/i,
+  /^\s*(?:run:\s*)?npx\s+wrangler\s+d1\s+migrations\s+apply\s+"\$STAGE_DB_NAME"\s+--remote\s+--config\s+wrangler\.stage\.jsonc\s*$/i,
+  /^\s*ledger="\$\(npx\s+wrangler\s+d1\s+execute\s+"\$STAGE_DB_NAME"\s+--remote\s+--json\s+--command\s+'SELECT\s+name\s+FROM\s+d1_migrations\s+ORDER\s+BY\s+name'\s+--config\s+wrangler\.stage\.jsonc\)"\s*$/i,
+  /^\s*objects="\$\(npx\s+wrangler\s+d1\s+execute\s+"\$STAGE_DB_NAME"\s+--remote\s+--json\s+--command\s+/i,
+  /^\s*npx\s+wrangler\s+deploy\s+--config\s+wrangler\.stage\.jsonc\s+--secrets-file\s+\.stage-secrets\.json\s*$/i,
+];
+const safeUnifiedProductionCommands = [
+  /^\s*npx\s+wrangler\s+d1\s+export\s+"\$PROD_DB_NAME"\s+--remote\s+--output\s+\/tmp\/hadir-production\.sql\s*$/i,
+  /^\s*npx\s+wrangler\s+d1\s+migrations\s+apply\s+"\$PROD_DB_NAME"\s+--remote\s*$/i,
+  /^\s*ledger="\$\(npx\s+wrangler\s+d1\s+execute\s+"\$PROD_DB_NAME"\s+--remote\s+--json\s+--command\s+'SELECT\s+name\s+FROM\s+d1_migrations\s+ORDER\s+BY\s+name'\)"\s*$/i,
+  /^\s*objects="\$\(npx\s+wrangler\s+d1\s+execute\s+"\$PROD_DB_NAME"\s+--remote\s+--json\s+--command\s+/i,
+  /^\s*npx\s+wrangler\s+deploy\s+--config\s+wrangler\.jsonc\s+--secrets-file\s+\.prod-secrets\.json\s*$/i,
+];
 const productionReportingPreflightPath = "backend/scripts/verify_production_reporting_schema.py";
 const expectedReportingPreflightSql = [
   "SELECT",
@@ -580,6 +594,8 @@ for (const path of changed) {
       && !safeStageMigrationLedgerRead.test(line)
       && !safeStageMigrationBackup.test(line)
       && !safeStageMigrationsApply.test(line)
+      && !(path === ".github/workflows/stage-release.yml" && safeUnifiedStageCommands.some((pattern) => pattern.test(line)))
+      && !(path === ".github/workflows/production-release.yml" && safeUnifiedProductionCommands.some((pattern) => pattern.test(line)))
     ) {
       findings.push(path + ":added-line-" + (index + 1) + ": remote deploy/migration command");
     }
