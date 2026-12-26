@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../../../core/api.dart';
@@ -29,6 +30,15 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
   bool _cancellationReady = false;
   Map<String, dynamic>? _approval;
   List<String> _specialties = [];
+  List<Map<String, dynamic>> _employees = [];
+  Map<String, List<String>> _eligibleDates = {};
+  List<String> _selectedSpecialties = [];
+  Map<String, List<String>> _selectedEmployees = {};
+  bool _isOwner = false;
+  bool _saving = false;
+  String? _eligibilityError;
+  Map<String, dynamic> _template = {'title': 'جدول المناوبات اليومية', 'dailyPages': true, 'watermark': true, 'watermarkText': 'وزارة الداخلية'};
+
 
   String get _monthKey =>
       '${_month.year.toString().padLeft(4, '0')}-${_month.month.toString().padLeft(2, '0')}';
@@ -78,6 +88,23 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
         specialty: _specialty,
       );
       final rows = _maps(result['assignments']);
+      List<Map<String, dynamic>> employees = [];
+      Map<String, List<String>> eligible = {};
+      String? eligibilityError;
+      var isOwner = false;
+      try {
+        employees = (await api.employees()).whereType<Map>().map((row) => Map<String, dynamic>.from(row)).toList();
+        eligible = await api.dailyRosterEligibility(month: _monthKey, employeeIds: employees.map((row) => row['id'].toString()).toList());
+      } catch (error) { eligibilityError = HadirApi.errorMessage(error); }
+      try { isOwner = (await api.me())['role']?.toString().toLowerCase() == 'owner'; } catch (_) {}
+      final rawTemplate = _maps(result['templates']).where((row) => row['specialty'] == '__default__').map((row) => row['configJson']).whereType<String>().firstOrNull;
+      final template = <String, dynamic>{'title': 'جدول المناوبات اليومية', 'dailyPages': true, 'watermark': true, 'watermarkText': 'وزارة الداخلية', 'savedSpecialties': <String>[], 'savedEmployeesBySpecialty': <String, dynamic>{}};
+      if (rawTemplate != null) { try { final parsed = jsonDecode(rawTemplate); if (parsed is Map) template.addAll(Map<String, dynamic>.from(parsed)); } catch (_) {} }
+      final selectedSpecialties = template['savedSpecialties'] is List ? (template['savedSpecialties'] as List).map((value) => value.toString()).toList() : <String>[];
+      final selectedEmployees = <String, List<String>>{};
+      final saved = template['savedEmployeesBySpecialty'];
+      if (saved is Map) { for (final entry in saved.entries) { selectedEmployees[entry.key.toString()] = entry.value is List ? (entry.value as List).map((value) => value.toString()).toList() : <String>[]; } }
+
       final configured = <String>{};
       for (final row in rows) {
         final specialty = _value(row['specialty'], '');
@@ -109,6 +136,20 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
         _cancelledDocuments = cancelledDocuments;
         _approval = approval;
         _specialties = configured.toList()..sort();
+        final employeeSpecialties = <String>{};
+        for (final employee in employees) {
+          final raw = employee['specialties'] ?? employee['specialtiesJson'];
+          if (raw is List) employeeSpecialties.addAll(raw.map((value) => value.toString()));
+          if (raw is String && raw.trim().isNotEmpty) { try { final decoded = jsonDecode(raw); if (decoded is List) employeeSpecialties.addAll(decoded.map((value) => value.toString())); } catch (_) {} }
+        }
+        _employees = employees;
+        _eligibleDates = eligible;
+        _eligibilityError = eligibilityError;
+        _isOwner = isOwner;
+        _template = template;
+        _selectedSpecialties = selectedSpecialties;
+        _selectedEmployees = selectedEmployees;
+
         _loading = false;
       });
     } catch (error) {
