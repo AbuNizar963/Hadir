@@ -49,8 +49,10 @@ async function sha256(value: string) {
 
 async function checkRecoveryRateLimit(req: Request, env: Env) {
   const ip = req.headers.get("CF-Connecting-IP") || "unknown";
-  const deviceId = req.headers.get("x-device-id") || "";
-  const key = await sha256(`${ip}|${deviceId}`);
+  // Device identifiers are client-controlled and must never partition the
+  // server-side recovery throttle. Cloudflare injects CF-Connecting-IP at
+  // the edge; use that trusted address as the stable rate-limit identity.
+  const key = await sha256(ip);
   const now = Date.now();
   const row = await env.DB.prepare(
     `
@@ -488,63 +490,75 @@ async function recovery(req: Request, env: Env, origin: string) {
       origin,
     );
 
-  let validCode = false;
   const stored = await env.DB.prepare(
     "SELECT value FROM settings WHERE key='owner_recovery_code_hash' LIMIT 1",
   )
     .first<{ value: string }>()
     .catch(() => null);
-  if (stored?.value) validCode = (await sha256(code)) === stored.value;
+  const storedCodeMatches = Boolean(
+    stored?.value && (await sha256(code)) === stored.value,
+  );
+  let environmentCodeMatches = false;
   if (
-    !validCode &&
     env.OWNER_RECOVERY_CODE &&
     code.length === env.OWNER_RECOVERY_CODE.length
   ) {
     let diff = 0;
     for (let i = 0; i < code.length; i++)
       diff |= code.charCodeAt(i) ^ env.OWNER_RECOVERY_CODE.charCodeAt(i);
-    validCode = diff === 0;
+    environmentCodeMatches = diff === 0;
   }
-  if (!validCode) return json({ error: "رمز الاستعادة غير صحيح" }, 401, origin);
+  if (!storedCodeMatches && !environmentCodeMatches)
+    return json({ error: "رمز الاستعادة غير صحيح" }, 401, origin);
 
   try {
     await ensureRecoveryTables(env.DB);
-    const used = await env.DB.prepare(
-      "SELECT value FROM settings WHERE key='owner_recovery_used'",
-    ).first<{ value: string }>();
-    if (used?.value)
-      return json(
-        {
-          error:
-            "تم استخدام رمز استعادة المالك مسبقًا. أنشئ رمزًا جديدًا ثم أعد المحاولة.",
-        },
-        409,
-        origin,
-      );
-
     const owner = await env.DB.prepare(
       "SELECT id,username,name FROM admin_accounts WHERE role='owner' LIMIT 1",
     ).first<{ id: string; username: string; name: string }>();
     const passwordHash = await hashPassword(password);
     const timestamp = new Date().toISOString();
 
+    // Claim the one-time recovery credential and perform the account write in
+    // one D1 batch transaction. The conditional claim is the concurrency
+    // boundary: only one simultaneous request can consume this credential.
+    const claimRecoveryCode = () =>
+      env.DB.prepare(
+        `INSERT INTO settings(key,value)
+         SELECT 'owner_recovery_used',?
+         WHERE ? = 1 OR EXISTS (
+           SELECT 1 FROM settings
+           WHERE key='owner_recovery_code_hash' AND value=?
+         )
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value
+         WHERE COALESCE(settings.value,'')=''
+         RETURNING key`,
+      ).bind(timestamp, environmentCodeMatches ? 1 : 0, await sha256(code));
+
     if (owner) {
-      await env.DB.prepare(
-        "UPDATE admin_accounts SET password_hash=?,active=1 WHERE id=? AND role='owner'",
-      )
-        .bind(passwordHash, owner.id)
-        .run();
-      const updated = await env.DB.prepare(
-        "SELECT id FROM admin_accounts WHERE id=? AND role='owner' AND active=1 LIMIT 1",
-      )
-        .bind(owner.id)
-        .first();
-      if (!updated) throw new Error("لم يتم تحديث حساب المالك");
-      await env.DB.prepare(
-        "INSERT INTO settings(key,value) VALUES('owner_recovery_used',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-      )
-        .bind(timestamp)
-        .run();
+      const results = await env.DB.batch([
+        claimRecoveryCode(),
+        env.DB.prepare(
+          `UPDATE admin_accounts
+           SET password_hash=?,active=1
+           WHERE id=? AND role='owner'
+             AND EXISTS (
+               SELECT 1 FROM settings
+               WHERE key='owner_recovery_used' AND value=?
+             )`,
+        ).bind(passwordHash, owner.id, timestamp),
+      ]);
+      if (Number(results[0]?.meta?.changes || 0) !== 1)
+        return json(
+          {
+            error:
+              "تم استخدام رمز استعادة المالك أو استبداله. أنشئ رمزًا جديدًا ثم أعد المحاولة.",
+          },
+          409,
+          origin,
+        );
+      if (Number(results[1]?.meta?.changes || 0) !== 1)
+        throw new Error("لم يتم تحديث حساب المالك داخل معاملة الاستعادة");
       return json(
         {
           ok: true,
@@ -584,25 +598,25 @@ async function recovery(req: Request, env: Env, origin: string) {
     )
       .bind(username)
       .first<{ id: string; role: string }>();
-    if (existing) {
-      if (existing.role === "owner") {
-        await env.DB.prepare(
-          "UPDATE admin_accounts SET password_hash=?,name=?,active=1 WHERE id=?",
-        )
-          .bind(passwordHash, name, existing.id)
-          .run();
-      } else {
-        await env.DB.prepare(
-          "UPDATE admin_accounts SET password_hash=?,name=?,role='owner',active=1 WHERE id=?",
-        )
-          .bind(passwordHash, name, existing.id)
-          .run();
-      }
-    } else {
-      await env.DB.prepare(
-        "INSERT INTO admin_accounts(id,username,password_hash,name,role,active,created_at) VALUES(?,?,?,?,?,?,?)",
-      )
-        .bind(
+    const accountWrite = existing
+      ? env.DB.prepare(
+          `UPDATE admin_accounts
+           SET password_hash=?,name=?,role='owner',active=1
+           WHERE id=? AND EXISTS (
+             SELECT 1 FROM settings
+             WHERE key='owner_recovery_used' AND value=?
+           )`,
+        ).bind(passwordHash, name, existing.id, timestamp)
+      : env.DB.prepare(
+          `INSERT INTO admin_accounts(
+             id,username,password_hash,name,role,active,created_at
+           )
+           SELECT ?,?,?,?,?,?,?
+           WHERE EXISTS (
+             SELECT 1 FROM settings
+             WHERE key='owner_recovery_used' AND value=?
+           )`,
+        ).bind(
           crypto.randomUUID(),
           username,
           passwordHash,
@@ -610,9 +624,21 @@ async function recovery(req: Request, env: Env, origin: string) {
           "owner",
           1,
           timestamp,
-        )
-        .run();
-    }
+          timestamp,
+        );
+
+    const results = await env.DB.batch([claimRecoveryCode(), accountWrite]);
+    if (Number(results[0]?.meta?.changes || 0) !== 1)
+      return json(
+        {
+          error:
+            "تم استخدام رمز استعادة المالك أو استبداله. أنشئ رمزًا جديدًا ثم أعد المحاولة.",
+        },
+        409,
+        origin,
+      );
+    if (Number(results[1]?.meta?.changes || 0) !== 1)
+      throw new Error("لم يتم إنشاء/تحديث حساب المالك داخل معاملة الاستعادة");
 
     const created = await env.DB.prepare(
       "SELECT id,username,name FROM admin_accounts WHERE username=? AND role='owner' AND active=1 LIMIT 1",
@@ -621,13 +647,8 @@ async function recovery(req: Request, env: Env, origin: string) {
       .first();
     if (!created)
       throw new Error(
-        "تم تنفيذ عملية قاعدة البيانات لكن لم يظهر حساب المالك عند التحقق",
+        "تم تنفيذ معاملة الاستعادة لكن لم يظهر حساب المالك عند التحقق",
       );
-    await env.DB.prepare(
-      "INSERT INTO settings(key,value) VALUES('owner_recovery_used',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-    )
-      .bind(timestamp)
-      .run();
     return json(
       {
         ok: true,
