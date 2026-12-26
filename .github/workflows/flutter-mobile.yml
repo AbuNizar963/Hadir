@@ -71,30 +71,20 @@ jobs:
           channel: stable
           cache: true
       - name: Format complete daily roster and verification sources
-        run: |
-          dart format \\
-            lib/features/administration/pages/admin_daily_roster_page.dart \\
-            lib/features/employee/pages/employee_verify_page.dart \\
-            test/daily_roster_api_test.dart
+        run: dart format lib/features/administration/pages/admin_daily_roster_page.dart lib/features/employee/pages/employee_verify_page.dart test/daily_roster_api_test.dart
       - name: Persist formatter output on the allowlisted branch
         id: persist
         shell: bash
         run: |
           set -euo pipefail
-          if git diff --quiet -- \\
-            lib/features/administration/pages/admin_daily_roster_page.dart \\
-            lib/features/employee/pages/employee_verify_page.dart \\
-            test/daily_roster_api_test.dart; then
+          if git diff --quiet -- lib/features/administration/pages/admin_daily_roster_page.dart lib/features/employee/pages/employee_verify_page.dart test/daily_roster_api_test.dart; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "Target Flutter sources are already formatted."
             exit 0
           fi
           git config user.name "HADIR Bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add \\
-            lib/features/administration/pages/admin_daily_roster_page.dart \\
-            lib/features/employee/pages/employee_verify_page.dart \\
-            test/daily_roster_api_test.dart
+          git add lib/features/administration/pages/admin_daily_roster_page.dart lib/features/employee/pages/employee_verify_page.dart test/daily_roster_api_test.dart
           git commit -m "style(flutter): format daily roster and verification sources"
           git push origin "HEAD:feat/full-parity-flutter"
           echo "changed=true" >> "$GITHUB_OUTPUT"
