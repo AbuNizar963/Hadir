@@ -516,7 +516,6 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
       child: pw.Text(value, textDirection: pw.TextDirection.rtl, textAlign: pw.TextAlign.center, style: pw.TextStyle(
         font: fontFor(header ? 'header' : 'table', bold: header),
         fontSize: fontSize(header ? 'header' : 'table', header ? 9 : 8),
-        fontWeight: header ? pw.FontWeight.bold : pw.FontWeight.normal,
       )),
     );
     for (var day = 1; day <= days; day++) {
@@ -559,7 +558,7 @@ class _AdminDailyRosterPageState extends State<AdminDailyRosterPage> {
               if ((_template['headerRight']?.toString() ?? '').trim().isNotEmpty)
                 pw.Text(_template['headerRight'].toString(), textAlign: pw.TextAlign.center, style: pw.TextStyle(font: fontFor('text'), fontSize: fontSize('text', 10))),
               if ((_template['headerLeft']?.toString() ?? '').trim().isNotEmpty)
-                pw.Directionality(textDirection: pw.TextDirection.ltr, child: pw.Text(_template['headerLeft'].toString(), textAlign: pw.TextAlign.center, style: pw.TextStyle(font: regular, fontSize: fontSize('text', 10)))),
+                pw.Directionality(textDirection: pw.TextDirection.ltr, child: pw.Text(_template['headerLeft'].toString(), textAlign: pw.TextAlign.center, style: pw.TextStyle(font: fontFor('text'), fontSize: fontSize('text', 10)))),
               pw.SizedBox(height: 8),
               pw.Text(_template['title']?.toString() ?? 'جدول المناوبات اليومية', textAlign: pw.TextAlign.center, style: pw.TextStyle(font: fontFor('text', bold: true), fontSize: fontSize('text', 18))),
               pw.Text('التاريخ: $date', textAlign: pw.TextAlign.center, style: pw.TextStyle(font: fontFor('date'), fontSize: fontSize('date', 14))),
