@@ -682,6 +682,20 @@ class HadirApi {
     return _asMap(response.data);
   }
 
+  Future<Map<String, dynamic>> dailyRosterApproval({
+    required String month,
+    List<String> specialties = const [],
+  }) async {
+    final response = await dio.get(
+      '/api/enterprise/rosters/daily/approval',
+      queryParameters: {
+        'month': month,
+        if (specialties.isNotEmpty) 'specialties': jsonEncode(specialties),
+      },
+    );
+    return _asMap(response.data);
+  }
+
   Future<Map<String, dynamic>> saveDailyRosterAssignment({
     required String rosterDate,
     required String specialty,
