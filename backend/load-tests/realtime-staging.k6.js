@@ -85,13 +85,15 @@ export default function (data) {
   if (!token) throw new Error("No unique synthetic manager token assigned to this VU");
   const url =
     target.baseUrl.replace(/^https:/, "wss:") +
-    "/api/realtime?token=" +
-    encodeURIComponent(token);
+    "/api/realtime";
 
   const response = ws.connect(
     url,
     {
-      headers: { origin: target.origin },
+      headers: {
+        origin: target.origin,
+        cookie: "hadir_session=" + encodeURIComponent(token),
+      },
       tags: { name: "staging-realtime-connect" },
       timeout: "30s",
     },
