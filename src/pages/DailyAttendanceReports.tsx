@@ -1,7 +1,6 @@
 import AttendanceDataQualityNotice from "@/components/reports/AttendanceDataQualityNotice";
 import { getAttendanceDataQualityLabel } from "@/lib/attendanceDataQuality";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import ManagerLayout from "@/components/layout/ManagerLayout";
 import {
   Card,
@@ -34,7 +33,6 @@ import { toast } from "@/components/system/ToastProvider";
 import { downloadCSV } from "@/lib/csv";
 import {
   BarChart3,
-  CalendarDays,
   Clock3,
   Download,
   FileSpreadsheet,
