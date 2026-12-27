@@ -11,6 +11,18 @@ import sys
 from pathlib import Path
 
 
+# Present in the live Production D1 ledger from earlier migration lineages.
+# Accepted only as already-applied history: never pending and never replayed.
+LEGACY_APPLIED_MIGRATIONS = frozenset(
+    {
+        "0002_employee_requests_notifications.sql",
+        "0004_device_security.sql",
+        "0007_add_auth_session_revoked_at.sql",
+        "0015_employee_early_checkout_grace.sql",
+    }
+)
+
+
 def rows(payload: object) -> list[dict[str, object]]:
     items = payload if isinstance(payload, list) else [payload]
     result: list[dict[str, object]] = []
@@ -38,19 +50,23 @@ def main() -> int:
         print("D1 migration ledger contains duplicate migration names.", file=sys.stderr)
         return 1
     directory = Path(sys.argv[2]) if len(sys.argv) == 3 else Path("migrations")
-    expected = {path.name for path in directory.glob("*.sql")}
-    if not expected:
+    checked_in = {path.name for path in directory.glob("*.sql")}
+    if not checked_in:
         print(f"No checked-in migrations found in {directory}.", file=sys.stderr)
         return 1
-    missing = sorted(expected - set(applied))
-    unexpected = sorted(set(applied) - expected)
+    missing = sorted(checked_in - set(applied))
+    unexpected = sorted(set(applied) - checked_in - LEGACY_APPLIED_MIGRATIONS)
     if missing or unexpected:
         if missing:
             print("Missing migrations:", ", ".join(missing), file=sys.stderr)
         if unexpected:
             print("Unexpected migrations:", ", ".join(unexpected), file=sys.stderr)
         return 1
-    print(f"D1 migration ledger verified: {len(expected)} checked-in migrations present.")
+    retained = sorted(set(applied) & LEGACY_APPLIED_MIGRATIONS)
+    print(
+        f"D1 migration ledger verified: {len(checked_in)} checked-in migrations present; "
+        f"{len(retained)} retained historical entries recognized."
+    )
     return 0
 
 
