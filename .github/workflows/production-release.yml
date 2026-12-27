@@ -35,7 +35,7 @@ jobs:
           test "$RELEASE_SHA" = "${RELEASE_SHA//[^0-9a-f]/}"
           test "${#RELEASE_SHA}" = 40
           gh api "repos/${GITHUB_REPOSITORY}/commits/$RELEASE_SHA/branches-where-head" --jq '.[].name' | grep -Fxq main
-          run_id="$(gh run list --workflow stage-release.yml --commit "$RELEASE_SHA" --json databaseId,conclusion --jq '.[] | select(.conclusion == "success") | .databaseId' | head -n1)"
+          run_id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/stage-release.yml/runs?head_sha=${RELEASE_SHA}&event=push&per_page=100" --jq '.workflow_runs[] | select(.conclusion == "success") | .id' | head -n1)"
           test -n "$run_id" || { echo 'No successful Stage release exists for the current main commit.'; exit 1; }
           echo "Stage success verified for $RELEASE_SHA (run $run_id)."
 
