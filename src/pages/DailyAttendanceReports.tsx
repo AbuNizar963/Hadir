@@ -1,7 +1,6 @@
 import AttendanceDataQualityNotice from "@/components/reports/AttendanceDataQualityNotice";
 import { getAttendanceDataQualityLabel } from "@/lib/attendanceDataQuality";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import ManagerLayout from "@/components/layout/ManagerLayout";
 import {
   Card,
@@ -34,7 +33,6 @@ import { toast } from "@/components/system/ToastProvider";
 import { downloadCSV } from "@/lib/csv";
 import {
   BarChart3,
-  CalendarDays,
   Clock3,
   Download,
   FileSpreadsheet,
@@ -49,6 +47,7 @@ import {
   Footprints,
   ClockAlert,
   MapPin,
+  FileOutput,
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 
@@ -816,25 +815,62 @@ export default function DailyAttendanceReports() {
       title="التقارير"
       subtitle="نظام التقارير العالمي · الحضور والموارد البشرية"
       actions={
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" asChild>
-            <Link to="/manager/daily-roster">
-              <CalendarDays className="ml-2 h-4 w-4" />
-              إدارة المناوبات والوثائق
-            </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label="تحديث التقرير"
+            title="تحديث التقرير"
+            disabled={loading}
+            onClick={() => void load()}
+          >
+            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
           </Button>
-          <Button variant="outline" disabled={!report} onClick={exportExcel}>
-            <FileSpreadsheet className="ml-2 h-4 w-4" />
-            Excel
+          <Button
+            size="icon"
+            aria-label="طباعة التقرير"
+            title="طباعة التقرير"
+            disabled={!report}
+            onClick={printDailyReport}
+          >
+            <Printer className="h-4 w-4" />
           </Button>
-          <Button variant="outline" disabled={!report} onClick={exportCsv}>
-            <Download className="ml-2 h-4 w-4" />
-            CSV
-          </Button>
-          <Button disabled={!report} onClick={printDailyReport}>
-            <Printer className="ml-2 h-4 w-4" />
-            طباعة
-          </Button>
+          <details className="relative">
+            <summary
+              aria-label="تصدير التقرير"
+              title="تصدير التقرير"
+              className="flex h-10 w-10 cursor-pointer list-none items-center justify-center rounded-md border bg-background text-foreground shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 [&::-webkit-details-marker]:hidden"
+            >
+              <FileOutput className="h-4 w-4" />
+              <span className="sr-only">تصدير التقرير</span>
+            </summary>
+            <div className="absolute left-0 z-30 mt-2 grid min-w-36 gap-1 rounded-xl border bg-popover p-2 text-popover-foreground shadow-xl">
+              <Button
+                variant="ghost"
+                className="justify-start"
+                disabled={!report}
+                onClick={(event) => {
+                  void exportExcel();
+                  event.currentTarget.closest("details")?.removeAttribute("open");
+                }}
+              >
+                <FileSpreadsheet className="ml-2 h-4 w-4" />
+                Excel
+              </Button>
+              <Button
+                variant="ghost"
+                className="justify-start"
+                disabled={!report}
+                onClick={(event) => {
+                  exportCsv();
+                  event.currentTarget.closest("details")?.removeAttribute("open");
+                }}
+              >
+                <Download className="ml-2 h-4 w-4" />
+                CSV
+              </Button>
+            </div>
+          </details>
         </div>
       }
     >
@@ -1080,14 +1116,7 @@ export default function DailyAttendanceReports() {
                     ))}
                   </select>
                 </label>
-                <Button onClick={() => void load()} disabled={loading}>
-                  {loading ? (
-                    <RefreshCw className="ml-2 h-4 w-4 animate-spin" />
-                  ) : (
-                    <CalendarDays className="ml-2 h-4 w-4" />
-                  )}
-                  تحديث
-                </Button>
+
               </div>
             </div>
           </CardContent>
