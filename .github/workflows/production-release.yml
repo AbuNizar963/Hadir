@@ -88,10 +88,19 @@ jobs:
           expected={p.name for p in Path("migrations").glob("*.sql")}
           if not expected:
               raise SystemExit("No checked-in Production migrations found.")
-          unexpected=sorted(set(applied)-expected)
+          # Retained entries from earlier Production migration lineages. These
+          # are accepted only as already-applied history and are never replayed.
+          legacy_applied={
+              "0002_employee_requests_notifications.sql",
+              "0004_device_security.sql",
+              "0007_add_auth_session_revoked_at.sql",
+              "0015_employee_early_checkout_grace.sql",
+          }
+          unexpected=sorted(set(applied)-expected-legacy_applied)
           if unexpected:
               raise SystemExit("Unexpected Production migration ledger entries: "+", ".join(unexpected))
           pending=sorted(expected-set(applied))
+          print("Recognized retained Production history entries: "+(", ".join(sorted(set(applied)&legacy_applied)) if set(applied)&legacy_applied else "none"))
           with open(sys.argv[2],"a",encoding="utf-8") as out:
               out.write("pending="+("true" if pending else "false")+"\n")
           print("Pending Production migrations: "+(", ".join(pending) if pending else "none"))
